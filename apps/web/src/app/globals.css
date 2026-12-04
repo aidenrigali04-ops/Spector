@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+/*
+ * Spector design tokens (product doc → Visual language).
+ * Calm, authoritative: parchment and ink, one deep ink-blue accent.
+ * Trust colors (verified / caution / unverified / out-of-coverage) are reserved for citation status
+ * and must never be used decoratively.
+ */
+:root {
+  --bg: #faf8f4;
+  --surface: #ffffff;
+  --surface-2: #f3f0ea;
+  --text: #1b1f2a;
+  --muted: #5b6170;
+  --border: #e4dfd6;
+  --accent: #1f3a68;
+  --accent-fg: #ffffff;
+  --ring: #1f3a6840;
+
+  --trust-verified: #1e7a46;
+  --trust-verified-bg: #e6f4ec;
+  --trust-caution: #9a5600;
+  --trust-caution-bg: #fff4e0;
+  --trust-unverified: #b42318;
+  --trust-unverified-bg: #fdecea;
+  --trust-grey: #5b6170;
+  --trust-grey-bg: #eef0f3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1218;
+    --surface: #161a22;
+    --surface-2: #1d222c;
+    --text: #e8e6e1;
+    --muted: #9aa0ab;
+    --border: #2a303b;
+    --accent: #8fb0e8;
+    --accent-fg: #0f1218;
+    --ring: #8fb0e840;
+
+    --trust-verified: #5cc98a;
+    --trust-verified-bg: #12301f;
+    --trust-caution: #f0b252;
+    --trust-caution-bg: #33240c;
+    --trust-unverified: #f2867c;
+    --trust-unverified-bg: #3a1714;
+    --trust-grey: #a3a9b4;
+    --trust-grey-bg: #242a34;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-ring: var(--ring);
+
+  --color-trust-verified: var(--trust-verified);
+  --color-trust-verified-bg: var(--trust-verified-bg);
+  --color-trust-caution: var(--trust-caution);
+  --color-trust-caution-bg: var(--trust-caution-bg);
+  --color-trust-unverified: var(--trust-unverified);
+  --color-trust-unverified-bg: var(--trust-unverified-bg);
+  --color-trust-grey: var(--trust-grey);
+  --color-trust-grey-bg: var(--trust-grey-bg);
+
+  --font-sans: var(--font-inter);
+  --font-serif: var(--font-source-serif);
+
+  --radius-pill: 28px;
+  --radius-card: 20px;
+}
+
+html {
+  color-scheme: light dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* "Thinking" shimmer: the only gradient in the product, used only while the Brain is working. */
+@keyframes spector-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+.thinking-shimmer {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--accent) 50%, var(--muted) 100%);
+  background-size: 200% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: spector-shimmer 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-shimmer {
+    animation: none;
+    color: var(--muted);
+  }
+}

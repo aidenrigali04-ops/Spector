@@ -1,0 +1,7 @@
+pnpm-lock.yaml
+.next
+.turbo
+node_modules
+services/verify/.venv
+supabase/migrations
+packages/evals/datasets

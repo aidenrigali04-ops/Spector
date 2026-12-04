@@ -1,0 +1,2 @@
+-- Local development seed, loaded by `pnpm db:reset` after the migrations.
+-- Keep it free of real people and real client data.

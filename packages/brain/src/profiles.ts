@@ -1,0 +1,112 @@
+import type { SpectorModelId } from "@spector/core";
+
+/**
+ * SERVER-ONLY mapping from Spector models to provider models (PLAN.md §3.3, §3.8).
+ * Nothing in this file may be sent to the browser.
+ */
+
+export type Provider = "anthropic" | "google";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface ModelBinding {
+  provider: Provider;
+  /** Provider model id, or an env var reference resolved at call time (Gemini ids change often). */
+  model: string;
+  effort: Effort;
+}
+
+/** Provider model ids. Change these only with an eval run (PLAN.md §3.7). */
+export const PROVIDER_MODELS = {
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+  /** Resolved from GEMINI_AUDITOR_MODEL at call time; see providers/gemini.ts. */
+  geminiAuditor: "env:GEMINI_AUDITOR_MODEL",
+} as const;
+
+/** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
+export const FIXED_ROLES = {
+  router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
+  extractor: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
+  /** Second model family on purpose: different training, different mistakes. */
+  auditor: { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" },
+  tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
+} as const satisfies Record<string, ModelBinding>;
+
+export type Depth = "quick" | "standard" | "deep" | "deep_plus";
+
+export interface BrainProfile {
+  id: Exclude<SpectorModelId, "auto">;
+  depth: Depth;
+  /** Writes the answer (and plans/critiques at deep depths). */
+  composer: ModelBinding;
+  planner: ModelBinding | null;
+  opposingCounsel: ModelBinding | null;
+  /** Adversarial passes after composing. */
+  opposingCounselPasses: 0 | 1 | 2;
+  /** Independent drafts compared for consistency before verification. */
+  draftsForConsistency: 1 | 3;
+  /** Run the tie-breaker on every disputed claim (otherwise only on auditor disagreement). */
+  tiebreakEveryDisputedClaim: boolean;
+  /** Repair rounds before an unsupported claim is removed (PLAN.md §3.4 rule 4). */
+  maxRepairRounds: 2;
+}
+
+const opus = (effort: Effort): ModelBinding => ({ provider: "anthropic", model: PROVIDER_MODELS.opus, effort });
+
+export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> = {
+  lyxe: {
+    id: "lyxe",
+    depth: "quick",
+    composer: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "low" },
+    planner: null,
+    opposingCounsel: null,
+    opposingCounselPasses: 0,
+    draftsForConsistency: 1,
+    tiebreakEveryDisputedClaim: false,
+    maxRepairRounds: 2,
+  },
+  fyse: {
+    id: "fyse",
+    depth: "standard",
+    composer: opus("medium"),
+    planner: opus("medium"),
+    opposingCounsel: null,
+    opposingCounselPasses: 0,
+    draftsForConsistency: 1,
+    tiebreakEveryDisputedClaim: false,
+    maxRepairRounds: 2,
+  },
+  sylis: {
+    id: "sylis",
+    depth: "deep",
+    composer: opus("xhigh"),
+    planner: opus("high"),
+    opposingCounsel: opus("high"),
+    opposingCounselPasses: 1,
+    draftsForConsistency: 1,
+    tiebreakEveryDisputedClaim: false,
+    maxRepairRounds: 2,
+  },
+  "anton-3": {
+    id: "anton-3",
+    depth: "deep_plus",
+    composer: opus("max"),
+    planner: opus("xhigh"),
+    opposingCounsel: opus("xhigh"),
+    opposingCounselPasses: 2,
+    draftsForConsistency: 3,
+    tiebreakEveryDisputedClaim: true,
+    maxRepairRounds: 2,
+  },
+};
+
+/** Complexity signal from the router; "auto" maps it to a profile. Auto never picks Anton 3 (metered). */
+export type Complexity = "simple" | "moderate" | "complex";
+
+export function resolveProfile(model: SpectorModelId, complexity: Complexity = "moderate"): BrainProfile {
+  if (model !== "auto") return BRAIN_PROFILES[model];
+  if (complexity === "simple") return BRAIN_PROFILES.lyxe;
+  if (complexity === "complex") return BRAIN_PROFILES.sylis;
+  return BRAIN_PROFILES.fyse;
+}
