@@ -11,6 +11,7 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It is the source of truth for architect
 - Database changes are new files in `supabase/migrations/`, never edits to applied migrations. Every new table needs RLS and a test in `packages/db/test/`.
 - Eval cases need `source` and `reviewed`. Only reviewed cases count toward gates or published numbers.
 - Python: `services/verify`, managed with uv; ruff for lint and format.
+- Deploys: `apps/web/vercel.json` deletes `node_modules` and runs `pnpm install --frozen-lockfile` on every Vercel build. Keep it: a restored `node_modules` cache once hid a dependency and broke production (2026-12-04).
 
 ## Before you say something is done
 `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test`

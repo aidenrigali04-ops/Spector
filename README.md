@@ -52,6 +52,10 @@ pnpm verify:test                           # Python service tests
 
 CI runs all of the above on every pull request.
 
+## Deploys
+
+Vercel project `spector` (team tradsy) builds `apps/web` on every push: pull requests get a preview, `main` goes to production. Each build installs dependencies from scratch against the lockfile ([apps/web/vercel.json](apps/web/vercel.json)), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
+
 ## Rules that protect the product
 
 1. **The model is a reasoner, never a source.** Legal statements cite evidence-ledger passages only.
