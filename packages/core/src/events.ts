@@ -1,0 +1,72 @@
+import { z } from "zod";
+import { Badge } from "./badge";
+import { CheckKind, CheckOutcome } from "./checks";
+
+/**
+ * RunEvents: the typed, append-only log every Brain run emits (PLAN.md §3.2).
+ * One log feeds four things: the live verification panel, the replayable audit trail,
+ * the AI-use certification, and eval data. Never put provider model names in payloads.
+ */
+const base = {
+  runId: z.string().min(1),
+  /** Monotonic per run, starting at 0. */
+  seq: z.number().int().nonnegative(),
+  /** ISO-8601 timestamp. */
+  at: z.string(),
+};
+
+export const PipelineStep = z.enum([
+  "route",
+  "premise_check",
+  "plan",
+  "research",
+  "compose",
+  "verify",
+  "opposing_counsel",
+  "calibrate",
+]);
+export type PipelineStep = z.infer<typeof PipelineStep>;
+
+export const RunEvent = z.discriminatedUnion("type", [
+  z.object({ ...base, type: z.literal("run_started"), task: z.string(), spectorModel: z.string() }),
+  z.object({ ...base, type: z.literal("step_started"), step: PipelineStep }),
+  z.object({ ...base, type: z.literal("step_completed"), step: PipelineStep, durationMs: z.number().nonnegative() }),
+  z.object({ ...base, type: z.literal("citation_extracted"), citationId: z.string(), rawText: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("source_opened"),
+    citationId: z.string().optional(),
+    sourceId: z.string(),
+    sourceLabel: z.string(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("passage_matched"),
+    citationId: z.string(),
+    passageId: z.string(),
+    page: z.number().int().optional(),
+  }),
+  z.object({
+    ...base,
+    type: z.literal("check_completed"),
+    citationId: z.string(),
+    kind: CheckKind,
+    outcome: CheckOutcome,
+    reason: z.string(),
+    /** Source text the check compared against (shown in the panel and the report). */
+    evidenceText: z.string().optional(),
+    /** The text as the document quoted it, for quote checks. */
+    quotedText: z.string().optional(),
+  }),
+  z.object({ ...base, type: z.literal("badge_assigned"), citationId: z.string(), badge: Badge }),
+  z.object({ ...base, type: z.literal("claim_repaired"), claimId: z.string(), attempt: z.number().int().positive() }),
+  z.object({ ...base, type: z.literal("claim_removed"), claimId: z.string(), reason: z.string() }),
+  z.object({ ...base, type: z.literal("run_completed"), durationMs: z.number().nonnegative() }),
+  z.object({ ...base, type: z.literal("run_failed"), error: z.string() }),
+]);
+export type RunEvent = z.infer<typeof RunEvent>;
+export type RunEventType = RunEvent["type"];
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+/** What callers pass to an emitter; runId/seq/at are filled in by the emitter. */
+export type RunEventInput = DistributiveOmit<RunEvent, "runId" | "seq" | "at">;

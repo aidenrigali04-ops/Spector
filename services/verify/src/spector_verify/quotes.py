@@ -1,0 +1,171 @@
+"""Quote fidelity (PLAN.md §4, check 4).
+
+The product rule is "quote matching is exact". The only differences accepted are the ones legal
+citation style uses to mark an alteration openly:
+  * ellipses ("...", ". . .", "…") mark omitted text: segments must appear in order;
+  * brackets mark altered text: "[t]he" may stand for "The", "[the defendant]" for a few words;
+  * whitespace, curly vs straight quotes, and dash variants are typography, not wording.
+Every other difference is a misquote, reported with a word-level diff against the closest passage.
+"""
+
+from __future__ import annotations
+
+import difflib
+import re
+from typing import Literal
+
+from pydantic import BaseModel
+
+QuoteStatus = Literal["exact", "exact_with_alterations", "mismatch", "not_found"]
+
+# Ellipsis forms: "...", ". . .", "…", optionally with a trailing period ("....").
+_ELLIPSIS = re.compile(r"\s*(?:\.\s?\.\s?\.(?:\s?\.)?|…)\s*")
+_BRACKET = re.compile(r"\[([^\]]{0,80})\]")
+_MAX_OMISSION_CHARS = 5000
+_MIN_SIMILARITY_FOR_MISMATCH = 0.6
+
+
+class QuoteMatch(BaseModel):
+    status: QuoteStatus
+    similarity: float
+    """1.0 for a match; otherwise how close the nearest passage is (0–1)."""
+    matched_text: str | None = None
+    """The source text the quote corresponds to (match), or the closest passage (mismatch)."""
+    start: int | None = None
+    end: int | None = None
+    """Offsets of matched_text in the normalized source."""
+    diff: str | None = None
+    """Word diff, quote vs. closest passage: "-word" only in the source, "+word" only in the quote."""
+
+
+def normalize(s: str) -> str:
+    s = s.replace("‘", "'").replace("’", "'").replace("“", '"').replace("”", '"')
+    s = re.sub(r"[‐-―]", "-", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _literal(segment: str) -> str:
+    """Regex for literal text; any run of whitespace in the quote matches any whitespace."""
+    return r"\s+".join(re.escape(w) for w in segment.split())
+
+
+def _pattern_for(quote: str) -> tuple[re.Pattern[str], bool]:
+    """Compile the quote to a regex. Returns (pattern, uses_alterations)."""
+    altered = False
+    parts: list[str] = []
+    segments = [s for s in _ELLIPSIS.split(quote)]
+    if len(segments) > 1:
+        altered = True
+    for i, segment in enumerate(segments):
+        if i > 0:
+            parts.append(rf".{{0,{_MAX_OMISSION_CHARS}}}?")
+        if not segment.strip():
+            continue
+        pos = 0
+        seg_parts: list[str] = []
+        for m in _BRACKET.finditer(segment):
+            altered = True
+            seg_parts.append(_literal(segment[pos : m.start()]))
+            inner = m.group(1)
+            if len(inner) == 1 and inner.isalpha():
+                # "[t]he" ↔ "The": case change of one letter.
+                seg_parts.append(
+                    "[" + re.escape(inner.lower()) + re.escape(inner.upper()) + "]"
+                )
+            else:
+                # "[the defendant]" stands in for up to a few words of original text.
+                seg_parts.append(r"[^.;:]{0,80}?")
+            pos = m.end()
+        seg_parts.append(_literal(segment[pos:]))
+        joined = "".join(p if p else "" for p in seg_parts)
+        parts.append(joined)
+
+    pattern = "".join(parts)
+    # Allow the first letter of the quote to differ in case (common when a quote starts mid-sentence).
+    first = re.match(r"([A-Za-z])", quote)
+    if first and pattern.startswith(re.escape(first.group(1))):
+        ch = first.group(1)
+        pattern = "[" + ch.lower() + ch.upper() + "]" + pattern[len(re.escape(ch)) :]
+    return re.compile(pattern, re.DOTALL), altered
+
+
+def match_quote(quote: str, source_text: str) -> QuoteMatch:
+    q = normalize(quote).strip('"').strip()
+    src = normalize(source_text)
+    if not q:
+        return QuoteMatch(status="not_found", similarity=0.0)
+
+    pattern, altered = _pattern_for(q)
+    m = pattern.search(src)
+    if m:
+        return QuoteMatch(
+            status="exact_with_alterations" if altered else "exact",
+            similarity=1.0,
+            matched_text=m.group(0),
+            start=m.start(),
+            end=m.end(),
+        )
+
+    return _closest(q, src)
+
+
+def _key(word: str) -> str:
+    return re.sub(r"[^\w']", "", word.lower())
+
+
+def _closest(quote: str, src: str) -> QuoteMatch:
+    """Find the source window most similar to the quote and diff it word by word."""
+    q_words = _ELLIPSIS.sub(" ", _BRACKET.sub(" ", quote)).split()
+    src_tokens = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"\S+", src)]
+    s_words = [t[0] for t in src_tokens]
+    if not q_words or not s_words:
+        return QuoteMatch(status="not_found", similarity=0.0)
+
+    # Compare on word keys (lowercase, punctuation stripped) so "obeyed," vs "obeyed" is not a
+    # difference in the search; the diff still shows the original words.
+    s_keys = [_key(w) for w in s_words]
+    q_keys = [_key(w) for w in q_words]
+
+    matcher = difflib.SequenceMatcher(None, s_keys, q_keys, autojunk=False)
+    anchor = matcher.find_longest_match(0, len(s_keys), 0, len(q_keys))
+    if anchor.size == 0:
+        return QuoteMatch(status="not_found", similarity=0.0)
+
+    # Align the window so the anchored words line up, then search nearby bounds for the best fit.
+    start = max(0, anchor.a - anchor.b)
+    end = min(len(s_keys), start + len(q_keys))
+    # Score = share of the quote's words found in the window (so the window covers the whole quote),
+    # lightly penalizing windows much longer or shorter than the quote.
+    best_score, best_ratio, best = -1.0, 0.0, (start, max(start + 1, end))
+    for lo in range(max(0, start - 4), min(len(s_keys), start + 4)):
+        for hi in range(max(lo + 1, end - 4), min(len(s_keys), end + 4) + 1):
+            sm = difflib.SequenceMatcher(None, s_keys[lo:hi], q_keys, autojunk=False)
+            matched = sum(b.size for b in sm.get_matching_blocks())
+            score = matched / len(q_keys) - 0.01 * abs((hi - lo) - len(q_keys))
+            if score > best_score:
+                best_score, best_ratio, best = score, sm.ratio(), (lo, hi)
+
+    lo, hi = best
+    if best_ratio < _MIN_SIMILARITY_FOR_MISMATCH:
+        return QuoteMatch(status="not_found", similarity=round(best_ratio, 3))
+
+    diff_lines: list[str] = []
+    ops = difflib.SequenceMatcher(
+        None, s_keys[lo:hi], q_keys, autojunk=False
+    ).get_opcodes()
+    for tag, i1, i2, j1, j2 in ops:
+        if tag in ("replace", "delete"):
+            diff_lines += [f"-{w}" for w in s_words[lo + i1 : lo + i2]]
+        if tag in ("replace", "insert"):
+            diff_lines += [f"+{w}" for w in q_words[j1:j2]]
+    diff = "\n".join(diff_lines)
+    char_start = src_tokens[lo][1]
+    char_end = src_tokens[hi - 1][2]
+    return QuoteMatch(
+        status="mismatch",
+        similarity=round(best_ratio, 3),
+        matched_text=src[char_start:char_end],
+        start=char_start,
+        end=char_end,
+        diff=diff,
+    )
