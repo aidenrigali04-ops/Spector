@@ -18,7 +18,7 @@ export function Greeting({ name }: { name?: string }) {
     () => "Welcome",
   );
   return (
-    <h1 className="text-center text-3xl font-medium tracking-tight md:text-4xl">
+    <h1 className="text-center font-serif text-[32px] leading-10 font-medium tracking-tight">
       {greeting}
       {name ? `, ${name}` : ""}
     </h1>

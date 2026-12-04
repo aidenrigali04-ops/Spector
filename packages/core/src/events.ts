@@ -53,6 +53,10 @@ export const RunEvent = z.discriminatedUnion("type", [
     kind: CheckKind,
     outcome: CheckOutcome,
     reason: z.string(),
+    /** Source text the check compared against (shown in the panel and the report). */
+    evidenceText: z.string().optional(),
+    /** The text as the document quoted it, for quote checks. */
+    quotedText: z.string().optional(),
   }),
   z.object({ ...base, type: z.literal("badge_assigned"), citationId: z.string(), badge: Badge }),
   z.object({ ...base, type: z.literal("claim_repaired"), claimId: z.string(), attempt: z.number().int().positive() }),

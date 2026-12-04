@@ -104,7 +104,25 @@ body {
   animation: spector-shimmer 2.4s linear infinite;
 }
 
+/* Popovers and menus: a short fade so the change is visible, never decorative. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
   .thinking-shimmer {
     animation: none;
     color: var(--muted);

@@ -6,29 +6,40 @@ import { clsx } from "clsx";
  * The trust badge shown on every authority. Never color alone: icon + word, so it reads in
  * grayscale print and for color-blind users (PLAN.md §4, product doc "Trust colors").
  */
-const BADGE_UI: Record<Badge, { label: string; Icon: LucideIcon; className: string; description: string }> = {
+export const BADGE_UI: Record<
+  Badge,
+  { label: string; Icon: LucideIcon; className: string; text: string; dot: string; description: string }
+> = {
   verified: {
     label: "Verified",
     Icon: ShieldCheck,
     className: "bg-trust-verified-bg text-trust-verified",
+    text: "text-trust-verified",
+    dot: "bg-trust-verified",
     description: "Every check passed. No negative treatment found in Spector's sources.",
   },
   caution: {
     label: "Check",
     Icon: ShieldAlert,
     className: "bg-trust-caution-bg text-trust-caution",
+    text: "text-trust-caution",
+    dot: "bg-trust-caution",
     description: "Found, but limited: negative treatment, partial support, or the reviewers were not certain.",
   },
   unverified: {
     label: "Problem",
     Icon: ShieldX,
     className: "bg-trust-unverified-bg text-trust-unverified",
+    text: "text-trust-unverified",
+    dot: "bg-trust-unverified",
     description: "Could not be verified, or a check failed (fake case, misquote, or unsupported claim).",
   },
   out_of_coverage: {
     label: "Not covered",
     Icon: ShieldQuestionMark,
     className: "bg-trust-grey-bg text-trust-grey",
+    text: "text-trust-grey",
+    dot: "bg-trust-grey",
     description: "Outside Spector's verified coverage. This is not a finding that the authority is wrong.",
   },
 };

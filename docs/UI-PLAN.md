@@ -234,17 +234,19 @@ The **free citation checker** (Phase 2) is the launch product, so its path is tu
 
 ---
 
-## 12. Friction audit of the current shell (fix as each phase ships)
+## 12. Friction audit of the shell
 
-| # | Friction now | Fix | When |
+| # | Friction | Fix | Status |
 |---|---|---|---|
-| 1 | Suggestion chips only paste text into the pill, which adds a step | Chips start the flow (§5) | Phase 2 |
-| 2 | Model and jurisdiction are native selects in the top bar, far from where you type, with long option labels | Move them into the pill footer as chips with custom popovers (§5) | Phase 2 |
-| 3 | Jurisdiction is a manual choice | Infer it, show it as an editable chip | Phase 2 |
-| 4 | "Team Rooms" shows for users with no team | Hide it until the user joins an org | Phase 3 |
-| 5 | Learn is the default for everyone | Default by Space: Courses → Learn, Matters → Work, home → persona | Phase 3 |
-| 6 | No drop target or paste detection | Window-wide drop and paste-to-check (§5) | Phase 2 |
-| 7 | The rail can't collapse yet | 64px icon rail, state remembered | Phase 3 |
+| 1 | Suggestion chips only pasted text into the pill, which added a step | Chips start the flow (§5) | Done |
+| 2 | Model and jurisdiction were native selects in the top bar, far from where you type | Moved into the pill footer as menus (§5) | Done |
+| 3 | Jurisdiction was a manual choice | Inferred from the question, shown as an editable chip | Done |
+| 4 | "Team Rooms" showed for users with no team | Hidden until the user joins an org | Done |
+| 5 | Learn was the default for everyone | Default by persona now; by Space (Courses → Learn, Matters → Work) when Spaces ship | Partly done |
+| 6 | No drop target or paste detection | Window-wide drop and paste-to-check (§5) | Done |
+| 7 | The rail couldn't collapse | 64px icon rail, state remembered | Done |
+
+**Built so far (2026-12-04):** app frame, prompt pill, model and jurisdiction menus, `/` actions, citation chip with hover card, verification strip, quote diff, live panel with the scrubbable timeline, and a labeled sample run. All of them are shown on `/internal/design`. Still to come: the doc canvas, Review Table and Tracker (their phases), `@` Vault mentions, voice, ⌘K search, and Playwright + axe tests with the first real flow (Phase 2).
 
 ---
 

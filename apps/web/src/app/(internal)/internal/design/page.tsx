@@ -1,5 +1,10 @@
+import { CitationChip } from "@/components/citation-chip";
+import { QuoteDiff } from "@/components/check-list";
+import { RunPanel } from "@/components/run-panel";
 import { BADGE_DESCRIPTIONS, TrustBadge } from "@/components/trust-badge";
-import { Badge } from "@spector/core";
+import { VerificationStrip } from "@/components/verification-strip";
+import { sampleRunEvents } from "@/lib/sample-run";
+import { Badge, reduceRun } from "@spector/core";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = { title: "Design system", robots: { index: false } };
@@ -8,6 +13,10 @@ const SWATCHES = ["bg", "surface", "surface-2", "text", "muted", "border", "acce
 
 /** Internal reference page for the team: tokens and trust badges in light and dark. */
 export default function DesignPage() {
+  const events = sampleRunEvents();
+  const run = reduceRun(events);
+  const cite = (id: string) => run.citations.find((c) => c.id === id)!;
+
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-10 px-6 py-12">
       <header>
@@ -26,6 +35,36 @@ export default function DesignPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Answer with verification (sample)</h2>
+        <p className="text-sm text-muted">The strip comes first. Hover or focus a citation to see its checks.</p>
+        <article className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border bg-surface p-5">
+          <VerificationStrip run={run} />
+          <p className="font-serif text-[17px] leading-7">
+            A defendant owes a duty only to people within the zone of foreseeable risk{" "}
+            <CitationChip citation={cite("palsgraf")} />. Your draft quotes Brown on segregated schools{" "}
+            <CitationChip citation={cite("brown")} />, but one word differs from the opinion. Don&apos;t cite Roe as
+            current law <CitationChip citation={cite("roe")} />.
+          </p>
+        </article>
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Quote diff</h2>
+        <QuoteDiff
+          source="Separate educational facilities are inherently unequal."
+          quoted="Separate educational facilities are always unequal."
+        />
+      </section>
+
+      <section className="flex flex-col gap-3">
+        <h2 className="text-lg font-medium">Live panel: sample run</h2>
+        <p className="text-sm text-muted">Plays at real pace. Drag the timeline to look back; Replay restarts it.</p>
+        <div className="h-[620px] overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface pt-4">
+          <RunPanel events={events} />
+        </div>
       </section>
 
       <section className="flex flex-col gap-3">

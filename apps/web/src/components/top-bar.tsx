@@ -1,80 +1,86 @@
 "use client";
 
-import {
-  DEFAULT_SPECTOR_MODEL,
-  SPECTOR_MODEL_IDS,
-  SPECTOR_MODELS,
-  VERIFICATION_NOTICE,
-  type Mode,
-  type SpectorModelId,
-} from "@spector/core";
+import type { Mode } from "@spector/core";
 import { clsx } from "clsx";
-import { Briefcase, GraduationCap } from "lucide-react";
-import { useState } from "react";
+import { Briefcase, GraduationCap, Menu, PanelRight, PanelRightClose } from "lucide-react";
 
-const JURISDICTIONS = ["Federal", "9th Cir.", "2d Cir.", "New York", "California"] as const;
-
-/** Top bar: Learn/Work toggle, jurisdiction picker, Spector model picker (product doc → Layout). */
-export function TopBar({ defaultMode = "learn" }: { defaultMode?: Mode }) {
-  const [mode, setMode] = useState<Mode>(defaultMode);
-  const [model, setModel] = useState<SpectorModelId>(DEFAULT_SPECTOR_MODEL);
-
+/**
+ * Top bar (UI-PLAN.md §3): only what applies to the whole conversation. Left: where you are.
+ * Right: Learn/Work and the panel toggle. Per-message controls live in the prompt pill.
+ */
+export function TopBar({
+  trail,
+  mode,
+  onModeChange,
+  panelOpen,
+  onTogglePanel,
+  onOpenMenu,
+}: {
+  trail: string[];
+  mode: Mode;
+  onModeChange: (mode: Mode) => void;
+  panelOpen: boolean;
+  onTogglePanel: () => void;
+  onOpenMenu: () => void;
+}) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 md:px-6">
-      <div role="radiogroup" aria-label="Mode" className="flex rounded-full border border-border bg-surface p-1">
-        {(
-          [
-            { id: "learn", label: "Learn", Icon: GraduationCap },
-            { id: "work", label: "Work", Icon: Briefcase },
-          ] as const
-        ).map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={mode === id}
-            onClick={() => setMode(id)}
-            className={clsx(
-              "flex items-center gap-1.5 rounded-full px-3 py-1 text-sm transition-colors",
-              mode === id ? "bg-accent text-accent-fg" : "text-muted hover:text-text",
-            )}
-          >
-            <Icon aria-hidden className="size-3.5" />
-            {label}
-          </button>
-        ))}
+    <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-3 md:px-6">
+      <div className="flex min-w-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={onOpenMenu}
+          aria-label="Open menu"
+          className="flex size-10 items-center justify-center rounded-full text-muted hover:bg-surface-2 md:hidden"
+        >
+          <Menu className="size-5" />
+        </button>
+        <nav aria-label="Breadcrumb" className="min-w-0">
+          <ol className="flex min-w-0 items-center gap-1.5 text-sm">
+            {trail.map((t, i) => (
+              <li key={`${t}-${i}`} className={clsx("truncate", i === trail.length - 1 ? "font-medium" : "text-muted")}>
+                {i > 0 ? <span aria-hidden className="mr-1.5 text-muted">/</span> : null}
+                {t}
+              </li>
+            ))}
+          </ol>
+        </nav>
       </div>
 
-      <div className="flex items-center gap-2">
-        <label className="sr-only" htmlFor="jurisdiction">
-          Jurisdiction
-        </label>
-        <select
-          id="jurisdiction"
-          defaultValue="Federal"
-          className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-text"
-        >
-          {JURISDICTIONS.map((j) => (
-            <option key={j}>{j}</option>
+      <div className="flex shrink-0 items-center gap-2">
+        <div role="radiogroup" aria-label="Mode" className="flex rounded-full border border-border bg-surface p-0.5">
+          {(
+            [
+              { id: "learn", label: "Learn", Icon: GraduationCap, hint: "Coaches you to the answer" },
+              { id: "work", label: "Work", Icon: Briefcase, hint: "Gives you the answer" },
+            ] as const
+          ).map(({ id, label, Icon, hint }) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={mode === id}
+              title={hint}
+              onClick={() => onModeChange(id)}
+              className={clsx(
+                "flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent",
+                mode === id ? "bg-text text-bg" : "text-muted hover:text-text",
+              )}
+            >
+              <Icon aria-hidden className="size-3.5" />
+              {label}
+            </button>
           ))}
-        </select>
-
-        <label className="sr-only" htmlFor="spector-model">
-          Model
-        </label>
-        <select
-          id="spector-model"
-          value={model}
-          onChange={(e) => setModel(e.target.value as SpectorModelId)}
-          title={VERIFICATION_NOTICE}
-          className="rounded-full border border-border bg-surface px-3 py-1.5 text-sm text-text"
+        </div>
+        <button
+          type="button"
+          onClick={onTogglePanel}
+          aria-pressed={panelOpen}
+          aria-label={panelOpen ? "Close verification panel (⌘.)" : "Open verification panel (⌘.)"}
+          title="Verification panel (⌘.)"
+          className="flex size-10 items-center justify-center rounded-full text-muted hover:bg-surface-2 hover:text-text"
         >
-          {SPECTOR_MODEL_IDS.map((id) => (
-            <option key={id} value={id}>
-              {SPECTOR_MODELS[id].name} — {SPECTOR_MODELS[id].tagline}
-            </option>
-          ))}
-        </select>
+          {panelOpen ? <PanelRightClose className="size-5" /> : <PanelRight className="size-5" />}
+        </button>
       </div>
     </header>
   );
