@@ -14,7 +14,7 @@ This is the layout, component and interaction spec for every Spector surface. It
 2. **Controls sit where the hand already is.** Per-message choices (model, jurisdiction, attachments) live in the prompt pill, not in a distant top bar (Fitts's law).
 3. **Infer first, ask last.** Jurisdiction, Learn/Work mode, persona and "is this a brief?" are inferred, then shown as editable chips. Nothing is asked before the first result.
 4. **Show the work, don't make people read it.** The Manus-style live panel shows each step as it happens. It's one click away, collapsed by default for quick answers and opened automatically for verification runs.
-5. **Calm by default.** Parchment, ink and one accent. Trust colors (green, amber, red, grey) are reserved for citation status and never used decoratively. Space separates groups; borders are the exception.
+5. **Calm by default.** Ink on white and one brand color. Trust colors (green, amber, red, grey) are reserved for citation status and never used decoratively. Space separates groups; borders are the exception.
 
 ---
 
@@ -90,7 +90,7 @@ Implemented in [globals.css](../apps/web/src/app/globals.css); this section is t
 
 **Elevation:** two levels only. Resting cards use a 1px border and no shadow; floating layers (pill, menus, hover cards) use one soft shadow. No nested cards beyond two levels.
 
-**Color:** parchment `--bg`, white `--surface`, ink `--text`, one accent (deep ink-blue). Trust colors: Verified green, Check amber, Problem red, Not covered grey, each always paired with an icon and a word, never color alone. Dark mode mirrors every token.
+**Color (Ink & Glass):** white `--bg` and `--surface`, ink `--text` (#0B0F1C), and one brand color, Spector Blue #3366EE (#7EA2FF in dark mode), taken from the logo. Spector Blue is the accent and appears only on the primary action and when Spector is working (send, live, thinking). No gradients anywhere. The logo is the flat Spector Blue hexagon with its ribs as a subtle texture; ink and white versions are in `apps/web/public/brand/`. Trust colors: Verified green, Check amber, Problem red, Not covered grey, each always paired with an icon and a word, never color alone. Dark mode mirrors every token.
 
 **Motion:** 150ms for hover and press, 200ms for panels (ease-out), a shimmer only on "thinking" text. Everything respects `prefers-reduced-motion`.
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useSyncExternalStore } from "react";
 
 function partOfDay(hour: number): string {
@@ -18,9 +19,12 @@ export function Greeting({ name }: { name?: string }) {
     () => "Welcome",
   );
   return (
-    <h1 className="text-center font-serif text-[32px] leading-10 font-medium tracking-tight">
-      {greeting}
-      {name ? `, ${name}` : ""}
+    <h1 className="flex items-center justify-center gap-3 text-center font-serif text-[32px] leading-10 font-medium tracking-tight">
+      <Image src="/brand/spector-logo.png" alt="" width={40} height={40} priority className="size-10 shrink-0" />
+      <span>
+        {greeting}
+        {name ? `, ${name}` : ""}
+      </span>
     </h1>
   );
 }
