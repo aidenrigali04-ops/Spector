@@ -1,0 +1,11 @@
+# Cite-check prompt versions
+
+Each prompt carries a version constant. Change the prompt text, bump the constant and add a line here in the same commit. Re-run the cite-check evals before relying on a new version.
+
+## Support (`support.ts`, `SUPPORT_PROMPT_VERSION`)
+
+- `2026-12-05.1`: first version. Reviews whether an opinion supports the proposition a brief cites it for. Opinion, proposition and citation are wrapped as data. Verdicts match `ClaimAudit`. The supporting quote must be copied character for character.
+
+## Treatment (`treatment.ts`, `TREATMENT_PROMPT_VERSION`)
+
+- `2026-12-05.1`: first version. Classifies one search snippet as negative, neutral or unclear for the cited case only. A snippet that does not mention the cited case is neutral. The cited case name and the snippet are wrapped as data.
