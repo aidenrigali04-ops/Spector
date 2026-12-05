@@ -73,3 +73,104 @@ def test_fabricated_quote_is_not_found():
 
 def test_empty_quote_is_not_found():
     assert match_quote('""', PALSGRAF).status == "not_found"
+
+
+def _client():
+    from fastapi.testclient import TestClient
+
+    from spector_verify.app import app
+
+    return TestClient(app)
+
+
+TWO_PAGES = [
+    {"page": 494, "text": "Some earlier text about schools. Education is perhaps the"},
+    {
+        "page": 495,
+        "text": "most important function of state and local governments. We conclude that "
+        "separate is inherently unequal.",
+    },
+]
+
+
+def test_quote_match_returns_page():
+    from spector_verify.quotes import Page, match_quote_in_pages
+
+    r = match_quote_in_pages(
+        "We conclude that separate is inherently unequal.",
+        [Page(**p) for p in TWO_PAGES],
+    )
+    assert r.status == "exact"
+    assert (r.page, r.end_page) == (495, 495)
+
+
+def test_quote_spanning_pages_reports_both():
+    from spector_verify.quotes import Page, match_quote_in_pages
+
+    r = match_quote_in_pages(
+        "Education is perhaps the most important function of state",
+        [Page(**p) for p in TWO_PAGES],
+    )
+    assert r.status == "exact"
+    assert (r.page, r.end_page) == (494, 495)
+
+
+def test_pages_endpoint_matches_with_pages():
+    r = _client().post(
+        "/v1/quotes/match",
+        json={
+            "quote": "We conclude that separate is inherently unequal.",
+            "pages": TWO_PAGES,
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "exact"
+    assert r.json()["page"] == 495
+    assert r.json()["end_page"] == 495
+
+
+def test_source_text_still_accepted_and_has_no_page():
+    r = _client().post(
+        "/v1/quotes/match",
+        json={
+            "quote": "inherently unequal",
+            "source_text": "separate is inherently unequal.",
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["status"] == "exact"
+    assert r.json()["page"] is None
+    assert r.json()["end_page"] is None
+
+
+def test_exactly_one_of_source_text_or_pages_is_required():
+    c = _client()
+    neither = c.post("/v1/quotes/match", json={"quote": "x"})
+    both = c.post(
+        "/v1/quotes/match",
+        json={"quote": "x", "source_text": "x", "pages": TWO_PAGES},
+    )
+    assert neither.status_code == 422
+    assert both.status_code == 422
+
+
+def test_mismatch_on_pages_reports_page_of_closest_passage():
+    from spector_verify.quotes import Page, match_quote_in_pages
+
+    r = match_quote_in_pages(
+        "We conclude that separate is inherently equal.",
+        [Page(**p) for p in TWO_PAGES],
+    )
+    assert r.status == "mismatch"
+    assert r.page == 495
+
+
+def test_not_found_has_no_page():
+    from spector_verify.quotes import Page, match_quote_in_pages
+
+    r = match_quote_in_pages(
+        "Completely unrelated sentence about contracts.",
+        [Page(**p) for p in TWO_PAGES],
+    )
+    assert r.status == "not_found"
+    assert r.page is None and r.end_page is None

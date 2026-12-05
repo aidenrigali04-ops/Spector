@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import type { Badge } from "./badge";
+import { RunEvent, type RunEventInput } from "./events";
+import { reduceRun } from "./run-view";
+import { runSummary } from "./run-summary";
+
+interface Spec {
+  badge?: Badge;
+  kind?: "case" | "statute" | "record" | "other";
+}
+
+function runWith(specs: Array<Badge | Spec>, finish: "done" | "failed" | "running" = "done") {
+  const inputs: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto" }];
+  specs.forEach((spec, i) => {
+    const { badge, kind } = typeof spec === "string" ? { badge: spec, kind: undefined } : spec;
+    inputs.push({ type: "citation_extracted", citationId: `c${i}`, rawText: `${i} U.S. 1`, ...(kind ? { authorityKind: kind } : {}) });
+    if (badge) inputs.push({ type: "badge_assigned", citationId: `c${i}`, badge });
+  });
+  if (finish === "done") inputs.push({ type: "run_completed", durationMs: 1 });
+  if (finish === "failed") inputs.push({ type: "run_failed", error: "boom" });
+  return reduceRun(inputs.map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: "2026-12-04T10:00:00.000Z" })));
+}
+
+const rep = (badge: Badge, n: number): Badge[] => Array.from({ length: n }, () => badge);
+const AT = "2026-12-04T15:30:00.000Z";
+
+describe("runSummary", () => {
+  it("summarises the 30-citation example", () => {
+    const view = runWith([...rep("unverified", 2), ...rep("caution", 3), ...rep("out_of_coverage", 1), ...rep("verified", 24)]);
+    expect(runSummary(view, AT)).toBe("30 citations: 2 problems, 3 need review, 1 not covered, 24 verified · checked Dec 4, 2026");
+  });
+
+  it("omits zero-count parts", () => {
+    expect(runSummary(runWith(rep("verified", 5)), AT)).toBe("5 citations: 5 verified · checked Dec 4, 2026");
+    expect(runSummary(runWith([...rep("unverified", 1), ...rep("verified", 1)]), AT)).toBe(
+      "2 citations: 1 problem, 1 verified · checked Dec 4, 2026",
+    );
+  });
+
+  it("says so when no case citations were found", () => {
+    expect(runSummary(runWith([]), AT)).toBe("No case citations found");
+  });
+
+  it("counts only case citations and appends the rest as not covered", () => {
+    const view = runWith([...rep("verified", 2), "caution", { badge: "out_of_coverage", kind: "statute" }, { kind: "record" }]);
+    expect(runSummary(view, AT)).toBe("3 citations: 1 needs review, 2 verified · 2 other citations not covered · checked Dec 4, 2026");
+    const one = runWith(["verified", { badge: "out_of_coverage", kind: "statute" }]);
+    expect(runSummary(one, AT)).toBe("1 citation: 1 verified · 1 other citation not covered · checked Dec 4, 2026");
+  });
+
+  it("treats a statutes-only run as having no case citations", () => {
+    const view = runWith([{ badge: "out_of_coverage", kind: "statute" }, { badge: "out_of_coverage", kind: "statute" }]);
+    expect(runSummary(view, AT)).toBe("No case citations found · 2 other citations not covered");
+    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }]), AT)).toBe(
+      "No case citations found · 1 other citation not covered",
+    );
+  });
+
+  it("is empty while the run is idle or running", () => {
+    expect(runSummary(runWith(["verified"], "running"), AT)).toBe("");
+    expect(runSummary(reduceRun([]), AT)).toBe("");
+  });
+
+  it("keeps the counts of a failed run but never claims there were no case citations", () => {
+    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 problem, 1 verified · checked Dec 4, 2026");
+    expect(runSummary(runWith([], "failed"), AT)).toBe("");
+    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }], "failed"), AT)).toBe("1 other citation not covered");
+  });
+
+  it("says 'not checked' for citations a finished run never badged", () => {
+    expect(runSummary(runWith([{}, {}, "verified"]), AT)).toBe("3 citations: 2 not checked, 1 verified · checked Dec 4, 2026");
+  });
+});

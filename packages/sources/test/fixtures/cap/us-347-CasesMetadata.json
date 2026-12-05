@@ -1,0 +1,312 @@
+[
+  {
+    "id": 11301312,
+    "name": "BARSKY v. BOARD OF REGENTS OF THE UNIVERSITY OF THE STATE OF NEW YORK",
+    "name_abbreviation": "Barsky v. Board of Regents of the University of the State of New York",
+    "decision_date": "1954-04-26",
+    "docket_number": "No. 69",
+    "first_page": "442",
+    "last_page": "474",
+    "citations": [
+      {
+        "type": "official",
+        "cite": "347 U.S. 442"
+      },
+      {
+        "type": "parallel",
+        "cite": "98 L. Ed. 2d 829"
+      },
+      {
+        "type": "parallel",
+        "cite": "74 S. Ct. 650"
+      },
+      {
+        "type": "vendor",
+        "cite": "1954 U.S. LEXIS 2168"
+      },
+      {
+        "type": "vendor",
+        "cite": "SCDB 1953-067"
+      }
+    ],
+    "court": {
+      "name_abbreviation": "U.S.",
+      "id": 9009,
+      "name": "Supreme Court of the United States"
+    },
+    "jurisdiction": {
+      "id": 39,
+      "name_long": "United States",
+      "name": "U.S."
+    },
+    "analysis": {
+      "cardinality": 1973,
+      "char_count": 60611,
+      "ocr_confidence": 0.694,
+      "pagerank": {
+        "raw": 0.0000013364434810216604,
+        "percentile": 0.9898760506886695
+      },
+      "sha256": "19093e907a9f6bc985f3b97170383b331602ad6a1c1768f4d97d804dcc5fdfe1",
+      "simhash": "1:6a6bc4423f23d2f9",
+      "word_count": 9974
+    },
+    "last_updated": "2024-02-27T20:17:26.087665+00:00",
+    "provenance": {
+      "date_added": "2019-08-29",
+      "source": "Harvard",
+      "batch": "2018"
+    },
+    "file_name": "0442-01",
+    "first_page_order": 516,
+    "last_page_order": 548
+  },
+  {
+    "id": 11301350,
+    "name": "HERNANDEZ v. TEXAS",
+    "name_abbreviation": "Hernandez v. Texas",
+    "decision_date": "1954-05-03",
+    "docket_number": "No. 406",
+    "first_page": "475",
+    "last_page": "482",
+    "citations": [
+      {
+        "type": "official",
+        "cite": "347 U.S. 475"
+      },
+      {
+        "type": "parallel",
+        "cite": "98 L. Ed. 2d 866"
+      },
+      {
+        "type": "parallel",
+        "cite": "74 S. Ct. 667"
+      },
+      {
+        "type": "vendor",
+        "cite": "1954 U.S. LEXIS 2128"
+      },
+      {
+        "type": "vendor",
+        "cite": "SCDB 1953-068"
+      }
+    ],
+    "court": {
+      "name_abbreviation": "U.S.",
+      "id": 9009,
+      "name": "Supreme Court of the United States"
+    },
+    "jurisdiction": {
+      "id": 39,
+      "name_long": "United States",
+      "name": "U.S."
+    },
+    "analysis": {
+      "cardinality": 753,
+      "char_count": 13433,
+      "ocr_confidence": 0.708,
+      "pagerank": {
+        "raw": 0.000005009148126424337,
+        "percentile": 0.998847423150925
+      },
+      "sha256": "d2b6931a3f03f9ca36a732778cbac1c255a8f3cefdcac264aa2f4308e3c8e17a",
+      "simhash": "1:ef99991344215b5a",
+      "word_count": 2262
+    },
+    "last_updated": "2024-02-27T20:17:26.087665+00:00",
+    "provenance": {
+      "date_added": "2019-08-29",
+      "source": "Harvard",
+      "batch": "2018"
+    },
+    "file_name": "0475-01",
+    "first_page_order": 549,
+    "last_page_order": 556
+  },
+  {
+    "id": 11301409,
+    "name": "BROWN et al. v. BOARD OF EDUCATION OF TOPEKA et al.",
+    "name_abbreviation": "Brown v. Board of Education",
+    "decision_date": "1954-05-17",
+    "docket_number": "NO. 1",
+    "first_page": "483",
+    "last_page": "496",
+    "citations": [
+      {
+        "type": "official",
+        "cite": "347 U.S. 483"
+      },
+      {
+        "type": "parallel",
+        "cite": "98 L. Ed. 2d 873"
+      },
+      {
+        "type": "parallel",
+        "cite": "74 S. Ct. 686"
+      },
+      {
+        "type": "vendor",
+        "cite": "1954 U.S. LEXIS 2094"
+      },
+      {
+        "type": "vendor",
+        "cite": "SCDB 1953-069"
+      }
+    ],
+    "court": {
+      "name_abbreviation": "U.S.",
+      "id": 9009,
+      "name": "Supreme Court of the United States"
+    },
+    "jurisdiction": {
+      "id": 39,
+      "name_long": "United States",
+      "name": "U.S."
+    },
+    "analysis": {
+      "cardinality": 1190,
+      "char_count": 26824,
+      "ocr_confidence": 0.664,
+      "pagerank": {
+        "raw": 0.00002487471564719578,
+        "percentile": 0.9998928508959403
+      },
+      "sha256": "62aac86a55c144f7f4daa5b58aef9d99735ad5191c0c4e7b63608714ee7ae992",
+      "simhash": "1:d88e7c45b500e8db",
+      "word_count": 4382
+    },
+    "last_updated": "2024-02-27T20:17:26.087665+00:00",
+    "provenance": {
+      "date_added": "2019-08-29",
+      "source": "Harvard",
+      "batch": "2018"
+    },
+    "file_name": "0483-01",
+    "first_page_order": 557,
+    "last_page_order": 570
+  },
+  {
+    "id": 11301453,
+    "name": "BOLLING et al. v. SHARPE et al.",
+    "name_abbreviation": "Bolling v. Sharpe",
+    "decision_date": "1954-05-17",
+    "docket_number": "No. 8",
+    "first_page": "497",
+    "last_page": "500",
+    "citations": [
+      {
+        "type": "official",
+        "cite": "347 U.S. 497"
+      },
+      {
+        "type": "parallel",
+        "cite": "98 L. Ed. 2d 884"
+      },
+      {
+        "type": "parallel",
+        "cite": "74 S. Ct. 693"
+      },
+      {
+        "type": "vendor",
+        "cite": "1954 U.S. LEXIS 2095"
+      },
+      {
+        "type": "vendor",
+        "cite": "SCDB 1953-070"
+      }
+    ],
+    "court": {
+      "name_abbreviation": "U.S.",
+      "id": 9009,
+      "name": "Supreme Court of the United States"
+    },
+    "jurisdiction": {
+      "id": 39,
+      "name_long": "United States",
+      "name": "U.S."
+    },
+    "analysis": {
+      "cardinality": 386,
+      "char_count": 5137,
+      "ocr_confidence": 0.654,
+      "pagerank": {
+        "raw": 0.0000134886973874832,
+        "percentile": 0.9997380156140377
+      },
+      "sha256": "580c3a8321ee5b011f92582b22f0dee9cb49b097e71ae4762a0e0661871afa26",
+      "simhash": "1:2e0781dca74be568",
+      "word_count": 861
+    },
+    "last_updated": "2024-02-27T20:17:26.087665+00:00",
+    "provenance": {
+      "date_added": "2019-08-29",
+      "source": "Harvard",
+      "batch": "2018"
+    },
+    "file_name": "0497-01",
+    "first_page_order": 571,
+    "last_page_order": 574
+  },
+  {
+    "id": 11301498,
+    "name": "CAPITAL SERVICE, INC. et al. v. NATIONAL LABOR RELATIONS BOARD",
+    "name_abbreviation": "Capital Service, Inc. v. National Labor Relations Board",
+    "decision_date": "1954-05-17",
+    "docket_number": "No. 398",
+    "first_page": "501",
+    "last_page": "506",
+    "citations": [
+      {
+        "type": "official",
+        "cite": "347 U.S. 501"
+      },
+      {
+        "type": "parallel",
+        "cite": "98 L. Ed. 2d 887"
+      },
+      {
+        "type": "parallel",
+        "cite": "74 S. Ct. 699"
+      },
+      {
+        "type": "vendor",
+        "cite": "1954 U.S. LEXIS 2663"
+      },
+      {
+        "type": "vendor",
+        "cite": "SCDB 1953-071"
+      }
+    ],
+    "court": {
+      "name_abbreviation": "U.S.",
+      "id": 9009,
+      "name": "Supreme Court of the United States"
+    },
+    "jurisdiction": {
+      "id": 39,
+      "name_long": "United States",
+      "name": "U.S."
+    },
+    "analysis": {
+      "cardinality": 511,
+      "char_count": 9129,
+      "ocr_confidence": 0.648,
+      "pagerank": {
+        "raw": 0.0000012064060263939786,
+        "percentile": 0.9878095209411822
+      },
+      "sha256": "70bf8948bae4db5b847def2795001c2c525276bed1c883b5355dacf204cbcdcc",
+      "simhash": "1:b806cba4be5e956d",
+      "word_count": 1537
+    },
+    "last_updated": "2024-02-27T20:17:26.087665+00:00",
+    "provenance": {
+      "date_added": "2019-08-29",
+      "source": "Harvard",
+      "batch": "2018"
+    },
+    "file_name": "0501-01",
+    "first_page_order": 575,
+    "last_page_order": 580
+  }
+]

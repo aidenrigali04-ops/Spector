@@ -6,6 +6,10 @@ import { CheckResult } from "./checks";
 export const SourceKind = z.enum(["opinion", "statute", "regulation", "court_rule", "user_document", "record"]);
 export type SourceKind = z.infer<typeof SourceKind>;
 
+/** What kind of authority a citation points to. Only cases are checked in Phase 1. */
+export const AuthorityKind = z.enum(["case", "statute", "record", "other"]);
+export type AuthorityKind = z.infer<typeof AuthorityKind>;
+
 /**
  * A span of source text with a stable ID. Passages are the only thing the composer may cite
  * (PLAN.md §3.4 rule 1: "closed-book is forbidden").

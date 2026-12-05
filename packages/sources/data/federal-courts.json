@@ -1,0 +1,1996 @@
+{
+  "source": "https://www.courtlistener.com/api/rest/v4/courts/",
+  "retrievedOn": "2026-12-05",
+  "courts": [
+    {
+      "id": "ag",
+      "name": "United States Attorneys General",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "akb",
+      "name": "United States Bankruptcy Court, D. Alaska",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "akd",
+      "name": "District Court, D. Alaska",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ald",
+      "name": "District Court, D. Alabama",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "almb",
+      "name": "United States Bankruptcy Court, M.D. Alabama",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "almd",
+      "name": "District Court, M.D. Alabama",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "alnb",
+      "name": "United States Bankruptcy Court, N.D. Alabama",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "alnd",
+      "name": "District Court, N.D. Alabama",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "alsb",
+      "name": "United States Bankruptcy Court, S.D. Alabama",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "alsd",
+      "name": "District Court, S.D. Alabama",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "arb",
+      "name": "United States Bankruptcy Court, D. Arizona",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ard",
+      "name": "United States District Court for the District of Arkansas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "areb",
+      "name": "United States Bankruptcy Court, E.D. Arkansas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ared",
+      "name": "District Court, E.D. Arkansas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "arwb",
+      "name": "United States Bankruptcy Court, W.D. Arkansas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "arwd",
+      "name": "District Court, W.D. Arkansas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "asbca",
+      "name": "Armed Services Board of Contract Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "azd",
+      "name": "District Court, D. Arizona",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "bap1",
+      "name": "Bankruptcy Appellate Panel of the First Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bap10",
+      "name": "Bankruptcy Appellate Panel of the Tenth Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bap2",
+      "name": "Bankruptcy Appellate Panel of the Second Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bap6",
+      "name": "Bankruptcy Appellate Panel of the Sixth Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bap8",
+      "name": "United States Bankruptcy Appellate Panel for the Eighth Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bap9",
+      "name": "United States Bankruptcy Appellate Panel for the Ninth Circuit",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bapma",
+      "name": "Bankruptcy Appellate Panel of Massachusetts",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bapme",
+      "name": "Bankruptcy Appellate Panel, D. Maine",
+      "jurisdiction": "FBP"
+    },
+    {
+      "id": "bia",
+      "name": "Board of Immigration Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "bpai",
+      "name": "Board of Patent Appeals and Interferences",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "bta",
+      "name": "United States Board of Tax Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "bva",
+      "name": "Board of Veterans' Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "ca1",
+      "name": "Court of Appeals for the First Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca10",
+      "name": "Court of Appeals for the Tenth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca11",
+      "name": "Court of Appeals for the Eleventh Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca2",
+      "name": "Court of Appeals for the Second Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca3",
+      "name": "Court of Appeals for the Third Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca4",
+      "name": "Court of Appeals for the Fourth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca5",
+      "name": "Court of Appeals for the Fifth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca6",
+      "name": "Court of Appeals for the Sixth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca7",
+      "name": "Court of Appeals for the Seventh Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca8",
+      "name": "Court of Appeals for the Eighth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ca9",
+      "name": "Court of Appeals for the Ninth Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "caca",
+      "name": "Circuit Court for California",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "cacb",
+      "name": "United States Bankruptcy Court, C.D. California",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "cacd",
+      "name": "District Court, C.D. California",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "cadc",
+      "name": "Court of Appeals for the D.C. Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "caeb",
+      "name": "United States Bankruptcy Court, E.D. California",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "caed",
+      "name": "District Court, E.D. California",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "cafc",
+      "name": "Court of Appeals for the Federal Circuit",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "californiad",
+      "name": "District Court, D. California",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "canalzoned",
+      "name": "District Court, Canal Zone",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "canb",
+      "name": "United States Bankruptcy Court, N.D. California",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "cand",
+      "name": "District Court, N.D. California",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "casb",
+      "name": "United States Bankruptcy Court, S.D. California",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "casd",
+      "name": "District Court, S.D. California",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "cavc",
+      "name": "United States Court of Appeals for Veterans Claims",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "cbca",
+      "name": "Civilian Board of Contract Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "cc",
+      "name": "United States Court of Claims",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "ccpa",
+      "name": "Court of Customs and Patent Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "circtcapefearnc",
+      "name": "U.S. Circuit Court District of Cape Fear (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdal",
+      "name": "U.S. Circuit Court for the District of Alabama",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdalb",
+      "name": "U.S. Circuit Court District of Albemarle (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdalbanyny",
+      "name": "U.S. Circuit Court for the District of Albany New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdar",
+      "name": "U.S. Circuit Court for the District of Arkansas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdca",
+      "name": "U.S. Circuit Court for the District of California",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdco",
+      "name": "U.S. Circuit Court for the District of Colorado",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdct",
+      "name": "U.S. Circuit Court for the District of Connecticut",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtddc",
+      "name": "U.S. Circuit Court for the District of District of Columbia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdedenton",
+      "name": "U.S. Circuit Court District of Edenton (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdel",
+      "name": "U.S. Circuit Court for the District of Delaware",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdga",
+      "name": "U.S. Circuit Court for the District of Georgia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdia",
+      "name": "U.S. Circuit Court for the District of Iowa",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdid",
+      "name": "U.S. Circuit Court for the District of Idaho",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdil",
+      "name": "U.S. Circuit Court for the District of Illinois",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdin",
+      "name": "U.S. Circuit Court for the District of Indiana",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdks",
+      "name": "U.S. Circuit Court for the District of Kansas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdky",
+      "name": "U.S. Circuit Court for the District of Kentucky",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdla",
+      "name": "U.S. Circuit Court for the District of Louisiana",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdma",
+      "name": "U.S. Circuit Court for the District of Massachusetts",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdmd",
+      "name": "U.S. Circuit Court for the District of Maryland",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdme",
+      "name": "U.S. Circuit Court for the District of Maine",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdmi",
+      "name": "U.S. Circuit Court for the District of Michigan",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdmn",
+      "name": "U.S. Circuit Court for the District of Minnesota",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdmo",
+      "name": "U.S. Circuit Court for the District of Missouri",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdms",
+      "name": "U.S. Circuit Court for the District of Mississippi",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdmt",
+      "name": "U.S. Circuit Court for the District of Montana",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdnd",
+      "name": "U.S. Circuit Court for the District of North Dakota",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdne",
+      "name": "U.S. Circuit Court for the District of Nebraska",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdnewbern",
+      "name": "U.S. Circuit Court District of New Bern (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdnh",
+      "name": "U.S. Circuit Court for the District of New Hampshire",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdnj",
+      "name": "U.S. Circuit Court for the District of New Jersey",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdnv",
+      "name": "U.S. Circuit Court for the District of Nevada",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdoh",
+      "name": "U.S. Circuit Court for the District of Ohio",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdor",
+      "name": "U.S. Circuit Court for the District of Oregon",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdpa",
+      "name": "U.S. Circuit Court for the District of Pennsylvania",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdpamptico",
+      "name": "U.S. Circuit Court District of Pamptico (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdri",
+      "name": "U.S. Circuit Court for the District of Rhode Island",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdsc",
+      "name": "U.S. Circuit Court for the District of South Carolina",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdsd",
+      "name": "U.S. Circuit Court for the District of South Dakota",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdterrar",
+      "name": "U.S. Circuit Court for the District of Territory of Arkansas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdtx",
+      "name": "U.S. Circuit Court for the District of Texas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdut",
+      "name": "U.S. Circuit Court for the District of Utah",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdva",
+      "name": "U.S. Circuit Court for the District of Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdvt",
+      "name": "U.S. Circuit Court for the District of Vermont",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdwa",
+      "name": "U.S. Circuit Court for the District of Washington",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdwi",
+      "name": "U.S. Circuit Court for the District of Wisconsin",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdwilm",
+      "name": "U.S. Circuit Court District of Wilmington (North Carolina)",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdwv",
+      "name": "U.S. Circuit Court for the District of West Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtdwy",
+      "name": "U.S. Circuit Court for the District of Wyoming",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedar",
+      "name": "U.S. Circuit Court for the District of Eastern Arkansas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedil",
+      "name": "U.S. Circuit Court for the Eastern District of Illinois",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedky",
+      "name": "U.S. Circuit Court for the District of Eastern Kentucky",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedla",
+      "name": "U.S. Circuit Court for the District of Eastern Louisiana",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedmi",
+      "name": "U.S. Circuit Court for the District of Eastern Michigan",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedmo",
+      "name": "U.S. Circuit Court for the District of Eastern Missouri",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtednc",
+      "name": "U.S. Circuit Court for the District of Eastern North Carolina",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedny",
+      "name": "U.S. Circuit Court for the District of Eastern New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedok",
+      "name": "U.S. Circuit Court for the District of Eastern Oklahoma",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedpa",
+      "name": "U.S. Circuit Court for the District of Eastern Pennsylvania",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedsc",
+      "name": "United States Circuit Court for the Eastern District of South Carolina",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedtn",
+      "name": "U.S. Circuit Court for the District of Eastern Tennessee",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedtx",
+      "name": "U.S. Circuit Court for the District of Eastern Texas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedva",
+      "name": "U.S. Circuit Court for the District of Eastern Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedwa",
+      "name": "U.S. Circuit Court for the District of Eastern Washington",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtedwi",
+      "name": "U.S. Circuit Court for the District of Eastern Wisconsin",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtmdal",
+      "name": "U.S. Circuit Court for the District of Middle Alabama",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtmdpa",
+      "name": "U.S. Circuit Court for the District of Middle Pennsylvania",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtmdtn",
+      "name": "U.S. Circuit Court for the District of Middle Tennessee",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtmissterr",
+      "name": "U.S. Circuit Court for the Mississippi Territory",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtnc",
+      "name": "U.S. Circuit Court for the District of North Carolina",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndal",
+      "name": "U.S. Circuit Court for the District of Northern Alabama",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndca",
+      "name": "U.S. Circuit Court for the District of Northern California",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndfl",
+      "name": "United States Circuit Court for the Northern District of Florida",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndga",
+      "name": "U.S. Circuit Court for the Northern District of Georgia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndil",
+      "name": "U.S. Circuit Court for the Northern District of Illnois",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndms",
+      "name": "U.S. Circuit Court for the District of Northern Mississippi",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndny",
+      "name": "U.S. Circuit Court for the District of Northern New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndoh",
+      "name": "U.S. Circuit Court for the District of Northern Ohio",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndtx",
+      "name": "U.S. Circuit Court for the District of Northern Texas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtndwv",
+      "name": "U.S. Circuit Court for the District of Northern West Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtnia",
+      "name": "U.S. Circuit Court for the District of Northern Iowa",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtny",
+      "name": "U.S. Circuit Court for New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdal",
+      "name": "U.S. Circuit Court for the District of Southern Alabama",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdca",
+      "name": "U.S. Circuit Court for the District of Southern California",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdfl",
+      "name": "United States Circuit Court for the Southern District of Florida",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdga",
+      "name": "U.S. Circuit Court for the Southern District of Georgia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdia",
+      "name": "U.S. Circuit Court for the Southern District of Iowa",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdil",
+      "name": "U.S. Circuit Court for the Southern District of Illnois",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdms",
+      "name": "U.S. Circuit Court for the District of Southern Mississippi",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdny",
+      "name": "U.S. Circuit Court for the District of Southern New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdoh",
+      "name": "U.S. Circuit Court for the District of Southern Ohio",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdtex",
+      "name": "U.S. Circuit Court for the District of Southern Texas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtsdwv",
+      "name": "U.S. Circuit Court for the District of Southern West Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circttenn",
+      "name": "U.S. Circuit Court for the District of Tennessee",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdar",
+      "name": "U.S. Circuit Court for the District of Western Arkansas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdky",
+      "name": "U.S. Circuit Court for the District of Western Kentucky",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdla",
+      "name": "U.S. Circuit Court for the District of Western Louisiana",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdmi",
+      "name": "U.S. Circuit Court for the District of Western Michigan",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdmo",
+      "name": "U.S. Circuit Court for the District of Western Missouri",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdnc",
+      "name": "U.S. Circuit Court for the District of Western North Carolina",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdny",
+      "name": "U.S. Circuit Court for the District of Western New York",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdok",
+      "name": "U.S. Circuit Court for the District of Western Oklahoma",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdpa",
+      "name": "U.S. Circuit Court for the District of Western Pennsylvania",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdtex",
+      "name": "U.S. Circuit Court for the District of Western Texas",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdtn",
+      "name": "U.S. Circuit Court for the District of Western Tennessee",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdva",
+      "name": "U.S. Circuit Court for the District of Western Virginia",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdwa",
+      "name": "U.S. Circuit Court for the District of Western Washington",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "circtwdwi",
+      "name": "U.S. Circuit Court for the District of Western Wisconsin",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "cit",
+      "name": "United States Court of International Trade",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "cob",
+      "name": "United States Bankruptcy Court, D. Colorado",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "cod",
+      "name": "District Court, D. Colorado",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "com",
+      "name": "Commerce Court",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "ctappindterr",
+      "name": "Court Of Appeals Of Indian Territory",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "ctb",
+      "name": "United States Bankruptcy Court, D. Connecticut",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ctd",
+      "name": "District Court, D. Connecticut",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "cusc",
+      "name": "United States Customs Court",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "dcb",
+      "name": "United States Bankruptcy Court, District of Columbia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "dcd",
+      "name": "District Court, District of Columbia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "deb",
+      "name": "United States Bankruptcy Court, D. Delaware",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ded",
+      "name": "District Court, D. Delaware",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "deptinterior",
+      "name": "Department of Interior",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "eca",
+      "name": "Emergency Court of Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "fisc",
+      "name": "Foreign Intelligence Surveillance Court",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "fiscr",
+      "name": "Foreign Intelligence Surveillance Court of Review",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "fld",
+      "name": "District Court, D. Florida",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "flmb",
+      "name": "United States Bankruptcy Court, M.D. Florida",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "flmd",
+      "name": "District Court, M.D. Florida",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "flnb",
+      "name": "United States Bankruptcy Court, N.D. Florida",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "flnd",
+      "name": "District Court, N.D. Florida",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "flsb",
+      "name": "United States Bankruptcy Court, S.D. Florida.",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "flsd",
+      "name": "District Court, S.D. Florida",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "gad",
+      "name": "District Court, D. Georgia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "gamb",
+      "name": "United States Bankruptcy Court, M.D. Georgia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "gamd",
+      "name": "District Court, M.D. Georgia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ganb",
+      "name": "United States Bankruptcy Court, N.D. Georgia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "gand",
+      "name": "District Court, N.D. Georgia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "gasb",
+      "name": "United States Bankruptcy Court, S.D. Georgia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "gasd",
+      "name": "District Court, S.D. Georgia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "gub",
+      "name": "United States Bankruptcy Court, D. Guam",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "gud",
+      "name": "District Court, D. Guam",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "hib",
+      "name": "United States Bankruptcy Court, D. Hawaii",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "hid",
+      "name": "District Court, D. Hawaii",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "iad",
+      "name": "District Court, D. Iowa",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ianb",
+      "name": "United States Bankruptcy Court, N.D. Iowa",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "iand",
+      "name": "District Court, N.D. Iowa",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "iasb",
+      "name": "United States Bankruptcy Court, S.D. Iowa",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "iasd",
+      "name": "District Court, S.D. Iowa",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "idb",
+      "name": "United States Bankruptcy Court, D. Idaho",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "idd",
+      "name": "District Court, D. Idaho",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ilcb",
+      "name": "United States Bankruptcy Court, C.D. Illinois",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ilcd",
+      "name": "District Court, C.D. Illinois",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "illinoisd",
+      "name": "District Court, D. Illinois",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "illinoised",
+      "name": "District Court, E.D. Illinois",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ilnb",
+      "name": "United States Bankruptcy Court, N.D. Illinois",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ilnd",
+      "name": "District Court, N.D. Illinois",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ilsb",
+      "name": "United States Bankruptcy Court, S.D. Illinois",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ilsd",
+      "name": "District Court, S.D. Illinois",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "indcirct",
+      "name": "Indiana Circuit Court",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "indianad",
+      "name": "District Court, D. Indiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "innb",
+      "name": "United States Bankruptcy Court, N.D. Indiana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "innd",
+      "name": "District Court, N.D. Indiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "insb",
+      "name": "United States Bankruptcy Court, S.D. Indiana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "insd",
+      "name": "District Court, S.D. Indiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "jpml",
+      "name": "United States Judicial Panel on Multidistrict Litigation",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun",
+      "name": "Circuit Judicial Councils",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun10",
+      "name": "Judicial Council of The Tenth Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun2",
+      "name": "Judicial Council of The Second Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun3",
+      "name": "Judicial Council of The Third Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun5",
+      "name": "Judicial Council of The Fifth Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun6",
+      "name": "Judicial Council of The Sixth Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun7",
+      "name": "Judicial Council of The Seventh Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun8",
+      "name": "Judicial Council of The Eighth Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoun9",
+      "name": "Judicial Council of The Ninth Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "judcoundc",
+      "name": "Judicial Council of the District of Columbia Circuit",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "ksb",
+      "name": "United States Bankruptcy Court, D. Kansas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ksd",
+      "name": "District Court, D. Kansas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "kyd",
+      "name": "District Court, D. Kentucky",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "kyeb",
+      "name": "United States Bankruptcy Court, E.D. Kentucky",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "kyed",
+      "name": "District Court, E.D. Kentucky",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "kywb",
+      "name": "United States Bankruptcy Court, W.D. Kentucky",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "kywd",
+      "name": "District Court, W.D. Kentucky",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "lad",
+      "name": "District Court, D. Louisiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "laeb",
+      "name": "United States Bankruptcy Court, E.D. Louisiana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "laed",
+      "name": "District Court, E.D. Louisiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "lamb",
+      "name": "United States Bankruptcy Court, M.D. Louisiana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "lamd",
+      "name": "District Court, M.D. Louisiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "lawb",
+      "name": "United States Bankruptcy Court, W.D. Louisiana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "lawd",
+      "name": "District Court, W.D. Louisiana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mab",
+      "name": "United States Bankruptcy Court, D. Massachusetts",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mad",
+      "name": "District Court, D. Massachusetts",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mdb",
+      "name": "United States Bankruptcy Court, D. Maryland",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mdd",
+      "name": "District Court, D. Maryland",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "meb",
+      "name": "United States Bankruptcy Court, D. Maine",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "med",
+      "name": "District Court, D. Maine",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "michd",
+      "name": "District Court, D. Michigan",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mieb",
+      "name": "United States Bankruptcy Court, E.D. Michigan",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mied",
+      "name": "District Court, E.D. Michigan",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "missd",
+      "name": "District Court, D. Mississippi",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "miwb",
+      "name": "United States Bankruptcy Court, W.D. Michigan",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "miwd",
+      "name": "District Court, W.D. Michigan",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mnb",
+      "name": "United States Bankruptcy Court, D. Minnesota",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mnd",
+      "name": "District Court, D. Minnesota",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mod",
+      "name": "District Court, D. Missouri",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "moeb",
+      "name": "United States Bankruptcy Court, E.D. Missouri",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "moed",
+      "name": "District Court, E.D. Missouri",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mowb",
+      "name": "United States Bankruptcy Court, W.D. Missouri",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mowd",
+      "name": "District Court, W.D. Missouri",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "msnb",
+      "name": "United States Bankruptcy Court, N.D. Mississippi",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "msnd",
+      "name": "District Court, N.D. Mississippi",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mspb",
+      "name": "Merit Systems Protection Board",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "mssb",
+      "name": "United States Bankruptcy Court, S.D. Mississippi",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mssd",
+      "name": "District Court, S.D. Mississippi",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "mtb",
+      "name": "United States Bankruptcy Court, D. Montana",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "mtd",
+      "name": "District Court, D. Montana",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ncd",
+      "name": "District Court, D. North Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nceb",
+      "name": "United States Bankruptcy Court, E.D. North Carolina",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nced",
+      "name": "District Court, E.D. North Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ncmb",
+      "name": "United States Bankruptcy Court, M.D. North Carolina",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ncmd",
+      "name": "District Court, M.D. North Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ncwb",
+      "name": "United States Bankruptcy Court, W.D. North Carolina",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ncwd",
+      "name": "District Court, W.D. North Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ndb",
+      "name": "United States Bankruptcy Court, D. North Dakota",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ndd",
+      "name": "District Court, D. North Dakota",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nebraskab",
+      "name": "United States Bankruptcy Court, D. Nebraska",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ned",
+      "name": "District Court, D. Nebraska",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nhb",
+      "name": "United States Bankruptcy Court, D. New Hampshire",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nhd",
+      "name": "District Court, D. New Hampshire",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "njb",
+      "name": "United States Bankruptcy Court, D. New Jersey",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "njd",
+      "name": "District Court, D. New Jersey",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nmb",
+      "name": "United States Bankruptcy Court, D. New Mexico",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nmd",
+      "name": "District Court, D. New Mexico",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nmib",
+      "name": "United States Bankruptcy Court, Northern Mariana Islands",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nmid",
+      "name": "District Court, Northern Mariana Islands",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nvb",
+      "name": "United States Bankruptcy Court, D. Nevada",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nvd",
+      "name": "District Court, D. Nevada",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nyd",
+      "name": "District Court, D. New York",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nyeb",
+      "name": "United States Bankruptcy Court, E.D. New York",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nyed",
+      "name": "District Court, E.D. New York",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nynb",
+      "name": "United States Bankruptcy Court, N.D. New York",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nynd",
+      "name": "District Court, N.D. New York",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nysb",
+      "name": "United States Bankruptcy Court, S.D. New York",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nysd",
+      "name": "District Court, S.D. New York",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "nywb",
+      "name": "United States Bankruptcy Court, W.D. New York",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "nywd",
+      "name": "District Court, W.D. New York",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ohiod",
+      "name": "District Court, D. Ohio",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ohnb",
+      "name": "United States Bankruptcy Court, N.D. Ohio",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ohnd",
+      "name": "District Court, N.D. Ohio",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ohsb",
+      "name": "United States Bankruptcy Court, S.D. Ohio",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ohsd",
+      "name": "District Court, S.D. Ohio",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "okd",
+      "name": "United States District Court for the District of Oklahoma",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "okeb",
+      "name": "United States Bankruptcy Court, E.D. Oklahoma",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "oked",
+      "name": "District Court, E.D. Oklahoma",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "oknb",
+      "name": "United States Bankruptcy Court, N.D. Oklahoma",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "oknd",
+      "name": "District Court, N.D. Oklahoma",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "okwb",
+      "name": "United States Bankruptcy Court, W.D. Oklahoma",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "okwd",
+      "name": "District Court, W.D. Oklahoma",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "olc",
+      "name": "Department of Justice Office of Legal Counsel",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "orb",
+      "name": "United States Bankruptcy Court, D. Oregon",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "ord",
+      "name": "District Court, D. Oregon",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "orld",
+      "name": "District Court, Orleans",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "padeptjust",
+      "name": "Pennsylvania Department of Justice",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "paeb",
+      "name": "United States Bankruptcy Court, E.D. Pennsylvania",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "paed",
+      "name": "District Court, E.D. Pennsylvania",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "pamb",
+      "name": "United States Bankruptcy Court, M.D. Pennsylvania",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "pamd",
+      "name": "District Court, M.D. Pennsylvania",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "pawb",
+      "name": "United States Bankruptcy Court, W.D. Pennsylvania",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "pawd",
+      "name": "District Court, W.D. Pennsylvania",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "pennsylvaniad",
+      "name": "District Court, D. Pennsylvania",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "philadeptjust",
+      "name": "Philadelphia Department of Justice",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "prb",
+      "name": "United States Bankruptcy Court, D. Puerto Rico",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "prd",
+      "name": "District Court, D. Puerto Rico",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ptab",
+      "name": "Patent Trial and Appeal Board",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "reglrailreorgct",
+      "name": "Special Court under the Regional Rail Reorganization Act",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "rib",
+      "name": "United States Bankruptcy Court, D. Rhode Island",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "rid",
+      "name": "District Court, D. Rhode Island",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "scb",
+      "name": "United States Bankruptcy Court, D. South Carolina",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "scd",
+      "name": "District Court, D. South Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "scotus",
+      "name": "Supreme Court of the United States",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "sdb",
+      "name": "United States Bankruptcy Court, D. South Dakota",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "sdd",
+      "name": "District Court, D. South Dakota",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "southcarolinaed",
+      "name": "District Court, E.D. South Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "southcarolinawd",
+      "name": "District Court, W.D. South Carolina",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "superctsdfla",
+      "name": "Superior Court, S. D. Florida",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "tax",
+      "name": "United States Tax Court",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "tecoa",
+      "name": "Temporary Emergency Court of Appeals",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "tennessed",
+      "name": "District Court, D. Tennessee",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "tennesseeb",
+      "name": "United States Bankruptcy Court, D. Tennessee",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "texd",
+      "name": "District Court, D. Texas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "tneb",
+      "name": "United States Bankruptcy Court, E.D. Tennessee",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "tned",
+      "name": "District Court, E.D. Tennessee",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "tnmb",
+      "name": "United States Bankruptcy Court, M.D. Tennessee",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "tnmd",
+      "name": "District Court, M.D. Tennessee",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "tnwb",
+      "name": "United States Bankruptcy Court, W.D. Tennessee",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "tnwd",
+      "name": "District Court, W.D. Tennessee",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "ttab",
+      "name": "Trademark Trial and Appeal Board",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "txeb",
+      "name": "United States Bankruptcy Court, E.D. Texas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "txed",
+      "name": "District Court, E.D. Texas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "txnb",
+      "name": "United States Bankruptcy Court, N.D. Texas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "txnd",
+      "name": "District Court, N.D. Texas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "txsb",
+      "name": "United States Bankruptcy Court, S.D. Texas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "txsd",
+      "name": "District Court, S.D. Texas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "txwb",
+      "name": "United States Bankruptcy Court, W.D. Texas",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "txwd",
+      "name": "District Court, W.D. Texas",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "usberlinct",
+      "name": " United States Court of Berlin",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "uscfc",
+      "name": "United States Court of Federal Claims",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "uscirct",
+      "name": "United States Circuit Court",
+      "jurisdiction": "F"
+    },
+    {
+      "id": "usdistct",
+      "name": "United States District Court",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "usjudconfcomdis",
+      "name": "United States Judicial Conference Committee on Judicial Conduct and Disability",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "uslandoffice",
+      "name": "United States Land Office",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "usprovctla",
+      "name": "United States Provisional Court for the State of Louisiana",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "ussurveyor",
+      "name": "United States Surveyor",
+      "jurisdiction": "FS"
+    },
+    {
+      "id": "utb",
+      "name": "United States Bankruptcy Court, D. Utah",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "utd",
+      "name": "District Court, D. Utah",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "vad",
+      "name": "District Court, D. Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "vaeb",
+      "name": "United States Bankruptcy Court, E.D. Virginia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "vaed",
+      "name": "District Court, E.D. Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "vawb",
+      "name": "United States Bankruptcy Court, W.D. Virginia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "vawd",
+      "name": "District Court, W.D. Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "vib",
+      "name": "United States Bankruptcy Court, D. Virgin Islands",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "vid",
+      "name": "District Court, Virgin Islands",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "vtb",
+      "name": "United States Bankruptcy Court, D. Vermont",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "vtd",
+      "name": "District Court, D. Vermont",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "waeb",
+      "name": "United States Bankruptcy Court, E.D. Washington",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "waed",
+      "name": "District Court, E.D. Washington",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "washd",
+      "name": "District Court, D. Washington",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wawb",
+      "name": "United States Bankruptcy Court, W.D. Washington",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wawd",
+      "name": "District Court, W.D. Washington",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wieb",
+      "name": "United States Bankruptcy Court, E.D. Wisconsin",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wied",
+      "name": "District Court, E.D. Wisconsin",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wisd",
+      "name": "District Court, D. Wisconsin",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wiwb",
+      "name": "United States Bankruptcy Court, W.D. Wisconsin",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wiwd",
+      "name": "District Court, W.D. Wisconsin",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wvad",
+      "name": "District Court, D. West Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wvnb",
+      "name": "United States Bankruptcy Court, N.D. West Virginia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wvnd",
+      "name": "District Court, N.D. West Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wvsb",
+      "name": "United States Bankruptcy Court, S.D. West Virginia",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wvsd",
+      "name": "District Court, S.D. West Virginia",
+      "jurisdiction": "FD"
+    },
+    {
+      "id": "wyb",
+      "name": "United States Bankruptcy Court, D. Wyoming",
+      "jurisdiction": "FB"
+    },
+    {
+      "id": "wyd",
+      "name": "District Court, D. Wyoming",
+      "jurisdiction": "FD"
+    }
+  ]
+}

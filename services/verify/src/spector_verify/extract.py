@@ -6,9 +6,10 @@ can hallucinate a citation that is not in the text.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from eyecite import get_citations
+from eyecite import get_citations, resolve_citations
 from eyecite.models import (
     CitationBase,
     FullCaseCitation,
@@ -28,6 +29,10 @@ class Span(BaseModel):
 
 
 class ExtractedCitation(BaseModel):
+    id: str
+    """Stable within one extraction: "c<index>" in document order."""
+    resolves_to: str | None = None
+    """For Id./short/supra cites: the id of the full citation they refer to (None if unresolved)."""
     type: CitationType
     raw_text: str
     """The citation core, e.g. "925 F.3d 1339"."""
@@ -64,9 +69,33 @@ def _type_of(c: CitationBase) -> CitationType:
     return "other"
 
 
+def _resolution_map(citations: list[CitationBase]) -> dict[int, int]:
+    """Map the position of each short/Id./supra cite to the position of its full citation."""
+    position = {id(c): i for i, c in enumerate(citations)}
+    out: dict[int, int] = {}
+    try:
+        resolved = resolve_citations(citations)
+    except Exception:  # noqa: BLE001 - resolution is best effort; unresolved stays None
+        return out
+    for resource, refs in resolved.items():
+        target = resource.citation
+        target_pos = position.get(id(target))
+        if target_pos is None:
+            continue
+        for ref in refs:
+            ref_pos = position.get(id(ref))
+            if ref_pos is not None and ref_pos != target_pos:
+                out[ref_pos] = target_pos
+    return out
+
+
 def extract_citations(text: str) -> list[ExtractedCitation]:
+    # eyecite does not match across a newline, and uploaded text wraps lines at arbitrary points.
+    # Flatten whitespace one character for one, so every offset still indexes the original text.
+    found = get_citations(re.sub(r"\s", " ", text))
+    resolves = _resolution_map(found)
     out: list[ExtractedCitation] = []
-    for c in get_citations(text):
+    for i, c in enumerate(found):
         start, end = c.span()
         full_start, full_end = (
             c.full_span() if hasattr(c, "full_span") else (start, end)
@@ -75,6 +104,8 @@ def extract_citations(text: str) -> list[ExtractedCitation]:
         md = c.metadata
         out.append(
             ExtractedCitation(
+                id=f"c{i}",
+                resolves_to=f"c{resolves[i]}" if i in resolves else None,
                 type=_type_of(c),
                 raw_text=c.matched_text(),
                 normalized=c.corrected_citation(),

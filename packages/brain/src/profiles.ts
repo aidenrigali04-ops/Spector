@@ -31,6 +31,8 @@ export const FIXED_ROLES = {
   /** Second model family on purpose: different training, different mistakes. */
   auditor: { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" },
   tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
+  /** Reads one search snippet at a time and labels it negative, neutral or unclear for the cited case. */
+  treatmentClassifier: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
 } as const satisfies Record<string, ModelBinding>;
 
 export type Depth = "quick" | "standard" | "deep" | "deep_plus";

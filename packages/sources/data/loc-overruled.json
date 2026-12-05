@@ -1,0 +1,3718 @@
+{
+  "title": "Table of Supreme Court Decisions Overruled by Subsequent Decisions",
+  "publisher": "Library of Congress, Constitution of the United States: Analysis and Interpretation (Constitution Annotated), Appendix 1.2",
+  "liveTableUrl": "https://constitution.congress.gov/resources/decisions-overruled/",
+  "parsedFrom": "https://www.govinfo.gov/content/pkg/GPO-CONAN-2022/pdf/GPO-CONAN-2022.pdf",
+  "edition": "2022",
+  "tableCurrentThrough": "2022-06-24",
+  "retrievedOn": "2026-12-05",
+  "entries": [
+    {
+      "overruled": {
+        "name": "Planned Parenthood of Southeastern Pennsylvania v. Casey",
+        "cite": "505 U.S. 833",
+        "usCite": "505 U.S. 833",
+        "year": 1992
+      },
+      "overruledBy": {
+        "name": "Dobbs v. Jackson Women’s Health Organization",
+        "cite": "No. 19-1391 (U.S. June 24, 2022)",
+        "year": 2022
+      }
+    },
+    {
+      "overruled": {
+        "name": "Roe v. Wade",
+        "cite": "410 U.S. 113",
+        "usCite": "410 U.S. 113",
+        "year": 1973
+      },
+      "overruledBy": {
+        "name": "Dobbs v. Jackson Women’s Health Organization",
+        "cite": "No. 19-1391 (U.S. June 24, 2022)",
+        "year": 2022
+      }
+    },
+    {
+      "overruled": {
+        "name": "Teague v. Lane",
+        "cite": "489 U.S. 288",
+        "usCite": "489 U.S. 288",
+        "year": 1989,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Edwards v. Vannoy",
+        "cite": "No. 19-5807 (U.S. May 17, 2021)",
+        "year": 2021
+      }
+    },
+    {
+      "overruled": {
+        "name": "Apodaca v. Oregon",
+        "cite": "406 U.S. 404",
+        "usCite": "406 U.S. 404",
+        "year": 1972,
+        "note": "plurality opinion"
+      },
+      "overruledBy": {
+        "name": "Ramos v. Louisiana",
+        "cite": "No. 18-5924 (U.S. Apr. 20, 2020)",
+        "year": 2020
+      }
+    },
+    {
+      "overruled": {
+        "name": "Nevada v. Hall",
+        "cite": "440 U.S. 410",
+        "usCite": "440 U.S. 410",
+        "year": 1979
+      },
+      "overruledBy": {
+        "name": "Franchise Tax Board of California v. Hyatt",
+        "cite": "No. 17-1299 (U.S. May 13, 2019)",
+        "year": 2019
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ward v. Race Horse",
+        "cite": "163 U.S. 504",
+        "usCite": "163 U.S. 504",
+        "year": 1896
+      },
+      "overruledBy": {
+        "name": "Herrera v. Wyoming",
+        "cite": "No. 17-532 (U.S. May 20, 2019)",
+        "year": 2019
+      }
+    },
+    {
+      "overruled": {
+        "name": "Williamson County Regional Planning Commission v. Hamilton Bank of Johnson City",
+        "cite": "473 U.S. 172",
+        "usCite": "473 U.S. 172",
+        "year": 1985,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Knick v. Township of Scott",
+        "cite": "No. 17-647 (U.S. June 21, 2019)",
+        "year": 2019
+      }
+    },
+    {
+      "overruled": {
+        "name": "Davis v. Bandemer",
+        "cite": "478 U.S. 109",
+        "usCite": "478 U.S. 109",
+        "year": 1986
+      },
+      "overruledBy": {
+        "name": "Rucho v. Common Cause",
+        "cite": "No. 18-422 (U.S. June 27, 2019)",
+        "year": 2019
+      }
+    },
+    {
+      "overruled": {
+        "name": "Abood v. Detroit Board of Education",
+        "cite": "431 U.S. 209",
+        "usCite": "431 U.S. 209",
+        "year": 1977
+      },
+      "overruledBy": {
+        "name": "Janus v. American Federation of State, County, & Municipal Employees, Council 31",
+        "cite": "No. 16-1466 (U.S. June 27, 2018)",
+        "year": 2018
+      }
+    },
+    {
+      "overruled": {
+        "name": "Quill Corp. v. North Dakota",
+        "cite": "504 U.S. 298",
+        "usCite": "504 U.S. 298",
+        "year": 1992
+      },
+      "overruledBy": {
+        "name": "South Dakota v. Wayfair",
+        "cite": "No. 17-494 (U.S. June 21, 2018)",
+        "year": 2018
+      }
+    },
+    {
+      "overruled": {
+        "name": "National Bellas Hess v. Department of Revenue of Illinois",
+        "cite": "386 U.S. 753",
+        "usCite": "386 U.S. 753",
+        "year": 1967
+      },
+      "overruledBy": {
+        "name": "South Dakota v. Wayfair",
+        "cite": "No. 17-494 (U.S. June 21, 2018)",
+        "year": 2018
+      }
+    },
+    {
+      "overruled": {
+        "name": "Korematsu v. United States",
+        "cite": "323 U.S. 214",
+        "usCite": "323 U.S. 214",
+        "year": 1944
+      },
+      "overruledBy": {
+        "name": "Trump v. Hawaii",
+        "cite": "No. 17-965 (U.S. June 26, 2018)",
+        "year": 2018
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hildwin v. Florida",
+        "cite": "490 U.S. 638",
+        "usCite": "490 U.S. 638",
+        "year": 1989,
+        "note": "per curiam"
+      },
+      "overruledBy": {
+        "name": "Hurst v. Florida",
+        "cite": "No. 14-7505 (U.S. Jan. 12, 2016)",
+        "year": 2016
+      }
+    },
+    {
+      "overruled": {
+        "name": "Spaziano v. Florida",
+        "cite": "468 U.S. 447",
+        "usCite": "468 U.S. 447",
+        "year": 1984
+      },
+      "overruledBy": {
+        "name": "Hurst v. Florida",
+        "cite": "No. 14-7505 (U.S. Jan. 12, 2016)",
+        "year": 2016
+      }
+    },
+    {
+      "overruled": {
+        "name": "Sykes v. United States",
+        "cite": "564 U.S. 1",
+        "usCite": "564 U.S. 1",
+        "year": 2011
+      },
+      "overruledBy": {
+        "name": "Johnson v. United States",
+        "cite": "No. 13-7120 (U.S. June 26, 2015)",
+        "year": 2015
+      }
+    },
+    {
+      "overruled": {
+        "name": "James v. United States",
+        "cite": "550 U.S. 192",
+        "usCite": "550 U.S. 192",
+        "year": 2007
+      },
+      "overruledBy": {
+        "name": "Johnson v. United States",
+        "cite": "No. 13-7120 (U.S. June 26, 2015)",
+        "year": 2015
+      }
+    },
+    {
+      "overruled": {
+        "name": "Baker v. Nelson",
+        "cite": "409 U.S. 810",
+        "usCite": "409 U.S. 810",
+        "year": 1972
+      },
+      "overruledBy": {
+        "name": "Obergefell v. Hodges",
+        "cite": "No. 14-556 (U.S. June 26, 2015)",
+        "year": 2015
+      }
+    },
+    {
+      "overruled": {
+        "name": "Harris v. United States",
+        "cite": "536 U.S. 545",
+        "usCite": "536 U.S. 545",
+        "year": 2002
+      },
+      "overruledBy": {
+        "name": "Alleyne v. United States",
+        "cite": "570 U.S. 99",
+        "year": 2013
+      }
+    },
+    {
+      "overruled": {
+        "name": "McConnell v. Federal Election Commission",
+        "cite": "540 U.S. 93",
+        "usCite": "540 U.S. 93",
+        "year": 2003
+      },
+      "overruledBy": {
+        "name": "Citizens United v. Federal Election Commission",
+        "cite": "558 U.S. 310",
+        "year": 2010
+      }
+    },
+    {
+      "overruled": {
+        "name": "Michigan v. Jackson",
+        "cite": "475 U.S. 625",
+        "usCite": "475 U.S. 625",
+        "year": 1986
+      },
+      "overruledBy": {
+        "name": "Montejo v. Louisiana",
+        "cite": "556 U.S. 778",
+        "year": 2009
+      }
+    },
+    {
+      "overruled": {
+        "name": "Saucier v. Katz",
+        "cite": "533 U.S. 194",
+        "usCite": "533 U.S. 194",
+        "year": 2001
+      },
+      "overruledBy": {
+        "name": "Pearson v. Callahan",
+        "cite": "555 U.S. 223",
+        "year": 2009
+      }
+    },
+    {
+      "overruled": {
+        "name": "Thompson v. Immigration & Naturalization Service",
+        "cite": "375 U.S. 384",
+        "usCite": "375 U.S. 384",
+        "year": 1964
+      },
+      "overruledBy": {
+        "name": "Bowles v. Russell",
+        "cite": "551 U.S. 205",
+        "year": 2007
+      }
+    },
+    {
+      "overruled": {
+        "name": "Harris Truck Lines, Inc. v. Cherry Meat Packers, Inc.",
+        "cite": "371 U.S. 215",
+        "usCite": "371 U.S. 215",
+        "year": 1962
+      },
+      "overruledBy": {
+        "name": "Bowles v. Russell",
+        "cite": "551 U.S. 205",
+        "year": 2007
+      }
+    },
+    {
+      "overruled": {
+        "name": "Dr. Miles Medical Co. v. John D. Park & Sons Co.",
+        "cite": "220 U.S. 373",
+        "usCite": "220 U.S. 373",
+        "year": 1911
+      },
+      "overruledBy": {
+        "name": "Leegin Creative Leather Products Inc. v. PSKS, Inc.",
+        "cite": "551 U.S. 877",
+        "year": 2007
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hoffman v. Connecticut Department of Income Maintenance",
+        "cite": "492 U.S. 96",
+        "usCite": "492 U.S. 96",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Central Virginia Community College v. Katz",
+        "cite": "546 U.S. 356",
+        "year": 2006
+      }
+    },
+    {
+      "overruled": {
+        "name": "Stanford v. Kentucky",
+        "cite": "492 U.S. 361",
+        "usCite": "492 U.S. 361",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Roper v. Simmons",
+        "cite": "543 U.S. 551",
+        "year": 2005
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ohio v. Roberts",
+        "cite": "448 U.S. 56",
+        "usCite": "448 U.S. 56",
+        "year": 1980
+      },
+      "overruledBy": {
+        "name": "Crawford v. Washington",
+        "cite": "541 U.S. 36",
+        "year": 2004
+      }
+    },
+    {
+      "overruled": {
+        "name": "Bowers v. Hardwick",
+        "cite": "478 U.S. 186",
+        "usCite": "478 U.S. 186",
+        "year": 1986
+      },
+      "overruledBy": {
+        "name": "Lawrence v. Texas",
+        "cite": "539 U.S. 558",
+        "year": 2003
+      }
+    },
+    {
+      "overruled": {
+        "name": "Penry v. Lynaugh",
+        "cite": "492 U.S. 302",
+        "usCite": "492 U.S. 302",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Atkins v. Virginia",
+        "cite": "536 U.S. 304",
+        "year": 2002
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ford Motor Co. v. Department of Treasury of State of Indiana",
+        "cite": "323 U.S. 459",
+        "usCite": "323 U.S. 459",
+        "year": 1945
+      },
+      "overruledBy": {
+        "name": "Lapides v. Board of Regents of University System of Georgia",
+        "cite": "535 U.S. 613",
+        "year": 2002
+      }
+    },
+    {
+      "overruled": {
+        "name": "Walton v. Arizona",
+        "cite": "497 U.S. 639",
+        "usCite": "497 U.S. 639",
+        "year": 1990
+      },
+      "overruledBy": {
+        "name": "Ring v. Arizona",
+        "cite": "536 U.S. 584",
+        "year": 2002
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ex parte Bain",
+        "cite": "121 U.S. 1",
+        "usCite": "121 U.S. 1",
+        "year": 1887
+      },
+      "overruledBy": {
+        "name": "United States v. Cotton",
+        "cite": "535 U.S. 625",
+        "year": 2002
+      }
+    },
+    {
+      "overruled": {
+        "name": "Evans v. Gore",
+        "cite": "253 U.S. 245",
+        "usCite": "253 U.S. 245",
+        "year": 1920
+      },
+      "overruledBy": {
+        "name": "United States v. Hatter",
+        "cite": "532 U.S. 557",
+        "year": 2001
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wolman v. Walter",
+        "cite": "433 U.S. 229",
+        "usCite": "433 U.S. 229",
+        "year": 1977
+      },
+      "overruledBy": {
+        "name": "Mitchell v. Helms",
+        "cite": "530 U.S. 793",
+        "year": 2000
+      }
+    },
+    {
+      "overruled": {
+        "name": "Meek v. Pittenger",
+        "cite": "421 U.S. 349",
+        "usCite": "421 U.S. 349",
+        "year": 1975
+      },
+      "overruledBy": {
+        "name": "Mitchell v. Helms",
+        "cite": "530 U.S. 793",
+        "year": 2000
+      }
+    },
+    {
+      "overruled": {
+        "name": "Parden v. Terminal Railway of Alabama State Docks Department",
+        "cite": "377 U.S. 184",
+        "usCite": "377 U.S. 184",
+        "year": 1964,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "College Savings Bank v. Florida Prepaid Postsecondary Education Expense Board",
+        "cite": "527 U.S. 666",
+        "year": 1999
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ward v. Race Horse",
+        "cite": "163 U.S. 504",
+        "usCite": "163 U.S. 504",
+        "year": 1896,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Minnesota v. Mille Lacs Band of Chippewa Indians",
+        "cite": "526 U.S. 172",
+        "year": 1999,
+        "note": "in part"
+      }
+    },
+    {
+      "overruled": {
+        "name": "House v. Mayo",
+        "cite": "324 U.S. 42",
+        "usCite": "324 U.S. 42",
+        "year": 1945
+      },
+      "overruledBy": {
+        "name": "Hohn v. United States",
+        "cite": "524 U.S. 236",
+        "year": 1998
+      }
+    },
+    {
+      "overruled": {
+        "name": "Aguilar v. Felton",
+        "cite": "473 U.S. 402",
+        "usCite": "473 U.S. 402",
+        "year": 1985
+      },
+      "overruledBy": {
+        "name": "Agostini v. Felton",
+        "cite": "521 U.S. 203",
+        "year": 1997
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Halper",
+        "cite": "490 U.S. 435",
+        "usCite": "490 U.S. 435",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Hudson v. United States",
+        "cite": "522 U.S. 93",
+        "year": 1997
+      }
+    },
+    {
+      "overruled": {
+        "name": "Albrecht v. Herald Co.",
+        "cite": "390 U.S. 145",
+        "usCite": "390 U.S. 145",
+        "year": 1968
+      },
+      "overruledBy": {
+        "name": "State Oil Co. v. Khan",
+        "cite": "522 U.S. 3",
+        "year": 1997
+      }
+    },
+    {
+      "overruled": {
+        "name": "California v. LaRue",
+        "cite": "409 U.S. 109",
+        "usCite": "409 U.S. 109",
+        "year": 1972
+      },
+      "overruledBy": {
+        "name": "44 Liquormart, Inc. v. Rhode Island",
+        "cite": "517 U.S. 484",
+        "year": 1996
+      }
+    },
+    {
+      "overruled": {
+        "name": "Darnell v. Indiana",
+        "cite": "226 U.S. 390",
+        "usCite": "226 U.S. 390",
+        "year": 1912
+      },
+      "overruledBy": {
+        "name": "Fulton Corp. v. Faulkner",
+        "cite": "516 U.S. 325",
+        "year": 1996
+      }
+    },
+    {
+      "overruled": {
+        "name": "Kidd v. Alabama",
+        "cite": "188 U.S. 730",
+        "usCite": "188 U.S. 730",
+        "year": 1903
+      },
+      "overruledBy": {
+        "name": "Fulton Corp. v. Faulkner",
+        "cite": "516 U.S. 325",
+        "year": 1996
+      }
+    },
+    {
+      "overruled": {
+        "name": "Pennsylvania v. Union Gas Co.",
+        "cite": "491 U.S. 1",
+        "usCite": "491 U.S. 1",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Seminole Tribe of Florida v. Florida",
+        "cite": "517 U.S. 44",
+        "year": 1996
+      }
+    },
+    {
+      "overruled": {
+        "name": "Metro Broadcasting, Inc. v. Federal Communications Commission",
+        "cite": "497 U.S. 547",
+        "usCite": "497 U.S. 547",
+        "year": 1990
+      },
+      "overruledBy": {
+        "name": "Adarand Constructors, Inc. v. Pena",
+        "cite": "515 U.S. 200",
+        "year": 1995
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Bramblett",
+        "cite": "348 U.S. 503",
+        "usCite": "348 U.S. 503",
+        "year": 1955
+      },
+      "overruledBy": {
+        "name": "Hubbard v. United States",
+        "cite": "514 U.S. 695",
+        "year": 1995
+      }
+    },
+    {
+      "overruled": {
+        "name": "Sinclair v. United States",
+        "cite": "279 U.S. 263",
+        "usCite": "279 U.S. 263",
+        "year": 1929
+      },
+      "overruledBy": {
+        "name": "United States v. Gaudin",
+        "cite": "515 U.S. 506",
+        "year": 1995
+      }
+    },
+    {
+      "overruled": {
+        "name": "Baldasar v. Illinois",
+        "cite": "446 U.S. 222",
+        "usCite": "446 U.S. 222",
+        "year": 1980
+      },
+      "overruledBy": {
+        "name": "Nichols v. United States",
+        "cite": "511 U.S. 738",
+        "year": 1994
+      }
+    },
+    {
+      "overruled": {
+        "name": "Grady v. Corbin",
+        "cite": "495 U.S. 508",
+        "usCite": "495 U.S. 508",
+        "year": 1990
+      },
+      "overruledBy": {
+        "name": "United States v. Dixon",
+        "cite": "509 U.S. 688",
+        "year": 1993
+      }
+    },
+    {
+      "overruled": {
+        "name": "Townsend v. Sain",
+        "cite": "372 U.S. 293",
+        "usCite": "372 U.S. 293",
+        "year": 1963,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Keeney v. Tamayo-Reyes",
+        "cite": "504 U.S. 1",
+        "year": 1992
+      }
+    },
+    {
+      "overruled": {
+        "name": "Thornburgh v. American College of Obstetricians & Gynecologists",
+        "cite": "476 U.S. 747",
+        "usCite": "476 U.S. 747",
+        "year": 1986,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Planned Parenthood of Southeastern Pennsylvania v. Casey",
+        "cite": "505 U.S. 833",
+        "year": 1992
+      }
+    },
+    {
+      "overruled": {
+        "name": "City of Akron v. Akron Center for Reproductive Health, Inc.",
+        "cite": "462 U.S. 416",
+        "usCite": "462 U.S. 416",
+        "year": 1983,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Planned Parenthood of Southeastern Pennsylvania v. Casey",
+        "cite": "505 U.S. 833",
+        "year": 1992
+      }
+    },
+    {
+      "overruled": {
+        "name": "National Bellas Hess, Inc. v. Department of Revenue of Illinois",
+        "cite": "386 U.S. 753",
+        "usCite": "386 U.S. 753",
+        "year": 1967,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Quill Corp. v. North Dakota",
+        "cite": "504 U.S. 298",
+        "year": 1992
+      }
+    },
+    {
+      "overruled": {
+        "name": "Arkansas v. Sanders",
+        "cite": "442 U.S. 753",
+        "usCite": "442 U.S. 753",
+        "year": 1979
+      },
+      "overruledBy": {
+        "name": "California v. Acevedo",
+        "cite": "500 U.S. 565",
+        "year": 1991
+      }
+    },
+    {
+      "overruled": {
+        "name": "Fay v. Noia",
+        "cite": "372 U.S. 391",
+        "usCite": "372 U.S. 391",
+        "year": 1963,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Coleman v. Thompson",
+        "cite": "501 U.S. 722",
+        "year": 1991
+      }
+    },
+    {
+      "overruled": {
+        "name": "Minturn v. Maynard",
+        "cite": "58 U.S. (17 How.) 477",
+        "usCite": "58 U.S. 477",
+        "year": 1855
+      },
+      "overruledBy": {
+        "name": "Exxon Corp. v. Central Gulf Lines, Inc.",
+        "cite": "500 U.S. 603",
+        "year": 1991
+      }
+    },
+    {
+      "overruled": {
+        "name": "South Carolina v. Gathers",
+        "cite": "490 U.S. 805",
+        "usCite": "490 U.S. 805",
+        "year": 1989
+      },
+      "overruledBy": {
+        "name": "Payne v. Tennessee",
+        "cite": "501 U.S. 808",
+        "year": 1991
+      }
+    },
+    {
+      "overruled": {
+        "name": "Booth v. Maryland",
+        "cite": "482 U.S. 496",
+        "usCite": "482 U.S. 496",
+        "year": 1987
+      },
+      "overruledBy": {
+        "name": "Payne v. Tennessee",
+        "cite": "501 U.S. 808",
+        "year": 1991
+      }
+    },
+    {
+      "overruled": {
+        "name": "Thompson v. Utah",
+        "cite": "170 U.S. 343",
+        "usCite": "170 U.S. 343",
+        "year": 1898
+      },
+      "overruledBy": {
+        "name": "Collins v. Youngblood",
+        "cite": "497 U.S. 37",
+        "year": 1990
+      }
+    },
+    {
+      "overruled": {
+        "name": "Kring v. Missouri",
+        "cite": "107 U.S. 221",
+        "usCite": "107 U.S. 221",
+        "year": 1883
+      },
+      "overruledBy": {
+        "name": "Collins v. Youngblood",
+        "cite": "497 U.S. 37",
+        "year": 1990
+      }
+    },
+    {
+      "overruled": {
+        "name": "American Banana Co. v. United Fruit Co.",
+        "cite": "213 U.S. 347",
+        "usCite": "213 U.S. 347",
+        "year": 1909
+      },
+      "overruledBy": {
+        "name": "W.S. Kirkpatrick & Co. v. Environmental Tectonics Corp.",
+        "cite": "493 U.S. 400",
+        "year": 1990
+      }
+    },
+    {
+      "overruled": {
+        "name": "North Carolina v. Pearce",
+        "cite": "395 U.S. 711",
+        "usCite": "395 U.S. 711",
+        "year": 1969
+      },
+      "overruledBy": {
+        "name": "Alabama v. Smith",
+        "cite": "490 U.S. 794",
+        "year": 1989
+      }
+    },
+    {
+      "overruled": {
+        "name": "Joseph E. Seagram & Sons, Inc. v. Hostetter",
+        "cite": "384 U.S. 35",
+        "usCite": "384 U.S. 35",
+        "year": 1966
+      },
+      "overruledBy": {
+        "name": "Healy v. The Beer Institute",
+        "cite": "491 U.S. 324",
+        "year": 1989
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wilko v. Swan",
+        "cite": "346 U.S. 427",
+        "usCite": "346 U.S. 427",
+        "year": 1953
+      },
+      "overruledBy": {
+        "name": "Rodriguez de Quijas v. Shearson/American Express, Inc.",
+        "cite": "490 U.S. 477",
+        "year": 1989
+      }
+    },
+    {
+      "overruled": {
+        "name": "Procunier v. Martinez",
+        "cite": "416 U.S. 396",
+        "usCite": "416 U.S. 396",
+        "year": 1974,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Thornburgh v. Abbott",
+        "cite": "490 U.S. 401",
+        "year": 1989
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ettelson v. Metropolitan Life Insurance Co.",
+        "cite": "317 U.S. 188",
+        "usCite": "317 U.S. 188",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Gulfstream Aerospace Corp. v. Mayacamas Corp.",
+        "cite": "485 U.S. 271",
+        "year": 1988
+      }
+    },
+    {
+      "overruled": {
+        "name": "Enelow v. New York Life Insurance Co.",
+        "cite": "293 U.S. 379",
+        "usCite": "293 U.S. 379",
+        "year": 1935
+      },
+      "overruledBy": {
+        "name": "Gulfstream Aerospace Corp. v. Mayacamas Corp.",
+        "cite": "485 U.S. 271",
+        "year": 1988
+      }
+    },
+    {
+      "overruled": {
+        "name": "Pollock v. Farmers’ Loan & Trust Co.",
+        "cite": "157 U.S. 429",
+        "usCite": "157 U.S. 429",
+        "year": 1895
+      },
+      "overruledBy": {
+        "name": "South Carolina v. Baker",
+        "cite": "485 U.S. 505",
+        "year": 1988
+      }
+    },
+    {
+      "overruled": {
+        "name": "Kentucky v. Dennison",
+        "cite": "65 U.S. (24 How.) 66",
+        "usCite": "65 U.S. 66",
+        "year": 1861
+      },
+      "overruledBy": {
+        "name": "Puerto Rico v. Branstad",
+        "cite": "483 U.S. 219",
+        "year": 1987
+      }
+    },
+    {
+      "overruled": {
+        "name": "O’Callahan v. Parker",
+        "cite": "395 U.S. 258",
+        "usCite": "395 U.S. 258",
+        "year": 1969
+      },
+      "overruledBy": {
+        "name": "Solorio v. United States",
+        "cite": "483 U.S. 435",
+        "year": 1987
+      }
+    },
+    {
+      "overruled": {
+        "name": "General Motors Corp. v. Washington",
+        "cite": "377 U.S. 436",
+        "usCite": "377 U.S. 436",
+        "year": 1964
+      },
+      "overruledBy": {
+        "name": "Tyler Pipe Industries, Inc. v. Washington State Department of Revenue",
+        "cite": "483 U.S. 232",
+        "year": 1987
+      }
+    },
+    {
+      "overruled": {
+        "name": "Parden v. Terminal Railway of Alabama State Docks Department",
+        "cite": "377 U.S. 184",
+        "usCite": "377 U.S. 184",
+        "year": 1964,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Welch v. Texas Department of Highways & Public Transportation",
+        "cite": "483 U.S. 468",
+        "year": 1987
+      }
+    },
+    {
+      "overruled": {
+        "name": "Swain v. Alabama",
+        "cite": "380 U.S. 202",
+        "usCite": "380 U.S. 202",
+        "year": 1965,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Batson v. Kentucky",
+        "cite": "476 U.S. 79",
+        "year": 1986
+      }
+    },
+    {
+      "overruled": {
+        "name": "Parratt v. Taylor",
+        "cite": "451 U.S. 527",
+        "usCite": "451 U.S. 527",
+        "year": 1981,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Daniels v. Williams",
+        "cite": "474 U.S. 327",
+        "year": 1986
+      }
+    },
+    {
+      "overruled": {
+        "name": "National League of Cities v. Usery",
+        "cite": "426 U.S. 833",
+        "usCite": "426 U.S. 833",
+        "year": 1976
+      },
+      "overruledBy": {
+        "name": "Garcia v. San Antonio Metropolitan Transit Authority",
+        "cite": "469 U.S. 528",
+        "year": 1985
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ex parte Bain",
+        "cite": "121 U.S. 1",
+        "usCite": "121 U.S. 1",
+        "year": 1887,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "United States v. Miller",
+        "cite": "471 U.S. 130",
+        "year": 1985
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Yellow Cab Co.",
+        "cite": "332 U.S. 218",
+        "usCite": "332 U.S. 218",
+        "year": 1947
+      },
+      "overruledBy": {
+        "name": "Copperweld Corp. v. Independence Tube Corp.",
+        "cite": "467 U.S. 752",
+        "year": 1984
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hooven & Allison Co. v. Evatt",
+        "cite": "324 U.S. 652",
+        "usCite": "324 U.S. 652",
+        "year": 1945
+      },
+      "overruledBy": {
+        "name": "Limbach v. Hooven & Allison Co.",
+        "cite": "466 U.S. 353",
+        "year": 1984
+      }
+    },
+    {
+      "overruled": {
+        "name": "Rolston v. Missouri Fund Commissioners",
+        "cite": "120 U.S. 390",
+        "usCite": "120 U.S. 390",
+        "year": 1887,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Pennhurst State School & Hospital v. Halderman",
+        "cite": "465 U.S. 89",
+        "year": 1984
+      }
+    },
+    {
+      "overruled": {
+        "name": "Coffey v. United States",
+        "cite": "116 U.S. 436",
+        "usCite": "116 U.S. 436",
+        "year": 1886
+      },
+      "overruledBy": {
+        "name": "United States v. One Assortment of 89 Firearms",
+        "cite": "465 U.S. 354",
+        "year": 1984
+      }
+    },
+    {
+      "overruled": {
+        "name": "Plessy v. Ferguson",
+        "cite": "163 U.S. 537",
+        "usCite": "163 U.S. 537",
+        "year": 1896
+      },
+      "overruledBy": {
+        "name": "Bob Jones University v. United States",
+        "cite": "461 U.S. 574",
+        "year": 1983
+      }
+    },
+    {
+      "overruled": {
+        "name": "Spinelli v. United States",
+        "cite": "393 U.S. 410",
+        "usCite": "393 U.S. 410",
+        "year": 1969
+      },
+      "overruledBy": {
+        "name": "Illinois v. Gates",
+        "cite": "462 U.S. 213",
+        "year": 1983
+      }
+    },
+    {
+      "overruled": {
+        "name": "Aguilar v. Texas",
+        "cite": "378 U.S. 108",
+        "usCite": "378 U.S. 108",
+        "year": 1964
+      },
+      "overruledBy": {
+        "name": "Illinois v. Gates",
+        "cite": "462 U.S. 213",
+        "year": 1983
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hudson County Water Co. v. McCarter",
+        "cite": "209 U.S. 349",
+        "usCite": "209 U.S. 349",
+        "year": 1908
+      },
+      "overruledBy": {
+        "name": "Sporhase v. Nebraska ex rel. Douglas",
+        "cite": "458 U.S. 941",
+        "year": 1982
+      }
+    },
+    {
+      "overruled": {
+        "name": "Robbins v. California",
+        "cite": "453 U.S. 420",
+        "usCite": "453 U.S. 420",
+        "year": 1981
+      },
+      "overruledBy": {
+        "name": "United States v. Ross",
+        "cite": "456 U.S. 798",
+        "year": 1982
+      }
+    },
+    {
+      "overruled": {
+        "name": "Heisler v. Thomas Colliery Co.",
+        "cite": "260 U.S. 245",
+        "usCite": "260 U.S. 245",
+        "year": 1922
+      },
+      "overruledBy": {
+        "name": "Commonwealth Edison Co. v. Montana",
+        "cite": "453 U.S. 609",
+        "year": 1981
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hawkins v. United States",
+        "cite": "358 U.S. 74",
+        "usCite": "358 U.S. 74",
+        "year": 1958
+      },
+      "overruledBy": {
+        "name": "Trammel v. United States",
+        "cite": "445 U.S. 40",
+        "year": 1980
+      }
+    },
+    {
+      "overruled": {
+        "name": "Jones v. United States",
+        "cite": "362 U.S. 257",
+        "usCite": "362 U.S. 257",
+        "year": 1960
+      },
+      "overruledBy": {
+        "name": "United States v. Salvucci",
+        "cite": "448 U.S. 83",
+        "year": 1980
+      }
+    },
+    {
+      "overruled": {
+        "name": "Geer v. Connecticut",
+        "cite": "161 U.S. 519",
+        "usCite": "161 U.S. 519",
+        "year": 1896
+      },
+      "overruledBy": {
+        "name": "Hughes v. Oklahoma",
+        "cite": "441 U.S. 322",
+        "year": 1979
+      }
+    },
+    {
+      "overruled": {
+        "name": "Forman v. United States",
+        "cite": "361 U.S. 416",
+        "usCite": "361 U.S. 416",
+        "year": 1960,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Burks v. United States",
+        "cite": "437 U.S. 1",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Yates v. United States",
+        "cite": "354 U.S. 298",
+        "usCite": "354 U.S. 298",
+        "year": 1957,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Burks v. United States",
+        "cite": "437 U.S. 1",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Bryan v. United States",
+        "cite": "338 U.S. 552",
+        "usCite": "338 U.S. 552",
+        "year": 1950,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Burks v. United States",
+        "cite": "437 U.S. 1",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Joseph v. Carter & Weekes Stevedoring Co.",
+        "cite": "330 U.S. 422",
+        "usCite": "330 U.S. 422",
+        "year": 1947
+      },
+      "overruledBy": {
+        "name": "Department of Revenue v. Ass’n of Washington Stevedoring Cos.",
+        "cite": "435 U.S. 734",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Puget Sound Stevedoring Co. v. State Tax Commission",
+        "cite": "302 U.S. 90",
+        "usCite": "302 U.S. 90",
+        "year": 1937
+      },
+      "overruledBy": {
+        "name": "Department of Revenue v. Ass’n of Washington Stevedoring Cos.",
+        "cite": "435 U.S. 734",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Monroe v. Pape",
+        "cite": "365 U.S. 167",
+        "usCite": "365 U.S. 167",
+        "year": 1961,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Monell v. Department of Social Services",
+        "cite": "436 U.S. 658",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Jenkins",
+        "cite": "420 U.S. 358",
+        "usCite": "420 U.S. 358",
+        "year": 1975
+      },
+      "overruledBy": {
+        "name": "United States v. Scott",
+        "cite": "437 U.S. 82",
+        "year": 1978
+      }
+    },
+    {
+      "overruled": {
+        "name": "Spector Motor Service v. O’Connor",
+        "cite": "340 U.S. 602",
+        "usCite": "340 U.S. 602",
+        "year": 1951
+      },
+      "overruledBy": {
+        "name": "Complete Auto Transit, Inc. v. Brady",
+        "cite": "430 U.S. 274",
+        "year": 1977
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Arnold, Schwinn & Co.",
+        "cite": "388 U.S. 365",
+        "usCite": "388 U.S. 365",
+        "year": 1967
+      },
+      "overruledBy": {
+        "name": "Continental T.V., Inc. v. GTE Sylvania",
+        "cite": "433 U.S. 36",
+        "year": 1977
+      }
+    },
+    {
+      "overruled": {
+        "name": "Bonelli Cattle Co. v. Arizona",
+        "cite": "414 U.S. 313",
+        "usCite": "414 U.S. 313",
+        "year": 1973
+      },
+      "overruledBy": {
+        "name": "Oregon ex rel. State Land Board v. Corvallis Sand & Gravel Co.",
+        "cite": "429 U.S. 363",
+        "year": 1977
+      }
+    },
+    {
+      "overruled": {
+        "name": "Pennoyer v. Neff",
+        "cite": "95 U.S. 714",
+        "usCite": "95 U.S. 714",
+        "year": 1877
+      },
+      "overruledBy": {
+        "name": "Shaffer v. Heitner",
+        "cite": "433 U.S. 186",
+        "year": 1977
+      }
+    },
+    {
+      "overruled": {
+        "name": "Morey v. Doud",
+        "cite": "354 U.S. 457",
+        "usCite": "354 U.S. 457",
+        "year": 1957
+      },
+      "overruledBy": {
+        "name": "City of New Orleans v. Dukes",
+        "cite": "427 U.S. 297",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Goesaert v. Cleary",
+        "cite": "335 U.S. 464",
+        "usCite": "335 U.S. 464",
+        "year": 1948
+      },
+      "overruledBy": {
+        "name": "Craig v. Boren",
+        "cite": "429 U.S. 190",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Durham v. United States",
+        "cite": "401 U.S. 481",
+        "usCite": "401 U.S. 481",
+        "year": 1971
+      },
+      "overruledBy": {
+        "name": "Dove v. United States",
+        "cite": "423 U.S. 325",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "McGautha v. California",
+        "cite": "402 U.S. 183",
+        "usCite": "402 U.S. 183",
+        "year": 1971
+      },
+      "overruledBy": {
+        "name": "Gregg v. Georgia",
+        "cite": "428 U.S. 153",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Amalgamated Food Employees Union Local 590 v. Logan Valley Plaza, Inc.",
+        "cite": "391 U.S. 308",
+        "usCite": "391 U.S. 308",
+        "year": 1968
+      },
+      "overruledBy": {
+        "name": "Hudgens v. National Labor Relations Board",
+        "cite": "424 U.S. 507",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "International Union, U.A.W.A. v. Wisconsin Employment Relations Board",
+        "cite": "336 U.S. 245",
+        "usCite": "336 U.S. 245",
+        "year": 1949,
+        "note": "Briggs-Stratton"
+      },
+      "overruledBy": {
+        "name": "Lodge 76, International Association of Machinists & Aerospace Workers v. Wisconsin Employment Relations Commission",
+        "cite": "427 U.S. 132",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Low v. Austin",
+        "cite": "80 U.S. (13 Wall.) 29",
+        "usCite": "80 U.S. 29",
+        "year": 1872
+      },
+      "overruledBy": {
+        "name": "Michelin Tire Corp. v. Wages",
+        "cite": "423 U.S. 276",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Maryland v. Wirtz",
+        "cite": "392 U.S. 183",
+        "usCite": "392 U.S. 183",
+        "year": 1968
+      },
+      "overruledBy": {
+        "name": "National League of Cities v. Usery",
+        "cite": "426 U.S. 833",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Valentine v. Chrestensen",
+        "cite": "316 U.S. 52",
+        "usCite": "316 U.S. 52",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Virginia State Board of Pharmacy v. Virginia Citizens Consumer Council, Inc.",
+        "cite": "425 U.S. 748",
+        "year": 1976
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hoyt v. Florida",
+        "cite": "368 U.S. 57",
+        "usCite": "368 U.S. 57",
+        "year": 1961,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Taylor v. Louisiana",
+        "cite": "419 U.S. 522",
+        "year": 1975
+      }
+    },
+    {
+      "overruled": {
+        "name": "The Schooner Catherine v. Dickinson",
+        "cite": "58 U.S. (17 How.) 170",
+        "usCite": "58 U.S. 170",
+        "year": 1854
+      },
+      "overruledBy": {
+        "name": "United States v. Reliable Transfer Co.",
+        "cite": "421 U.S. 397",
+        "year": 1975
+      }
+    },
+    {
+      "overruled": {
+        "name": "Sterrett v. Mothers’ & Children’s Rights Organization",
+        "cite": "409 U.S. 809",
+        "usCite": "409 U.S. 809",
+        "year": 1973
+      },
+      "overruledBy": {
+        "name": "Edelman v. Jordan",
+        "cite": "415 U.S. 651",
+        "year": 1974
+      }
+    },
+    {
+      "overruled": {
+        "name": "State Department of Health & Rehabilitative Services v. Zarate",
+        "cite": "407 U.S. 918",
+        "usCite": "407 U.S. 918",
+        "year": 1972
+      },
+      "overruledBy": {
+        "name": "Edelman v. Jordan",
+        "cite": "415 U.S. 651",
+        "year": 1974
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wyman v. Bowens",
+        "cite": "397 U.S. 49",
+        "usCite": "397 U.S. 49",
+        "year": 1970
+      },
+      "overruledBy": {
+        "name": "Edelman v. Jordan",
+        "cite": "415 U.S. 651",
+        "year": 1974
+      }
+    },
+    {
+      "overruled": {
+        "name": "Shapiro v. Thompson",
+        "cite": "394 U.S. 618",
+        "usCite": "394 U.S. 618",
+        "year": 1969
+      },
+      "overruledBy": {
+        "name": "Edelman v. Jordan",
+        "cite": "415 U.S. 651",
+        "year": 1974
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ahrens v. Clark",
+        "cite": "335 U.S. 188",
+        "usCite": "335 U.S. 188",
+        "year": 1948
+      },
+      "overruledBy": {
+        "name": "Braden v. 30th Judicial Circuit Court",
+        "cite": "410 U.S. 484",
+        "year": 1973
+      }
+    },
+    {
+      "overruled": {
+        "name": "Quaker City Cab Co. v. Pennsylvania",
+        "cite": "277 U.S. 389",
+        "usCite": "277 U.S. 389",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "Lehnhausen v. Lake Shore Auto Parts Co.",
+        "cite": "410 U.S. 356",
+        "year": 1973
+      }
+    },
+    {
+      "overruled": {
+        "name": "A Book Named “John Cleland’s Memoirs of a Woman of Pleasure” v. Attorney General",
+        "cite": "383 U.S. 413",
+        "usCite": "383 U.S. 413",
+        "year": 1966
+      },
+      "overruledBy": {
+        "name": "Miller v. California",
+        "cite": "413 U.S. 15",
+        "year": 1973
+      }
+    },
+    {
+      "overruled": {
+        "name": "Louis K. Liggett Co. v. Baldridge",
+        "cite": "278 U.S. 105",
+        "usCite": "278 U.S. 105",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "North Dakota State Board of Pharmacy v. Snyder’s Drug Stores, Inc.",
+        "cite": "414 U.S. 156",
+        "year": 1973
+      }
+    },
+    {
+      "overruled": {
+        "name": "Moore v. Illinois Central Railroad",
+        "cite": "312 U.S. 630",
+        "usCite": "312 U.S. 630",
+        "year": 1941
+      },
+      "overruledBy": {
+        "name": "Andrews v. Louisville & Nashville Railroad",
+        "cite": "406 U.S. 320",
+        "year": 1972
+      }
+    },
+    {
+      "overruled": {
+        "name": "Triplett v. Lowell",
+        "cite": "297 U.S. 638",
+        "usCite": "297 U.S. 638",
+        "year": 1936
+      },
+      "overruledBy": {
+        "name": "Blonder-Tongue Laboratories, Inc. v. University of Illinois Foundation",
+        "cite": "402 U.S. 313",
+        "year": 1971
+      }
+    },
+    {
+      "overruled": {
+        "name": "Collins v. Hardyman",
+        "cite": "341 U.S. 651",
+        "usCite": "341 U.S. 651",
+        "year": 1951,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Griffin v. Breckenridge",
+        "cite": "403 U.S. 88",
+        "year": 1971
+      }
+    },
+    {
+      "overruled": {
+        "name": "Kesler v. Department of Public Safety",
+        "cite": "369 U.S. 153",
+        "usCite": "369 U.S. 153",
+        "year": 1962
+      },
+      "overruledBy": {
+        "name": "Perez v. Campbell",
+        "cite": "402 U.S. 637",
+        "year": 1971
+      }
+    },
+    {
+      "overruled": {
+        "name": "Reitz v. Mealey",
+        "cite": "314 U.S. 33",
+        "usCite": "314 U.S. 33",
+        "year": 1941
+      },
+      "overruledBy": {
+        "name": "Perez v. Campbell",
+        "cite": "402 U.S. 637",
+        "year": 1971
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hoag v. New Jersey",
+        "cite": "356 U.S. 464",
+        "usCite": "356 U.S. 464",
+        "year": 1958
+      },
+      "overruledBy": {
+        "name": "Ashe v. Swenson",
+        "cite": "397 U.S. 436",
+        "year": 1970
+      }
+    },
+    {
+      "overruled": {
+        "name": "Sinclair Refining Co. v. Atkinson",
+        "cite": "370 U.S. 195",
+        "usCite": "370 U.S. 195",
+        "year": 1962
+      },
+      "overruledBy": {
+        "name": "Boys Markets, Inc. v. Retail Clerk’s Union",
+        "cite": "398 U.S. 235",
+        "year": 1970
+      }
+    },
+    {
+      "overruled": {
+        "name": "The Harrisburg",
+        "cite": "119 U.S. 199",
+        "usCite": "119 U.S. 199",
+        "year": 1886
+      },
+      "overruledBy": {
+        "name": "Moragne v. States Marine Lines",
+        "cite": "398 U.S. 375",
+        "year": 1970
+      }
+    },
+    {
+      "overruled": {
+        "name": "Brantley v. Georgia",
+        "cite": "217 U.S. 284",
+        "usCite": "217 U.S. 284",
+        "year": 1910
+      },
+      "overruledBy": {
+        "name": "Price v. Georgia",
+        "cite": "398 U.S. 323",
+        "year": 1970
+      }
+    },
+    {
+      "overruled": {
+        "name": "Thompson v. Utah",
+        "cite": "170 U.S. 343",
+        "usCite": "170 U.S. 343",
+        "year": 1898
+      },
+      "overruledBy": {
+        "name": "Williams v. Florida",
+        "cite": "399 U.S. 78",
+        "year": 1970
+      }
+    },
+    {
+      "overruled": {
+        "name": "Palko v. Connecticut",
+        "cite": "302 U.S. 319",
+        "usCite": "302 U.S. 319",
+        "year": 1937
+      },
+      "overruledBy": {
+        "name": "Benton v. Maryland",
+        "cite": "395 U.S. 784",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "Whitney v. California",
+        "cite": "274 U.S. 357",
+        "usCite": "274 U.S. 357",
+        "year": 1927
+      },
+      "overruledBy": {
+        "name": "Brandenburg v. Ohio",
+        "cite": "395 U.S. 444",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Rabinowitz",
+        "cite": "339 U.S. 56",
+        "usCite": "339 U.S. 56",
+        "year": 1950
+      },
+      "overruledBy": {
+        "name": "Chimel v. California",
+        "cite": "395 U.S. 752",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "Harris v. United States",
+        "cite": "331 U.S. 145",
+        "usCite": "331 U.S. 145",
+        "year": 1947
+      },
+      "overruledBy": {
+        "name": "Chimel v. California",
+        "cite": "395 U.S. 752",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hodges v. United States",
+        "cite": "203 U.S. 1",
+        "usCite": "203 U.S. 1",
+        "year": 1906
+      },
+      "overruledBy": {
+        "name": "Jones v. Alfred H. Mayer Co.",
+        "cite": "392 U.S. 409",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "Automatic Radio Manufacturing Co. v. Hazeltine Research, Inc.",
+        "cite": "339 U.S. 827",
+        "usCite": "339 U.S. 827",
+        "year": 1950
+      },
+      "overruledBy": {
+        "name": "Lear, Inc. v. Adkins",
+        "cite": "395 U.S. 653",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "MacDougall v. Green",
+        "cite": "335 U.S. 281",
+        "usCite": "335 U.S. 281",
+        "year": 1948
+      },
+      "overruledBy": {
+        "name": "Moore v. Ogilvie",
+        "cite": "394 U.S. 814",
+        "year": 1969
+      }
+    },
+    {
+      "overruled": {
+        "name": "Delli Paoli v. United States",
+        "cite": "352 U.S. 232",
+        "usCite": "352 U.S. 232",
+        "year": 1957
+      },
+      "overruledBy": {
+        "name": "Bruton v. United States",
+        "cite": "391 U.S. 123",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "Parker v. Ellis",
+        "cite": "362 U.S. 574",
+        "usCite": "362 U.S. 574",
+        "year": 1960
+      },
+      "overruledBy": {
+        "name": "Carafas v. LaVallee",
+        "cite": "391 U.S. 234",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "Maxwell v. Dow",
+        "cite": "176 U.S. 581",
+        "usCite": "176 U.S. 581",
+        "year": 1900
+      },
+      "overruledBy": {
+        "name": "Duncan v. Louisiana",
+        "cite": "391 U.S. 145",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "Schwartz v. Texas",
+        "cite": "344 U.S. 199",
+        "usCite": "344 U.S. 199",
+        "year": 1952
+      },
+      "overruledBy": {
+        "name": "Lee v. Florida",
+        "cite": "392 U.S. 378",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "Lewis v. United States",
+        "cite": "348 U.S. 419",
+        "usCite": "348 U.S. 419",
+        "year": 1955
+      },
+      "overruledBy": {
+        "name": "Marchetti v. United States",
+        "cite": "390 U.S. 39",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Kahriger",
+        "cite": "345 U.S. 22",
+        "usCite": "345 U.S. 22",
+        "year": 1953
+      },
+      "overruledBy": {
+        "name": "Marchetti v. United States",
+        "cite": "390 U.S. 39",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "McNally v. Hill",
+        "cite": "293 U.S. 131",
+        "usCite": "293 U.S. 131",
+        "year": 1934
+      },
+      "overruledBy": {
+        "name": "Peyton v. Rowe",
+        "cite": "391 U.S. 54",
+        "year": 1968
+      }
+    },
+    {
+      "overruled": {
+        "name": "Perez v. Brownell",
+        "cite": "356 U.S. 44",
+        "usCite": "356 U.S. 44",
+        "year": 1958
+      },
+      "overruledBy": {
+        "name": "Afroyim v. Rusk",
+        "cite": "387 U.S. 253",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Frank v. Maryland",
+        "cite": "359 U.S. 360",
+        "usCite": "359 U.S. 360",
+        "year": 1959
+      },
+      "overruledBy": {
+        "name": "Camara v. Municipal Court of San Francisco",
+        "cite": "387 U.S. 523",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Goldman v. United States",
+        "cite": "316 U.S. 129",
+        "usCite": "316 U.S. 129",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Katz v. United States",
+        "cite": "389 U.S. 347",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Olmstead v. United States",
+        "cite": "277 U.S. 438",
+        "usCite": "277 U.S. 438",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "Katz v. United States",
+        "cite": "389 U.S. 347",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Adler v. Board of Education",
+        "cite": "342 U.S. 485",
+        "usCite": "342 U.S. 485",
+        "year": 1952
+      },
+      "overruledBy": {
+        "name": "Keyishian v. Board of Regents",
+        "cite": "385 U.S. 589",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Cohen v. Hurley",
+        "cite": "366 U.S. 117",
+        "usCite": "366 U.S. 117",
+        "year": 1961
+      },
+      "overruledBy": {
+        "name": "Spevack v. Klein",
+        "cite": "385 U.S. 511",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Gouled v. United States",
+        "cite": "255 U.S. 298",
+        "usCite": "255 U.S. 298",
+        "year": 1921
+      },
+      "overruledBy": {
+        "name": "Warden, Maryland Penitentiary v. Hayden",
+        "cite": "387 U.S. 294",
+        "year": 1967
+      }
+    },
+    {
+      "overruled": {
+        "name": "Breedlove v. Suttles",
+        "cite": "302 U.S. 277",
+        "usCite": "302 U.S. 277",
+        "year": 1937
+      },
+      "overruledBy": {
+        "name": "Harper v. Virgina Board of Elections",
+        "cite": "383 U.S. 663",
+        "year": 1966
+      }
+    },
+    {
+      "overruled": {
+        "name": "Crooker v. California",
+        "cite": "357 U.S. 433",
+        "usCite": "357 U.S. 433",
+        "year": 1958
+      },
+      "overruledBy": {
+        "name": "Miranda v. Arizona",
+        "cite": "384 U.S. 436",
+        "year": 1966
+      }
+    },
+    {
+      "overruled": {
+        "name": "Brown v. United States",
+        "cite": "359 U.S. 41",
+        "usCite": "359 U.S. 41",
+        "year": 1959
+      },
+      "overruledBy": {
+        "name": "Harris v. United States",
+        "cite": "382 U.S. 162",
+        "year": 1965
+      }
+    },
+    {
+      "overruled": {
+        "name": "West v. Louisiana",
+        "cite": "194 U.S. 258",
+        "usCite": "194 U.S. 258",
+        "year": 1904
+      },
+      "overruledBy": {
+        "name": "Pointer v. Texas",
+        "cite": "380 U.S. 400",
+        "year": 1965
+      }
+    },
+    {
+      "overruled": {
+        "name": "Kesler v. Department of Public Safety",
+        "cite": "369 U.S. 153",
+        "usCite": "369 U.S. 153",
+        "year": 1962,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Swift & Co. v. Wickham",
+        "cite": "382 U.S. 111",
+        "year": 1965
+      }
+    },
+    {
+      "overruled": {
+        "name": "American Communications Ass’n v. Douds",
+        "cite": "339 U.S. 382",
+        "usCite": "339 U.S. 382",
+        "year": 1950
+      },
+      "overruledBy": {
+        "name": "United States v. Brown",
+        "cite": "381 U.S. 437",
+        "year": 1965
+      }
+    },
+    {
+      "overruled": {
+        "name": "Cicenia v. Lagay",
+        "cite": "357 U.S. 504",
+        "usCite": "357 U.S. 504",
+        "year": 1958
+      },
+      "overruledBy": {
+        "name": "Escobedo v. Illinois",
+        "cite": "378 U.S. 478",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Stein v. New York",
+        "cite": "346 U.S. 156",
+        "usCite": "346 U.S. 156",
+        "year": 1953
+      },
+      "overruledBy": {
+        "name": "Jackson v. Denno",
+        "cite": "378 U.S. 368",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Adamson v. California",
+        "cite": "332 U.S. 46",
+        "usCite": "332 U.S. 46",
+        "year": 1947
+      },
+      "overruledBy": {
+        "name": "Malloy v. Hogan",
+        "cite": "378 U.S. 1, 6",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Twining v. New Jersey",
+        "cite": "211 U.S. 78",
+        "usCite": "211 U.S. 78",
+        "year": 1908
+      },
+      "overruledBy": {
+        "name": "Malloy v. Hogan",
+        "cite": "378 U.S. 1, 6",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Pace v. Alabama",
+        "cite": "106 U.S. 583",
+        "usCite": "106 U.S. 583",
+        "year": 1883
+      },
+      "overruledBy": {
+        "name": "McLaughlin v. Florida",
+        "cite": "379 U.S. 184",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Feldman v. United States",
+        "cite": "322 U.S. 487",
+        "usCite": "322 U.S. 487",
+        "year": 1944
+      },
+      "overruledBy": {
+        "name": "Murphy v. Waterfront Commission of New York Harbor",
+        "cite": "378 U.S. 52",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Murdock",
+        "cite": "284 U.S. 141",
+        "usCite": "284 U.S. 141",
+        "year": 1931
+      },
+      "overruledBy": {
+        "name": "Murphy v. Waterfront Commission of New York Harbor",
+        "cite": "378 U.S. 52",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Colegrove v. Green",
+        "cite": "328 U.S. 549",
+        "usCite": "328 U.S. 549",
+        "year": 1946,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Wesberry v. Sanders",
+        "cite": "376 U.S. 1",
+        "year": 1964
+      }
+    },
+    {
+      "overruled": {
+        "name": "Darr v. Burford",
+        "cite": "339 U.S. 200",
+        "usCite": "339 U.S. 200",
+        "year": 1950,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Fay v. Noia",
+        "cite": "372 U.S. 391",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Daniels v. Allen",
+        "cite": "344 U.S. 443",
+        "usCite": "344 U.S. 443",
+        "year": 1953,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Fay v. Noia",
+        "cite": "372 U.S. 391",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Adams v. Tanner",
+        "cite": "244 U.S. 590",
+        "usCite": "244 U.S. 590",
+        "year": 1917
+      },
+      "overruledBy": {
+        "name": "Ferguson v. Skrupa",
+        "cite": "372 U.S. 726",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Betts v. Brady",
+        "cite": "316 U.S. 455",
+        "usCite": "316 U.S. 455",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Gideon v. Wainwright",
+        "cite": "372 U.S. 335",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Montgomery Building & Construction Trades Council v. Ledbetter Erection Co.",
+        "cite": "344 U.S. 178",
+        "usCite": "344 U.S. 178",
+        "year": 1952,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Local No. 438 Construction & General Laborers’ Union v. Curry",
+        "cite": "371 U.S. 542",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Brown v. Allen",
+        "cite": "344 U.S. 443",
+        "usCite": "344 U.S. 443",
+        "year": 1953
+      },
+      "overruledBy": {
+        "name": "Townsend v. Sain",
+        "cite": "372 U.S. 293",
+        "year": 1963
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ass’n of Westinghouse Salaried Employees v. Westinghouse Electric Corp.",
+        "cite": "348 U.S. 437",
+        "usCite": "348 U.S. 437",
+        "year": 1955,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Smith v. Evening News Ass’n",
+        "cite": "371 U.S. 195",
+        "year": 1962
+      }
+    },
+    {
+      "overruled": {
+        "name": "Commissioner of Internal Revenue v. Wilcox",
+        "cite": "327 U.S. 404",
+        "usCite": "327 U.S. 404",
+        "year": 1946
+      },
+      "overruledBy": {
+        "name": "James v. United States",
+        "cite": "366 U.S. 213",
+        "year": 1961
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wolf v. Colorado",
+        "cite": "338 U.S. 25",
+        "usCite": "338 U.S. 25",
+        "year": 1949,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Mapp v. Ohio",
+        "cite": "367 U.S. 643",
+        "year": 1961
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Reese",
+        "cite": "92 U.S. 214",
+        "usCite": "92 U.S. 214",
+        "year": 1876
+      },
+      "overruledBy": {
+        "name": "United States v. Raines",
+        "cite": "362 U.S. 17",
+        "year": 1960
+      }
+    },
+    {
+      "overruled": {
+        "name": "Reid v. Covert",
+        "cite": "351 U.S. 487",
+        "usCite": "351 U.S. 487",
+        "year": 1956
+      },
+      "overruledBy": {
+        "name": "Reid v. Covert",
+        "cite": "354 U.S. 1",
+        "year": 1957
+      }
+    },
+    {
+      "overruled": {
+        "name": "Thompson v. Thompson",
+        "cite": "226 U.S. 551",
+        "usCite": "226 U.S. 551",
+        "year": 1913
+      },
+      "overruledBy": {
+        "name": "Vanderbilt v. Vanderbilt",
+        "cite": "354 U.S. 416",
+        "year": 1957
+      }
+    },
+    {
+      "overruled": {
+        "name": "Bradford Electric Light Co. v. Clapper",
+        "cite": "286 U.S. 145",
+        "usCite": "286 U.S. 145",
+        "year": 1932
+      },
+      "overruledBy": {
+        "name": "Carroll v. Lanza",
+        "cite": "349 U.S. 408",
+        "year": 1955
+      }
+    },
+    {
+      "overruled": {
+        "name": "Mutual Film Corp. v. Industrial Commission of Ohio",
+        "cite": "236 U.S. 230",
+        "usCite": "236 U.S. 230",
+        "year": 1915
+      },
+      "overruledBy": {
+        "name": "Joseph Burstyn, Inc. v. Wilson",
+        "cite": "343 U.S. 495",
+        "year": 1952
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ayer & Lord Tie Co. v. Kentucky",
+        "cite": "202 U.S. 409",
+        "usCite": "202 U.S. 409",
+        "year": 1906
+      },
+      "overruledBy": {
+        "name": "Standard Oil Co. v. Peck",
+        "cite": "342 U.S. 382",
+        "year": 1952
+      }
+    },
+    {
+      "overruled": {
+        "name": "Old Dominion Steamship Co. v. Virginia",
+        "cite": "198 U.S. 299",
+        "usCite": "198 U.S. 299",
+        "year": 1905
+      },
+      "overruledBy": {
+        "name": "Standard Oil Co. v. Peck",
+        "cite": "342 U.S. 382",
+        "year": 1952
+      }
+    },
+    {
+      "overruled": {
+        "name": "St. Louis v. The Ferry Co.",
+        "cite": "78 U.S. (11 Wall.) 423",
+        "usCite": "78 U.S. 423",
+        "year": 1870
+      },
+      "overruledBy": {
+        "name": "Standard Oil Co. v. Peck",
+        "cite": "342 U.S. 382",
+        "year": 1952
+      }
+    },
+    {
+      "overruled": {
+        "name": "Trupiano v. United States",
+        "cite": "334 U.S. 699",
+        "usCite": "334 U.S. 699",
+        "year": 1948
+      },
+      "overruledBy": {
+        "name": "United States v. Rabinowitz",
+        "cite": "339 U.S. 56",
+        "year": 1950
+      }
+    },
+    {
+      "overruled": {
+        "name": "May v. Heiner",
+        "cite": "281 U.S. 238",
+        "usCite": "281 U.S. 238",
+        "year": 1930
+      },
+      "overruledBy": {
+        "name": "Commissioner of Internal Revenue v. Estate of Church",
+        "cite": "335 U.S. 632",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hust v. Moore-McCormack Lines, Inc.",
+        "cite": "328 U.S. 707",
+        "usCite": "328 U.S. 707",
+        "year": 1946
+      },
+      "overruledBy": {
+        "name": "Cosmopolitan Shipping Co. v. McAllister",
+        "cite": "337 U.S. 783",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Coppage v. Kansas",
+        "cite": "236 U.S. 1",
+        "usCite": "236 U.S. 1",
+        "year": 1915
+      },
+      "overruledBy": {
+        "name": "Lincoln Federal Labor Union v. Northwestern Iron & Metal Co.",
+        "cite": "335 U.S. 525",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Adair v. United States",
+        "cite": "208 U.S. 161",
+        "usCite": "208 U.S. 161",
+        "year": 1908
+      },
+      "overruledBy": {
+        "name": "Lincoln Federal Labor Union v. Northwestern Iron & Metal Co.",
+        "cite": "335 U.S. 525",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Oklahoma ex rel. Okla. Tax Comm’n v. Barnsdall Refineries, Inc.",
+        "cite": "296 U.S. 521",
+        "usCite": "296 U.S. 521",
+        "year": 1936
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. Texas Co.",
+        "cite": "336 U.S. 342",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Large Oil Co. v. Howard",
+        "cite": "248 U.S. 549",
+        "usCite": "248 U.S. 549",
+        "year": 1919
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. Texas Co.",
+        "cite": "336 U.S. 342",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Howard v. Gipsy Oil Co.",
+        "cite": "247 U.S. 503",
+        "usCite": "247 U.S. 503",
+        "year": 1918
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. Texas Co.",
+        "cite": "336 U.S. 342",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Indian Territory Illuminating Oil Co. v. Oklahoma",
+        "cite": "240 U.S. 522",
+        "usCite": "240 U.S. 522",
+        "year": 1916
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. Texas Co.",
+        "cite": "336 U.S. 342",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Choctaw, Oklahoma & Gulf Railroad v. Harrison",
+        "cite": "235 U.S. 292",
+        "usCite": "235 U.S. 292",
+        "year": 1914
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. Texas Co.",
+        "cite": "336 U.S. 342",
+        "year": 1949
+      }
+    },
+    {
+      "overruled": {
+        "name": "Andrews v. Andrews",
+        "cite": "188 U.S. 14",
+        "usCite": "188 U.S. 14",
+        "year": 1903,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Sherrer v. Sherrer",
+        "cite": "334 U.S. 343",
+        "year": 1948
+      }
+    },
+    {
+      "overruled": {
+        "name": "David Lupton’s Sons v. Automobile Club of America",
+        "cite": "225 U.S. 489",
+        "usCite": "225 U.S. 489",
+        "year": 1912
+      },
+      "overruledBy": {
+        "name": "Angel v. Bullington",
+        "cite": "330 U.S. 183",
+        "year": 1947
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Bland",
+        "cite": "283 U.S. 636",
+        "usCite": "283 U.S. 636",
+        "year": 1931
+      },
+      "overruledBy": {
+        "name": "Girouard v. United States",
+        "cite": "328 U.S. 61",
+        "year": 1946
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Macintosh",
+        "cite": "283 U.S. 605",
+        "usCite": "283 U.S. 605",
+        "year": 1931
+      },
+      "overruledBy": {
+        "name": "Girouard v. United States",
+        "cite": "328 U.S. 61",
+        "year": 1946
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Schwimmer",
+        "cite": "279 U.S. 644",
+        "usCite": "279 U.S. 644",
+        "year": 1929
+      },
+      "overruledBy": {
+        "name": "Girouard v. United States",
+        "cite": "328 U.S. 61",
+        "year": 1946
+      }
+    },
+    {
+      "overruled": {
+        "name": "United Railways & Electric Co. v. West",
+        "cite": "280 U.S. 234",
+        "usCite": "280 U.S. 234",
+        "year": 1930,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Federal Power Commssion v. Hope Natural Gas Co.",
+        "cite": "320 U.S. 591",
+        "year": 1944
+      }
+    },
+    {
+      "overruled": {
+        "name": "Plamals v. Steamship “Pinar Del Rio,’’",
+        "cite": "277 U.S. 151",
+        "usCite": "277 U.S. 151",
+        "year": 1928,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Mahnich v. Southern Steamship Co.",
+        "cite": "321 U.S. 96",
+        "year": 1944
+      }
+    },
+    {
+      "overruled": {
+        "name": "Leeds & Catlin Co. v. Victor Talking Machine Co.",
+        "cite": "213 U.S. 325",
+        "usCite": "213 U.S. 325",
+        "year": 1909
+      },
+      "overruledBy": {
+        "name": "Mercoid Corp. v. Mid-Continent Co.",
+        "cite": "320 U.S. 661",
+        "year": 1944
+      }
+    },
+    {
+      "overruled": {
+        "name": "Grovey v. Townsend",
+        "cite": "295 U.S. 45",
+        "usCite": "295 U.S. 45",
+        "year": 1935
+      },
+      "overruledBy": {
+        "name": "Smith v. Allwright",
+        "cite": "321 U.S. 649",
+        "year": 1944
+      }
+    },
+    {
+      "overruled": {
+        "name": "Paul v. Virginia",
+        "cite": "75 U.S. (8 Wall.) 168",
+        "usCite": "75 U.S. 168",
+        "year": 1869
+      },
+      "overruledBy": {
+        "name": "United States v. South-Eastern Underwriters Ass’n",
+        "cite": "322 U.S. 533",
+        "year": 1944
+      }
+    },
+    {
+      "overruled": {
+        "name": "Johnson v. U.S. Shipping Board Emergency Fleet Corp.",
+        "cite": "280 U.S. 320",
+        "usCite": "280 U.S. 320",
+        "year": 1930
+      },
+      "overruledBy": {
+        "name": "Brady v. Roosevelt Steamship, Co.",
+        "cite": "317 U.S. 575",
+        "year": 1943
+      }
+    },
+    {
+      "overruled": {
+        "name": "Jones v. Opelika",
+        "cite": "316 U.S. 584",
+        "usCite": "316 U.S. 584",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Jones v. Opelika",
+        "cite": "319 U.S. 103",
+        "year": 1943,
+        "note": "re-argument"
+      }
+    },
+    {
+      "overruled": {
+        "name": "Jones v. Opelika",
+        "cite": "316 U.S. 584",
+        "usCite": "316 U.S. 584",
+        "year": 1942
+      },
+      "overruledBy": {
+        "name": "Murdock v. Pennsylvania",
+        "cite": "319 U.S. 105",
+        "year": 1943
+      }
+    },
+    {
+      "overruled": {
+        "name": "Childers v. Beaver",
+        "cite": "270 U.S. 555",
+        "usCite": "270 U.S. 555",
+        "year": 1926
+      },
+      "overruledBy": {
+        "name": "Oklahoma Tax Commission v. United States",
+        "cite": "319 U.S. 598",
+        "year": 1943
+      }
+    },
+    {
+      "overruled": {
+        "name": "Minersville School District v. Gobitis",
+        "cite": "310 U.S. 586",
+        "usCite": "310 U.S. 586",
+        "year": 1940
+      },
+      "overruledBy": {
+        "name": "West Virginia State Board of Education v. Barnette",
+        "cite": "319 U.S. 624",
+        "year": 1943
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wachovia Bank & Trust Co. v. Doughton",
+        "cite": "272 U.S. 567",
+        "usCite": "272 U.S. 567",
+        "year": 1926
+      },
+      "overruledBy": {
+        "name": "Graves v. Schmidlapp",
+        "cite": "315 U.S. 657",
+        "year": 1942
+      }
+    },
+    {
+      "overruled": {
+        "name": "First National Bank of Boston v. Maine",
+        "cite": "284 U.S. 312",
+        "usCite": "284 U.S. 312",
+        "year": 1932
+      },
+      "overruledBy": {
+        "name": "State Tax Commission v. Aldrich",
+        "cite": "316 U.S. 174",
+        "year": 1942
+      }
+    },
+    {
+      "overruled": {
+        "name": "Haddock v. Haddock",
+        "cite": "201 U.S. 562",
+        "usCite": "201 U.S. 562",
+        "year": 1906
+      },
+      "overruledBy": {
+        "name": "Williams v. North Carolina",
+        "cite": "317 U.S. 287",
+        "year": 1942
+      }
+    },
+    {
+      "overruled": {
+        "name": "Graves v. Texas Co.",
+        "cite": "298 U.S. 393",
+        "usCite": "298 U.S. 393",
+        "year": 1936
+      },
+      "overruledBy": {
+        "name": "Alabama v. King & Boozer",
+        "cite": "314 U.S. 1",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Panhandle Oil Co. v. Mississippi ex rel. Knox",
+        "cite": "277 U.S. 218",
+        "usCite": "277 U.S. 218",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "Alabama v. King & Boozer",
+        "cite": "314 U.S. 1",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Di Santo v. Pennsylvania",
+        "cite": "273 U.S. 34",
+        "usCite": "273 U.S. 34",
+        "year": 1927
+      },
+      "overruledBy": {
+        "name": "California v. Thompson",
+        "cite": "313 U.S. 109",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "City of New York v. Miln",
+        "cite": "36 U.S. (11 Pet.) 102",
+        "usCite": "36 U.S. 102",
+        "year": 1837
+      },
+      "overruledBy": {
+        "name": "Edwards v. California",
+        "cite": "314 U.S. 160",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Toledo Newspaper Co. v. United States",
+        "cite": "247 U.S. 402",
+        "usCite": "247 U.S. 402",
+        "year": 1918
+      },
+      "overruledBy": {
+        "name": "Nye v. United States",
+        "cite": "313 U.S. 33",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ribnik v. McBride",
+        "cite": "277 U.S. 350",
+        "usCite": "277 U.S. 350",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "Olsen v. Nebraska ex rel. Western Reference & Bond Ass’n",
+        "cite": "313 U.S. 236",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Supreme Tribe of Ben-Hur v. Cauble",
+        "cite": "255 U.S. 356",
+        "usCite": "255 U.S. 356",
+        "year": 1921
+      },
+      "overruledBy": {
+        "name": "Toucey v. New York Life Insurance Co.",
+        "cite": "314 U.S. 118",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Lynah",
+        "cite": "188 U.S. 445",
+        "usCite": "188 U.S. 445",
+        "year": 1903
+      },
+      "overruledBy": {
+        "name": "United States v. Chicago, Milwaukee, St. Paul & Pacific Railroad",
+        "cite": "312 U.S. 592",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hammer v. Dagenhart",
+        "cite": "247 U.S. 251",
+        "usCite": "247 U.S. 251",
+        "year": 1918
+      },
+      "overruledBy": {
+        "name": "United States v. Darby",
+        "cite": "312 U.S. 100",
+        "year": 1941
+      }
+    },
+    {
+      "overruled": {
+        "name": "Becker v. St. Louis Union Trust Co.",
+        "cite": "296 U.S. 48",
+        "usCite": "296 U.S. 48",
+        "year": 1935
+      },
+      "overruledBy": {
+        "name": "Helvering v. Hallock",
+        "cite": "309 U.S. 106",
+        "year": 1940
+      }
+    },
+    {
+      "overruled": {
+        "name": "Colgate v. Harvey",
+        "cite": "296 U.S. 404",
+        "usCite": "296 U.S. 404",
+        "year": 1935
+      },
+      "overruledBy": {
+        "name": "Madden v. Kentucky",
+        "cite": "309 U.S. 83",
+        "year": 1940
+      }
+    },
+    {
+      "overruled": {
+        "name": "Connolly v. Union Sewer Pipe Co.",
+        "cite": "184 U.S. 540",
+        "usCite": "184 U.S. 540",
+        "year": 1902
+      },
+      "overruledBy": {
+        "name": "Tigner v. Texas",
+        "cite": "310 U.S. 141",
+        "year": 1940
+      }
+    },
+    {
+      "overruled": {
+        "name": "New York ex rel. Rogers v. Graves",
+        "cite": "299 U.S. 401",
+        "usCite": "299 U.S. 401",
+        "year": 1937
+      },
+      "overruledBy": {
+        "name": "Graves v. New York ex rel. O’Keefe",
+        "cite": "306 U.S. 466",
+        "year": 1939
+      }
+    },
+    {
+      "overruled": {
+        "name": "Collector v. Day",
+        "cite": "78 U.S. (11 Wall.) 113",
+        "usCite": "78 U.S. 113",
+        "year": 1871
+      },
+      "overruledBy": {
+        "name": "Graves v. New York ex rel. O’Keefe",
+        "cite": "306 U.S. 466",
+        "year": 1939
+      }
+    },
+    {
+      "overruled": {
+        "name": "Miles v. Graham",
+        "cite": "268 U.S. 501",
+        "usCite": "268 U.S. 501",
+        "year": 1925
+      },
+      "overruledBy": {
+        "name": "O’Malley v. Woodrough",
+        "cite": "307 U.S. 277",
+        "year": 1939
+      }
+    },
+    {
+      "overruled": {
+        "name": "Evans v. Gore",
+        "cite": "253 U.S. 245",
+        "usCite": "253 U.S. 245",
+        "year": 1920
+      },
+      "overruledBy": {
+        "name": "O’Malley v. Woodrough",
+        "cite": "307 U.S. 277",
+        "year": 1939
+      }
+    },
+    {
+      "overruled": {
+        "name": "Procter & Gamble Co. v. United States",
+        "cite": "225 U.S. 282",
+        "usCite": "225 U.S. 282",
+        "year": 1912
+      },
+      "overruledBy": {
+        "name": "Rochester Telephone Corp. v. United States",
+        "cite": "307 U.S. 125",
+        "year": 1939
+      }
+    },
+    {
+      "overruled": {
+        "name": "Swift v. Tyson",
+        "cite": "41 U.S. (16 Pet.) 1",
+        "usCite": "41 U.S. 1",
+        "year": 1842
+      },
+      "overruledBy": {
+        "name": "Erie Railroad v. Tompkins",
+        "cite": "304 U.S. 64",
+        "year": 1938
+      }
+    },
+    {
+      "overruled": {
+        "name": "Burnet v. Coronado Oil & Gas Co.",
+        "cite": "285 U.S. 393",
+        "usCite": "285 U.S. 393",
+        "year": 1932
+      },
+      "overruledBy": {
+        "name": "Helvering v. Mountain Producers Corp.",
+        "cite": "303 U.S. 376",
+        "year": 1938
+      }
+    },
+    {
+      "overruled": {
+        "name": "Gillespie v. Oklahoma",
+        "cite": "257 U.S. 501",
+        "usCite": "257 U.S. 501",
+        "year": 1922
+      },
+      "overruledBy": {
+        "name": "Helvering v. Mountain Producers Corp.",
+        "cite": "303 U.S. 376",
+        "year": 1938
+      }
+    },
+    {
+      "overruled": {
+        "name": "Adkins v. Children’s Hosp. of D.C.",
+        "cite": "261 U.S. 525",
+        "usCite": "261 U.S. 525",
+        "year": 1923
+      },
+      "overruledBy": {
+        "name": "West Coast Hotel Co. v. Parrish",
+        "cite": "300 U.S. 379",
+        "year": 1937
+      }
+    },
+    {
+      "overruled": {
+        "name": "Jin Fuey Moy v. United States",
+        "cite": "254 U.S. 189",
+        "usCite": "254 U.S. 189",
+        "year": 1920
+      },
+      "overruledBy": {
+        "name": "Funk v. United States",
+        "cite": "290 U.S. 371",
+        "year": 1933
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hendrix v. United States",
+        "cite": "219 U.S. 79",
+        "usCite": "219 U.S. 79",
+        "year": 1911
+      },
+      "overruledBy": {
+        "name": "Funk v. United States",
+        "cite": "290 U.S. 371",
+        "year": 1933
+      }
+    },
+    {
+      "overruled": {
+        "name": "Erie Railroad v. Szary",
+        "cite": "253 U.S. 86",
+        "usCite": "253 U.S. 86",
+        "year": 1920
+      },
+      "overruledBy": {
+        "name": "Chicago & Eastern Illinois Railroad v. Industrial Commission",
+        "cite": "284 U.S. 296",
+        "year": 1932
+      }
+    },
+    {
+      "overruled": {
+        "name": "Long v. Rockwood",
+        "cite": "277 U.S. 142",
+        "usCite": "277 U.S. 142",
+        "year": 1928
+      },
+      "overruledBy": {
+        "name": "Fox Film Corp. v. Doyal",
+        "cite": "286 U.S. 123",
+        "year": 1932
+      }
+    },
+    {
+      "overruled": {
+        "name": "Pennsylvania Gas Co. v. Public Service Commission",
+        "cite": "252 U.S. 23",
+        "usCite": "252 U.S. 23",
+        "year": 1920
+      },
+      "overruledBy": {
+        "name": "East Ohio Gas Co. v. Tax Commission of Ohio",
+        "cite": "283 U.S. 465",
+        "year": 1931
+      }
+    },
+    {
+      "overruled": {
+        "name": "Blackstone v. Miller",
+        "cite": "188 U.S. 189",
+        "usCite": "188 U.S. 189",
+        "year": 1903
+      },
+      "overruledBy": {
+        "name": "Farmers Loan & Trust Co. v. Minnesota",
+        "cite": "280 U.S. 204",
+        "year": 1930
+      }
+    },
+    {
+      "overruled": {
+        "name": "Friedlander v. Texas & Pacific Railway",
+        "cite": "130 U.S. 416",
+        "usCite": "130 U.S. 416",
+        "year": 1889,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Gleason v. Seaboard Air Line Railway",
+        "cite": "278 U.S. 349",
+        "year": 1929
+      }
+    },
+    {
+      "overruled": {
+        "name": "Baltic Mining Co. v. Massachusetts",
+        "cite": "231 U.S. 68",
+        "usCite": "231 U.S. 68",
+        "year": 1913
+      },
+      "overruledBy": {
+        "name": "Alpha Portland Cement Co. v. Massachusetts",
+        "cite": "268 U.S. 203",
+        "year": 1925
+      }
+    },
+    {
+      "overruled": {
+        "name": "In re Moore",
+        "cite": "209 U.S. 490",
+        "usCite": "209 U.S. 490",
+        "year": 1908
+      },
+      "overruledBy": {
+        "name": "Lee v. Chesapeake & Ohio Railway",
+        "cite": "260 U.S. 653",
+        "year": 1923
+      }
+    },
+    {
+      "overruled": {
+        "name": "Ex parte Wisner",
+        "cite": "203 U.S. 449",
+        "usCite": "203 U.S. 449",
+        "year": 1906
+      },
+      "overruledBy": {
+        "name": "Lee v. Chesapeake & Ohio Railway",
+        "cite": "260 U.S. 653",
+        "year": 1923
+      }
+    },
+    {
+      "overruled": {
+        "name": "Security Mutual Life Insurance Co. v. Prewitt",
+        "cite": "202 U.S. 246",
+        "usCite": "202 U.S. 246",
+        "year": 1906
+      },
+      "overruledBy": {
+        "name": "Terral v. Burke Construction Co.",
+        "cite": "257 U.S. 529",
+        "year": 1922
+      }
+    },
+    {
+      "overruled": {
+        "name": "Doyle v. Cont’l Ins. Co.",
+        "cite": "94 U.S. 535",
+        "usCite": "94 U.S. 535",
+        "year": 1877
+      },
+      "overruledBy": {
+        "name": "Terral v. Burke Construction Co.",
+        "cite": "257 U.S. 529",
+        "year": 1922
+      }
+    },
+    {
+      "overruled": {
+        "name": "Henry v. A.B. Dick Co.",
+        "cite": "224 U.S. 1",
+        "usCite": "224 U.S. 1",
+        "year": 1912
+      },
+      "overruledBy": {
+        "name": "Boston Store of Chicago v. American Graphophone Co.",
+        "cite": "246 U.S. 8",
+        "year": 1918
+      }
+    },
+    {
+      "overruled": {
+        "name": "United States v. Reid",
+        "cite": "53 U.S. (12 How.) 361",
+        "usCite": "53 U.S. 361",
+        "year": 1851
+      },
+      "overruledBy": {
+        "name": "Rosen v. United States",
+        "cite": "245 U.S. 467",
+        "year": 1918
+      }
+    },
+    {
+      "overruled": {
+        "name": "Henry v. A.B. Dick Co.",
+        "cite": "224 U.S. 1",
+        "usCite": "224 U.S. 1",
+        "year": 1912
+      },
+      "overruledBy": {
+        "name": "Motion Picture Patents Co. v. Universal Film Manufacturing Co.",
+        "cite": "243 U.S. 502",
+        "year": 1917
+      }
+    },
+    {
+      "overruled": {
+        "name": "Lake Shore & Michigan Southern Railway v. Smith",
+        "cite": "173 U.S. 684",
+        "usCite": "173 U.S. 684",
+        "year": 1899,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Pennsylvania Railroad v. Towers",
+        "cite": "245 U.S. 6",
+        "year": 1917
+      }
+    },
+    {
+      "overruled": {
+        "name": "In re Heff",
+        "cite": "197 U.S. 488",
+        "usCite": "197 U.S. 488",
+        "year": 1905
+      },
+      "overruledBy": {
+        "name": "United States v. Nice",
+        "cite": "241 U.S. 591",
+        "year": 1916
+      }
+    },
+    {
+      "overruled": {
+        "name": "Crain v. United States",
+        "cite": "162 U.S. 625",
+        "usCite": "162 U.S. 625",
+        "year": 1896
+      },
+      "overruledBy": {
+        "name": "Garland v. Washington",
+        "cite": "232 U.S. 642",
+        "year": 1914
+      }
+    },
+    {
+      "overruled": {
+        "name": "Peik v. Chicago & Northwestern Railway",
+        "cite": "94 U.S. 164",
+        "usCite": "94 U.S. 164",
+        "year": 1877
+      },
+      "overruledBy": {
+        "name": "Minnesota Rate Cases",
+        "cite": "230 U.S. 352",
+        "year": 1913
+      }
+    },
+    {
+      "overruled": {
+        "name": "Giles v. Little",
+        "cite": "104 U.S. 291",
+        "usCite": "104 U.S. 291",
+        "year": 1881
+      },
+      "overruledBy": {
+        "name": "Roberts v. Lewis",
+        "cite": "153 U.S. 367",
+        "year": 1894
+      }
+    },
+    {
+      "overruled": {
+        "name": "Mitchell v. Burlington",
+        "cite": "71 U.S. (4 Wall.) 270",
+        "usCite": "71 U.S. 270",
+        "year": 1867
+      },
+      "overruledBy": {
+        "name": "Brenham v. German American Bank",
+        "cite": "144 U.S. 173",
+        "year": 1892
+      }
+    },
+    {
+      "overruled": {
+        "name": "Rogers v. Burlington",
+        "cite": "70 U.S. (3 Wall.) 654",
+        "usCite": "70 U.S. 654",
+        "year": 1866
+      },
+      "overruledBy": {
+        "name": "Brenham v. German American Bank",
+        "cite": "144 U.S. 173",
+        "year": 1892
+      }
+    },
+    {
+      "overruled": {
+        "name": "Peirce v. New Hampshire",
+        "cite": "46 U.S. (5 How.) 504",
+        "usCite": "46 U.S. 504",
+        "year": 1847
+      },
+      "overruledBy": {
+        "name": "Leisy v. Hardin",
+        "cite": "135 U.S. 100",
+        "year": 1890
+      }
+    },
+    {
+      "overruled": {
+        "name": "Osborne v. Mobile",
+        "cite": "83 U.S. (16 Wall.) 479",
+        "usCite": "83 U.S. 479",
+        "year": 1873
+      },
+      "overruledBy": {
+        "name": "Leloup v. Port of Mobile",
+        "cite": "127 U.S. 640",
+        "year": 1888
+      }
+    },
+    {
+      "overruled": {
+        "name": "Osborn v. Bank of the United States",
+        "cite": "22 U.S. (9 Wheat.) 738",
+        "usCite": "22 U.S. 738",
+        "year": 1824
+      },
+      "overruledBy": {
+        "name": "In re Ayers",
+        "cite": "123 U.S. 443",
+        "year": 1887
+      }
+    },
+    {
+      "overruled": {
+        "name": "State Tax on Railway Gross Receipts",
+        "cite": "82 U.S. (15 Wall.) 284",
+        "usCite": "82 U.S. 284",
+        "year": 1873
+      },
+      "overruledBy": {
+        "name": "Philadelphia & Southern Mail Steamship Co. v. Pennsylvania",
+        "cite": "122 U.S. 326",
+        "year": 1887
+      }
+    },
+    {
+      "overruled": {
+        "name": "Texas v. White",
+        "cite": "74 U.S. (7 Wall.) 700",
+        "usCite": "74 U.S. 700",
+        "year": 1869
+      },
+      "overruledBy": {
+        "name": "Morgan v. United States",
+        "cite": "113 U.S. 476",
+        "year": 1885
+      }
+    },
+    {
+      "overruled": {
+        "name": "Stafford v. Union Bank of Louisiana",
+        "cite": "57 U.S. (16 How.) 135",
+        "usCite": "57 U.S. 135",
+        "year": 1853
+      },
+      "overruledBy": {
+        "name": "Kountze v. Omaha Hotel Co.",
+        "cite": "107 U.S. 378",
+        "year": 1883
+      }
+    },
+    {
+      "overruled": {
+        "name": "Shelton v. Collector",
+        "cite": "72 U.S. (5 Wall.) 113",
+        "usCite": "72 U.S. 113",
+        "year": 1867
+      },
+      "overruledBy": {
+        "name": "United States v. Phelps",
+        "cite": "107 U.S. 320",
+        "year": 1883
+      }
+    },
+    {
+      "overruled": {
+        "name": "Anderson v. Dunn",
+        "cite": "19 U.S. (6 Wheat.) 204",
+        "usCite": "19 U.S. 204",
+        "year": 1821
+      },
+      "overruledBy": {
+        "name": "Kilbourn v. Thompson",
+        "cite": "103 U.S. 168",
+        "year": 1881
+      }
+    },
+    {
+      "overruled": {
+        "name": "Mitchell v. Tilghman",
+        "cite": "86 U.S. (19 Wall.) 287",
+        "usCite": "86 U.S. 287",
+        "year": 1873
+      },
+      "overruledBy": {
+        "name": "Tilghman v. Proctor",
+        "cite": "102 U.S. 707",
+        "year": 1880
+      }
+    },
+    {
+      "overruled": {
+        "name": "Town of Concord v. Portsmouth Savings Bank",
+        "cite": "92 U.S. 625",
+        "usCite": "92 U.S. 625",
+        "year": 1875
+      },
+      "overruledBy": {
+        "name": "Fairfield v. County of Gallatin",
+        "cite": "100 U.S. 47",
+        "year": 1879
+      }
+    },
+    {
+      "overruled": {
+        "name": "Harshman v. Bates County",
+        "cite": "92 U.S. 569",
+        "usCite": "92 U.S. 569",
+        "year": 1875
+      },
+      "overruledBy": {
+        "name": "County of Cass v. Johnston",
+        "cite": "95 U.S. 360",
+        "year": 1877
+      }
+    },
+    {
+      "overruled": {
+        "name": "Dunphy v. Kleinsmith & Duer",
+        "cite": "78 U.S. (11 Wall.) 610",
+        "usCite": "78 U.S. 610",
+        "year": 1870
+      },
+      "overruledBy": {
+        "name": "Hornbuckle v. Toombs",
+        "cite": "85 U.S. (18 Wall.) 648",
+        "year": 1874
+      }
+    },
+    {
+      "overruled": {
+        "name": "Orchard v. Hughes",
+        "cite": "68 U.S. (1 Wall.) 73, 77",
+        "usCite": "68 U.S. 73",
+        "year": 1864
+      },
+      "overruledBy": {
+        "name": "Hornbuckle v. Toombs",
+        "cite": "85 U.S. (18 Wall.) 648",
+        "year": 1874
+      }
+    },
+    {
+      "overruled": {
+        "name": "Noonan v. Lee",
+        "cite": "67 U.S. (2 Black) 499",
+        "usCite": "67 U.S. 499",
+        "year": 1863
+      },
+      "overruledBy": {
+        "name": "Hornbuckle v. Toombs",
+        "cite": "85 U.S. (18 Wall.) 648",
+        "year": 1874
+      }
+    },
+    {
+      "overruled": {
+        "name": "Railway v. Prescott",
+        "cite": "83 U.S. (16 Wall.) 603",
+        "usCite": "83 U.S. 603",
+        "year": 1873,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "Union Pacific Railway v. McShane",
+        "cite": "89 U.S. (22 Wall.) 444",
+        "year": 1874
+      }
+    },
+    {
+      "overruled": {
+        "name": "Hepburn v. Griswold",
+        "cite": "75 U.S. (8 Wall.) 603",
+        "usCite": "75 U.S. 603",
+        "year": 1870
+      },
+      "overruledBy": {
+        "name": "Knox v. Lee",
+        "cite": "79 U.S. (12 Wall.) 457",
+        "year": 1871,
+        "note": "Legal Tender Cases"
+      }
+    },
+    {
+      "overruled": {
+        "name": "Roosevelt v. Meyer",
+        "cite": "68 U.S. (1 Wall.) 512",
+        "usCite": "68 U.S. 512",
+        "year": 1863
+      },
+      "overruledBy": {
+        "name": "Trebilcock v. Wilson",
+        "cite": "79 U.S. (12 Wall.) 687",
+        "year": 1871
+      }
+    },
+    {
+      "overruled": {
+        "name": "Allen v. Newberry",
+        "cite": "62 U.S. (21 How.) 244",
+        "usCite": "62 U.S. 244",
+        "year": 1858,
+        "note": "in part"
+      },
+      "overruledBy": {
+        "name": "The Belfast",
+        "cite": "74 U.S. (7 Wall.) 624",
+        "year": 1869
+      }
+    },
+    {
+      "overruled": {
+        "name": "Sheehy v. Mandeville & Jamesson",
+        "cite": "10 U.S. (6 Cr.) 253",
+        "usCite": "10 U.S. 253",
+        "year": 1810
+      },
+      "overruledBy": {
+        "name": "Mason v. Eldred",
+        "cite": "73 U.S. (6 Wall.) 231",
+        "year": 1868
+      }
+    },
+    {
+      "overruled": {
+        "name": "Williamson v. Ball",
+        "cite": "49 U.S. (8 How.) 566",
+        "usCite": "49 U.S. 566",
+        "year": 1850
+      },
+      "overruledBy": {
+        "name": "Suydam v. Williamson",
+        "cite": "65 U.S. (24 How.) 427",
+        "year": 1861
+      }
+    },
+    {
+      "overruled": {
+        "name": "Brown’s Lessee v. Clements",
+        "cite": "44 U.S. (3 How.) 650",
+        "usCite": "44 U.S. 650",
+        "year": 1845
+      },
+      "overruledBy": {
+        "name": "Gazzam v. Lessee of Phillips",
+        "cite": "61 U.S. (20 How.) 372",
+        "year": 1857
+      }
+    },
+    {
+      "overruled": {
+        "name": "The Steamboat Thomas Jefferson",
+        "cite": "23 U.S. (10 Wheat.) 428",
+        "usCite": "23 U.S. 428",
+        "year": 1825
+      },
+      "overruledBy": {
+        "name": "The Propeller Genesee Chief",
+        "cite": "53 U.S. (12 How.) 443",
+        "year": 1851
+      }
+    },
+    {
+      "overruled": {
+        "name": "Commercial & Railroad Bank of Vicksburg v. Slocomb",
+        "cite": "39 U.S. (14 Pet.) 60",
+        "usCite": "39 U.S. 60",
+        "year": 1840
+      },
+      "overruledBy": {
+        "name": "Louisville, Cincinnati & Charleston Railway v. Letson",
+        "cite": "43 U.S. (2 How.) 497",
+        "year": 1844
+      }
+    },
+    {
+      "overruled": {
+        "name": "Bank of the United States v. Deveaux",
+        "cite": "9 U.S. (5 Cr.) 61",
+        "usCite": "9 U.S. 61",
+        "year": 1809
+      },
+      "overruledBy": {
+        "name": "Louisville, Cincinnati & Charleston Railway v. Letson",
+        "cite": "43 U.S. (2 How.) 497",
+        "year": 1844
+      }
+    },
+    {
+      "overruled": {
+        "name": "Strawbridge v. Curtiss",
+        "cite": "7 U.S. (3 Cr.) 267",
+        "usCite": "7 U.S. 267",
+        "year": 1806
+      },
+      "overruledBy": {
+        "name": "Louisville, Cincinnati & Charleston Railway v. Letson",
+        "cite": "43 U.S. (2 How.) 497",
+        "year": 1844
+      }
+    },
+    {
+      "overruled": {
+        "name": "Powell’s Lessee v. Harman",
+        "cite": "27 U.S. (2 Pet.) 241",
+        "usCite": "27 U.S. 241",
+        "year": 1829
+      },
+      "overruledBy": {
+        "name": "Green v. Lessee of Neal",
+        "cite": "31 U.S. (6 Pet.) 291",
+        "year": 1832
+      }
+    },
+    {
+      "overruled": {
+        "name": "Patton’s Lessee v. Easton",
+        "cite": "14 U.S. (1 Wheat.) 476",
+        "usCite": "14 U.S. 476",
+        "year": 1816
+      },
+      "overruledBy": {
+        "name": "Green v. Lessee of Neal",
+        "cite": "31 U.S. (6 Pet.) 291",
+        "year": 1832
+      }
+    },
+    {
+      "overruled": {
+        "name": "Wilson v. Daniel",
+        "cite": "3 U.S. (3 Dall.) 401",
+        "usCite": "3 U.S. 401",
+        "year": 1798
+      },
+      "overruledBy": {
+        "name": "Gordon v. Ogden",
+        "cite": "28 U.S. (3 Pet.) 33",
+        "year": 1830
+      }
+    },
+    {
+      "overruled": {
+        "name": "Rose v. Himely",
+        "cite": "8 U.S. (4 Cr.) 241",
+        "usCite": "8 U.S. 241",
+        "year": 1808
+      },
+      "overruledBy": {
+        "name": "Hudson v. Guestier",
+        "cite": "10 U.S. (6 Cr.) 281",
+        "year": 1810
+      }
+    }
+  ]
+}
