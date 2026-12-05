@@ -10,6 +10,7 @@ Every other difference is a misquote, reported with a word-level diff against th
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import re
 from typing import Literal
@@ -36,6 +37,10 @@ class QuoteMatch(BaseModel):
     """Offsets of matched_text in the normalized source."""
     diff: str | None = None
     """Word diff, quote vs. closest passage: "-word" only in the source, "+word" only in the quote."""
+    page: int | None = None
+    """Page the match (or closest passage) starts on. Only set when matching against pages."""
+    end_page: int | None = None
+    """Page it ends on; differs from page when the quote spans a page break."""
 
 
 def normalize(s: str) -> str:
@@ -169,3 +174,38 @@ def _closest(quote: str, src: str) -> QuoteMatch:
         end=char_end,
         diff=diff,
     )
+
+
+class Page(BaseModel):
+    page: int
+    text: str
+
+
+def match_quote_in_pages(quote: str, pages: list[Page]) -> QuoteMatch:
+    """match_quote against pages joined into one text, with the match mapped back to pages.
+
+    Matching rules are exactly match_quote's. Each page is normalized and joined with one space, so a
+    quote can span a page break; the recorded page start offsets map the match back to page numbers.
+    """
+    texts: list[tuple[int, str]] = []
+    for p in pages:
+        t = normalize(p.text)
+        if t:
+            texts.append((p.page, t))
+    joined = " ".join(t for _, t in texts)
+    starts: list[int] = []
+    pos = 0
+    for _, t in texts:
+        starts.append(pos)
+        pos += len(t) + 1
+
+    result = match_quote(quote, joined)
+    if result.start is None or result.end is None or not texts:
+        return result
+
+    def page_at(offset: int) -> int:
+        return texts[max(0, bisect.bisect_right(starts, offset) - 1)][0]
+
+    result.page = page_at(result.start)
+    result.end_page = page_at(max(result.start, result.end - 1))
+    return result

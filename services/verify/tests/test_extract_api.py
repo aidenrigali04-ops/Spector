@@ -55,3 +55,41 @@ def test_production_refuses_to_run_without_a_key(monkeypatch):
 
 def test_health_is_open():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
+
+
+def test_resolves_id_and_short_cites():
+    text = (
+        "Brown v. Board of Education, 347 U.S. 483, 495 (1954). "
+        "Id. at 495. "
+        "Brown, 347 U.S. at 494."
+    )
+    cites = extract_citations(text)
+    assert [c.type for c in cites] == ["case", "id", "short_case"]
+    assert [c.id for c in cites] == ["c0", "c1", "c2"]
+    assert cites[0].resolves_to is None
+    assert cites[1].resolves_to == cites[0].id
+    assert cites[2].resolves_to == cites[0].id
+
+
+def test_unresolvable_short_cite_stays_none():
+    cites = extract_citations("Id. at 12.")
+    assert [c.type for c in cites] == ["id"]
+    assert cites[0].resolves_to is None
+
+
+def test_short_cites_resolve_to_the_right_full_cite():
+    text = (
+        "Brown v. Board of Education, 347 U.S. 483 (1954). "
+        "Plessy v. Ferguson, 163 U.S. 537 (1896). "
+        "Brown, 347 U.S. at 494."
+    )
+    cites = extract_citations(text)
+    assert cites[2].type == "short_case"
+    assert cites[2].resolves_to == cites[0].id
+
+
+def test_extract_endpoint_returns_ids():
+    r = TestClient(app).post("/v1/extract", json={"text": BRIEF})
+    ids = [c["id"] for c in r.json()["citations"]]
+    assert ids == ["c0", "c1", "c2", "c3"]
+    assert r.json()["citations"][2]["resolves_to"] == "c1"

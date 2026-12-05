@@ -8,6 +8,8 @@ dependencies = [
     "eyecite>=2.7",
     "fastapi[standard]>=0.115",
     "pydantic>=2.10",
+    "pypdf>=7.2.0",
+    "python-docx>=1.2.0",
 ]
 
 [build-system]
