@@ -84,6 +84,48 @@ describe("citationContext", () => {
     expect(citationContext(doc2, span(doc2, "Id.")).proposition).toBe("Segregation is unequal.");
   });
 
+  it("keeps a multi-sentence straight-quoted passage whole", () => {
+    const doc = `The Court explained: "First sentence here. Second sentence here." Brown, 347 U.S. at 495.`;
+    expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495"))).toEqual({
+      proposition: `The Court explained: "First sentence here. Second sentence here."`,
+      quotedText: "First sentence here. Second sentence here.",
+    });
+  });
+
+  it("keeps a multi-sentence curly-quoted passage whole", () => {
+    const doc = `The Court explained: “First sentence here. Second sentence here?” Brown, 347 U.S. at 495.`;
+    expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495"))).toEqual({
+      proposition: `The Court explained: “First sentence here. Second sentence here?”`,
+      quotedText: "First sentence here. Second sentence here?",
+    });
+  });
+
+  it("is not swallowed by a stray opening quote earlier in the paragraph", () => {
+    const doc = `He said "hello and left. Schools may not segregate by race. Brown, 347 U.S. at 495.`;
+    expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495"))).toEqual({
+      proposition: "Schools may not segregate by race.",
+      quotedText: null,
+    });
+    const curly = `He said “hello and left. Schools may not segregate by race. Brown, 347 U.S. at 495.`;
+    expect(citationContext(curly, span(curly, "Brown, 347 U.S. at 495")).proposition).toBe(
+      "Schools may not segregate by race.",
+    );
+  });
+
+  it("lets a real quotation win over an earlier stray opener", () => {
+    const doc = `He said "hello. The Court explained: "First here. Second here." Brown, 347 U.S. at 495.`;
+    expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495")).quotedText).toBe(
+      "First here. Second here.",
+    );
+  });
+
+  it("treats a quotation that never closes before a blank line as unbalanced", () => {
+    const doc = `Intro "open quote never closed.\n\nSchools may not segregate. Brown, 347 U.S. at 495.`;
+    expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495")).proposition).toBe(
+      "Schools may not segregate.",
+    );
+  });
+
   it("returns nulls when nothing precedes the citation", () => {
     const doc = "Brown v. Bd. of Educ., 347 U.S. 483 (1954).";
     expect(citationContext(doc, span(doc, "Brown"))).toEqual({ proposition: null, quotedText: null });

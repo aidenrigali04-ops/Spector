@@ -14,6 +14,9 @@
  *  4. If that is empty (the citation is a sentence of its own, as in `Claim. Brown, 347 U.S. at 495.`),
  *     the proposition is the previous sentence, skipping sentences that are themselves only a
  *     citation (`Id. at 4.`, `Brown, 347 U.S. at 495.`) so an Id. cite inherits the claim above it.
+ *     A period inside an open quotation (straight or curly) never ends a sentence, so a quoted passage
+ *     of several sentences stays whole. A quotation counts only if it closes within MAX_QUOTE_LENGTH
+ *     characters and before a blank line; a stray, unbalanced quote mark is ignored.
  *  5. The quoted text is the last `"..."` or curly-quoted span inside the proposition. Quotes outside
  *     the proposition are never read.
  *
@@ -25,6 +28,7 @@
 import type { Span } from "./types";
 
 const WINDOW = 4000;
+const MAX_QUOTE_LENGTH = 1500;
 const MAX_SKIPPED_CITATION_SENTENCES = 3;
 
 const PROTECTED_ABBREVIATIONS = new Set(
@@ -120,9 +124,44 @@ function isProtected(token: string): boolean {
   return /^\d+[a-z]{1,2}\.$/.test(t);
 }
 
+/**
+ * Finds balanced quotations as [open, close] index pairs. A straight `"` opens when it follows
+ * whitespace, an opening bracket, a colon or a dash (or starts the text) and closes otherwise. When
+ * a second opener appears before a close, the latest one wins, so a stray earlier mark is dropped.
+ * An opener with no closer within MAX_QUOTE_LENGTH characters, or one that reaches a blank line, is
+ * unbalanced and ignored.
+ */
+function quoteRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  let open = -1;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    let isOpen: boolean;
+    if (ch === "“") isOpen = true;
+    else if (ch === "”") isOpen = false;
+    else if (ch === '"') {
+      const prev = text[i - 1];
+      const next = text[i + 1];
+      isOpen = (prev === undefined || /[\s(\[:—–-]/.test(prev)) && next !== undefined && !/\s/.test(next);
+    } else if (ch === "\n" && open >= 0 && /^\n[ \t]*\n/.test(text.slice(i))) {
+      open = -1; // a paragraph break ends any open quotation: it was unbalanced
+      continue;
+    } else continue;
+
+    if (isOpen) {
+      open = i;
+    } else if (open >= 0) {
+      if (i - open <= MAX_QUOTE_LENGTH) ranges.push([open, i]);
+      open = -1;
+    }
+  }
+  return ranges;
+}
+
 /** Splits text into sentences. The last element is the unfinished tail (possibly empty). */
 function splitSentences(text: string): string[] {
   const out: string[] = [];
+  const quotes = quoteRanges(text);
   let from = 0;
   const boundary = /([.?!]+)(["”’')\]]*)(\s+)|(\n[ \t]*\n\s*)/g;
   let m: RegExpExecArray | null;
@@ -130,6 +169,10 @@ function splitSentences(text: string): string[] {
     const isBlankLine = m[4] !== undefined;
     const end = m.index + m[0].length;
     if (!isBlankLine) {
+      // A boundary inside a quotation does not count, unless the quote closes within this match's
+      // own closing marks (`unequal." Brown` ends the sentence, `here. Second` does not).
+      const closersEnd = m.index + (m[1]?.length ?? 0) + (m[2]?.length ?? 0);
+      if (quotes.some(([open, close]) => open < m!.index && close >= closersEnd)) continue;
       const next = text[end];
       const startsSentence = next === undefined || /[A-Z0-9"“'(\[]/.test(next);
       if (!startsSentence) continue;
