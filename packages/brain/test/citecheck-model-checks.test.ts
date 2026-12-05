@@ -296,7 +296,7 @@ const COPY_STATE = "Treatment checks cover federal cases first";
 const COPY_UNKNOWN_COURT = "Couldn't tell which court decided this case";
 const COPY_NO_CLUSTER = "Treatment couldn't be checked: this case isn't in CourtListener's citation index";
 const COPY_NO_LIST = "Couldn't check this case against the list of overruled Supreme Court decisions";
-const COPY_RATE_LIMITED = "CourtListener asked us to slow down, so treatment wasn't checked";
+const COPY_RATE_LIMITED = "Treatment couldn't be checked: the case database asked us to slow down";
 const COPY_NOT_AVAILABLE = "Treatment checks aren't available right now";
 const COPY_NOT_FOUND = "This case isn't in CourtListener's citation index";
 const COPY_SEARCH_DOWN = "Treatment couldn't be checked: CourtListener isn't available right now";
@@ -462,6 +462,19 @@ describe("treatmentCheck: coverage and lookups", () => {
     expect(retryAt).toBe("2026-12-05T01:00:00.000Z");
     expect(result).toMatchObject({ outcome: "out_of_coverage", reason: COPY_RATE_LIMITED });
     expect(result.reason).not.toContain("2026");
+  });
+
+  it("R35: a rate limit with no retry time still returns retryAt, 60 seconds from now", async () => {
+    sources.findNegativeTreatment.mockResolvedValue({ ok: false, reason: "rate_limited" });
+    const now = new Date("2026-12-05T01:00:00.000Z");
+    const m = mockModel({});
+    const { result, retryAt } = await treatmentCheck(
+      rc(),
+      { sources: { ...srcDeps, now: () => now }, model: m.model, today: TODAY },
+      fedCite,
+    );
+    expect(retryAt).toBe("2026-12-05T01:01:00.000Z");
+    expect(result).toMatchObject({ outcome: "out_of_coverage", reason: COPY_RATE_LIMITED });
   });
 });
 

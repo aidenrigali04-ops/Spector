@@ -15,7 +15,7 @@ import { metadataCheck } from "./checks/metadata";
 import { pageBounds, pinCiteCheck, pinCiteUnavailable } from "./checks/pin-cite";
 import { quoteCheck, type OpinionUnavailable } from "./checks/quote";
 import { supportCheck } from "./checks/support";
-import { treatmentCheck } from "./checks/treatment";
+import { TREATMENT_RATE_LIMITED_COPY, treatmentCheck } from "./checks/treatment";
 import { findCitations } from "./find";
 import { lookUpAll, type LookupOutcome, type ResolvedCase } from "./lookup";
 import type { FoundCitation, VerifyClient } from "./types";
@@ -44,7 +44,11 @@ export interface CiteCheckDeps {
 
 export interface CitationWork {
   citation: FoundCitation;
-  /** Null for a citation `stageFind` already settled (not a case, or past the cap): it is skipped. */
+  /**
+   * The case lookup. Null when it is missing: such a case citation is never dropped, its existence is
+   * uncertain ("The case lookup didn't finish"). Build work with `citationWork`, which leaves out the
+   * citations `stageFind` settled (not a case, or past the cap).
+   */
   lookup: LookupOutcome | null;
   /** For a short form (Id., supra, a short cite): the full citation it resolves to. */
   fullCitation?: FoundCitation;
@@ -72,8 +76,7 @@ export const NOT_FOUND_SKIP_COPY = "Skipped because the case wasn't found";
 export const UNCONFIRMED_SKIP_COPY = "Skipped because the case couldn't be confirmed";
 export const COULD_NOT_FINISH_COPY = "This check couldn't finish";
 export const OPINION_UNAVAILABLE_COPY = "The opinion's text couldn't be fetched, so this couldn't be checked";
-export const TREATMENT_RATE_LIMITED_COPY =
-  "Treatment couldn't be checked: the case database asked us to slow down";
+export const LOOKUP_MISSING_COPY = "The case lookup didn't finish";
 const SHORT_FORM_UNTIED_COPY =
   "Couldn't tie this short citation to its full citation to compare the name, court and year";
 
@@ -117,28 +120,49 @@ export function citationWork(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Per-run memo: one opinion fetch and one treatment check per case, shared by its short forms
+// Run memo: one opinion fetch and one treatment check per case, shared by its short forms
 
-interface TreatmentOutcome {
+export interface TreatmentOutcome {
   result: CheckResult;
+  /** Set when the source was rate limited: retry after this time. */
   retryAt?: string;
 }
 
-interface RunMemo {
-  opinions: Map<string, Promise<OpinionText | OpinionUnavailable>>;
-  treatment: Map<string, Promise<TreatmentOutcome>>;
+/**
+ * Where settled treatment outcomes (never a rate-limited one) are kept, keyed by case and citation. The
+ * in-process run keeps them in memory; a workflow can back this with the source cache so a case cited in
+ * two batch steps is searched once.
+ */
+export interface TreatmentStore {
+  get(key: string): Promise<TreatmentOutcome | undefined>;
+  set(key: string, outcome: TreatmentOutcome): Promise<void>;
 }
 
-/** Keyed by the deps object: one run (or one workflow step) shares one memo. */
-const memos = new WeakMap<CiteCheckDeps, RunMemo>();
+export function memoryTreatmentStore(): TreatmentStore {
+  const outcomes = new Map<string, TreatmentOutcome>();
+  return {
+    async get(key) {
+      return outcomes.get(key);
+    },
+    async set(key, outcome) {
+      outcomes.set(key, outcome);
+    },
+  };
+}
 
-function memoFor(deps: CiteCheckDeps): RunMemo {
-  let memo = memos.get(deps);
-  if (!memo) {
-    memo = { opinions: new Map(), treatment: new Map() };
-    memos.set(deps, memo);
-  }
-  return memo;
+/**
+ * What one run shares between its stages. `runCiteCheck` makes one per run; a stage called without one
+ * (a workflow step) gets a fresh one for that call. Never longer-lived than a run: a cached "unavailable"
+ * opinion must not outlive the run that saw the outage.
+ */
+export interface RunMemo {
+  /** Opinion text (or why it is unavailable) per source id, in flight or done. */
+  opinions: Map<string, Promise<OpinionText | OpinionUnavailable>>;
+  treatment: TreatmentStore;
+}
+
+export function createRunMemo(treatment: TreatmentStore = memoryTreatmentStore()): RunMemo {
+  return { opinions: new Map(), treatment };
 }
 
 /** The opinion text: CAP first (it has page breaks), else CourtListener. Any failure is "unavailable" (R9). */
@@ -184,17 +208,28 @@ async function runTreatment(
   }
 }
 
+/**
+ * Treatment for one case and citation: the store's settled outcome, else one check shared by every caller
+ * in this stage call (`inFlight`). A settled outcome goes into the store; a rate-limited one does not.
+ */
 function treatmentFor(
   rc: ResolvedCase,
   cite: PendingTreatment["cite"],
   deps: CiteCheckDeps,
-  cache: Map<string, Promise<TreatmentOutcome>>,
+  store: TreatmentStore,
+  inFlight: Map<string, Promise<TreatmentOutcome>>,
 ): Promise<TreatmentOutcome> {
   const key = treatmentKey(rc, cite);
-  let pending = cache.get(key);
+  let pending = inFlight.get(key);
   if (!pending) {
-    pending = runTreatment(rc, cite, deps);
-    cache.set(key, pending);
+    pending = (async () => {
+      const known = await store.get(key);
+      if (known) return known;
+      const outcome = await runTreatment(rc, cite, deps);
+      if (!outcome.retryAt) await store.set(key, outcome);
+      return outcome;
+    })();
+    inFlight.set(key, pending);
   }
   return pending;
 }
@@ -220,10 +255,12 @@ type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
 
 /**
  * Runs `fn` over `items`, at most `limit` at once, and returns one settled promise per item in item order.
- * Settled, so a failure that is not awaited yet is never an unhandled rejection.
+ * Settled, so a failure that is not awaited yet is never an unhandled rejection. After the first failure no
+ * new item starts (items already running finish); an item that never started settles with that failure.
  */
 function pool<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<Settled<R>>[] {
   let active = 0;
+  let failure: { error: unknown } | null = null;
   const waiting: Array<() => void> = [];
   const acquire = () => {
     if (active < limit) {
@@ -240,8 +277,10 @@ function pool<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise
   return items.map(async (item): Promise<Settled<R>> => {
     await acquire();
     try {
+      if (failure) return { ok: false, error: failure.error };
       return { ok: true, value: await fn(item) };
     } catch (error) {
+      failure ??= { error };
       return { ok: false, error };
     } finally {
       release();
@@ -341,15 +380,22 @@ interface CitationChecked {
   pending: PendingTreatment | null;
 }
 
-async function checkCitation(work: CitationWork, deps: CiteCheckDeps, memo: RunMemo): Promise<CitationChecked> {
+async function checkCitation(
+  work: CitationWork,
+  deps: CiteCheckDeps,
+  memo: RunMemo,
+  treatmentInFlight: Map<string, Promise<TreatmentOutcome>>,
+): Promise<CitationChecked> {
   const c = work.citation;
-  const lookup = work.lookup!;
+  const lookup = work.lookup;
   const events: RunEventInput[] = [];
   const emit = (r: CheckResult) => events.push(checkEvent(c.id, r, c.quotedText));
 
-  const existence = await guard("existence", () => existenceCheck(lookup));
+  const existence = lookup
+    ? await guard("existence", () => existenceCheck(lookup))
+    : check("existence", "uncertain", LOOKUP_MISSING_COPY);
   emit(existence);
-  if (existence.outcome !== "pass" || lookup.kind !== "found") {
+  if (existence.outcome !== "pass" || lookup?.kind !== "found") {
     // R31: nothing else can be checked against a case that wasn't found or couldn't be confirmed.
     const reason = existence.outcome === "fail" ? NOT_FOUND_SKIP_COPY : UNCONFIRMED_SKIP_COPY;
     const results = [existence, ...OTHER_KINDS.map((kind) => check(kind, "out_of_coverage", reason))];
@@ -375,8 +421,9 @@ async function checkCitation(work: CitationWork, deps: CiteCheckDeps, memo: RunM
     if (err instanceof BrainError) throw err;
     quote = { result: check("quote_fidelity", "uncertain", COULD_NOT_FINISH_COPY), page: null, endPage: null };
   }
-  // A quote the check couldn't settle, or couldn't place, says nothing about the pin page.
-  const located = quote.result.outcome !== "uncertain" && quote.page !== null;
+  // Only a quote that matched has a page. A misquote's nearest passage, or a quote the check couldn't
+  // settle or place, says nothing about the pin page.
+  const located = quote.result.outcome === "pass" && quote.page !== null;
   if (located && !("unavailable" in opinion)) {
     events.push({
       type: "passage_matched",
@@ -409,7 +456,7 @@ async function checkCitation(work: CitationWork, deps: CiteCheckDeps, memo: RunM
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
   const [support, treatment] = await Promise.all([
     guard("proposition_support", () => supportCheck(c, opinion, deps.model, { tiebreakAlways })),
-    treatmentFor(rc, cite, deps, memo.treatment),
+    treatmentFor(rc, cite, deps, memo.treatment, treatmentInFlight),
   ]);
   emit(support);
 
@@ -430,17 +477,22 @@ async function checkCitation(work: CitationWork, deps: CiteCheckDeps, memo: RunM
  * treatment result or badge yet and is returned in `pendingTreatment`.
  *
  * Citations are checked concurrently but their events are emitted in work order, one citation at a time,
- * so a re-run of this stage emits the same events in the same order.
+ * so a re-run of this stage emits the same events in the same order. If one citation throws (only a
+ * BrainError can), no further citation starts and the stage throws.
+ *
+ * `memo` is the run's (`runCiteCheck` passes one); without it the stage uses a fresh one.
  */
 export async function stageCheckBatch(
   emitter: RunEmitter,
   work: readonly CitationWork[],
   deps: CiteCheckDeps,
+  memo: RunMemo = createRunMemo(),
 ): Promise<{ pendingTreatment: PendingTreatment[] }> {
-  const memo = memoFor(deps);
-  const todo = work.filter((w) => w.lookup !== null);
+  // Anything but a case was settled by `stageFind`. Every case citation is checked, even with no lookup.
+  const todo = work.filter((w) => w.citation.authorityKind === "case");
+  const inFlight = new Map<string, Promise<TreatmentOutcome>>();
   const pendingTreatment: PendingTreatment[] = [];
-  for (const settled of pool(todo, CHECK_BATCH_SIZE, (w) => checkCitation(w, deps, memo))) {
+  for (const settled of pool(todo, CHECK_BATCH_SIZE, (w) => checkCitation(w, deps, memo, inFlight))) {
     const r = await settled;
     if (!r.ok) throw r.error;
     for (const e of r.value.events) await emitter.emit(e);
@@ -459,12 +511,12 @@ export async function stageTreatment(
   pending: readonly PendingTreatment[],
   deps: CiteCheckDeps,
   finalAttempt: boolean,
+  memo: RunMemo = createRunMemo(),
 ): Promise<{ pendingTreatment: PendingTreatment[] }> {
-  const memo = memoFor(deps);
-  // A fresh attempt per call (the memo holds the rate-limited answer), shared by a case's short forms.
-  const attempt = new Map<string, Promise<TreatmentOutcome>>();
+  // One new attempt per case in this call, shared by its short forms.
+  const inFlight = new Map<string, Promise<TreatmentOutcome>>();
   const still: PendingTreatment[] = [];
-  const settled = pool(pending, CHECK_BATCH_SIZE, (p) => treatmentFor(p.case, p.cite, deps, attempt));
+  const settled = pool(pending, CHECK_BATCH_SIZE, (p) => treatmentFor(p.case, p.cite, deps, memo.treatment, inFlight));
   for (const [i, s] of settled.entries()) {
     const r = await s;
     if (!r.ok) throw r.error;
@@ -476,8 +528,6 @@ export async function stageTreatment(
         continue;
       }
       result = check("treatment", "out_of_coverage", TREATMENT_RATE_LIMITED_COPY);
-    } else {
-      memo.treatment.set(treatmentKey(p.case, p.cite), Promise.resolve(r.value));
     }
     await emitter.emit(checkEvent(p.id, result));
     await emitter.emit(badgeEvent(p.id, [...p.results, result]));

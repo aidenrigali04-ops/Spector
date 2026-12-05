@@ -23,7 +23,11 @@ const UNKNOWN_COURT_COPY = "Couldn't tell which court decided this case";
 const NO_CLUSTER_COPY =
   "Treatment couldn't be checked: this case isn't in CourtListener's citation index";
 const NOT_IN_INDEX_COPY = "This case isn't in CourtListener's citation index";
-const RATE_LIMITED_COPY = "CourtListener asked us to slow down, so treatment wasn't checked";
+/** Shown only once the caller has stopped waiting out a rate limit (its final attempt). */
+export const TREATMENT_RATE_LIMITED_COPY =
+  "Treatment couldn't be checked: the case database asked us to slow down";
+/** How long to wait when a rate limit names no retry time. */
+export const DEFAULT_TREATMENT_RETRY_SECONDS = 60;
 const NOT_AVAILABLE_COPY = "Treatment checks aren't available right now";
 const SEARCH_DOWN_COPY = "Treatment couldn't be checked: CourtListener isn't available right now";
 const REVIEW_FAILED_COPY = "The treatment review couldn't finish";
@@ -85,7 +89,9 @@ function usCites(rc: ResolvedCase, c: Pick<FoundCitation, "volume" | "reporter" 
  *   hits are leads, not verdicts: each snippet (at most 10) is classified for whether it says THIS case was
  *   overruled, abrogated, superseded or called into doubt.
  * - State cases, cases of unknown court and cases outside CourtListener's citation index are out of
- *   coverage. A failed lookup is never a pass. A rate limit returns `retryAt` for the caller to wait on.
+ *   coverage. A failed lookup is never a pass. A rate limit always returns `retryAt` (the source's, else
+ *   60 seconds from now) for the caller to wait on and retry; its out-of-coverage result is what the caller
+ *   shows only if it gives up.
  */
 export async function treatmentCheck(
   rc: ResolvedCase,
@@ -118,8 +124,12 @@ export async function treatmentCheck(
     switch (search.reason) {
       case "rate_limited":
         return {
-          result: result("out_of_coverage", RATE_LIMITED_COPY),
-          ...(search.retryAt ? { retryAt: search.retryAt } : {}),
+          result: result("out_of_coverage", TREATMENT_RATE_LIMITED_COPY),
+          retryAt:
+            search.retryAt ??
+            new Date(
+              (deps.sources.now?.() ?? new Date()).getTime() + DEFAULT_TREATMENT_RETRY_SECONDS * 1000,
+            ).toISOString(),
         };
       case "not_configured":
         return { result: result("out_of_coverage", NOT_AVAILABLE_COPY) };

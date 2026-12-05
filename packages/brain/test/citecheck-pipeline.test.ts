@@ -2,14 +2,25 @@ import { readFileSync } from "node:fs";
 import { reduceRun, runSummary, type RunEvent } from "@spector/core";
 import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runCiteCheck, type CiteCheckDeps } from "../src/citecheck/pipeline";
-import { citationWork, stageCheckBatch, stageFind, stageLookUp } from "../src/citecheck/stages";
+import {
+  runCiteCheck,
+  treatmentWaitCapSeconds,
+  validateCiteCheckDeps,
+  type CiteCheckDeps,
+} from "../src/citecheck/pipeline";
+import {
+  citationWork,
+  OPINION_UNAVAILABLE_COPY,
+  stageCheckBatch,
+  stageFind,
+  stageLookUp,
+} from "../src/citecheck/stages";
 import type { FoundCitationRaw, QuoteMatchResult, VerifyClient } from "../src/citecheck/types";
 import type { ClaimAudit } from "../src/contracts";
 import { MemorySink, RunEmitter } from "../src/events";
 import { findIdentityLeaks } from "../src/identity";
 import { FIXED_ROLES } from "../src/profiles";
-import type { StructuredModel, StructuredRequest } from "../src/providers/types";
+import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
 
 // ---------------------------------------------------------------------------------------------
 // Fixture sources: the recorded CAP and CourtListener answers for Brown v. Board of Education.
@@ -103,6 +114,39 @@ const BRIEF_RAWS: FoundCitationRaw[] = [
     pinCite: "494",
     plaintiff: "Brown",
   }),
+];
+
+// Six case citations (two batch stages): the brief above, then Brown at 493 (a correct quote), a short
+// cite of the fake, and an Id. back to Brown at 494 (a correct quote) in the second batch.
+const Q2 = "education is perhaps the most important function of state and local governments.";
+const Q3 = "a feeling of inferiority as to their status in the community";
+const LONG =
+  `${BRIEF} Courts stress that "${Q2}" Brown, 347 U.S. at 493. ` +
+  `Agencies receive deference on statutory questions in every circuit. Smith, 925 F.3d at 1343. ` +
+  `The Court explained that "${Q3}" Id. at 494.`;
+const LONG_RAWS: FoundCitationRaw[] = [
+  ...BRIEF_RAWS,
+  raw(LONG, "347 U.S. at 493", "Brown, 347 U.S. at 493", {
+    id: "c3",
+    type: "short_case",
+    resolvesTo: "c0",
+    volume: "347",
+    reporter: "U.S.",
+    page: "493",
+    pinCite: "493",
+    plaintiff: "Brown",
+  }),
+  raw(LONG, "925 F.3d at 1343", "Smith, 925 F.3d at 1343", {
+    id: "c4",
+    type: "short_case",
+    resolvesTo: "c1",
+    volume: "925",
+    reporter: "F.3d",
+    page: "1343",
+    pinCite: "1343",
+    plaintiff: "Smith",
+  }),
+  raw(LONG, "Id. at 494", "Id. at 494", { id: "c5", type: "id", resolvesTo: "c3", pinCite: "494" }),
 ];
 
 /** CourtListener's citation-lookup answer for a text, built from the recorded hits at this text's offsets. */
@@ -285,7 +329,6 @@ describe("runCiteCheck: a 3-citation brief", () => {
 
     expect(badgeOf(events, "c0")).toBe("verified");
     expect(badgeOf(events, "c1")).toBe("unverified");
-    expect(["unverified", "caution"]).toContain(badgeOf(events, "c2"));
     expect(badgeOf(events, "c2")).toBe("unverified");
 
     const view = reduceRun(events);
@@ -608,5 +651,180 @@ describe("stageCheckBatch", () => {
     expect(pendingTreatment[0]!.retryAt).toBe("2026-12-04T12:01:00.000Z");
     expect(badgeOf(sink.events, "c0")).toBeUndefined();
     expect(badgeOf(sink.events, "c1")).toBe("unverified");
+  });
+});
+
+describe("fix round 1", () => {
+  it("a run's memo dies with the run: a CAP outage in one run doesn't leak into the next", async () => {
+    let capDown = true;
+    const { deps, sources } = makeDeps(BRIEF, {
+      fetch: (url) =>
+        capDown && (url === CAP_BROWN_HTML || url.startsWith(CL_OPINIONS_URL))
+          ? new Response("busy", { status: 503 })
+          : undefined,
+    });
+    const first = await run(deps);
+    expect(checks(first, "c0").quote_fidelity!.reason).toBe(OPINION_UNAVAILABLE_COPY);
+    expect(badgeOf(first, "c0")).toBe("caution");
+
+    capDown = false;
+    const before = sources.calls.filter((c) => c.endsWith(CAP_BROWN_HTML)).length;
+    const second = await run(deps);
+    expect(sources.calls.filter((c) => c.endsWith(CAP_BROWN_HTML)).length).toBe(before + 1);
+    expect(badgeOf(second, "c0")).toBe("verified");
+  });
+
+  it("a case citation with no lookup outcome is never dropped: existence uncertain, the rest skipped", async () => {
+    const { deps } = makeDeps(BRIEF);
+    const sink = new MemorySink();
+    const emitter = new RunEmitter("r", [sink]);
+    const found = await stageFind(emitter, BRIEF, deps);
+    const work = citationWork(found, {}, deps.maxCitations);
+    expect(work.map((w) => w.lookup)).toEqual([null, null, null]);
+    await stageCheckBatch(emitter, work, deps);
+    for (const id of ["c0", "c1", "c2"]) {
+      const c = checks(sink.events, id);
+      expect(c.existence).toMatchObject({ outcome: "uncertain", reason: "The case lookup didn't finish" });
+      for (const kind of SIX.slice(1)) {
+        expect(c[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Skipped because the case couldn't be confirmed" });
+      }
+      expect(badgeOf(sink.events, id)).toBe("caution");
+    }
+  });
+
+  it("stops starting citations after one throws a BrainError", async () => {
+    const quotes: string[] = [];
+    const { deps } = makeDeps(LONG, {
+      raws: LONG_RAWS,
+      verify: {
+        async matchQuote(quote, pages, text) {
+          quotes.push(quote);
+          if (quote === REAL_QUOTE) throw new BrainError("verifier misconfigured", "config");
+          return stubMatchQuote(quote, pages, text);
+        },
+      },
+    });
+    const emitter = new RunEmitter("r", [new MemorySink()]);
+    const found = await stageFind(emitter, LONG, deps);
+    const lookups = await stageLookUp(emitter, LONG, found, deps);
+    const all = citationWork(found, lookups, deps.maxCitations);
+    const byId = (id: string) => all.find((w) => w.citation.id === id)!;
+    // Four Brown citations fill the slots (slow: each reads the opinion and waits on the models); a fifth,
+    // a copy of c3 under another id, waits for a slot.
+    const fifth = { ...byId("c3"), citation: { ...byId("c3").citation, id: "c6" } };
+    const work = [byId("c0"), byId("c2"), byId("c3"), byId("c5"), fifth];
+    await expect(stageCheckBatch(emitter, work, deps)).rejects.toBeInstanceOf(BrainError);
+    // Let the citations already running finish; nothing new may start meanwhile.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(quotes).toEqual(expect.arrayContaining([REAL_QUOTE, MISQUOTE, Q2, Q3]));
+    // The fifth never started: Q2 was matched once, for c3 only.
+    expect(quotes.filter((q) => q === Q2)).toHaveLength(1);
+  });
+
+  it("a BrainError escaping a check fails the run with a public message", async () => {
+    const { deps } = makeDeps(BRIEF, {
+      verify: {
+        async matchQuote() {
+          throw new BrainError("claude-opus-5-5 key missing", "config");
+        },
+      },
+    });
+    const events = await run(deps);
+    expect(events.at(-1)).toMatchObject({ type: "run_failed", error: "Spector is not fully configured yet." });
+    expect(JSON.stringify(events)).not.toMatch(/claude|opus/i);
+  });
+
+  it("validates the run's limits before run_started", async () => {
+    for (const maxCitations of [0, -1, 1.5, 151, Number.NaN]) {
+      const { deps } = makeDeps(BRIEF, { maxCitations });
+      const sink = new MemorySink();
+      await expect(run(deps, BRIEF, [sink])).rejects.toMatchObject({ name: "BrainError", code: "config" });
+      expect(sink.events).toEqual([]);
+    }
+    const { deps } = makeDeps(BRIEF, { treatmentWaitCapSeconds: -1 });
+    await expect(run(deps)).rejects.toMatchObject({ code: "config" });
+    expect(validateCiteCheckDeps({ maxCitations: 1 }, {})).toEqual({ treatmentWaitCapSeconds: 600 });
+    expect(validateCiteCheckDeps({ maxCitations: 150 }, {})).toEqual({ treatmentWaitCapSeconds: 600 });
+  });
+
+  it("parses SPECTOR_TREATMENT_WAIT_CAP_SECONDS", () => {
+    const env = (v?: string) => ({ SPECTOR_TREATMENT_WAIT_CAP_SECONDS: v });
+    expect(treatmentWaitCapSeconds({}, {})).toBe(600);
+    expect(treatmentWaitCapSeconds({}, env(""))).toBe(600);
+    expect(treatmentWaitCapSeconds({}, env("30"))).toBe(30);
+    expect(treatmentWaitCapSeconds({}, env(" 45 "))).toBe(45);
+    expect(treatmentWaitCapSeconds({}, env("0"))).toBe(0);
+    expect(() => treatmentWaitCapSeconds({}, env("-1"))).toThrow(BrainError);
+    expect(() => treatmentWaitCapSeconds({}, env("soon"))).toThrow(BrainError);
+    // The deps value wins over the environment.
+    expect(treatmentWaitCapSeconds({ treatmentWaitCapSeconds: 5 }, env("30"))).toBe(5);
+  });
+
+  it("a misquote's nearest passage never gives the pin cite a page", async () => {
+    const { deps } = makeDeps(BRIEF, {
+      verify: {
+        async matchQuote(quote, pages, text) {
+          if (quote === MISQUOTE) {
+            return { status: "mismatch", similarity: 0.6, page: 496, endPage: 496, matchedText: "segregation is", diff: "-x+y" };
+          }
+          return stubMatchQuote(quote, pages, text);
+        },
+      },
+    });
+    const events = await run(deps);
+    const c = checks(events, "c2");
+    expect(c.quote_fidelity!.outcome).toBe("fail");
+    expect(c.pin_cite).toMatchObject({ outcome: "uncertain", reason: "Couldn't locate the quote to check it sits on the pin page" });
+    expect(c.pin_cite!.reason).not.toContain("496");
+    expect(ofType(events, "passage_matched").map((e) => e.citationId)).toEqual(["c0"]);
+  });
+
+  it("more than four case citations: two batch stages, continuous seqs, one opinion fetch", async () => {
+    const { deps, sources } = makeDeps(LONG, { raws: LONG_RAWS });
+    const events = await run(deps, LONG);
+    expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
+    expect(events.at(-1)!.type).toBe("run_completed");
+    expect(Object.fromEntries(ofType(events, "badge_assigned").map((e) => [e.citationId, e.badge]))).toEqual({
+      c0: "verified",
+      c1: "unverified",
+      c2: "unverified",
+      c3: "verified",
+      c4: "unverified",
+      c5: "verified",
+    });
+    // c5, in the second batch, reused the opinion and treatment fetched for c0 in the first.
+    expect(sources.calls.filter((c) => c.endsWith(CAP_BROWN_HTML))).toHaveLength(1);
+    expect(sources.calls.filter((c) => c.includes("/search/"))).toHaveLength(1);
+    // The second batch starts only after the first batch's last badge.
+    const seqOf = (id: string, type: RunEvent["type"]) =>
+      events.find((e) => e.type === type && "citationId" in e && e.citationId === id)!.seq;
+    expect(seqOf("c4", "check_completed")).toBeGreaterThan(seqOf("c3", "badge_assigned"));
+  });
+
+  it("two wait rounds: still throttled after the first wait, final attempt at the deadline", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-04T12:00:00Z") });
+    const start = Date.now();
+    const searchedAt: number[] = [];
+    const { deps } = makeDeps(BRIEF, {
+      treatmentWaitCapSeconds: 90,
+      fetch: (url) => {
+        if (!url.startsWith(`${SEARCH_URL}?`)) return undefined;
+        searchedAt.push(Date.now() - start);
+        return new Response(JSON.stringify({ wait_until: new Date(Date.now() + 60_000).toISOString() }), {
+          status: 429,
+        });
+      },
+    });
+    const done = run(deps);
+    await vi.advanceTimersByTimeAsync(200_000);
+    const events = await done;
+    // First try, the retry at retryAt (60s), then the final attempt at the 90s deadline.
+    expect(searchedAt).toEqual([0, 60_000, 90_000]);
+    expect(checks(events, "c0").treatment).toMatchObject({
+      outcome: "out_of_coverage",
+      reason: "Treatment couldn't be checked: the case database asked us to slow down",
+    });
+    expect(ofType(events, "check_completed").filter((e) => e.kind === "treatment" && e.citationId === "c0")).toHaveLength(1);
+    expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
   });
 });
