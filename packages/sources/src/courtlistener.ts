@@ -34,6 +34,17 @@ export interface ClLookupHit {
   clusters: ClCluster[];
 }
 
+/**
+ * The answer to a citation lookup. `hits` holds what CourtListener answered. If CourtListener throttled a
+ * later request, `unansweredFrom` is the offset in the submitted text where answers stop and `retryAt` is
+ * when to ask again; both are null for a complete lookup.
+ */
+export interface ClLookup {
+  hits: ClLookupHit[];
+  unansweredFrom: number | null;
+  retryAt: string | null;
+}
+
 export interface TreatmentSnippet {
   citingCaseName: string;
   citingCite: string;
@@ -160,27 +171,38 @@ function chunkText(text: string, limit: number): { offset: number; text: string 
 }
 
 /**
- * Finds the case citations in `text` and looks each up in CourtListener. Citations whose reporter
- * CourtListener cannot read at all are simply absent from the answer (only the structured
- * volume/reporter/page form reports them as status 400), so a missing citation here is not a verdict.
- * Offsets (`start`, `end`) are positions in `text`, even when it is sent in several requests.
+ * Finds the case citations in `text` and looks each up in CourtListener. Offsets (`start`, `end`) are
+ * positions in `text`, even when it is sent in several requests.
+ *
+ * "Not answered" is never "not found". These all mean CourtListener did not answer for a citation, so the
+ * caller must treat it as unchecked (uncertain), not as missing from CourtListener:
+ * - a hit with `status: 429` (over the 250-citations-per-request limit), passed through unchanged;
+ * - any citation at or after `unansweredFrom` (a later request was throttled; earlier hits are kept);
+ * - any citation in `text` that has no hit at all: a reporter CourtListener cannot read is silently dropped
+ *   from the answer (only the structured volume/reporter/page form reports it, as status 400).
+ * A throttle on the first request is `rate_limited`; any other failure fails the whole lookup.
  */
 export async function lookupCitations(
   text: string,
   deps: SourceDeps,
-): Promise<SourceResult<ClLookupHit[]>> {
+): Promise<SourceResult<ClLookup>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
-  if (!text.trim()) return ok([]);
+  if (!text.trim()) return ok({ hits: [], unansweredFrom: null, retryAt: null });
 
   const hits: ClLookupHit[] = [];
-  for (const chunk of chunkText(text, MAX_LOOKUP_CHARS)) {
+  for (const [index, chunk] of chunkText(text, MAX_LOOKUP_CHARS).entries()) {
     const res = await clJson(LOOKUP_URL, deps, a.headers, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ text: chunk.text }).toString(),
     });
-    if (!res.ok) return res;
+    if (!res.ok) {
+      if (res.reason === "rate_limited" && index > 0) {
+        return ok({ hits, unansweredFrom: chunk.offset, retryAt: res.retryAt ?? null });
+      }
+      return res;
+    }
     const parsed = z.array(lookupHit).safeParse(res.value);
     if (!parsed.success) return unexpected("citation-lookup response");
     for (const h of parsed.data) {
@@ -194,7 +216,7 @@ export async function lookupCitations(
       });
     }
   }
-  return ok(hits);
+  return ok({ hits, unansweredFrom: null, retryAt: null });
 }
 
 /** Fills in `courtId` (a citation-lookup hit knows only its docket) with one cached docket request. */

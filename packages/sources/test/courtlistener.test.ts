@@ -56,9 +56,9 @@ describe("lookupCitations", () => {
     const res = await lookupCitations(brief, deps);
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value).toHaveLength(2);
+    expect(res.value.hits).toHaveLength(2);
 
-    const [brown, fake] = res.value;
+    const [brown, fake] = res.value.hits;
     expect(brown).toMatchObject({
       citation: "347 U.S. 483",
       normalized: ["347 U.S. 483"],
@@ -95,7 +95,7 @@ describe("lookupCitations", () => {
   it("maps a citation whose reporter CourtListener does not know to status 400", async () => {
     const deps = makeDeps(() => json(fixture("lookup-unknown-reporter.json")));
     const res = await lookupCitations("12 Zzyx. 345", deps);
-    expect(res.ok && res.value[0]).toMatchObject({
+    expect(res.ok && res.value.hits[0]).toMatchObject({
       citation: "12 Zzyx. 345",
       status: 400,
       clusters: [],
@@ -125,9 +125,9 @@ describe("lookupCitations", () => {
       ]),
     );
     const res = await lookupCitations("10 F.3d 5", deps);
-    expect(res.ok && res.value[0]!.status).toBe(300);
-    expect(res.ok && res.value[0]!.clusters.map((c) => c.id)).toEqual([1, 2]);
-    expect(res.ok && res.value[0]!.clusters[0]!.citations).toEqual(["10 F.3d 5"]);
+    expect(res.ok && res.value.hits[0]!.status).toBe(300);
+    expect(res.ok && res.value.hits[0]!.clusters.map((c) => c.id)).toEqual([1, 2]);
+    expect(res.ok && res.value.hits[0]!.clusters[0]!.citations).toEqual(["10 F.3d 5"]);
   });
 
   it("splits text over 64,000 characters into two requests and rebases offsets", async () => {
@@ -156,8 +156,8 @@ describe("lookupCitations", () => {
 
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    expect(res.value.map((h) => h.citation)).toEqual(["347 U.S. 483", "410 U.S. 113"]);
-    for (const hit of res.value) expect(text.slice(hit.start, hit.end)).toBe(hit.citation);
+    expect(res.value.hits.map((h) => h.citation)).toEqual(["347 U.S. 483", "410 U.S. 113"]);
+    for (const hit of res.value.hits) expect(text.slice(hit.start, hit.end)).toBe(hit.citation);
   });
 
   it("does not split a word when it chunks", async () => {
@@ -224,15 +224,90 @@ describe("lookupCitations", () => {
 
   it("an empty text needs no request", async () => {
     const deps = makeDeps(() => json("[]"));
-    expect(await lookupCitations("   ", deps)).toEqual({ ok: true, value: [] });
+    expect(await lookupCitations("   ", deps)).toEqual({
+      ok: true,
+      value: { hits: [], unansweredFrom: null, retryAt: null },
+    });
     expect(deps.calls).toHaveLength(0);
   });
 
-  it("a failure in a later chunk fails the whole lookup", async () => {
+  it("a complete lookup has no unanswered tail", async () => {
+    const deps = makeDeps(() => json(fixture("lookup-brief.json")));
+    const res = await lookupCitations(brief, deps);
+    expect(res.ok && res.value.unansweredFrom).toBeNull();
+    expect(res.ok && res.value.retryAt).toBeNull();
+  });
+
+  it("a throttled later chunk keeps the earlier hits and says where answers stop", async () => {
+    const filler = "lorem ipsum dolor sit amet ".repeat(2600); // about 70,000 characters
+    const text = `Start 347 U.S. 483 ${filler}end 410 U.S. 113 done`;
+    const deps = makeDeps((call) => {
+      const chunk = bodyText(call) ?? "";
+      if (!chunk.includes("347 U.S. 483")) return json(fixture("lookup-throttled.json"), 429);
+      const m = /\d+ U\.S\. \d+/.exec(chunk)!;
+      return json([
+        {
+          citation: m[0],
+          normalized_citations: [m[0]],
+          start_index: m.index,
+          end_index: m.index + m[0].length,
+          status: 404,
+          error_message: "",
+          clusters: [],
+        },
+      ]);
+    });
+    const res = await lookupCitations(text, deps);
+    expect(deps.calls).toHaveLength(2);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.value.hits.map((h) => h.citation)).toEqual(["347 U.S. 483"]);
+    // Everything at or after this offset (including 410 U.S. 113) was never answered.
+    expect(res.value.unansweredFrom).toBe(bodyText(deps.calls[0]!)!.length);
+    expect(text.indexOf("410 U.S. 113")).toBeGreaterThanOrEqual(res.value.unansweredFrom!);
+    expect(res.value.retryAt).toBe("2026-12-05T00:52:18.405Z");
+  });
+
+  it("a throttled first chunk is still rate_limited", async () => {
+    const deps = makeDeps(() => json(fixture("lookup-throttled.json"), 429));
+    const res = await lookupCitations("word ".repeat(20_000), deps);
+    expect(res).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: "2026-12-05T00:52:18.405Z",
+    });
+    expect(deps.calls).toHaveLength(1);
+  });
+
+  it("a non-429 failure in a later chunk fails the whole lookup", async () => {
     let n = 0;
-    const deps = makeDeps(() => (++n === 1 ? json("[]") : new Response("boom", { status: 500 })));
+    const deps = makeDeps(() => (++n === 1 ? json("[]") : new Response("boom", { status: 503 })));
     const res = await lookupCitations("word ".repeat(20_000), deps);
     expect(res).toMatchObject({ ok: false, reason: "unavailable" });
+  });
+
+  it("passes a per-citation 429 (over the 250-citation limit) through as a hit", async () => {
+    const deps = makeDeps(() =>
+      json([
+        {
+          citation: "1 U.S. 1",
+          normalized_citations: [],
+          start_index: 0,
+          end_index: 8,
+          status: 429,
+          error_message: "Too many citations requested.",
+          clusters: [],
+        },
+      ]),
+    );
+    const res = await lookupCitations("1 U.S. 1", deps);
+    expect(res.ok && res.value.hits).toHaveLength(1);
+    expect(res.ok && res.value.hits[0]).toMatchObject({
+      citation: "1 U.S. 1",
+      status: 429,
+      clusters: [],
+    });
+    expect(res.ok && res.value.unansweredFrom).toBeNull();
   });
 });
 

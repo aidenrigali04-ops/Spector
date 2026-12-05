@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OVERRULED_RETRIEVED_ON, overruledBy } from "../src/index";
+import { OVERRULED_CURRENT_THROUGH, OVERRULED_RETRIEVED_ON, overruledBy } from "../src/index";
 
 describe("overruledBy", () => {
   it("names the decision the Library of Congress table lists as overruling Plessy", () => {
@@ -50,7 +50,16 @@ describe("overruledBy", () => {
     expect(overruledBy("")).toBeNull();
   });
 
-  it("records when the table was retrieved", () => {
+  it("records when the table was built, separately from how current it is", () => {
     expect(OVERRULED_RETRIEVED_ON).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // The data is the 2022 edition (newest entry: Dobbs, 2022-06-24). "As of" copy must use this date.
+    expect(OVERRULED_CURRENT_THROUGH).toBe("2022-06-24");
+    expect(OVERRULED_CURRENT_THROUGH < OVERRULED_RETRIEVED_ON).toBe(true);
+  });
+
+  it("does not know about decisions overruled after the table's edition (known gap)", () => {
+    // Chevron v. NRDC was overruled by Loper Bright (2024), after OVERRULED_CURRENT_THROUGH. A null here is
+    // the table's blind spot, not evidence that Chevron is good law.
+    expect(overruledBy("467 U.S. 837")).toBeNull();
   });
 });

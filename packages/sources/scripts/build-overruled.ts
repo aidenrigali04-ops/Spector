@@ -4,7 +4,7 @@
 // constitution.congress.gov puts that table behind a bot challenge (HTTP 403 to automated clients), so
 // this reads the same table from the official GPO edition of the Constitution Annotated on govinfo.gov
 // (2022 edition, current through the Court's June 2022 decisions). Entries added to the live table after
-// that edition are NOT in the output; see `retrievedOn` and `tableCurrentThrough` in the JSON.
+// that edition are NOT in the output; see `tableCurrentThrough` (how fresh the table is) and `retrievedOn` (when this file was built) in the JSON.
 //
 // Needs `pdftotext` (poppler). Run with Node 24+:
 //   node scripts/build-overruled.ts [path/to/GPO-CONAN-2022.pdf]
@@ -159,6 +159,33 @@ function parseTable(text: string): Entry[] {
   return entries;
 }
 
+const MONTHS: Record<string, string> = {
+  Jan: "01",
+  Feb: "02",
+  Mar: "03",
+  Apr: "04",
+  May: "05",
+  June: "06",
+  July: "07",
+  Aug: "08",
+  Sept: "09",
+  Sep: "09",
+  Oct: "10",
+  Nov: "11",
+  Dec: "12",
+};
+
+/** The date of the latest overruling decision in the table ("No. 19-1391 (U.S. June 24, 2022)" -> 2022-06-24). */
+function latestDecisionDate(entries: Entry[]): string {
+  const dates = entries.flatMap((e) => {
+    const m = /\(U\.S\. ([A-Za-z]+)\.? (\d{1,2}), (\d{4})\)/.exec(e.overruledBy.cite);
+    const month = m ? MONTHS[m[1]!] : undefined;
+    return m && month ? [`${m[3]}-${month}-${m[2]!.padStart(2, "0")}`] : [];
+  });
+  if (dates.length === 0) throw new Error("no dated (slip opinion) decision found in the table");
+  return dates.sort().at(-1)!;
+}
+
 const pdfArg = process.argv[2];
 const entries = parseTable(await loadText(pdfArg));
 if (entries.length < 200)
@@ -171,7 +198,8 @@ const out = {
   liveTableUrl: LIVE_TABLE_URL,
   parsedFrom: PDF_URL,
   edition: "2022",
-  tableCurrentThrough: `${Math.max(...entries.map((e) => e.overruledBy.year))}`,
+  // The date of the newest decision the table lists. Copy that says "as of" must use this, not retrievedOn.
+  tableCurrentThrough: latestDecisionDate(entries),
   retrievedOn: new Date().toISOString().slice(0, 10),
   entries,
 };

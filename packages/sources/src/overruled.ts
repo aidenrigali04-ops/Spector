@@ -15,9 +15,15 @@ interface TableEntry {
 const entries = table.entries as TableEntry[];
 
 /**
- * When `data/loc-overruled.json` was retrieved. The table is a snapshot (see `scripts/build-overruled.ts`):
- * decisions overruled after it was taken are not in it, so a null from `overruledBy` is never proof that a
- * decision is still good law.
+ * The date of the newest decision the table lists (ISO date). This is how fresh the table is, NOT when it was
+ * fetched: the data is the 2022 GPO edition of the Constitution Annotated, so decisions overruled after this
+ * date are absent (Chevron, overruled in 2024, is one). Any "as of DATE" copy must use this date.
+ */
+export const OVERRULED_CURRENT_THROUGH: string = table.tableCurrentThrough;
+
+/**
+ * When `data/loc-overruled.json` was built. Not a freshness date: do not use it in "as of" copy. A null from
+ * `overruledBy` is never proof that a decision is still good law.
  */
 export const OVERRULED_RETRIEVED_ON: string = table.retrievedOn;
 
