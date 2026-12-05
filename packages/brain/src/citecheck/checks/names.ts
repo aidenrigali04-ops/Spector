@@ -43,6 +43,7 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   sch: "school",
   secy: "secretary",
   serv: "service",
+  servs: "services",
   socy: "society",
   sys: "systems",
   tech: "technology",
@@ -108,6 +109,9 @@ export function splitParties(name: string): string[] {
     .filter(Boolean);
 }
 
+/** Plural-insensitive form for comparison: one trailing "s" off a word longer than 3 letters ("services" = "service"). */
+const fold = (token: string) => (token.length > 3 && token.endsWith("s") ? token.slice(0, -1) : token);
+
 /** Initials of each word, so a run of words can be tested against an acronym. */
 const initials = (tokens: string[]) => tokens.map((t) => t[0] ?? "").join("");
 
@@ -117,11 +121,11 @@ const initials = (tokens: string[]) => tokens.map((t) => t[0] ?? "").join("");
  */
 function partyCovered(brief: Word[], source: Word[]): boolean {
   const sourceTokens = source.map((w) => w.token);
-  const have = new Set(sourceTokens);
+  const have = new Set(sourceTokens.map(fold));
   const covered = new Array<boolean>(brief.length).fill(false);
 
   brief.forEach((w, i) => {
-    if (have.has(w.token)) covered[i] = true;
+    if (have.has(fold(w.token))) covered[i] = true;
     else if (w.acronym && initials(sourceTokens).includes(w.token)) covered[i] = true;
   });
 

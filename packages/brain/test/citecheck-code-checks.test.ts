@@ -249,6 +249,19 @@ describe("metadataCheck", () => {
     expect(normalizeCaseName("Dep't of Transp.")).toEqual(["department", "transportation"]);
   });
 
+  it("matches plural and singular party-name words", () => {
+    const rc = { ...BROWN, name: "Department of Health and Human Services v. Smith" };
+    expect(
+      metadataCheck(cite({ caseName: "Dep't of Health & Human Servs. v. Smith" }), rc).outcome,
+    ).toBe("pass");
+    expect(
+      metadataCheck(cite({ caseName: "Dep't of Health & Human Serv. v. Smith" }), rc).outcome,
+    ).toBe("pass");
+    expect(
+      metadataCheck(cite({ caseName: "Dep't of Health & Human Resources v. Smith" }), rc).outcome,
+    ).toBe("fail");
+  });
+
   it("matches U.S. to United States", () => {
     const rc = { ...BROWN, name: "United States v. Smith" };
     expect(metadataCheck(cite({ caseName: "U.S. v. Smith" }), rc).outcome).toBe("pass");
