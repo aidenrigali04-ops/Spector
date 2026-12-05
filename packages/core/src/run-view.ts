@@ -256,9 +256,11 @@ export function decidingReason(c: CitationView): string | null {
   }
 
   if (isPartlyVerified(c)) {
+    // Name only what actually passed: a citation with no quote never claims the quote was verified.
+    const verified = c.checks.quote_fidelity?.outcome === "pass" ? "Case, quote and support verified." : "Case and support verified.";
     const uncovered = c.checks.treatment?.outcome === "out_of_coverage" ? "treatment" : worst?.kind;
     const why = uncovered ? c.checks[uncovered]?.reason : undefined;
-    return why ? `Case, quote and support verified. ${why}` : "Case, quote and support verified.";
+    return why ? `${verified} ${why}` : verified;
   }
   return worst?.reason ?? null;
 }

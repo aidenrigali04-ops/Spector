@@ -4,13 +4,20 @@ import { RunEvent, type RunEventInput } from "./events";
 import { reduceRun } from "./run-view";
 import { runSummary } from "./run-summary";
 
-function runWith(badges: Badge[]) {
+interface Spec {
+  badge?: Badge;
+  kind?: "case" | "statute" | "record" | "other";
+}
+
+function runWith(specs: Array<Badge | Spec>, finish: "done" | "failed" | "running" = "done") {
   const inputs: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto" }];
-  badges.forEach((badge, i) => {
-    inputs.push({ type: "citation_extracted", citationId: `c${i}`, rawText: `${i} U.S. 1` });
-    inputs.push({ type: "badge_assigned", citationId: `c${i}`, badge });
+  specs.forEach((spec, i) => {
+    const { badge, kind } = typeof spec === "string" ? { badge: spec, kind: undefined } : spec;
+    inputs.push({ type: "citation_extracted", citationId: `c${i}`, rawText: `${i} U.S. 1`, ...(kind ? { authorityKind: kind } : {}) });
+    if (badge) inputs.push({ type: "badge_assigned", citationId: `c${i}`, badge });
   });
-  inputs.push({ type: "run_completed", durationMs: 1 });
+  if (finish === "done") inputs.push({ type: "run_completed", durationMs: 1 });
+  if (finish === "failed") inputs.push({ type: "run_failed", error: "boom" });
   return reduceRun(inputs.map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: "2026-12-04T10:00:00.000Z" })));
 }
 
@@ -34,17 +41,33 @@ describe("runSummary", () => {
     expect(runSummary(runWith([]), AT)).toBe("No case citations found");
   });
 
-  it("counts citations still being checked on a running view", () => {
-    const pending = reduceRun(
-      [
-        { type: "run_started", task: "t", spectorModel: "auto" },
-        { type: "citation_extracted", citationId: "a", rawText: "A" },
-        { type: "citation_extracted", citationId: "b", rawText: "B" },
-        { type: "citation_extracted", citationId: "c", rawText: "C" },
-        { type: "badge_assigned", citationId: "c", badge: "verified" },
-      ].map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: "2026-12-04T10:00:00.000Z" })),
+  it("counts only case citations and appends the rest as not covered", () => {
+    const view = runWith([...rep("verified", 2), "caution", { badge: "out_of_coverage", kind: "statute" }, { kind: "record" }]);
+    expect(runSummary(view, AT)).toBe("3 citations: 1 needs review, 2 verified · 2 other citations not covered · checked Dec 4, 2026");
+    const one = runWith(["verified", { badge: "out_of_coverage", kind: "statute" }]);
+    expect(runSummary(one, AT)).toBe("1 citation: 1 verified · 1 other citation not covered · checked Dec 4, 2026");
+  });
+
+  it("treats a statutes-only run as having no case citations", () => {
+    const view = runWith([{ badge: "out_of_coverage", kind: "statute" }, { badge: "out_of_coverage", kind: "statute" }]);
+    expect(runSummary(view, AT)).toBe("No case citations found · 2 other citations not covered");
+    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }]), AT)).toBe(
+      "No case citations found · 1 other citation not covered",
     );
-    expect(pending.status).toBe("running");
-    expect(runSummary(pending, AT)).toBe("3 citations: 2 still checking, 1 verified · checked Dec 4, 2026");
+  });
+
+  it("is empty while the run is idle or running", () => {
+    expect(runSummary(runWith(["verified"], "running"), AT)).toBe("");
+    expect(runSummary(reduceRun([]), AT)).toBe("");
+  });
+
+  it("keeps the counts of a failed run but never claims there were no case citations", () => {
+    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 problem, 1 verified · checked Dec 4, 2026");
+    expect(runSummary(runWith([], "failed"), AT)).toBe("");
+    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }], "failed"), AT)).toBe("1 other citation not covered");
+  });
+
+  it("says 'not checked' for citations a finished run never badged", () => {
+    expect(runSummary(runWith([{}, {}, "verified"]), AT)).toBe("3 citations: 2 not checked, 1 verified · checked Dec 4, 2026");
   });
 });

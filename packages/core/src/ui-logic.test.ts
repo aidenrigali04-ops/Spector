@@ -163,7 +163,7 @@ describe("decidingReason", () => {
   const run = (inputs: RunEventInput[]) =>
     reduceRun(log([{ type: "run_started", task: "t", spectorModel: "auto" }, { type: "citation_extracted", citationId: "c1", rawText: "X" }, ...inputs]))
       .citations[0]!;
-  const check = (kind: "existence" | "metadata" | "pin_cite" | "quote_fidelity" | "proposition_support" | "treatment", outcome: "pass" | "warn" | "uncertain" | "fail" | "out_of_coverage", reason: string): RunEventInput => ({
+  const check = (kind: "existence" | "metadata" | "pin_cite" | "quote_fidelity" | "proposition_support" | "treatment", outcome: "pass" | "not_applicable" | "warn" | "uncertain" | "fail" | "out_of_coverage", reason: string): RunEventInput => ({
     type: "check_completed",
     citationId: "c1",
     kind,
@@ -199,11 +199,37 @@ describe("decidingReason", () => {
     const c = run([
       check("existence", "pass", "Found."),
       check("metadata", "pass", "Matches."),
+      check("quote_fidelity", "pass", "Quote matches."),
       check("proposition_support", "pass", "Supported."),
       check("treatment", "out_of_coverage", "Treatment checks cover federal cases first"),
       { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" },
     ]);
     expect(decidingReason(c)).toBe("Case, quote and support verified. Treatment checks cover federal cases first");
+  });
+
+  it("does not claim a quote was verified when nothing was quoted", () => {
+    const c = run([
+      check("existence", "pass", "Found."),
+      check("metadata", "pass", "Matches."),
+      check("quote_fidelity", "not_applicable", "Nothing is quoted."),
+      check("proposition_support", "pass", "Supported."),
+      check("treatment", "out_of_coverage", "Treatment checks cover federal cases first"),
+      { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" },
+    ]);
+    expect(decidingReason(c)).toBe("Case and support verified. Treatment checks cover federal cases first");
+  });
+
+  it("falls back to the uncovered check's reason when it is not treatment", () => {
+    const c = run([
+      check("existence", "pass", "Found."),
+      check("metadata", "pass", "Matches."),
+      check("pin_cite", "out_of_coverage", "Page numbers aren't available for this opinion."),
+      check("quote_fidelity", "pass", "Quote matches."),
+      check("proposition_support", "pass", "Supported."),
+      check("treatment", "pass", "No negative treatment found (as of Dec 4, 2026)"),
+      { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" },
+    ]);
+    expect(decidingReason(c)).toBe("Case, quote and support verified. Page numbers aren't available for this opinion.");
   });
 
   it("uses the plain reason for a grey citation that is not partly verified", () => {
