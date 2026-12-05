@@ -20,14 +20,18 @@
  *  5. The quoted text is the last `"..."` or curly-quoted span inside the proposition. Quotes outside
  *     the proposition are never read.
  *
- * Known limits: a string cite (`A; B`) gives its later citations the earlier ones as trailing text,
- * and a citation in the middle of a sentence (`In Brown, 347 U.S. 483, the Court held ...`) gets only
- * the words before it. Both fail toward a weaker proposition, never a fabricated one.
+ * Known limits: a string cite (`A; B`) gives its later citations the earlier ones as trailing text unless
+ * the caller blanks them out first (`findCitations` does, with spaces of equal length; the semicolons
+ * left behind are trimmed here), and a citation in the middle of a sentence (`In Brown,
+ * 347 U.S. 483, the Court held ...`) gets only the words before it. Both fail toward a weaker
+ * proposition, never a fabricated one.
  */
 
 import type { Span } from "./types";
 
-const WINDOW = 4000;
+/** How far back from a citation the proposition search reads. */
+export const CONTEXT_WINDOW = 4000;
+const WINDOW = CONTEXT_WINDOW;
 const MAX_QUOTE_LENGTH = 1500;
 const MAX_SKIPPED_CITATION_SENTENCES = 3;
 
@@ -199,8 +203,13 @@ function stripSignals(sentence: string): string {
     if (next === s) break;
     s = next;
   }
-  // A bare `(` or dash left where a signal was removed.
-  return s.replace(/[\s(–—-]+$/, "").trim();
+  // A bare `(` or dash left where a signal was removed, and the semicolons (with any commas) a masked
+  // neighbouring citation (`A; B`) leaves behind.
+  return s
+    .replace(/[\s(–—-]+$/, "")
+    .replace(/^[\s;,]+/, "")
+    .replace(/\s*;[\s;,]*$/, "")
+    .trim();
 }
 
 function lastQuote(proposition: string): string | null {
