@@ -1,73 +1,187 @@
-import type { Badge } from "@spector/core";
+import type { Badge, CheckKind, CheckOutcome } from "@spector/core";
 import type { CiteCheckCase } from "./schema";
 
+export type Category = CiteCheckCase["category"];
+export type RunMode = "fixtures" | "live";
+
+/** What the pipeline concluded for one case. */
 export interface CiteCheckOutcome {
   caseId: string;
-  category: CiteCheckCase["category"];
+  category: Category;
   expectedBadge: Badge;
   actualBadge: Badge;
+  /** Reviewed with a basis that counts (`countsTowardGates`). */
+  counted: boolean;
+  /** A reviewed support case without a human label: measured, reported as provisional. */
+  provisional: boolean;
+  /** The pipeline found no case citation in the brief. Its badge is then `out_of_coverage` (not shown at all). */
+  notExtracted?: boolean;
+  /** Misquote: the passage the quote check matched holds the opinion's original word, so the diff is right. */
+  diffCorrect?: boolean;
+  /** The run failed (`run_failed`) or threw: the citation got no badge. */
+  error?: string;
+  /** The reasons behind a badge that isn't green, for the report. */
+  reasons?: string[];
+  /** Each check's outcome for the brief's citation, for the report's diagnostics. */
+  checks?: Partial<Record<CheckKind, CheckOutcome>>;
 }
 
-export interface CiteCheckMetrics {
-  total: number;
-  /** Fabricated citations shown green. The release gate is ZERO. */
-  fabricatedShownGreen: number;
-  /** Share of fabricated citations flagged red. */
-  fabricatedRecall: number | null;
-  /** Share of real, in-coverage citations wrongly flagged red. */
-  realFalseRedRate: number | null;
-  /** Share of misquotes flagged (amber or red). */
-  misquoteRecall: number | null;
-  /** Share of negatively treated authorities flagged (amber or red). Reported, not gated yet. */
-  negativeTreatmentRecall: number | null;
-  /** Exact badge agreement across all cases. */
-  exactAgreement: number | null;
+export type GateStatus = "passed" | "failed" | "not_yet_measured" | "provisional" | "awaiting_live_run";
+
+export type GateId = "fabricatedShownGreen" | "fabricatedRecall" | "realFalseRedRate" | "misquoteRecall" | "unsupportedRecall";
+export type ReportedId = "negativeTreatmentRecall" | "wrongMetadataRecall";
+
+export interface GateDefinition {
+  id: GateId;
+  label: string;
+  category: Category;
+  /** "count": the number of hits; "rate": hits / cases. */
+  measure: "count" | "rate";
+  rule: { min: number } | { max: number };
+  hit: (o: CiteCheckOutcome) => boolean;
+  /** Depends on a model's judgment, so fixture runs can't pass it. */
+  modelJudged?: boolean;
 }
 
+const red = (b: Badge) => b === "unverified";
 const flagged = (b: Badge) => b === "unverified" || b === "caution";
 
-function rate(items: CiteCheckOutcome[], pass: (o: CiteCheckOutcome) => boolean): number | null {
-  if (items.length === 0) return null;
-  return items.filter(pass).length / items.length;
-}
+/** The Phase 1 gates, exactly as spec §7 / PLAN.md §3.7 state them. */
+export const GATES: readonly GateDefinition[] = [
+  {
+    id: "fabricatedShownGreen",
+    label: "Fabricated citations shown green",
+    category: "fabricated",
+    measure: "count",
+    rule: { max: 0 },
+    hit: (o) => o.actualBadge === "verified",
+  },
+  {
+    id: "fabricatedRecall",
+    label: "Fabricated citations caught (red)",
+    category: "fabricated",
+    measure: "rate",
+    rule: { min: 0.995 },
+    hit: (o) => red(o.actualBadge),
+  },
+  {
+    id: "realFalseRedRate",
+    label: "Real citations wrongly shown red",
+    category: "real",
+    measure: "rate",
+    rule: { max: 0.02 },
+    hit: (o) => red(o.actualBadge),
+  },
+  {
+    id: "misquoteRecall",
+    label: "Misquotes caught with a correct diff",
+    category: "misquote",
+    measure: "rate",
+    rule: { min: 0.99 },
+    hit: (o) => flagged(o.actualBadge) && o.diffCorrect === true,
+  },
+  {
+    id: "unsupportedRecall",
+    label: "Unsupported propositions caught",
+    category: "unsupported_proposition",
+    measure: "rate",
+    rule: { min: 0.9 },
+    hit: (o) => flagged(o.actualBadge),
+    modelJudged: true,
+  },
+];
 
-export function citeCheckMetrics(outcomes: CiteCheckOutcome[]): CiteCheckMetrics {
-  const by = (c: CiteCheckCase["category"]) => outcomes.filter((o) => o.category === c);
-  const fabricated = by("fabricated");
-  return {
-    total: outcomes.length,
-    fabricatedShownGreen: fabricated.filter((o) => o.actualBadge === "verified").length,
-    fabricatedRecall: rate(fabricated, (o) => o.actualBadge === "unverified"),
-    realFalseRedRate: rate(by("real"), (o) => o.actualBadge === "unverified"),
-    misquoteRecall: rate(by("misquote"), (o) => flagged(o.actualBadge)),
-    negativeTreatmentRecall: rate(by("negative_treatment"), (o) => flagged(o.actualBadge)),
-    exactAgreement: rate(outcomes, (o) => o.actualBadge === o.expectedBadge),
-  };
-}
-
-/** Release gates from PLAN.md §3.7 (proposals; tighten as the benchmark grows). */
-export const CITE_CHECK_GATES = {
-  fabricatedShownGreen: { max: 0 },
-  fabricatedRecall: { min: 0.995 },
-  realFalseRedRate: { max: 0.02 },
-  misquoteRecall: { min: 0.99 },
-} as const;
+/** Measured and reported, not gated (spec §7). */
+export const REPORTED: readonly { id: ReportedId; label: string; category: Category; hit: (o: CiteCheckOutcome) => boolean }[] = [
+  {
+    id: "negativeTreatmentRecall",
+    label: "Overruled decisions flagged (amber or red)",
+    category: "negative_treatment",
+    hit: (o) => flagged(o.actualBadge),
+  },
+  {
+    id: "wrongMetadataRecall",
+    label: "Wrong year or court flagged (amber or red)",
+    category: "wrong_metadata",
+    hit: (o) => flagged(o.actualBadge),
+  },
+];
 
 export interface GateResult {
-  gate: keyof typeof CITE_CHECK_GATES;
-  value: number | null;
-  passed: boolean;
+  id: GateId;
+  label: string;
   requirement: string;
+  status: GateStatus;
+  /** The count, or the rate; null when no case was measured. */
+  value: number | null;
+  hits: number;
+  /** Cases the value is measured over. */
+  cases: number;
 }
 
-/** A gate with no data FAILS: you cannot pass an exam you did not take. */
-export function evaluateGates(m: CiteCheckMetrics): GateResult[] {
-  return (Object.keys(CITE_CHECK_GATES) as Array<keyof typeof CITE_CHECK_GATES>).map((gate) => {
-    const rule = CITE_CHECK_GATES[gate];
-    const value = m[gate];
-    if ("max" in rule) {
-      return { gate, value, passed: value !== null && value <= rule.max, requirement: `≤ ${rule.max}` };
-    }
-    return { gate, value, passed: value !== null && value >= rule.min, requirement: `≥ ${rule.min}` };
+export interface ReportedResult {
+  id: ReportedId;
+  label: string;
+  value: number | null;
+  hits: number;
+  cases: number;
+}
+
+function requirement(g: GateDefinition): string {
+  const n = "min" in g.rule ? g.rule.min : g.rule.max;
+  const shown = g.measure === "rate" ? `${+(n * 100).toFixed(2)}%` : String(n);
+  return "min" in g.rule ? `≥ ${shown}` : g.measure === "count" && n === 0 ? "= 0" : `≤ ${shown}`;
+}
+
+function meets(g: GateDefinition, value: number): boolean {
+  return "min" in g.rule ? value >= g.rule.min : value <= g.rule.max;
+}
+
+/**
+ * Scores the gates. A gate is measured over counted cases of its category; for a support gate, provisional
+ * cases stand in when no human-labelled case exists, and the status is then `provisional`. A model-judged
+ * gate in a fixture run is `awaiting_live_run` (its value is the fixture verdicts', shown for regressions).
+ * A gate with nothing to measure is `not_yet_measured`, never passed.
+ */
+export function evaluateGates(outcomes: readonly CiteCheckOutcome[], mode: RunMode): GateResult[] {
+  return GATES.map((g) => {
+    const inCategory = outcomes.filter((o) => o.category === g.category);
+    const counted = inCategory.filter((o) => o.counted);
+    const provisional = inCategory.filter((o) => o.provisional);
+    const measured = counted.length > 0 ? counted : g.modelJudged ? provisional : [];
+    const hits = measured.filter(g.hit).length;
+    const value = measured.length === 0 ? null : g.measure === "count" ? hits : hits / measured.length;
+    let status: GateStatus;
+    if (value === null) status = "not_yet_measured";
+    else if (g.modelJudged && mode === "fixtures") status = "awaiting_live_run";
+    else if (g.modelJudged && counted.length === 0) status = "provisional";
+    else status = meets(g, value) ? "passed" : "failed";
+    return { id: g.id, label: g.label, requirement: requirement(g), status, value, hits, cases: measured.length };
   });
+}
+
+/** Reported-only measures, over reviewed cases that count. */
+export function reportedMeasures(outcomes: readonly CiteCheckOutcome[]): ReportedResult[] {
+  return REPORTED.map((r) => {
+    const measured = outcomes.filter((o) => o.category === r.category && o.counted);
+    const hits = measured.filter(r.hit).length;
+    return { id: r.id, label: r.label, value: measured.length ? hits / measured.length : null, hits, cases: measured.length };
+  });
+}
+
+/** Every fabricated case shown green, counted or not: one is enough to fail a run. */
+export function fabricatedShownGreen(outcomes: readonly CiteCheckOutcome[]): string[] {
+  return outcomes.filter((o) => o.category === "fabricated" && o.actualBadge === "verified").map((o) => o.caseId);
+}
+
+/** Badge counts per category, for the report. */
+export function badgeTable(outcomes: readonly CiteCheckOutcome[]): Record<string, Record<Badge | "not_extracted" | "error", number>> {
+  const table: Record<string, Record<Badge | "not_extracted" | "error", number>> = {};
+  for (const o of outcomes) {
+    const row = (table[o.category] ??= { verified: 0, caution: 0, unverified: 0, out_of_coverage: 0, not_extracted: 0, error: 0 });
+    if (o.error) row.error += 1;
+    else if (o.notExtracted) row.not_extracted += 1;
+    else row[o.actualBadge] += 1;
+  }
+  return table;
 }

@@ -1,0 +1,148 @@
+import { createVerifyClient, runCiteCheck, type CiteCheckDeps, type StructuredModel, type VerifyClient } from "@spector/brain";
+import type { Badge, RunEvent, SpectorModelId } from "@spector/core";
+import { MemoryCache, type SourceDeps } from "@spector/sources";
+import { FixtureFetch, type FixtureStore } from "./fixture-fetch";
+import { FixtureModel } from "./fixture-model";
+import type { CiteCheckOutcome, RunMode } from "./metrics";
+import { briefFor, countsTowardGates, isProvisional, type CiteCheckCase } from "./schema";
+
+/** The date fixture runs state treatment "as of", so reports don't change by the day. */
+export const FIXTURE_TODAY = "2026-12-05";
+/** Never shown or sent anywhere: fixture CourtListener requests are answered from disk. */
+const FIXTURE_TOKEN = "fixture";
+const DEFAULT_CONCURRENCY = 6;
+
+export interface RunCasesOptions {
+  verify: VerifyClient;
+  /** Fixture mode: the recorded sources. */
+  fixtures?: FixtureStore;
+  /** Live mode: real sources and the real model router. */
+  live?: { sources: SourceDeps; model: StructuredModel };
+  concurrency?: number;
+  today?: string;
+  spectorModel?: SpectorModelId;
+  /** The pipeline; tests replace it. */
+  run?: (input: { runId: string; documentName: string; text: string }, deps: CiteCheckDeps) => Promise<RunEvent[]>;
+  /** Fixture mode: requests with no recording are added here ("METHOD url"). */
+  misses?: string[];
+  onProgress?: (done: number, total: number) => void;
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Misquote: the matched passage holds the opinion's original word, so the reader's diff shows the change. */
+function diffCorrect(c: CiteCheckCase, events: RunEvent[], citationId: string): boolean | undefined {
+  if (c.category !== "misquote") return undefined;
+  const from = c.construction?.changedWord?.from;
+  if (!from) return false;
+  const quote = events.find(
+    (e): e is Extract<RunEvent, { type: "check_completed" }> =>
+      e.type === "check_completed" && e.citationId === citationId && e.kind === "quote_fidelity",
+  );
+  if (!quote || quote.outcome === "pass" || !quote.evidenceText) return false;
+  return new RegExp(`(^|[^A-Za-z0-9])${escapeRe(from)}($|[^A-Za-z0-9])`, "i").test(quote.evidenceText);
+}
+
+/**
+ * What one run concluded for its case. The brief holds one citation: the badge is that of the first case
+ * citation found. A fabricated case is shown green if ANY case citation in its brief is green (strictest
+ * reading). No case citation found → `notExtracted` with `out_of_coverage` (nothing was shown); a failed
+ * run → `error`.
+ */
+export function outcomeFor(c: CiteCheckCase, events: RunEvent[]): CiteCheckOutcome {
+  const base = {
+    caseId: c.id,
+    category: c.category,
+    expectedBadge: c.expectedBadge,
+    counted: countsTowardGates(c),
+    provisional: isProvisional(c),
+  };
+  const failed = events.find((e) => e.type === "run_failed");
+  if (failed) return { ...base, actualBadge: "out_of_coverage", error: failed.error };
+
+  const badges = new Map<string, Badge>();
+  for (const e of events) if (e.type === "badge_assigned") badges.set(e.citationId, e.badge);
+  const cases = events.filter(
+    (e): e is Extract<RunEvent, { type: "citation_extracted" }> => e.type === "citation_extracted" && e.authorityKind === "case",
+  );
+  const primary = cases[0];
+  if (!primary) return { ...base, actualBadge: "out_of_coverage", notExtracted: true };
+  const own = badges.get(primary.citationId);
+  if (!own) return { ...base, actualBadge: "out_of_coverage", error: "The citation got no badge" };
+
+  const anyGreen = cases.some((e) => badges.get(e.citationId) === "verified");
+  const actualBadge: Badge = c.category === "fabricated" && anyGreen ? "verified" : own;
+  const reasons = events
+    .filter(
+      (e): e is Extract<RunEvent, { type: "check_completed" }> =>
+        e.type === "check_completed" && e.citationId === primary.citationId && e.outcome !== "pass" && e.outcome !== "not_applicable",
+    )
+    .map((e) => `${e.kind}: ${e.outcome}: ${e.reason}`);
+  const checks: NonNullable<CiteCheckOutcome["checks"]> = {};
+  for (const e of events) if (e.type === "check_completed" && e.citationId === primary.citationId) checks[e.kind] = e.outcome;
+  const diff = diffCorrect(c, events, primary.citationId);
+  return { ...base, actualBadge, checks, ...(diff !== undefined ? { diffCorrect: diff } : {}), ...(reasons.length ? { reasons } : {}) };
+}
+
+function depsFor(c: CiteCheckCase, mode: RunMode, opts: RunCasesOptions, fixtureFetch: FixtureFetch | null): CiteCheckDeps {
+  const common = {
+    verify: opts.verify,
+    spectorModel: opts.spectorModel ?? ("fyse" as const),
+    maxCitations: 150,
+    today: opts.today ?? (mode === "fixtures" ? FIXTURE_TODAY : new Date().toISOString().slice(0, 10)),
+  };
+  if (mode === "fixtures") {
+    if (!fixtureFetch) throw new Error("Fixture mode needs recorded fixtures.");
+    return {
+      ...common,
+      // Nothing is waited for in fixture runs: a rate limit can't happen, and if it did it would be final.
+      treatmentWaitCapSeconds: 0,
+      model: new FixtureModel(c),
+      sources: { fetch: fixtureFetch.fetch as typeof fetch, cache: new MemoryCache(), courtListenerToken: FIXTURE_TOKEN },
+    };
+  }
+  if (!opts.live) throw new Error("Live mode needs real sources and a model.");
+  return { ...common, model: opts.live.model, sources: opts.live.sources };
+}
+
+/**
+ * Runs every case through the real cite-check pipeline, one run per case (its brief from `briefFor`), a
+ * few at a time, and returns the outcomes in case order. Fixture mode answers sources from recordings and
+ * models from each case's construction; live mode uses real sources and models (see cost.ts first).
+ */
+export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, opts: RunCasesOptions): Promise<CiteCheckOutcome[]> {
+  const run = opts.run ?? ((input, deps) => runCiteCheck(input, deps, []));
+  const fixtureFetch = mode === "fixtures" && opts.fixtures ? new FixtureFetch(opts.fixtures) : null;
+  const outcomes: CiteCheckOutcome[] = new Array(cases.length);
+  let next = 0;
+  let done = 0;
+  const worker = async () => {
+    for (let i = next++; i < cases.length; i = next++) {
+      const c = cases[i]!;
+      try {
+        const events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch));
+        outcomes[i] = outcomeFor(c, events);
+      } catch (err) {
+        outcomes[i] = {
+          caseId: c.id,
+          category: c.category,
+          expectedBadge: c.expectedBadge,
+          actualBadge: "out_of_coverage",
+          counted: countsTowardGates(c),
+          provisional: isProvisional(c),
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+      opts.onProgress?.(++done, cases.length);
+    }
+  };
+  const width = Math.max(1, Math.min(opts.concurrency ?? DEFAULT_CONCURRENCY, cases.length));
+  await Promise.all(Array.from({ length: width }, worker));
+  if (fixtureFetch && opts.misses) opts.misses.push(...fixtureFetch.misses);
+  return outcomes;
+}
+
+/** A verify client for an eval run's local service (no key: development mode). */
+export function evalVerifyClient(url: string): VerifyClient {
+  return createVerifyClient({ url, key: "", timeoutMs: 60_000 });
+}

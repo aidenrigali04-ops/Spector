@@ -25,10 +25,16 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # `pnpm evals` runs the real verify service (Python, via uv) against recorded fixtures.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: services/verify
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-      - name: Eval datasets (smoke)
+      - name: Evals (recorded fixtures)
         run: pnpm evals
       - run: pnpm build
 

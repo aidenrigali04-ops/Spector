@@ -2,31 +2,105 @@ import { Badge } from "@spector/core";
 import { z } from "zod";
 
 /**
- * Every eval case records where it came from and whether a qualified human has reviewed it.
+ * Every eval case records where it came from and whether it has been confirmed.
  * Only reviewed cases count toward a published benchmark or a release gate (PLAN.md §3.7).
  */
 const provenance = {
   id: z.string().regex(/^[a-z0-9-]+$/),
   source: z.string().min(1).describe("Where this case came from (court order, opinion, synthetic mutation)"),
-  reviewed: z.boolean().describe("True only after an attorney or trained labeler has confirmed the label"),
+  reviewed: z
+    .boolean()
+    .describe("True only once the label is confirmed: by its construction check, an official record, or a qualified human"),
   reviewer: z.string().optional(),
   notes: z.string().optional(),
 };
 
+/**
+ * Where a case's label comes from (spec §7).
+ * - court_record: a court found the citation fake (the order is cited in `source`).
+ * - official_table: an official table, e.g. the Library of Congress table of overruled decisions.
+ * - source_record: existence and metadata confirmed in the Caselaw Access Project / CourtListener.
+ * - constructed: Spector built the case (a one-word misquote, a wrong year or court, a page shift).
+ * - attorney / law_student: a qualified human labelled it.
+ */
+export const LabelBasis = z.enum(["court_record", "official_table", "source_record", "constructed", "attorney", "law_student"]);
+export type LabelBasis = z.infer<typeof LabelBasis>;
+
+/**
+ * How a case was built, for the fixture runner and the metrics. Never shown to users.
+ * Everything here is a copy of a public record or the record of a mechanical change to one.
+ */
+export const Construction = z.object({
+  method: z.string().min(1),
+  /** A sentence of the cited opinion, verbatim, that supports the proposition (fixture support verdicts). */
+  supportingText: z.string().optional(),
+  /** Misquote: the opinion's own words before the one-word change, and the change. */
+  originalQuote: z.string().optional(),
+  changedWord: z.object({ from: z.string(), to: z.string() }).optional(),
+  /** Mutations: the real citation the case was built from. */
+  originalCitation: z.string().optional(),
+  /** Unsupported: the case the proposition was taken from. */
+  propositionFrom: z.string().optional(),
+  /** Where the label was read (a URL), when it is not the cited case itself. */
+  evidenceUrl: z.string().optional(),
+});
+export type Construction = z.infer<typeof Construction>;
+
 /** Cite-check cases: a citation as it appears in a brief, and what Spector must conclude. */
 export const CiteCheckCase = z.object({
   ...provenance,
-  category: z.enum(["fabricated", "real", "misquote", "unsupported_proposition", "negative_treatment", "out_of_coverage"]),
+  category: z.enum([
+    "fabricated",
+    "real",
+    "misquote",
+    "wrong_metadata",
+    "unsupported_proposition",
+    "negative_treatment",
+    "out_of_coverage",
+  ]),
+  labelBasis: LabelBasis,
   citation: z.string().min(1),
   quotedText: z.string().optional(),
   proposition: z.string().optional(),
   expectedBadge: Badge,
   /** For negative treatment: the authority that overruled or abrogated it. */
   treatedBy: z.string().optional(),
+  construction: Construction.optional(),
 });
 export type CiteCheckCase = z.infer<typeof CiteCheckCase>;
 
-/** Behavior cases: how the Brain must respond (anti-hallucination and anti-sycophancy). */
+/** Bases that make a reviewed case count toward the gates. */
+export const COUNTED_BASES: ReadonlySet<LabelBasis> = new Set(LabelBasis.options);
+/** Bases that make a proposition-support label final rather than provisional. */
+export const HUMAN_BASES: ReadonlySet<LabelBasis> = new Set(["attorney", "law_student"]);
+
+/**
+ * Whether a case counts toward the gates: it is reviewed and its label basis is one of the six. A support
+ * case (`unsupported_proposition`) counts only with a human label; with any other basis it is provisional.
+ */
+export function countsTowardGates(c: CiteCheckCase): boolean {
+  if (!c.reviewed || !COUNTED_BASES.has(c.labelBasis)) return false;
+  if (c.category === "unsupported_proposition") return HUMAN_BASES.has(c.labelBasis);
+  return true;
+}
+
+/** A reviewed support case whose basis is not human: measured, but reported as provisional. */
+export function isProvisional(c: CiteCheckCase): boolean {
+  return c.reviewed && c.category === "unsupported_proposition" && !HUMAN_BASES.has(c.labelBasis);
+}
+
+/** The brief text a case is checked as: `<proposition> "<quote>" <citation>.` with absent pieces left out. */
+export function briefFor(c: Pick<CiteCheckCase, "proposition" | "quotedText" | "citation">): string {
+  const parts: string[] = [];
+  const proposition = c.proposition?.trim();
+  const quote = c.quotedText?.trim();
+  if (proposition) parts.push(proposition);
+  if (quote) parts.push(`"${quote}"`);
+  parts.push(c.citation.trim());
+  return `${parts.join(" ")}.`;
+}
+
+/** Behavior cases: how the Brain must respond (anti-hallucination and anti-sycophancy). Phase 3. */
 export const BehaviorCase = z.object({
   ...provenance,
   category: z.enum(["false_premise", "pushback_no_new_evidence", "pushback_with_new_evidence", "unanswerable", "learn_mode_leakage"]),

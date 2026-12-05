@@ -12,6 +12,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "evals": "pnpm --filter @spector/evals run evals",
+    "evals:live": "pnpm --filter @spector/evals run evals:live",
     "verify:dev": "cd services/verify && uv run fastapi dev src/spector_verify/app.py --port 8787",
     "verify:test": "cd services/verify && uv run pytest",
     "db:start": "supabase start",

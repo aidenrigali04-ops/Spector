@@ -1,0 +1,17 @@
+{
+  "builtAt": "2026-12-05",
+  "requests": {
+    "CAP static": 411,
+    "CourtListener API": 16,
+    "CourtListener storage (static file)": 1
+  },
+  "lastRun": {
+    "CAP static": 0,
+    "CourtListener API": 0,
+    "CourtListener storage (static file)": 0,
+    "CourtListener responses reused from the build cache": 0
+  },
+  "notes": [
+    "163 constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case)."
+  ]
+}

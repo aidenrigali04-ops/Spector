@@ -1,0 +1,1534 @@
+{
+ "version": 1,
+ "responses": {
+  "https://static.case.law/us/309/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/309/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/252/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/252/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/517/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/517/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/259/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/259/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/410/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/410/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/459/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/459/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/101/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/101/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/150/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/150/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/255/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/255/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/971/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/971/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/914/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/914/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/123/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/123/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/497/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/497/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/870/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/870/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/272/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/272/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/474/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/474/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/340/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/340/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/436/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/436/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/68/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/68/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/3/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/3/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/747/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/747/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/320/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/320/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/398/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/398/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/869/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/869/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/870/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/870/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp/542/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp/542/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp/604/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp/604/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp/325/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp/325/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp/381/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp/381/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp/863/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp/863/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/998/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/998/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/817/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/817/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/29/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/29/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/984/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/984/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/136/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/136/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ny/179/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ny/179/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ny/64/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ny/64/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ny/223/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ny/223/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ny/232/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ny/232/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/cal-2d/7/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/cal-2d/7/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/cal-2d/51/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/cal-2d/51/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/cal-2d/6/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/cal-2d/6/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/cal-2d/14/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/cal-2d/14/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ill/12/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ill/12/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ill/135/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ill/135/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ill/251/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ill/251/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ill/345/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ill/345/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mass/91/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mass/91/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mass/311/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mass/311/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mass/475/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mass/475/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mass/158/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mass/158/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/pa/148/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/pa/148/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/pa/459/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/pa/459/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/pa/591/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/pa/591/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/pa/179/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/pa/179/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/nj/88/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/nj/88/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/nj/37/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/nj/37/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/nj/192/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/nj/192/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/nj/16/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/nj/16/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ohio-st/13/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ohio-st/13/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ohio-st/93/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ohio-st/93/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ohio-st/10/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ohio-st/10/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/ohio-st/15/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/ohio-st/15/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mich/298/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mich/298/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mich/391/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mich/391/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mich/119/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mich/119/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/mich/464/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/mich/464/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wis/43/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wis/43/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wis/15/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wis/15/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wis/3/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wis/3/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wis/91/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wis/91/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wash-2d/67/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wash-2d/67/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wash-2d/155/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wash-2d/155/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wash-2d/112/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wash-2d/112/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/wash-2d/29/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/wash-2d/29/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/925/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/925/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f-supp-2d/905/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f-supp-2d/905/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/174/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/174/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/516/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/516/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/738/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/738/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f2d/556/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f2d/556/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/92/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/92/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/f3d/772/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/f3d/772/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/br/330/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/br/330/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/280/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/280/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/406/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/406/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/277/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/277/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/378/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/378/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/27/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/27/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/244/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/244/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/362/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/362/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/386/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/386/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/10/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/10/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/383/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/383/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/335/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/335/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/324/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/324/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/80/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/80/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/260/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/260/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/476/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/476/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/351/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/351/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/283/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/283/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/70/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/70/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/94/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/94/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/358/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/358/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/217/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/217/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/366/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/366/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/354/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/354/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/346/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/346/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/92/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/92/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/279/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/279/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/173/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/173/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/188/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/188/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/397/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/397/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/78/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/78/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/453/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/453/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/497/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/497/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/344/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/344/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/107/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/107/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/203/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/203/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/197/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/197/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/296/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/296/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/302/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/302/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/372/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/372/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/368/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/368/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/391/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/391/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/490/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/490/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/253/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/253/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/163/CasesMetadata.json": {
+   "status": 200,
+   "file": "cap/us/163/CasesMetadata.json.gz"
+  },
+  "https://static.case.law/us/309/html/0157-01.html": {
+   "status": 200,
+   "file": "cap/us/309/html/0157-01.html.gz"
+  },
+  "https://static.case.law/us/309/html/0331-01.html": {
+   "status": 200,
+   "file": "cap/us/309/html/0331-01.html.gz"
+  },
+  "https://static.case.law/us/309/html/0590-01.html": {
+   "status": 200,
+   "file": "cap/us/309/html/0590-01.html.gz"
+  },
+  "https://static.case.law/us/252/html/0023-01.html": {
+   "status": 200,
+   "file": "cap/us/252/html/0023-01.html.gz"
+  },
+  "https://static.case.law/us/252/html/0178-01.html": {
+   "status": 200,
+   "file": "cap/us/252/html/0178-01.html.gz"
+  },
+  "https://static.case.law/us/252/html/0286-01.html": {
+   "status": 200,
+   "file": "cap/us/252/html/0286-01.html.gz"
+  },
+  "https://static.case.law/us/252/html/0317-01.html": {
+   "status": 200,
+   "file": "cap/us/252/html/0317-01.html.gz"
+  },
+  "https://static.case.law/us/517/html/0392-01.html": {
+   "status": 200,
+   "file": "cap/us/517/html/0392-01.html.gz"
+  },
+  "https://static.case.law/us/517/html/0559-01.html": {
+   "status": 200,
+   "file": "cap/us/517/html/0559-01.html.gz"
+  },
+  "https://static.case.law/us/517/html/0793-01.html": {
+   "status": 200,
+   "file": "cap/us/517/html/0793-01.html.gz"
+  },
+  "https://static.case.law/us/259/html/0188-01.html": {
+   "status": 200,
+   "file": "cap/us/259/html/0188-01.html.gz"
+  },
+  "https://static.case.law/us/259/html/0209-01.html": {
+   "status": 200,
+   "file": "cap/us/259/html/0209-01.html.gz"
+  },
+  "https://static.case.law/us/259/html/0530-01.html": {
+   "status": 200,
+   "file": "cap/us/259/html/0530-01.html.gz"
+  },
+  "https://static.case.law/us/410/html/0113-01.html": {
+   "status": 200,
+   "file": "cap/us/410/html/0113-01.html.gz"
+  },
+  "https://static.case.law/us/410/html/0396-01.html": {
+   "status": 200,
+   "file": "cap/us/410/html/0396-01.html.gz"
+  },
+  "https://static.case.law/us/410/html/0667-01.html": {
+   "status": 200,
+   "file": "cap/us/410/html/0667-01.html.gz"
+  },
+  "https://static.case.law/us/459/html/0131-01.html": {
+   "status": 200,
+   "file": "cap/us/459/html/0131-01.html.gz"
+  },
+  "https://static.case.law/us/459/html/0359-01.html": {
+   "status": 200,
+   "file": "cap/us/459/html/0359-01.html.gz"
+  },
+  "https://static.case.law/us/459/html/0392-01.html": {
+   "status": 200,
+   "file": "cap/us/459/html/0392-01.html.gz"
+  },
+  "https://static.case.law/us/101/html/0037-01.html": {
+   "status": 200,
+   "file": "cap/us/101/html/0037-01.html.gz"
+  },
+  "https://static.case.law/us/101/html/0403-01.html": {
+   "status": 200,
+   "file": "cap/us/101/html/0403-01.html.gz"
+  },
+  "https://static.case.law/us/101/html/0439-01.html": {
+   "status": 200,
+   "file": "cap/us/101/html/0439-01.html.gz"
+  },
+  "https://static.case.law/us/150/html/0031-01.html": {
+   "status": 200,
+   "file": "cap/us/150/html/0031-01.html.gz"
+  },
+  "https://static.case.law/us/150/html/0159-01.html": {
+   "status": 200,
+   "file": "cap/us/150/html/0159-01.html.gz"
+  },
+  "https://static.case.law/us/150/html/0424-01.html": {
+   "status": 200,
+   "file": "cap/us/150/html/0424-01.html.gz"
+  },
+  "https://static.case.law/us/255/html/0180-01.html": {
+   "status": 200,
+   "file": "cap/us/255/html/0180-01.html.gz"
+  },
+  "https://static.case.law/f2d/971/html/0026-01.html": {
+   "status": 200,
+   "file": "cap/f2d/971/html/0026-01.html.gz"
+  },
+  "https://static.case.law/f2d/971/html/0167-01.html": {
+   "status": 200,
+   "file": "cap/f2d/971/html/0167-01.html.gz"
+  },
+  "https://static.case.law/f2d/971/html/0999-01.html": {
+   "status": 200,
+   "file": "cap/f2d/971/html/0999-01.html.gz"
+  },
+  "https://static.case.law/f2d/914/html/0156-01.html": {
+   "status": 200,
+   "file": "cap/f2d/914/html/0156-01.html.gz"
+  },
+  "https://static.case.law/f2d/914/html/0434-01.html": {
+   "status": 200,
+   "file": "cap/f2d/914/html/0434-01.html.gz"
+  },
+  "https://static.case.law/f2d/914/html/1224-01.html": {
+   "status": 200,
+   "file": "cap/f2d/914/html/1224-01.html.gz"
+  },
+  "https://static.case.law/f2d/123/html/0100-01.html": {
+   "status": 200,
+   "file": "cap/f2d/123/html/0100-01.html.gz"
+  },
+  "https://static.case.law/f2d/123/html/0403-01.html": {
+   "status": 200,
+   "file": "cap/f2d/123/html/0403-01.html.gz"
+  },
+  "https://static.case.law/f2d/123/html/0947-01.html": {
+   "status": 200,
+   "file": "cap/f2d/123/html/0947-01.html.gz"
+  },
+  "https://static.case.law/f2d/497/html/0043-01.html": {
+   "status": 200,
+   "file": "cap/f2d/497/html/0043-01.html.gz"
+  },
+  "https://static.case.law/f2d/497/html/1109-01.html": {
+   "status": 200,
+   "file": "cap/f2d/497/html/1109-01.html.gz"
+  },
+  "https://static.case.law/f2d/497/html/1137-01.html": {
+   "status": 200,
+   "file": "cap/f2d/497/html/1137-01.html.gz"
+  },
+  "https://static.case.law/f2d/870/html/0409-01.html": {
+   "status": 200,
+   "file": "cap/f2d/870/html/0409-01.html.gz"
+  },
+  "https://static.case.law/f2d/870/html/0786-01.html": {
+   "status": 200,
+   "file": "cap/f2d/870/html/0786-01.html.gz"
+  },
+  "https://static.case.law/f2d/870/html/0908-01.html": {
+   "status": 200,
+   "file": "cap/f2d/870/html/0908-01.html.gz"
+  },
+  "https://static.case.law/f2d/272/html/0085-01.html": {
+   "status": 200,
+   "file": "cap/f2d/272/html/0085-01.html.gz"
+  },
+  "https://static.case.law/f2d/272/html/0517-01.html": {
+   "status": 200,
+   "file": "cap/f2d/272/html/0517-01.html.gz"
+  },
+  "https://static.case.law/f2d/272/html/0633-01.html": {
+   "status": 200,
+   "file": "cap/f2d/272/html/0633-01.html.gz"
+  },
+  "https://static.case.law/f2d/474/html/0506-01.html": {
+   "status": 200,
+   "file": "cap/f2d/474/html/0506-01.html.gz"
+  },
+  "https://static.case.law/f2d/474/html/0605-01.html": {
+   "status": 200,
+   "file": "cap/f2d/474/html/0605-01.html.gz"
+  },
+  "https://static.case.law/f2d/474/html/0887-01.html": {
+   "status": 200,
+   "file": "cap/f2d/474/html/0887-01.html.gz"
+  },
+  "https://static.case.law/f2d/340/html/0034-01.html": {
+   "status": 200,
+   "file": "cap/f2d/340/html/0034-01.html.gz"
+  },
+  "https://static.case.law/f2d/340/html/0168-01.html": {
+   "status": 200,
+   "file": "cap/f2d/340/html/0168-01.html.gz"
+  },
+  "https://static.case.law/f2d/340/html/0944-01.html": {
+   "status": 200,
+   "file": "cap/f2d/340/html/0944-01.html.gz"
+  },
+  "https://static.case.law/f2d/436/html/1363-01.html": {
+   "status": 200,
+   "file": "cap/f2d/436/html/1363-01.html.gz"
+  },
+  "https://static.case.law/f3d/68/html/0124-01.html": {
+   "status": 200,
+   "file": "cap/f3d/68/html/0124-01.html.gz"
+  },
+  "https://static.case.law/f3d/68/html/0227-01.html": {
+   "status": 200,
+   "file": "cap/f3d/68/html/0227-01.html.gz"
+  },
+  "https://static.case.law/f3d/68/html/0409-01.html": {
+   "status": 200,
+   "file": "cap/f3d/68/html/0409-01.html.gz"
+  },
+  "https://static.case.law/f3d/3/html/0391-01.html": {
+   "status": 200,
+   "file": "cap/f3d/3/html/0391-01.html.gz"
+  },
+  "https://static.case.law/f3d/3/html/0743-01.html": {
+   "status": 200,
+   "file": "cap/f3d/3/html/0743-01.html.gz"
+  },
+  "https://static.case.law/f3d/3/html/1015-01.html": {
+   "status": 200,
+   "file": "cap/f3d/3/html/1015-01.html.gz"
+  },
+  "https://static.case.law/f3d/747/html/0303-01.html": {
+   "status": 200,
+   "file": "cap/f3d/747/html/0303-01.html.gz"
+  },
+  "https://static.case.law/f3d/747/html/0331-01.html": {
+   "status": 200,
+   "file": "cap/f3d/747/html/0331-01.html.gz"
+  },
+  "https://static.case.law/f3d/747/html/0497-01.html": {
+   "status": 200,
+   "file": "cap/f3d/747/html/0497-01.html.gz"
+  },
+  "https://static.case.law/f3d/320/html/0148-01.html": {
+   "status": 200,
+   "file": "cap/f3d/320/html/0148-01.html.gz"
+  },
+  "https://static.case.law/f3d/320/html/0362-01.html": {
+   "status": 200,
+   "file": "cap/f3d/320/html/0362-01.html.gz"
+  },
+  "https://static.case.law/f3d/320/html/0385-01.html": {
+   "status": 200,
+   "file": "cap/f3d/320/html/0385-01.html.gz"
+  },
+  "https://static.case.law/f3d/398/html/0944-01.html": {
+   "status": 200,
+   "file": "cap/f3d/398/html/0944-01.html.gz"
+  },
+  "https://static.case.law/f3d/398/html/1021-01.html": {
+   "status": 200,
+   "file": "cap/f3d/398/html/1021-01.html.gz"
+  },
+  "https://static.case.law/f3d/398/html/1261-01.html": {
+   "status": 200,
+   "file": "cap/f3d/398/html/1261-01.html.gz"
+  },
+  "https://static.case.law/f3d/869/html/0286-01.html": {
+   "status": 200,
+   "file": "cap/f3d/869/html/0286-01.html.gz"
+  },
+  "https://static.case.law/f3d/869/html/0813-01.html": {
+   "status": 200,
+   "file": "cap/f3d/869/html/0813-01.html.gz"
+  },
+  "https://static.case.law/f3d/869/html/0923-01.html": {
+   "status": 200,
+   "file": "cap/f3d/869/html/0923-01.html.gz"
+  },
+  "https://static.case.law/f3d/870/html/0448-01.html": {
+   "status": 200,
+   "file": "cap/f3d/870/html/0448-01.html.gz"
+  },
+  "https://static.case.law/f3d/870/html/1200-01.html": {
+   "status": 200,
+   "file": "cap/f3d/870/html/1200-01.html.gz"
+  },
+  "https://static.case.law/f-supp/542/html/0079-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/542/html/0079-01.html.gz"
+  },
+  "https://static.case.law/f-supp/542/html/0496-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/542/html/0496-01.html.gz"
+  },
+  "https://static.case.law/f-supp/542/html/1312-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/542/html/1312-01.html.gz"
+  },
+  "https://static.case.law/f-supp/604/html/0987-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/604/html/0987-01.html.gz"
+  },
+  "https://static.case.law/f-supp/604/html/1223-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/604/html/1223-01.html.gz"
+  },
+  "https://static.case.law/f-supp/604/html/1398-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/604/html/1398-01.html.gz"
+  },
+  "https://static.case.law/f-supp/325/html/0302-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/325/html/0302-01.html.gz"
+  },
+  "https://static.case.law/f-supp/325/html/0663-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/325/html/0663-01.html.gz"
+  },
+  "https://static.case.law/f-supp/325/html/1157-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/325/html/1157-01.html.gz"
+  },
+  "https://static.case.law/f-supp/381/html/0171-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/381/html/0171-01.html.gz"
+  },
+  "https://static.case.law/f-supp/381/html/0547-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/381/html/0547-01.html.gz"
+  },
+  "https://static.case.law/f-supp/381/html/1374-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/381/html/1374-01.html.gz"
+  },
+  "https://static.case.law/f-supp/863/html/0183-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/863/html/0183-01.html.gz"
+  },
+  "https://static.case.law/f-supp/863/html/0382-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/863/html/0382-01.html.gz"
+  },
+  "https://static.case.law/f-supp/863/html/0599-01.html": {
+   "status": 200,
+   "file": "cap/f-supp/863/html/0599-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/998/html/0529-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/998/html/0529-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/998/html/0537-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/998/html/0537-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/998/html/0908-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/998/html/0908-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/817/html/0290-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/817/html/0290-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/817/html/0868-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/817/html/0868-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/817/html/1345-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/817/html/1345-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/29/html/0147-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/29/html/0147-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/29/html/0657-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/29/html/0657-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/29/html/1027-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/29/html/1027-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/984/html/0246-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/984/html/0246-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/984/html/0676-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/984/html/0676-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/984/html/1333-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/984/html/1333-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/136/html/0605-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/136/html/0605-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/136/html/0667-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/136/html/0667-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/136/html/0703-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/136/html/0703-01.html.gz"
+  },
+  "https://static.case.law/ny/179/html/0257-01.html": {
+   "status": 200,
+   "file": "cap/ny/179/html/0257-01.html.gz"
+  },
+  "https://static.case.law/ny/179/html/0399-01.html": {
+   "status": 200,
+   "file": "cap/ny/179/html/0399-01.html.gz"
+  },
+  "https://static.case.law/ny/179/html/0450-01.html": {
+   "status": 200,
+   "file": "cap/ny/179/html/0450-01.html.gz"
+  },
+  "https://static.case.law/ny/64/html/0053-01.html": {
+   "status": 200,
+   "file": "cap/ny/64/html/0053-01.html.gz"
+  },
+  "https://static.case.law/ny/64/html/0432-01.html": {
+   "status": 200,
+   "file": "cap/ny/64/html/0432-01.html.gz"
+  },
+  "https://static.case.law/ny/64/html/0566-01.html": {
+   "status": 200,
+   "file": "cap/ny/64/html/0566-01.html.gz"
+  },
+  "https://static.case.law/ny/223/html/0373-01.html": {
+   "status": 200,
+   "file": "cap/ny/223/html/0373-01.html.gz"
+  },
+  "https://static.case.law/ny/223/html/0459-01.html": {
+   "status": 200,
+   "file": "cap/ny/223/html/0459-01.html.gz"
+  },
+  "https://static.case.law/ny/223/html/0497-01.html": {
+   "status": 200,
+   "file": "cap/ny/223/html/0497-01.html.gz"
+  },
+  "https://static.case.law/ny/232/html/0290-01.html": {
+   "status": 200,
+   "file": "cap/ny/232/html/0290-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/7/html/0097-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/7/html/0097-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/7/html/0257-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/7/html/0257-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/7/html/0570-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/7/html/0570-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/51/html/0038-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/51/html/0038-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/51/html/0399-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/51/html/0399-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/51/html/0702-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/51/html/0702-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/6/html/0139-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/6/html/0139-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/6/html/0197-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/6/html/0197-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/6/html/0218-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/6/html/0218-01.html.gz"
+  },
+  "https://static.case.law/cal-2d/14/html/0224-01.html": {
+   "status": 200,
+   "file": "cap/cal-2d/14/html/0224-01.html.gz"
+  },
+  "https://static.case.law/ill/12/html/0014-01.html": {
+   "status": 200,
+   "file": "cap/ill/12/html/0014-01.html.gz"
+  },
+  "https://static.case.law/ill/12/html/0397-01.html": {
+   "status": 200,
+   "file": "cap/ill/12/html/0397-01.html.gz"
+  },
+  "https://static.case.law/ill/12/html/0409-01.html": {
+   "status": 200,
+   "file": "cap/ill/12/html/0409-01.html.gz"
+  },
+  "https://static.case.law/ill/135/html/0041-01.html": {
+   "status": 200,
+   "file": "cap/ill/135/html/0041-01.html.gz"
+  },
+  "https://static.case.law/ill/135/html/0137-01.html": {
+   "status": 200,
+   "file": "cap/ill/135/html/0137-01.html.gz"
+  },
+  "https://static.case.law/ill/135/html/0464-01.html": {
+   "status": 200,
+   "file": "cap/ill/135/html/0464-01.html.gz"
+  },
+  "https://static.case.law/ill/251/html/0457-01.html": {
+   "status": 200,
+   "file": "cap/ill/251/html/0457-01.html.gz"
+  },
+  "https://static.case.law/ill/251/html/0594-01.html": {
+   "status": 200,
+   "file": "cap/ill/251/html/0594-01.html.gz"
+  },
+  "https://static.case.law/ill/251/html/0603-01.html": {
+   "status": 200,
+   "file": "cap/ill/251/html/0603-01.html.gz"
+  },
+  "https://static.case.law/ill/345/html/0288-01.html": {
+   "status": 200,
+   "file": "cap/ill/345/html/0288-01.html.gz"
+  },
+  "https://static.case.law/mass/91/html/0008-01.html": {
+   "status": 200,
+   "file": "cap/mass/91/html/0008-01.html.gz"
+  },
+  "https://static.case.law/mass/91/html/0106-01.html": {
+   "status": 200,
+   "file": "cap/mass/91/html/0106-01.html.gz"
+  },
+  "https://static.case.law/mass/91/html/0387-01.html": {
+   "status": 200,
+   "file": "cap/mass/91/html/0387-01.html.gz"
+  },
+  "https://static.case.law/mass/311/html/0553-01.html": {
+   "status": 200,
+   "file": "cap/mass/311/html/0553-01.html.gz"
+  },
+  "https://static.case.law/mass/311/html/0567-01.html": {
+   "status": 200,
+   "file": "cap/mass/311/html/0567-01.html.gz"
+  },
+  "https://static.case.law/mass/311/html/0607-01.html": {
+   "status": 200,
+   "file": "cap/mass/311/html/0607-01.html.gz"
+  },
+  "https://static.case.law/mass/475/html/0212-01.html": {
+   "status": 200,
+   "file": "cap/mass/475/html/0212-01.html.gz"
+  },
+  "https://static.case.law/mass/475/html/0429-01.html": {
+   "status": 200,
+   "file": "cap/mass/475/html/0429-01.html.gz"
+  },
+  "https://static.case.law/mass/475/html/0682-01.html": {
+   "status": 200,
+   "file": "cap/mass/475/html/0682-01.html.gz"
+  },
+  "https://static.case.law/mass/158/html/0021-01.html": {
+   "status": 200,
+   "file": "cap/mass/158/html/0021-01.html.gz"
+  },
+  "https://static.case.law/pa/148/html/0061-01.html": {
+   "status": 200,
+   "file": "cap/pa/148/html/0061-01.html.gz"
+  },
+  "https://static.case.law/pa/148/html/0401-01.html": {
+   "status": 200,
+   "file": "cap/pa/148/html/0401-01.html.gz"
+  },
+  "https://static.case.law/pa/148/html/0645-01.html": {
+   "status": 200,
+   "file": "cap/pa/148/html/0645-01.html.gz"
+  },
+  "https://static.case.law/pa/459/html/0201-01.html": {
+   "status": 200,
+   "file": "cap/pa/459/html/0201-01.html.gz"
+  },
+  "https://static.case.law/pa/459/html/0589-01.html": {
+   "status": 200,
+   "file": "cap/pa/459/html/0589-01.html.gz"
+  },
+  "https://static.case.law/pa/459/html/0677-01.html": {
+   "status": 200,
+   "file": "cap/pa/459/html/0677-01.html.gz"
+  },
+  "https://static.case.law/pa/591/html/0436-01.html": {
+   "status": 200,
+   "file": "cap/pa/591/html/0436-01.html.gz"
+  },
+  "https://static.case.law/pa/591/html/0490-01.html": {
+   "status": 200,
+   "file": "cap/pa/591/html/0490-01.html.gz"
+  },
+  "https://static.case.law/pa/591/html/0526-01.html": {
+   "status": 200,
+   "file": "cap/pa/591/html/0526-01.html.gz"
+  },
+  "https://static.case.law/pa/179/html/0504-01.html": {
+   "status": 200,
+   "file": "cap/pa/179/html/0504-01.html.gz"
+  },
+  "https://static.case.law/nj/88/html/0048-01.html": {
+   "status": 200,
+   "file": "cap/nj/88/html/0048-01.html.gz"
+  },
+  "https://static.case.law/nj/88/html/0112-01.html": {
+   "status": 200,
+   "file": "cap/nj/88/html/0112-01.html.gz"
+  },
+  "https://static.case.law/nj/88/html/0605-01.html": {
+   "status": 200,
+   "file": "cap/nj/88/html/0605-01.html.gz"
+  },
+  "https://static.case.law/nj/37/html/0056-01.html": {
+   "status": 200,
+   "file": "cap/nj/37/html/0056-01.html.gz"
+  },
+  "https://static.case.law/nj/37/html/0315-01.html": {
+   "status": 200,
+   "file": "cap/nj/37/html/0315-01.html.gz"
+  },
+  "https://static.case.law/nj/37/html/0525-01.html": {
+   "status": 200,
+   "file": "cap/nj/37/html/0525-01.html.gz"
+  },
+  "https://static.case.law/nj/192/html/0046-01.html": {
+   "status": 200,
+   "file": "cap/nj/192/html/0046-01.html.gz"
+  },
+  "https://static.case.law/nj/192/html/0158-01.html": {
+   "status": 200,
+   "file": "cap/nj/192/html/0158-01.html.gz"
+  },
+  "https://static.case.law/nj/192/html/0189-01.html": {
+   "status": 200,
+   "file": "cap/nj/192/html/0189-01.html.gz"
+  },
+  "https://static.case.law/nj/16/html/0050-01.html": {
+   "status": 200,
+   "file": "cap/nj/16/html/0050-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/13/html/0066-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/13/html/0066-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/13/html/0271-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/13/html/0271-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/13/html/0471-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/13/html/0471-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/93/html/0042-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/93/html/0042-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/93/html/0143-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/93/html/0143-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/93/html/0152-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/93/html/0152-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/10/html/0001-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/10/html/0001-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/15/html/0179-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/15/html/0179-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/15/html/0364-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/15/html/0364-01.html.gz"
+  },
+  "https://static.case.law/ohio-st/15/html/0537-01.html": {
+   "status": 200,
+   "file": "cap/ohio-st/15/html/0537-01.html.gz"
+  },
+  "https://static.case.law/mich/298/html/0025-01.html": {
+   "status": 200,
+   "file": "cap/mich/298/html/0025-01.html.gz"
+  },
+  "https://static.case.law/mich/298/html/0105-01.html": {
+   "status": 200,
+   "file": "cap/mich/298/html/0105-01.html.gz"
+  },
+  "https://static.case.law/mich/298/html/0499-01.html": {
+   "status": 200,
+   "file": "cap/mich/298/html/0499-01.html.gz"
+  },
+  "https://static.case.law/mich/391/html/0305-01.html": {
+   "status": 200,
+   "file": "cap/mich/391/html/0305-01.html.gz"
+  },
+  "https://static.case.law/mich/391/html/0398-01.html": {
+   "status": 200,
+   "file": "cap/mich/391/html/0398-01.html.gz"
+  },
+  "https://static.case.law/mich/391/html/0533-01.html": {
+   "status": 200,
+   "file": "cap/mich/391/html/0533-01.html.gz"
+  },
+  "https://static.case.law/mich/119/html/0086-01.html": {
+   "status": 200,
+   "file": "cap/mich/119/html/0086-01.html.gz"
+  },
+  "https://static.case.law/mich/119/html/0365-01.html": {
+   "status": 200,
+   "file": "cap/mich/119/html/0365-01.html.gz"
+  },
+  "https://static.case.law/mich/119/html/0682-01.html": {
+   "status": 200,
+   "file": "cap/mich/119/html/0682-01.html.gz"
+  },
+  "https://static.case.law/mich/464/html/0456-01.html": {
+   "status": 200,
+   "file": "cap/mich/464/html/0456-01.html.gz"
+  },
+  "https://static.case.law/wis/43/html/0023-01.html": {
+   "status": 200,
+   "file": "cap/wis/43/html/0023-01.html.gz"
+  },
+  "https://static.case.law/wis/43/html/0048-01.html": {
+   "status": 200,
+   "file": "cap/wis/43/html/0048-01.html.gz"
+  },
+  "https://static.case.law/wis/43/html/0311-01.html": {
+   "status": 200,
+   "file": "cap/wis/43/html/0311-01.html.gz"
+  },
+  "https://static.case.law/wis/15/html/0138-01.html": {
+   "status": 200,
+   "file": "cap/wis/15/html/0138-01.html.gz"
+  },
+  "https://static.case.law/wis/15/html/0179-01.html": {
+   "status": 200,
+   "file": "cap/wis/15/html/0179-01.html.gz"
+  },
+  "https://static.case.law/wis/15/html/0365-01.html": {
+   "status": 200,
+   "file": "cap/wis/15/html/0365-01.html.gz"
+  },
+  "https://static.case.law/wis/3/html/0367-01.html": {
+   "status": 200,
+   "file": "cap/wis/3/html/0367-01.html.gz"
+  },
+  "https://static.case.law/wis/3/html/0725-01.html": {
+   "status": 200,
+   "file": "cap/wis/3/html/0725-01.html.gz"
+  },
+  "https://static.case.law/wis/3/html/0809-01.html": {
+   "status": 200,
+   "file": "cap/wis/3/html/0809-01.html.gz"
+  },
+  "https://static.case.law/wis/91/html/0239-01.html": {
+   "status": 200,
+   "file": "cap/wis/91/html/0239-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/67/html/0153-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/67/html/0153-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/67/html/0659-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/67/html/0659-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/67/html/0893-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/67/html/0893-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/155/html/0184-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/155/html/0184-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/155/html/0219-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/155/html/0219-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/155/html/0306-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/155/html/0306-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/112/html/0019-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/112/html/0019-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/112/html/0363-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/112/html/0363-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/112/html/0636-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/112/html/0636-01.html.gz"
+  },
+  "https://static.case.law/wash-2d/29/html/0527-01.html": {
+   "status": 200,
+   "file": "cap/wash-2d/29/html/0527-01.html.gz"
+  },
+  "https://static.case.law/f-supp-2d/905/html/0121-01.html": {
+   "status": 200,
+   "file": "cap/f-supp-2d/905/html/0121-01.html.gz"
+  },
+  "https://static.case.law/f2d/738/html/1153-01.html": {
+   "status": 200,
+   "file": "cap/f2d/738/html/1153-01.html.gz"
+  },
+  "https://static.case.law/f3d/92/html/1074-01.html": {
+   "status": 200,
+   "file": "cap/f3d/92/html/1074-01.html.gz"
+  },
+  "https://static.case.law/f3d/92/html/1074-02.html": {
+   "status": 200,
+   "file": "cap/f3d/92/html/1074-02.html.gz"
+  },
+  "https://static.case.law/us/280/html/0234-01.html": {
+   "status": 200,
+   "file": "cap/us/280/html/0234-01.html.gz"
+  },
+  "https://static.case.law/us/280/html/0320-01.html": {
+   "status": 200,
+   "file": "cap/us/280/html/0320-01.html.gz"
+  },
+  "https://static.case.law/us/406/html/0404-01.html": {
+   "status": 200,
+   "file": "cap/us/406/html/0404-01.html.gz"
+  },
+  "https://static.case.law/us/277/html/0438-01.html": {
+   "status": 200,
+   "file": "cap/us/277/html/0438-01.html.gz"
+  },
+  "https://static.case.law/us/378/html/0108-01.html": {
+   "status": 200,
+   "file": "cap/us/378/html/0108-01.html.gz"
+  },
+  "https://static.case.law/us/27/html/0241-01.html": {
+   "status": 200,
+   "file": "cap/us/27/html/0241-01.html.gz"
+  },
+  "https://static.case.law/us/244/html/0590-01.html": {
+   "status": 200,
+   "file": "cap/us/244/html/0590-01.html.gz"
+  },
+  "https://static.case.law/us/362/html/0574-01.html": {
+   "status": 200,
+   "file": "cap/us/362/html/0574-01.html.gz"
+  },
+  "https://static.case.law/us/386/html/0753-01.html": {
+   "status": 200,
+   "file": "cap/us/386/html/0753-01.html.gz"
+  },
+  "https://static.case.law/us/10/html/0253-01.html": {
+   "status": 200,
+   "file": "cap/us/10/html/0253-01.html.gz"
+  },
+  "https://static.case.law/us/383/html/0413-01.html": {
+   "status": 200,
+   "file": "cap/us/383/html/0413-01.html.gz"
+  },
+  "https://static.case.law/us/335/html/0464-01.html": {
+   "status": 200,
+   "file": "cap/us/335/html/0464-01.html.gz"
+  },
+  "https://static.case.law/us/324/html/0042-01.html": {
+   "status": 200,
+   "file": "cap/us/324/html/0042-01.html.gz"
+  },
+  "https://static.case.law/us/324/html/0652-01.html": {
+   "status": 200,
+   "file": "cap/us/324/html/0652-01.html.gz"
+  },
+  "https://static.case.law/us/80/html/0029-01.html": {
+   "status": 200,
+   "file": "cap/us/80/html/0029-01.html.gz"
+  },
+  "https://static.case.law/us/260/html/0245-01.html": {
+   "status": 200,
+   "file": "cap/us/260/html/0245-01.html.gz"
+  },
+  "https://static.case.law/us/476/html/0747-01.html": {
+   "status": 200,
+   "file": "cap/us/476/html/0747-01.html.gz"
+  },
+  "https://static.case.law/us/351/html/0487-01.html": {
+   "status": 200,
+   "file": "cap/us/351/html/0487-01.html.gz"
+  },
+  "https://static.case.law/us/283/html/0605-01.html": {
+   "status": 200,
+   "file": "cap/us/283/html/0605-01.html.gz"
+  },
+  "https://static.case.law/us/70/html/0654-01.html": {
+   "status": 200,
+   "file": "cap/us/70/html/0654-01.html.gz"
+  },
+  "https://static.case.law/us/94/html/0164-01.html": {
+   "status": 200,
+   "file": "cap/us/94/html/0164-01.html.gz"
+  },
+  "https://static.case.law/us/358/html/0074-01.html": {
+   "status": 200,
+   "file": "cap/us/358/html/0074-01.html.gz"
+  },
+  "https://static.case.law/us/217/html/0284-01.html": {
+   "status": 200,
+   "file": "cap/us/217/html/0284-01.html.gz"
+  },
+  "https://static.case.law/us/366/html/0117-01.html": {
+   "status": 200,
+   "file": "cap/us/366/html/0117-01.html.gz"
+  },
+  "https://static.case.law/us/354/html/0298-01.html": {
+   "status": 200,
+   "file": "cap/us/354/html/0298-01.html.gz"
+  },
+  "https://static.case.law/us/354/html/0457-01.html": {
+   "status": 200,
+   "file": "cap/us/354/html/0457-01.html.gz"
+  },
+  "https://static.case.law/us/346/html/0427-01.html": {
+   "status": 200,
+   "file": "cap/us/346/html/0427-01.html.gz"
+  },
+  "https://static.case.law/us/92/html/0625-01.html": {
+   "status": 200,
+   "file": "cap/us/92/html/0625-01.html.gz"
+  },
+  "https://static.case.law/us/279/html/0263-01.html": {
+   "status": 200,
+   "file": "cap/us/279/html/0263-01.html.gz"
+  },
+  "https://static.case.law/us/279/html/0644-01.html": {
+   "status": 200,
+   "file": "cap/us/279/html/0644-01.html.gz"
+  },
+  "https://static.case.law/us/173/html/0684-01.html": {
+   "status": 200,
+   "file": "cap/us/173/html/0684-01.html.gz"
+  },
+  "https://static.case.law/us/188/html/0445-01.html": {
+   "status": 200,
+   "file": "cap/us/188/html/0445-01.html.gz"
+  },
+  "https://static.case.law/us/188/html/0730-01.html": {
+   "status": 200,
+   "file": "cap/us/188/html/0730-01.html.gz"
+  },
+  "https://static.case.law/us/397/html/0049-01.html": {
+   "status": 200,
+   "file": "cap/us/397/html/0049-01.html.gz"
+  },
+  "https://static.case.law/us/78/html/0113-01.html": {
+   "status": 200,
+   "file": "cap/us/78/html/0113-01.html.gz"
+  },
+  "https://static.case.law/us/453/html/0420-01.html": {
+   "status": 200,
+   "file": "cap/us/453/html/0420-01.html.gz"
+  },
+  "https://static.case.law/us/497/html/0547-01.html": {
+   "status": 200,
+   "file": "cap/us/497/html/0547-01.html.gz"
+  },
+  "https://static.case.law/us/344/html/0443-01.html": {
+   "status": 200,
+   "file": "cap/us/344/html/0443-01.html.gz"
+  },
+  "https://static.case.law/us/107/html/0221-01.html": {
+   "status": 200,
+   "file": "cap/us/107/html/0221-01.html.gz"
+  },
+  "https://static.case.law/us/203/html/0449-01.html": {
+   "status": 200,
+   "file": "cap/us/203/html/0449-01.html.gz"
+  },
+  "https://static.case.law/us/197/html/0488-01.html": {
+   "status": 200,
+   "file": "cap/us/197/html/0488-01.html.gz"
+  },
+  "https://static.case.law/us/296/html/0521-01.html": {
+   "status": 200,
+   "file": "cap/us/296/html/0521-01.html.gz"
+  },
+  "https://static.case.law/us/302/html/0277-01.html": {
+   "status": 200,
+   "file": "cap/us/302/html/0277-01.html.gz"
+  },
+  "https://static.case.law/us/372/html/0391-01.html": {
+   "status": 200,
+   "file": "cap/us/372/html/0391-01.html.gz"
+  },
+  "https://static.case.law/us/368/html/0057-01.html": {
+   "status": 200,
+   "file": "cap/us/368/html/0057-01.html.gz"
+  },
+  "https://static.case.law/us/391/html/0308-01.html": {
+   "status": 200,
+   "file": "cap/us/391/html/0308-01.html.gz"
+  },
+  "https://static.case.law/us/490/html/0435-01.html": {
+   "status": 200,
+   "file": "cap/us/490/html/0435-01.html.gz"
+  },
+  "https://static.case.law/us/253/html/0245-01.html": {
+   "status": 200,
+   "file": "cap/us/253/html/0245-01.html.gz"
+  },
+  "https://static.case.law/us/163/html/0537-01.html": {
+   "status": 200,
+   "file": "cap/us/163/html/0537-01.html.gz"
+  }
+ },
+ "lookup": "courtlistener/citation-lookup.json.gz"
+}

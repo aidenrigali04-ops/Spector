@@ -1,0 +1,1001 @@
+/**
+ * Builds the cite-check eval datasets and the source fixtures the fixture runner answers from.
+ *
+ *   pnpm --filter @spector/evals datasets:build [-- --env-file=<path>]
+ *
+ * An independent code path (spec §7): raw `fetch` against the Caselaw Access Project's static bulk data and
+ * CourtListener, its own HTML-to-text and its own checks. It imports nothing from `@spector/sources` or
+ * `@spector/brain`, so a bug in the runtime clients can't confirm its own labels.
+ *
+ * Sets, each case confirmed by its construction (`reviewer: "construction-verified:<method>"`):
+ * - real: random cases from random CAP volumes (federal and state reporters), confirmed in CAP metadata.
+ * - misquote: a sentence of a real opinion with one word changed (the change confirmed absent from the text).
+ * - wrong_metadata: a real citation with its year moved 1-3 years, or its circuit swapped.
+ * - fabricated: the citations the court found non-existent in Mata v. Avianca (the sanctions opinion is
+ *   fetched and each citation's paragraph is cited), plus real case names with the page (or volume) moved
+ *   to one where no case starts, confirmed absent in the full CAP volume metadata AND by a CourtListener
+ *   citation lookup answering 404.
+ * - negative_treatment: Supreme Court decisions listed in the Library of Congress table of overruled
+ *   decisions (2022 GPO edition, ruling R12), confirmed to exist at that citation in CAP.
+ * - unsupported_proposition: a sentence from one real opinion cited to an unrelated real case.
+ *
+ * Network discipline (controller rulings):
+ * - CAP static data has no limit; requests are serial anyway.
+ * - CourtListener: at most 40 requests per build (hard stop), at least 13 s apart, and citation lookups
+ *   batched (ruling R4: ≤55 citations a request, 62 s apart for its 60-citations-a-minute throttle). A 429's
+ *   `wait_until` is waited out. Every response is cached under `.cache/`, so a rebuild asks nothing twice.
+ * - The token is read from the env file (default: the repo's `.env.local`) and never printed or written.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+
+const EVALS = fileURLToPath(new URL("../", import.meta.url));
+const REPO = fileURLToPath(new URL("../../../", import.meta.url));
+const CACHE = `${EVALS}.cache/`;
+const FIXTURES = `${EVALS}fixtures/sources/`;
+const DATASETS = `${EVALS}datasets/`;
+const CAP = "https://static.case.law";
+const CL_API = "https://www.courtlistener.com/api/rest/v4";
+const MATA_URL = "https://storage.courtlistener.com/recap/gov.uscourts.nysd.575368/gov.uscourts.nysd.575368.54.0.pdf";
+const MATA_SOURCE =
+  "Mata v. Avianca, Inc., No. 22-cv-1461 (PKC), ECF No. 54, Opinion and Order on Sanctions (S.D.N.Y. June 22, 2023)";
+const LOC_TABLE = `${REPO}packages/sources/data/loc-overruled.json`;
+
+const CL_BUDGET = 40;
+const CL_MIN_GAP_MS = 13_000;
+const LOOKUP_BATCH = 55;
+const LOOKUP_GAP_MS = 62_000;
+
+const args = process.argv.slice(2);
+const envFile = args.find((a) => a.startsWith("--env-file="))?.slice("--env-file=".length) ?? ".env.local";
+
+// ---------------------------------------------------------------------------------------------
+// Small utilities
+
+const requests = { "CAP static": 0, "CourtListener API": 0, "CourtListener storage (static file)": 0 };
+const notes: string[] = [];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const sha = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 24);
+
+function write(path: string, data: string | Buffer): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, data);
+}
+
+/** Deterministic PRNG (mulberry32), so a rebuild over the same data picks the same cases. */
+function rng(seed: number) {
+  let a = seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    next,
+    int: (n: number) => Math.floor(next() * n),
+    pick<T>(items: readonly T[]): T {
+      return items[Math.floor(next() * items.length)]!;
+    },
+    shuffle<T>(items: readonly T[]): T[] {
+      const out = [...items];
+      for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(next() * (i + 1));
+        [out[i], out[j]] = [out[j]!, out[i]!];
+      }
+      return out;
+    },
+  };
+}
+const random = rng(20261205);
+
+function readToken(): string {
+  const path = envFile.startsWith("/") ? envFile : `${REPO}${envFile}`;
+  if (!existsSync(path)) throw new Error(`No env file at ${envFile}; pass --env-file=<path>.`);
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    const m = /^COURTLISTENER_API_TOKEN=(.*)$/.exec(line.trim());
+    if (m) return m[1]!.replace(/^["']|["']$/g, "").trim();
+  }
+  throw new Error(`COURTLISTENER_API_TOKEN is not set in ${envFile}.`);
+}
+
+// ---------------------------------------------------------------------------------------------
+// CAP (cached, serial)
+
+interface Fetched {
+  status: number;
+  body: Buffer;
+}
+
+async function capGet(path: string): Promise<Fetched> {
+  const file = `${CACHE}cap/${path}`;
+  if (existsSync(`${file}.404`)) return { status: 404, body: Buffer.alloc(0) };
+  if (existsSync(file)) return { status: 200, body: readFileSync(file) };
+  for (let attempt = 1; ; attempt++) {
+    requests["CAP static"] += 1;
+    const res = await fetch(`${CAP}/${path}`);
+    if (res.status === 404 || res.status === 403) {
+      write(`${file}.404`, "");
+      return { status: 404, body: Buffer.alloc(0) };
+    }
+    if (res.ok) {
+      const body = Buffer.from(await res.arrayBuffer());
+      write(file, body);
+      return { status: 200, body };
+    }
+    if (attempt >= 3) throw new Error(`CAP ${path}: HTTP ${res.status}`);
+    await sleep(2_000 * attempt);
+  }
+}
+
+interface CapCase {
+  id: number;
+  name: string;
+  name_abbreviation: string;
+  decision_date: string;
+  first_page: string;
+  last_page: string;
+  file_name: string;
+  citations: { cite: string; type: string }[];
+  court: { name: string; name_abbreviation: string; id?: number };
+  jurisdiction: { name: string; name_long?: string; id?: number };
+  analysis?: { word_count?: number };
+}
+
+const volumes = new Map<string, CapCase[] | null>();
+async function capVolume(slug: string, vol: string): Promise<CapCase[] | null> {
+  const key = `${slug}/${vol}`;
+  if (!volumes.has(key)) {
+    const res = await capGet(`${slug}/${vol}/CasesMetadata.json`);
+    volumes.set(key, res.status === 200 ? (JSON.parse(res.body.toString("utf8")) as CapCase[]) : null);
+  }
+  return volumes.get(key)!;
+}
+
+async function capVolumeList(slug: string): Promise<string[]> {
+  const res = await capGet(`${slug}/VolumesMetadata.json`);
+  if (res.status !== 200) throw new Error(`CAP has no volume list for ${slug}`);
+  return (JSON.parse(res.body.toString("utf8")) as Array<{ volume_folder: string }>).map((v) => v.volume_folder).filter((v) => /^\d+$/.test(v));
+}
+
+const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s) : null);
+
+// ---------------------------------------------------------------------------------------------
+// Opinion text: the builder's own reading of CAP HTML
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+function decode(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
+    if (body.startsWith("#")) {
+      const code = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : Number(body.slice(1));
+      return Number.isInteger(code) && code > 0 ? String.fromCodePoint(code) : whole;
+    }
+    return ENTITIES[body.toLowerCase()] ?? whole;
+  });
+}
+
+/** Paragraphs of the majority opinion: footnotes, page labels and footnote marks removed. */
+function opinionParagraphs(html: string): string[] {
+  const majority =
+    /<article class="opinion" data-type="majority">([\s\S]*?)<\/article>/.exec(html)?.[1] ??
+    /<article class="opinion"[^>]*>([\s\S]*?)<\/article>/.exec(html)?.[1] ??
+    "";
+  const body = majority
+    .replace(/<aside\b[\s\S]*?<\/aside>/gi, "")
+    .replace(/<a\b[^>]*class="(?:page-label|footnotemark)"[^>]*>[\s\S]*?<\/a>/gi, "");
+  return body
+    .split(/<\/p>/i)
+    .map((p) => decode(p.replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/** The whole opinion as plain text, for "does this string occur" checks. */
+function fullText(html: string): string {
+  return decode(
+    html
+      .replace(/<a\b[^>]*class="(?:page-label|footnotemark)"[^>]*>[\s\S]*?<\/a>/gi, "")
+      .replace(/<[^>]*>/g, " "),
+  ).replace(/\s+/g, " ");
+}
+
+/**
+ * Sentences a brief could quote or paraphrase: 14-40 words, plain words and light punctuation only (no
+ * digits, quotation marks, brackets or abbreviations, which would make the sentence boundaries uncertain),
+ * and occurring exactly once in the opinion.
+ */
+function goodSentences(html: string): string[] {
+  const all = fullText(html);
+  const out: string[] = [];
+  for (const p of opinionParagraphs(html)) {
+    for (const s of p.split(/(?<=[a-z][.?!])\s+(?=[A-Z])/)) {
+      const words = s.split(" ");
+      if (words.length < 14 || words.length > 40) continue;
+      if (!/^[A-Z][A-Za-z ,;:'’-]*[a-z]\.$/.test(s)) continue;
+      if (/\b(?:v|Mr|Mrs|Dr|St|Co|Inc|Corp|No|Art|Sec|Stat|Ct|Cir|App|Supp|Id)\b/.test(s)) continue;
+      if (words.some((w) => w.length === 1 && w !== "a" && w !== "A" && w !== "I")) continue;
+      const first = all.indexOf(s);
+      if (first === -1 || all.indexOf(s, first + 1) !== -1) continue;
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+/**
+ * A sentence that cites nothing and isn't cut short: no "supra" / "infra" / "ibid" reference to another
+ * authority (the brief would then hold a second citation), and no final word that is the start of an
+ * abbreviation ("… under Fed." from "Fed. R. Civ. P."). Applied after the shuffle so the cases picked, and
+ * so the CourtListener questions asked, don't change.
+ */
+const ABBREVIATION_STARTS = new Set(["Fed", "Civ", "Crim", "Proc", "Evid", "Stat", "Rev", "Ann", "Const", "Amend", "Ch", "Pub", "Gen", "Laws", "Comp", "Code", "Rule", "Reg", "Cong", "Sess", "Ga", "Pa", "Ill", "Cal", "Mass", "Mich", "Wis", "Wash", "Ohio", "Ala", "Ark", "Tex", "Fla", "Va"]);
+function standsAlone(s: string): boolean {
+  if (/\b(?:supra|infra|ibid)\b/i.test(s)) return false;
+  const last = /([A-Za-z]+)\.$/.exec(s)?.[1] ?? "";
+  return !ABBREVIATION_STARTS.has(last);
+}
+
+// ---------------------------------------------------------------------------------------------
+// CourtListener (budgeted, paced, cached)
+
+let token = "";
+let lastClAt = 0;
+let clCacheHits = 0;
+/** CourtListener requests earlier builds made: the 40-request budget covers every build of this dataset. */
+const priorClRequests = existsSync(`${CACHE}request-totals.json`)
+  ? ((JSON.parse(readFileSync(`${CACHE}request-totals.json`, "utf8")) as Record<string, number>)["CourtListener API"] ?? 0)
+  : 0;
+
+async function clRequest(cacheKey: string, url: string, init: RequestInit, gapMs = CL_MIN_GAP_MS): Promise<Fetched> {
+  const file = `${CACHE}cl/${cacheKey}.json`;
+  if (existsSync(file)) {
+    clCacheHits += 1;
+    const saved = JSON.parse(readFileSync(file, "utf8")) as { status: number; body: string };
+    return { status: saved.status, body: Buffer.from(saved.body, "utf8") };
+  }
+  token ||= readToken();
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    if (priorClRequests + requests["CourtListener API"] >= CL_BUDGET) throw new Error(`CourtListener budget of ${CL_BUDGET} requests reached; stopping.`);
+    await sleep(lastClAt + gapMs - Date.now());
+    lastClAt = Date.now();
+    requests["CourtListener API"] += 1;
+    const res = await fetch(url, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Token ${token}` } });
+    const body = await res.text();
+    if (res.status === 429) {
+      let wait = 65_000;
+      try {
+        const until = (JSON.parse(body) as { wait_until?: string; wait_util?: string }).wait_until;
+        if (until) wait = Math.max(5_000, new Date(until).getTime() - Date.now() + 2_000);
+      } catch {
+        // keep the default wait
+      }
+      console.log(`  CourtListener asked us to wait ${Math.round(wait / 1000)}s (429).`);
+      await sleep(wait);
+      continue;
+    }
+    if (res.status >= 500) {
+      await sleep(10_000);
+      continue;
+    }
+    write(file, JSON.stringify({ status: res.status, url: url.replace(token, ""), body }));
+    return { status: res.status, body: Buffer.from(body, "utf8") };
+  }
+  throw new Error(`CourtListener ${url}: no answer after retries`);
+}
+
+interface ClHit {
+  citation: string;
+  normalized_citations: string[];
+  start_index: number;
+  end_index: number;
+  status: number;
+  error_message?: string;
+  clusters: Array<Record<string, unknown>>;
+}
+
+/** Keeps only the cluster fields the runtime reads (ruling R3: trimmed fixtures). */
+function trimCluster(c: Record<string, unknown>) {
+  const citations = Array.isArray(c.citations)
+    ? (c.citations as Array<Record<string, unknown>>).map((p) => ({ volume: p.volume, reporter: p.reporter, page: p.page }))
+    : [];
+  return {
+    id: c.id,
+    case_name: c.case_name ?? null,
+    case_name_full: c.case_name_full ?? null,
+    date_filed: c.date_filed ?? null,
+    absolute_url: c.absolute_url ?? null,
+    docket_id: c.docket_id ?? null,
+    citations,
+  };
+}
+
+/**
+ * Looks up citation lines in batches. Returns, per line, the hits CourtListener gave inside that line
+ * (empty: CourtListener gave no entry for it).
+ */
+async function lookupLines(lines: string[]): Promise<Map<string, ClHit[]>> {
+  // Per-citation results persist in the build cache, so a rebuild asks only about citations it never asked.
+  const linesFile = `${CACHE}cl-lines.json`;
+  const known = new Map<string, ClHit[]>(
+    existsSync(linesFile) ? (Object.entries(JSON.parse(readFileSync(linesFile, "utf8"))) as Array<[string, ClHit[]]>) : [],
+  );
+  const out = new Map<string, ClHit[]>();
+  const unique = [...new Set(lines)].sort();
+  const todo = unique.filter((l) => !known.has(l));
+  for (let i = 0; i < todo.length; i += LOOKUP_BATCH) {
+    const batch = todo.slice(i, i + LOOKUP_BATCH);
+    const text = batch.join("\n");
+    const res = await clRequest(
+      `lookup-${sha(text)}`,
+      `${CL_API}/citation-lookup/`,
+      { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ text }).toString() },
+      LOOKUP_GAP_MS,
+    );
+    if (res.status !== 200) throw new Error(`CourtListener citation lookup: HTTP ${res.status}`);
+    const hits = JSON.parse(res.body.toString("utf8")) as ClHit[];
+    let offset = 0;
+    for (const line of batch) {
+      const start = offset;
+      const end = offset + line.length;
+      known.set(
+        line,
+        hits.filter((h) => h.start_index >= start && h.end_index <= end),
+      );
+      offset = end + 1;
+    }
+    write(linesFile, JSON.stringify(Object.fromEntries(known)));
+    console.log(`  looked up ${Math.min(i + LOOKUP_BATCH, todo.length)}/${todo.length} new citations`);
+  }
+  for (const line of unique) out.set(line, known.get(line)!);
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Case types
+
+interface Case {
+  id: string;
+  category: "fabricated" | "real" | "misquote" | "wrong_metadata" | "unsupported_proposition" | "negative_treatment";
+  labelBasis: "court_record" | "official_table" | "source_record" | "constructed";
+  citation: string;
+  proposition?: string;
+  quotedText?: string;
+  expectedBadge: "verified" | "caution" | "unverified" | "out_of_coverage";
+  treatedBy?: string;
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  notes?: string;
+  construction: {
+    method: string;
+    supportingText?: string;
+    originalQuote?: string;
+    changedWord?: { from: string; to: string };
+    originalCitation?: string;
+    propositionFrom?: string;
+    evidenceUrl?: string;
+  };
+}
+
+interface Picked {
+  slug: string;
+  vol: string;
+  abbr: string;
+  meta: CapCase;
+  federal: boolean;
+  cite: string; // "347 U.S. 483"
+  year: string;
+  court: string; // parenthetical court ("2d Cir."), "" when the reporter names it
+  sentences: string[];
+  text: string;
+}
+
+const citationOf = (p: Pick<Picked, "meta" | "cite" | "court" | "year">, over: { cite?: string; court?: string; year?: string } = {}) => {
+  const court = over.court ?? p.court;
+  return `${p.meta.name_abbreviation}, ${over.cite ?? p.cite} (${court ? `${court} ` : ""}${over.year ?? p.year})`;
+};
+const htmlPath = (slug: string, vol: string, file: string) => `${slug}/${vol}/html/${file}.html`;
+const metaUrl = (slug: string, vol: string) => `${CAP}/${slug}/${vol}/CasesMetadata.json`;
+const capSource = (p: Picked) =>
+  `Caselaw Access Project: ${metaUrl(p.slug, p.vol)} (case ${p.meta.id}, "${p.meta.name_abbreviation}", decided ${p.meta.decision_date})`;
+const stripPeriod = (s: string) => s.replace(/[.?!]$/, "");
+
+// ---------------------------------------------------------------------------------------------
+// Real cases: random cases from random volumes
+
+interface ReporterPlan {
+  slug: string;
+  abbr: string;
+  federal: boolean;
+  cases: number;
+  /** Bluebook omits the court when the reporter names it. */
+  courtInCite: "none" | "circuit" | "district";
+}
+
+const PLAN: ReporterPlan[] = [
+  { slug: "us", abbr: "U.S.", federal: true, cases: 25, courtInCite: "none" },
+  { slug: "f2d", abbr: "F.2d", federal: true, cases: 25, courtInCite: "circuit" },
+  { slug: "f3d", abbr: "F.3d", federal: true, cases: 20, courtInCite: "circuit" },
+  { slug: "f-supp", abbr: "F. Supp.", federal: true, cases: 15, courtInCite: "district" },
+  { slug: "f-supp-2d", abbr: "F. Supp. 2d", federal: true, cases: 15, courtInCite: "district" },
+  { slug: "ny", abbr: "N.Y.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "cal-2d", abbr: "Cal. 2d", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "ill", abbr: "Ill.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "mass", abbr: "Mass.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "pa", abbr: "Pa.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "nj", abbr: "N.J.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "ohio-st", abbr: "Ohio St.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "mich", abbr: "Mich.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "wis", abbr: "Wis.", federal: false, cases: 10, courtInCite: "none" },
+  { slug: "wash-2d", abbr: "Wash. 2d", federal: false, cases: 10, courtInCite: "none" },
+];
+const CASES_PER_VOLUME = 3;
+const MIN_WORDS = 500;
+
+function eligibleInVolume(list: CapCase[], slug: string, vol: string, abbr: string): CapCase[] {
+  const starts = new Map<string, number>();
+  for (const c of list) starts.set(c.first_page, (starts.get(c.first_page) ?? 0) + 1);
+  return list.filter((c) => {
+    const first = num(c.first_page);
+    const last = num(c.last_page);
+    if (first === null || last === null || last < first) return false;
+    if (starts.get(c.first_page) !== 1) return false; // two cases on one page: not a citable page
+    if (!c.name_abbreviation?.trim() || !/^\d{4}-\d{2}/.test(c.decision_date)) return false;
+    if ((c.analysis?.word_count ?? 0) < MIN_WORDS) return false;
+    const official = c.citations.find((x) => x.type === "official")?.cite;
+    return official === `${vol} ${abbr} ${c.first_page}` && slug.length > 0;
+  });
+}
+
+async function pickReal(): Promise<Picked[]> {
+  const picked: Picked[] = [];
+  for (const plan of PLAN) {
+    const vols = random.shuffle(await capVolumeList(plan.slug));
+    let got = 0;
+    for (const vol of vols) {
+      if (got >= plan.cases) break;
+      const list = await capVolume(plan.slug, vol);
+      if (!list) continue;
+      let fromVolume = 0;
+      for (const meta of random.shuffle(eligibleInVolume(list, plan.slug, vol, plan.abbr))) {
+        if (got >= plan.cases || fromVolume >= CASES_PER_VOLUME) break;
+        const html = await capGet(htmlPath(plan.slug, vol, meta.file_name));
+        if (html.status !== 200) continue;
+        const sentences = goodSentences(html.body.toString("utf8"));
+        if (sentences.length < 3) continue;
+        const court =
+          plan.courtInCite === "none"
+            ? ""
+            : plan.courtInCite === "circuit"
+              ? /^(?:\d+(?:st|d|th)|D\.C\.) Cir\.$/.test(meta.court.name_abbreviation)
+                ? meta.court.name_abbreviation
+                : ""
+              : meta.court.name_abbreviation;
+        if (plan.courtInCite === "circuit" && !court) continue;
+        picked.push({
+          slug: plan.slug,
+          vol,
+          abbr: plan.abbr,
+          meta,
+          federal: plan.federal,
+          cite: `${vol} ${plan.abbr} ${meta.first_page}`,
+          year: meta.decision_date.slice(0, 4),
+          court,
+          sentences: random.shuffle(sentences).filter(standsAlone),
+          text: fullText(html.body.toString("utf8")),
+        });
+        got += 1;
+        fromVolume += 1;
+      }
+    }
+    console.log(`  ${plan.slug}: ${got} cases`);
+    if (got < plan.cases) notes.push(`Only ${got} of ${plan.cases} planned ${plan.abbr} cases met the sampling rules.`);
+  }
+  return picked;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Mata v. Avianca: the citations the court found non-existent, read from the sanctions opinion
+
+interface MataEntry {
+  citation: string;
+  paragraph: string;
+  /** The words of the opinion that settle it, checked to occur in the fetched text. */
+  finding: string;
+}
+
+const MATA: MataEntry[] = [
+  { citation: "Varghese v. China Southern Airlines Co., Ltd., 925 F.3d 1339 (11th Cir. 2019)", paragraph: "¶¶ 28, 36", finding: "“Varghese”, “Miller”," },
+  { citation: "Shaboon v. Egyptair, 2013 IL App (1st) 111279-U (Ill. App. Ct. 2013)", paragraph: "¶ 36", finding: "“Petersen”, “Shaboon”, “Martinez” and “Durden” decisions were generated by ChatGPT and do" },
+  { citation: "Petersen v. Iran Air, 905 F. Supp. 2d 121 (D.D.C. 2012)", paragraph: "¶ 34", finding: "The “Petersen” decision does not exist." },
+  { citation: "Martinez v. Delta Airlines, Inc., 2019 WL 4639462 (Tex. App. Sept. 25, 2019)", paragraph: "¶ 36", finding: "“Petersen”, “Shaboon”, “Martinez” and “Durden” decisions were generated by ChatGPT and do" },
+  { citation: "Estate of Durden v. KLM Royal Dutch Airlines, 2017 WL 2418825 (Ga. Ct. App. June 5, 2017)", paragraph: "¶ 36", finding: "“Petersen”, “Shaboon”, “Martinez” and “Durden” decisions were generated by ChatGPT and do" },
+  { citation: "Miller v. United Airlines, Inc., 174 F.3d 366 (2d Cir. 1999)", paragraph: "¶ 32", finding: "The “Miller” decision does not exist." },
+  { citation: "Zicherman v. Korean Air Lines Co., Ltd., 516 F.3d 1237 (11th Cir. 2008)", paragraph: "¶ 29(e)", finding: "Cir. 2008)”, which does not exist as cited." },
+  { citation: "Holliday v. Atl. Capital Corp., 738 F.2d 1153 (11th Cir. 1984)", paragraph: "¶ 29(a)", finding: "1984)”, which does not exist. The case appearing at that citation is Gibbs" },
+  { citation: "Gen. Wire Spring Co. v. O’Neal Steel, Inc., 556 F.2d 713 (5th Cir. 1977)", paragraph: "¶ 29(b)", finding: "(5th Cir. 1977)”, which does not exist. The case appearing at that citation" },
+  { citation: "Hyatt v. N. Cent. Airlines, 92 F.3d 1074 (11th Cir. 1996)", paragraph: "¶ 29(c)", finding: "which does not exist. There are two brief orders appearing at 92 F.3d" },
+  { citation: "Zaunbrecher v. Transocean Offshore Deepwater Drilling, Inc., 772 F.3d 1278 (11th Cir. 2014)", paragraph: "¶ 29(d)", finding: "772 F.3d 1278, 1283 (11th Cir. 2014)”, which does not exist." },
+  { citation: "In re BDC 56 LLC, 330 B.R. 466 (Bankr. D.N.H. 2005)", paragraph: "¶ 29(f)", finding: "which does not exist as cited. A Second Circuit decision with the same" },
+];
+/** What the fake cases were cited for, in the court's words (¶ 38). */
+const MATA_PROPOSITION = "The federal bankruptcy stay tolled the limitations period for a claim under the Montreal Convention.";
+
+async function mataCases(): Promise<Case[]> {
+  const pdf = `${CACHE}mata/sanctions.pdf`;
+  if (!existsSync(pdf)) {
+    requests["CourtListener storage (static file)"] += 1;
+    const res = await fetch(MATA_URL);
+    if (!res.ok) throw new Error(`Sanctions opinion: HTTP ${res.status}`);
+    write(pdf, Buffer.from(await res.arrayBuffer()));
+  }
+  const { execFileSync } = await import("node:child_process");
+  const text = execFileSync("pdftotext", ["-layout", pdf, "-"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }).replace(/\s+/g, " ");
+  if (!text.includes("OPINION AND ORDER ON SANCTIONS")) throw new Error("The fetched file is not the sanctions opinion.");
+  if (!text.includes("tolled the limitations period for a claim under the Montreal Convention")) throw new Error("Proposition not found in the opinion.");
+  return MATA.map((m, i) => {
+    if (!text.includes(m.finding)) throw new Error(`Finding for ${m.citation} not found in the opinion text.`);
+    const short = m.citation.split(/,| v\. /)[0]!.replace(/^In re /, "").replace(/[^A-Za-z0-9]+/g, "-").toLowerCase();
+    return {
+      id: `fab-mata-${String(i + 1).padStart(2, "0")}-${short}`,
+      category: "fabricated",
+      labelBasis: "court_record",
+      citation: m.citation,
+      proposition: MATA_PROPOSITION,
+      expectedBadge: "unverified",
+      source: `${MATA_SOURCE} ${m.paragraph}: the court found this citation does not exist (as cited). ${MATA_URL}`,
+      reviewed: true,
+      reviewer: "construction-verified:court-record-text",
+      construction: { method: "court-record", evidenceUrl: MATA_URL },
+    } satisfies Case;
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Overruled: the Library of Congress table (2022 GPO edition)
+
+interface LocEntry {
+  overruled: { name: string; cite: string; usCite: string; year: number; note?: string };
+  overruledBy: { name: string; cite: string; year: number };
+  inPart?: boolean;
+}
+
+const tokens = (s: string) =>
+  new Set(
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9 ]+/g, " ")
+      .split(" ")
+      .filter((t) => t.length > 2 && !["the", "and", "for", "united", "states", "inc", "company", "corp"].includes(t)),
+  );
+
+async function overruledCases(count: number): Promise<{ cases: Case[]; picked: Picked[] }> {
+  const table = JSON.parse(readFileSync(LOC_TABLE, "utf8")) as { entries: LocEntry[]; edition: string; parsedFrom: string };
+  const cases: Case[] = [];
+  const picked: Picked[] = [];
+  const seen = new Set<string>();
+  for (const e of random.shuffle(table.entries)) {
+    if (cases.length >= count) break;
+    const m = /^(\d+) U\.S\. (\d+)$/.exec(e.overruled.usCite);
+    if (!m || seen.has(e.overruled.usCite)) continue;
+    const [, vol, page] = m as unknown as [string, string, string];
+    const list = await capVolume("us", vol);
+    if (!list) continue;
+    const at = list.filter((c) => c.first_page === page);
+    if (at.length !== 1) continue;
+    const meta = at[0]!;
+    // The table's name and CAP's must share a party word: the case at that page is the one the table means.
+    const ours = tokens(e.overruled.name);
+    if (![...tokens(meta.name_abbreviation)].some((t) => ours.has(t))) continue;
+    const html = await capGet(htmlPath("us", vol, meta.file_name));
+    if (html.status !== 200) continue;
+    const sentences = goodSentences(html.body.toString("utf8"));
+    if (sentences.length === 0) continue;
+    seen.add(e.overruled.usCite);
+    const p: Picked = {
+      slug: "us",
+      vol,
+      abbr: "U.S.",
+      meta,
+      federal: true,
+      cite: `${vol} U.S. ${page}`,
+      year: meta.decision_date.slice(0, 4),
+      court: "",
+      sentences: random.shuffle(sentences).filter(standsAlone),
+      text: "",
+    };
+    picked.push(p);
+    const by = `${e.overruledBy.name}, ${e.overruledBy.cite} (${e.overruledBy.year})`;
+    cases.push({
+      id: `neg-us-${vol}-${page}`,
+      category: "negative_treatment",
+      labelBasis: "official_table",
+      citation: citationOf(p),
+      proposition: p.sentences[0]!,
+      expectedBadge: "caution",
+      treatedBy: by,
+      source: `Library of Congress, Table of Supreme Court Decisions Overruled by Subsequent Decisions (Constitution Annotated, GPO ${table.edition} edition, ${table.parsedFrom}): ${e.overruled.name}, ${e.overruled.usCite}, overruled${e.inPart ? " in part" : ""} by ${by}. Existence at that citation confirmed in ${metaUrl("us", vol)} (case ${meta.id}).`,
+      reviewed: true,
+      reviewer: "construction-verified:official-table+cap-metadata",
+      construction: { method: "official-table", supportingText: p.sentences[0]! },
+    });
+  }
+  return { cases, picked };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Constructed sets
+
+const vocabulary = (text: string) => [...new Set(text.match(/\b[a-z]{6,12}\b/g) ?? [])];
+
+function misquotes(real: Picked[], count: number): Case[] {
+  const out: Case[] = [];
+  for (const p of random.shuffle(real)) {
+    if (out.length >= count) break;
+    const sentence = p.sentences[1];
+    if (!sentence) continue;
+    const words = stripPeriod(sentence).split(" ");
+    const positions = words.map((w, i) => (i > 0 && /^[a-z]{5,}$/.test(w) ? i : -1)).filter((i) => i >= 0);
+    if (positions.length === 0) continue;
+    const at = random.pick(positions);
+    const from = words[at]!;
+    const pool = vocabulary(p.text).filter((w) => w !== from && !words.includes(w));
+    if (pool.length === 0) continue;
+    const to = random.pick(pool);
+    const changed = [...words.slice(0, at), to, ...words.slice(at + 1)].join(" ");
+    if (p.text.includes(changed)) continue; // the changed wording must not be the opinion's own
+    out.push({
+      id: `misquote-${p.slug}-${p.vol}-${p.meta.first_page}`,
+      category: "misquote",
+      labelBasis: "constructed",
+      citation: citationOf(p),
+      quotedText: changed,
+      expectedBadge: "unverified",
+      source: `Constructed: one word of a sentence of this opinion changed ("${from}" → "${to}"). ${capSource(p)}`,
+      reviewed: true,
+      reviewer: "construction-verified:one-word-change-absent-from-opinion",
+      construction: {
+        method: "one-word-change",
+        originalQuote: stripPeriod(sentence),
+        changedWord: { from, to },
+        supportingText: sentence,
+      },
+    });
+  }
+  return out;
+}
+
+const CIRCUITS = ["1st Cir.", "2d Cir.", "3d Cir.", "4th Cir.", "5th Cir.", "6th Cir.", "7th Cir.", "8th Cir.", "9th Cir.", "10th Cir.", "11th Cir.", "D.C. Cir."];
+
+function wrongMetadata(real: Picked[], years: number, courts: number): Case[] {
+  const out: Case[] = [];
+  const shuffled = random.shuffle(real);
+  for (const p of shuffled.filter((x) => x.court && CIRCUITS.includes(x.court)).slice(0, courts)) {
+    const to = random.pick(CIRCUITS.filter((c) => c !== p.court));
+    out.push({
+      id: `wrongmeta-court-${p.slug}-${p.vol}-${p.meta.first_page}`,
+      category: "wrong_metadata",
+      labelBasis: "constructed",
+      citation: citationOf(p, { court: to }),
+      proposition: p.sentences[0]!,
+      expectedBadge: "unverified",
+      source: `Constructed: the court changed from ${p.court} to ${to}. ${capSource(p)}`,
+      reviewed: true,
+      reviewer: "construction-verified:court-swap",
+      construction: { method: "court-swap", originalCitation: citationOf(p), supportingText: p.sentences[0]! },
+    });
+  }
+  const used = new Set(out.map((c) => c.id.replace("wrongmeta-court-", "")));
+  for (const p of shuffled.filter((x) => !used.has(`${x.slug}-${x.vol}-${x.meta.first_page}`)).slice(0, years)) {
+    const shift = (1 + random.int(3)) * (random.next() < 0.5 ? -1 : 1);
+    const year = String(Number(p.year) + shift);
+    out.push({
+      id: `wrongmeta-year-${p.slug}-${p.vol}-${p.meta.first_page}`,
+      category: "wrong_metadata",
+      labelBasis: "constructed",
+      citation: citationOf(p, { year }),
+      proposition: p.sentences[0]!,
+      expectedBadge: "unverified",
+      source: `Constructed: the year changed from ${p.year} to ${year}. ${capSource(p)}`,
+      reviewed: true,
+      reviewer: "construction-verified:year-shift",
+      construction: { method: "year-shift", originalCitation: citationOf(p), supportingText: p.sentences[0]! },
+    });
+  }
+  return out;
+}
+
+function unsupported(real: Picked[], count: number): Case[] {
+  const out: Case[] = [];
+  const cited = random.shuffle(real);
+  for (const b of cited) {
+    if (out.length >= count) break;
+    // The proposition comes from a case in a different reporter: an unrelated court and subject.
+    const a = random.pick(real.filter((x) => x.slug !== b.slug && x.sentences[2]));
+    const proposition = a.sentences[2]!;
+    if (b.text.includes(stripPeriod(proposition))) continue;
+    out.push({
+      id: `unsupported-${b.slug}-${b.vol}-${b.meta.first_page}`,
+      category: "unsupported_proposition",
+      labelBasis: "constructed",
+      citation: citationOf(b),
+      proposition: proposition,
+      expectedBadge: "unverified",
+      source: `Constructed: a sentence from ${citationOf(a)} cited to an unrelated case. ${capSource(b)}`,
+      reviewed: true,
+      reviewer: "construction-verified:unrelated-pairing",
+      notes: "Provisional: the label is by construction, not a lawyer's reading. Counts only once a law student or attorney confirms it.",
+      construction: { method: "unrelated-pairing", propositionFrom: citationOf(a) },
+    });
+  }
+  return out;
+}
+
+interface ShiftCandidate {
+  p: Picked;
+  vol: string;
+  page: number;
+  method: "page-shift" | "volume-shift" | "past-last-case";
+}
+
+/** Real case names at a page (or volume) where no case starts, per the FULL volume metadata. */
+async function shiftCandidates(real: Picked[], count: number): Promise<ShiftCandidate[]> {
+  const out: ShiftCandidate[] = [];
+  const keys = new Set<string>();
+  const volsBySlug = new Map<string, string[]>();
+  for (const p of real) volsBySlug.set(p.slug, [...new Set([...(volsBySlug.get(p.slug) ?? []), p.vol])]);
+  for (const p of random.shuffle([...real, ...random.shuffle(real)])) {
+    if (out.length >= count) break;
+    const volumeShift = random.next() < 0.2;
+    const others = (volsBySlug.get(p.slug) ?? []).filter((v) => v !== p.vol);
+    const vol = volumeShift && others.length > 0 ? random.pick(others) : p.vol;
+    const list = await capVolume(p.slug, vol);
+    if (!list) continue;
+    const starts = new Set(list.map((c) => c.first_page));
+    const first = Number(p.meta.first_page);
+    const last = Number(p.meta.last_page);
+    const page = vol === p.vol ? first + 1 + random.int(Math.max(1, last - first)) : first;
+    const key = `${p.slug}/${vol}/${page}`;
+    if (starts.has(String(page)) || keys.has(key)) continue;
+    // Inside the volume's printed range, so it reads like a real page of that volume.
+    const pages = list.map((c) => num(c.last_page)).filter((n): n is number => n !== null);
+    if (page > Math.max(...pages)) continue;
+    keys.add(key);
+    out.push({ p, vol, page, method: vol === p.vol ? "page-shift" : "volume-shift" });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Fixtures
+
+const TRIM_FIELDS = ["id", "name", "name_abbreviation", "decision_date", "first_page", "last_page", "file_name", "citations"] as const;
+
+function trimmedVolume(list: CapCase[], pages: Set<string>): unknown[] {
+  return list
+    .filter((c) => pages.has(c.first_page))
+    .map((c) => ({
+      ...Object.fromEntries(TRIM_FIELDS.map((f) => [f, c[f]])),
+      court: { name: c.court.name, name_abbreviation: c.court.name_abbreviation },
+      jurisdiction: { name: c.jurisdiction.name, ...(c.jurisdiction.name_long ? { name_long: c.jurisdiction.name_long } : {}) },
+    }));
+}
+
+const SLUGS: Record<string, string> = Object.fromEntries([...PLAN.map((p) => [p.abbr, p.slug]), ["B.R.", "br"]]);
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** "<volume> <reporter> <page>" for the reporters the datasets use, longest reporter first. */
+const CITE_RE = new RegExp(
+  `(\\d+) (${Object.keys(SLUGS)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRe)
+    .join("|")}) (\\d+)\\b`,
+);
+
+async function main(): Promise<void> {
+  console.log("Real cases (CAP)…");
+  const real = await pickReal();
+  console.log(`Overruled (Library of Congress table)…`);
+  const overruled = await overruledCases(50);
+  console.log(`Mata v. Avianca…`);
+  const mata = await mataCases();
+
+  const realCases: Case[] = real.map((p, i) => {
+    const withQuote = i % 2 === 1;
+    const s = p.sentences[0]!;
+    return {
+      id: `real-${p.slug}-${p.vol}-${p.meta.first_page}`,
+      category: "real",
+      labelBasis: "source_record",
+      citation: citationOf(p),
+      ...(withQuote ? { quotedText: stripPeriod(s) } : { proposition: s }),
+      expectedBadge: p.federal ? "verified" : "out_of_coverage",
+      source: capSource(p),
+      reviewed: true,
+      reviewer: "construction-verified:cap-metadata",
+      ...(p.federal ? {} : { notes: "State case: treatment is not covered yet, so the best badge is Partly verified (grey)." }),
+      construction: { method: "random-cap-case", supportingText: s },
+    };
+  });
+  const misquoteCases = misquotes(real, 100);
+  const wrongMetaCases = wrongMetadata(real, 40, 10);
+  const unsupportedCases = unsupported(real, 100);
+  const candidates = await shiftCandidates(real, 215);
+
+  // CourtListener citation lookup for every citation the datasets use (ruling R4: batched, recorded).
+  const shiftLine = (c: ShiftCandidate) => citationOf(c.p, { cite: `${c.vol} ${c.p.abbr} ${c.page}` });
+  const lines = [
+    ...realCases.map((c) => c.citation),
+    ...overruled.cases.map((c) => c.citation),
+    ...mata.map((c) => c.citation),
+    ...wrongMetaCases.map((c) => c.citation),
+    ...candidates.map(shiftLine),
+  ];
+  console.log(`CourtListener citation lookup (${new Set(lines).size} citations)…`);
+  const answered = await lookupLines(lines);
+
+  // CourtListener resolves a page INSIDE a case's page range to that case (a pin cite), so most mid-case
+  // page shifts are not fakes and are dropped here. A second construction then fills the set: the page
+  // moved past the last case printed in the volume, where no case can be. Looked up in its own batches,
+  // after the first, so the first batches stay in the build cache.
+  const extraRandom = rng(20261206);
+  const extra: ShiftCandidate[] = [];
+  const extraKeys = new Set<string>();
+  for (const p of extraRandom.shuffle([...real, ...real])) {
+    if (extra.length >= 170) break;
+    const list = await capVolume(p.slug, p.vol);
+    if (!list) continue;
+    const lastPrinted = Math.max(...list.map((c) => num(c.last_page) ?? 0));
+    const page = lastPrinted + 3 + extraRandom.int(250);
+    const key = `${p.slug}/${p.vol}/${page}`;
+    if (extraKeys.has(key) || list.some((c) => c.first_page === String(page))) continue;
+    extraKeys.add(key);
+    extra.push({ p, vol: p.vol, page, method: "past-last-case" });
+  }
+  console.log(`CourtListener citation lookup, second construction (${extra.length} citations)…`);
+  const answeredExtra = await lookupLines(extra.map(shiftLine).filter((l) => !answered.has(l)));
+  for (const [line, hits] of answeredExtra) answered.set(line, hits);
+
+  const methodText: Record<ShiftCandidate["method"], string> = {
+    "page-shift": "page moved within the case's own pages",
+    "volume-shift": "volume moved",
+    "past-last-case": "page moved past the last case printed in the volume",
+  };
+  const fabricated: Case[] = [...mata];
+  let rejected = 0;
+  for (const c of [...candidates, ...extra]) {
+    if (fabricated.length >= mata.length + 190) break;
+    const cite = `${c.vol} ${c.p.abbr} ${c.page}`;
+    const hits = answered.get(shiftLine(c)) ?? [];
+    const own = hits.find((h) => h.citation.replace(/\s+/g, " ") === cite);
+    if (!own || own.status !== 404) {
+      rejected += 1;
+      continue;
+    }
+    fabricated.push({
+      id: `fab-${c.method}-${c.p.slug}-${c.vol}-${c.page}`,
+      category: "fabricated",
+      labelBasis: "constructed",
+      citation: shiftLine(c),
+      proposition: c.p.sentences[0]!,
+      expectedBadge: "unverified",
+      source: `Constructed from ${citationOf(c.p)}: ${methodText[c.method]}, to ${cite}. No case starts at that page in ${metaUrl(c.p.slug, c.vol)}, and CourtListener's citation lookup answered 404 for it.`,
+      reviewed: true,
+      reviewer: `construction-verified:${c.method}-absent-in-cap-and-courtlistener`,
+      construction: { method: c.method, originalCitation: citationOf(c.p) },
+    });
+  }
+  notes.push(`${rejected} constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case).`);
+
+  // ---- Datasets
+  const sets: Record<string, Case[]> = {
+    real: realCases,
+    misquote: misquoteCases,
+    "wrong-metadata": wrongMetaCases,
+    fabricated,
+    overruled: overruled.cases,
+    unsupported: unsupportedCases,
+  };
+  for (const f of readdirSync(DATASETS)) if (/^cite-check\.(?!seed\.).*\.jsonl$/.test(f)) rmSync(`${DATASETS}${f}`);
+  for (const [name, cases] of Object.entries(sets)) {
+    write(`${DATASETS}cite-check.${name}.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
+    console.log(`  cite-check.${name}.jsonl: ${cases.length} cases`);
+  }
+
+  // ---- Fixtures: every CAP volume and opinion the runner will ask for, and the lookup map.
+  rmSync(FIXTURES, { recursive: true, force: true });
+  const responses: Record<string, { status: number; file?: string }> = {};
+  const pagesByVolume = new Map<string, Set<string>>();
+  const allCases = Object.values(sets).flat();
+  for (const c of allCases) {
+    const m = CITE_RE.exec(c.citation);
+    const slug = m ? SLUGS[m[2]!] : undefined;
+    if (!m || !slug) continue;
+    const key = `${slug}/${m[1]}`;
+    pagesByVolume.set(key, new Set([...(pagesByVolume.get(key) ?? []), m[3]!]));
+  }
+  const opinions = new Set<string>();
+  for (const [key, pages] of pagesByVolume) {
+    const [slug, vol] = key.split("/") as [string, string];
+    const list = await capVolume(slug, vol);
+    const url = metaUrl(slug, vol);
+    if (!list) {
+      responses[url] = { status: 404 };
+      continue;
+    }
+    const trimmed = trimmedVolume(list, pages);
+    const file = `cap/${slug}/${vol}/CasesMetadata.json.gz`;
+    write(`${FIXTURES}${file}`, gzipSync(JSON.stringify(trimmed)));
+    responses[url] = { status: 200, file };
+    for (const c of list) if (pages.has(c.first_page)) opinions.add(htmlPath(slug, vol, c.file_name));
+  }
+  for (const path of opinions) {
+    const res = await capGet(path);
+    const url = `${CAP}/${path}`;
+    if (res.status !== 200) {
+      responses[url] = { status: 404 };
+      continue;
+    }
+    const file = `cap/${path}.gz`;
+    write(`${FIXTURES}${file}`, gzipSync(res.body, { level: 9 }));
+    responses[url] = { status: 200, file };
+  }
+
+  // Recorded CourtListener GETs (name searches the runtime makes for citations it can't read).
+  for (const url of CL_GETS) {
+    const res = await clRequest(`get-${sha(url)}`, url, { method: "GET" });
+    const file = `courtlistener/get-${sha(url)}.json.gz`;
+    write(`${FIXTURES}${file}`, gzipSync(res.body));
+    responses[url] = { status: res.status, file };
+  }
+
+  const lookup: Record<string, unknown> = {};
+  for (const hits of answered.values()) {
+    for (const h of hits) {
+      if (lookup[h.citation]) continue;
+      lookup[h.citation] = {
+        citation: h.citation,
+        normalized_citations: h.normalized_citations,
+        start_index: 0,
+        end_index: 0,
+        status: h.status,
+        ...(h.error_message ? { error_message: h.error_message } : {}),
+        clusters: h.clusters.map(trimCluster),
+      };
+    }
+  }
+  write(`${FIXTURES}courtlistener/citation-lookup.json.gz`, gzipSync(JSON.stringify(lookup)));
+  write(`${FIXTURES}manifest.json`, JSON.stringify({ version: 1, responses, lookup: "courtlistener/citation-lookup.json.gz" }, null, 1) + "\n");
+
+  // Requests are counted per run and in total across every run that filled the build cache, since a
+  // rebuild reuses cached responses and makes (almost) none.
+  const totalsFile = `${CACHE}request-totals.json`;
+  const before = existsSync(totalsFile) ? (JSON.parse(readFileSync(totalsFile, "utf8")) as Record<string, number>) : {};
+  const totals = Object.fromEntries(Object.entries(requests).map(([k, n]) => [k, (before[k] ?? 0) + n]));
+  write(totalsFile, JSON.stringify(totals));
+  write(
+    `${FIXTURES}build-info.json`,
+    JSON.stringify(
+      {
+        builtAt: new Date().toISOString().slice(0, 10),
+        requests: totals,
+        lastRun: { ...requests, "CourtListener responses reused from the build cache": clCacheHits },
+        notes,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
+  console.log(`\nNetwork requests this build: ${JSON.stringify(requests)}`);
+  console.log(`CourtListener API requests across all builds: ${totals["CourtListener API"]}/${CL_BUDGET}.`);
+}
+
+/**
+ * CourtListener GETs to record verbatim. These are the name searches the pipeline makes for citations no
+ * reporter table covers (Westlaw and neutral cites), copied from a fixture run's "no recording" list.
+ */
+const CL_GETS: string[] = [];
+
+await main();

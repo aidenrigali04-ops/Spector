@@ -28,8 +28,10 @@ __pycache__/
 supabase/.branches/
 supabase/.temp/
 
-# eval run outputs (reports are regenerated)
-packages/evals/reports/
+# eval run outputs: only the latest passing gate reports are committed
+packages/evals/reports/*
+!packages/evals/reports/latest.json
+!packages/evals/reports/latest.md
 
 # vercel
 .vercel/
@@ -39,3 +41,6 @@ packages/evals/reports/
 *.log
 .idea/
 .vercel
+
+# eval dataset build cache (raw downloads)
+packages/evals/.cache/

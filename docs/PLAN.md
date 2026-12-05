@@ -167,7 +167,8 @@ Quality is whatever we measure. Each feature gets a golden set before it ships:
 | Fabricated citations (sanction cases, *Mata v. Avianca*, synthetic mutations) | Fakes caught; fakes shown green | ≥ 99.5% caught; **0 green** |
 | Real citations (covered) | Wrongly flagged red | ≤ 2% |
 | Misquotes | Caught, with a correct diff | ≥ 99% |
-| Unsupported propositions | Auditor detects "case doesn't say that" | ≥ 90% agreement with lawyer labels to start; rising |
+| Wrong metadata (year or court changed) | Flagged | Measured and reported (Phase 1) |
+| Unsupported propositions | Auditor detects "case doesn't say that" | ≥ 90% agreement with lawyer labels to start; rising. **Provisional** until law-student or attorney labels exist |
 | Overruled / negative treatment | Recall, reported separately | Measured and published |
 | Research Q&A (lawyer-written answers with required authorities) | Correct answer, key authorities found, no invented law | Set per jurisdiction |
 | Unanswerable questions | Says "not found" instead of guessing | ≥ 95% |
@@ -177,8 +178,12 @@ Quality is whatever we measure. Each feature gets a golden set before it ships:
 | IRAC grading | Agreement with professor grades | Set in Phase 4 |
 | Learn-mode leakage | Gives away the answer before an attempt | ≤ 2% |
 
+**Label basis (owner decision, 2026-12-04; Phase 1 design §2, §7).** Every eval case records `labelBasis`: `court_record` (a court found the citation fake; the order is cited), `official_table` (e.g. the Library of Congress overruled table), `source_record` (existence and metadata confirmed in CAP / CourtListener), `constructed` (Spector built it: one-word misquotes, wrong year or court, page shifts), `attorney`, `law_student`. Cases with any of these bases count toward the gates once confirmed (`reviewed: true`); a dataset-building script with its own code path (`packages/evals/scripts/build-datasets.ts`) confirms each one and records `reviewer: "construction-verified:<method>"`, and a random 5% sample is listed in the gate report for a human spot-check. Proposition-support gates stay **provisional** until `law_student` or `attorney` labels exist.
+
 How it runs:
 - The eval suite runs in CI on every prompt, model, or pipeline change. A regression blocks the merge.
+- `pnpm evals` runs the real cite-check pipeline against **recorded fixtures** (CAP and CourtListener responses, model verdicts derived from each case's construction): free and deterministic. It fails on any fabricated citation shown green, a dataset error or a regression against the committed report (`packages/evals/reports/latest.json`); gates not yet measured are reported, and enforced from Phase 1 milestone 4. Gates that depend on a model's judgment read "awaiting live run" until `pnpm evals:live` has run.
+- `pnpm evals:live` runs the same against real sources and models. It prints a cost estimate first and refuses to start without the owner's approval (`EVALS_LIVE_CONFIRMED=yes`) or above `EVALS_LIVE_BUDGET_USD` (default $25).
 - LLM graders are themselves checked against human expert labels before they are trusted.
 - **Budget for expert labelers** (law students for briefs and IRAC, licensed attorneys for research and cite-check labels). Expert labels are the single biggest lever on quality.
 - Production flywheel: a "This is wrong" button → triage → becomes a new eval case. This is the verification graph the doc names as the moat.
@@ -261,7 +266,7 @@ Spector does not fine-tune a model. The Brain improves by **eval-driven iteratio
 ### Phase 1: Brain core + Cite Check engine (weeks 1–4)
 - Brain core: Router, Evidence Ledger, Composer bound to passage IDs, Verifier (code + second-family auditor + tie-breaker), Calibrator, Constitution v1, RunEvents.
 - Cite Check: extraction → lookup → six checks → badge, Federal Deep coverage + nationwide Basic.
-- Evals v1: fabricated, real, misquote, unsupported, overruled, unanswerable, false premise, pushback.
+- Evals v1: fabricated, real, misquote, wrong metadata, unsupported (provisional), overruled. Behavior evals (false premise, pushback, unanswerable, Learn-mode leakage) move to Phase 3 with Q&A.
 - Internal test page only.
 **Gate:** every Phase 1 row in §3.7 met.
 
@@ -270,7 +275,7 @@ Paste/upload → live verification panel → report. No storage by default, shar
 **Gate:** 50 weekly users by Jan 31.
 
 ### Phase 3: Workspace
-Chat shell, Spector model picker (Auto / Lyxe / Fyse / Sylis / Anton 3), Vault + @-mentions, Planner + Researcher + Opposing counsel (full Deep pipeline), Learn/Work toggle, canvas with tracked-change suggestions.
+Chat shell, Spector model picker (Auto / Lyxe / Fyse / Sylis / Anton 3), Vault + @-mentions, Planner + Researcher + Opposing counsel (full Deep pipeline), Learn/Work toggle, canvas with tracked-change suggestions. Behavior evals (unanswerable, false premise, pushback stability, Learn-mode leakage) run here, with Q&A.
 
 ### Phase 4: Students
 Auto Case Prep, living outline, flashcards, syllabus → reading tracker, Practice Coach (text cold-calls, IRAC grading, hypos).

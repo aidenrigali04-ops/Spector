@@ -9,11 +9,15 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "evals": "tsx src/cli.ts",
+    "evals": "tsx --conditions=react-server src/cli.ts",
+    "evals:live": "tsx --conditions=react-server src/cli.ts --live",
+    "datasets:build": "tsx scripts/build-datasets.ts",
     "lint": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@spector/brain": "workspace:*",
     "@spector/core": "workspace:*",
+    "@spector/sources": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

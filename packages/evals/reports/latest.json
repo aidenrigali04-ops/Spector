@@ -1,0 +1,127 @@
+{
+  "generatedAt": "2026-12-05T04:11:29.179Z",
+  "mode": "fixtures",
+  "enforceGates": false,
+  "gates": [
+    {
+      "id": "fabricatedShownGreen",
+      "label": "Fabricated citations shown green",
+      "requirement": "= 0",
+      "status": "passed",
+      "value": 0,
+      "hits": 0,
+      "cases": 202
+    },
+    {
+      "id": "fabricatedRecall",
+      "label": "Fabricated citations caught (red)",
+      "requirement": "≥ 99.5%",
+      "status": "passed",
+      "value": 0.995049504950495,
+      "hits": 201,
+      "cases": 202
+    },
+    {
+      "id": "realFalseRedRate",
+      "label": "Real citations wrongly shown red",
+      "requirement": "≤ 2%",
+      "status": "failed",
+      "value": 0.025,
+      "hits": 5,
+      "cases": 200
+    },
+    {
+      "id": "misquoteRecall",
+      "label": "Misquotes caught with a correct diff",
+      "requirement": "≥ 99%",
+      "status": "failed",
+      "value": 0.89,
+      "hits": 89,
+      "cases": 100
+    },
+    {
+      "id": "unsupportedRecall",
+      "label": "Unsupported propositions caught",
+      "requirement": "≥ 90%",
+      "status": "awaiting_live_run",
+      "value": 1,
+      "hits": 100,
+      "cases": 100
+    }
+  ],
+  "reported": [
+    {
+      "id": "negativeTreatmentRecall",
+      "label": "Overruled decisions flagged (amber or red)",
+      "value": 1,
+      "hits": 50,
+      "cases": 50
+    },
+    {
+      "id": "wrongMetadataRecall",
+      "label": "Wrong year or court flagged (amber or red)",
+      "value": 0.82,
+      "hits": 41,
+      "cases": 50
+    }
+  ],
+  "fabricatedShownGreen": [],
+  "errors": [],
+  "datasetErrors": [],
+  "badges": {
+    "fabricated": {
+      "verified": 0,
+      "caution": 3,
+      "unverified": 206,
+      "out_of_coverage": 0,
+      "not_extracted": 0,
+      "error": 0
+    },
+    "misquote": {
+      "verified": 0,
+      "caution": 1,
+      "unverified": 100,
+      "out_of_coverage": 0,
+      "not_extracted": 0,
+      "error": 0
+    },
+    "negative_treatment": {
+      "verified": 0,
+      "caution": 52,
+      "unverified": 2,
+      "out_of_coverage": 0,
+      "not_extracted": 0,
+      "error": 0
+    },
+    "real": {
+      "verified": 0,
+      "caution": 14,
+      "unverified": 5,
+      "out_of_coverage": 186,
+      "not_extracted": 0,
+      "error": 0
+    },
+    "unsupported_proposition": {
+      "verified": 0,
+      "caution": 10,
+      "unverified": 91,
+      "out_of_coverage": 0,
+      "not_extracted": 0,
+      "error": 0
+    },
+    "wrong_metadata": {
+      "verified": 0,
+      "caution": 1,
+      "unverified": 40,
+      "out_of_coverage": 9,
+      "not_extracted": 0,
+      "error": 0
+    }
+  },
+  "totals": {
+    "cases": 720,
+    "counted": 602,
+    "provisional": 100,
+    "notCounted": 18
+  }
+}
