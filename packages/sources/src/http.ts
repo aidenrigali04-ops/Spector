@@ -24,11 +24,17 @@ function retryAtFrom(header: string | null, now: Date): string {
   return new Date(now.getTime() + DEFAULT_RETRY_SECONDS * 1000).toISOString();
 }
 
+export interface RequestOptions {
+  /** Reads a retry time from a 429 response body (an ISO timestamp), for APIs that report one there. */
+  retryAtFromBody?: (body: string) => string | undefined;
+}
+
 /** Fetches a URL and maps every failure mode to a `SourceResult`. Never throws. */
 async function request(
   url: string,
   deps: SourceDeps,
   init?: RequestInit,
+  options?: RequestOptions,
 ): Promise<SourceResult<Response>> {
   const now = deps.now ?? (() => new Date());
   let response: Response;
@@ -45,10 +51,18 @@ async function request(
   if (response.ok) return ok(response);
   if (response.status === 404) return fail("not_found", "HTTP 404");
   if (response.status === 429) {
+    let fromBody: string | undefined;
+    if (options?.retryAtFromBody) {
+      try {
+        fromBody = options.retryAtFromBody(await response.text());
+      } catch {
+        fromBody = undefined;
+      }
+    }
     return fail(
       "rate_limited",
       "HTTP 429",
-      retryAtFrom(response.headers.get("retry-after"), now()),
+      fromBody ?? retryAtFrom(response.headers.get("retry-after"), now()),
     );
   }
   return fail("unavailable", `HTTP ${response.status}`);
@@ -58,8 +72,9 @@ export async function fetchText(
   url: string,
   deps: SourceDeps,
   init?: RequestInit,
+  options?: RequestOptions,
 ): Promise<SourceResult<string>> {
-  const res = await request(url, deps, init);
+  const res = await request(url, deps, init, options);
   if (!res.ok) return res;
   try {
     return ok(await res.value.text());
@@ -72,8 +87,9 @@ export async function fetchJson<T = unknown>(
   url: string,
   deps: SourceDeps,
   init?: RequestInit,
+  options?: RequestOptions,
 ): Promise<SourceResult<T>> {
-  const text = await fetchText(url, deps, init);
+  const text = await fetchText(url, deps, init, options);
   if (!text.ok) return text;
   try {
     return ok(JSON.parse(text.value) as T);

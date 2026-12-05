@@ -150,7 +150,7 @@ function decodeEntities(s: string): string {
 }
 
 /** Tags to plain text. Source line breaks are not meaningful in HTML, so block elements make the breaks. */
-function htmlToText(html: string): string {
+export function htmlToText(html: string): string {
   return decodeEntities(
     html
       .replace(/\s+/g, " ")

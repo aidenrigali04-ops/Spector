@@ -1,0 +1,62 @@
+import table from "../data/loc-overruled.json";
+
+interface TableDecision {
+  name: string;
+  cite: string;
+  year: number;
+  note?: string;
+}
+
+interface TableEntry {
+  overruled: TableDecision & { usCite: string };
+  overruledBy: TableDecision;
+}
+
+const entries = table.entries as TableEntry[];
+
+/**
+ * When `data/loc-overruled.json` was retrieved. The table is a snapshot (see `scripts/build-overruled.ts`):
+ * decisions overruled after it was taken are not in it, so a null from `overruledBy` is never proof that a
+ * decision is still good law.
+ */
+export const OVERRULED_RETRIEVED_ON: string = table.retrievedOn;
+
+const byCite = new Map<string, TableEntry[]>();
+for (const entry of entries) {
+  const list = byCite.get(entry.overruled.usCite) ?? [];
+  list.push(entry);
+  byCite.set(entry.overruled.usCite, list);
+}
+
+/** "75 U.S. (8 Wall.) 603 (1870)" and "75 U.S. 603, 610" both become "75 U.S. 603". */
+function normalizeUsCite(cite: string): string | null {
+  const m = /^\s*(\d+)\s+U\.\s?S\.\s+(?:\([^)]*\)\s+)?(\d+)\b/.exec(cite);
+  return m ? `${m[1]} U.S. ${m[2]}` : null;
+}
+
+function inPart(entry: TableEntry): boolean {
+  return /\bin part\b/i.test(entry.overruled.note ?? "");
+}
+
+/**
+ * Looks a U.S. Reports citation up in the Library of Congress table of Supreme Court decisions overruled by
+ * later decisions. Returns the overruling decision, or null when the table does not list it. A decision the
+ * table lists as overruled only "in part" is reported with `inPart: true`. When several decisions overrule it,
+ * a full overruling beats a partial one, then the most recent wins.
+ */
+export function overruledBy(
+  usCite: string,
+): { overruledBy: string; year: number; inPart: boolean } | null {
+  const key = normalizeUsCite(usCite);
+  const matches = key ? byCite.get(key) : undefined;
+  if (!matches?.length) return null;
+  const best = [...matches].sort(
+    (a, b) => Number(inPart(a)) - Number(inPart(b)) || b.overruledBy.year - a.overruledBy.year,
+  )[0]!;
+  const { name, cite, year } = best.overruledBy;
+  return {
+    overruledBy: cite.startsWith("No.") ? `${name}, ${cite}` : `${name}, ${cite} (${year})`,
+    year,
+    inPart: inPart(best),
+  };
+}
