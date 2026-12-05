@@ -203,68 +203,93 @@ describe("metadataCheck", () => {
     );
   });
 
+  const PASS_ALL = {
+    kind: "metadata",
+    outcome: "pass",
+    performedBy: "code",
+    reason: "The case name, year and court match the source",
+  };
+  const nameFail = (name: string) => ({
+    kind: "metadata",
+    outcome: "fail",
+    performedBy: "code",
+    reason: `The source names this case ${name}`,
+  });
+  const withName = (briefName: string, sourceName: string) =>
+    metadataCheck(cite({ caseName: briefName }), { ...BROWN, name: sourceName });
+
   it("matches abbreviated names and ignores the second party's tail and et al.", () => {
-    expect(metadataCheck(cite({ caseName: "Brown v. Bd. of Educ." }), BROWN).outcome).toBe("pass");
-    const etAl = metadataCheck(cite({ caseName: "Brown v. Board" }), {
-      ...BROWN,
-      name: "Oliver Brown et al. v. Board of Education of Topeka, Shawnee County, Kansas, et al.",
-    });
-    expect(etAl.outcome).toBe("pass");
+    expect(withName("Brown v. Bd. of Educ.", BROWN.name)).toEqual(PASS_ALL);
+    expect(
+      withName(
+        "Brown v. Board",
+        "Oliver Brown et al. v. Board of Education of Topeka, Shawnee County, Kansas, et al.",
+      ),
+    ).toEqual(PASS_ALL);
   });
 
   it("matches parties in either order (names flip on appeal)", () => {
-    const flipped = metadataCheck(cite({ caseName: "Bd. of Educ. v. Brown" }), BROWN);
-    expect(flipped.outcome).toBe("pass");
-    expect(flipped.reason).toBe("The case name, year and court match the source");
+    expect(withName("Bd. of Educ. v. Brown", BROWN.name)).toEqual(PASS_ALL);
   });
 
-  it("matches an agency acronym to the spelled-out name", () => {
-    const rc = {
-      ...BROWN,
-      name: "National Labor Relations Board v. Jones & Laughlin Steel Corporation",
-    };
-    expect(
-      metadataCheck(cite({ caseName: "NLRB v. Jones & Laughlin Steel Corp." }), rc).outcome,
-    ).toBe("pass");
+  it("matches an agency acronym only to the initials of the whole party", () => {
+    const nlrb = "National Labor Relations Board v. Jones & Laughlin Steel Corporation";
+    expect(withName("NLRB v. Jones & Laughlin Steel Corp.", nlrb)).toEqual(PASS_ALL);
     // And the other way round.
     expect(
-      metadataCheck(
-        cite({ caseName: "National Labor Relations Board v. Jones & Laughlin Steel Corp." }),
-        { ...rc, name: "NLRB v. Jones & Laughlin Steel Corp." },
-      ).outcome,
-    ).toBe("pass");
-    // An acronym that does not match the source's initials still fails.
-    expect(metadataCheck(cite({ caseName: "FCC v. Jones & Laughlin Steel Corp." }), rc).outcome).toBe(
-      "fail",
+      withName("National Labor Relations Board v. Jones & Laughlin Steel Corp.", "NLRB v. Jones & Laughlin Steel Corp."),
+    ).toEqual(PASS_ALL);
+    expect(withName("EEOC v. Smith", "Equal Employment Opportunity Commission v. Smith")).toEqual(PASS_ALL);
+    expect(withName("SEC v. Smith", "Securities and Exchange Commission v. Smith")).toEqual(PASS_ALL);
+    // The wrong initials fail, and an acronym is not matched against part of a name.
+    expect(withName("FCC v. Jones & Laughlin Steel Corp.", nlrb)).toEqual(nameFail(nlrb));
+    expect(withName("SEC v. Smith", "Securities and Exchange Commission Staff v. Smith")).toEqual(
+      nameFail("Securities and Exchange Commission Staff v. Smith"),
+    );
+  });
+
+  it("R25: U.S. means United States and nothing else", () => {
+    expect(withName("U.S. v. Smith", "United States v. Smith")).toEqual(PASS_ALL);
+    expect(withName("U.S. v. Jones", "Universal Services v. Jones")).toEqual(
+      nameFail("Universal Services v. Jones"),
+    );
+    expect(withName("US v. Jones", "Universal Services v. Jones")).toEqual(
+      nameFail("Universal Services v. Jones"),
     );
   });
 
   it("matches Bluebook abbreviations and diacritics", () => {
-    const glenshaw = { ...BROWN, name: "Commissioner v. Glenshaw Glass Co." };
-    expect(metadataCheck(cite({ caseName: "Comm'r v. Glenshaw Glass Co." }), glenshaw).outcome).toBe(
-      "pass",
-    );
-    const pena = { ...BROWN, name: "Peña v. Smith" };
-    expect(metadataCheck(cite({ caseName: "Pena v. Smith" }), pena).outcome).toBe("pass");
+    expect(withName("Comm'r v. Glenshaw Glass Co.", "Commissioner v. Glenshaw Glass Co.")).toEqual(PASS_ALL);
+    expect(withName("Pena v. Smith", "Peña v. Smith")).toEqual(PASS_ALL);
     expect(normalizeCaseName("Dep't of Transp.")).toEqual(["department", "transportation"]);
   });
 
-  it("matches plural and singular party-name words", () => {
-    const rc = { ...BROWN, name: "Department of Health and Human Services v. Smith" };
-    expect(
-      metadataCheck(cite({ caseName: "Dep't of Health & Human Servs. v. Smith" }), rc).outcome,
-    ).toBe("pass");
-    expect(
-      metadataCheck(cite({ caseName: "Dep't of Health & Human Serv. v. Smith" }), rc).outcome,
-    ).toBe("pass");
-    expect(
-      metadataCheck(cite({ caseName: "Dep't of Health & Human Resources v. Smith" }), rc).outcome,
-    ).toBe("fail");
+  it("matches plurals of known nouns and abbreviation expansions only", () => {
+    const hhs = "Department of Health and Human Services v. Smith";
+    expect(withName("Dep't of Health & Human Servs. v. Smith", hhs)).toEqual(PASS_ALL);
+    expect(withName("Dep't of Health & Human Serv. v. Smith", hhs)).toEqual(PASS_ALL);
+    expect(withName("Dep't of Health & Human Resources v. Smith", hhs)).toEqual(nameFail(hhs));
+    expect(withName("Acme Industry v. Smith", "Acme Industries v. Smith")).toEqual(PASS_ALL);
   });
 
-  it("matches U.S. to United States", () => {
-    const rc = { ...BROWN, name: "United States v. Smith" };
-    expect(metadataCheck(cite({ caseName: "U.S. v. Smith" }), rc).outcome).toBe("pass");
+  it("R24a: does not fold plurals of other words", () => {
+    expect(withName("State v. Jones", "United States v. Jones")).toEqual(
+      nameFail("United States v. Jones"),
+    );
+    expect(withName("Williams v. Smith", "William v. Smith")).toEqual(nameFail("William v. Smith"));
+    expect(withName("Roberts v. Smith", "Robert v. Smith")).toEqual(nameFail("Robert v. Smith"));
+  });
+
+  it("R26: a party made only of generic words is not compared", () => {
+    expect(withName("Co. v. Smith", "Acme Co. v. Jones")).toEqual(nameFail("Acme Co. v. Jones"));
+    // Nothing comparable in the name: it is left out, and the year and court still pass.
+    expect(withName("Inc. v. Corp.", "Acme Co. v. Jones")).toEqual({
+      kind: "metadata",
+      outcome: "pass",
+      performedBy: "code",
+      reason: "The year and court match the source",
+    });
+    expect(withName("Acme Co. v. Smith", "Acme Co. v. Smith")).toEqual(PASS_ALL);
   });
 
   it("R23: compares courts only by known court id", () => {

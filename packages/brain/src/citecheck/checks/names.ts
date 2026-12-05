@@ -50,17 +50,70 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   tel: "telephone",
   transp: "transportation",
   univ: "university",
+  // "U.S." is the one abbreviation that expands to two words, so it cannot be mistaken for an acronym.
+  us: "united states",
 };
+
+/**
+ * Common-noun plurals whose trailing "s" is ignored when comparing words, so "Servs.", "Serv." and
+ * "Services" agree. Together with the single-word abbreviation expansions above this is the only place a
+ * plural is folded: folding every word would make "State" match "States" and "William" match "Williams".
+ */
+const FOLDABLE_PLURALS: ReadonlySet<string> = new Set([
+  "services",
+  "products",
+  "industries",
+  "systems",
+  "resources",
+  "holdings",
+  "communications",
+  "laboratories",
+  "enterprises",
+  "associates",
+  "partners",
+  "brothers",
+  "securities",
+  "properties",
+  "investments",
+  "technologies",
+  "solutions",
+  ...Object.values(ABBREVIATIONS).filter((v) => !v.includes(" ")),
+]);
+
+/**
+ * Words that say what kind of party it is rather than which one. A party made only of these is not
+ * comparable: "Co." or "Inc." alone would match any company. Both the written and the expanded forms
+ * are listed, since names are compared after expansion.
+ */
+const GENERIC = new Set([
+  "co",
+  "company",
+  "inc",
+  "incorporated",
+  "corp",
+  "corporation",
+  "llc",
+  "ltd",
+  "limited",
+  "lp",
+  "the",
+  "of",
+  "and",
+  "et",
+  "al",
+]);
 
 /** Words that carry no identity and appear or vanish between a brief and a reporter. */
 const DROPPED = new Set(["the", "of", "and", "for", "al"]);
 
+/** Capitalised words of 3 to 6 letters can be agency acronyms; two letters are too ambiguous ("US"). */
+const MIN_ACRONYM = 3;
 const MAX_ACRONYM = 6;
 
 interface Word {
   /** Canonical lowercase token. */
   token: string;
-  /** Written in capitals, 2-6 letters, and not a known abbreviation: a candidate acronym ("NLRB"). */
+  /** Written in capitals, 3-6 letters, and not a known abbreviation: a candidate acronym ("NLRB"). */
   acronym: boolean;
 }
 
@@ -84,11 +137,11 @@ function words(name: string): Word[] {
       continue;
     }
     const abbreviation = ABBREVIATIONS[lower];
-    const token = abbreviation ?? lower;
-    if (DROPPED.has(token)) continue;
     const acronym =
-      abbreviation === undefined && /^[A-Z]{2,6}$/.test(w) && w.length <= MAX_ACRONYM;
-    out.push({ token, acronym });
+      abbreviation === undefined && w.length >= MIN_ACRONYM && w.length <= MAX_ACRONYM && /^[A-Z]+$/.test(w);
+    for (const token of (abbreviation ?? lower).split(" ")) {
+      if (!DROPPED.has(token)) out.push({ token, acronym });
+    }
   }
   return out;
 }
@@ -109,46 +162,51 @@ export function splitParties(name: string): string[] {
     .filter(Boolean);
 }
 
-/** Plural-insensitive form for comparison: one trailing "s" off a word longer than 3 letters ("services" = "service"). */
-const fold = (token: string) => (token.length > 3 && token.endsWith("s") ? token.slice(0, -1) : token);
+/**
+ * Plural-insensitive form of a word for comparison. Only the words in `FOLDABLE_PLURALS` are folded
+ * ("services" -> "service", "industries" -> "industry"); every other word is compared as written.
+ */
+function fold(token: string): string {
+  if (!FOLDABLE_PLURALS.has(token)) return token;
+  if (token.endsWith("ies")) return `${token.slice(0, -3)}y`;
+  return token.endsWith("s") ? token.slice(0, -1) : token;
+}
 
-/** Initials of each word, so a run of words can be tested against an acronym. */
+/** Initials of each word, so a party can be tested against an acronym. */
 const initials = (tokens: string[]) => tokens.map((t) => t[0] ?? "").join("");
 
+/** A party is comparable only when it has at least one word that says which party it is. */
+const comparable = (party: Word[]) => party.some((w) => !GENERIC.has(w.token));
+
 /**
- * True when every word of `brief` is in `source`, where a capitalised acronym in either name also counts
- * as matching the initials of a run of words in the other ("NLRB" = National Labor Relations Board).
+ * True when every word of `brief` is in `source`, plurals of known nouns aside. A capitalised acronym
+ * (3 to 6 letters) also counts when it equals the initials of the whole other party's words
+ * ("NLRB" = National Labor Relations Board), in either direction: it is never matched against part of a
+ * name.
  */
 function partyCovered(brief: Word[], source: Word[]): boolean {
   const sourceTokens = source.map((w) => w.token);
   const have = new Set(sourceTokens.map(fold));
-  const covered = new Array<boolean>(brief.length).fill(false);
 
-  brief.forEach((w, i) => {
-    if (have.has(fold(w.token))) covered[i] = true;
-    else if (w.acronym && initials(sourceTokens).includes(w.token)) covered[i] = true;
-  });
-
-  // An acronym in the source covers the run of brief words it abbreviates.
-  const briefInitials = initials(brief.map((w) => w.token));
-  for (const w of source) {
-    if (!w.acronym) continue;
-    const at = briefInitials.indexOf(w.token);
-    if (at >= 0) for (let i = at; i < at + w.token.length; i++) covered[i] = true;
+  const sourceInitials = initials(sourceTokens);
+  if (brief.every((w) => have.has(fold(w.token)) || (w.acronym && w.token === sourceInitials))) {
+    return true;
   }
-  return covered.every(Boolean);
+  // A source party that is just an acronym covers a brief party spelled out to the same initials.
+  const only = source.length === 1 ? source[0]! : null;
+  return only !== null && only.acronym && only.token === initials(brief.map((w) => w.token));
 }
 
 /**
  * Whether the brief's case name is the source's. Each party the brief gives must be covered by a party of
  * the source, in either order (names flip on appeal): with two brief parties they must cover two different
  * source parties; with one, any source party. A source name with no "v." is one pool of words. Null when
- * the brief's name has nothing to compare (empty after normalization).
+ * no party the brief names is comparable (empty after normalization, or only generic words such as "Co.").
  */
 export function caseNamesMatch(briefName: string, sourceName: string): boolean | null {
   const brief = splitParties(briefName)
     .map(words)
-    .filter((p) => p.length > 0);
+    .filter(comparable);
   if (brief.length === 0) return null;
   const sourceParties = splitParties(sourceName).map(words);
   const sourceAll = words(sourceName);
