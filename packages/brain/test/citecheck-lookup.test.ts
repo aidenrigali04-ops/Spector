@@ -135,7 +135,7 @@ describe("lookUpAll: found", () => {
 
   it("finds Brown through CourtListener when CAP does not cover the volume (R8)", async () => {
     const deps = makeDeps({ ...lookupRoute, [DOCKET_URL]: DOCKET });
-    const out = await lookUpAll(TEXT, [brown()], deps);
+    const out = await lookUpAll(TEXT, [brown({ court: "U.S." })], deps);
     expect(out.c0).toMatchObject({
       kind: "found",
       via: "courtlistener",
@@ -154,12 +154,124 @@ describe("lookUpAll: found", () => {
 
   it("still finds the case when the court lookup is rate limited", async () => {
     const deps = makeDeps({ ...lookupRoute, [DOCKET_URL]: () => json(THROTTLED, 429) });
+    const out = await lookUpAll(TEXT, [brown({ court: "U.S." })], deps);
+    // The docket failed, so the court is unknown, but U.S. is a federal-only reporter: never false.
+    expect(out.c0).toMatchObject({
+      kind: "found",
+      via: "courtlistener",
+      case: { courtId: "", courtName: "", federal: true, clusterId: 105221 },
+    });
+  });
+
+  it("makes no docket request for a CourtListener-only case in a federal reporter (R19)", async () => {
+    const deps = makeDeps({ ...lookupRoute, [DOCKET_URL]: DOCKET });
     const out = await lookUpAll(TEXT, [brown()], deps);
     expect(out.c0).toMatchObject({
       kind: "found",
       via: "courtlistener",
-      case: { courtId: "", federal: false, clusterId: 105221 },
+      case: { courtId: "", federal: true, clusterId: 105221 },
     });
+    expect(deps.calls.some((c) => c.includes("/dockets/"))).toBe(false);
+  });
+
+  describe("a state-reporter case only CourtListener has", () => {
+    const stateText = "The rule is settled. See Doe v. Roe, 123 N.Y.2d 45 (2014).";
+    const stateLookup = JSON.stringify([
+      {
+        citation: "123 N.Y.2d 45",
+        normalized_citations: ["123 N.Y.2d 45"],
+        start_index: stateText.indexOf("123 N.Y.2d 45"),
+        end_index: stateText.indexOf("123 N.Y.2d 45") + 13,
+        status: 200,
+        clusters: [
+          {
+            id: 77,
+            case_name: "Doe v. Roe",
+            date_filed: "2014-03-04",
+            docket_id: 84657,
+            citations: [{ volume: "123", reporter: "N.Y.2d", page: "45" }],
+          },
+        ],
+      },
+    ]);
+    const state = (over: Partial<FoundCitation> = {}) =>
+      cite(stateText, "123 N.Y.2d 45", { id: "n0", caseName: "Doe v. Roe", year: "2014", ...over });
+
+    it("makes no docket request without a court to compare, and leaves federal unknown", async () => {
+      const deps = makeDeps({ [LOOKUP_URL]: stateLookup, [DOCKET_URL]: DOCKET });
+      const out = await lookUpAll(stateText, [state()], deps);
+      expect(out.n0).toMatchObject({
+        kind: "found",
+        via: "courtlistener",
+        case: { courtId: "", courtName: "", federal: null, clusterId: 77 },
+      });
+      expect(deps.calls.some((c) => c.includes("/dockets/"))).toBe(false);
+    });
+
+    it("asks for the court when the brief names one", async () => {
+      const deps = makeDeps({ [LOOKUP_URL]: stateLookup, [DOCKET_URL]: DOCKET });
+      const out = await lookUpAll(stateText, [state({ court: "N.Y." })], deps);
+      expect(out.n0).toMatchObject({ case: { courtId: "scotus", federal: true } });
+      expect(deps.calls.filter((c) => c.includes("/dockets/")).length).toBe(1);
+    });
+
+    it("stays unknown, not false, when that docket request fails", async () => {
+      const deps = makeDeps({
+        [LOOKUP_URL]: stateLookup,
+        [DOCKET_URL]: () => new Response("down", { status: 503 }),
+      });
+      const out = await lookUpAll(stateText, [state({ court: "N.Y." })], deps);
+      expect(out.n0).toMatchObject({
+        kind: "found",
+        case: { courtId: "", courtName: "", federal: null },
+      });
+    });
+  });
+
+  it("answers a citation wrapped across lines by sending CourtListener flattened text (R18a)", async () => {
+    const wrapped = "The panel agreed. See Doe v. Roe, 12 F.4th\n345 (2d Cir. 2021).";
+    const start = wrapped.replace(/\s/g, " ").indexOf("12 F.4th 345");
+    let sent = "";
+    const deps = makeDeps(
+      {},
+      {
+        extra: (url, init) => {
+          if (url !== LOOKUP_URL) return undefined;
+          sent = new URLSearchParams(String(init?.body)).get("text") ?? "";
+          // CourtListener's finder reads the cite only when it is on one line.
+          if (sent.includes("\n")) return json([]);
+          return json([
+            {
+              citation: "12 F.4th 345",
+              normalized_citations: ["12 F.4th 345"],
+              start_index: start,
+              end_index: start + 12,
+              status: 200,
+              clusters: [
+                {
+                  id: 9,
+                  case_name: "Doe v. Roe",
+                  date_filed: "2021-02-03",
+                  docket_id: 9,
+                  citations: [{ volume: "12", reporter: "F.4th", page: "345" }],
+                },
+              ],
+            },
+          ]);
+        },
+      },
+    );
+    const c = cite(wrapped, "12 F.4th\n345", {
+      id: "w0",
+      volume: "12",
+      reporter: "F.4th",
+      page: "345",
+      caseName: "Doe v. Roe",
+    });
+    const out = await lookUpAll(wrapped, [c], deps);
+    expect(sent).toBe(wrapped.replace(/\s/g, " "));
+    expect(sent.length).toBe(wrapped.length);
+    expect(out.w0).toMatchObject({ kind: "found", via: "courtlistener", case: { federal: true } });
   });
 
   it("finds via CourtListener when CAP has the volume but not the case", async () => {
@@ -208,7 +320,8 @@ describe("lookUpAll: absent and uncertain", () => {
   it("names only CourtListener when CAP does not hold the volume (R8, R2)", async () => {
     const deps = makeDeps({ ...lookupRoute });
     const out = await lookUpAll(TEXT, [fake()], deps);
-    expect(out.c1).toMatchObject({ kind: "absent", asked: ["CourtListener"] });
+    // A 404 on a published reporter is not the unpublished-decision case.
+    expect(out.c1).toEqual({ kind: "absent", asked: ["CourtListener"], unpublishedHint: false });
   });
 
   it("is uncertain, not absent, when CAP could not be read", async () => {
@@ -275,41 +388,20 @@ describe("lookUpAll: absent and uncertain", () => {
 });
 
 describe("lookUpAll: citations CourtListener did not answer (R10, R14)", () => {
-  it("never reads a citation missing from the lookup output as not found", async () => {
-    // The lookup returns nothing for 925 F.3d 1339. CAP has the volume without the page. The name
-    // search then finds only differently named cases, so nothing can honestly be called absent.
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]", ...cap },
-      {
-        extra: (url) =>
-          url.startsWith(`${CL}/search/`)
-            ? json(search([{ ...SEARCH_BROWN.results[0], caseName: "Entirely Different Party" }]))
-            : undefined,
-      },
-    );
+  it("never reads a known-reporter citation missing from the lookup output as not found (R10, R18b)", async () => {
+    // The lookup returns nothing for 925 F.3d 1339 and CAP does not hold the volume. It is not name
+    // searched (a miss on a reporter CourtListener reads says nothing) and not absent.
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" });
     const out = await lookUpAll(TEXT, [fake()], deps);
     expect(out.c1?.kind).toBe("uncertain");
+    expect(deps.calls.some((c) => c.includes("/search/"))).toBe(false);
   });
 
-  it("asks name search for a citation missing from the lookup, and may then call it absent", async () => {
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]", ...cap },
-      { extra: (url) => (url.startsWith(`${CL}/search/`) ? json(search([])) : undefined) },
-    );
-    const out = await lookUpAll(TEXT, [fake()], deps);
-    expect(out.c1).toEqual({ kind: "absent", asked: BOTH_ASKED, unpublishedHint: true });
-  });
-
-  it("is uncertain when the name search itself fails", async () => {
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]", ...cap },
-      {
-        extra: (url) =>
-          url.startsWith(`${CL}/search/`) ? new Response("down", { status: 503 }) : undefined,
-      },
-    );
+  it("stays uncertain when CAP has the volume without the page but CourtListener gave no answer", async () => {
+    const deps = makeDeps({ [LOOKUP_URL]: "[]", ...cap });
     const out = await lookUpAll(TEXT, [fake()], deps);
     expect(out.c1?.kind).toBe("uncertain");
+    expect(deps.calls.some((c) => c.includes("/search/"))).toBe(false);
   });
 
   it("is uncertain for a hit that CourtListener refused with 429", async () => {
@@ -353,56 +445,89 @@ describe("lookUpAll: citations CourtListener did not answer (R10, R14)", () => {
   });
 });
 
-describe("lookUpAll: name search for unreadable reporters", () => {
+describe("lookUpAll: name search for citations CourtListener cannot read", () => {
+  const searchRoute = (results: unknown[]): Route => (url) =>
+    url.startsWith(`${CL}/search/`) ? json(search(results)) : undefined;
+
+  const LEXIS_TEXT = "He relied on Brown v. Board of Education, 1954 U.S. LEXIS 2094 (1954).";
+  const lexis = (over: Partial<FoundCitation> = {}) =>
+    cite(LEXIS_TEXT, "1954 U.S. LEXIS 2094", {
+      id: "l0",
+      caseName: "Brown v. Board of Education",
+      year: "1954",
+      ...over,
+    });
+
   it("is absent with the unpublished hint when nothing matches the name", async () => {
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]" },
-      { extra: (url) => (url.startsWith(`${CL}/search/`) ? json(search([])) : undefined) },
-    );
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute([]) });
     const out = await lookUpAll(TEXT, [zzyx()], deps);
     expect(out.c2).toEqual({ kind: "absent", asked: ["CourtListener"], unpublishedHint: true });
   });
 
-  it("finds a case by name when exactly one case has that name and year", async () => {
-    const only = SEARCH_BROWN.results[1];
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]" },
-      { extra: (url) => (url.startsWith(`${CL}/search/`) ? json(search([only])) : undefined) },
-    );
-    const out = await lookUpAll(TEXT, [zzyx({ caseName: "Brown v. Board of Education", year: "1954" })], deps);
-    expect(out.c2).toMatchObject({
+  it("finds a case by name when the matched case lists the cited citation (R18c)", async () => {
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute([SEARCH_BROWN.results[1]]) });
+    const out = await lookUpAll(LEXIS_TEXT, [lexis()], deps);
+    expect(out.l0).toMatchObject({
       kind: "found",
       via: "name_search",
       case: { sourceId: "cl:105221", courtId: "scotus", federal: true, clusterId: 105221 },
     });
   });
 
-  it("is uncertain when several cases share the name and year", async () => {
+  it("is uncertain when the matched case does not list the cited citation", async () => {
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute([SEARCH_BROWN.results[1]]) });
+    const out = await lookUpAll(
+      TEXT,
+      [zzyx({ caseName: "Brown v. Board of Education", year: "1954" })],
+      deps,
+    );
+    expect(out.c2).toEqual({
+      kind: "uncertain",
+      reason: "Found a case with this name, but couldn't confirm this citation belongs to it.",
+    });
+  });
+
+  it("is uncertain when several cases share the name and year but none lists the citation", async () => {
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute(SEARCH_BROWN.results) });
+    const out = await lookUpAll(
+      TEXT,
+      [zzyx({ caseName: "Brown v. Board of Education", year: "1954" })],
+      deps,
+    );
+    expect(out.c2?.kind).toBe("uncertain");
+  });
+
+  it("confirms a neutral cite against the cluster's citations", async () => {
+    const neutralText = "See Doe v. Roe, 2013 IL App (1st) 111279-U (2013).";
+    const c = cite(neutralText, "2013 IL App (1st) 111279-U", {
+      id: "u0",
+      volume: "2013",
+      reporter: "IL App (1st)",
+      page: "111279-U",
+      caseName: "Doe v. Roe",
+      year: "2013",
+    });
+    const result = {
+      ...SEARCH_BROWN.results[1],
+      caseName: "Doe v. Roe",
+      dateFiled: "2013-05-06",
+      citation: ["2013 IL App (1st) 111279-U"],
+    };
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute([result]) });
+    const out = await lookUpAll(neutralText, [c], deps);
+    expect(out.u0).toMatchObject({ kind: "found", via: "name_search" });
+  });
+
+  it("is uncertain when the name search itself fails", async () => {
     const deps = makeDeps(
       { [LOOKUP_URL]: "[]" },
       {
         extra: (url) =>
-          url.startsWith(`${CL}/search/`) ? json(search(SEARCH_BROWN.results)) : undefined,
+          url.startsWith(`${CL}/search/`) ? new Response("down", { status: 503 }) : undefined,
       },
     );
-    const out = await lookUpAll(TEXT, [zzyx({ caseName: "Brown v. Board of Education", year: "1954" })], deps);
+    const out = await lookUpAll(TEXT, [zzyx()], deps);
     expect(out.c2?.kind).toBe("uncertain");
-  });
-
-  it("is uncertain, not found, when a real case of that name sits at a page CAP says is empty", async () => {
-    const deps = makeDeps(
-      { [LOOKUP_URL]: "[]", ...cap },
-      {
-        extra: (url) =>
-          url.startsWith(`${CL}/search/`) ? json(search([SEARCH_BROWN.results[1]])) : undefined,
-      },
-    );
-    const out = await lookUpAll(
-      TEXT,
-      [fake({ caseName: "Brown v. Board of Education", year: "1954" })],
-      deps,
-    );
-    expect(out.c1?.kind).toBe("uncertain");
   });
 
   it("is uncertain when there is no case name to search for", async () => {

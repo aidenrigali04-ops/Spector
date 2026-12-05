@@ -1,4 +1,5 @@
 import {
+  capReporterSlug,
   courtInfo,
   getCapVolume,
   lookupCitations,
@@ -26,7 +27,8 @@ export interface ResolvedCase {
   /** CourtListener court id ("scotus"). Empty when only CAP, which names no id, or a failed court lookup, supplied the case. */
   courtId: string;
   courtName: string;
-  federal: boolean;
+  /** True or false when known; null when the court is unknown (never false for unknown). */
+  federal: boolean | null;
   decisionDate: string;
   year: string;
   firstPage: number | null;
@@ -184,16 +186,47 @@ function capStateFor(
 
 const yearOf = (date: string) => /^\d{4}/.exec(date)?.[0] ?? "";
 
-function fromCap(meta: CapCaseMeta, clusterId: number | null): ResolvedCase {
+/**
+ * Reporters that only print decisions of federal courts, so a case found in one is federal without asking
+ * which court decided it. Matched on the reporter's letters and digits alone ("F. App'x" is "fappx").
+ */
+export const FEDERAL_ONLY_REPORTERS: readonly string[] = [
+  "U.S.",
+  "S. Ct.",
+  "L. Ed.",
+  "L. Ed. 2d",
+  "F.",
+  "F.2d",
+  "F.3d",
+  "F.4th",
+  "F. Supp.",
+  "F. Supp. 2d",
+  "F. Supp. 3d",
+  "F. App'x",
+  "Fed. Appx.",
+  "B.R.",
+  "Fed. Cl.",
+  "Ct. Cl.",
+  "F.R.D.",
+  "Vet. App.",
+  "M.J.",
+];
+
+const FEDERAL_ONLY = new Set(FEDERAL_ONLY_REPORTERS.map(squash));
+
+function federalFromReporter(reporter: string | undefined): true | null {
+  return reporter !== undefined && FEDERAL_ONLY.has(squash(reporter)) ? true : null;
+}
+
+function fromCap(meta: CapCaseMeta, clusterId: number | null, reporter?: string): ResolvedCase {
   return {
     sourceId: `cap:${meta.id}`,
     label: "Caselaw Access Project",
     name: meta.nameAbbreviation || meta.name,
     courtId: "",
     courtName: meta.court.name,
-    // CAP's own jurisdiction for the courts of the United States. Anything else is reported as not
-    // federal, which is the cautious answer for the "federal first" treatment check.
-    federal: meta.jurisdiction === "United States",
+    // CAP files the courts of the United States under that jurisdiction; any other jurisdiction is a state.
+    federal: meta.jurisdiction === "United States" ? true : (federalFromReporter(reporter) ?? false),
     decisionDate: meta.decisionDate,
     year: yearOf(meta.decisionDate),
     firstPage: meta.firstPage,
@@ -203,7 +236,11 @@ function fromCap(meta: CapCaseMeta, clusterId: number | null): ResolvedCase {
   };
 }
 
-function fromCluster(cluster: ClCluster): ResolvedCase {
+/**
+ * A CourtListener case. `courtId` is empty when the court was not looked up (or the lookup failed); then
+ * `federal` is what the reporter alone says (true for a federal-only reporter) or null, never false.
+ */
+function fromCluster(cluster: ClCluster, reporter?: string): ResolvedCase {
   const info = cluster.courtId ? courtInfo(cluster.courtId) : null;
   return {
     sourceId: `cl:${cluster.id}`,
@@ -211,7 +248,7 @@ function fromCluster(cluster: ClCluster): ResolvedCase {
     name: cluster.caseName,
     courtId: cluster.courtId,
     courtName: info?.name ?? "",
-    federal: info?.federal ?? false,
+    federal: info ? info.federal : federalFromReporter(reporter),
     decisionDate: cluster.dateFiled,
     year: yearOf(cluster.dateFiled),
     firstPage: null,
@@ -241,6 +278,15 @@ type NameSearch =
   | { kind: "none" }
   | { kind: "uncertain"; reason: string };
 
+/** The cited volume, reporter and page as letters and digits, to compare with a cluster's citations. */
+function citeKey(c: FoundCitation): string {
+  return squash(`${c.volume ?? ""}${c.reporter ?? ""}${c.page ?? ""}`);
+}
+
+/**
+ * Searches CourtListener by case name for a citation it could not read. A match counts only when the
+ * matched case's own citations include the cited one: a name and year alone can belong to a different case.
+ */
 async function nameSearch(c: FoundCitation, deps: SourceDeps): Promise<NameSearch> {
   const name = c.caseName?.trim();
   if (!name) {
@@ -256,7 +302,7 @@ async function nameSearch(c: FoundCitation, deps: SourceDeps): Promise<NameSearc
   // A name that only resembles ours (an abbreviation, a different party) is not a match, and is not
   // proof of absence either.
   const ours = nameTokens(name);
-  const matches = res.value.filter((r) => {
+  const named = res.value.filter((r) => {
     const theirs = nameTokens(r.caseName);
     return (
       ours.size > 0 &&
@@ -264,13 +310,21 @@ async function nameSearch(c: FoundCitation, deps: SourceDeps): Promise<NameSearc
       (year === undefined || yearOf(r.dateFiled) === year)
     );
   });
-  if (matches.length === 1) return { kind: "found", cluster: matches[0]! };
+  if (named.length === 0) {
+    return {
+      kind: "uncertain",
+      reason: "CourtListener has cases with similar names, but none that clearly matches.",
+    };
+  }
+  const key = citeKey(c);
+  const confirmed = named.filter((r) => r.citations.some((cite) => squash(cite) === key));
+  if (confirmed.length === 1) return { kind: "found", cluster: confirmed[0]! };
   return {
     kind: "uncertain",
     reason:
-      matches.length > 1
-        ? "More than one case has this name and year."
-        : "CourtListener has cases with similar names, but none that clearly matches.",
+      confirmed.length > 1
+        ? "More than one case with this name lists this citation."
+        : "Found a case with this name, but couldn't confirm this citation belongs to it.",
   };
 }
 
@@ -315,14 +369,17 @@ export async function lookUpAll(
 
   if (fullCites.length > 0) {
     const [lookup, volumes] = await Promise.all([
-      lookupCitations(text, deps),
+      // One space for each whitespace character, so offsets are unchanged. CourtListener's citation
+      // finder misses a citation broken across lines (`12 F.4th\n345`).
+      lookupCitations(text.replace(/\s/g, " "), deps),
       loadCapVolumes(fullCites, deps),
     ]);
     const courts = new Map<number, Promise<ClCluster>>();
     const courtOf = (cluster: ClCluster) => {
       let pending = courts.get(cluster.id);
       if (!pending) {
-        // One of only 125 general-API requests a day. A failure keeps the cluster: the case still exists.
+        // One of only 125 general-API requests a day, so decide() asks only when a court is needed.
+        // A failure keeps the cluster: the case still exists.
         pending = resolveClusterCourt(cluster, deps).then((r) => (r.ok ? r.value : cluster));
         courts.set(cluster.id, pending);
       }
@@ -392,11 +449,14 @@ async function decide(
     return {
       kind: "found",
       via: "cap",
-      case: fromCap(cap.meta, cl.kind === "found" ? cl.cluster.id : null),
+      case: fromCap(cap.meta, cl.kind === "found" ? cl.cluster.id : null, c.reporter),
     };
   }
   if (cl.kind === "found") {
-    return { kind: "found", via: "courtlistener", case: fromCluster(await io.courtOf(cl.cluster)) };
+    // CAP lacks the case. Spend the docket request only if the brief names a court to compare; otherwise
+    // the reporter says whether the court is federal, or it stays unknown.
+    const cluster = c.court ? await io.courtOf(cl.cluster) : cl.cluster;
+    return { kind: "found", via: "courtlistener", case: fromCluster(cluster, c.reporter) };
   }
   if (cl.kind === "ambiguous" || cap.kind === "ambiguous") {
     return {
@@ -410,28 +470,40 @@ async function decide(
   if (cl.kind === "unavailable") return { kind: "uncertain", reason: cl.reason };
   if (cap.kind === "unavailable") return { kind: "uncertain", reason: cap.reason };
 
-  // Nothing found the case, and no source failed. CourtListener either said 404 or did not read the cite.
+  // Nothing found the case and no source failed, so CourtListener said 404 or did not read the cite.
   const asked: Array<"CourtListener" | "the Caselaw Access Project"> = [];
-  let unpublishedHint = cap.kind !== "absent";
+  let unpublishedHint = false;
   if (cl.kind === "absent") {
     asked.push(COURTLISTENER);
   } else {
+    // CourtListener gave no answer for this citation. On a reporter CourtListener reads, that is a miss
+    // (a wrapped or oddly formatted cite) and says nothing about the case, so it is never name-searched.
+    if (!nameSearchable(c)) {
+      return {
+        kind: "uncertain",
+        reason: "CourtListener did not answer for this citation, so it could not be checked.",
+      };
+    }
     const search = await io.searchFor(c);
     if (search.kind === "uncertain") return { kind: "uncertain", reason: search.reason };
     if (search.kind === "found") {
-      if (cap.kind === "absent") {
-        // A real case with this name exists, but CAP has nothing at the cited page: the citation is
-        // wrong somewhere, which is not for this stage to call real or fake.
-        return {
-          kind: "uncertain",
-          reason: "A case with this name exists, but not at the cited reporter page.",
-        };
-      }
-      return { kind: "found", via: "name_search", case: fromCluster(search.cluster) };
+      return {
+        kind: "found",
+        via: "name_search",
+        case: fromCluster(search.cluster, c.reporter),
+      };
     }
     asked.push(COURTLISTENER);
     unpublishedHint = true;
   }
   if (cap.kind === "absent") asked.push(CAP_NAME);
   return { kind: "absent", asked, unpublishedHint };
+}
+
+/**
+ * A citation CourtListener cannot read by nature: a reporter CAP has no slug for (an unknown reporter, a
+ * Westlaw or Lexis cite, a neutral cite such as `2013 IL App (1st) 111279-U`). These go to name search.
+ */
+function nameSearchable(c: FoundCitation): boolean {
+  return c.reporter !== undefined && capReporterSlug(c.reporter) === null;
 }
