@@ -287,13 +287,26 @@ function citeKey(c: FoundCitation): string {
  * Searches CourtListener by case name for a citation it could not read. A match counts only when the
  * matched case's own citations include the cited one: a name and year alone can belong to a different case.
  */
-async function nameSearch(c: FoundCitation, deps: SourceDeps): Promise<NameSearch> {
+function nameYear(c: FoundCitation): { name: string; year: string | undefined } | null {
   const name = c.caseName?.trim();
-  if (!name) {
+  if (!name) return null;
+  return { name, year: c.year && /^\d{4}$/.test(c.year) ? c.year : undefined };
+}
+
+/**
+ * `search` is the raw name search, which callers may share between citations with the same name and
+ * year. The citation check below runs for each citation separately, every time.
+ */
+async function nameSearch(
+  c: FoundCitation,
+  search: (q: { caseName: string; year?: string }) => Promise<SourceResult<ClCluster[]>>,
+): Promise<NameSearch> {
+  const ny = nameYear(c);
+  if (!ny) {
     return { kind: "uncertain", reason: "This citation has no case name to search for." };
   }
-  const year = c.year && /^\d{4}$/.test(c.year) ? c.year : undefined;
-  const res = await searchCaseByName({ caseName: name, ...(year ? { year } : {}) }, deps);
+  const { name, year } = ny;
+  const res = await search({ caseName: name, ...(year ? { year } : {}) });
   if (!res.ok) {
     return { kind: "uncertain", reason: "CourtListener could not be searched by case name." };
   }
@@ -385,16 +398,18 @@ export async function lookUpAll(
       }
       return pending;
     };
-    const searches = new Map<string, Promise<NameSearch>>();
-    const searchFor = (c: FoundCitation) => {
-      const key = `${c.caseName ?? ""}|${c.year ?? ""}`;
-      let pending = searches.get(key);
+    // Only the raw search is shared (by name and year); each citation is checked against it on its own.
+    const rawSearches = new Map<string, Promise<SourceResult<ClCluster[]>>>();
+    const rawSearch = (q: { caseName: string; year?: string }) => {
+      const key = `${q.caseName}|${q.year ?? ""}`;
+      let pending = rawSearches.get(key);
       if (!pending) {
-        pending = nameSearch(c, deps);
-        searches.set(key, pending);
+        pending = searchCaseByName(q, deps);
+        rawSearches.set(key, pending);
       }
       return pending;
     };
+    const searchFor = (c: FoundCitation) => nameSearch(c, rawSearch);
 
     for (const c of fullCites) {
       out[c.id] = await decide(c, clStateFor(c, lookup), capStateFor(c, volumes), {
@@ -501,9 +516,13 @@ async function decide(
 }
 
 /**
- * A citation CourtListener cannot read by nature: a reporter CAP has no slug for (an unknown reporter, a
- * Westlaw or Lexis cite, a neutral cite such as `2013 IL App (1st) 111279-U`). These go to name search.
+ * A citation CourtListener cannot read by nature: a reporter that is not in our reporter tables at all
+ * (an unknown reporter, a Westlaw or Lexis cite, a neutral cite such as `2013 IL App (1st) 111279-U`).
+ * These go to name search. Any recognized reporter, whether or not CAP publishes it (F.4th, L. Ed.),
+ * is one CourtListener reads, so a missing answer for it says nothing about the case and is never
+ * name-searched.
  */
 function nameSearchable(c: FoundCitation): boolean {
-  return c.reporter !== undefined && capReporterSlug(c.reporter) === null;
+  if (c.reporter === undefined) return false;
+  return capReporterSlug(c.reporter) === null && !FEDERAL_ONLY.has(squash(c.reporter));
 }

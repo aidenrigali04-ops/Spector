@@ -497,6 +497,47 @@ describe("lookUpAll: name search for citations CourtListener cannot read", () =>
     expect(out.c2?.kind).toBe("uncertain");
   });
 
+  it("confirms each name-searched citation separately and searches once (N1)", async () => {
+    const text = `${LEXIS_TEXT} Again, Brown v. Board of Education, 1954 U.S. LEXIS 9999 (1954).`;
+    let searches = 0;
+    const deps = makeDeps(
+      { [LOOKUP_URL]: "[]" },
+      {
+        extra: (url) => {
+          if (!url.startsWith(`${CL}/search/`)) return undefined;
+          searches++;
+          return json(search([SEARCH_BROWN.results[1]]));
+        },
+      },
+    );
+    const real = cite(text, "1954 U.S. LEXIS 2094", {
+      id: "l0",
+      caseName: "Brown v. Board of Education",
+      year: "1954",
+    });
+    const bogus = cite(text, "1954 U.S. LEXIS 9999", {
+      id: "l1",
+      caseName: "Brown v. Board of Education",
+      year: "1954",
+    });
+    const out = await lookUpAll(text, [real, bogus], deps);
+    expect(out.l0).toMatchObject({ kind: "found", via: "name_search" });
+    expect(out.l1).toEqual({
+      kind: "uncertain",
+      reason: "Found a case with this name, but couldn't confirm this citation belongs to it.",
+    });
+    expect(searches).toBe(1);
+  });
+
+  it("never name-searches a recognized reporter CourtListener reads, even without a CAP slug (R18d)", async () => {
+    const text = "See Doe v. Roe, 12 F.4th 345 (2d Cir. 2021).";
+    const c = cite(text, "12 F.4th 345", { id: "f0", caseName: "Doe v. Roe", year: "2021" });
+    const deps = makeDeps({ [LOOKUP_URL]: "[]" }, { extra: searchRoute([]) });
+    const out = await lookUpAll(text, [c], deps);
+    expect(out.f0?.kind).toBe("uncertain");
+    expect(deps.calls.some((x) => x.includes("/search/"))).toBe(false);
+  });
+
   it("confirms a neutral cite against the cluster's citations", async () => {
     const neutralText = "See Doe v. Roe, 2013 IL App (1st) 111279-U (2013).";
     const c = cite(neutralText, "2013 IL App (1st) 111279-U", {
