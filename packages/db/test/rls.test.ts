@@ -215,3 +215,21 @@ describe("shared legal sources and anonymous access", () => {
     ).rejects.toThrow(/spector_model/);
   });
 });
+
+describe("indexes", () => {
+  it("every foreign key has a covering index", async () => {
+    // Mirrors Supabase's unindexed_foreign_keys advisor: a foreign key is covered when some index
+    // on the same table starts with the key's columns.
+    const { rows } = await db.query<{ table: string; fkey: string }>(`
+      select c.conrelid::regclass::text as table, c.conname as fkey
+      from pg_constraint c
+      join pg_namespace n on n.oid = c.connamespace
+      where c.contype = 'f' and n.nspname = 'public'
+        and not exists (
+          select 1 from pg_index i
+          where i.indrelid = c.conrelid
+            and (i.indkey::int2[])[0:cardinality(c.conkey) - 1] = c.conkey
+        )`);
+    expect(rows).toEqual([]);
+  });
+});
