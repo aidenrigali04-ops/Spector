@@ -1,7 +1,8 @@
 import type { CheckResult } from "@spector/core";
+import { courtInfo } from "@spector/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
-import { firstPartyMatches, normalizeCaseName } from "./names";
+import { caseNamesMatch, normalizeCaseName } from "./names";
 
 const result = (outcome: CheckResult["outcome"], reason: string): CheckResult => ({
   kind: "metadata",
@@ -10,25 +11,23 @@ const result = (outcome: CheckResult["outcome"], reason: string): CheckResult =>
   reason,
 });
 
-/** A court id as eyecite writes it ("scotus", "ca9"): lowercase letters and digits only. */
-const looksLikeCourtId = (s: string) => /^[a-z][a-z0-9]*$/.test(s);
-
 /**
- * Compares the court the brief gives with the source's. Returns null when they cannot be compared: either
- * side unknown, or a court written in prose ("9th Cir.") that is not an id and shares no words with the
- * source's court name, which is not evidence of a mismatch.
+ * Compares the court the brief gives with the source's, only when it can be done soundly. A court is
+ * compared when the brief gives a CourtListener court id the sources package knows ("scotus", "ca9") and
+ * the source's id is known; the two ids must then be equal. Court written in prose ("Supreme Court") is
+ * a match only on exact normalized equality with the source's court name and is otherwise not comparable,
+ * never a mismatch: "Supreme Court" is also the name of 50 state courts. Null means not comparable.
  */
 function courtMatches(briefCourt: string, rc: ResolvedCase): boolean | null {
   const brief = briefCourt.trim();
-  if (!brief) return null;
-  if (looksLikeCourtId(brief)) {
-    return rc.courtId ? brief === rc.courtId : null;
+  if (!brief || !(rc.courtId || rc.courtName)) return null;
+  const id = brief.toLowerCase();
+  if (courtInfo(id).federal) {
+    return rc.courtId ? id === rc.courtId : null;
   }
-  if (rc.courtId && brief.toLowerCase() === rc.courtId) return true;
-  const sourceTokens = new Set(normalizeCaseName(rc.courtName));
-  const briefTokens = normalizeCaseName(brief);
-  if (sourceTokens.size === 0 || briefTokens.length === 0) return null;
-  return briefTokens.every((t) => sourceTokens.has(t)) ? true : null;
+  const a = normalizeCaseName(brief);
+  const b = normalizeCaseName(rc.courtName);
+  return a.length > 0 && a.length === b.length && a.every((t, i) => t === b[i]) ? true : null;
 }
 
 /**
@@ -41,7 +40,7 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
   const matched: string[] = [];
 
   if (c.caseName) {
-    const same = firstPartyMatches(c.caseName, rc.name);
+    const same = caseNamesMatch(c.caseName, rc.name);
     if (same === true) matched.push("case name");
     else if (same === false) problems.push(`The source names this case ${rc.name}`);
   }

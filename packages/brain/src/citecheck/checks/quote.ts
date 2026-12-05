@@ -59,6 +59,18 @@ export async function quoteCheck(
   const evidence: Partial<CheckResult> =
     match.matchedText !== null ? { evidenceText: match.matchedText } : {};
 
+  const truncatedReason =
+    "This quote was not found, but the opinion text was cut short, so it may lie in the part not read";
+  const uncertain = (reason: string) => ({ result: result("uncertain", reason), page: null, endPage: null });
+
+  if (
+    (match.status === "exact" || match.status === "exact_with_alterations") &&
+    match.matchedText === null
+  ) {
+    return uncertain("The quote matched but the source passage wasn't returned");
+  }
+  if (match.status === "mismatch" && opinion.truncated) return uncertain(truncatedReason);
+
   switch (match.status) {
     case "exact":
       return { result: result("pass", `The quote matches the opinion word for word${where}`, evidence), page, endPage };
@@ -82,16 +94,7 @@ export async function quoteCheck(
         endPage,
       };
     case "not_found":
-      if (opinion.truncated) {
-        return {
-          result: result(
-            "uncertain",
-            "This quote was not found, but the opinion text was cut short, so it may lie in the part not read",
-          ),
-          page: null,
-          endPage: null,
-        };
-      }
+      if (opinion.truncated) return uncertain(truncatedReason);
       return {
         result: result("fail", "This quote doesn't appear in the opinion"),
         page: null,
