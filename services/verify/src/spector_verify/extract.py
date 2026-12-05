@@ -6,6 +6,7 @@ can hallucinate a citation that is not in the text.
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
 from eyecite import get_citations, resolve_citations
@@ -89,7 +90,9 @@ def _resolution_map(citations: list[CitationBase]) -> dict[int, int]:
 
 
 def extract_citations(text: str) -> list[ExtractedCitation]:
-    found = get_citations(text)
+    # eyecite does not match across a newline, and uploaded text wraps lines at arbitrary points.
+    # Flatten whitespace one character for one, so every offset still indexes the original text.
+    found = get_citations(re.sub(r"\s", " ", text))
     resolves = _resolution_map(found)
     out: list[ExtractedCitation] = []
     for i, c in enumerate(found):
