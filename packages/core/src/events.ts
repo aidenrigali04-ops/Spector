@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Badge } from "./badge";
 import { CheckKind, CheckOutcome } from "./checks";
+import { AuthorityKind } from "./legal";
 
 /**
  * RunEvents: the typed, append-only log every Brain run emits (PLAN.md §3.2).
@@ -16,6 +17,9 @@ const base = {
 };
 
 export const PipelineStep = z.enum([
+  "read_document",
+  "find_citations",
+  "look_up",
   "route",
   "premise_check",
   "plan",
@@ -28,10 +32,30 @@ export const PipelineStep = z.enum([
 export type PipelineStep = z.infer<typeof PipelineStep>;
 
 export const RunEvent = z.discriminatedUnion("type", [
-  z.object({ ...base, type: z.literal("run_started"), task: z.string(), spectorModel: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("run_started"),
+    task: z.string(),
+    spectorModel: z.string(),
+    /** Name of the uploaded document, when the run checks one. */
+    documentName: z.string().optional(),
+    /** How many citations this run will check before marking the rest not checked. */
+    citationLimit: z.number().int().positive().optional(),
+  }),
   z.object({ ...base, type: z.literal("step_started"), step: PipelineStep }),
   z.object({ ...base, type: z.literal("step_completed"), step: PipelineStep, durationMs: z.number().nonnegative() }),
-  z.object({ ...base, type: z.literal("citation_extracted"), citationId: z.string(), rawText: z.string() }),
+  z.object({
+    ...base,
+    type: z.literal("citation_extracted"),
+    citationId: z.string(),
+    rawText: z.string(),
+    /** What the document cites this authority for. */
+    proposition: z.string().optional(),
+    /** Text the document quotes from this authority. */
+    quotedText: z.string().optional(),
+    pinCite: z.string().optional(),
+    authorityKind: AuthorityKind.optional(),
+  }),
   z.object({
     ...base,
     type: z.literal("source_opened"),

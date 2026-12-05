@@ -1,6 +1,7 @@
 import type { Badge } from "./badge";
-import type { CheckKind, CheckOutcome } from "./checks";
+import { CHECK_KINDS, type CheckKind, type CheckOutcome } from "./checks";
 import type { PipelineStep, RunEvent } from "./events";
+import type { AuthorityKind } from "./legal";
 
 /**
  * Folds a run's RunEvents into what the live panel shows (UI-PLAN.md §7).
@@ -14,10 +15,13 @@ export const CHECK_LABELS: Readonly<Record<CheckKind, string>> = {
   pin_cite: "Pin cite",
   quote_fidelity: "Quote matches",
   proposition_support: "Supports the point",
-  treatment: "Still good law",
+  treatment: "Treatment",
 };
 
 export const STEP_LABELS: Readonly<Record<PipelineStep, string>> = {
+  read_document: "Reading the document",
+  find_citations: "Finding citations",
+  look_up: "Looking up cases",
   route: "Reading the request",
   premise_check: "Checking the question's premise",
   plan: "Planning",
@@ -40,6 +44,11 @@ export interface CheckView {
 export interface CitationView {
   id: string;
   rawText: string;
+  /** What the document cites this authority for. */
+  proposition?: string;
+  /** Text the document quotes from this authority. */
+  quotedText?: string;
+  authorityKind?: AuthorityKind;
   sourceLabel?: string;
   page?: number;
   checks: Partial<Record<CheckKind, CheckView>>;
@@ -118,6 +127,9 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
         break;
       case "citation_extracted": {
         const c: CitationView = { id: e.citationId, rawText: e.rawText, checks: {} };
+        if (e.proposition !== undefined) c.proposition = e.proposition;
+        if (e.quotedText !== undefined) c.quotedText = e.quotedText;
+        if (e.authorityKind !== undefined) c.authorityKind = e.authorityKind;
         byId.set(c.id, c);
         view.citations.push(c);
         view.ticks.push({ seq: e.seq, label: `Found ${e.rawText}`, tone: "neutral", citationId: c.id });
@@ -200,4 +212,53 @@ const ORDER: Record<Badge | "pending", number> = {
 
 export function sortCitationsForReview(citations: readonly CitationView[]): CitationView[] {
   return [...citations].sort((a, b) => ORDER[a.badge ?? "pending"] - ORDER[b.badge ?? "pending"]);
+}
+
+/** Found order while the run is going (rows must not jump), problems first once it has finished. */
+export function displayCitations(view: RunView): CitationView[] {
+  return view.status === "done" || view.status === "failed" ? sortCitationsForReview(view.citations) : view.citations;
+}
+
+/** Higher = worse. Used to pick the check whose reason a collapsed row shows. */
+const OUTCOME_SEVERITY: Record<CheckOutcome, number> = {
+  pass: 0,
+  not_applicable: 0,
+  out_of_coverage: 1,
+  warn: 2,
+  uncertain: 2,
+  fail: 3,
+};
+
+/**
+ * Grey, but everything Spector could check passed: the case exists, its name, court and year match,
+ * and the cited point is supported. Nothing failed or is in doubt; one check is just outside coverage.
+ */
+export function isPartlyVerified(c: CitationView): boolean {
+  if (c.badge !== "out_of_coverage") return false;
+  const passed = (kind: CheckKind) => c.checks[kind]?.outcome === "pass";
+  if (!passed("existence") || !passed("metadata") || !passed("proposition_support")) return false;
+  return !CHECK_KINDS.some((kind) => {
+    const outcome = c.checks[kind]?.outcome;
+    return outcome === "fail" || outcome === "warn" || outcome === "uncertain";
+  });
+}
+
+/** The one-line reason a collapsed row shows: the worst check's reason. Null when there is nothing to explain. */
+export function decidingReason(c: CitationView): string | null {
+  if (c.badge === undefined || c.badge === "verified") return null;
+
+  let worst: { kind: CheckKind; severity: number; reason: string } | undefined;
+  for (const kind of CHECK_KINDS) {
+    const check = c.checks[kind];
+    if (!check) continue;
+    const severity = OUTCOME_SEVERITY[check.outcome];
+    if (severity > 0 && (!worst || severity > worst.severity)) worst = { kind, severity, reason: check.reason };
+  }
+
+  if (isPartlyVerified(c)) {
+    const uncovered = c.checks.treatment?.outcome === "out_of_coverage" ? "treatment" : worst?.kind;
+    const why = uncovered ? c.checks[uncovered]?.reason : undefined;
+    return why ? `Case, quote and support verified. ${why}` : "Case, quote and support verified.";
+  }
+  return worst?.reason ?? null;
 }

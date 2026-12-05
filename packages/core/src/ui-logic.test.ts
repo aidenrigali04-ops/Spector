@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { wordDiff } from "./diff";
 import { RunEvent, type RunEventInput } from "./events";
 import { briefPasteOffer, countCitations, detectJurisdiction } from "./infer";
-import { reduceRun, sortCitationsForReview } from "./run-view";
+import { CHECK_LABELS, STEP_LABELS, decidingReason, displayCitations, isPartlyVerified, reduceRun, sortCitationsForReview } from "./run-view";
 
 function log(inputs: RunEventInput[]): RunEvent[] {
   return inputs.map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: new Date(seq * 1000).toISOString() }));
@@ -99,5 +99,160 @@ describe("wordDiff", () => {
 
   it("treats case and punctuation differences as the same word", () => {
     expect(wordDiff("The risk reasonably", "the risk, reasonably")).toEqual([{ op: "same", text: "the risk, reasonably" }]);
+  });
+});
+
+describe("displayCitations", () => {
+  it("keeps found order while running", () => {
+    const v = reduceRun(EVENTS.slice(0, 10)); // c2 is red, c1 is still green; run not finished
+    expect(v.status).toBe("running");
+    expect(displayCitations(v).map((c) => c.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("puts problems first once the run is done", () => {
+    expect(displayCitations(reduceRun(EVENTS)).map((c) => c.id)).toEqual(["c2", "c1"]);
+  });
+
+  it("also sorts a failed run", () => {
+    const failed = log([
+      { type: "run_started", task: "t", spectorModel: "auto" },
+      { type: "citation_extracted", citationId: "a", rawText: "A" },
+      { type: "citation_extracted", citationId: "b", rawText: "B" },
+      { type: "badge_assigned", citationId: "a", badge: "verified" },
+      { type: "badge_assigned", citationId: "b", badge: "unverified" },
+      { type: "run_failed", error: "boom" },
+    ]);
+    expect(displayCitations(reduceRun(failed)).map((c) => c.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("isPartlyVerified", () => {
+  const passes = [
+    { type: "check_completed", citationId: "c1", kind: "existence", outcome: "pass", reason: "Found." },
+    { type: "check_completed", citationId: "c1", kind: "metadata", outcome: "pass", reason: "Matches." },
+    { type: "check_completed", citationId: "c1", kind: "proposition_support", outcome: "pass", reason: "Supported." },
+    { type: "check_completed", citationId: "c1", kind: "treatment", outcome: "out_of_coverage", reason: "Treatment checks cover federal cases first" },
+  ] satisfies RunEventInput[];
+  const start: RunEventInput[] = [
+    { type: "run_started", task: "t", spectorModel: "auto" },
+    { type: "citation_extracted", citationId: "c1", rawText: "248 N.Y. 339" },
+  ];
+  const first = (inputs: RunEventInput[]) => reduceRun(log(inputs)).citations[0]!;
+
+  it("is true for a grey citation whose case, metadata and support all passed", () => {
+    expect(isPartlyVerified(first([...start, ...passes, { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" }]))).toBe(true);
+  });
+
+  it("is false when any check failed", () => {
+    const failed = passes.map((e) => (e.kind === "proposition_support" ? { ...e, outcome: "fail" as const } : e));
+    expect(isPartlyVerified(first([...start, ...failed, { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" }]))).toBe(false);
+  });
+
+  it("is false when a check is uncertain, or when the badge is not grey", () => {
+    const uncertain = passes.map((e) => (e.kind === "treatment" ? { ...e, outcome: "uncertain" as const } : e));
+    expect(isPartlyVerified(first([...start, ...uncertain, { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" }]))).toBe(false);
+    expect(isPartlyVerified(first([...start, ...passes, { type: "badge_assigned", citationId: "c1", badge: "verified" }]))).toBe(false);
+  });
+
+  it("is false when one of the three required checks has not passed", () => {
+    expect(isPartlyVerified(first([...start, ...passes.slice(0, 2), { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" }]))).toBe(false);
+  });
+});
+
+describe("decidingReason", () => {
+  const run = (inputs: RunEventInput[]) =>
+    reduceRun(log([{ type: "run_started", task: "t", spectorModel: "auto" }, { type: "citation_extracted", citationId: "c1", rawText: "X" }, ...inputs]))
+      .citations[0]!;
+  const check = (kind: "existence" | "metadata" | "pin_cite" | "quote_fidelity" | "proposition_support" | "treatment", outcome: "pass" | "warn" | "uncertain" | "fail" | "out_of_coverage", reason: string): RunEventInput => ({
+    type: "check_completed",
+    citationId: "c1",
+    kind,
+    outcome,
+    reason,
+  });
+
+  it("is null for a verified citation and for one still being checked", () => {
+    expect(decidingReason(run([check("existence", "pass", "Found."), { type: "badge_assigned", citationId: "c1", badge: "verified" }]))).toBeNull();
+    expect(decidingReason(run([check("existence", "pass", "Found.")]))).toBeNull();
+  });
+
+  it("shows the worst check's reason, failures before warnings", () => {
+    const c = run([
+      check("pin_cite", "warn", "Page 5 is outside the opinion."),
+      check("quote_fidelity", "fail", "The quote does not appear."),
+      check("treatment", "uncertain", "Could not reach the treatment source."),
+      { type: "badge_assigned", citationId: "c1", badge: "unverified" },
+    ]);
+    expect(decidingReason(c)).toBe("The quote does not appear.");
+  });
+
+  it("puts a failed existence check first", () => {
+    const c = run([
+      check("existence", "fail", "Could not find this case in CourtListener or the Caselaw Access Project"),
+      check("metadata", "fail", "No case to compare."),
+      { type: "badge_assigned", citationId: "c1", badge: "unverified" },
+    ]);
+    expect(decidingReason(c)).toBe("Could not find this case in CourtListener or the Caselaw Access Project");
+  });
+
+  it("explains a partly verified citation from the checks that passed (R1)", () => {
+    const c = run([
+      check("existence", "pass", "Found."),
+      check("metadata", "pass", "Matches."),
+      check("proposition_support", "pass", "Supported."),
+      check("treatment", "out_of_coverage", "Treatment checks cover federal cases first"),
+      { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" },
+    ]);
+    expect(decidingReason(c)).toBe("Case, quote and support verified. Treatment checks cover federal cases first");
+  });
+
+  it("uses the plain reason for a grey citation that is not partly verified", () => {
+    const c = run([check("existence", "out_of_coverage", "This reporter is outside our coverage."), { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" }]);
+    expect(decidingReason(c)).toBe("This reporter is outside our coverage.");
+  });
+});
+
+describe("labels and new event fields", () => {
+  it("labels the treatment check 'Treatment'", () => {
+    expect(CHECK_LABELS.treatment).toBe("Treatment");
+  });
+
+  it("labels the three document steps", () => {
+    expect(STEP_LABELS.read_document).toBe("Reading the document");
+    expect(STEP_LABELS.find_citations).toBe("Finding citations");
+    expect(STEP_LABELS.look_up).toBe("Looking up cases");
+  });
+
+  it("accepts the new optional fields and step names", () => {
+    const base = { runId: "r1", seq: 0, at: "2026-12-04T00:00:00.000Z" };
+    expect(RunEvent.parse({ ...base, type: "step_started", step: "read_document" }).type).toBe("step_started");
+    expect(RunEvent.parse({ ...base, type: "step_completed", step: "look_up", durationMs: 5 }).type).toBe("step_completed");
+    expect(RunEvent.parse({ ...base, type: "run_started", task: "t", spectorModel: "auto", documentName: "brief.pdf", citationLimit: 150 })).toMatchObject({
+      documentName: "brief.pdf",
+      citationLimit: 150,
+    });
+    expect(
+      RunEvent.parse({
+        ...base,
+        type: "citation_extracted",
+        citationId: "c1",
+        rawText: "347 U.S. 483, 495",
+        proposition: "Segregation is unconstitutional.",
+        quotedText: "inherently unequal",
+        pinCite: "495",
+        authorityKind: "case",
+      }),
+    ).toMatchObject({ pinCite: "495", authorityKind: "case" });
+    expect(() => RunEvent.parse({ ...base, type: "citation_extracted", citationId: "c1", rawText: "x", authorityKind: "novel" })).toThrow();
+  });
+
+  it("copies the new citation fields onto the view", () => {
+    const v = reduceRun(
+      log([
+        { type: "run_started", task: "t", spectorModel: "auto" },
+        { type: "citation_extracted", citationId: "c1", rawText: "347 U.S. 483", proposition: "P", quotedText: "Q", authorityKind: "case" },
+      ]),
+    );
+    expect(v.citations[0]).toMatchObject({ proposition: "P", quotedText: "Q", authorityKind: "case" });
   });
 });
