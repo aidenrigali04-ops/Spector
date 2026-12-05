@@ -1,0 +1,284 @@
+import { z } from "zod";
+import { fetchJson, fetchText, type SourceDeps } from "./http";
+import { capReporterSlug } from "./reporters";
+import { fail, ok, type SourceResult } from "./result";
+
+const CAP_BASE = "https://static.case.law";
+const VOLUME_TTL_SECONDS = 30 * 24 * 60 * 60;
+const OPINION_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+export interface CapCaseMeta {
+  id: number;
+  name: string;
+  nameAbbreviation: string;
+  decisionDate: string;
+  court: { name: string; abbreviation: string };
+  jurisdiction: string;
+  citations: { cite: string; type: string }[];
+  firstPage: number;
+  lastPage: number;
+  reporterSlug: string;
+  volume: string;
+  /** Path under https://static.case.law, e.g. "us/347/html/0483-01.html". */
+  htmlPath: string;
+}
+
+export interface OpinionPage {
+  page: number;
+  text: string;
+}
+
+export interface OpinionText {
+  sourceId: string;
+  sourceLabel: string;
+  url: string;
+  text: string;
+  pages: OpinionPage[] | null;
+  truncated: boolean;
+}
+
+const rawCase = z.object({
+  id: z.number(),
+  name: z.string(),
+  name_abbreviation: z.string(),
+  decision_date: z.string(),
+  first_page: z.string(),
+  last_page: z.string(),
+  file_name: z.string(),
+  citations: z.array(z.object({ cite: z.string(), type: z.string() })),
+  court: z.object({ name: z.string(), name_abbreviation: z.string() }),
+  jurisdiction: z.object({ name: z.string(), name_long: z.string().optional() }),
+});
+
+const rawVolume = z.array(z.unknown());
+
+function pageNumber(value: string): number | null {
+  return /^\d+$/.test(value.trim()) ? Number(value) : null;
+}
+
+export async function getCapVolume(
+  reporter: string,
+  volume: string,
+  deps: SourceDeps,
+): Promise<SourceResult<CapCaseMeta[]>> {
+  const slug = capReporterSlug(reporter);
+  if (!slug) return fail("unknown_reporter", `CAP does not publish "${reporter}"`);
+  const vol = volume.trim();
+  if (!/^\d+$/.test(vol)) return fail("not_found", `"${volume}" is not a volume number`);
+
+  const key = `cap:vol:${slug}:${vol}`;
+  const cached = await deps.cache.get<CapCaseMeta[]>(key);
+  if (cached) return ok(cached);
+
+  const res = await fetchJson(`${CAP_BASE}/${slug}/${vol}/CasesMetadata.json`, deps);
+  if (!res.ok) return res;
+  const list = rawVolume.safeParse(res.value);
+  if (!list.success) return fail("unavailable", "unexpected CAP metadata shape");
+
+  const cases: CapCaseMeta[] = [];
+  for (const entry of list.data) {
+    // One malformed entry could be the case we are looking for, so it makes the whole volume unusable
+    // rather than being skipped into a false "not found".
+    const parsed = rawCase.safeParse(entry);
+    if (!parsed.success) return fail("unavailable", "unexpected CAP metadata shape");
+    const c = parsed.data;
+    const firstPage = pageNumber(c.first_page);
+    const lastPage = pageNumber(c.last_page);
+    // Non-numeric pages (front matter, roman numerals) can never match a numeric page cite.
+    if (firstPage === null || lastPage === null) continue;
+    cases.push({
+      id: c.id,
+      name: c.name,
+      nameAbbreviation: c.name_abbreviation,
+      decisionDate: c.decision_date,
+      court: { name: c.court.name, abbreviation: c.court.name_abbreviation },
+      jurisdiction: c.jurisdiction.name_long ?? c.jurisdiction.name,
+      citations: c.citations,
+      firstPage,
+      lastPage,
+      reporterSlug: slug,
+      volume: vol,
+      htmlPath: `${slug}/${vol}/html/${c.file_name}.html`,
+    });
+  }
+
+  await deps.cache.set(key, cases, VOLUME_TTL_SECONDS);
+  return ok(cases);
+}
+
+export async function findCapCase(
+  reporter: string,
+  volume: string,
+  page: number,
+  deps: SourceDeps,
+): Promise<SourceResult<CapCaseMeta>> {
+  const vol = await getCapVolume(reporter, volume, deps);
+  if (!vol.ok) return vol;
+  const matches = vol.value.filter((c) => c.firstPage === page);
+  if (matches.length === 0) {
+    return fail("not_found", `no case starts at ${volume} ${reporter} ${page}`);
+  }
+  if (matches.length > 1) {
+    return fail("ambiguous", `${matches.length} cases start at ${volume} ${reporter} ${page}`);
+  }
+  return ok(matches[0]!);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Opinion text
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+function decodeEntities(s: string): string {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, body: string) => {
+    if (body.startsWith("#")) {
+      const code =
+        body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : Number(body.slice(1));
+      return Number.isInteger(code) && code > 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : whole;
+    }
+    return ENTITIES[body.toLowerCase()] ?? whole;
+  });
+}
+
+/** Tags to plain text. Source line breaks are not meaningful in HTML, so block elements make the breaks. */
+function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/\s+/g, " ")
+      .replace(/<\/(?:p|blockquote|h[1-6]|li|div|section|article|aside)>|<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n[ \n]*/g, "\n");
+}
+
+interface ParsedPage {
+  page: number;
+  body: string;
+  footnoteIds: string[];
+}
+
+const ASIDE_RE = /<aside\b([^>]*)>([\s\S]*?)<\/aside>/gi;
+const ANCHOR_RE = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
+
+function attr(attrs: string, name: string): string | undefined {
+  return new RegExp(`\\b${name}="([^"]*)"`, "i").exec(attrs)?.[1];
+}
+
+function hasClass(attrs: string, cls: string): boolean {
+  return (attr(attrs, "class") ?? "").split(/\s+/).includes(cls);
+}
+
+interface ParsedCap {
+  pages: ParsedPage[];
+  footnotes: Map<string, string>;
+}
+
+function parseCap(html: string, firstPage: number): ParsedCap {
+  // Footnotes sit in <aside class="footnote"> blocks after the opinion and carry their own page labels
+  // (for footnotes that run across pages). Pull them out so those labels cannot split the body.
+  const footnotes = new Map<string, string>();
+  const body = html.replace(ASIDE_RE, (whole, attrs: string, inner: string) => {
+    if (!hasClass(attrs, "footnote")) return whole;
+    const id = attr(attrs, "id");
+    if (id) {
+      const text = htmlToText(
+        inner
+          .replace(ANCHOR_RE, (a, aAttrs: string) => (hasClass(aAttrs, "page-label") ? "" : a))
+          .replace(/^\s*<a\b[^>]*>[\s\S]*?<\/a>/i, ""),
+      ).trim();
+      footnotes.set(id, text);
+    }
+    return "";
+  });
+
+  const pages: ParsedPage[] = [];
+  const byNumber = new Map<number, ParsedPage>();
+  const enter = (page: number): ParsedPage => {
+    let entry = byNumber.get(page);
+    if (!entry) {
+      entry = { page, body: "", footnoteIds: [] };
+      byNumber.set(page, entry);
+      pages.push(entry);
+    }
+    return entry;
+  };
+
+  let current = enter(firstPage);
+  let cursor = 0;
+  for (const match of body.matchAll(ANCHOR_RE)) {
+    const [whole, attrs = "", inner = ""] = match;
+    const start = match.index ?? 0;
+    const label = hasClass(attrs, "page-label")
+      ? /^\s*\*(\d+)\s*$/.exec(inner.replace(/<[^>]*>/g, ""))
+      : null;
+    const footnoteRef = hasClass(attrs, "footnotemark")
+      ? attr(attrs, "href")?.replace(/^#/, "")
+      : undefined;
+    if (!label && footnoteRef === undefined) continue;
+    current.body += body.slice(cursor, start);
+    cursor = start + whole.length;
+    if (label) current = enter(Number(label[1]));
+    else if (footnoteRef) current.footnoteIds.push(footnoteRef);
+  }
+  current.body += body.slice(cursor);
+
+  return { pages, footnotes };
+}
+
+function pageText(page: ParsedPage, footnotes: Map<string, string>): string {
+  const notes = page.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t);
+  return [htmlToText(page.body).trim(), ...notes].filter(Boolean).join("\n");
+}
+
+/**
+ * Splits CAP case HTML into pages on `class="page-label">*N<` markers. Text before the first marker
+ * belongs to `firstPage`. Footnote text is placed on the page that references it; footnote markers
+ * and tags are removed.
+ */
+export function parseCapHtml(html: string, firstPage: number): OpinionPage[] {
+  const { pages, footnotes } = parseCap(html, firstPage);
+  return pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) }));
+}
+
+export async function getCapOpinion(
+  meta: CapCaseMeta,
+  deps: SourceDeps,
+): Promise<SourceResult<OpinionText>> {
+  const key = `cap:opinion:${meta.id}`;
+  const cached = await deps.cache.get<OpinionText>(key);
+  if (cached) return ok(cached);
+
+  const url = `${CAP_BASE}/${meta.htmlPath}`;
+  const res = await fetchText(url, deps);
+  if (!res.ok) return res;
+
+  const { pages, footnotes } = parseCap(res.value, meta.firstPage);
+  // Pages can break mid-word, so join the raw bodies with no separator, then append footnotes.
+  const bodyText = htmlToText(pages.map((p) => p.body).join("")).trim();
+  const notes = pages.flatMap((p) =>
+    p.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t),
+  );
+  const text = [bodyText, ...notes].filter(Boolean).join("\n");
+  if (!text) return fail("unavailable", "CAP returned an empty opinion");
+
+  const value: OpinionText = {
+    sourceId: `cap:${meta.id}`,
+    sourceLabel: "Caselaw Access Project",
+    url,
+    text,
+    pages: pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) })),
+    truncated: false,
+  };
+  await deps.cache.set(key, value, OPINION_TTL_SECONDS);
+  return ok(value);
+}

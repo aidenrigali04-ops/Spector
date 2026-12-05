@@ -5,3 +5,4 @@ node_modules
 services/verify/.venv
 supabase/migrations
 packages/evals/datasets
+packages/sources/test/fixtures
