@@ -43,6 +43,7 @@ const BROWN: ResolvedCase = {
   lastPage: 496,
   cap: null,
   clusterId: 84657,
+  citations: ["347 U.S. 483", "74 S. Ct. 686"],
 };
 
 function cite(overrides: Partial<FoundCitation> = {}): FoundCitation {

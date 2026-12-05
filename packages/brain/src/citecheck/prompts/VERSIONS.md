@@ -9,3 +9,4 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 ## Treatment (`treatment.ts`, `TREATMENT_PROMPT_VERSION`)
 
 - `2026-12-05.1`: first version. Classifies one search snippet as negative, neutral or unclear for the cited case only. A snippet that does not mention the cited case is neutral. The cited case name and the snippet are wrapped as data.
+- `2026-12-05.2`: "negative" now means the snippet says the cited case was overruled, abrogated, superseded, or called into doubt. The schema description, the system prompt and the user turn use the same wording. `<cited_case>` carries the case name and its citation. A snippet that is not about the cited case is still neutral.

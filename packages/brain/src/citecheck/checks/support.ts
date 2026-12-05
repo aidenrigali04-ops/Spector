@@ -8,6 +8,7 @@ import { FIXED_ROLES } from "../../profiles";
 import { BrainError, type StructuredModel } from "../../providers/types";
 import {
   MAX_OPINION_CHARS,
+  SUPPORT_MAX_TOKENS,
   supportSystemLayers,
   supportUserTurn,
 } from "../prompts/support";
@@ -72,7 +73,7 @@ export async function supportCheck(
       passageId,
     }),
     schema: ClaimAudit,
-    maxTokens: 2_000,
+    maxTokens: SUPPORT_MAX_TOKENS,
   };
 
   // Reviewer reasons are shown to users, so an identity leak is scrubbed before it can reach a result.

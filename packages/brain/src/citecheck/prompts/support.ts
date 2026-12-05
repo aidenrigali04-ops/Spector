@@ -5,6 +5,12 @@ import { escapeAttr, escapeText } from "./escape";
 /** Bump on any change to the text below, and add a line to VERSIONS.md. */
 export const SUPPORT_PROMPT_VERSION = "2026-12-05.1";
 
+/**
+ * Output budget per reviewer call. The reviewers may think before they answer, and thinking counts against
+ * this limit, so it is far larger than the audit itself needs.
+ */
+export const SUPPORT_MAX_TOKENS = 16_000;
+
 /** The opinion text sent to a reviewer is cut at this many characters. */
 export const MAX_OPINION_CHARS = 400_000;
 

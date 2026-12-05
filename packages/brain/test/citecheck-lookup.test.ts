@@ -128,6 +128,10 @@ describe("lookUpAll: found", () => {
       lastPage: 496,
       clusterId: 105221,
     });
+    // CAP's own citations and the CourtListener cluster's, each once.
+    expect(found.case.citations).toContain("347 U.S. 483");
+    expect(found.case.citations).toContain("74 S. Ct. 686");
+    expect(new Set(found.case.citations).size).toBe(found.case.citations.length);
     expect(found.case.cap?.id).toBe(11301409);
     // CAP had the case, so the one-per-day docket request was not spent.
     expect(deps.calls.some((c) => c.includes("/dockets/"))).toBe(false);
@@ -150,6 +154,10 @@ describe("lookUpAll: found", () => {
         firstPage: null,
       },
     });
+    const cl = out.c0 as Extract<LookupOutcome, { kind: "found" }>;
+    expect(cl.case.citations).toEqual(
+      expect.arrayContaining(["347 U.S. 483", "74 S. Ct. 686", "98 L. Ed. 873"]),
+    );
   });
 
   it("still finds the case when the court lookup is rate limited", async () => {
@@ -203,7 +211,7 @@ describe("lookUpAll: found", () => {
       expect(out.n0).toMatchObject({
         kind: "found",
         via: "courtlistener",
-        case: { courtId: "", courtName: "", federal: null, clusterId: 77 },
+        case: { courtId: "", courtName: "", federal: null, clusterId: 77, citations: ["123 N.Y.2d 45"] },
       });
       expect(deps.calls.some((c) => c.includes("/dockets/"))).toBe(false);
     });

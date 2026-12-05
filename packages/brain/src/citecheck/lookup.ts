@@ -35,6 +35,12 @@ export interface ResolvedCase {
   lastPage: number | null;
   cap: CapCaseMeta | null;
   clusterId: number | null;
+  /**
+   * Every citation the sources give this case, as "volume reporter page" ("347 U.S. 483", "74 S. Ct. 686"),
+   * from CAP and from the CourtListener cluster. The cited form is not always the official one, so checks that
+   * need a particular reporter's citation look here.
+   */
+  citations: string[];
 }
 
 export type LookupOutcome =
@@ -218,7 +224,11 @@ function federalFromReporter(reporter: string | undefined): true | null {
   return reporter !== undefined && FEDERAL_ONLY.has(squash(reporter)) ? true : null;
 }
 
-function fromCap(meta: CapCaseMeta, clusterId: number | null, reporter?: string): ResolvedCase {
+function uniqueCitations(cites: readonly string[]): string[] {
+  return [...new Set(cites.map((c) => c.replace(/\s+/g, " ").trim()).filter(Boolean))];
+}
+
+function fromCap(meta: CapCaseMeta, cluster: ClCluster | null, reporter?: string): ResolvedCase {
   return {
     sourceId: `cap:${meta.id}`,
     label: "Caselaw Access Project",
@@ -232,7 +242,8 @@ function fromCap(meta: CapCaseMeta, clusterId: number | null, reporter?: string)
     firstPage: meta.firstPage,
     lastPage: meta.lastPage,
     cap: meta,
-    clusterId,
+    clusterId: cluster ? cluster.id : null,
+    citations: uniqueCitations([...meta.citations.map((c) => c.cite), ...(cluster?.citations ?? [])]),
   };
 }
 
@@ -255,6 +266,7 @@ function fromCluster(cluster: ClCluster, reporter?: string): ResolvedCase {
     lastPage: null,
     cap: null,
     clusterId: cluster.id,
+    citations: uniqueCitations(cluster.citations),
   };
 }
 
@@ -464,7 +476,7 @@ async function decide(
     return {
       kind: "found",
       via: "cap",
-      case: fromCap(cap.meta, cl.kind === "found" ? cl.cluster.id : null, c.reporter),
+      case: fromCap(cap.meta, cl.kind === "found" ? cl.cluster : null, c.reporter),
     };
   }
   if (cl.kind === "found") {
