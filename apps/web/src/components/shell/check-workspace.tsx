@@ -21,7 +21,7 @@ import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
 
 /**
- * The new chat-first experience at /internal/new: the frame, the run state, the composer, and the
+ * The chat-first experience on the home page: the frame, the run state, the composer, and the
  * conversation (what was sent, then the answer card), with the preview's Document, Sources and Steps tabs.
  */
 export function CheckWorkspace() {

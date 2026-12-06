@@ -6,9 +6,8 @@ import { Button } from "@/components/ui/button";
 type Theme = "system" | "light" | "dark";
 
 /**
- * Previews the new tokens in light or dark without changing the OS theme. Puts `light` or `dark` on
- * <html>, which sets color-scheme for every `.spector-ui` subtree, portals included. Ink & Glass
- * screens follow the OS media query and are unaffected.
+ * Previews the tokens in light or dark without changing the OS theme. Puts `light` or `dark` on
+ * <html>, which sets color-scheme for the whole page, portals included.
  */
 export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>("system");

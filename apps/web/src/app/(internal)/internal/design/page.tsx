@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CitationChip } from "@/components/citation-chip";
-import { QuoteDiff } from "@/components/check-list";
-import { RunPanel } from "@/components/run-panel";
-import { BADGE_DESCRIPTIONS, TrustBadge } from "@/components/trust-badge";
-import { VerificationStrip } from "@/components/verification-strip";
+import { ResultBadge } from "@/components/results/result-badge";
+import { bottomLine, resultStatus, shortCite } from "@/components/results/results";
 import { Badge as UiBadge, STATUS_KINDS, STATUS_UI, StatusBadge } from "@/components/ui/badge";
 import { Button, type ButtonVariant } from "@/components/ui/button";
 import {
@@ -38,7 +35,6 @@ import {
   MenuTrigger,
 } from "@/components/ui/menu";
 import { Meter } from "@/components/ui/meter";
-import { UI_SCOPE } from "@/components/ui/scope";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardBody, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
@@ -49,7 +45,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { contrastRatio, parseDesignTokens } from "@/lib/contrast";
 import { SPACE_SCALE, TYPE_SCALE } from "@/lib/design-scale";
 import { sampleRunEvents } from "@/lib/sample-run";
-import { Badge, reduceRun } from "@spector/core";
+import { reduceRun } from "@spector/core";
 import { ChevronDown, FileUp, Paperclip } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
@@ -122,15 +118,13 @@ const CORE_TO_STATUS: Record<(typeof STATUS_KINDS)[number], string> = {
   unchecked: "out_of_coverage",
 };
 
-/** Internal reference: the 2026 design system (tokens, type, base components), then the retiring Ink & Glass pieces. */
+/** Internal reference: the design system (tokens, type, base components) and the recorded sample run. */
 export default function DesignPage() {
-  const events = sampleRunEvents();
-  const run = reduceRun(events);
-  const cite = (id: string) => run.citations.find((c) => c.id === id)!;
+  const sample = reduceRun(sampleRunEvents());
 
   return (
     <TooltipProvider>
-      <div className={`${UI_SCOPE} min-h-dvh bg-background text-foreground`}>
+      <div className="min-h-dvh bg-background text-foreground">
         <main className="mx-auto flex max-w-6xl flex-col gap-16 px-5 py-12 sm:px-8">
           <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex flex-col gap-2">
@@ -548,10 +542,22 @@ export default function DesignPage() {
               </div>
             </div>
           </Section>
+
+          <Section title="Sample run" note="Sample: a recording, not a live check. Five citations, one of them an invented case.">
+            <div className="flex flex-col gap-4 rounded-control border border-border bg-card p-5">
+              <p className="text-title font-medium tracking-headline">{bottomLine(sample, true)}</p>
+              <ul className="flex flex-col gap-3">
+                {sample.citations.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <ResultBadge status={resultStatus(c, true)} />
+                    <span className="text-small">{shortCite(c.rawText)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Section>
         </main>
       </div>
-
-      <LegacySections run={run} events={events} cite={cite} />
     </TooltipProvider>
   );
 }
@@ -643,80 +649,6 @@ function Field({ id, message, children }: { id: string; message: string; childre
       <p id={id} className="text-xs text-destructive">
         {message}
       </p>
-    </div>
-  );
-}
-
-/** Ink & Glass, still used by the live app until Task U6. Rendered outside `.spector-ui` so it keeps its own tokens. */
-function LegacySections({
-  run,
-  events,
-  cite,
-}: {
-  run: ReturnType<typeof reduceRun>;
-  events: ReturnType<typeof sampleRunEvents>;
-  cite: (id: string) => ReturnType<typeof reduceRun>["citations"][number];
-}) {
-  return (
-    <div className="border-t border-border bg-bg">
-      <main className="mx-auto flex max-w-3xl flex-col gap-10 px-6 py-12">
-        <header>
-          <h2 className="text-2xl font-semibold">Ink &amp; Glass (retiring)</h2>
-          <p className="text-muted">The current app&apos;s components and tokens. Task U6 removes them.</p>
-        </header>
-
-        <section className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium">Trust badges</h3>
-          <ul className="flex flex-col gap-3">
-            {Badge.options.map((b) => (
-              <li key={b} className="flex items-start gap-3 rounded-[var(--radius-card)] border border-border bg-surface p-4">
-                <TrustBadge badge={b} asOf="Dec 4, 2026" />
-                <span className="text-sm text-muted">{BADGE_DESCRIPTIONS[b].description}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium">Answer with verification (sample)</h3>
-          <article className="flex flex-col gap-3 rounded-[var(--radius-card)] border border-border bg-surface p-5">
-            <VerificationStrip run={run} />
-            <p className="font-serif text-[17px] leading-7">
-              A defendant owes a duty only to people within the zone of foreseeable risk{" "}
-              <CitationChip citation={cite("palsgraf")} />. Your draft quotes Brown on segregated schools{" "}
-              <CitationChip citation={cite("brown")} />, but one word differs from the opinion. Don&apos;t cite Roe as
-              current law <CitationChip citation={cite("roe")} />.
-            </p>
-          </article>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium">Quote diff</h3>
-          <QuoteDiff
-            source="Separate educational facilities are inherently unequal."
-            quoted="Separate educational facilities are always unequal."
-          />
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium">Live panel: sample run</h3>
-          <div className="h-[620px] overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface pt-4">
-            <RunPanel events={events} />
-          </div>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h3 className="text-lg font-medium">Old colour tokens</h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {(["bg", "surface", "surface-2", "text", "muted", "border", "accent"] as const).map((s) => (
-              <div key={s} className="overflow-hidden rounded-xl border border-border">
-                <div className="h-14" style={{ background: `var(--${s})` }} />
-                <p className="bg-surface px-2 py-1 text-xs">{s}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
     </div>
   );
 }

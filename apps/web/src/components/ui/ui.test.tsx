@@ -15,7 +15,6 @@ import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuTrigger
 import { ScrollArea } from "./scroll-area";
 import { Separator } from "./separator";
 import { Skeleton } from "./skeleton";
-import { UI_SCOPE } from "./scope";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 import { Textarea } from "./textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip";
@@ -255,7 +254,6 @@ describe("Tooltip", () => {
     focus(trigger);
     const tip = byRole("tooltip")[0];
     expect(tip.textContent).toBe("Attach a file");
-    expect(tip.closest(`.${UI_SCOPE}`)).not.toBeNull();
   });
 });
 
@@ -291,7 +289,6 @@ describe.each([
 
     const dialog = byRole("dialog")[0];
     expect(dialog).toBeDefined();
-    expect(dialog.closest(`.${UI_SCOPE}`)).not.toBeNull();
     const title = document.getElementById(dialog.getAttribute("aria-labelledby")!)!;
     expect(title.textContent).toBe("Brown v. Board of Education");
     expect(dialog.contains(document.activeElement)).toBe(true);
@@ -335,7 +332,6 @@ describe("Menu", () => {
 
     const menu = byRole("menu")[0];
     expect(menu).toBeDefined();
-    expect(menu.closest(`.${UI_SCOPE}`)).not.toBeNull();
     expect(byRole("menuitemradio", menu)).toHaveLength(2);
     expect(byRole("menuitem", menu)).toHaveLength(2);
     const del = byRole("menuitem", menu)[1];

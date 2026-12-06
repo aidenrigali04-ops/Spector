@@ -75,8 +75,10 @@ function focusedElement(): HTMLElement | null {
  */
 export function usePreviewState(initialTab: PreviewTab = "document", scope: string | null = null): PreviewState {
   const [state, setState] = useState<State>({ open: false, tab: initialTab, openedByUser: false });
-  // The selected citation belongs to `scope` (the run on screen): when the scope changes, it reads as none.
+  // The selected citation belongs to `scope` (the run on screen). When the scope changes the stored
+  // selection is cleared, not just hidden, so reopening an earlier run doesn't bring it back.
   const [selection, setSelection] = useState<{ id: string | null; scope: string | null }>({ id: null, scope });
+  if (selection.scope !== scope) setSelection({ id: null, scope });
   const scopeRef = useRef(scope);
   useEffect(() => {
     scopeRef.current = scope;

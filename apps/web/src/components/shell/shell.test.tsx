@@ -356,6 +356,23 @@ describe("preview state", () => {
     expect(preview.selectedCitationId).toBeNull();
   });
 
+  it("doesn't bring back a citation selected in an earlier visit when a run is reopened", () => {
+    function Scoped({ scope }: { scope: string | null }) {
+      const state = usePreviewState("document", scope);
+      useEffect(() => {
+        preview = state;
+      });
+      return null;
+    }
+    mount(<Scoped scope="run_1" />);
+    act(() => preview.selectCitation("c2"));
+    act(() => root!.render(<Scoped scope="run_2" />));
+    act(() => root!.render(<Scoped scope="run_1" />));
+    expect(preview.selectedCitationId).toBeNull();
+    act(() => preview.selectCitation("c3"));
+    expect(preview.selectedCitationId).toBe("c3");
+  });
+
   it("selects a citation for the Sources tab", () => {
     mount();
     expect(preview.selectedCitationId).toBeNull();

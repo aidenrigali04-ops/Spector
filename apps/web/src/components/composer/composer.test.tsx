@@ -605,5 +605,6 @@ describe("fix round 1", () => {
     } finally {
       local.mockRestore();
     }
-  });
+    // Slow on a busy machine (it paces a paste, a file, a mode change and two sends): 5s was not enough once.
+  }, 20_000);
 });

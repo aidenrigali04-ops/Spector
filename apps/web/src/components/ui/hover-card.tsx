@@ -4,7 +4,6 @@ import { cn } from "@/lib/cn";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { MENU_SURFACE } from "./menu";
-import { UI_SCOPE } from "./scope";
 
 /**
  * A rich preview on hover and keyboard focus, e.g. a citation's status, reason and passage. Built on the
@@ -23,7 +22,6 @@ export function HoverCardContent({ className, sideOffset = 8, children, ...props
         sideOffset={sideOffset}
         collisionPadding={16}
         className={cn(
-          UI_SCOPE,
           MENU_SURFACE,
           "z-50 flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2 p-4 text-small",
           "animate-[fade-in_120ms_ease-out] motion-reduce:animate-none",

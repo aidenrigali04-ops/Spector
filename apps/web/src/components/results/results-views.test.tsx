@@ -61,7 +61,7 @@ function viewOf(specs: CiteSpec[], opts?: { failed?: boolean; running?: boolean 
   return reduceRun(runEvents(specs, opts));
 }
 
-/** The results inside the real frame, as /internal/new has them. */
+/** The results inside the real frame, as the home page has them. */
 function Results({
   view,
   text = null,

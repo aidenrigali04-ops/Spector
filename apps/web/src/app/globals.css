@@ -1,85 +1,16 @@
 @import "tailwindcss";
 
 /*
- * Spector design tokens: Ink & Glass (UI-PLAN.md §4).
- * Near-monochrome ink on white (the OpenAI restraint). One brand color, Spector Blue #3366EE, taken
- * from the logo and used as the accent, the way Claude's mark color is its accent. It appears only on
- * the primary action and when Spector is working (send, live, thinking). No gradients.
- * Trust colors (verified / caution / unverified / out-of-coverage) are reserved for citation status
- * and must never be used decoratively.
- */
-:root {
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f3f4f7;
-  --text: #0b0f1c;
-  --muted: #5d6474;
-  --border: #e6e8ee;
-  --accent: #3366ee;
-  --accent-fg: #ffffff;
-  --ring: #3366ee33;
-
-  --trust-verified: #0c7a57;
-  --trust-verified-bg: #e3f5ee;
-  --trust-caution: #9c5800;
-  --trust-caution-bg: #fff3df;
-  --trust-unverified: #c0271b;
-  --trust-unverified-bg: #fdebe9;
-  --trust-grey: #5d6474;
-  --trust-grey-bg: #f0f1f4;
-
-  --rail-bg: #f7f8fa;
-  --rail-fg: var(--text);
-  --rail-muted: var(--muted);
-  --rail-hover: #eceef2;
-  --rail-border: var(--border);
-}
-
-/* Dark: the same ink, inverted. Neutral, not navy, so Spector Blue and the trust colors carry the meaning. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0f14;
-    --surface: #14171e;
-    --surface-2: #1b1f28;
-    --text: #eceef3;
-    --muted: #9198a8;
-    --border: #272c37;
-    --accent: #7ea2ff;
-    --accent-fg: #0b0f1c;
-    --ring: #7ea2ff40;
-
-    --trust-verified: #45d39d;
-    --trust-verified-bg: #0e2c24;
-    --trust-caution: #f3b558;
-    --trust-caution-bg: #33270f;
-    --trust-unverified: #ff7d72;
-    --trust-unverified-bg: #3b1519;
-    --trust-grey: #a3a9b8;
-    --trust-grey-bg: #1f232d;
-
-    --rail-bg: #101319;
-    --rail-hover: #1b1f28;
-    --rail-border: #20242e;
-  }
-}
-
-/*
- * Spector design system, 2026 (Phase A, Task U1). Light, precise, airy; one confident blue; hairline
- * borders; 10px radius; Plus Jakarta Sans. Token names follow shadcn/ui.
- *
- * Scoped to `.spector-ui` until Task U6 retires Ink & Glass above. Three names collide with the old
- * system and mean something different there (`--muted` is grey text in Ink & Glass, a background
- * here; `--ring` is a translucent halo there, a solid focus colour here; `--accent` is the brand
- * blue there, a hover surface here), so the new set cannot live on :root yet. Wrap every new
- * surface in `.spector-ui`; the overlay components in components/ui add it to their portals.
- * U6: change the selector to :root and delete the old block.
+ * Spector design system. Light, precise, airy; one confident blue; hairline borders; 10px radius;
+ * Plus Jakarta Sans. Token names follow shadcn/ui. The tokens live on :root, so every surface, and
+ * every portalled overlay, reads them with no wrapper class. docs/UI-PLAN.md describes the system.
  *
  * Each token is `light-dark(light, dark)`, so `color-scheme` picks the theme (it follows the OS from
  * <html>). Keep values as plain hex: src/lib/contrast.test.ts parses this block and checks every
  * text pair at 4.5:1 and the focus ring and field edges at 3:1, in both themes.
  */
 /* @tokens:start */
-.spector-ui {
+:root {
   --background: light-dark(#fbfdfe, #0b1017);
   --foreground: light-dark(#0c121a, #e8edf3);
   --card: light-dark(#ffffff, #121821);
@@ -137,7 +68,7 @@
  */
 /* @fallback:start */
 @supports not (color: light-dark(white, black)) {
-  .spector-ui {
+  :root {
     --background: #fbfdfe;
     --foreground: #0c121a;
     --card: #ffffff;
@@ -178,31 +109,21 @@
 }
 /* @fallback:end */
 
-/* In the base layer so utilities on the same element (e.g. a tooltip's text-background) still win. */
-@layer base {
-  .spector-ui {
-    --radius: 10px;
-    font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
-    color: var(--foreground);
-  }
+:root {
+  --radius: 10px;
 }
 
 /*
- * Force a theme; otherwise the OS decides. Only a class on <html> or <body> also reaches portalled
- * overlays (tooltips, menus, dialogs render at the end of <body>); a class on a wrapper or on the
- * scope element itself affects that subtree only. The design page's switch sets it on <html>.
+ * Force a theme; otherwise the OS decides. The class goes on <html> (the design page's switch does
+ * this), which reaches portalled overlays too.
  */
-.spector-ui.light,
-.light .spector-ui {
+html.light {
   color-scheme: light;
 }
-.spector-ui.dark,
-.dark .spector-ui {
+html.dark {
   color-scheme: dark;
 }
 
-/* New-system utilities. Names that also exist above (muted, border, ring, accent) map to the same
-   variable, which resolves to the new value inside `.spector-ui` and the old one outside it. */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -215,7 +136,9 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
@@ -223,7 +146,9 @@
   --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-border: var(--border);
   --color-input: var(--input);
+  --color-ring: var(--ring);
 
   --color-status-verified: var(--status-verified);
   --color-status-verified-bg: var(--status-verified-bg);
@@ -238,7 +163,9 @@
   --color-status-unchecked-bg: var(--status-unchecked-bg);
   --color-status-unchecked-fg: var(--status-unchecked-fg);
 
-  --font-ui: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  /* The display serif: the first-run greeting only. */
+  --font-serif: var(--font-source-serif);
   /* Headlines: weight 500 (font-medium) with tracking-headline. */
   --tracking-headline: -0.035em;
   /* Buttons, cards and inputs: rounded-control. */
@@ -279,65 +206,18 @@
   --shadow-halo: 0 0 0 4px color-mix(in srgb, var(--ring) 22%, transparent), 0 1px 2px rgb(12 18 26 / 0.04), 0 6px 20px rgb(12 18 26 / 0.07);
 }
 
-@theme inline {
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-text: var(--text);
-  --color-muted: var(--muted);
-  --color-border: var(--border);
-  --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
-  --color-ring: var(--ring);
-  --color-rail-fg: var(--rail-fg);
-  --color-rail-muted: var(--rail-muted);
-  --color-rail-hover: var(--rail-hover);
-  --color-rail-border: var(--rail-border);
-
-  --color-trust-verified: var(--trust-verified);
-  --color-trust-verified-bg: var(--trust-verified-bg);
-  --color-trust-caution: var(--trust-caution);
-  --color-trust-caution-bg: var(--trust-caution-bg);
-  --color-trust-unverified: var(--trust-unverified);
-  --color-trust-unverified-bg: var(--trust-unverified-bg);
-  --color-trust-grey: var(--trust-grey);
-  --color-trust-grey-bg: var(--trust-grey-bg);
-
-  --font-sans: var(--font-inter);
-  --font-serif: var(--font-source-serif);
-
-  --radius-pill: 28px;
-  --radius-card: 20px;
-}
-
 html {
   color-scheme: light dark;
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
-}
-
-/* A 44px touch target around a smaller control (UI-PLAN.md §11), without changing how it looks. */
-@utility touch-target {
-  position: relative;
-  &::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    right: 0;
-    left: 0;
-    height: max(100%, 44px);
-    transform: translateY(-50%);
-  }
+  background: var(--background);
+  color: var(--foreground);
 }
 
 /*
- * The 2026 components' touch target: at least 44 × 44px, centred on the control, without changing
- * how it looks (WCAG 2.5.8 and the 44px rule in the constraints). Ink & Glass's touch-target above
- * only guarantees the height; it stays as it is until U6 so old screens don't change.
- * ui.test.tsx reads this rule and fails if either side drops below 44px.
+ * A touch target of at least 44 × 44px, centred on the control, without changing how it looks
+ * (WCAG 2.5.8 and the 44px rule). ui.test.tsx reads this rule and fails if either side drops below 44px.
  */
 @utility tap-target {
   position: relative;
@@ -378,24 +258,6 @@ body {
   }
 }
 
-/* "Thinking" shimmer: a highlight sweeping across the text, only while the Brain is working. */
-@keyframes spector-shimmer {
-  from {
-    background-position: -200% 0;
-  }
-  to {
-    background-position: 200% 0;
-  }
-}
-
-.thinking-shimmer {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--accent) 50%, var(--muted) 65%, var(--muted) 100%);
-  background-size: 200% 100%;
-  background-clip: text;
-  color: transparent;
-  animation: spector-shimmer 2.4s linear infinite;
-}
-
 /* Popovers and menus: a short fade so the change is visible, never decorative. */
 @keyframes fade-in {
   from {
@@ -414,9 +276,5 @@ body {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
-  }
-  .thinking-shimmer {
-    animation: none;
-    color: var(--muted);
   }
 }

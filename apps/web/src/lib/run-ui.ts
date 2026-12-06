@@ -1,15 +1,7 @@
-import {
-  isPartlyVerified,
-  sortCitationsForReview,
-  type Badge,
-  type CitationView,
-  type RunEvent,
-  type RunView,
-} from "@spector/core";
+import type { RunEvent, RunView } from "@spector/core";
 
 /**
- * Pure view logic for a cite-check run in the app: status text, row kinds, the problems list and the
- * copy for start errors. Browser-safe and kept out of the components so it can be tested.
+ * Pure view logic for a cite-check run in the app: status text, phase and the copy for start errors. Browser-safe and kept out of the components so it can be tested.
  */
 
 export type RunSource = "sample" | "live";
@@ -125,53 +117,6 @@ export function runProblem(view: RunView, live: LiveState): RunProblem | null {
     default:
       return { title: "This check ended before it finished.", detail: KEPT_COPY, action: "restart" };
   }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Rows
-
-export type RowKind = Badge | "partly_verified" | "pending" | "unfinished";
-
-/**
- * Labels for the row kinds that aren't a badge. Badges use the trust badge's own label; the grey badge
- * reads "Unchecked" (R49), whether the citation is a statute, past the run's limit or outside coverage.
- */
-export const ROW_LABELS = {
-  partly_verified: "Partly verified",
-  pending: "Checking",
-  unfinished: "Not finished",
-} as const satisfies Partial<Record<RowKind, string>>;
-
-/** How a row reads. `settled`: the run is over, so a row with no badge will not get one. */
-export function rowKind(c: CitationView, settled: boolean): RowKind {
-  if (c.badge === undefined) return settled ? "unfinished" : "pending";
-  if (isPartlyVerified(c)) return "partly_verified";
-  return c.badge;
-}
-
-function formatDay(iso: string): string | null {
-  const date = new Date(`${iso}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
-}
-
-/** "Dec 4, 2026": the date a verified citation's treatment was checked as of (audit 2). */
-export function verifiedAsOf(c: CitationView): string | null {
-  if (c.badge !== "verified") return null;
-  const m = /as of (\d{4}-\d{2}-\d{2})/.exec(c.checks.treatment?.reason ?? "");
-  return m ? formatDay(m[1]!) : null;
-}
-
-/** Problems, then what needs review, each in found order: the list under a finished run's summary. */
-export function problemCitations(view: RunView): CitationView[] {
-  return sortCitationsForReview(view.citations).filter((c) => c.badge === "unverified" || c.badge === "caution");
-}
-
-/** Each citation's pin cite, as the document gave it. */
-export function pinCites(events: readonly RunEvent[]): Map<string, string> {
-  const pins = new Map<string, string>();
-  for (const e of events) if (e.type === "citation_extracted" && e.pinCite) pins.set(e.citationId, e.pinCite);
-  return pins;
 }
 
 /** When the run was checked: its `run_completed` time, else its latest event's. */

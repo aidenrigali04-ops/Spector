@@ -5,7 +5,6 @@ import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
 import { buttonClasses } from "./button";
-import { UI_SCOPE } from "./scope";
 
 /**
  * A modal dialog, and the Sheet: the same dialog sliding in from an edge (the citation preview on a
@@ -22,7 +21,7 @@ export const SheetClose = DialogPrimitive.Close;
 function Overlay() {
   return (
     <DialogPrimitive.Overlay
-      className={cn(UI_SCOPE, "fixed inset-0 z-50 bg-[rgb(12_18_26/0.32)] animate-[fade-in_150ms_ease-out]")}
+      className={cn("fixed inset-0 z-50 bg-[rgb(12_18_26/0.32)] animate-[fade-in_150ms_ease-out]")}
     />
   );
 }
@@ -53,7 +52,6 @@ export function DialogContent({ className, children, showClose = true, ...props 
       <Overlay />
       <DialogPrimitive.Content
         className={cn(
-          UI_SCOPE,
           PANEL,
           "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[14px] p-6",
           "animate-[fade-in_150ms_ease-out]",
@@ -85,7 +83,7 @@ export function SheetContent({ side = "right", className, children, showClose = 
       <Overlay />
       <DialogPrimitive.Content
         data-side={side}
-        className={cn(UI_SCOPE, PANEL, "overflow-y-auto p-6", SIDES[side], className)}
+        className={cn(PANEL, "overflow-y-auto p-6", SIDES[side], className)}
         {...props}
       >
         {children}

@@ -4,7 +4,6 @@ import { cn } from "@/lib/cn";
 import { Check } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
 import type { ComponentProps, ReactNode } from "react";
-import { UI_SCOPE } from "./scope";
 
 /**
  * A dropdown menu (Radix DropdownMenu). Opens with Enter, Space or ↓ on the trigger; arrow keys move;
@@ -35,7 +34,6 @@ export function MenuContent({ className, sideOffset = 6, align = "start", ...pro
         sideOffset={sideOffset}
         align={align}
         className={cn(
-          UI_SCOPE,
           MENU_SURFACE,
           "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto animate-[fade-in_120ms_ease-out]",
           className,

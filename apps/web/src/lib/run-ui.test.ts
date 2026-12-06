@@ -5,10 +5,6 @@ import {
   formatBytes,
   isIncomplete,
   NETWORK_ERROR_COPY,
-  pinCites,
-  problemCitations,
-  rowKind,
-  ROW_LABELS,
   fileProblem,
   retryUnavailableCopy,
   runAnnouncement,
@@ -19,7 +15,6 @@ import {
   runStatusText,
   START_FAILED_COPY,
   startErrorCopy,
-  verifiedAsOf,
   type LiveState,
 } from "./run-ui";
 
@@ -140,85 +135,6 @@ describe("isIncomplete and runProblem", () => {
   });
 });
 
-describe("rowKind", () => {
-  it("statutes and over-limit citations are 'Unchecked', not a failure (R49)", () => {
-    const view = reduceRun(
-      log([
-        START,
-        found("s1", "42 U.S.C. § 1983", { authorityKind: "statute" }),
-        ...allSix("s1", "out_of_coverage", "Statutes and record cites aren't checked yet"),
-        { type: "badge_assigned", citationId: "s1", badge: "out_of_coverage" },
-        found("c9", "Doe v. Roe, 1 F.4th 1"),
-        ...allSix("c9", "out_of_coverage", "Not checked: this run's limit is 30 citations"),
-        { type: "badge_assigned", citationId: "c9", badge: "out_of_coverage" },
-      ]),
-    );
-    expect(view.citations.map((c) => rowKind(c, false))).toEqual(["out_of_coverage", "out_of_coverage"]);
-    expect(Object.values(ROW_LABELS).join(" ")).not.toMatch(/not covered|not checked/i);
-  });
-
-  it("grey citations that passed what Spector could check are 'Partly verified'", () => {
-    const view = reduceRun(
-      log([
-        START,
-        found("c1", "Brown v. Board of Education, 347 U.S. 483"),
-        ...checks("c1", {
-          existence: ["pass", "Found"],
-          metadata: ["pass", "Match"],
-          pin_cite: ["not_applicable", "No pin"],
-          quote_fidelity: ["not_applicable", "No quote"],
-          proposition_support: ["pass", "Supported"],
-          treatment: ["out_of_coverage", "Treatment checks cover federal cases first"],
-        }),
-        { type: "badge_assigned", citationId: "c1", badge: "out_of_coverage" },
-      ]),
-    );
-    expect(rowKind(view.citations[0]!, false)).toBe("partly_verified");
-  });
-
-  it("an unbadged row is 'Checking' while the run goes and 'Not finished' once it has stopped", () => {
-    const c3 = reduceRun(RUNNING).citations[2]!;
-    expect(rowKind(c3, false)).toBe("pending");
-    expect(rowKind(c3, true)).toBe("unfinished");
-    expect(ROW_LABELS.unfinished).toBe("Not finished");
-  });
-
-  it("badged rows keep their badge", () => {
-    const [c1, c2] = reduceRun(RUNNING).citations;
-    expect(rowKind(c1!, false)).toBe("verified");
-    expect(rowKind(c2!, false)).toBe("unverified");
-  });
-});
-
-describe("verifiedAsOf", () => {
-  it("reads the treatment date of a verified citation", () => {
-    expect(verifiedAsOf(reduceRun(RUNNING).citations[0]!)).toBe("Dec 4, 2026");
-  });
-  it("is null for anything not verified or with no date", () => {
-    expect(verifiedAsOf(reduceRun(RUNNING).citations[1]!)).toBeNull();
-  });
-});
-
-describe("problemCitations", () => {
-  it("lists problems, then what needs review, in found order within each", () => {
-    const view = reduceRun(
-      log([
-        START,
-        found("a", "A v. B, 1 F.3d 1"),
-        found("b", "C v. D, 2 F.3d 2"),
-        found("c", "E v. F, 3 F.3d 3"),
-        found("d", "G v. H, 4 F.3d 4"),
-        { type: "badge_assigned", citationId: "a", badge: "caution" },
-        { type: "badge_assigned", citationId: "b", badge: "unverified" },
-        { type: "badge_assigned", citationId: "c", badge: "verified" },
-        { type: "badge_assigned", citationId: "d", badge: "unverified" },
-        { type: "run_completed", durationMs: 1 },
-      ]),
-    );
-    expect(problemCitations(view).map((c) => c.id)).toEqual(["b", "d", "a"]);
-  });
-});
-
 describe("startErrorCopy", () => {
   it("404 means checks are off: keep the sample", () => {
     expect(startErrorCopy(404, "Not found")).toEqual({ kind: "disabled" });
@@ -271,11 +187,6 @@ describe("small helpers", () => {
     expect(checkedAt(events)).toBe(events[1]!.at);
     expect(checkedAt(RUNNING)).toBe(RUNNING.at(-1)!.at);
     expect(checkedAt([])).toBeNull();
-  });
-
-  it("pinCites reads each citation's pin cite from the log", () => {
-    expect(pinCites(RUNNING).get("c1")).toBe("495");
-    expect(pinCites(RUNNING).has("c2")).toBe(false);
   });
 });
 

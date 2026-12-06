@@ -1,16 +1,17 @@
 import { stepsFromEvents } from "@/lib/check-session";
-import { progressText, runStatusText, type LiveState } from "@/lib/run-ui";
+import { progressText, runPhase, runStatusText, type LiveState } from "@/lib/run-ui";
 import type { RunEvent, RunView } from "@spector/core";
-import { Check, LoaderCircle } from "lucide-react";
+import { Check, Clock3, LoaderCircle } from "lucide-react";
 
 /**
- * A plain list of the run's stages for the Steps tab, with "N of M checked" and the run's status in
- * words. A stop-gap: U5 replaces it with the real timeline.
+ * A plain list of the run's stages for the Steps tab, with "N of M checked" and the run's status in words.
  */
 export function RunSteps({ events, view, live }: { events: readonly RunEvent[]; view: RunView; live: LiveState }) {
   const steps = stepsFromEvents(events);
   const settled = view.status === "done" || view.status === "failed" || live.connection === "closed";
   const progress = progressText(view);
+  // Only live checking turns. While reconnecting a running stage holds still, as the badges do.
+  const reconnecting = runPhase(view, live) === "reconnecting";
   return (
     <div className="flex flex-col gap-4">
       <p className="text-body font-medium">{runStatusText(view, "live", live)}</p>
@@ -25,6 +26,8 @@ export function RunSteps({ events, view, live }: { events: readonly RunEvent[]; 
               <li key={s.step} className="flex items-baseline gap-2 border-b border-border py-3 text-small">
                 {s.state === "done" ? (
                   <Check aria-hidden className="size-4 shrink-0 self-center text-success" />
+                ) : reconnecting ? (
+                  <Clock3 aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />
                 ) : (
                   <LoaderCircle
                     aria-hidden
