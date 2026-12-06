@@ -8,7 +8,7 @@ import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
 import type { CheckInput } from "@/lib/check-session";
-import { checkedAt, runStatusText } from "@/lib/run-ui";
+import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { RotateCcw } from "lucide-react";
@@ -26,20 +26,20 @@ import { WIDE_QUERY } from "./use-layout";
  */
 export function CheckWorkspace() {
   const session = useCheckSession();
-  const preview = usePreviewState();
-  const [composerKey, setComposerKey] = useState(0);
   const { run } = session;
+  // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
+  const preview = usePreviewState("document", run?.id ?? null);
+  const [composerKey, setComposerKey] = useState(0);
   // The run is over (finished or not): a citation with no badge now won't get one.
   const settled = session.phase === "done" || session.phase === "incomplete";
+  // Only live checking animates; while reconnecting, pending citations hold still.
+  const live = session.phase === "checking";
 
   async function start(input: CheckInput) {
     const started = await session.start(input);
     // Beside the chat on a wide screen; never as a sheet the person didn't ask for. An automatic show
     // keeps the tab the person is reading (Sources, Document) and opens Steps only when closed or on it.
-    if (started) {
-      preview.selectCitation(null);
-      preview.show("steps");
-    }
+    if (started) preview.show("steps");
     return started;
   }
 
@@ -75,8 +75,8 @@ export function CheckWorkspace() {
       sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open, ready: session.ready }}
       previewContent={{
         steps: run ? <RunSteps events={session.events} view={session.view} live={session.live} /> : undefined,
-        document: run ? <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} /> : undefined,
-        sources: run ? <SourceView view={session.view} settled={settled} checkedAt={checkedAt(session.events)} /> : undefined,
+        document: run ? <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} /> : undefined,
+        sources: run ? <SourceView view={session.view} settled={settled} live={live} /> : undefined,
       }}
     >
       <ChatColumn

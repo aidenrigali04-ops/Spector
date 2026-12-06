@@ -62,7 +62,22 @@ describe("misquoteDiff", () => {
 describe("treatmentProvenance", () => {
   it("gives the as-of date and the data source", () => {
     const view = reduceRun(runEvents([cite("a", "verified")]));
-    expect(treatmentProvenance(view.citations[0]!, null)).toEqual({ date: "Dec 6, 2026", source: "CourtListener" });
+    expect(treatmentProvenance(view.citations[0]!)).toEqual({ date: "Dec 6, 2026", source: "CourtListener" });
+  });
+
+  it("gives nothing for a check that couldn't finish, and never borrows the run's date", () => {
+    const view = reduceRun(runEvents([cite("u", "treatment_unclear"), cite("p", "partly")]));
+    expect(treatmentProvenance(view.citations[0]!)).toBeNull();
+    expect(treatmentProvenance(view.citations[1]!)).toBeNull();
+  });
+});
+
+describe("partly verified, narrowly", () => {
+  it("is Verified only when the overruled-or-questioned check is the one that didn't run", () => {
+    const view = reduceRun(runEvents([cite("p", "partly"), cite("q", "pin_uncovered")]));
+    expect(resultStatus(view.citations[0]!, true).word).toBe("Verified");
+    expect(resultStatus(view.citations[1]!, true)).toEqual({ kind: "unchecked", word: "Unchecked" });
+    expect(bottomLine(view, true)).toBe("1 of 2 citations verified. 1 unchecked.");
   });
 });
 

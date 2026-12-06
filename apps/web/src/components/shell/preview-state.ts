@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 export type PreviewTab = "document" | "sources" | "steps";
 
@@ -68,12 +68,21 @@ function focusedElement(): HTMLElement | null {
 }
 
 /**
+ * `scope`: the run on screen. The selected citation belongs to it and reads as none once it changes.
+ *
  * The preview's open state and tab. Create it in the page, pass it to AppFrame. Every action is a
  * functional update, so the callbacks are stable and a late call from an old render can't undo a newer one.
  */
-export function usePreviewState(initialTab: PreviewTab = "document"): PreviewState {
+export function usePreviewState(initialTab: PreviewTab = "document", scope: string | null = null): PreviewState {
   const [state, setState] = useState<State>({ open: false, tab: initialTab, openedByUser: false });
-  const [selectedCitationId, setSelectedCitationId] = useState<string | null>(null);
+  // The selected citation belongs to `scope` (the run on screen): when the scope changes, it reads as none.
+  const [selection, setSelection] = useState<{ id: string | null; scope: string | null }>({ id: null, scope });
+  const scopeRef = useRef(scope);
+  useEffect(() => {
+    scopeRef.current = scope;
+  }, [scope]);
+  const selectedCitationId = selection.scope === scope ? selection.id : null;
+  const setSelectedCitationId = useCallback((id: string | null) => setSelection({ id, scope: scopeRef.current }), []);
   const opener = useRef<HTMLElement | null>(null);
   const [citationRequest, setCitationRequest] = useState(0);
   const citationFocus = useRef(false);
@@ -95,7 +104,7 @@ export function usePreviewState(initialTab: PreviewTab = "document"): PreviewSta
       setCitationRequest((n) => n + 1);
       show("sources", { user: true });
     },
-    [show],
+    [show, setSelectedCitationId],
   );
 
   const takeCitationFocus = useCallback(() => {
@@ -138,7 +147,7 @@ export function usePreviewState(initialTab: PreviewTab = "document"): PreviewSta
       takeCitationFocus,
       takeOpener,
     }),
-    [state, selectedCitationId, citationRequest, show, close, toggle, setTab, openCitation, takeCitationFocus, takeOpener],
+    [state, selectedCitationId, citationRequest, show, close, toggle, setTab, setSelectedCitationId, openCitation, takeCitationFocus, takeOpener],
   );
 }
 

@@ -2,7 +2,16 @@ import type { Badge, CheckKind, CheckOutcome, RunEvent } from "@spector/core";
 
 /** Test fixtures for the results: a run's events from a short list of citations of each kind. */
 
-export type CiteKind = "verified" | "partly" | "not_found" | "mismatch" | "review" | "unchecked" | "pending";
+export type CiteKind =
+  | "verified"
+  | "partly"
+  | "pin_uncovered"
+  | "treatment_unclear"
+  | "not_found"
+  | "mismatch"
+  | "review"
+  | "unchecked"
+  | "pending";
 
 export interface CiteSpec {
   id: string;
@@ -38,6 +47,14 @@ function checksFor(kind: CiteKind): { checks: [CheckKind, CheckOutcome, string, 
       return {
         checks: replace("treatment", "out_of_coverage", "State cases are outside the treatment search."),
         badge: "out_of_coverage",
+      };
+    case "pin_uncovered":
+      // Everything passed, treatment included, but the pin cite couldn't be checked.
+      return { checks: replace("pin_cite", "out_of_coverage", "The source has no page numbers."), badge: "out_of_coverage" };
+    case "treatment_unclear":
+      return {
+        checks: replace("treatment", "uncertain", "Treatment couldn't be checked: CourtListener isn't available right now"),
+        badge: "caution",
       };
     case "not_found":
       return { checks: [["existence", "fail", "No case with this citation was found."]], badge: "unverified" };

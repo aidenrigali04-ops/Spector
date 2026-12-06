@@ -1,7 +1,6 @@
 import type { StatusKind } from "@/components/ui/badge";
 import {
   CHECK_KINDS,
-  CHECK_LABELS,
   citationStatusWord,
   decidingReason,
   isPartlyVerified,
@@ -43,21 +42,24 @@ const KIND_OF_WORD: Record<StatusWord, StatusKind> = {
   Unchecked: "unchecked",
 };
 
-/** The checks a partly verified citation couldn't run, worded for the note under "Verified". */
-function notRunNote(c: CitationView): string {
-  if (c.checks.treatment?.outcome === "out_of_coverage") return PARTLY_VERIFIED_NOTE;
-  const kind = CHECK_KINDS.find((k) => c.checks[k]?.outcome === "out_of_coverage");
-  return kind ? `${CHECK_LABELS[kind]} check not run` : PARTLY_VERIFIED_NOTE;
+/**
+ * Partly verified, shown as "Verified": core's `isPartlyVerified`, narrowed to the one case where the only
+ * check that didn't run is the overruled-or-questioned (treatment) check. Any other check out of coverage
+ * (pin cite, quote…) keeps core's own word, Unchecked.
+ */
+export function isVerifiedButTreatmentNotRun(c: CitationView): boolean {
+  if (!isPartlyVerified(c) || c.checks.treatment?.outcome !== "out_of_coverage") return false;
+  return CHECK_KINDS.every((k) => k === "treatment" || c.checks[k]?.outcome !== "out_of_coverage");
 }
 
 /**
- * A citation's status. Partly verified (core's `isPartlyVerified`: everything Spector could check passed,
- * one check couldn't run) reads "Verified" with the check that didn't run on a second line, not "Unchecked".
- * `settled`: the run is over, so a citation with no badge will not get one ("Not finished").
+ * A citation's status: core's status word, except that a citation whose only unrun check is the
+ * overruled-or-questioned check reads "Verified" with that on a second line. `settled`: the run is over,
+ * so a citation with no badge will not get one ("Not finished").
  */
 export function resultStatus(c: CitationView, settled: boolean): ResultStatus {
   if (c.badge === undefined) return settled ? { kind: "unfinished", word: UNFINISHED_WORD } : { kind: "pending", word: PENDING_WORD };
-  if (isPartlyVerified(c)) return { kind: "verified", word: statusWord("verified", []), note: notRunNote(c) };
+  if (isVerifiedButTreatmentNotRun(c)) return { kind: "verified", word: statusWord("verified", []), note: PARTLY_VERIFIED_NOTE };
   const word = citationStatusWord(c)!;
   return { kind: KIND_OF_WORD[word], word };
 }
@@ -163,23 +165,38 @@ export function misquoteDiff(c: CitationView): DiffPart[] | null {
 }
 
 function formatDay(iso: string): string | null {
-  const date = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+  const date = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 /**
- * When and where the overruled-or-questioned (treatment) check looked: its "as of" date, else the run's
- * date; CourtListener's citation index, plus the Library of Congress table for Supreme Court cases. Null
- * when the check didn't look anywhere (not run, not applicable, outside coverage).
+ * When and where the overruled-or-questioned (treatment) check looked, only when it finished (passed,
+ * warned or failed) and its reason states the date it was checked "as of". No fallback date: a check that
+ * didn't finish, or doesn't say, shows none. The source is CourtListener's citation index, plus the Library
+ * of Congress table for Supreme Court cases (the engine's reason names that list).
  */
-export function treatmentProvenance(c: CitationView, checkedAt: string | null): { date: string | null; source: string } | null {
+export function treatmentProvenance(c: CitationView): { date: string; source: string } | null {
   const t = c.checks.treatment;
-  if (!t || t.outcome === "out_of_coverage" || t.outcome === "not_applicable") return null;
+  if (!t || (t.outcome !== "pass" && t.outcome !== "warn" && t.outcome !== "fail")) return null;
   const asOf = /as of (\d{4}-\d{2}-\d{2})/.exec(t.reason)?.[1];
-  const date = asOf ? formatDay(asOf) : checkedAt ? formatDay(checkedAt) : null;
+  const date = asOf ? formatDay(asOf) : null;
+  if (!date) return null;
   const loc = /list of overruled decisions|Library of Congress/i.test(t.reason);
   return { date, source: loc ? "Library of Congress table of overruled decisions, CourtListener" : "CourtListener" };
+}
+
+/**
+ * The hover card should carry the citator statement: the result says something about treatment (every
+ * check passed, the treatment check decided it, or it didn't run).
+ */
+export function speaksToTreatment(c: CitationView, settled: boolean): boolean {
+  const status = resultStatus(c, settled);
+  if (status.kind === "pending" || status.kind === "unfinished") return false;
+  if (status.kind === "verified") return true;
+  const t = c.checks.treatment?.reason;
+  const reason = citationReason(c, settled);
+  return Boolean(t && reason.includes(t));
 }
 
 export type DocumentSegment = { text: string } | { text: string; citation: CitationView };

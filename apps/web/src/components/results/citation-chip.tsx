@@ -5,10 +5,10 @@ import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/h
 import { FOCUS_RING } from "@/components/ui/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
-import type { CitationView } from "@spector/core";
-import { CircleDashed, LoaderCircle } from "lucide-react";
+import { NOT_A_CITATOR, type CitationView } from "@spector/core";
+import { CircleDashed, Clock3, LoaderCircle } from "lucide-react";
 import { ResultBadge } from "./result-badge";
-import { citationReason, comparedPassage, resultStatus } from "./results";
+import { citationReason, comparedPassage, resultStatus, speaksToTreatment } from "./results";
 
 const RUN_STATE_TONE = "bg-muted text-muted-foreground";
 
@@ -17,13 +17,14 @@ const RUN_STATE_TONE = "bg-muted text-muted-foreground";
  * hover card). Hover or focus shows the status word, the deciding reason and the compared passage. Click
  * or Enter opens the Sources tab at this citation.
  */
-export function CitationChip({ citation, settled, label }: { citation: CitationView; settled: boolean; label?: string }) {
+/** `live`: the run is checking over an open stream (a pending chip may show the loader); still otherwise. */
+export function CitationChip({ citation, settled, live = false, label }: { citation: CitationView; settled: boolean; live?: boolean; label?: string }) {
   const preview = usePreview();
   const status = resultStatus(citation, settled);
   const reason = citationReason(citation, settled);
   const passage = comparedPassage(citation);
   const ui = status.kind === "pending" || status.kind === "unfinished" ? null : STATUS_UI[status.kind];
-  const Icon = ui?.Icon ?? (status.kind === "pending" ? LoaderCircle : CircleDashed);
+  const Icon = ui?.Icon ?? (status.kind === "pending" ? (live ? LoaderCircle : Clock3) : CircleDashed);
   const text = label ?? citation.rawText;
 
   return (
@@ -56,7 +57,7 @@ export function CitationChip({ citation, settled, label }: { citation: CitationV
       </HoverCardTrigger>
       <HoverCardContent side="top" align="start">
         <span className="self-start">
-          <ResultBadge status={status} withNote />
+          <ResultBadge status={status} withNote live={live} />
         </span>
         {reason ? <p className="text-small">{reason}</p> : null}
         {passage ? (
@@ -64,6 +65,7 @@ export function CitationChip({ citation, settled, label }: { citation: CitationV
             {passage.text}
           </blockquote>
         ) : null}
+        {speaksToTreatment(citation, settled) ? <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p> : null}
         <p className="text-caption text-muted-foreground">Select to open its source.</p>
       </HoverCardContent>
     </HoverCard>

@@ -32,7 +32,8 @@ const PASSAGE_LABEL: Partial<Record<CheckKind, string>> = {
  * word-level difference for a misquote), and when and where the treatment check looked. Without one: the
  * citations to pick from, problems first.
  */
-export function SourceView({ view, settled, checkedAt }: { view: RunView; settled: boolean; checkedAt: string | null }) {
+/** `live`: checking over an open stream, so "Checking" may turn; still while reconnecting. */
+export function SourceView({ view, settled, live = false }: { view: RunView; settled: boolean; live?: boolean }) {
   const preview = usePreview();
   const selected = view.citations.find((c) => c.id === preview.selectedCitationId) ?? null;
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -72,7 +73,7 @@ export function SourceView({ view, settled, checkedAt }: { view: RunView; settle
                 )}
               >
                 <span className="min-w-0 flex-1 truncate text-small font-medium">{shortCite(c.rawText)}</span>
-                <ResultBadge status={resultStatus(c, settled)} />
+                <ResultBadge status={resultStatus(c, settled)} live={live} />
                 <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
               </button>
             </li>
@@ -124,7 +125,7 @@ export function SourceView({ view, settled, checkedAt }: { view: RunView; settle
           </p>
         ) : null}
         <div>
-          <ResultBadge status={status} withNote />
+          <ResultBadge status={status} withNote live={live} />
         </div>
       </div>
 
@@ -146,7 +147,7 @@ export function SourceView({ view, settled, checkedAt }: { view: RunView; settle
             const ui = check ? OUTCOME_UI[check.outcome] : null;
             const Icon = ui?.Icon ?? CircleDashed;
             const word = ui?.word ?? (settled ? "Not finished" : "Checking");
-            const provenance = kind === "treatment" ? treatmentProvenance(selected, checkedAt) : null;
+            const provenance = kind === "treatment" ? treatmentProvenance(selected) : null;
             return (
               <li key={kind} className="flex gap-3 border-b border-border py-3">
                 <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", ui?.tone ?? "text-muted-foreground")} strokeWidth={2.25} />
@@ -158,7 +159,7 @@ export function SourceView({ view, settled, checkedAt }: { view: RunView; settle
                   {check ? <p className="text-small text-muted-foreground">{check.reason}</p> : null}
                   {provenance ? (
                     <p className="text-caption text-muted-foreground">
-                      {[provenance.date ? `As of ${provenance.date}` : null, `Source: ${provenance.source}`].filter(Boolean).join(" · ")}
+                      As of {provenance.date} · Source: {provenance.source}
                     </p>
                   ) : null}
                   {kind === "treatment" && check ? <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p> : null}
@@ -167,7 +168,13 @@ export function SourceView({ view, settled, checkedAt }: { view: RunView; settle
             );
           })}
         </ul>
-        {stopped ? <p className="pt-3 text-small text-muted-foreground">The other checks need a case that exists, so they didn&apos;t run.</p> : null}
+        {stopped ? (
+          <p className="pt-3 text-small text-muted-foreground">
+            {selected.checks.existence?.outcome === "out_of_coverage"
+              ? "This citation is outside what Spector can check, so the other checks didn't run."
+              : "The other checks need a case that exists, so they didn't run."}
+          </p>
+        ) : null}
       </section>
     </article>
   );

@@ -338,6 +338,24 @@ describe("preview state", () => {
     expect(preview.tab).toBe("steps");
   });
 
+  it("clears the selected citation when the run on screen changes (start, Recent, New check)", () => {
+    function Scoped({ scope }: { scope: string | null }) {
+      const state = usePreviewState("document", scope);
+      useEffect(() => {
+        preview = state;
+      });
+      return null;
+    }
+    mount(<Scoped scope="run_1" />);
+    act(() => preview.selectCitation("c2"));
+    expect(preview.selectedCitationId).toBe("c2");
+    act(() => root!.render(<Scoped scope="run_2" />));
+    expect(preview.selectedCitationId).toBeNull();
+    act(() => preview.selectCitation("c5"));
+    act(() => root!.render(<Scoped scope={null} />));
+    expect(preview.selectedCitationId).toBeNull();
+  });
+
   it("selects a citation for the Sources tab", () => {
     mount();
     expect(preview.selectedCitationId).toBeNull();

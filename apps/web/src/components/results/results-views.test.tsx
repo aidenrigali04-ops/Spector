@@ -66,10 +66,13 @@ function Results({
   view,
   text = null,
   pasted = true,
+  live = view.status === "running",
 }: {
   view: RunView;
   text?: string | null;
   pasted?: boolean;
+  /** False while reconnecting. */
+  live?: boolean;
 }) {
   const state = usePreviewState();
   useEffect(() => {
@@ -89,8 +92,8 @@ function Results({
       title="Pasted text"
       sidebar={{ recent: [], activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
       previewContent={{
-        document: <DocumentView text={text} pasted={pasted} view={view} settled={settled} />,
-        sources: <SourceView view={view} settled={settled} checkedAt="2026-12-06T10:00:00.000Z" />,
+        document: <DocumentView text={text} pasted={pasted} view={view} settled={settled} live={live} />,
+        sources: <SourceView view={view} settled={settled} live={live} />,
       }}
     >
       <ChatColumn composer={<textarea aria-label="Brief to check" />} empty={false}>
@@ -263,6 +266,63 @@ describe("source view", () => {
     expect(panel.textContent).toContain("Verified");
     expect(panel.textContent).toContain("Overruled-or-questioned check not run");
     expect(panel.textContent).not.toContain("Unchecked");
+  });
+});
+
+describe("fix round 1", () => {
+  const hoverCardText = async (spec: CiteSpec) => {
+    mount(<Results view={viewOf([spec])} text={null} />);
+    act(() => preview.show("document", { user: true }));
+    const chip = document.querySelector<HTMLElement>("[data-citation-chip]")!;
+    await act(async () => {
+      chip.focus();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    return [...document.querySelectorAll('[data-slot="hover-card"], [data-side]')].map((n) => n.textContent).join(" ");
+  };
+
+  it("puts the citator statement on a chip's card when every check passed", async () => {
+    expect(await hoverCardText(cite("a", "verified"))).toContain(NOT_A_CITATOR);
+  });
+
+  it("puts the citator statement on a chip's card when the treatment check decided it", async () => {
+    expect(await hoverCardText(cite("e", "review"))).toContain(NOT_A_CITATOR);
+  });
+
+  it("leaves it off a card the treatment check had nothing to do with", async () => {
+    expect(await hoverCardText(cite("c", "mismatch"))).not.toContain(NOT_A_CITATOR);
+  });
+
+  it("shows no date or source for a treatment check that couldn't finish", () => {
+    mount(<Results view={viewOf([cite("u", "treatment_unclear")])} />);
+    act(() => preview.openCitation("u"));
+    const panel = document.querySelector('[role="tabpanel"][data-state="active"]')!;
+    expect(panel.textContent).not.toContain("As of");
+    expect(panel.textContent).not.toContain("Source:");
+    expect(panel.textContent).toContain(NOT_A_CITATOR);
+  });
+
+  it("doesn't say the case doesn't exist when it is only outside coverage", () => {
+    mount(<Results view={viewOf([cite("g", "unchecked")])} />);
+    act(() => preview.openCitation("g"));
+    const panel = document.querySelector('[role="tabpanel"][data-state="active"]')!;
+    expect(panel.textContent).not.toContain("need a case that exists");
+    expect(panel.textContent).toContain("outside what Spector can check");
+  });
+
+  it("holds pending citations still while reconnecting, and only turns them while live", () => {
+    const view = viewOf([cite("a", "verified"), cite("b", "pending")], { running: true });
+    mount(<Results view={view} text={null} live={false} />);
+    act(() => preview.show("sources", { user: true }));
+    expect(document.querySelector('[role="tabpanel"][data-state="active"]')!.textContent).toContain("Checking");
+    expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
+    act(() => preview.show("document", { user: true }));
+    expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    mount(<Results view={view} text={null} live />);
+    act(() => preview.show("sources", { user: true }));
+    expect(document.querySelectorAll(".animate-spin").length).toBeGreaterThan(0);
   });
 });
 
