@@ -57,6 +57,25 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
 };
 
 /**
+ * Bluebook (T10) state and territory abbreviations, keyed like `ABBREVIATIONS` but read only from a word
+ * written with its period(s) ("Pa.", "N.Y."): "Pa" or "La" without one is a name. A state abbreviation means
+ * that state and nothing else, so the abbreviation rule (`abbreviates`) is not applied to it: by letters alone
+ * "Miss." would also be "Missouri", "Ala." "Alaska", "Mo." "Montana" and "Wis." "Wilson". "W. Va." is two
+ * words and is joined before this table is read (see `words`).
+ */
+const STATES: Readonly<Record<string, string>> = {
+  ala: "alabama", ariz: "arizona", ark: "arkansas", cal: "california", calif: "california", colo: "colorado",
+  conn: "connecticut", del: "delaware", dc: "district columbia", fla: "florida", ga: "georgia", haw: "hawaii",
+  ill: "illinois", ind: "indiana", kan: "kansas", ky: "kentucky", la: "louisiana", me: "maine", md: "maryland",
+  mass: "massachusetts", mich: "michigan", minn: "minnesota", miss: "mississippi", mo: "missouri",
+  mont: "montana", neb: "nebraska", nev: "nevada", nh: "new hampshire", nj: "new jersey", nm: "new mexico",
+  ny: "new york", nc: "north carolina", nd: "north dakota", okla: "oklahoma", or: "oregon", pa: "pennsylvania",
+  pr: "puerto rico", ri: "rhode island", sc: "south carolina", sd: "south dakota", tenn: "tennessee",
+  tex: "texas", vt: "vermont", va: "virginia", wash: "washington", wva: "west virginia", wis: "wisconsin",
+  wyo: "wyoming",
+};
+
+/**
  * Common-noun plurals whose trailing "s" is ignored when comparing words, so "Servs.", "Serv." and
  * "Services" agree. Together with the single-word abbreviation expansions above this is the only place a
  * plural is folded: folding every word would make "State" match "States" and "William" match "Williams".
@@ -123,7 +142,22 @@ export interface Word {
    * such a word is compared both ways (its expansion, and its letters against a party's initials).
    */
   acronym: boolean;
+  /**
+   * The letters of a word written as an abbreviation (a trailing period, an apostrophe inside it, or the
+   * apostrophe the extractor leaves when it cuts one: "Elec.", "Fed'n", "Dep'"), lowercase, when the
+   * abbreviation rule may read it (see `abbreviates`). Absent for an ordinary word, a single letter, a dotted
+   * run ("N.Y.", "U.S.") and a state abbreviation, which are read only through the tables.
+   */
+  abbrev?: string;
+  /**
+   * A single capital written with a period ("N.", "S.", "E.", "W."): an initial, or the Bluebook form of a
+   * compass word. It stands only for that compass word (`COMPASS`), never for any other word.
+   */
+  initial?: string;
 }
+
+/** The words a single-letter initial may abbreviate ("S. Pac. Co." is "Southern Pacific Co."). */
+const COMPASS: ReadonlySet<string> = new Set(["north", "northern", "south", "southern", "east", "eastern", "west", "western"]);
 
 /** Splits a party name into canonical words, remembering which were written as capitalised acronyms. */
 export function words(name: string): Word[] {
@@ -133,30 +167,98 @@ export function words(name: string): Word[] {
     // ampersand ("Jones & Laughlin") separates two words.
     .replace(/\b([A-Z]{1,3})&([A-Z]{1,3})\b/g, "$1$2")
     .replace(/[̀-ͯ]/g, "")
-    // Periods and apostrophes join letters ("R.R." -> "RR", "Dep't" -> "Dept"); other marks separate words.
-    .replace(/[.'’]/g, "")
-    .replace(/[^A-Za-z0-9]+/g, " ")
+    // "W. Va." is the one state abbreviation written as two words.
+    .replace(/\bW\.\s*Va\./g, "W.Va.")
+    // Periods and apostrophes stay inside a word for now (they say how it was written); other marks
+    // separate words.
+    .replace(/[^A-Za-z0-9.'’]+/g, " ")
     .trim();
   if (!plain) return [];
+  const pieces = plain
+    .split(" ")
+    .map((p) => p.replace(/^[.'’]+/, ""))
+    .filter((p) => /[A-Za-z0-9]/.test(p));
+  const letters = (p: string) => p.replace(/[.'’]/g, "");
   const out: Word[] = [];
-  const raw = plain.split(" ");
-  for (let i = 0; i < raw.length; i++) {
-    const w = raw[i]!;
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i]!;
+    // Periods and apostrophes join letters ("R.R." -> "RR", "Dep't" -> "Dept").
+    const w = letters(piece);
     const lower = w.toLowerCase();
-    if (lower === "et" && raw[i + 1]?.toLowerCase() === "al") {
+    if (lower === "et" && letters(pieces[i + 1] ?? "").toLowerCase() === "al") {
       i += 1;
       continue;
     }
     // A leading "Mr." is a title, not part of who the party is ("Mr. Gatti's, Inc." is also "Gatti's, Inc.").
     // Other titles are kept: "Dr. Pepper" is a name.
     if (lower === "mr" && out.length === 0) continue;
-    const abbreviation = ABBREVIATIONS[lower];
+    const dotted = /^(?:[A-Za-z]{1,2}\.){2,}$/.test(piece);
+    const trailing = /[A-Za-z]\.$/.test(piece) && !dotted;
+    // "Dep't", "Fed'n", "Exam'rs", not a possessive ("Gatti's") or a name ("O'Reilly").
+    const apostrophe = /[A-Za-z]['’][A-Za-z]{1,3}$/.test(piece) && !/['’]s$/i.test(piece);
+    const cut = /[A-Za-z]['’]$/.test(piece);
+    const state = trailing || dotted ? STATES[lower] : undefined;
+    const abbreviation = state ?? ABBREVIATIONS[lower];
     const acronym = w.length >= MIN_ACRONYM && w.length <= MAX_ACRONYM && /^[A-Z]+$/.test(w);
+    const abbrev = !state && !dotted && (trailing || apostrophe || cut) && /^[a-z]{2,}$/.test(lower) ? lower : undefined;
+    const initial = /^[A-Z]\.$/.test(piece) ? lower : undefined;
     for (const token of (abbreviation ?? lower).split(" ")) {
-      if (!DROPPED.has(token)) out.push({ token, raw: lower, acronym });
+      if (!DROPPED.has(token)) out.push({ token, raw: lower, acronym, ...(abbrev ? { abbrev } : {}), ...(initial ? { initial } : {}) });
     }
   }
   return out;
+}
+
+/**
+ * THE ABBREVIATION RULE (ruling R47c). A word written as an abbreviation (`Word.abbrev`: "Wis.", "Elec.",
+ * "Dep't", "Fed'n", "Mut.", "Se.") stands for a word when both hold:
+ *  - they begin with the same letter, and
+ *  - the abbreviation's letters appear in that word in order ("elec" in "electric", "fedn" in "federation",
+ *    "se" in "southeastern"), with at least two letters.
+ * A plural abbreviation is read against the singular ("Cmtys." is "communities": "cmty" in "community").
+ * It applies in both directions: the brief or the source may be the abbreviated side.
+ *
+ * What the rule does not reach is kept in tables: forms of several words ("N.Y.", "U.S.", "W. Va."), forms
+ * that are not their word's letters, the state abbreviations, which name one state only (`STATES`), and a
+ * single-letter compass word ("S. Pac." for "Southern Pacific"; `COMPASS`), since one letter is otherwise an
+ * initial.
+ * Generic words stay generic: "Co." stands for "company" and is never "Colorado" or "Commission".
+ *
+ * RISK. The rule matches any word that holds the letters in order, not only the word meant: "Gen." is also
+ * "Generic", "Bus." is also "Bush", "Nat'l" is also "Natural". A brief abbreviation can therefore pass against
+ * a different word with the same first letter and those letters. Every other word of the party must still be
+ * in the source, the party's anchor must still be named, and the other party must match too, so a wrong case
+ * passes only when its name differs from the right one in such a word alone. The state table closes the
+ * likeliest form of that (two states, or a state and a surname). The test file `citecheck-name-r47.test.ts`
+ * lists the pairs tried against it.
+ */
+export function abbreviates(abbreviation: string, word: string): boolean {
+  if (abbreviation.length < 2 || word.length < abbreviation.length || abbreviation[0] !== word[0]) return false;
+  if (inOrder(abbreviation, word)) return true;
+  if (abbreviation.length > 2 && abbreviation.endsWith("s") && word.endsWith("s")) {
+    const singular = word.endsWith("ies") ? `${word.slice(0, -3)}y` : word.slice(0, -1);
+    return inOrder(abbreviation.slice(0, -1), singular);
+  }
+  return false;
+}
+
+function inOrder(letters: string, word: string): boolean {
+  let at = 0;
+  for (const ch of word) if (ch === letters[at]) at += 1;
+  return at >= letters.length;
+}
+
+/**
+ * Whether a brief word and a source word are the same word: equal after abbreviation expansion and plural
+ * folding, or one an abbreviation of the other under `abbreviates`. A generic word ("Co.", "Inc.") only ever
+ * stands for another generic word.
+ */
+export function wordsAgree(a: Word, b: Word): boolean {
+  if (fold(a.token) === fold(b.token)) return true;
+  if (GENERIC.has(a.token) !== GENERIC.has(b.token)) return false;
+  const compass = (i: Word, w: Word) => i.initial !== undefined && COMPASS.has(w.token) && w.token[0] === i.initial;
+  if (compass(a, b) || compass(b, a)) return true;
+  return (a.abbrev !== undefined && abbreviates(a.abbrev, b.token)) || (b.abbrev !== undefined && abbreviates(b.abbrev, a.token));
 }
 
 /** Lowercase word tokens of a party name, abbreviations expanded, `et al.` and filler words dropped. */
@@ -212,6 +314,8 @@ const ENTITY_WORDS: ReadonlySet<string> = new Set([
   "foundation", "fund", "insurance", "airlines", "airline", "motors", "steel", "oil", "gas", "electric",
   "power", "water", "mining", "coal", "land", "realty", "store", "stores", "district", "office", "bureau",
   "service", "services", "industry", "industries", "group", "holdings", "partners", "associates",
+  // A name ending in one of these is a title, not a person ("Civil Rights Cases" is not Mr. Cases).
+  "cases", "act", "doctrine", "rule", "litigation",
 ]);
 
 /**
@@ -243,46 +347,42 @@ const PREFIXES: ReadonlyArray<readonly string[]> = [
  * "State v. Smith" is "State of Ohio v. Smith"). For a personal name (two or three words, none of them an
  * entity word or generic) the surname counts too.
  */
-function anchorOf(source: Word[]): ReadonlySet<string> {
+function anchorOf(source: Word[]): Word[] {
   const tokens = source.map((w) => w.token);
-  const out = new Set<string>();
   let at = 0;
   for (let again = true; again; ) {
     again = false;
     for (const prefix of PREFIXES) {
       if (at + prefix.length < tokens.length && prefix.every((t, i) => tokens[at + i] === t)) {
-        for (const t of prefix) out.add(fold(t));
         at += prefix.length;
         again = true;
         break;
       }
     }
   }
-  const core = tokens.slice(at);
-  const first = core.find((t) => !GENERIC.has(t));
-  if (first !== undefined) out.add(fold(first));
-  if (core.length >= 2 && core.length <= 3 && core.every((t) => !ENTITY_WORDS.has(fold(t)) && !ENTITY_WORDS.has(t))) {
-    out.add(fold(core[core.length - 1]!));
+  const out = source.slice(0, at);
+  const core = source.slice(at);
+  const first = core.find((w) => !GENERIC.has(w.token));
+  if (first !== undefined) out.push(first);
+  if (core.length >= 2 && core.length <= 3 && core.every((w) => !ENTITY_WORDS.has(fold(w.token)) && !ENTITY_WORDS.has(w.token))) {
+    out.push(core[core.length - 1]!);
   }
   return out;
 }
 
 /**
- * True when every word of `brief` is in `source`, plurals of known nouns aside, AND the brief used the
+ * True when every word of `brief` is in `source` (`wordsAgree`: plurals of known nouns and abbreviations aside), AND the brief used the
  * source party's anchor (see `anchorOf`), so a brief party cannot match on a common word alone ("Industries"
  * is not "Other Industries"). A capitalised acronym (3 to 6 letters) also counts when it equals the initials
  * of the whole other party's words ("NLRB" = National Labor Relations Board), in either direction: it is
  * never matched against part of a name, and it satisfies the anchor.
  */
 export function partyCovered(brief: Word[], source: Word[]): boolean {
-  const sourceTokens = source.map((w) => w.token);
-  const have = new Set(sourceTokens.map(fold));
-
-  const sourceInitials = initials(sourceTokens);
+  const sourceInitials = initials(source.map((w) => w.token));
   const viaAcronym = (w: Word) => w.acronym && w.raw === sourceInitials;
-  if (brief.every((w) => have.has(fold(w.token)) || viaAcronym(w))) {
+  if (brief.every((w) => viaAcronym(w) || source.some((s) => wordsAgree(w, s)))) {
     const anchor = anchorOf(source);
-    return brief.some((w) => viaAcronym(w) || anchor.has(fold(w.token)));
+    return brief.some((w) => viaAcronym(w) || anchor.some((a) => wordsAgree(w, a)));
   }
   // A source party that is just an acronym (generic words aside) covers a brief party spelled out to the
   // same initials.

@@ -1,0 +1,3138 @@
+[
+ {
+  "key": "Wis. Dep't of Revenue v. William Wrigley, Jr., Co.",
+  "text": "The rule is clear. Wis. Dep't of Revenue v. William Wrigley, Jr., Co., 505 U.S. 214 (1992), supports this.",
+  "source": "Wisconsin Department of Revenue v. William Wrigley, Jr., Co.",
+  "other": "Florida Department of Revenue v. Piccadilly Cafeterias, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "505 U.S. 214",
+    "normalized": "505 U.S. 214",
+    "span": {
+     "start": 71,
+     "end": 83
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 90
+    },
+    "fullText": "Wis. Dep't of Revenue v. William Wrigley, Jr., Co., 505 U.S. 214 (1992)",
+    "volume": "505",
+    "reporter": "U.S.",
+    "page": "214",
+    "year": "1992",
+    "court": "scotus",
+    "plaintiff": "Wis. Dep'  Revenue",
+    "defendant": "William Wrigley, Jr., Co."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Fla. Dep't of Revenue v. Piccadilly Cafeterias, Inc.",
+  "text": "See Fla. Dep't of Revenue v. Piccadilly Cafeterias, Inc., 554 U.S. 33 (2008), supports this.",
+  "source": "Florida Department of Revenue v. Piccadilly Cafeterias, Inc.",
+  "other": "National Federation of Independent Business v. Sebelius",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "554 U.S. 33",
+    "normalized": "554 U.S. 33",
+    "span": {
+     "start": 58,
+     "end": 69
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 76
+    },
+    "fullText": "Fla. Dep't of Revenue v. Piccadilly Cafeterias, Inc., 554 U.S. 33 (2008)",
+    "volume": "554",
+    "reporter": "U.S.",
+    "page": "33",
+    "year": "2008",
+    "court": "scotus",
+    "plaintiff": "Fla. Dep'  Revenue",
+    "defendant": "Piccadilly Cafeterias, Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Nat'l Fed'n of Indep. Bus. v. Sebelius",
+  "text": "The rule is clear. See, e.g., Nat'l Fed'n of Indep. Bus. v. Sebelius, 567 U.S. 519 (2012), supports this.",
+  "source": "National Federation of Independent Business v. Sebelius",
+  "other": "American Electric Power Co. v. Connecticut",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "567 U.S. 519",
+    "normalized": "567 U.S. 519",
+    "span": {
+     "start": 70,
+     "end": 82
+    },
+    "fullSpan": {
+     "start": 52,
+     "end": 89
+    },
+    "fullText": "Bus. v. Sebelius, 567 U.S. 519 (2012)",
+    "volume": "567",
+    "reporter": "U.S.",
+    "page": "519",
+    "year": "2012",
+    "court": "scotus",
+    "plaintiff": "Bus.",
+    "defendant": "Sebelius"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Am. Elec. Power Co. v. Connecticut",
+  "text": "Compare Am. Elec. Power Co. v. Connecticut, 564 U.S. 410 (2011), supports this.",
+  "source": "American Electric Power Co. v. Connecticut",
+  "other": "Mutual Life Insurance Co. v. Smith",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "564 U.S. 410",
+    "normalized": "564 U.S. 410",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 18,
+     "end": 63
+    },
+    "fullText": "Power Co. v. Connecticut, 564 U.S. 410 (2011)",
+    "volume": "564",
+    "reporter": "U.S.",
+    "page": "410",
+    "year": "2011",
+    "court": "scotus",
+    "plaintiff": "Power Co.",
+    "defendant": "Connecticut"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mut. Life Ins. Co. v. Smith",
+  "text": "The rule is clear. Mut. Life Ins. Co. v. Smith, 117 U.S. 591 (1886), supports this.",
+  "source": "Mutual Life Insurance Co. v. Smith",
+  "other": "Planned Parenthood of Southeastern Pennsylvania v. Casey",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "117 U.S. 591",
+    "normalized": "117 U.S. 591",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 67
+    },
+    "fullText": "Mut. Life Ins. Co. v. Smith, 117 U.S. 591 (1886)",
+    "volume": "117",
+    "reporter": "U.S.",
+    "page": "591",
+    "year": "1886",
+    "court": "scotus",
+    "plaintiff": "Mut. Life Ins. Co.",
+    "defendant": "Smith"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Planned Parenthood of Se. Pa. v. Casey",
+  "text": "See Planned Parenthood of Se. Pa. v. Casey, 505 U.S. 833 (1992), supports this.",
+  "source": "Planned Parenthood of Southeastern Pennsylvania v. Casey",
+  "other": "Virginia State Board of Pharmacy v. Virginia Citizens Consumer Council, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "505 U.S. 833",
+    "normalized": "505 U.S. 833",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 63
+    },
+    "fullText": "Planned Parenthood of Se. Pa. v. Casey, 505 U.S. 833 (1992)",
+    "volume": "505",
+    "reporter": "U.S.",
+    "page": "833",
+    "year": "1992",
+    "court": "scotus",
+    "plaintiff": "Planned Parenthood  Se. Pa.",
+    "defendant": "Casey"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Va. Pharmacy Bd. v. Va. Citizens Consumer Council, Inc.",
+  "text": "The rule is clear. See, e.g., Va. Pharmacy Bd. v. Va. Citizens Consumer Council, Inc., 425 U.S. 748 (1976), supports this.",
+  "source": "Virginia State Board of Pharmacy v. Virginia Citizens Consumer Council, Inc.",
+  "other": "Pennsylvania State Police v. Suders",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "425 U.S. 748",
+    "normalized": "425 U.S. 748",
+    "span": {
+     "start": 87,
+     "end": 99
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 106
+    },
+    "fullText": "Va. Pharmacy Bd. v. Va. Citizens Consumer Council, Inc., 425 U.S. 748 (1976)",
+    "volume": "425",
+    "reporter": "U.S.",
+    "page": "748",
+    "year": "1976",
+    "court": "scotus",
+    "plaintiff": "Va. Pharmacy Bd.",
+    "defendant": "Va. Citizens Consumer Council, Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Pa. State Police v. Suders",
+  "text": "Compare Pa. State Police v. Suders, 542 U.S. 129 (2004), supports this.",
+  "source": "Pennsylvania State Police v. Suders",
+  "other": "Pennsylvania Board of Probation and Parole v. Scott",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "542 U.S. 129",
+    "normalized": "542 U.S. 129",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 0,
+     "end": 55
+    },
+    "fullText": "Compare Pa. State Police v. Suders, 542 U.S. 129 (2004)",
+    "volume": "542",
+    "reporter": "U.S.",
+    "page": "129",
+    "year": "2004",
+    "court": "scotus",
+    "plaintiff": "Compare Pa. State Police",
+    "defendant": "Suders"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Pa. Bd. of Prob. & Parole v. Scott",
+  "text": "The rule is clear. Pa. Bd. of Prob. & Parole v. Scott, 524 U.S. 357 (1998), supports this.",
+  "source": "Pennsylvania Board of Probation and Parole v. Scott",
+  "other": "California Federal Savings & Loan Association v. Guerra",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "524 U.S. 357",
+    "normalized": "524 U.S. 357",
+    "span": {
+     "start": 55,
+     "end": 67
+    },
+    "fullSpan": {
+     "start": 38,
+     "end": 74
+    },
+    "fullText": "Parole v. Scott, 524 U.S. 357 (1998)",
+    "volume": "524",
+    "reporter": "U.S.",
+    "page": "357",
+    "year": "1998",
+    "court": "scotus",
+    "plaintiff": "Parole",
+    "defendant": "Scott"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Cal. Fed. Sav. & Loan Ass'n v. Guerra",
+  "text": "See Cal. Fed. Sav. & Loan Ass'n v. Guerra, 479 U.S. 272 (1987), supports this.",
+  "source": "California Federal Savings & Loan Association v. Guerra",
+  "other": "Arizona State Legislature v. Arizona Independent Redistricting Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "479 U.S. 272",
+    "normalized": "479 U.S. 272",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 21,
+     "end": 62
+    },
+    "fullText": "Loan Ass'n v. Guerra, 479 U.S. 272 (1987)",
+    "volume": "479",
+    "reporter": "U.S.",
+    "page": "272",
+    "year": "1987",
+    "court": "scotus",
+    "plaintiff": "Loan Ass'",
+    "defendant": "Guerra"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ariz. State Legislature v. Ariz. Indep. Redistricting Comm'n",
+  "text": "The rule is clear. See, e.g., Ariz. State Legislature v. Ariz. Indep. Redistricting Comm'n, 576 U.S. 787 (2015), supports this.",
+  "source": "Arizona State Legislature v. Arizona Independent Redistricting Commission",
+  "other": "Texas Department of Housing and Community Affairs v. Inclusive Communities Project, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "576 U.S. 787",
+    "normalized": "576 U.S. 787",
+    "span": {
+     "start": 92,
+     "end": 104
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 111
+    },
+    "fullText": "State Legislature v. Ariz. Indep. Redistricting Comm'n, 576 U.S. 787 (2015)",
+    "volume": "576",
+    "reporter": "U.S.",
+    "page": "787",
+    "year": "2015",
+    "court": "scotus",
+    "plaintiff": "State Legislature",
+    "defendant": "Ariz. Indep. Redistricting Comm'n"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Tex. Dep't of Hous. & Cmty. Affairs v. Inclusive Cmtys. Project, Inc.",
+  "text": "Compare Tex. Dep't of Hous. & Cmty. Affairs v. Inclusive Cmtys. Project, Inc., 576 U.S. 519 (2015), supports this.",
+  "source": "Texas Department of Housing and Community Affairs v. Inclusive Communities Project, Inc.",
+  "other": "Arkansas Game and Fish Commission v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "576 U.S. 519",
+    "normalized": "576 U.S. 519",
+    "span": {
+     "start": 79,
+     "end": 91
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 98
+    },
+    "fullText": "Affairs v. Inclusive Cmtys. Project, Inc., 576 U.S. 519 (2015)",
+    "volume": "576",
+    "reporter": "U.S.",
+    "page": "519",
+    "year": "2015",
+    "court": "scotus",
+    "plaintiff": "Affairs",
+    "defendant": "Inclusive Cmtys. Project, Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ark. Game & Fish Comm'n v. United States",
+  "text": "The rule is clear. Ark. Game & Fish Comm'n v. United States, 568 U.S. 23 (2012), supports this.",
+  "source": "Arkansas Game and Fish Commission v. United States",
+  "other": "Alabama Legislative Black Caucus v. Alabama",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "568 U.S. 23",
+    "normalized": "568 U.S. 23",
+    "span": {
+     "start": 61,
+     "end": 72
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 79
+    },
+    "fullText": "Fish Comm'n v. United States, 568 U.S. 23 (2012)",
+    "volume": "568",
+    "reporter": "U.S.",
+    "page": "23",
+    "year": "2012",
+    "court": "scotus",
+    "plaintiff": "Fish Comm'",
+    "defendant": "United States"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ala. Legislative Black Caucus v. Alabama",
+  "text": "See Ala. Legislative Black Caucus v. Alabama, 575 U.S. 254 (2015), supports this.",
+  "source": "Alabama Legislative Black Caucus v. Alabama",
+  "other": "Michigan Department of State Police v. Sitz",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "575 U.S. 254",
+    "normalized": "575 U.S. 254",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 65
+    },
+    "fullText": "Ala. Legislative Black Caucus v. Alabama, 575 U.S. 254 (2015)",
+    "volume": "575",
+    "reporter": "U.S.",
+    "page": "254",
+    "year": "2015",
+    "court": "scotus",
+    "plaintiff": "Ala. Legislative Black Caucus",
+    "defendant": "Alabama"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mich. Dep't of State Police v. Sitz",
+  "text": "The rule is clear. See, e.g., Mich. Dep't of State Police v. Sitz, 496 U.S. 444 (1990), supports this.",
+  "source": "Michigan Department of State Police v. Sitz",
+  "other": "Minnesota Voters Alliance v. Mansky",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "496 U.S. 444",
+    "normalized": "496 U.S. 444",
+    "span": {
+     "start": 67,
+     "end": 79
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 86
+    },
+    "fullText": "Dep't of State Police v. Sitz, 496 U.S. 444 (1990)",
+    "volume": "496",
+    "reporter": "U.S.",
+    "page": "444",
+    "year": "1990",
+    "court": "scotus",
+    "plaintiff": "Dep'  State Police",
+    "defendant": "Sitz"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Minn. Voters All. v. Mansky",
+  "text": "Compare Minn. Voters All. v. Mansky, 585 U.S. 1 (2018), supports this.",
+  "source": "Minnesota Voters Alliance v. Mansky",
+  "other": "Kentucky Retirement Systems v. Equal Employment Opportunity Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "585 U.S. 1",
+    "normalized": "585 U.S. 1",
+    "span": {
+     "start": 37,
+     "end": 47
+    },
+    "fullSpan": {
+     "start": 14,
+     "end": 54
+    },
+    "fullText": "Voters All. v. Mansky, 585 U.S. 1 (2018)",
+    "volume": "585",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "2018",
+    "court": "scotus",
+    "plaintiff": "Voters All.",
+    "defendant": "Mansky"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ky. Ret. Sys. v. EEOC",
+  "text": "The rule is clear. Ky. Ret. Sys. v. EEOC, 554 U.S. 135 (2008), supports this.",
+  "source": "Kentucky Retirement Systems v. Equal Employment Opportunity Commission",
+  "other": "Massachusetts Board of Retirement v. Murgia",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "554 U.S. 135",
+    "normalized": "554 U.S. 135",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Ky. Ret. Sys. v. EEOC, 554 U.S. 135 (2008)",
+    "volume": "554",
+    "reporter": "U.S.",
+    "page": "135",
+    "year": "2008",
+    "court": "scotus",
+    "plaintiff": "Ky. Ret. Sys.",
+    "defendant": "EEOC"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mass. Bd. of Ret. v. Murgia",
+  "text": "See Mass. Bd. of Ret. v. Murgia, 427 U.S. 307 (1976), supports this.",
+  "source": "Massachusetts Board of Retirement v. Murgia",
+  "other": "Colorado River Water Conservation District v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "427 U.S. 307",
+    "normalized": "427 U.S. 307",
+    "span": {
+     "start": 33,
+     "end": 45
+    },
+    "fullSpan": {
+     "start": 10,
+     "end": 52
+    },
+    "fullText": "Bd. of Ret. v. Murgia, 427 U.S. 307 (1976)",
+    "volume": "427",
+    "reporter": "U.S.",
+    "page": "307",
+    "year": "1976",
+    "court": "scotus",
+    "plaintiff": "Bd.  Ret.",
+    "defendant": "Murgia"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Colo. River Water Conservation Dist. v. United States",
+  "text": "The rule is clear. See, e.g., Colo. River Water Conservation Dist. v. United States, 424 U.S. 800 (1976), supports this.",
+  "source": "Colorado River Water Conservation District v. United States",
+  "other": "Oklahoma Tax Commission v. Chickasaw Nation",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "424 U.S. 800",
+    "normalized": "424 U.S. 800",
+    "span": {
+     "start": 85,
+     "end": 97
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 104
+    },
+    "fullText": "River Water Conservation Dist. v. United States, 424 U.S. 800 (1976)",
+    "volume": "424",
+    "reporter": "U.S.",
+    "page": "800",
+    "year": "1976",
+    "court": "scotus",
+    "plaintiff": "River Water Conservation Dist.",
+    "defendant": "United States"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Okla. Tax Comm'n v. Chickasaw Nation",
+  "text": "Compare Okla. Tax Comm'n v. Chickasaw Nation, 515 U.S. 450 (1995), supports this.",
+  "source": "Oklahoma Tax Commission v. Chickasaw Nation",
+  "other": "Tennessee Student Assistance Corporation v. Hood",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "515 U.S. 450",
+    "normalized": "515 U.S. 450",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 14,
+     "end": 65
+    },
+    "fullText": "Tax Comm'n v. Chickasaw Nation, 515 U.S. 450 (1995)",
+    "volume": "515",
+    "reporter": "U.S.",
+    "page": "450",
+    "year": "1995",
+    "court": "scotus",
+    "plaintiff": "Tax Comm'",
+    "defendant": "Chickasaw Nation"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Tenn. Student Assistance Corp. v. Hood",
+  "text": "The rule is clear. Tenn. Student Assistance Corp. v. Hood, 541 U.S. 440 (2004), supports this.",
+  "source": "Tennessee Student Assistance Corporation v. Hood",
+  "other": "Washington State Grange v. Washington State Republican Party",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "541 U.S. 440",
+    "normalized": "541 U.S. 440",
+    "span": {
+     "start": 59,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 25,
+     "end": 78
+    },
+    "fullText": "Student Assistance Corp. v. Hood, 541 U.S. 440 (2004)",
+    "volume": "541",
+    "reporter": "U.S.",
+    "page": "440",
+    "year": "2004",
+    "court": "scotus",
+    "plaintiff": "Student Assistance Corp.",
+    "defendant": "Hood"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Wash. State Grange v. Wash. State Republican Party",
+  "text": "See Wash. State Grange v. Wash. State Republican Party, 552 U.S. 442 (2008), supports this.",
+  "source": "Washington State Grange v. Washington State Republican Party",
+  "other": "Connecticut National Bank v. Germain",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "552 U.S. 442",
+    "normalized": "552 U.S. 442",
+    "span": {
+     "start": 56,
+     "end": 68
+    },
+    "fullSpan": {
+     "start": 10,
+     "end": 75
+    },
+    "fullText": "State Grange v. Wash. State Republican Party, 552 U.S. 442 (2008)",
+    "volume": "552",
+    "reporter": "U.S.",
+    "page": "442",
+    "year": "2008",
+    "court": "scotus",
+    "plaintiff": "State Grange",
+    "defendant": "Wash. State Republican Party"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Conn. Nat'l Bank v. Germain",
+  "text": "The rule is clear. See, e.g., Conn. Nat'l Bank v. Germain, 503 U.S. 249 (1992), supports this.",
+  "source": "Connecticut National Bank v. Germain",
+  "other": "New York State Rifle & Pistol Association, Inc. v. Bruen",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "503 U.S. 249",
+    "normalized": "503 U.S. 249",
+    "span": {
+     "start": 59,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 78
+    },
+    "fullText": "Nat'l Bank v. Germain, 503 U.S. 249 (1992)",
+    "volume": "503",
+    "reporter": "U.S.",
+    "page": "249",
+    "year": "1992",
+    "court": "scotus",
+    "plaintiff": "Nat' Bank",
+    "defendant": "Germain"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "N.Y. State Rifle & Pistol Ass'n v. Bruen",
+  "text": "Compare N.Y. State Rifle & Pistol Ass'n v. Bruen, 597 U.S. 1 (2022), supports this.",
+  "source": "New York State Rifle & Pistol Association, Inc. v. Bruen",
+  "other": "North Carolina State Board of Dental Examiners v. Federal Trade Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "597 U.S. 1",
+    "normalized": "597 U.S. 1",
+    "span": {
+     "start": 50,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 67
+    },
+    "fullText": "Pistol Ass'n v. Bruen, 597 U.S. 1 (2022)",
+    "volume": "597",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "2022",
+    "court": "scotus",
+    "plaintiff": "Pistol Ass'",
+    "defendant": "Bruen"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "N.C. State Bd. of Dental Exam'rs v. FTC",
+  "text": "The rule is clear. N.C. State Bd. of Dental Exam'rs v. FTC, 574 U.S. 494 (2015), supports this.",
+  "source": "North Carolina State Board of Dental Examiners v. Federal Trade Commission",
+  "other": "South Carolina State Highway Department v. Barnwell Brothers, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "574 U.S. 494",
+    "normalized": "574 U.S. 494",
+    "span": {
+     "start": 60,
+     "end": 72
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 79
+    },
+    "fullText": "N.C. State Bd. of Dental Exam'rs v. FTC, 574 U.S. 494 (2015)",
+    "volume": "574",
+    "reporter": "U.S.",
+    "page": "494",
+    "year": "2015",
+    "court": "scotus",
+    "plaintiff": "N.C. State Bd.  Dental Exam'",
+    "defendant": "FTC"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "S.C. State Highway Dep't v. Barnwell Bros.",
+  "text": "See S.C. State Highway Dep't v. Barnwell Bros., 303 U.S. 177 (1938), supports this.",
+  "source": "South Carolina State Highway Department v. Barnwell Brothers, Inc.",
+  "other": "Texas Monthly, Inc. v. Bullock",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "303 U.S. 177",
+    "normalized": "303 U.S. 177",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 67
+    },
+    "fullText": "S.C. State Highway Dep't v. Barnwell Bros., 303 U.S. 177 (1938)",
+    "volume": "303",
+    "reporter": "U.S.",
+    "page": "177",
+    "year": "1938",
+    "court": "scotus",
+    "plaintiff": "S.C. State Highway Dep'",
+    "defendant": "Barnwell Bros."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Tex. Monthly, Inc. v. Bullock",
+  "text": "The rule is clear. See, e.g., Tex. Monthly, Inc. v. Bullock, 489 U.S. 1 (1989), supports this.",
+  "source": "Texas Monthly, Inc. v. Bullock",
+  "other": "Missouri Pacific Railway Co. v. Humes",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "489 U.S. 1",
+    "normalized": "489 U.S. 1",
+    "span": {
+     "start": 61,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 78
+    },
+    "fullText": "Tex. Monthly, Inc. v. Bullock, 489 U.S. 1 (1989)",
+    "volume": "489",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1989",
+    "court": "scotus",
+    "plaintiff": "Tex. Monthly, Inc.",
+    "defendant": "Bullock"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mo. Pac. Ry. Co. v. Humes",
+  "text": "Compare Mo. Pac. Ry. Co. v. Humes, 115 U.S. 512 (1885), supports this.",
+  "source": "Missouri Pacific Railway Co. v. Humes",
+  "other": "Illinois Central Railroad Co. v. Illinois",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "115 U.S. 512",
+    "normalized": "115 U.S. 512",
+    "span": {
+     "start": 35,
+     "end": 47
+    },
+    "fullSpan": {
+     "start": 0,
+     "end": 54
+    },
+    "fullText": "Compare Mo. Pac. Ry. Co. v. Humes, 115 U.S. 512 (1885)",
+    "volume": "115",
+    "reporter": "U.S.",
+    "page": "512",
+    "year": "1885",
+    "court": "scotus",
+    "plaintiff": "Compare Mo. Pac. Ry. Co.",
+    "defendant": "Humes"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ill. Cent. R.R. Co. v. Illinois",
+  "text": "The rule is clear. Ill. Cent. R.R. Co. v. Illinois, 146 U.S. 387 (1892), supports this.",
+  "source": "Illinois Central Railroad Co. v. Illinois",
+  "other": "General Electric Co. v. Joiner",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "146 U.S. 387",
+    "normalized": "146 U.S. 387",
+    "span": {
+     "start": 52,
+     "end": 64
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 71
+    },
+    "fullText": "R.R. Co. v. Illinois, 146 U.S. 387 (1892)",
+    "volume": "146",
+    "reporter": "U.S.",
+    "page": "387",
+    "year": "1892",
+    "court": "scotus",
+    "plaintiff": "R.R. Co.",
+    "defendant": "Illinois"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Gen. Elec. Co. v. Joiner",
+  "text": "See Gen. Elec. Co. v. Joiner, 522 U.S. 136 (1997), supports this.",
+  "source": "General Electric Co. v. Joiner",
+  "other": "General Motors Corp. v. Tracy",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "522 U.S. 136",
+    "normalized": "522 U.S. 136",
+    "span": {
+     "start": 30,
+     "end": 42
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 49
+    },
+    "fullText": "Co. v. Joiner, 522 U.S. 136 (1997)",
+    "volume": "522",
+    "reporter": "U.S.",
+    "page": "136",
+    "year": "1997",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "Joiner"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Gen. Motors Corp. v. Tracy",
+  "text": "The rule is clear. See, e.g., Gen. Motors Corp. v. Tracy, 519 U.S. 278 (1997), supports this.",
+  "source": "General Motors Corp. v. Tracy",
+  "other": "Wisconsin Central Ltd. v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "519 U.S. 278",
+    "normalized": "519 U.S. 278",
+    "span": {
+     "start": 58,
+     "end": 70
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 77
+    },
+    "fullText": "Gen. Motors Corp. v. Tracy, 519 U.S. 278 (1997)",
+    "volume": "519",
+    "reporter": "U.S.",
+    "page": "278",
+    "year": "1997",
+    "court": "scotus",
+    "plaintiff": "Gen. Motors Corp.",
+    "defendant": "Tracy"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Wis. Cent. Ltd. v. United States",
+  "text": "Compare Wis. Cent. Ltd. v. United States, 585 U.S. 274 (2018), supports this.",
+  "source": "Wisconsin Central Ltd. v. United States",
+  "other": "American Trucking Associations, Inc. v. Smith",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "585 U.S. 274",
+    "normalized": "585 U.S. 274",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Ltd. v. United States, 585 U.S. 274 (2018)",
+    "volume": "585",
+    "reporter": "U.S.",
+    "page": "274",
+    "year": "2018",
+    "court": "scotus",
+    "plaintiff": "Ltd.",
+    "defendant": "United States"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Am. Trucking Ass'ns, Inc. v. Smith",
+  "text": "The rule is clear. Am. Trucking Ass'ns, Inc. v. Smith, 496 U.S. 167 (1990), supports this.",
+  "source": "American Trucking Associations, Inc. v. Smith",
+  "other": "American Needle, Inc. v. National Football League",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "496 U.S. 167",
+    "normalized": "496 U.S. 167",
+    "span": {
+     "start": 55,
+     "end": 67
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 74
+    },
+    "fullText": "Am. Trucking Ass'ns, Inc. v. Smith, 496 U.S. 167 (1990)",
+    "volume": "496",
+    "reporter": "U.S.",
+    "page": "167",
+    "year": "1990",
+    "court": "scotus",
+    "plaintiff": "Am. Trucking Ass', Inc.",
+    "defendant": "Smith"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Am. Needle, Inc. v. Nat'l Football League",
+  "text": "See Am. Needle, Inc. v. Nat'l Football League, 560 U.S. 183 (2010), supports this.",
+  "source": "American Needle, Inc. v. National Football League",
+  "other": "American Express Co. v. Italian Colors Restaurant",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "560 U.S. 183",
+    "normalized": "560 U.S. 183",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 66
+    },
+    "fullText": "Am. Needle, Inc. v. Nat'l Football League, 560 U.S. 183 (2010)",
+    "volume": "560",
+    "reporter": "U.S.",
+    "page": "183",
+    "year": "2010",
+    "court": "scotus",
+    "plaintiff": "Am. Needle, Inc.",
+    "defendant": "Nat'l Football League"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Am. Express Co. v. Italian Colors Rest.",
+  "text": "The rule is clear. See, e.g., Am. Express Co. v. Italian Colors Rest., 570 U.S. 228 (2013), supports this.",
+  "source": "American Express Co. v. Italian Colors Restaurant",
+  "other": "Board of Trustees of the University of Alabama v. Garrett",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "570 U.S. 228",
+    "normalized": "570 U.S. 228",
+    "span": {
+     "start": 71,
+     "end": 83
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 90
+    },
+    "fullText": "Am. Express Co. v. Italian Colors Rest., 570 U.S. 228 (2013)",
+    "volume": "570",
+    "reporter": "U.S.",
+    "page": "228",
+    "year": "2013",
+    "court": "scotus",
+    "plaintiff": "Am. Express Co.",
+    "defendant": "Italian Colors Rest."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Bd. of Trs. of Univ. of Ala. v. Garrett",
+  "text": "Compare Bd. of Trs. of Univ. of Ala. v. Garrett, 531 U.S. 356 (2001), supports this.",
+  "source": "Board of Trustees of the University of Alabama v. Garrett",
+  "other": "Board of Regents of State Colleges v. Roth",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "531 U.S. 356",
+    "normalized": "531 U.S. 356",
+    "span": {
+     "start": 49,
+     "end": 61
+    },
+    "fullSpan": {
+     "start": 29,
+     "end": 68
+    },
+    "fullText": "of Ala. v. Garrett, 531 U.S. 356 (2001)",
+    "volume": "531",
+    "reporter": "U.S.",
+    "page": "356",
+    "year": "2001",
+    "court": "scotus",
+    "plaintiff": "Ala.",
+    "defendant": "Garrett"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Bd. of Regents of State Colls. v. Roth",
+  "text": "The rule is clear. Bd. of Regents of State Colls. v. Roth, 408 U.S. 564 (1972), supports this.",
+  "source": "Board of Regents of State Colleges v. Roth",
+  "other": "Cleveland Board of Education v. Loudermill",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "408 U.S. 564",
+    "normalized": "408 U.S. 564",
+    "span": {
+     "start": 59,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 78
+    },
+    "fullText": "Bd. of Regents of State Colls. v. Roth, 408 U.S. 564 (1972)",
+    "volume": "408",
+    "reporter": "U.S.",
+    "page": "564",
+    "year": "1972",
+    "court": "scotus",
+    "plaintiff": "Bd.  Regents  State Colls.",
+    "defendant": "Roth"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Cleveland Bd. of Educ. v. Loudermill",
+  "text": "See Cleveland Bd. of Educ. v. Loudermill, 470 U.S. 532 (1985), supports this.",
+  "source": "Cleveland Board of Education v. Loudermill",
+  "other": "School District of Abington Township v. Schempp",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "470 U.S. 532",
+    "normalized": "470 U.S. 532",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 61
+    },
+    "fullText": "Cleveland Bd. of Educ. v. Loudermill, 470 U.S. 532 (1985)",
+    "volume": "470",
+    "reporter": "U.S.",
+    "page": "532",
+    "year": "1985",
+    "court": "scotus",
+    "plaintiff": "Cleveland Bd.  Educ.",
+    "defendant": "Loudermill"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Sch. Dist. of Abington Twp. v. Schempp",
+  "text": "The rule is clear. See, e.g., Sch. Dist. of Abington Twp. v. Schempp, 374 U.S. 203 (1963), supports this.",
+  "source": "School District of Abington Township v. Schempp",
+  "other": "Metropolitan Life Insurance Co. v. Glenn",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "374 U.S. 203",
+    "normalized": "374 U.S. 203",
+    "span": {
+     "start": 70,
+     "end": 82
+    },
+    "fullSpan": {
+     "start": 41,
+     "end": 89
+    },
+    "fullText": "of Abington Twp. v. Schempp, 374 U.S. 203 (1963)",
+    "volume": "374",
+    "reporter": "U.S.",
+    "page": "203",
+    "year": "1963",
+    "court": "scotus",
+    "plaintiff": "Abington Twp.",
+    "defendant": "Schempp"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Metro. Life Ins. Co. v. Glenn",
+  "text": "Compare Metro. Life Ins. Co. v. Glenn, 554 U.S. 105 (2008), supports this.",
+  "source": "Metropolitan Life Insurance Co. v. Glenn",
+  "other": "Metropolitan Edison Co. v. People Against Nuclear Energy",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "554 U.S. 105",
+    "normalized": "554 U.S. 105",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 58
+    },
+    "fullText": "Life Ins. Co. v. Glenn, 554 U.S. 105 (2008)",
+    "volume": "554",
+    "reporter": "U.S.",
+    "page": "105",
+    "year": "2008",
+    "court": "scotus",
+    "plaintiff": "Life Ins. Co.",
+    "defendant": "Glenn"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Metro. Edison Co. v. People Against Nuclear Energy",
+  "text": "The rule is clear. Metro. Edison Co. v. People Against Nuclear Energy, 460 U.S. 766 (1983), supports this.",
+  "source": "Metropolitan Edison Co. v. People Against Nuclear Energy",
+  "other": "Pacific Gas & Electric Co. v. State Energy Resources Conservation and Development Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "460 U.S. 766",
+    "normalized": "460 U.S. 766",
+    "span": {
+     "start": 71,
+     "end": 83
+    },
+    "fullSpan": {
+     "start": 26,
+     "end": 90
+    },
+    "fullText": "Edison Co. v. People Against Nuclear Energy, 460 U.S. 766 (1983)",
+    "volume": "460",
+    "reporter": "U.S.",
+    "page": "766",
+    "year": "1983",
+    "court": "scotus",
+    "plaintiff": "Edison Co.",
+    "defendant": "People Against Nuclear Energy"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Pac. Gas & Elec. Co. v. State Energy Res. Conservation & Dev. Comm'n",
+  "text": "See Pac. Gas & Elec. Co. v. State Energy Res. Conservation & Dev. Comm'n, 461 U.S. 190 (1983), supports this.",
+  "source": "Pacific Gas & Electric Co. v. State Energy Resources Conservation and Development Commission",
+  "other": "Atlantic Richfield Co. v. Christian",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "461 U.S. 190",
+    "normalized": "461 U.S. 190",
+    "span": {
+     "start": 74,
+     "end": 86
+    },
+    "fullSpan": {
+     "start": 21,
+     "end": 93
+    },
+    "fullText": "Co. v. State Energy Res. Conservation & Dev. Comm'n, 461 U.S. 190 (1983)",
+    "volume": "461",
+    "reporter": "U.S.",
+    "page": "190",
+    "year": "1983",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "State Energy Res. Conservation & Dev. Comm'n"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Atl. Richfield Co. v. Christian",
+  "text": "The rule is clear. See, e.g., Atl. Richfield Co. v. Christian, 590 U.S. 1 (2020), supports this.",
+  "source": "Atlantic Richfield Co. v. Christian",
+  "other": "National Collegiate Athletic Association v. Alston",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "590 U.S. 1",
+    "normalized": "590 U.S. 1",
+    "span": {
+     "start": 63,
+     "end": 73
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 80
+    },
+    "fullText": "Atl. Richfield Co. v. Christian, 590 U.S. 1 (2020)",
+    "volume": "590",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "2020",
+    "court": "scotus",
+    "plaintiff": "Atl. Richfield Co.",
+    "defendant": "Christian"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Nat'l Collegiate Athletic Ass'n v. Alston",
+  "text": "Compare Nat'l Collegiate Athletic Ass'n v. Alston, 594 U.S. 69 (2021), supports this.",
+  "source": "National Collegiate Athletic Association v. Alston",
+  "other": "National Association of Manufacturers v. Department of Defense",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "594 U.S. 69",
+    "normalized": "594 U.S. 69",
+    "span": {
+     "start": 51,
+     "end": 62
+    },
+    "fullSpan": {
+     "start": 0,
+     "end": 69
+    },
+    "fullText": "Compare Nat'l Collegiate Athletic Ass'n v. Alston, 594 U.S. 69 (2021)",
+    "volume": "594",
+    "reporter": "U.S.",
+    "page": "69",
+    "year": "2021",
+    "court": "scotus",
+    "plaintiff": "Compare Nat' Collegiate Athletic Ass'",
+    "defendant": "Alston"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Nat'l Ass'n of Mfrs. v. Dep't of Def.",
+  "text": "The rule is clear. Nat'l Ass'n of Mfrs. v. Dep't of Def., 583 U.S. 109 (2018), supports this.",
+  "source": "National Association of Manufacturers v. Department of Defense",
+  "other": "National Credit Union Administration v. First National Bank & Trust Co.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "583 U.S. 109",
+    "normalized": "583 U.S. 109",
+    "span": {
+     "start": 58,
+     "end": 70
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 77
+    },
+    "fullText": "Nat'l Ass'n of Mfrs. v. Dep't of Def., 583 U.S. 109 (2018)",
+    "volume": "583",
+    "reporter": "U.S.",
+    "page": "109",
+    "year": "2018",
+    "court": "scotus",
+    "plaintiff": "Nat' Ass'  Mfrs.",
+    "defendant": "Dep't of Def."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Nat'l Credit Union Admin. v. First Nat'l Bank & Tr. Co.",
+  "text": "See Nat'l Credit Union Admin. v. First Nat'l Bank & Tr. Co., 522 U.S. 479 (1998), supports this.",
+  "source": "National Credit Union Administration v. First National Bank & Trust Co.",
+  "other": "International Union, United Automobile, Aerospace and Agricultural Implement Workers of America v. Johnson Controls, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "522 U.S. 479",
+    "normalized": "522 U.S. 479",
+    "span": {
+     "start": 61,
+     "end": 73
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 80
+    },
+    "fullText": "Nat'l Credit Union Admin. v. First Nat'l Bank & Tr. Co., 522 U.S. 479 (1998)",
+    "volume": "522",
+    "reporter": "U.S.",
+    "page": "479",
+    "year": "1998",
+    "court": "scotus",
+    "plaintiff": "Nat' Credit Union Admin.",
+    "defendant": "First Nat'l Bank & Tr. Co."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Int'l Union, United Auto., Aerospace & Agric. Implement Workers v. Johnson Controls, Inc.",
+  "text": "The rule is clear. See, e.g., Int'l Union, United Auto., Aerospace & Agric. Implement Workers v. Johnson Controls, Inc., 499 U.S. 187 (1991), supports this.",
+  "source": "International Union, United Automobile, Aerospace and Agricultural Implement Workers of America v. Johnson Controls, Inc.",
+  "other": "California Democratic Party v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "499 U.S. 187",
+    "normalized": "499 U.S. 187",
+    "span": {
+     "start": 121,
+     "end": 133
+    },
+    "fullSpan": {
+     "start": 76,
+     "end": 140
+    },
+    "fullText": "Implement Workers v. Johnson Controls, Inc., 499 U.S. 187 (1991)",
+    "volume": "499",
+    "reporter": "U.S.",
+    "page": "187",
+    "year": "1991",
+    "court": "scotus",
+    "plaintiff": "Implement Workers",
+    "defendant": "Johnson Controls, Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Cal. Democratic Party v. Jones",
+  "text": "Compare Cal. Democratic Party v. Jones, 530 U.S. 567 (2000), supports this.",
+  "source": "California Democratic Party v. Jones",
+  "other": "California Coastal Commission v. Granite Rock Co.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "530 U.S. 567",
+    "normalized": "530 U.S. 567",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 0,
+     "end": 59
+    },
+    "fullText": "Compare Cal. Democratic Party v. Jones, 530 U.S. 567 (2000)",
+    "volume": "530",
+    "reporter": "U.S.",
+    "page": "567",
+    "year": "2000",
+    "court": "scotus",
+    "plaintiff": "Compare Cal. Democratic Party",
+    "defendant": "Jones"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Cal. Coastal Comm'n v. Granite Rock Co.",
+  "text": "The rule is clear. Cal. Coastal Comm'n v. Granite Rock Co., 480 U.S. 572 (1987), supports this.",
+  "source": "California Coastal Commission v. Granite Rock Co.",
+  "other": "Delaware State College v. Ricks",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "480 U.S. 572",
+    "normalized": "480 U.S. 572",
+    "span": {
+     "start": 60,
+     "end": 72
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 79
+    },
+    "fullText": "Cal. Coastal Comm'n v. Granite Rock Co., 480 U.S. 572 (1987)",
+    "volume": "480",
+    "reporter": "U.S.",
+    "page": "572",
+    "year": "1987",
+    "court": "scotus",
+    "plaintiff": "Cal. Coastal Comm'",
+    "defendant": "Granite Rock Co."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Del. State Coll. v. Ricks",
+  "text": "See Del. State Coll. v. Ricks, 449 U.S. 250 (1980), supports this.",
+  "source": "Delaware State College v. Ricks",
+  "other": "Hawaii Housing Authority v. Midkiff",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "449 U.S. 250",
+    "normalized": "449 U.S. 250",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 50
+    },
+    "fullText": "Del. State Coll. v. Ricks, 449 U.S. 250 (1980)",
+    "volume": "449",
+    "reporter": "U.S.",
+    "page": "250",
+    "year": "1980",
+    "court": "scotus",
+    "plaintiff": "Del. State Coll.",
+    "defendant": "Ricks"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Haw. Hous. Auth. v. Midkiff",
+  "text": "The rule is clear. See, e.g., Haw. Hous. Auth. v. Midkiff, 467 U.S. 229 (1984), supports this.",
+  "source": "Hawaii Housing Authority v. Midkiff",
+  "other": "Nebraska Press Association v. Stuart",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "467 U.S. 229",
+    "normalized": "467 U.S. 229",
+    "span": {
+     "start": 59,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 41,
+     "end": 78
+    },
+    "fullText": "Auth. v. Midkiff, 467 U.S. 229 (1984)",
+    "volume": "467",
+    "reporter": "U.S.",
+    "page": "229",
+    "year": "1984",
+    "court": "scotus",
+    "plaintiff": "Auth.",
+    "defendant": "Midkiff"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Neb. Press Ass'n v. Stuart",
+  "text": "Compare Neb. Press Ass'n v. Stuart, 427 U.S. 539 (1976), supports this.",
+  "source": "Nebraska Press Association v. Stuart",
+  "other": "Ohio Civil Rights Commission v. Dayton Christian Schools, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "427 U.S. 539",
+    "normalized": "427 U.S. 539",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 0,
+     "end": 55
+    },
+    "fullText": "Compare Neb. Press Ass'n v. Stuart, 427 U.S. 539 (1976)",
+    "volume": "427",
+    "reporter": "U.S.",
+    "page": "539",
+    "year": "1976",
+    "court": "scotus",
+    "plaintiff": "Compare Neb. Press Ass'",
+    "defendant": "Stuart"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ohio Civil Rights Comm'n v. Dayton Christian Schs., Inc.",
+  "text": "The rule is clear. Ohio Civil Rights Comm'n v. Dayton Christian Schs., Inc., 477 U.S. 619 (1986), supports this.",
+  "source": "Ohio Civil Rights Commission v. Dayton Christian Schools, Inc.",
+  "other": "Maine Community Health Options v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "477 U.S. 619",
+    "normalized": "477 U.S. 619",
+    "span": {
+     "start": 77,
+     "end": 89
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 96
+    },
+    "fullText": "Ohio Civil Rights Comm'n v. Dayton Christian Schs., Inc., 477 U.S. 619 (1986)",
+    "volume": "477",
+    "reporter": "U.S.",
+    "page": "619",
+    "year": "1986",
+    "court": "scotus",
+    "plaintiff": "Ohio Civil Rights Comm'",
+    "defendant": "Dayton Christian Schs., Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Me. Cmty. Health Options v. United States",
+  "text": "See Me. Cmty. Health Options v. United States, 590 U.S. 296 (2020), supports this.",
+  "source": "Maine Community Health Options v. United States",
+  "other": "Vermont Agency of Natural Resources v. United States ex rel. Stevens",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "590 U.S. 296",
+    "normalized": "590 U.S. 296",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 14,
+     "end": 66
+    },
+    "fullText": "Health Options v. United States, 590 U.S. 296 (2020)",
+    "volume": "590",
+    "reporter": "U.S.",
+    "page": "296",
+    "year": "2020",
+    "court": "scotus",
+    "plaintiff": "Health Options",
+    "defendant": "United States"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Vt. Agency of Nat. Res. v. United States ex rel. Stevens",
+  "text": "The rule is clear. See, e.g., Vt. Agency of Nat. Res. v. United States ex rel. Stevens, 529 U.S. 765 (2000), supports this.",
+  "source": "Vermont Agency of Natural Resources v. United States ex rel. Stevens",
+  "other": "Louisiana Public Service Commission v. Federal Communications Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "529 U.S. 765",
+    "normalized": "529 U.S. 765",
+    "span": {
+     "start": 88,
+     "end": 100
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 107
+    },
+    "fullText": "Vt. Agency of Nat. Res. v. United States ex rel. Stevens, 529 U.S. 765 (2000)",
+    "volume": "529",
+    "reporter": "U.S.",
+    "page": "765",
+    "year": "2000",
+    "court": "scotus",
+    "plaintiff": "Vt. Agency  Nat. Res.",
+    "defendant": "United States ex rel. Stevens"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "La. Pub. Serv. Comm'n v. FCC",
+  "text": "Compare La. Pub. Serv. Comm'n v. FCC, 476 U.S. 355 (1986), supports this.",
+  "source": "Louisiana Public Service Commission v. Federal Communications Commission",
+  "other": "Michigan Central Railroad Co. v. Vreeland",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "476 U.S. 355",
+    "normalized": "476 U.S. 355",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 57
+    },
+    "fullText": "Comm'n v. FCC, 476 U.S. 355 (1986)",
+    "volume": "476",
+    "reporter": "U.S.",
+    "page": "355",
+    "year": "1986",
+    "court": "scotus",
+    "plaintiff": "Comm'",
+    "defendant": "FCC"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mich. Cent. R.R. Co. v. Vreeland",
+  "text": "The rule is clear. Mich. Cent. R.R. Co. v. Vreeland, 227 U.S. 59 (1913), supports this.",
+  "source": "Michigan Central Railroad Co. v. Vreeland",
+  "other": "Chicago, Burlington & Quincy Railroad Co. v. Chicago",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "227 U.S. 59",
+    "normalized": "227 U.S. 59",
+    "span": {
+     "start": 53,
+     "end": 64
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 71
+    },
+    "fullText": "R.R. Co. v. Vreeland, 227 U.S. 59 (1913)",
+    "volume": "227",
+    "reporter": "U.S.",
+    "page": "59",
+    "year": "1913",
+    "court": "scotus",
+    "plaintiff": "R.R. Co.",
+    "defendant": "Vreeland"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Chi., Burlington & Quincy R.R. Co. v. Chicago",
+  "text": "See Chi., Burlington & Quincy R.R. Co. v. Chicago, 166 U.S. 226 (1897), supports this.",
+  "source": "Chicago, Burlington & Quincy Railroad Co. v. Chicago",
+  "other": "Baltimore & Ohio Railroad Co. v. Baugh",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "166 U.S. 226",
+    "normalized": "166 U.S. 226",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 70
+    },
+    "fullText": "Quincy R.R. Co. v. Chicago, 166 U.S. 226 (1897)",
+    "volume": "166",
+    "reporter": "U.S.",
+    "page": "226",
+    "year": "1897",
+    "court": "scotus",
+    "plaintiff": "Quincy R.R. Co.",
+    "defendant": "Chicago"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Balt. & Ohio R.R. Co. v. Baugh",
+  "text": "The rule is clear. See, e.g., Balt. & Ohio R.R. Co. v. Baugh, 149 U.S. 368 (1893), supports this.",
+  "source": "Baltimore & Ohio Railroad Co. v. Baugh",
+  "other": "Philadelphia Newspapers, Inc. v. Hepps",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "149 U.S. 368",
+    "normalized": "149 U.S. 368",
+    "span": {
+     "start": 62,
+     "end": 74
+    },
+    "fullSpan": {
+     "start": 38,
+     "end": 81
+    },
+    "fullText": "Ohio R.R. Co. v. Baugh, 149 U.S. 368 (1893)",
+    "volume": "149",
+    "reporter": "U.S.",
+    "page": "368",
+    "year": "1893",
+    "court": "scotus",
+    "plaintiff": "Ohio R.R. Co.",
+    "defendant": "Baugh"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Phila. Newspapers, Inc. v. Hepps",
+  "text": "Compare Phila. Newspapers, Inc. v. Hepps, 475 U.S. 767 (1986), supports this.",
+  "source": "Philadelphia Newspapers, Inc. v. Hepps",
+  "other": "Arkansas Educational Television Commission v. Forbes",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "475 U.S. 767",
+    "normalized": "475 U.S. 767",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 61
+    },
+    "fullText": "Newspapers, Inc. v. Hepps, 475 U.S. 767 (1986)",
+    "volume": "475",
+    "reporter": "U.S.",
+    "page": "767",
+    "year": "1986",
+    "court": "scotus",
+    "plaintiff": "Newspapers, Inc.",
+    "defendant": "Hepps"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ark. Educ. Television Comm'n v. Forbes",
+  "text": "The rule is clear. Ark. Educ. Television Comm'n v. Forbes, 523 U.S. 666 (1998), supports this.",
+  "source": "Arkansas Educational Television Commission v. Forbes",
+  "other": "Mississippi University for Women v. Hogan",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "523 U.S. 666",
+    "normalized": "523 U.S. 666",
+    "span": {
+     "start": 59,
+     "end": 71
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 78
+    },
+    "fullText": "Television Comm'n v. Forbes, 523 U.S. 666 (1998)",
+    "volume": "523",
+    "reporter": "U.S.",
+    "page": "666",
+    "year": "1998",
+    "court": "scotus",
+    "plaintiff": "Television Comm'",
+    "defendant": "Forbes"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Miss. Univ. for Women v. Hogan",
+  "text": "See Miss. Univ. for Women v. Hogan, 458 U.S. 718 (1982), supports this.",
+  "source": "Mississippi University for Women v. Hogan",
+  "other": "Florida Bar v. Went For It, Inc.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "458 U.S. 718",
+    "normalized": "458 U.S. 718",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 20,
+     "end": 55
+    },
+    "fullText": "Women v. Hogan, 458 U.S. 718 (1982)",
+    "volume": "458",
+    "reporter": "U.S.",
+    "page": "718",
+    "year": "1982",
+    "court": "scotus",
+    "plaintiff": "Women",
+    "defendant": "Hogan"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Fla. Bar v. Went For It, Inc.",
+  "text": "The rule is clear. See, e.g., Fla. Bar v. Went For It, Inc., 515 U.S. 618 (1995), supports this.",
+  "source": "Florida Bar v. Went For It, Inc.",
+  "other": "Arizona Christian School Tuition Organization v. Winn",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "515 U.S. 618",
+    "normalized": "515 U.S. 618",
+    "span": {
+     "start": 61,
+     "end": 73
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 80
+    },
+    "fullText": "Fla. Bar v. Went For It, Inc., 515 U.S. 618 (1995)",
+    "volume": "515",
+    "reporter": "U.S.",
+    "page": "618",
+    "year": "1995",
+    "court": "scotus",
+    "plaintiff": "Fla. Bar",
+    "defendant": "Went For It, Inc."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ariz. Christian Sch. Tuition Org. v. Winn",
+  "text": "Compare Ariz. Christian Sch. Tuition Org. v. Winn, 563 U.S. 125 (2011), supports this.",
+  "source": "Arizona Christian School Tuition Organization v. Winn",
+  "other": "Kentucky Department of Corrections v. Thompson",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "563 U.S. 125",
+    "normalized": "563 U.S. 125",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 14,
+     "end": 70
+    },
+    "fullText": "Christian Sch. Tuition Org. v. Winn, 563 U.S. 125 (2011)",
+    "volume": "563",
+    "reporter": "U.S.",
+    "page": "125",
+    "year": "2011",
+    "court": "scotus",
+    "plaintiff": "Christian Sch. Tuition Org.",
+    "defendant": "Winn"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ky. Dep't of Corr. v. Thompson",
+  "text": "The rule is clear. Ky. Dep't of Corr. v. Thompson, 490 U.S. 454 (1989), supports this.",
+  "source": "Kentucky Department of Corrections v. Thompson",
+  "other": "Electric Bond & Share Co. v. Securities and Exchange Commission",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "490 U.S. 454",
+    "normalized": "490 U.S. 454",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 70
+    },
+    "fullText": " Corr. v. Thompson, 490 U.S. 454 (1989)",
+    "volume": "490",
+    "reporter": "U.S.",
+    "page": "454",
+    "year": "1989",
+    "court": "scotus",
+    "plaintiff": "",
+    "defendant": "Ky. Dep't of Corr."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Elec. Bond & Share Co. v. SEC",
+  "text": "See Elec. Bond & Share Co. v. SEC, 303 U.S. 419 (1938), supports this.",
+  "source": "Electric Bond & Share Co. v. Securities and Exchange Commission",
+  "other": "Business Electronics Corp. v. Sharp Electronics Corp.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "303 U.S. 419",
+    "normalized": "303 U.S. 419",
+    "span": {
+     "start": 35,
+     "end": 47
+    },
+    "fullSpan": {
+     "start": 17,
+     "end": 54
+    },
+    "fullText": "Share Co. v. SEC, 303 U.S. 419 (1938)",
+    "volume": "303",
+    "reporter": "U.S.",
+    "page": "419",
+    "year": "1938",
+    "court": "scotus",
+    "plaintiff": "Share Co.",
+    "defendant": "SEC"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Bus. Elecs. Corp. v. Sharp Elecs. Corp.",
+  "text": "The rule is clear. See, e.g., Bus. Elecs. Corp. v. Sharp Elecs. Corp., 485 U.S. 717 (1988), supports this.",
+  "source": "Business Electronics Corp. v. Sharp Electronics Corp.",
+  "other": "University of Texas Southwestern Medical Center v. Nassar",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "485 U.S. 717",
+    "normalized": "485 U.S. 717",
+    "span": {
+     "start": 71,
+     "end": 83
+    },
+    "fullSpan": {
+     "start": 42,
+     "end": 90
+    },
+    "fullText": "Corp. v. Sharp Elecs. Corp., 485 U.S. 717 (1988)",
+    "volume": "485",
+    "reporter": "U.S.",
+    "page": "717",
+    "year": "1988",
+    "court": "scotus",
+    "plaintiff": "Corp.",
+    "defendant": "Sharp Elecs. Corp."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Univ. of Tex. Sw. Med. Ctr. v. Nassar",
+  "text": "Compare Univ. of Tex. Sw. Med. Ctr. v. Nassar, 570 U.S. 338 (2013), supports this.",
+  "source": "University of Texas Southwestern Medical Center v. Nassar",
+  "other": "Federal Maritime Commission v. South Carolina State Ports Authority",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "570 U.S. 338",
+    "normalized": "570 U.S. 338",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 14,
+     "end": 66
+    },
+    "fullText": "of Tex. Sw. Med. Ctr. v. Nassar, 570 U.S. 338 (2013)",
+    "volume": "570",
+    "reporter": "U.S.",
+    "page": "338",
+    "year": "2013",
+    "court": "scotus",
+    "plaintiff": "Tex. Sw. Med. Ctr.",
+    "defendant": "Nassar"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Fed. Mar. Comm'n v. S.C. State Ports Auth.",
+  "text": "The rule is clear. Fed. Mar. Comm'n v. S.C. State Ports Auth., 535 U.S. 743 (2002), supports this.",
+  "source": "Federal Maritime Commission v. South Carolina State Ports Authority",
+  "other": "Virginia Uranium, Inc. v. Warren",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "535 U.S. 743",
+    "normalized": "535 U.S. 743",
+    "span": {
+     "start": 63,
+     "end": 75
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 82
+    },
+    "fullText": "Fed. Mar. Comm'n v. S.C. State Ports Auth., 535 U.S. 743 (2002)",
+    "volume": "535",
+    "reporter": "U.S.",
+    "page": "743",
+    "year": "2002",
+    "court": "scotus",
+    "plaintiff": "Fed. Mar. Comm'",
+    "defendant": "S.C. State Ports Auth."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Va. Uranium, Inc. v. Warren",
+  "text": "See Va. Uranium, Inc. v. Warren, 587 U.S. 761 (2019), supports this.",
+  "source": "Virginia Uranium, Inc. v. Warren",
+  "other": "West Virginia University Hospitals, Inc. v. Casey",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "587 U.S. 761",
+    "normalized": "587 U.S. 761",
+    "span": {
+     "start": 33,
+     "end": 45
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 52
+    },
+    "fullText": "Va. Uranium, Inc. v. Warren, 587 U.S. 761 (2019)",
+    "volume": "587",
+    "reporter": "U.S.",
+    "page": "761",
+    "year": "2019",
+    "court": "scotus",
+    "plaintiff": "Va. Uranium, Inc.",
+    "defendant": "Warren"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "W. Va. Univ. Hosps., Inc. v. Casey",
+  "text": "The rule is clear. See, e.g., W. Va. Univ. Hosps., Inc. v. Casey, 499 U.S. 83 (1991), supports this.",
+  "source": "West Virginia University Hospitals, Inc. v. Casey",
+  "other": "New Jersey Coalition Against War in the Middle East v. J.M.B. Realty Corp.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "499 U.S. 83",
+    "normalized": "499 U.S. 83",
+    "span": {
+     "start": 66,
+     "end": 77
+    },
+    "fullSpan": {
+     "start": 43,
+     "end": 84
+    },
+    "fullText": "Hosps., Inc. v. Casey, 499 U.S. 83 (1991)",
+    "volume": "499",
+    "reporter": "U.S.",
+    "page": "83",
+    "year": "1991",
+    "court": "scotus",
+    "plaintiff": "Hosps., Inc.",
+    "defendant": "Casey"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "N.J. Coal. Against War in the Middle E. v. J.M.B. Realty Corp.",
+  "text": "Compare N.J. Coal. Against War in the Middle E. v. J.M.B. Realty Corp., 650 A.2d 757 (N.J. 1994), supports this.",
+  "source": "New Jersey Coalition Against War in the Middle East v. J.M.B. Realty Corp.",
+  "other": "Georgia Department of Human Resources v. Sistrunk",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "650 A.2d 757",
+    "normalized": "650 A.2d 757",
+    "span": {
+     "start": 72,
+     "end": 84
+    },
+    "fullSpan": {
+     "start": 34,
+     "end": 96
+    },
+    "fullText": "the Middle E. v. J.M.B. Realty Corp., 650 A.2d 757 (N.J. 1994)",
+    "volume": "650",
+    "reporter": "A.2d",
+    "page": "757",
+    "year": "1994",
+    "court": "nj",
+    "plaintiff": "Middle E.",
+    "defendant": "J.M.B. Realty Corp."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ga. Dep't of Human Res. v. Sistrunk",
+  "text": "The rule is clear. Ga. Dep't of Human Res. v. Sistrunk, 249 Ga. 543 (1982), supports this.",
+  "source": "Georgia Department of Human Resources v. Sistrunk",
+  "other": "Indiana Department of State Revenue v. Colpaert Realty Corp.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "249 Ga. 543",
+    "normalized": "249 Ga. 543",
+    "span": {
+     "start": 56,
+     "end": 67
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 74
+    },
+    "fullText": "Ga. Dep't of Human Res. v. Sistrunk, 249 Ga. 543 (1982)",
+    "volume": "249",
+    "reporter": "Ga.",
+    "page": "543",
+    "year": "1982",
+    "plaintiff": "Ga. Dep'  Human Res.",
+    "defendant": "Sistrunk"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Ind. Dep't of State Revenue v. Colpaert Realty Corp.",
+  "text": "See Ind. Dep't of State Revenue v. Colpaert Realty Corp., 231 Ind. 463 (1952), supports this.",
+  "source": "Indiana Department of State Revenue v. Colpaert Realty Corp.",
+  "other": "Montana Environmental Information Center v. Department of Environmental Quality",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "231 Ind. 463",
+    "normalized": "231 Ind. 463",
+    "span": {
+     "start": 58,
+     "end": 70
+    },
+    "fullSpan": {
+     "start": 4,
+     "end": 77
+    },
+    "fullText": "Ind. Dep't of State Revenue v. Colpaert Realty Corp., 231 Ind. 463 (1952)",
+    "volume": "231",
+    "reporter": "Ind.",
+    "page": "463",
+    "year": "1952",
+    "plaintiff": "Ind. Dep'  State Revenue",
+    "defendant": "Colpaert Realty Corp."
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "key": "Mont. Envtl. Info. Ctr. v. Dep't of Envtl. Quality",
+  "text": "The rule is clear. See, e.g., Mont. Envtl. Info. Ctr. v. Dep't of Envtl. Quality, 1999 MT 248, supports this.",
+  "source": "Montana Environmental Information Center v. Department of Environmental Quality",
+  "other": "Wisconsin Department of Revenue v. William Wrigley, Jr., Co.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "1999 MT 248",
+    "normalized": "1999 MT 248",
+    "span": {
+     "start": 82,
+     "end": 93
+    },
+    "fullSpan": {
+     "start": 49,
+     "end": 93
+    },
+    "fullText": "Ctr. v. Dep't of Envtl. Quality, 1999 MT 248",
+    "volume": "1999",
+    "reporter": "MT",
+    "page": "248",
+    "plaintiff": "Ctr.",
+    "defendant": "Dep't of Envtl. Quality"
+   }
+  ],
+  "group": "caption"
+ },
+ {
+  "group": "false-pass",
+  "key": "Gen. Elec. Co. v. United States",
+  "text": "The rule is clear. Gen. Elec. Co. v. United States, 410 U.S. 113 (1973), supports this.",
+  "source": "Katz v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 52,
+     "end": 64
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 71
+    },
+    "fullText": "Co. v. United States, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "United States"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Gen. Elec. Co. v. United States",
+  "text": "See Gen. Elec. Co. v. United States, 410 U.S. 113 (1973), supports this.",
+  "source": "Katz v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 56
+    },
+    "fullText": "Co. v. United States, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "United States"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Wis. Cent. Ltd. v. United States",
+  "text": "The rule is clear. Wis. Cent. Ltd. v. United States, 410 U.S. 113 (1973), supports this.",
+  "source": "Wong Sun v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 53,
+     "end": 65
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 72
+    },
+    "fullText": "Ltd. v. United States, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Ltd.",
+    "defendant": "United States"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Wis. Cent. Ltd. v. United States",
+  "text": "See Wis. Cent. Ltd. v. United States, 410 U.S. 113 (1973), supports this.",
+  "source": "Wong Sun v. United States",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 57
+    },
+    "fullText": "Ltd. v. United States, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Ltd.",
+    "defendant": "United States"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Gen. Elec. Co. v. Gilbert",
+  "text": "The rule is clear. Gen. Elec. Co. v. Gilbert, 410 U.S. 113 (1973), supports this.",
+  "source": "Reed v. Town of Gilbert",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 65
+    },
+    "fullText": "Co. v. Gilbert, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "Gilbert"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Gen. Elec. Co. v. Gilbert",
+  "text": "See Gen. Elec. Co. v. Gilbert, 410 U.S. 113 (1973), supports this.",
+  "source": "Reed v. Town of Gilbert",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 15,
+     "end": 50
+    },
+    "fullText": "Co. v. Gilbert, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Co.",
+    "defendant": "Gilbert"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Univ. of Cal. v. Smith",
+  "text": "The rule is clear. Univ. of Cal. v. Smith, 410 U.S. 113 (1973), supports this.",
+  "source": "Cal. Dep't of Toxic Substances Control v. Smith",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 25,
+     "end": 62
+    },
+    "fullText": "of Cal. v. Smith, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Cal.",
+    "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "group": "false-pass",
+  "key": "Univ. of Cal. v. Smith",
+  "text": "See Univ. of Cal. v. Smith, 410 U.S. 113 (1973), supports this.",
+  "source": "Cal. Dep't of Toxic Substances Control v. Smith",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 28,
+     "end": 40
+    },
+    "fullSpan": {
+     "start": 10,
+     "end": 47
+    },
+    "fullText": "of Cal. v. Smith, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Cal.",
+    "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones, as the court held in Brown",
+  "text": "The rule is clear. Smith v. Jones, as the court held in Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 63,
+     "end": 75
+    },
+    "fullSpan": {
+     "start": 56,
+     "end": 82
+    },
+    "fullText": "Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "In Smith v. Jones, the court relied on Brown",
+  "text": "The rule is clear. In Smith v. Jones, the court relied on Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 65,
+     "end": 77
+    },
+    "fullSpan": {
+     "start": 58,
+     "end": 84
+    },
+    "fullText": "Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones established the rule, and Brown",
+  "text": "The rule is clear. Smith v. Jones established the rule, and Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 67,
+     "end": 79
+    },
+    "fullSpan": {
+     "start": 56,
+     "end": 86
+    },
+    "fullText": "and Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "The court in Smith v. Jones followed Marbury",
+  "text": "The rule is clear. The court in Smith v. Jones followed Marbury, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 65,
+     "end": 77
+    },
+    "fullSpan": {
+     "start": 56,
+     "end": 84
+    },
+    "fullText": "Marbury, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Marbury"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones, discussing Gault",
+  "text": "The rule is clear. Smith v. Jones, discussing Gault, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 53,
+     "end": 65
+    },
+    "fullSpan": {
+     "start": 46,
+     "end": 72
+    },
+    "fullText": "Gault, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Gault"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "As held in Smith v. Jones, the rule of Pickering",
+  "text": "The rule is clear. As held in Smith v. Jones, the rule of Pickering, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 69,
+     "end": 81
+    },
+    "fullSpan": {
+     "start": 55,
+     "end": 88
+    },
+    "fullText": "of Pickering, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Pickering"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones, overruled by Brown",
+  "text": "The rule is clear. Smith v. Jones, overruled by Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 55,
+     "end": 67
+    },
+    "fullSpan": {
+     "start": 48,
+     "end": 74
+    },
+    "fullText": "Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "See Smith v. Jones (quoting Brown)",
+  "text": "The rule is clear. See Smith v. Jones (quoting Brown), 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 55,
+     "end": 67
+    },
+    "fullSpan": {
+     "start": 47,
+     "end": 74
+    },
+    "fullText": "Brown), 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown)"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones. Brown",
+  "text": "The rule is clear. Smith v. Jones. Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Smith v. Jones. Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones. Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones; see also Brown",
+  "text": "The rule is clear. Smith v. Jones; see also Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 44,
+     "end": 70
+    },
+    "fullText": "Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones: Brown",
+  "text": "The rule is clear. Smith v. Jones: Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Smith v. Jones: Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones: Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2",
+  "key": "Smith v. Jones! Brown",
+  "text": "The rule is clear. Smith v. Jones! Brown, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Smith v. Jones! Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones! Brown"
+   }
+  ]
+ },
+ {
+  "group": "i2-clause",
+  "key": "Smith v. Jones, the Court held,",
+  "text": "The rule is clear. Smith v. Jones, the Court held, 410 U.S. 113 (1973), supports this.",
+  "source": "Smith v. Jones",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 51,
+     "end": 70
+    },
+    "fullText": "410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "Civil Rights Cases",
+  "text": "The rule is clear. Civil Rights Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 39,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Civil Rights Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "Civil Rights Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "The Civil Rights Cases",
+  "text": "The rule is clear. The Civil Rights Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 43,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "The Civil Rights Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "The Civil Rights Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "Insular Cases",
+  "text": "The rule is clear. Insular Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 34,
+     "end": 44
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 51
+    },
+    "fullText": "Insular Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "Insular Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "The Insular Cases",
+  "text": "The rule is clear. The Insular Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 38,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "The Insular Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "The Insular Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "Slaughter-House Cases",
+  "text": "The rule is clear. Slaughter-House Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 42,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Slaughter-House Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "Slaughter-House Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "Legal Tender Cases",
+  "text": "The rule is clear. Legal Tender Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 39,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Legal Tender Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "Legal Tender Cases"
+   }
+  ]
+ },
+ {
+  "group": "i3",
+  "key": "See the Civil Rights Cases",
+  "text": "The rule is clear. See the Civil Rights Cases, 109 U.S. 3 (1883), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "109 U.S. 3",
+    "normalized": "109 U.S. 3",
+    "span": {
+     "start": 47,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 64
+    },
+    "fullText": "the Civil Rights Cases, 109 U.S. 3 (1883)",
+    "volume": "109",
+    "reporter": "U.S.",
+    "page": "3",
+    "year": "1883",
+    "court": "scotus",
+    "defendant": "the Civil Rights Cases"
+   }
+  ]
+ }
+]

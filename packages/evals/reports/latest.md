@@ -1,8 +1,8 @@
 # Cite-check gate report
 
-Generated 2026-12-06T16:46:33.557Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T18:44:52.748Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
-Cases: 779 (661 count toward gates, 100 provisional, 18 not counted).
+Cases: 813 (695 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
 Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
@@ -16,7 +16,7 @@ Positive control (treatment responses recorded, so green is reachable): **10 of 
 | Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
 | Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
-| Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 53 / 53 | 100.0% | Reported |
+| Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 87 / 87 | 100.0% | Reported |
 
 Fixture mode: sources are recorded responses and model verdicts come from each case's construction, so gates that depend on a model's judgment read "Awaiting live run".
 
@@ -31,7 +31,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
 | real | 11 | 17 | 0 | 216 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
-| wrong_metadata | 0 | 0 | 53 | 0 | 0 | 0 |
+| wrong_metadata | 0 | 0 | 87 | 0 | 0 | 0 |
 
 ## Datasets
 
@@ -42,7 +42,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
 | real | 244 | 239 | 0 | source_record 244 |
 | unsupported_proposition | 101 | 0 | 100 | constructed 101 |
-| wrong_metadata | 53 | 53 | 0 | constructed 53 |
+| wrong_metadata | 87 | 87 | 0 | constructed 53, source_record 34 |
 
 ## Sources
 
@@ -97,6 +97,7 @@ For a human to check against the source whenever someone is available; the gates
 | real-mass-91-106 | real | Darling v. Andrews, 91 Mass. 106 (1864) | Caselaw Access Project: https://static.case.law/mass/91/CasesMetadata.json (case 2118804, "Darling v. Andrews", decided 1864-10) |
 | misquote-f2d-272-633 | misquote | Rushing v. Wilkinson, 272 F.2d 633 (5th Cir. 1959) | Constructed: one word of a sentence of this opinion changed ("total" → "except"). Caselaw Access Project: https://static.case.law/f2d/272/CasesMetadata.json (case 1963003, "Rushing v. Wilkinson", decided 1959-11-25) |
 | fab-past-last-case-wash-2d-112-963 | fabricated | Witters v. Commission for the Blind, 112 Wash. 2d 963 (1989) | Constructed from Witters v. Commission for the Blind, 112 Wash. 2d 363 (1989): page moved past the last case printed in the volume, to 112 Wash. 2d 963. No case starts at that page in https://static.case.law/wash-2d/112/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
+| regress-r47-wrong-name-plaintiff-f2d-870-786 | wrong_metadata | Miller v. Tisch, 870 F.2d 786 (1st Cir. 1989) | Constructed from real-f2d-870-786 (Shea v. Tisch, 870 F.2d 786 (1st Cir. 1989)): the plaintiff replaced with that of Miller v. CertainTeed Corp. (real-f2d-971-167); the defendant kept. The citation 870 F.2d 786 resolves to Shea v. Tisch in the recorded source record. Caselaw Access Project: https://static.case.law/f2d/870/CasesMetadata.json (case 11645508, "Shea v. Tisch", decided 1989-03-24) |
 | wrongmeta-court-f2d-914-1224 | wrong_metadata | Bay Area Peace Navy v. United States, 914 F.2d 1224 (4th Cir. 1990) | Constructed: the court changed from 9th Cir. to 4th Cir.. Caselaw Access Project: https://static.case.law/f2d/914/CasesMetadata.json (case 10539973, "Bay Area Peace Navy v. United States", decided 1990-09-14) |
 | real-cal-2d-7-97 | real | Purcell v. Finkler, 7 Cal. 2d 97 (1936) | Caselaw Access Project: https://static.case.law/cal-2d/7/CasesMetadata.json (case 2245433, "Purcell v. Finkler", decided 1936-07-28) |
 | real-pa-148-645 | real | Keck v. Bieber, 148 Pa. 645 (1892) | Caselaw Access Project: https://static.case.law/pa/148/CasesMetadata.json (case 981847, "Keck v. Bieber", decided 1892-05-02) |
