@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { listSeedMembers, memberOf, recordSession, SEED, type SpectorDb } from "../src";
+import { listFirmPeople, listSeedMembers, memberOf, recordSession, SEED, type SpectorDb } from "../src";
 import { createTestDb, seedTestFirm, testSpectorDb } from "./harness";
 
 let pg: PGlite;
@@ -45,5 +45,18 @@ describe("members", () => {
     expect((await memberOf(db, OTHER, SEED.firmId))?.role).toBe("staff");
     await pg.query("delete from public.workspace_members where user_id = $1 and workspace_id = $2", [OTHER, SEED.firmId]);
     expect(await memberOf(db, OTHER, SEED.firmId)).toBeNull();
+  });
+
+  it("lists the firm's people, as a member reads them: names and roles only", async () => {
+    const people = await listFirmPeople(db, { userId: SEED.people.priya, firmId: SEED.firmId });
+    expect(people).toEqual([
+      { userId: SEED.people.dana, name: "Dana Okafor", role: "owner" },
+      { userId: SEED.people.priya, name: "Priya Natarajan", role: "paralegal" },
+      { userId: SEED.people.sam, name: "Sam Reyes", role: "attorney" },
+    ]);
+  });
+
+  it("lists no one for a firm the person is not in", async () => {
+    expect(await listFirmPeople(db, { userId: SEED.people.priya, firmId: "00000000-0000-4000-8000-000000000000" })).toEqual([]);
   });
 });

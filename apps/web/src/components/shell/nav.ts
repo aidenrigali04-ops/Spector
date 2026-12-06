@@ -39,6 +39,8 @@ export interface NavItem {
 export interface NavFeatures {
   checksOn: boolean;
   history: boolean;
+  /** The local firm database is on: Clients and Matters are built. */
+  foundation?: boolean;
 }
 
 export const NO_FEATURES: NavFeatures = { checksOn: false, history: false };
@@ -81,6 +83,9 @@ export function builtItems(features: NavFeatures): NavItem[] {
   const items: NavItem[] = [];
   if (features.checksOn && features.history) {
     items.push({ href: "/checks", label: "History", icon: History, place: "main", group: "main", built: true });
+  }
+  if (features.foundation) {
+    items.push({ href: "/clients", label: "Clients", icon: Users, place: "main", group: "work", built: true });
   }
   return items;
 }

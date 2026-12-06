@@ -7,6 +7,7 @@ import { MODULE_SCREENS } from "@/components/modules";
 import { AppFrame } from "./app-frame";
 import { ModulePlaceholder, MODULE_LINES } from "./module-placeholder";
 import { navFeatures } from "@/lib/checks-server";
+import { localDbOn } from "@/lib/local-db";
 import { mergeNav, navItems, PLACEMENTS, type NavItem } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { FOLDED_KEY, Sidebar } from "./sidebar";
@@ -106,13 +107,32 @@ describe("navItems", () => {
     expect(merged.find((i) => i.href === "/settings")).toBe(settings);
     expect(merged.map((i) => i.href)).toEqual(PLACEMENTS.map((p) => p.href));
   });
+
+  it("with the firm database on, Clients is built in its place in Work; Matters stays a placement", () => {
+    const items = navItems({ checksOn: false, history: false, foundation: true });
+    expect(items).toHaveLength(PLACEMENTS.length);
+    const clients = items.find((i) => i.href === "/clients")!;
+    expect(clients).toMatchObject({ label: "Clients", group: "work", place: "main", built: true, icon: PLACEMENTS[0]!.icon });
+    expect(items.find((i) => i.href === "/matters")).toBe(PLACEMENTS[1]);
+    expect(items.map((i) => i.href)).toEqual(PLACEMENTS.map((p) => p.href));
+  });
+
+  it("with the firm database off, Clients is the placement", () => {
+    expect(navItems({ checksOn: false, history: false, foundation: false })).toEqual(PLACEMENTS);
+  });
 });
 
 describe("navFeatures", () => {
   it("says whether checks are on and whether there is a local store, from env alone", () => {
-    expect(navFeatures({ SPECTOR_CHECKS_ENABLED: "true" })).toEqual({ checksOn: true, history: true });
-    expect(navFeatures({})).toEqual({ checksOn: false, history: true });
-    expect(navFeatures({ SPECTOR_CHECKS_ENABLED: "true", VERCEL: "1" })).toEqual({ checksOn: true, history: false });
+    expect(navFeatures({ SPECTOR_CHECKS_ENABLED: "true" })).toMatchObject({ checksOn: true, history: true });
+    expect(navFeatures({})).toMatchObject({ checksOn: false, history: true });
+    expect(navFeatures({ SPECTOR_CHECKS_ENABLED: "true", VERCEL: "1" })).toMatchObject({ checksOn: true, history: false });
+  });
+
+  it("says the firm database is on exactly when foundationOn would", () => {
+    for (const env of [{}, { VERCEL: "1" }, { NODE_ENV: "production" }, { NODE_ENV: "production", VERCEL_ENV: "production" }, { NODE_ENV: "development" }]) {
+      expect(navFeatures(env).foundation).toBe(localDbOn(env));
+    }
   });
 });
 
@@ -248,14 +268,19 @@ describe("placement pages", () => {
     expect(region.textContent).not.toMatch(PROVIDER_NAMES);
   });
 
-  const pages = import.meta.glob<{ default: ComponentType }>("../../app/\\(modules\\)/*/page.tsx", { eager: true });
+  // A placement's page, or the built page that took its place (it shows the placement with the firm database off).
+  const pages = {
+    ...import.meta.glob<{ default: ComponentType }>("../../app/\\(modules\\)/*/page.tsx", { eager: true }),
+    ...import.meta.glob<{ default: ComponentType }>("../../app/{clients,matters}/page.tsx", { eager: true }),
+  };
+  const pageFor = (slug: string) => Object.entries(pages).find(([path]) => path.split("/").at(-2) === slug)![1];
 
   it("has a page for every placement, each in the frame with its title", () => {
     const slugs = Object.keys(pages).map((path) => path.split("/").at(-2));
     expect(slugs.sort()).toEqual(PLACEMENTS.map((p) => p.href.slice(1)).sort());
     for (const p of PLACEMENTS) {
       const slug = p.href.slice(1);
-      const Page = pages[`../../app/(modules)/${slug}/page.tsx`]!.default;
+      const Page = pageFor(slug).default;
       pathname = p.href;
       mount(<Page />);
       expect(document.querySelector("h1")?.textContent).toBe(p.label);
@@ -325,7 +350,10 @@ describe("members only (fix round 1)", () => {
 
   it("puts every placement page and both not-found screens behind sign-in when the firm database is on", async () => {
     const { SignedIn } = await import("./signed-in");
-    const pages = import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true });
+    const pages = {
+      ...import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true }),
+      ...import.meta.glob<{ default: () => unknown }>("../../app/{clients,matters}/page.tsx", { eager: true }),
+    };
     const screens = [...Object.values(pages).map((m) => m.default), NotFound as () => unknown, CheckNotFound as () => unknown];
     expect(screens).toHaveLength(PLACEMENTS.length + 2);
     foundation = true;

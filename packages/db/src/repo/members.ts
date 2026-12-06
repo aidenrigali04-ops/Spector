@@ -51,3 +51,26 @@ export async function recordSession(
     q.query("insert into public.audit_events (workspace_id, actor_id, action) values ($1, $2, $3)", [m.firmId, m.userId, action]),
   );
 }
+
+/** A person at the firm as another member sees them: no email. */
+export interface FirmPerson {
+  userId: string;
+  name: string;
+  role: FirmRole;
+}
+
+/** The firm's people, by name, read as the member (the roster policy decides). Empty outside their firm. */
+export async function listFirmPeople(db: SpectorDb, m: { userId: string; firmId: string }): Promise<FirmPerson[]> {
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<FirmPerson>(
+      `select m.user_id::text as "userId", coalesce(p.display_name, '') as name,
+              case when m.role = 'member' then 'staff' else m.role::text end as role
+       from public.workspace_members m
+       left join public.profiles p on p.id = m.user_id
+       where m.workspace_id = $1
+       order by lower(coalesce(p.display_name, '')), m.user_id`,
+      [m.firmId],
+    ),
+  );
+  return r.rows;
+}

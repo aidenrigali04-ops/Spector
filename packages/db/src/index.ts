@@ -3,7 +3,7 @@ export { FIRM_ROLE_LABELS } from "./types";
 export { applyMigrations, supabaseShimPath } from "./migrate";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
-export { listSeedMembers, memberOf, recordSession, type MemberRow } from "./repo/members";
+export { listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
 export {
   addToTeam,
