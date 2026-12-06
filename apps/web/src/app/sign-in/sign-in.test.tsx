@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SEED, type MemberRow } from "@spector/db";
 import { renderToString } from "react-dom/server";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const jar = new Map<string, string>();
 let host = "localhost:3000";
@@ -29,7 +29,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const { signInAs } = await import("./actions");
-const { SignInList } = await import("./sign-in-list");
+const { SignInScreen, SignUpScreen, SignInGate, SignUpGate } = await import("./screens");
 
 const dataDir = mkdtempSync(join(tmpdir(), "spector-sign-in-"));
 process.env.SPECTOR_DATA_DIR = dataDir;
@@ -50,16 +50,88 @@ const members: MemberRow[] = [
   { userId: SEED.people.priya, name: "Priya Natarajan", email: "priya@example.com", role: "paralegal", ...firm },
 ];
 
+const BANNER = "Preview: this screen shows the planned layout with sample data. It doesn&#x27;t work yet.";
+
+/** The preview part of a screen: its banner and form, apart from the working local rows. */
+const previewOf = (html: string) => html.slice(html.indexOf("data-preview-form"), html.indexOf("</fieldset>"));
+
 describe("sign-in screen", () => {
-  it("lists one row per person with a sign-in button, and the footnote", () => {
-    const html = renderToString(<SignInList members={members} />);
+  it("has the heading, the banner above the email and password form, and a link to create an account", () => {
+    const html = renderToString(<SignInScreen members={members} />);
     expect(html).toContain("Sign in</h1>");
+    expect(html.indexOf(BANNER)).toBeGreaterThan(-1);
+    expect(html.indexOf(BANNER)).toBeLessThan(html.indexOf(">Email</label>"));
+    expect(html).toContain(">Password</label>");
+    expect(previewOf(html)).toMatch(/<button[^>]*type="button"[^>]*aria-disabled="true"[^>]*>Sign in<\/button>/);
+    expect(html).toMatch(/<a[^>]*href="\/sign-up"[^>]*>Create account<\/a>/);
+  });
+
+  it("keeps the working local sign-in in its own Local testing section, under the form", () => {
+    const html = renderToString(<SignInScreen members={members} />);
+    expect(html).toContain("Local testing</h2>");
+    expect(html.indexOf("Local testing</h2>")).toBeGreaterThan(html.indexOf(">Password</label>"));
     expect(html).toContain("Local sign-in for testing. Choose a person at Marrow &amp; Lisle LLP.");
     for (const label of ["Sign in as Dana", "Sign in as Sam", "Sign in as Priya"]) expect(html).toContain(label);
     expect(html.match(/Sign in as /g)).toHaveLength(3);
     expect(html).toContain("Paralegal");
     expect(html).toContain("priya@example.com");
     expect(html).toContain("This screen works only on this computer. Real sign-in replaces it before Spector goes live.");
+  });
+});
+
+describe("create-account screen", () => {
+  it("has the heading, the banner above the form, its four fields and button, and a link to sign in", () => {
+    const html = renderToString(<SignUpScreen />);
+    expect(html).toContain("Create account</h1>");
+    expect(html.indexOf(BANNER)).toBeGreaterThan(-1);
+    expect(html.indexOf(BANNER)).toBeLessThan(html.indexOf(">Name</label>"));
+    for (const label of ["Name", "Work email", "Password", "Firm name"]) expect(html).toContain(`>${label}</label>`);
+    expect(previewOf(html)).toMatch(/<button[^>]*type="button"[^>]*aria-disabled="true"[^>]*>Create account<\/button>/);
+    expect(html).toMatch(/<a[^>]*href="\/sign-in"[^>]*>Sign in<\/a>/);
+  });
+});
+
+describe("the email and password forms submit nothing and keep nothing typed", () => {
+  it.each([
+    ["sign in", () => renderToString(<SignInScreen members={members} />), 2],
+    ["create account", () => renderToString(<SignUpScreen />), 4],
+  ] as const)("%s", (_name, render, fields) => {
+    const preview = previewOf(render());
+    expect(preview.length).toBeGreaterThan(0);
+    // No form to submit, no field a form could send, every field read-only, the one button inert.
+    expect(preview).not.toContain("<form");
+    expect(preview).not.toMatch(/\sname="/);
+    expect(preview).not.toMatch(/\saction="/);
+    const inputs = preview.match(/<input[^>]*>/g) ?? [];
+    expect(inputs).toHaveLength(fields);
+    for (const input of inputs) {
+      expect(input).toContain('readOnly=""');
+      expect(input).not.toContain("value=");
+    }
+    const buttons = preview.match(/<button[^>]*>/g) ?? [];
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain('type="button"');
+    expect(buttons[0]).not.toContain("type=\"submit\"");
+  });
+});
+
+describe("where sign-in and create account open", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("both are not found from another host", async () => {
+    host = "spector.example.com";
+    await expect(SignInGate()).rejects.toThrow("not-found");
+    await expect(SignUpGate()).rejects.toThrow("not-found");
+  });
+
+  it("both are not found in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    await expect(SignInGate()).rejects.toThrow("not-found");
+    await expect(SignUpGate()).rejects.toThrow("not-found");
+  });
+
+  it("create account opens on this computer", async () => {
+    expect(renderToString((await SignUpGate()) as React.ReactElement)).toContain("Create account</h1>");
   });
 });
 
