@@ -69,8 +69,14 @@ export function normalizeAnswer(a: Answer): Answer {
   };
 }
 
-/** Result of checking one quotation from the conversation's document. Null when it couldn't be checked. */
-export type QuoteResult = "exact" | "mismatch" | "not_found";
+/**
+ * Result of checking one quotation from the conversation's document. `exact_with_alterations`: the words match
+ * once the quote's own brackets or ellipses are allowed for. Null when it couldn't be checked.
+ */
+export type QuoteResult = "exact" | "exact_with_alterations" | "mismatch" | "not_found";
+
+/** A text field of an answer. `index` is null for `bottomLine` and `nextStep`. */
+export type AnswerField = "bottomLine" | "why" | "missing" | "nextStep";
 
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
@@ -82,9 +88,16 @@ export type ChatEvent =
       type: "source";
       item: "why" | "missing";
       index: number;
+      /** Set for a case source, always with a status (Unchecked when it couldn't be read). Null for a document quote. */
       citation: CitationView | null;
       quote: QuoteResult | null;
     }
+  /**
+   * A citation written in an answer's text that is not that item's own case source (in the bottom line, the
+   * next step, a point or flag's wording, or a second citation inside a source's citation). Checked like a
+   * source; `text` is the citation as found, so the reader can mark it where it appears.
+   */
+  | { type: "mention"; field: AnswerField; index: number | null; text: string; citation: CitationView }
   | { type: "final"; messageId: string }
   | { type: "error"; message: string };
 

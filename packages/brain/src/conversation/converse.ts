@@ -9,7 +9,7 @@ import {
 } from "@spector/core";
 import type { CiteCheckDeps } from "../citecheck/pipeline";
 import { publicErrorMessage, type StructuredModel } from "../providers/types";
-import { checkAnswer } from "./check-answer";
+import { checkAnswer, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
 import type { ConversationContext } from "./contracts";
 import { enforceGrounding } from "./grounding";
@@ -28,9 +28,9 @@ export interface ConverseDeps {
   model: StructuredModel;
   /** The cite check's dependencies, for checking the answer's cases and quotations. */
   check: CiteCheckDeps;
+  /** Aborted when the reader goes away (the request's signal): the answer's checks stop. */
+  signal?: AbortSignal;
 }
-
-type SourceEvent = Extract<ChatEvent, { type: "source" }>;
 
 const outOfScopeAnswer = (): Answer => ({
   bottomLine: OUT_OF_SCOPE_COPY,
@@ -40,31 +40,47 @@ const outOfScopeAnswer = (): Answer => ({
   notInRecord: false,
 });
 
-/** Yields the `source` events `checkAnswer` emits as they arrive, then rethrows anything it threw. */
-async function* streamChecks(answer: Answer, ctx: ConversationContext, deps: CiteCheckDeps): AsyncGenerator<SourceEvent> {
-  const queue: SourceEvent[] = [];
+/**
+ * Yields the events `checkAnswer` emits as they arrive, then rethrows anything it threw. Stops (without an
+ * error) as soon as `signal` is aborted; `checkAnswer` then stops checking too.
+ */
+async function* streamChecks(
+  answer: Answer,
+  ctx: ConversationContext,
+  deps: CiteCheckDeps,
+  signal: AbortSignal,
+): AsyncGenerator<CheckEvent> {
+  const queue: CheckEvent[] = [];
   let wake: (() => void) | null = null;
   let done = false;
   let failure: { error: unknown } | null = null;
-  const signal = () => {
+  const signalWake = () => {
     wake?.();
     wake = null;
   };
-  void checkAnswer(answer, ctx, deps, (e) => {
-    queue.push(e);
-    signal();
-  }).then(
+  signal.addEventListener("abort", signalWake, { once: true });
+  void checkAnswer(
+    answer,
+    ctx,
+    deps,
+    (e) => {
+      queue.push(e);
+      signalWake();
+    },
+    signal,
+  ).then(
     () => {
       done = true;
-      signal();
+      signalWake();
     },
     (error: unknown) => {
       failure = { error };
       done = true;
-      signal();
+      signalWake();
     },
   );
   for (;;) {
+    if (signal.aborted) return;
     const next = queue.shift();
     if (next) {
       yield next;
@@ -85,12 +101,15 @@ async function* streamChecks(answer: Answer, ctx: ConversationContext, deps: Cit
  *   - a cite-check request → `start_check`;
  *   - out of scope → `answer` with the fixed copy (no composer call), `final`;
  *   - else compose, `enforceGrounding`, `normalizeAnswer`, `answer`, one `source` per case and document
- *     quote as Verify finishes it, `final`.
+ *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`.
  * Any failure yields `error` with `publicErrorMessage` (never a model name or a raw provider message) and ends
- * the turn. `start_check` also ends it: the caller starts a cite check.
+ * the turn. `start_check` also ends it: the caller starts a cite check. When `deps.signal` is aborted, or the
+ * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
  */
 export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGenerator<ChatEvent> {
   const { text, slash, mode, ctx, messageId } = input;
+  const stop = new AbortController();
+  const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;
   try {
     if (slash === "cite-check") {
       yield { type: "start_check" };
@@ -122,9 +141,13 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     const composed = await composeAnswer(text, ctx, mode, deps.model);
     const answer = normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer);
     yield { type: "answer", messageId, answer };
-    yield* streamChecks(answer, ctx, deps.check);
+    yield* streamChecks(answer, ctx, deps.check, signal);
+    if (signal.aborted) return;
     yield { type: "final", messageId };
   } catch (err) {
+    if (signal.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
+  } finally {
+    stop.abort();
   }
 }

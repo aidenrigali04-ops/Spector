@@ -103,6 +103,31 @@ describe("converse", () => {
     expect(of(events, "source")).toEqual([]);
   });
 
+  it("stops checking when the caller aborts", async () => {
+    const check = fixtureCheckDeps();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const extract = check.verify.extract.bind(check.verify);
+    check.verify.extract = async (text) => {
+      await gate;
+      return extract(text);
+    };
+    const controller = new AbortController();
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn(TRUST_QUESTION), { model: new FixtureChatModel(), check, signal: controller.signal })) {
+      events.push(e);
+      if (e.type === "answer") {
+        setTimeout(() => {
+          controller.abort();
+          release();
+        }, 0);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(events.map((e) => e.type)).toEqual(["routed", "answer"]);
+    expect((check.model as unknown as { calls: number }).calls).toBe(0);
+  });
+
   it("keeps the help source for a question about Spector", async () => {
     const events = await collect(turn("What can Spector check?"));
     expect(of(events, "answer")[0]!.answer.why[0]!.source).toEqual({ kind: "help" });

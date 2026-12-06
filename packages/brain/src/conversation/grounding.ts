@@ -5,11 +5,14 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
 const NONE: SourceRef = { kind: "none" };
 
+/** The fewest words a document quote may have to ground a point. A shorter quote ("the") proves nothing. */
+export const MIN_QUOTE_WORDS = 4;
+
 /**
  * Holds an answer to what the conversation may use, in code, whatever the model wrote (and whatever a
  * document told it to write). A source becomes `{ kind: "none" }` ("Not from the record") and counts in
  * `outside` when it is:
- * - a document quote that is in no context document (whitespace ignored), or empty;
+ * - a document quote shorter than MIN_QUOTE_WORDS words, or in no context document (whitespace ignored);
  * - a fact id or run ref that is not in the context;
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
  * - a case with no citation.
@@ -29,7 +32,8 @@ export function enforceGrounding(
     switch (s.kind) {
       case "document": {
         const quote = squash(s.quote);
-        return quote.length > 0 && documents.some((d) => d.includes(quote));
+        const words = quote ? quote.split(" ").length : 0;
+        return words >= MIN_QUOTE_WORDS && documents.some((d) => d.includes(quote));
       }
       case "fact":
         return factIds.has(s.factId);

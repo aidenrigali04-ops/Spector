@@ -1,6 +1,6 @@
 import type { Answer, SourceRef } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { enforceGrounding } from "./grounding";
+import { enforceGrounding, MIN_QUOTE_WORDS } from "./grounding";
 import { context } from "./test-support";
 
 const ctx = context({
@@ -41,6 +41,20 @@ describe("enforceGrounding", () => {
     const { answer: out, outside } = enforceGrounding(answer(sources), ctx);
     expect(outside).toBe(0);
     expect(out.why.map((w) => w.source)).toEqual(sources);
+  });
+
+  it("needs a quote of at least four words to call a point from the document", () => {
+    expect(MIN_QUOTE_WORDS).toBe(4);
+    const { answer: out, outside } = enforceGrounding(
+      answer([
+        { kind: "document", quote: "the" },
+        { kind: "document", quote: "Rent is $4,000" },
+        { kind: "document", quote: "Rent is $4,000 a" },
+      ]),
+      ctx,
+    );
+    expect(out.why.map((w) => w.source.kind)).toEqual(["none", "none", "document"]);
+    expect(outside).toBe(2);
   });
 
   it("passes cases on to the checks, and counts a case with no citation as outside", () => {
