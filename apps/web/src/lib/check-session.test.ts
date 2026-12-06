@@ -7,11 +7,9 @@ import {
   MAX_RECENT,
   NOTHING_TO_CHECK_COPY,
   noticeFor,
-  parseSession,
   postCheck,
   recordSummary,
   retryAction,
-  serializeSession,
   sourceFor,
   stepsFromEvents,
   type RecentCheck,
@@ -95,32 +93,6 @@ describe("noticeFor", () => {
   });
   it("keeps the server's message and whether a retry can help", () => {
     expect(noticeFor({ kind: "error", message: "Too big.", retry: false })).toEqual({ message: "Too big.", retry: false });
-  });
-});
-
-describe("session storage", () => {
-  it("round-trips", () => {
-    const state = { current: "a", recent: [recent("a", { summary: "2 citations: 2 verified" })] };
-    expect(parseSession(serializeSession(state))).toEqual(state);
-  });
-
-  it("treats empty, broken or foreign JSON as an empty session", () => {
-    expect(parseSession("")).toEqual(EMPTY_SESSION);
-    expect(parseSession("{nope")).toEqual(EMPTY_SESSION);
-    expect(parseSession(JSON.stringify({ current: 4, recent: "x" }))).toEqual(EMPTY_SESSION);
-  });
-
-  it("drops malformed recent entries and a current id that isn't among them", () => {
-    const raw = JSON.stringify({ current: "zzz", recent: [recent("a"), { id: 3 }, recent("b", { mode: "deep" as never })] });
-    expect(parseSession(raw)).toEqual({ current: null, recent: [recent("a")] });
-  });
-
-  it("never stores the text of a check", () => {
-    const state = addRecent(EMPTY_SESSION, recent("a"));
-    expect(serializeSession(state)).not.toContain("Roe");
-    expect(Object.keys(JSON.parse(serializeSession(state)).recent[0]).sort()).toEqual(
-      ["id", "mode", "name", "pasted", "size", "startedAt"].sort(),
-    );
   });
 });
 

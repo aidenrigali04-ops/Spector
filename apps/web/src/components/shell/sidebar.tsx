@@ -4,8 +4,8 @@ import { Button } from "@/components/ui/button";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
-import type { RecentCheck } from "@/lib/check-session";
-import { MODE_LABELS } from "@spector/core";
+import type { CheckRecord } from "@/lib/check-record";
+import { CHECK_STATE_WORDS, MODE_LABELS } from "@spector/core";
 import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -17,21 +17,21 @@ import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
 export interface SidebarProps {
   /** The page links (`navItems`), in order. */
   items?: NavItem[];
-  /** This session's checks, newest first (`useCheckSession().recent`). Left out: no Recent section. */
-  recent?: RecentCheck[];
-  /** The run on screen, marked as current in the list. */
-  activeId?: string | null;
+  /** The latest checks from the store, newest first (`useRecentChecks`). Left out: no Recent section. */
+  recent?: CheckRecord[];
   /** Runs as the New check link is followed (it goes to `/`). */
   onNewCheck?: () => void;
-  /** Show one of the recent checks. */
-  onOpenRecent?: (id: string) => void;
-  /** False until the stored session has been read: the list area stays blank instead of flashing its empty state. Default true. */
+  /** False until the list has loaded: the list area stays blank instead of flashing its empty state. Default true. */
   ready?: boolean;
 }
 
-function startedTime(iso: string): string {
+/** "2:14 PM" today; "Dec 5, 2:14 PM" on another day. */
+function startedTime(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (Number.isNaN(date.getTime())) return "";
+  const time = date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  if (date.toDateString() === now.toDateString()) return time;
+  return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }
 
 /** A row: 44px for touch, 36px under a mouse. */
@@ -120,9 +120,7 @@ const GROUPS = ["work", "tools", "firm"] as const;
 export function Sidebar({
   items = [],
   recent,
-  activeId = null,
   onNewCheck,
-  onOpenRecent,
   ready = true,
   collapsed = false,
   action,
@@ -201,28 +199,27 @@ export function Sidebar({
             ) : (
               <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
                 {recent.map((check) => {
-                  const current = check.id === activeId;
-                  const detail = [MODE_LABELS[check.mode], startedTime(check.startedAt), check.summary].filter(Boolean).join(" · ");
+                  const href = `/checks/${encodeURIComponent(check.id)}`;
+                  const current = isCurrent(href, pathname);
+                  const detail = [MODE_LABELS[check.mode], CHECK_STATE_WORDS[check.state], startedTime(check.startedAt)].filter(Boolean).join(" · ");
                   return (
                     <li key={check.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onOpenRecent?.(check.id);
-                          onNavigate?.();
-                        }}
-                        aria-current={current ? "true" : undefined}
-                        title={detail}
+                      <Link
+                        href={href}
+                        onClick={onNavigate}
+                        aria-current={current ? "page" : undefined}
+                        title={check.summary ? `${detail} · ${check.summary}` : detail}
                         className={cn(
-                          "flex min-h-11 w-full cursor-pointer flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
+                          "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
                           current && "bg-accent",
+                          current && "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
                           FOCUS_RING,
                           "focus-visible:outline-offset-[-2px]",
                         )}
                       >
-                        <span className="w-full truncate text-small font-medium">{check.name}</span>
+                        <span className="w-full truncate text-small font-medium">{check.documentName}</span>
                         <span className="w-full truncate text-caption text-muted-foreground">{detail}</span>
-                      </button>
+                      </Link>
                     </li>
                   );
                 })}

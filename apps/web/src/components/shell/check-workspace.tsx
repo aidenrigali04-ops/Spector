@@ -7,6 +7,7 @@ import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
+import type { CheckRecord } from "@/lib/check-record";
 import type { CheckInput } from "@/lib/check-session";
 import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
@@ -22,11 +23,12 @@ import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
 
 /**
- * The chat-first experience on the home page: the frame, the run state, the composer, and the
- * conversation (what was sent, then the answer card), with the preview's Document, Sources and Steps tabs.
+ * The chat-first experience, on `/` (runId null) and at `/checks/<id>`: the frame, the run state, the
+ * composer, and the conversation (what was sent, then the answer card), with the preview's Document,
+ * Sources and Steps tabs. A start moves the address to `/checks/<id>` without a remount.
  */
-export function CheckWorkspace({ nav }: { nav?: NavFeatures } = {}) {
-  const session = useCheckSession();
+export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string | null; initial?: CheckRecord; nav?: NavFeatures } = {}) {
+  const session = useCheckSession({ runId, initial });
   const { run } = session;
   // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
   const preview = usePreviewState("document", run?.id ?? null);
@@ -74,7 +76,8 @@ export function CheckWorkspace({ nav }: { nav?: NavFeatures } = {}) {
       nav={nav}
       title={session.ready ? (run?.name ?? "New check") : ""}
       announcement={session.announcement}
-      sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open, ready: session.ready }}
+      recentKey={run ? `${run.id}:${settled ? "settled" : "running"}` : ""}
+      sidebar={{ onNewCheck: newCheck, ready: session.ready }}
       previewContent={{
         steps: run ? <RunSteps events={session.events} view={session.view} live={session.live} /> : undefined,
         document: run ? <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} /> : undefined,

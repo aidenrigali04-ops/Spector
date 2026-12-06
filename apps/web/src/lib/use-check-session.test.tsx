@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { PostCheckResult, postCheck } from "./check-session";
 import type { RunStreamSnapshot } from "./run-stream-client";
 import { useCheckSession, type CheckSession, type CheckSessionDeps } from "./use-check-session";
+import type { CheckRecord } from "./check-record";
 import { forgetPersistentStateForTests } from "./use-persistent-state";
 import type { StreamClientFactory } from "./use-run-stream";
 
@@ -50,8 +51,8 @@ const fakeStream: StreamClientFactory = (runId, _from, onChange) => {
 const DEPS: CheckSessionDeps = { postCheck: fakePost, createStreamClient: fakeStream };
 
 let session: CheckSession;
-function Harness() {
-  const s = useCheckSession(DEPS);
+function Harness({ runId, initial }: { runId?: string | null; initial?: CheckRecord }) {
+  const s = useCheckSession(runId === undefined ? DEPS : { ...DEPS, runId, initial });
   useEffect(() => {
     session = s;
   });
@@ -68,6 +69,7 @@ beforeEach(() => {
   sessionStorage.clear();
   localStorage.clear();
   forgetPersistentStateForTests();
+  window.history.replaceState(null, "", "/");
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -130,7 +132,7 @@ describe("useCheckSession", () => {
     expect(session.documentText).toBe(BRIEF);
     expect(session.recent.map((r) => r.id)).toEqual(["r1"]);
     // The text is never stored.
-    expect(sessionStorage.getItem("spector:checks")).not.toContain("grantor");
+    expect(sessionStorage.getItem("spector:checks") ?? "").not.toContain("grantor");
 
     const client = clientFor("r1");
     expect(client.started).toBe(true);
@@ -146,15 +148,20 @@ describe("useCheckSession", () => {
     expect(session.recent[0]!.summary).toBe(session.summary);
   });
 
-  it("records the summary once", async () => {
+  // Replaces U3's "records the summary once" (A2 N5): the session list is no longer kept in sessionStorage.
+  it("writes nothing to spector:checks, and clears an old list once", async () => {
+    act(() => root!.unmount());
+    sessionStorage.setItem("spector:checks", JSON.stringify({ current: "old", recent: [] }));
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(<Harness />));
+    expect(sessionStorage.getItem("spector:checks")).toBeNull();
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
     begin();
     await answer(0, { ok: true, runId: "r1" });
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    const client = clientFor("r1");
-    emit(client, { events: eventsFor("r1", true), nextSeq: 6, connection: "closed", ended: "finished" });
-    emit(client, { events: eventsFor("r1", true), nextSeq: 6, connection: "closed", ended: "finished" });
-    const writes = setItem.mock.calls.filter(([key, value]) => key === "spector:checks" && value.includes("1 verified"));
-    expect(writes).toHaveLength(1);
+    emit(clientFor("r1"), { events: eventsFor("r1", true), nextSeq: 6, connection: "closed", ended: "finished" });
+    expect(setItem.mock.calls.filter(([key]) => key === "spector:checks")).toEqual([]);
     setItem.mockRestore();
   });
 
@@ -251,27 +258,49 @@ describe("useCheckSession", () => {
     expect(session.recent.map((r) => r.id)).toEqual(["r2", "r1"]);
   });
 
-  it("opens a recent check again, and drops a start in flight", async () => {
-    begin("first");
-    await answer(0, { ok: true, runId: "r1" });
-    begin("second");
-    await answer(1, { ok: true, runId: "r2" });
-    expect(session.run?.id).toBe("r2");
-
-    begin("third");
-    act(() => session.open("r1"));
-    expect(posts[2]!.signal?.aborted).toBe(true);
-    expect(session.starting).toBe(false);
-    expect(session.run?.id).toBe("r1");
-    expect(session.documentText).toBe("first");
-    expect(clientFor("r1").started).toBe(true);
-    await answer(2, { ok: true, runId: "r3" });
-    expect(session.run?.id).toBe("r1");
-    expect(session.recent.map((r) => r.id)).toEqual(["r2", "r1"]);
+  it("puts a started check at its own address, without a remount", async () => {
+    const push = vi.spyOn(window.history, "pushState");
+    begin();
+    await answer(0, { ok: true, runId: "wrun_1" });
+    expect(push).toHaveBeenCalledWith(null, "", "/checks/wrun_1");
+    expect(window.location.pathname).toBe("/checks/wrun_1");
+    // The pasted text stays in memory, so the Document tab still has it after the push.
+    expect(session.documentText).toBe(BRIEF);
+    expect(session.run?.id).toBe("wrun_1");
+    push.mockRestore();
   });
 
-  it("ignores an id that isn't in this session", async () => {
-    act(() => session.open("nope"));
+  it("goes back to / on reset", async () => {
+    begin();
+    await answer(0, { ok: true, runId: "wrun_1" });
+    act(() => session.reset());
+    expect(window.location.pathname).toBe("/");
     expect(session.run).toBeNull();
+  });
+
+  it("opens the stream for a check given by its address, with nothing in storage", () => {
+    act(() => root!.unmount());
+    const initial: CheckRecord = {
+      id: "wrun_2",
+      documentName: "brief.pdf",
+      pasted: false,
+      mode: "thorough",
+      state: "running",
+      startedAt: at,
+      finishedAt: null,
+      counts: null,
+      summary: null,
+    };
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(<Harness runId="wrun_2" initial={initial} />));
+    expect(clientFor("wrun_2").started).toBe(true);
+    expect(session.run?.name).toBe("brief.pdf");
+    expect(session.run?.mode).toBe("thorough");
+    // A refresh forgets the text: Retry can't restart it from memory.
+    expect(session.documentText).toBeNull();
+    emit(clientFor("wrun_2"), { events: eventsFor("wrun_2", true), nextSeq: 6, connection: "closed", ended: "finished" });
+    expect(session.phase).toBe("done");
   });
 });

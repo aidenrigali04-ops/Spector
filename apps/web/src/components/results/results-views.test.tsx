@@ -90,7 +90,7 @@ function Results({
     <AppFrame
       preview={state}
       title="Pasted text"
-      sidebar={{ recent: [], activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
+      sidebar={{ recent: [], onNewCheck: () => {} }}
       previewContent={{
         document: <DocumentView text={text} pasted={pasted} view={view} settled={settled} live={live} />,
         sources: <SourceView view={view} settled={settled} live={live} />,

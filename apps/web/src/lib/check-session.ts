@@ -1,10 +1,10 @@
-import { RunMode, STEP_LABELS, type PipelineStep, type RunEvent } from "@spector/core";
+import { type RunMode, STEP_LABELS, type PipelineStep, type RunEvent } from "@spector/core";
 import { startErrorCopy, type RunProblem, type StartError } from "./run-ui";
 import type { CheckSource } from "./start-check";
 
 /**
- * The pure parts of a check session (`useCheckSession`): what a start sends, the session's list of
- * recent checks as kept in sessionStorage, the plain stage list for the Steps tab, and what Retry does.
+ * The pure parts of a check session (`useCheckSession`): what a start sends, the list of checks started
+ * in this page (memory only), the plain stage list for the Steps tab, and what Retry does.
  * Browser-safe and free of React, so it can be tested.
  */
 
@@ -66,7 +66,7 @@ export function noticeFor(error: StartError): SessionNotice {
 }
 
 // ---------------------------------------------------------------------------------------------
-// This session's checks, kept in sessionStorage (this tab only). Names and ids only, never the text.
+// The checks started in this page, in memory. Names and ids only, never the text.
 
 export interface RecentCheck {
   /** The run id. */
@@ -91,40 +91,6 @@ export interface SessionState {
 }
 
 export const EMPTY_SESSION: SessionState = { current: null, recent: [] };
-
-function parseRecent(raw: unknown): RecentCheck | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  const mode = RunMode.safeParse(r.mode);
-  if (typeof r.id !== "string" || !r.id || typeof r.name !== "string" || typeof r.size !== "string") return null;
-  if (typeof r.startedAt !== "string" || !mode.success) return null;
-  return {
-    id: r.id,
-    name: r.name,
-    size: r.size,
-    pasted: r.pasted === true,
-    mode: mode.data,
-    startedAt: r.startedAt,
-    ...(typeof r.summary === "string" && r.summary ? { summary: r.summary } : {}),
-  };
-}
-
-export function parseSession(raw: string): SessionState {
-  if (!raw) return EMPTY_SESSION;
-  try {
-    const parsed = JSON.parse(raw) as { current?: unknown; recent?: unknown };
-    if (!Array.isArray(parsed.recent)) return EMPTY_SESSION;
-    const recent = parsed.recent.map(parseRecent).filter((r): r is RecentCheck => r !== null).slice(0, MAX_RECENT);
-    const current = typeof parsed.current === "string" && recent.some((r) => r.id === parsed.current) ? parsed.current : null;
-    return { current, recent };
-  } catch {
-    return EMPTY_SESSION;
-  }
-}
-
-export function serializeSession(state: SessionState): string {
-  return JSON.stringify(state);
-}
 
 /** A check that just started: newest first, current, listed once. */
 export function addRecent(state: SessionState, check: RecentCheck): SessionState {

@@ -5,6 +5,7 @@ import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/dia
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
+import { useRecentChecks } from "@/lib/use-recent-checks";
 import { Menu, PanelRight, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,8 +28,13 @@ export interface AppFrameProps {
   preview: PreviewState;
   /** The sidebar's data and actions (its links come from `nav`). */
   sidebar?: Omit<SidebarProps, "items">;
-  /** What the server allows (`navFeatures(env)`, passed down by the page); picks the sidebar's links. */
+  /**
+   * What the server allows (`navFeatures(env)`, passed down by the page); picks the sidebar's links. With
+   * `history` on, the sidebar's Recent list comes from the store.
+   */
   nav?: NavFeatures;
+  /** Changes when the run on screen starts or settles, so Recent is fetched again. */
+  recentKey?: string;
   /** The header's title: the document's name, "New check", or the page's name. */
   title: string;
   /**
@@ -59,7 +65,16 @@ function focusIfPresent(el: HTMLElement | null | undefined): boolean {
  * the left and the preview a sheet over the chat, each with a labelled close button. Opening the preview
  * moves focus into it only when the person asked; closing it returns focus to the control that opened it.
  */
-export function AppFrame({ preview, sidebar = {}, nav = NO_FEATURES, title, previewContent, children, announcement = "" }: AppFrameProps) {
+export function AppFrame({
+  preview,
+  sidebar = {},
+  nav = NO_FEATURES,
+  recentKey,
+  title,
+  previewContent,
+  children,
+  announcement = "",
+}: AppFrameProps) {
   const wide = useIsWide();
   const mounted = useHydrated();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -77,6 +92,9 @@ export function AppFrame({ preview, sidebar = {}, nav = NO_FEATURES, title, prev
     setDrawer(false);
   }
   const hasPreview = previewContent !== undefined;
+  const fetched = useRecentChecks(undefined, { enabled: history && sidebar.recent === undefined, refresh: recentKey });
+  const sidebarProps =
+    sidebar.recent !== undefined || !history ? sidebar : { ...sidebar, recent: fetched.checks, ready: (sidebar.ready ?? true) && fetched.ready };
   const previewId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -149,7 +167,7 @@ export function AppFrame({ preview, sidebar = {}, nav = NO_FEATURES, title, prev
               style={{ width: sidebarWidth }}
             >
               <Sidebar
-                {...sidebar}
+                {...sidebarProps}
                 items={items}
                 collapsed={collapsed}
                 action={<CollapseButton collapsed={collapsed} onToggle={() => setSidebarState(collapsed ? "open" : "collapsed")} />}
@@ -169,7 +187,7 @@ export function AppFrame({ preview, sidebar = {}, nav = NO_FEATURES, title, prev
               >
                 <SheetTitle className="sr-only">Menu</SheetTitle>
                 <Sidebar
-                  {...sidebar}
+                  {...sidebarProps}
                   items={items}
                   onNavigate={closeDrawer}
                   action={

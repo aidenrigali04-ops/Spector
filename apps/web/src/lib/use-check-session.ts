@@ -1,15 +1,16 @@
 "use client";
 
-import { reduceRun, runSummary, type RunEvent, type RunView } from "@spector/core";
+import { DEFAULT_RUN_MODE, reduceRun, runSummary, type RunEvent, type RunView } from "@spector/core";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { CheckRecord } from "./check-record";
 import {
   addRecent,
+  EMPTY_SESSION,
   noticeFor,
-  parseSession,
   postCheck,
   recordSummary,
   retryAction,
-  serializeSession,
   sourceFor,
   type CheckInput,
   type RecentCheck,
@@ -29,16 +30,41 @@ import {
   type StreamConnection,
   type StreamEnd,
 } from "./run-ui";
-import { describeSource, type CheckSource } from "./start-check";
-import { usePersistentState } from "./use-persistent-state";
+import { recallSource, rememberSource } from "./session-sources";
+import { describeSource } from "./start-check";
 import { useRunStream, type StreamClientFactory } from "./use-run-stream";
 
-const SESSION_KEY = "spector:checks";
+/** The sessionStorage list earlier versions kept; cleared once on load. */
+const OLD_SESSION_KEY = "spector:checks";
+
+/** The address of one check. */
+export const checkPath = (runId: string) => `/checks/${runId}`;
+
+/** The run id in a `/checks/<id>` pathname; null for `/`; undefined for any other page. */
+function runIdFromPath(pathname: string | null): string | null | undefined {
+  if (pathname === null) return undefined;
+  if (pathname === "/") return null;
+  const match = /^\/checks\/([^/]+)\/?$/.exec(pathname);
+  return match ? decodeURIComponent(match[1]!) : undefined;
+}
+
+/** What a stored check gives the screen before its events arrive. Its size isn't kept, so it is blank. */
+function fromRecord(record: CheckRecord): RecentCheck {
+  return {
+    id: record.id,
+    name: record.documentName,
+    size: "",
+    pasted: record.pasted,
+    mode: record.mode,
+    startedAt: record.startedAt,
+    ...(record.summary ? { summary: record.summary } : {}),
+  };
+}
 
 export interface CheckSession {
   /**
-   * False until the stored session has been read (the server render and the hydration pass). Render no
-   * first-run or run content until then, so a refresh during a run never flashes the empty screen.
+   * False during the server render and the hydration pass. Render no first-run or run content until then,
+   * so the first paint never flashes the empty screen.
    */
   ready: boolean;
   /** The run on screen (its id, name, size, mode, start time and, once done, summary), or null for a new check. */
@@ -80,11 +106,9 @@ export interface CheckSession {
   start: (input: CheckInput) => Promise<boolean>;
   /** Starts the failed start again, reopens a lost stream, or restarts a stopped run (see `retryAction`). */
   retry: () => void;
-  /** Back to a new check. A start still in flight is aborted and its answer dropped. Recent checks stay. */
+  /** Back to a new check at `/`. A start still in flight is aborted and its answer dropped. */
   reset: () => void;
-  /** Shows one of this session's checks again (replays its events from the start). */
-  open: (runId: string) => void;
-  /** This session's checks, newest first. */
+  /** The checks started on this page, newest first (memory only; the sidebar lists the store's). */
   recent: RecentCheck[];
 }
 
@@ -94,37 +118,62 @@ export interface CheckSessionDeps {
   createStreamClient?: StreamClientFactory;
 }
 
-const NO_DEPS: CheckSessionDeps = {};
+export interface CheckSessionOptions extends CheckSessionDeps {
+  /** The check at this page's address (`/checks/<id>`), or null on `/`. */
+  runId?: string | null;
+  /** Its stored record, from the server page. */
+  initial?: CheckRecord;
+}
+
+const NO_OPTIONS: CheckSessionOptions = {};
 const noop = () => () => {};
 
 /**
- * The run state behind the chat: starts a check, keeps its run id for this tab's session (so a refresh
- * reconnects), streams its events and folds them into a view. Pasted text is kept in memory only, never
- * in storage: a brief may be privileged. After a refresh, a stopped run can't be restarted from its text.
+ * The run state behind the chat: starts a check, moves it to its own address (`/checks/<id>`, so a
+ * refresh reconnects from the address alone), streams its events and folds them into a view. Pasted text
+ * is kept in memory only, never in storage: a brief may be privileged. After a refresh, a stopped run
+ * can't be restarted from its text.
  */
-export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession {
-  const post = deps.postCheck ?? postCheck;
-  // False on the server and during hydration, when the stored session hasn't been read yet.
+export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): CheckSession {
+  const { runId = null, initial } = options;
+  const post = options.postCheck ?? postCheck;
+  const deps = options;
+  // False on the server and during hydration.
   const ready = useSyncExternalStore(noop, () => true, () => false);
-  const [stored, setStored] = usePersistentState(SESSION_KEY, "", { session: true });
-  const session = useMemo(() => parseSession(stored), [stored]);
+
+  // The checks started on this page, and which run is on screen: `runId` at first, then a start's run.
+  const [session, setSession] = useState<SessionState>(() => ({ ...EMPTY_SESSION, current: runId }));
   // Writers read the latest state, not the one from their render.
   const latest = useRef<SessionState>(session);
+  const write = useCallback((next: SessionState) => {
+    latest.current = next;
+    setSession(next);
+  }, []);
+
+  // A start moves the address with pushState (no remount); Next keeps `usePathname` in step. When the
+  // address changes some other way (Back, Forward), the run on screen follows it.
+  const pathname = usePathname();
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    const fromPath = runIdFromPath(pathname);
+    if (fromPath !== undefined && fromPath !== session.current) setSession({ ...session, current: fromPath });
+  }
   useEffect(() => {
     latest.current = session;
   }, [session]);
-  const write = useCallback(
-    (next: SessionState) => {
-      latest.current = next;
-      setStored(next.recent.length ? serializeSession(next) : "");
-    },
-    [setStored],
-  );
+
+  // The list earlier versions kept in sessionStorage is no longer used.
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem(OLD_SESSION_KEY);
+    } catch {
+      // Storage blocked: nothing to clear.
+    }
+  }, []);
 
   const [starting, setStarting] = useState(false);
   const [notice, setNotice] = useState<SessionNotice | null>(null);
-  /** The source of each run started in this page's life, for Retry and the Document tab. Memory only. */
-  const [sources, setSources] = useState<ReadonlyMap<string, CheckSource>>(() => new Map());
   /** The last start attempt, for retrying a failed start. */
   const attempt = useRef<CheckInput | null>(null);
   /** Bumped by reset, open and each start, so a start still in flight is dropped when it answers. */
@@ -132,7 +181,16 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
   const busy = useRef(false);
   const inFlight = useRef<AbortController | null>(null);
 
-  const run = session.recent.find((r) => r.id === session.current) ?? null;
+  const shownId = session.current;
+  const startedHere = session.recent;
+  const run = useMemo((): RecentCheck | null => {
+    if (shownId === null) return null;
+    const started = startedHere.find((r) => r.id === shownId);
+    if (started) return started;
+    if (initial?.id === shownId) return fromRecord(initial);
+    // Reached by Back or Forward with nothing known about it: its events still say what it is.
+    return { id: shownId, name: "Check", size: "", pasted: false, mode: DEFAULT_RUN_MODE, startedAt: "" };
+  }, [shownId, startedHere, initial]);
   const stream = useRunStream(run?.id ?? null, deps.createStreamClient);
   const view = useMemo(() => reduceRun(stream.events), [stream.events]);
   const live: LiveState = { connection: stream.connection, ended: stream.ended };
@@ -141,8 +199,8 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
   const problem = run ? runProblem(view, live) : null;
   const over = view.status === "done" || view.status === "failed";
   const summary = run && over ? runSummary(view, checkedAt(stream.events) ?? "") : "";
-  const canRestart = run !== null && sources.has(run.id);
-  const source = run ? sources.get(run.id) : undefined;
+  const source = run ? recallSource(run.id) : undefined;
+  const canRestart = source !== undefined;
 
   // Keep a finished run's summary in the recent list.
   useEffect(() => {
@@ -187,7 +245,7 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
         setNotice(noticeFor(result.error));
         return false;
       }
-      setSources((prev) => new Map(prev).set(result.runId, found.source));
+      rememberSource(result.runId, found.source);
       const described = describeSource(found.source);
       write(
         addRecent(latest.current, {
@@ -199,6 +257,8 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
           startedAt: new Date().toISOString(),
         }),
       );
+      // Its own address, without a remount: the stream and the composer carry on.
+      if (window.location.pathname !== checkPath(result.runId)) window.history.pushState(null, "", checkPath(result.runId));
       return true;
     },
     [write, post],
@@ -218,16 +278,8 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
   const reset = useCallback(() => {
     supersede();
     write({ ...latest.current, current: null });
+    if (window.location.pathname !== "/") window.history.pushState(null, "", "/");
   }, [write, supersede]);
-
-  const open = useCallback(
-    (runId: string) => {
-      if (!latest.current.recent.some((r) => r.id === runId)) return;
-      supersede();
-      write({ ...latest.current, current: runId });
-    },
-    [write, supersede],
-  );
 
   return {
     ready,
@@ -251,7 +303,6 @@ export function useCheckSession(deps: CheckSessionDeps = NO_DEPS): CheckSession 
     start,
     retry,
     reset,
-    open,
     recent: session.recent,
   };
 }

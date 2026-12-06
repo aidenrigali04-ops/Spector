@@ -253,5 +253,6 @@ export function sentLine({
   if (!pasted) return `${name} · ${mode}`;
   const words = text ? text.trim().split(/\s+/).filter(Boolean).length : null;
   const amount = words !== null ? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}` : size;
-  return `${name} · ${amount} · ${mode}`;
+  // A check reopened at its address has neither its text nor its size: the part is left out.
+  return [name, amount, mode].filter(Boolean).join(" · ");
 }

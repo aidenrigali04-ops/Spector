@@ -2,8 +2,8 @@
 import { act, useEffect, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { RecentCheck } from "@/lib/check-session";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CheckRecord } from "@/lib/check-record";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro, partOfDay } from "./first-run";
@@ -11,6 +11,17 @@ import { navItems, NO_FEATURES } from "./nav";
 import { usePreview, usePreviewState, type PreviewState } from "./preview-state";
 
 let wide = true;
+let pathname: string | null = "/";
+vi.mock("next/navigation", () => ({
+  usePathname: () => pathname,
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+  redirect: () => {
+    throw new Error("NEXT_REDIRECT");
+  },
+}));
+vi.mock("next/server", () => ({ connection: async () => {} }));
 const listeners = new Set<() => void>();
 
 beforeAll(() => {
@@ -38,6 +49,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   wide = true;
+  pathname = "/";
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -49,9 +61,20 @@ afterEach(() => {
   root = undefined;
 });
 
-const recent: RecentCheck[] = [
-  { id: "run_1", name: "Pasted text", size: "2 KB", pasted: true, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z" },
-];
+// A2 N5: Recent lists the store's records (was this tab's RecentCheck list).
+const record = (id: string, extra: Partial<CheckRecord> = {}): CheckRecord => ({
+  id,
+  documentName: "Pasted text",
+  pasted: true,
+  mode: "quick",
+  state: "finished",
+  startedAt: "2026-12-06T10:00:00.000Z",
+  finishedAt: "2026-12-06T10:01:00.000Z",
+  counts: null,
+  summary: null,
+  ...extra,
+});
+const recent: CheckRecord[] = [record("run_1")];
 
 let preview: PreviewState;
 
@@ -70,7 +93,7 @@ function Harness({
   children,
   announcement,
 }: {
-  checks?: RecentCheck[];
+  checks?: CheckRecord[];
   children?: ReactNode;
   announcement?: string;
 }) {
@@ -82,7 +105,7 @@ function Harness({
     <AppFrame
       preview={state}
       title="New check"
-      sidebar={{ recent: checks, activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
+      sidebar={{ recent: checks, onNewCheck: () => {} }}
       previewContent={{}}
       announcement={announcement}
     >
@@ -236,6 +259,17 @@ describe("Sidebar", () => {
     expect(nav.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton/);
   });
 
+  it("links each recent check to its address, marks the one on screen, and says mode, state and time", () => {
+    pathname = "/checks/run_2";
+    mount(<Harness checks={[record("run_2", { documentName: "brief.pdf", pasted: false, mode: "thorough", state: "running" }), record("run_1")]} />);
+    const rows = [...document.querySelectorAll("nav a")].filter((a) => a.getAttribute("href")?.startsWith("/checks/"));
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/checks/run_2", "/checks/run_1"]);
+    expect(rows.map((a) => a.getAttribute("aria-current"))).toEqual(["page", null]);
+    expect(rows[0]!.textContent).toContain("brief.pdf");
+    expect(rows[0]!.textContent).toMatch(/Thorough · Checking · \S+/);
+    expect(rows[1]!.textContent).toMatch(/Quick · Finished · \S+/);
+  });
+
   it("says where checks will appear when there are none", () => {
     mount(<Harness checks={[]} />);
     expect(document.querySelector("nav")!.textContent).toContain("Checks you run appear here");
@@ -270,7 +304,7 @@ describe("first paint", () => {
       <AppFrame
         preview={state}
         title=""
-        sidebar={{ recent, activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
+        sidebar={{ recent, onNewCheck: () => {} }}
         previewContent={{}}
       >
         <ChatColumn composer={null} empty pending />
@@ -394,5 +428,16 @@ describe("announcements", () => {
     mount(<Harness announcement="Check finished" />);
     const regions = [...document.querySelectorAll('[aria-live="polite"]')].filter((r) => r.textContent === "Check finished");
     expect(regions).toHaveLength(1);
+  });
+});
+
+describe("a check's address", () => {
+  it("is not found for an id this computer's store doesn't have", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { CheckScreen } = await import("./check-screen");
+    const env = { ...process.env, SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-n5-")), SPECTOR_CHECKS_ENABLED: "true" };
+    await expect(CheckScreen({ params: Promise.resolve({ id: "wrun_unknown" }), env })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

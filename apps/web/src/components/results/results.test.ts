@@ -109,6 +109,10 @@ describe("sentLine", () => {
     expect(sentLine({ name: "Pasted text", pasted: true, size: "2 KB", text: null, mode: "Quick" })).toBe("Pasted text · 2 KB · Quick");
     expect(sentLine({ name: "brief.pdf", pasted: false, size: "1 MB", text: null, mode: "Thorough" })).toBe("brief.pdf · Thorough");
   });
+
+  it("leaves out the amount for pasted text reopened at its address, with no text and no size", () => {
+    expect(sentLine({ name: "Pasted text", pasted: true, size: "", text: null, mode: "Quick" })).toBe("Pasted text · Quick");
+  });
 });
 
 // Keep the event helper honest: every event it builds parses.
