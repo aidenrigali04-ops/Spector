@@ -1,5 +1,5 @@
 import type { AuthorityKind } from "@spector/core";
-import { CONTEXT_WINDOW, caseNameBefore, citationContext } from "./context";
+import { CONTEXT_WINDOW, caseNameBefore, citationContext, isOpeningAdverb } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
@@ -23,6 +23,59 @@ function kindOf(raw: FoundCitationRaw): AuthorityKind {
     return "record";
   }
   return "other";
+}
+
+/** A word as compared between two readings of a name: lowercase letters and digits only. */
+const cmp = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "");
+const wordsOf = (s: string) => s.split(/\s+/).filter((w) => cmp(w) !== "");
+
+/**
+ * The same word in two readings of a name. The extractor cuts a word at an apostrophe ("Ass'" for "Ass'n",
+ * "Tyler'" for "Tyler's"), so a word of the extractor's that ends in one matches a longer word that begins
+ * the same.
+ */
+function sameWord(extractor: string, reader: string): boolean {
+  const a = cmp(extractor);
+  const b = cmp(reader);
+  if (a === b) return true;
+  return /['’]$/.test(extractor) && b.startsWith(a);
+}
+
+/** True when `part` is a contiguous run of `whole`'s words that starts (`at: "start"`) or ends (`"end"`) it. */
+function runAt(part: string[], whole: string[], at: "start" | "end"): boolean {
+  if (part.length === 0 || part.length > whole.length) return false;
+  const offset = at === "start" ? 0 : whole.length - part.length;
+  return part.every((w, i) => sameWord(w, whole[offset + i]!));
+}
+
+/**
+ * Whether the reader's name (`caseNameBefore`) may replace the extractor's. The extractor's name is the
+ * baseline: the reader's must EXTEND it. Each party the extractor gave must appear in the reader's party as
+ * a contiguous run, with the extra words on the right side: more words to the left of the plaintiff
+ * ("Aspen Mining & Smelting Co."), more to the right of the defendant. The one other change allowed is the
+ * reader dropping a sentence's opening words the extractor ran into the plaintiff ("the Naturalization Act.
+ * United States", "Importantly Roe"). With no name from the extractor (a bare cite) the reader's stands:
+ * `caseNameBefore` only reads a name that ends right before the citation.
+ */
+function readerExtends(raw: FoundCitationRaw, reader: string): boolean {
+  const extPlaintiff = raw.plaintiff?.trim() ?? "";
+  const extDefendant = raw.defendant?.trim() ?? "";
+  if (!extPlaintiff && !extDefendant) return true;
+  const parts = reader.split(/\s+(?:v|vs)\.?\s+/i);
+  if (parts.length !== 2) return false;
+  const [rp, rd] = [wordsOf(parts[0]!), wordsOf(parts[1]!)];
+
+  if (extDefendant && !runAt(wordsOf(extDefendant), rd, "start")) return false;
+  if (!extPlaintiff) return true;
+  const ep = wordsOf(extPlaintiff);
+  if (runAt(ep, rp, "end")) return true;
+  // The reader dropped words from the front of the extractor's plaintiff: allowed when they were an
+  // opening adverb or ended a sentence.
+  if (runAt(rp, ep, "end")) {
+    const dropped = ep.slice(0, ep.length - rp.length);
+    return isOpeningAdverb(dropped) || /\.["”’')\]]*$/.test(dropped[dropped.length - 1]!);
+  }
+  return false;
 }
 
 /**
@@ -91,13 +144,14 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
 
   // The extractor cuts a case name short at an ampersand, a comma, "ex rel.", an apostrophe or a quotation
   // mark, and runs on past a sentence ending in a word it does not know. A full case citation's name is
-  // read again from the text; its span then starts where the name does, so the claim it supports is what
-  // came before the name, and a name that holds quotation marks is not read as a quotation.
+  // read again from the text and replaces the extractor's only when it extends it (`readerExtends`); its
+  // span then starts where the name does, so the claim it supports is what came before the name, and a
+  // name that holds quotation marks is not read as a quotation.
   const named = new Map<string, { name: string; start: number }>();
   for (const raw of raws) {
     if (raw.type !== "case") continue;
     const found = caseNameBefore(text, raw.span.start);
-    if (found && found.start <= raw.span.start) named.set(raw.id, found);
+    if (found && found.start <= raw.span.start && readerExtends(raw, found.name)) named.set(raw.id, found);
   }
   const fullSpanOf = (raw: FoundCitationRaw): Span => {
     const n = named.get(raw.id);

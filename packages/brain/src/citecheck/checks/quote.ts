@@ -1,5 +1,5 @@
 import type { CheckResult } from "@spector/core";
-import { quoteViews, withoutQuoteBreak, type OpinionText } from "@spector/sources";
+import { QUOTE_BREAK, quoteViews, withoutQuoteBreak, type OpinionText } from "@spector/sources";
 import type { FoundCitation, QuoteMatchResult, VerifyClient } from "../types";
 import { VerifyRejectedError, VerifyUnavailableError } from "../verify-client";
 
@@ -36,18 +36,34 @@ function diffWithoutBreak(diff: string): string {
 const matched = (m: QuoteMatchResult) => m.status === "exact" || m.status === "exact_with_alterations";
 
 /**
+ * A match that ran from the opinion's text into a footnote: the matched passage holds the break marker, or
+ * ends on an earlier page than it starts (a note is credited to the page that cites it, and sits after the
+ * last page). A quotation with an ellipsis can reach across that gap; the source has no continuous text there.
+ */
+const crossesBreak = (m: QuoteMatchResult) =>
+  (m.matchedText?.includes(QUOTE_BREAK) ?? false) ||
+  (m.page !== null && m.endPage !== null && m.endPage < m.page);
+
+const ACROSS_FOOTNOTE_REASON = "This quote runs across the text and a footnote in the source";
+
+/**
  * Asks the matcher about each reading of the opinion (`quoteViews`) until one matches. A quote that matches
  * in neither reading gets the first's answer, so its diff is against the passage closest to what was quoted.
  */
 async function matchInViews(quote: string, opinion: OpinionText, verify: VerifyClient): Promise<QuoteMatchResult> {
   const views = quoteViews(opinion) ?? [null];
   let first: QuoteMatchResult | null = null;
+  let crossing: QuoteMatchResult | null = null;
   for (const pages of views) {
     const answer = await verify.matchQuote(quote, pages, opinion.text);
-    if (matched(answer)) return answer;
+    if (matched(answer)) {
+      if (!crossesBreak(answer)) return answer;
+      crossing ??= answer;
+      continue;
+    }
     first ??= answer;
   }
-  return first!;
+  return crossing ?? first!;
 }
 
 /**
@@ -106,6 +122,13 @@ export async function quoteCheck(
     return uncertain("The quote matched but the source passage wasn't returned");
   }
   if (match.status === "mismatch" && opinion.truncated) return uncertain(truncatedReason);
+  // A match that runs from the text into a footnote is not a match of continuous text, and not a finding
+  // against the brief either.
+  if (matched(match) && crossesBreak(match)) return uncertain(ACROSS_FOOTNOTE_REASON);
+  // A passage that spans text and a footnote has nothing left to diff once the break is taken out.
+  if (match.status === "mismatch" && match.diff !== null && diffWithoutBreak(match.diff) === "") {
+    return uncertain(ACROSS_FOOTNOTE_REASON);
+  }
 
   switch (match.status) {
     case "exact":

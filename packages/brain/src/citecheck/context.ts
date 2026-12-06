@@ -283,6 +283,26 @@ const NAME_CONNECTORS = new Set([
 /** Lowercase connectors a name does not start with ("held that the Smith v. Jones"). */
 const LEADING_FILLER = new Set(["the", "of", "and", "for", "a", "an", "on", "in", "to", "at", "et", "against"]);
 
+/** Sentence-opening adverbs that take no comma ("Importantly Roe v. Wade"). A name never starts with one. */
+const OPENING_ADVERBS = new Set([
+  "importantly", "notably", "similarly", "accordingly", "finally", "specifically", "additionally",
+  "conversely", "likewise", "indeed", "moreover", "however", "furthermore", "therefore", "nevertheless",
+  "nonetheless", "meanwhile", "overall", "otherwise", "instead",
+]);
+
+/**
+ * First words of a sentence-opening phrase that ends in "on" or "to" ("Relying on", "According to"). "in"
+ * needs no such list: a capitalised run followed by a lowercase "in" and then a capitalised name is an
+ * opener ("The Court in", "Justice Blackmun in", "Reversed in").
+ */
+const OPENER_FIRST_WORDS = new Set([
+  "according", "relying", "contrary", "pursuant", "due", "subject", "based", "turning", "looking",
+  "focusing", "deferring", "applying", "following", "citing", "quoting", "reversed", "affirmed",
+]);
+
+/** Lowercase words that sit inside the second party's name; any other lowercase word ends it. */
+const DEFENDANT_LOWERCASE = new Set([...NAME_CONNECTORS, "at", "by", "as", "with", "from", "into", "under", "over"]);
+
 const MAX_NAME_WORDS = 25;
 const NAME_LOOKBACK = 600;
 const VERSUS_ONLY = /\s(?:v|vs)\.?\s+/gi;
@@ -346,6 +366,37 @@ function joinsName(tok: string, left: string | undefined, next: string): boolean
   return NAME_CONNECTORS.has(lower);
 }
 
+/** True when `words` are only a sentence-opening adverb ("Importantly"). */
+export function isOpeningAdverb(words: readonly string[]): boolean {
+  return words.length === 1 && OPENING_ADVERBS.has(words[0]!.toLowerCase().replace(/[^a-z]/g, ""));
+}
+
+/**
+ * Where a plaintiff really starts: past a capitalised opening phrase that ends in a lowercase preposition
+ * ("The Court in", "Justice Blackmun in", "According to"), and past a single opening adverb. Returns the
+ * index of the first token that belongs to the name.
+ */
+function afterOpeners(toks: Tok[], first: number): number {
+  const isCap = (t: Tok) => /^[("“‘'\[]*[A-Z0-9]/.test(t.text);
+  let at = first;
+  if (at < toks.length - 1 && OPENING_ADVERBS.has(toks[at]!.text.toLowerCase().replace(/[^a-z]/g, "")) && isCap(toks[at]!)) {
+    at += 1;
+  }
+  // The last lowercase "in" (or "on"/"to" after an opener word) that follows only capitalised words and
+  // precedes a capitalised name word ends the opener.
+  for (let j = toks.length - 2; j > at; j--) {
+    const word = toks[j]!.text;
+    if (!/^(?:in|on|to)$/.test(word) || !isCap(toks[j + 1]!)) continue;
+    const run = toks.slice(at, j);
+    if (!run.every((t) => isCap(t))) continue;
+    if (word === "in" || OPENER_FIRST_WORDS.has(run[0]!.text.toLowerCase().replace(/[^a-z]/g, ""))) {
+      at = j + 1;
+      break;
+    }
+  }
+  return at;
+}
+
 /**
  * The case name that ends right before a citation, read from the text: "Aspen Mining & Smelting Co. v.
  * Billings" before "150 U.S. 31". The extractor cuts names short at an ampersand, a comma, "ex rel.", an
@@ -364,9 +415,23 @@ export function caseNameBefore(text: string, coreStart: number): { name: string;
   for (const m of head.matchAll(VERSUS_ONLY)) split = m as RegExpExecArray;
   if (!split) return null;
 
+  // "In re Gault" and "Ex parte Wisner" have no second party: a "v." name earlier in the sentence is another
+  // case's, never theirs.
+  const lastSingle = [...head.matchAll(/(?:^|\s)(?:In re|Ex parte|In the Matter of|Matter of)\s/gi)].pop();
+  if (lastSingle && lastSingle.index! > split.index) return null;
+
   const defendant = head.slice(split.index + split[0].length);
   const defTokens = tokens(defendant);
   if (defTokens.length === 0 || defTokens.length > MAX_NAME_WORDS) return null;
+  // The second party ends at the first clause break: a comma and then a lowercase word, or a lowercase word
+  // no name holds ("also", "controls", "held"). The name must then run right up to the citation.
+  for (let i = 0; i < defTokens.length; i++) {
+    const word = defTokens[i]!.text.replace(/^[("“‘'\[]+/, "");
+    if (/^[a-z]/.test(word) && !DEFENDANT_LOWERCASE.has(word.replace(/[^a-z.&]/g, "").replace(/\.$/, "")) && !DEFENDANT_LOWERCASE.has(word.replace(/[^a-z&]/g, ""))) {
+      return null;
+    }
+    if (/,$/.test(defTokens[i]!.text) && /^[a-z]/.test(defTokens[i + 1]?.text ?? "")) return null;
+  }
   // Anything but the second party's name (a parenthetical, an earlier cite, a clause break) is not `A v. B,`.
   if (/[;()\[\]]|\d+\s+[A-Z][\w.' ]*\s+\d/.test(defendant)) return null;
   for (let i = 0; i < defTokens.length - 1; i++) {
@@ -385,6 +450,7 @@ export function caseNameBefore(text: string, coreStart: number): { name: string;
     // An opening parenthesis or bracket begins the name's clause: it goes no further back.
     if (/^[(\[]/.test(tok.text)) break;
   }
+  first = afterOpeners(toks, first);
   while (first < toks.length && LEADING_FILLER.has(toks[first]!.text.toLowerCase().replace(/[^a-z]/g, "")) && /^[a-z]/.test(toks[first]!.text)) {
     first += 1;
   }

@@ -1,8 +1,8 @@
 # Cite-check gate report
 
-Generated 2026-12-06T15:47:32.773Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T15:59:45.336Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
-Cases: 736 (618 count toward gates, 100 provisional, 18 not counted).
+Cases: 747 (629 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
 Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
@@ -12,7 +12,7 @@ Positive control (treatment responses recorded, so green is reachable): **10 of 
 |---|---|---|---|---|---|
 | Fabricated citations shown green | = 0 | 0 | 0 / 218 | 0 | Passed |
 | Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 217 / 218 | 99.5% | Passed |
-| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 199 | 0.0% | Passed |
+| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 210 | 0.0% | Passed |
 | Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
 | Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
@@ -29,7 +29,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 10 | 7 | 0 | 187 | 0 | 0 |
+| real | 10 | 15 | 0 | 190 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 0 | 50 | 0 | 0 | 0 |
 
@@ -40,7 +40,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 225 | 218 | 0 | court_record 17, constructed 208 |
 | misquote | 101 | 100 | 0 | constructed 101 |
 | negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
-| real | 204 | 199 | 0 | source_record 204 |
+| real | 215 | 210 | 0 | source_record 215 |
 | unsupported_proposition | 101 | 0 | 100 | constructed 101 |
 | wrong_metadata | 50 | 50 | 0 | constructed 50 |
 
@@ -60,7 +60,7 @@ Requests with no recording, answered as "unavailable" (never as "not found"): 11
 
 ## Real citations, treatment aside
 
-197 of 199 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+200 of 210 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -68,10 +68,10 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 73 | real-us-309-157, real-us-309-590, real-us-252-286 |
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 16 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 74 | real-us-309-157, real-us-309-590, real-us-252-286 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 17 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
+| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 10 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
-| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | real-pa-459-201, real-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: More than one case matches this citation. | 1 | fab-mata-10-hyatt |
@@ -120,6 +120,7 @@ For a human to check against the source whenever someone is available; the gates
 | misquote-ohio-st-13-66 | misquote | Central Ohio Railroad v. Lawrence, 13 Ohio St. 66 (1861) | Constructed: one word of a sentence of this opinion changed ("right" → "avoided"). Caselaw Access Project: https://static.case.law/ohio-st/13/CasesMetadata.json (case 8841767, "Central Ohio Railroad v. Lawrence", decided 1861-12) |
 | real-pa-591-436 | real | Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007) | Caselaw Access Project: https://static.case.law/pa/591/CasesMetadata.json (case 3016558, "Alliance Home of Carlisle, PA v. Board of Assessment Appeals", decided 2007-04-17) |
 | fab-page-shift-pa-459-204 | fabricated | In re the Estate of Rosenblum, 459 Pa. 204 (1974) | Constructed from In re the Estate of Rosenblum, 459 Pa. 201 (1974): page moved within the case's own pages, to 459 Pa. 204. No case starts at that page in https://static.case.law/pa/459/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
+| real-nj-37-525 | real | Courtois v. General Motors Corp., 37 N.J. 525 (1962) | Caselaw Access Project: https://static.case.law/nj/37/CasesMetadata.json (case 1920449, "Courtois v. General Motors Corp.", decided 1962-06-25) |
 
 ## Hand spot-checks
 

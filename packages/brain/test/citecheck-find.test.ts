@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { metadataCheck } from "../src/citecheck/checks";
 import { findCitations } from "../src/citecheck/find";
+import type { ResolvedCase } from "../src/citecheck/lookup";
 import type { FoundCitationRaw, VerifyClient } from "../src/citecheck/types";
 
 function stubClient(raws: FoundCitationRaw[]): VerifyClient {
@@ -293,6 +295,107 @@ describe("findCitations", () => {
       expect(await read("(S.D.N.Y. 2014)")).toBeUndefined();
       expect(await read("(13th Cir. 2014)")).toBeUndefined();
       expect(await read("(2014)")).toBeUndefined();
+    });
+
+    describe("R41: the reader's name replaces the extractor's only when it extends it", () => {
+      /** A source case with the given name; year and court are left out so only the name is compared. */
+      const source = (name: string): ResolvedCase => ({
+        sourceId: "cap:1",
+        label: "Caselaw Access Project",
+        name,
+        courtId: "",
+        courtName: "",
+        federal: true,
+        decisionDate: "",
+        year: "",
+        firstPage: null,
+        lastPage: null,
+        cap: null,
+        clusterId: null,
+        citations: [],
+      });
+      /** Runs one sentence through findCitations with what the extractor really returned for it. */
+      async function name(doc: string, full: string, core: string, extractor: Partial<FoundCitationRaw> = {}) {
+        const found = await findCitations(doc, stubClient([raw(doc, "c0", full, { core, ...extractor })]));
+        return found[0]!;
+      }
+      const BROWN = "Brown v. Board of Education of Topeka";
+      const ROE = "Roe v. Wade";
+      const brownRaw = { plaintiff: "Brown", defendant: "Board of Education" };
+      const roeRaw = { plaintiff: "Roe", defendant: "Wade" };
+
+      it.each([
+        ["The Court in", "The Court in Brown v. Board of Education, 347 U.S. 483 (1954), held that schools must desegregate.", "Brown v. Board of Education, 347 U.S. 483 (1954)", "347 U.S. 483", brownRaw, "Brown v. Board of Education", BROWN],
+        ["The Ninth Circuit in", "The Ninth Circuit in Roe v. Wade, 410 U.S. 113 (1973), held it so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["Justice Blackmun in", "Justice Blackmun in Roe v. Wade, 410 U.S. 113 (1973), wrote it so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["According to", "According to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["Contrary to", "Contrary to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["Relying on", "Relying on Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["Pursuant to", "Pursuant to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        ["Reversed in", "Reversed in Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", roeRaw, ROE, ROE],
+        // The extractor itself ran "Importantly" into the plaintiff.
+        ["Importantly", "Importantly Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Importantly Roe v. Wade, 410 U.S. 113 (1973)", "410 U.S. 113", { plaintiff: "Importantly Roe", defendant: "Wade" }, ROE, ROE],
+      ])("%s: the name is the case's, and the metadata check passes", async (_shape, doc, full, core, extractor, expected, sourceName) => {
+        const c = await name(doc, full, core, extractor);
+        expect(c.caseName).toBe(expected);
+        expect(metadataCheck(c, source(sourceName)).outcome).toBe("pass");
+        expect(doc.slice(c.fullSpan.start, c.fullSpan.end).startsWith(expected.split(" v. ")[0]!)).toBe(true);
+      });
+
+      it("In re X: never takes the v. name from earlier in the sentence", async () => {
+        const doc = "The court in Smith v. Jones also relied on In re Gault, 387 U.S. 1 (1967).";
+        const c = await name(doc, "Gault, 387 U.S. 1 (1967)", "387 U.S. 1", { defendant: "Gault" });
+        expect(c.caseName).toBe("Gault");
+        expect(metadataCheck(c, source("In re Gault")).outcome).toBe("pass");
+        const ex = await name(
+          "The court in Smith v. Jones also relied on Ex parte Wisner, 203 U.S. 449 (1906).",
+          "Wisner, 203 U.S. 449 (1906)",
+          "203 U.S. 449",
+          { defendant: "Wisner" },
+        );
+        expect(ex.caseName).toBe("Wisner");
+      });
+
+      it("a bare cite after a sentence takes no name from the sentence", async () => {
+        const a = await name("In Roe v. Wade, the court held that X applies. 410 U.S. 113 (1973).", "410 U.S. 113 (1973)", "410 U.S. 113");
+        expect(a.caseName).toBeUndefined();
+        const b = await name("Brown v. Board of Education controls. 347 U.S. 483 (1954).", "347 U.S. 483 (1954)", "347 U.S. 483");
+        expect(b.caseName).toBeUndefined();
+      });
+
+      it("a bare cite right after its name takes the name", async () => {
+        const c = await name("The rule is plain here. Roe v. Wade, 410 U.S. 113 (1973).", "410 U.S. 113 (1973)", "410 U.S. 113");
+        expect(c.caseName).toBe(ROE);
+      });
+
+      it("keeps the extractor's name when the reader's does not contain it", async () => {
+        // The extractor said Brown; a reader that read something else does not replace it.
+        const c = await name("Mostly agreed. Smith v. Jones, 347 U.S. 483 (1954).", "Brown v. Board of Education, 347 U.S. 483 (1954)".replace("Brown v. Board of Education", "Smith v. Jones"), "347 U.S. 483", {
+          plaintiff: "Brown",
+          defendant: "Board of Education",
+        });
+        expect(c.caseName).toBe("Brown v. Board of Education");
+      });
+
+      it("a genuinely wrong name still fails the metadata check", async () => {
+        const c = await name(
+          "The Court in Roe v. Wade, 410 U.S. 113 (1973), held it so.",
+          "Roe v. Wade, 410 U.S. 113 (1973)",
+          "410 U.S. 113",
+          roeRaw,
+        );
+        expect(metadataCheck(c, source("Smith v. Jones")).outcome).toBe("fail");
+        expect(metadataCheck(c, source(BROWN)).outcome).toBe("fail");
+      });
+
+      it("keeps a lowercase word inside a plaintiff when no opener is in front of it", async () => {
+        const doc = "A claim is made here. Opals on Ice Lingerie v. Body Lines Inc., 320 F.3d 362 (2d Cir. 2003).";
+        const c = await name(doc, "Ice Lingerie v. Body Lines Inc., 320 F.3d 362 (2d Cir. 2003)", "320 F.3d 362", {
+          plaintiff: "Ice Lingerie",
+          defendant: "Body Lines Inc.",
+        });
+        expect(c.caseName).toBe("Opals on Ice Lingerie v. Body Lines Inc.");
+      });
     });
 
     it("keeps what the extractor said when the text is not `A v. B,`", async () => {

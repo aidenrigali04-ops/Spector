@@ -228,3 +228,42 @@ describe("caseNameBefore", () => {
     expect(nameOf("1 U.S. 1.", "1 U.S.")).toBeNull();
   });
 });
+
+describe("caseNameBefore: R41", () => {
+  const nameOf = (doc: string, core: string) => caseNameBefore(doc, doc.indexOf(core))?.name ?? null;
+
+  it("drops a sentence-opening run before the plaintiff", () => {
+    for (const [doc, expected] of [
+      ["The Court in Brown v. Board of Education, 347 U.S. 483 (1954), held it.", "Brown v. Board of Education"],
+      ["The Ninth Circuit in Roe v. Wade, 410 U.S. 113 (1973), held it.", "Roe v. Wade"],
+      ["Justice Blackmun in Roe v. Wade, 410 U.S. 113 (1973), wrote it.", "Roe v. Wade"],
+      ["According to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+      ["Contrary to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+      ["Relying on Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+      ["Pursuant to Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+      ["Importantly Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+      ["Reversed in Roe v. Wade, 410 U.S. 113 (1973), it is so.", "Roe v. Wade"],
+    ] as const) {
+      expect(nameOf(doc, "410 U.S.") ?? nameOf(doc, "347 U.S.")).toBe(expected);
+    }
+  });
+
+  it("keeps a lowercase word that belongs to the name, and a name that begins with an adverb-like word", () => {
+    expect(nameOf("Claim here. Opals on Ice Lingerie v. Body Lines Inc., 320 F.3d 362 (2003).", "320 F.3d")).toBe(
+      "Opals on Ice Lingerie v. Body Lines Inc.",
+    );
+    expect(nameOf("Claim here. First National Bank v. Smith, 1 U.S. 1 (1990).", "1 U.S.")).toBe("First National Bank v. Smith");
+  });
+
+  it("ends the second party at the first clause break, and then reads no name", () => {
+    expect(nameOf("In Roe v. Wade, the court held that X applies. 410 U.S. 113 (1973).", "410 U.S.")).toBeNull();
+    expect(nameOf("Brown v. Board of Education controls. 347 U.S. 483 (1954).", "347 U.S.")).toBeNull();
+    expect(nameOf("In Roe v. Wade, the court held that X applies, 410 U.S. 113 (1973).", "410 U.S.")).toBeNull();
+    expect(nameOf("Smith v. Jones also, 410 U.S. 113 (1973).", "410 U.S.")).toBeNull();
+  });
+
+  it("reads no v. name when the citation is In re or Ex parte", () => {
+    expect(nameOf("The court in Smith v. Jones also relied on In re Gault, 387 U.S. 1 (1967).", "387 U.S.")).toBeNull();
+    expect(nameOf("The court in Smith v. Jones relied on Ex parte Wisner, 203 U.S. 449 (1906).", "203 U.S.")).toBeNull();
+  });
+});

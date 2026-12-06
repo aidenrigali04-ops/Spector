@@ -484,6 +484,15 @@ describe("metadataCheck", () => {
       ).toBe("The year and court match the source");
     });
 
+    it("Q3: a leading 'the' is not part of a district's place", () => {
+      expect(
+        metadataCheck(brief("vid"), cap("United States District Court for the District of the Virgin Islands")).reason,
+      ).toBe("The year and court match the source");
+      expect(
+        metadataCheck(brief("vid"), cap("United States District Court for the District of Puerto Rico")).outcome,
+      ).toBe("fail");
+    });
+
     it("knows the D.C. and Federal Circuits by name", () => {
       expect(
         metadataCheck(brief("cadc"), cap("United States Court of Appeals for the District of Columbia Circuit"))
@@ -892,6 +901,64 @@ describe("quoteCheck", () => {
       const out = await quoteCheck(cite({ quotedText: "the end Offices were here" }), LAYOUT, client);
       expect(out.result.evidenceText).toBe("the end Officers were");
       expect(out.result.diff).toBe("-Officers\n+Offices");
+    });
+
+    it("Q4a: a quote that runs from the text into a footnote is uncertain, with no diff", async () => {
+      const { client } = recording(() => ({
+        status: "mismatch",
+        similarity: 0.7,
+        page: 896,
+        endPage: 896,
+        matchedText: `the end of the text ${QUOTE_BREAK}`,
+        diff: `-${QUOTE_BREAK}`,
+      }));
+      const out = await quoteCheck(cite({ quotedText: "the end of the text Officers were here" }), LAYOUT, client);
+      expect(out.result).toEqual({
+        kind: "quote_fidelity",
+        outcome: "uncertain",
+        performedBy: "code",
+        reason: "This quote runs across the text and a footnote in the source",
+      });
+      expect(out.page).toBeNull();
+    });
+
+    it("Q4b: an ellipsis quote may not reach from the text into a footnote", async () => {
+      const crossesMarker = recording(() => ({
+        status: "exact_with_alterations",
+        similarity: 1,
+        page: 896,
+        endPage: 896,
+        matchedText: `the end ${QUOTE_BREAK} Officers were`,
+      }));
+      const a = await quoteCheck(cite({ quotedText: "the end ... Officers were" }), LAYOUT, crossesMarker.client);
+      expect(a.result).toMatchObject({
+        outcome: "uncertain",
+        reason: "This quote runs across the text and a footnote in the source",
+      });
+      expect(a.result.evidenceText).toBeUndefined();
+      const endsEarlier = recording(() => ({
+        status: "exact_with_alterations",
+        similarity: 1,
+        page: 897,
+        endPage: 896,
+        matchedText: "the end of the text Officers were",
+      }));
+      const b = await quoteCheck(cite({ quotedText: "the end ... Officers were" }), LAYOUT, endsEarlier.client);
+      expect(b.result.outcome).toBe("uncertain");
+      expect(b.page).toBeNull();
+      // The same match that stays inside the text is a pass.
+      const inside = recording(() => ({ status: "exact_with_alterations", similarity: 1, page: 895, endPage: 896, matchedText: "the end of the text" }));
+      expect((await quoteCheck(cite({ quotedText: "the end ... text" }), LAYOUT, inside.client)).result.outcome).toBe("pass");
+    });
+
+    it("Q4b: a match inside the text in the other reading still passes when one reading crosses", async () => {
+      const { client } = recording((pages, n) =>
+        n === 1
+          ? { status: "exact_with_alterations", similarity: 1, page: 896, endPage: 896, matchedText: `a ${QUOTE_BREAK} b` }
+          : { status: "exact_with_alterations", similarity: 1, page: 896, endPage: 897, matchedText: "a b" },
+      );
+      const out = await quoteCheck(cite({ quotedText: "a ... b" }), LAYOUT, client);
+      expect(out.result.outcome).toBe("pass");
     });
 
     it("reads a quote's own star-page markers as page markers, not words", async () => {

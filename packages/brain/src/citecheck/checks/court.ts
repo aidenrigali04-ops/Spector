@@ -46,6 +46,9 @@ const words = (s: string) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 
+/** A district's place as a key: "District of the Virgin Islands" and "Virgin Islands" are one. */
+const place = (s: string) => words(s).replace(/^district of /, "").replace(/^the /, "");
+
 /** Reads a court's name into a key, or null when it is not one of the courts this knows for certain. */
 export function courtKey(name: string): CourtKey | null {
   const n = name.replace(/\s+/g, " ").trim();
@@ -60,13 +63,12 @@ export function courtKey(name: string): CourtKey | null {
   // CAP: "United States District Court for the Southern District of New York" / "... for the District of Idaho".
   const cap = /^(?:United States )?District Court for the (?:(Northern|Southern|Eastern|Western|Middle|Central) )?District of (.+)$/i.exec(n);
   if (cap) {
-    return { kind: "district", direction: DIRECTIONS[cap[1]?.toLowerCase() ?? ""] ?? "", place: words(cap[2]!) };
+    return { kind: "district", direction: DIRECTIONS[cap[1]?.toLowerCase() ?? ""] ?? "", place: place(cap[2]!) };
   }
   // CourtListener: "District Court, S.D. New York" / "District Court, D. Idaho" / "District Court, District of Columbia".
   const cl = /^(?:United States )?District Court,\s*(?:([SNEWMC])\.D\.\s+|D\.\s+)?(.+)$/i.exec(n);
   if (cl) {
-    const place = words(cl[2]!).replace(/^district of /, "");
-    return { kind: "district", direction: cl[1]?.toLowerCase() ?? "", place };
+    return { kind: "district", direction: cl[1]?.toLowerCase() ?? "", place: place(cl[2]!) };
   }
   return null;
 }
