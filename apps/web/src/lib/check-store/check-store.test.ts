@@ -78,8 +78,9 @@ describe.each(impls)("%s check store", (_name, make) => {
   it("settles once and ignores a second settle", async () => {
     const store = make();
     await store.add(check("wrun_s", "2026-12-06T10:00:00.000Z"));
-    await store.settle("wrun_s", settlement);
-    await store.settle("wrun_s", { ...settlement, state: "stopped", summary: "other" });
+    expect(await store.settle("wrun_s", settlement)).toBe(true);
+    expect(await store.settle("wrun_s", { ...settlement, state: "stopped", summary: "other" })).toBe(false);
+    expect(await store.settle("wrun_unknown", settlement)).toBe(false);
     expect(await store.get("wrun_s")).toMatchObject({
       state: "finished",
       finishedAt: settlement.finishedAt,
@@ -102,22 +103,33 @@ describe.each(impls)("%s check store, a run that went missing", (_name, make) =>
   it("lets a real result replace a gone settlement once", async () => {
     const store = make();
     await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
-    await store.settle("wrun_g", gone);
-    await store.settle("wrun_g", settlement);
-    await store.settle("wrun_g", { ...settlement, state: "stopped", summary: "other" });
+    expect(await store.settle("wrun_g", gone)).toBe(true);
+    expect(await store.settle("wrun_g", settlement)).toBe(true);
+    expect(await store.settle("wrun_g", { ...settlement, state: "stopped", summary: "other" })).toBe(false);
     expect(await store.get("wrun_g")).toMatchObject({ state: "finished", finishedAt: settlement.finishedAt, summary: settlement.summary });
   });
 
   it("never lets a gone settlement replace a real result", async () => {
     const store = make();
     await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
-    await store.settle("wrun_g", settlement);
-    await store.settle("wrun_g", gone);
+    expect(await store.settle("wrun_g", settlement)).toBe(true);
+    expect(await store.settle("wrun_g", gone)).toBe(false);
     expect(await store.get("wrun_g")).toMatchObject({ state: "finished", finishedAt: settlement.finishedAt });
   });
 });
 
 describe("sqlite check store on disk", () => {
+  it("keeps a real result written by another process from being overwritten as gone", async () => {
+    const file = freshFile();
+    const a = sqliteCheckStore(file);
+    const b = sqliteCheckStore(file);
+    await a.add(check("wrun_x", "2026-12-06T10:00:00.000Z"));
+    expect(await b.settle("wrun_x", settlement)).toBe(true);
+    const gone: Settlement = { state: "not_finished", finishedAt: null, counts: counts(), summary: "", gone: true };
+    expect(await a.settle("wrun_x", gone)).toBe(false);
+    expect(await a.get("wrun_x")).toMatchObject({ state: "finished", finishedAt: settlement.finishedAt });
+  });
+
   it("keeps its rows for a new store on the same file (a restart)", async () => {
     const file = freshFile();
     const first = sqliteCheckStore(file);

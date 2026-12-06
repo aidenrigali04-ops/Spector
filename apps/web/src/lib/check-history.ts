@@ -95,7 +95,9 @@ export async function reconcile(
     const status = await runs.status(record.id);
     let settlement: Settlement | null;
     if (status === null) {
-      if (gone || now.getTime() - Date.parse(record.startedAt) <= GONE_AFTER_MS) return record;
+      // An unreadable start time is never "old enough": the check stays running.
+      const age = now.getTime() - Date.parse(record.startedAt);
+      if (gone || !(age > GONE_AFTER_MS)) return record;
       settlement = { ...settlementFrom("failed", [], now)!, finishedAt: null, summary: "", gone: true };
     } else {
       if (status === "pending" || status === "running") return record;

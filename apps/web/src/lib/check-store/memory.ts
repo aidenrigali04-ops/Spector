@@ -24,9 +24,10 @@ export function memoryCheckStore(): CheckStore {
     },
     async settle(id, s) {
       const r = rows.get(id);
-      if (!r || !maySettle(r, s)) return;
+      if (!r || !maySettle(r, s)) return false;
       const finishedAt = s.gone ? null : s.finishedAt;
       rows.set(id, { ...r, state: s.state, finishedAt, counts: { ...s.counts }, summary: s.summary });
+      return true;
     },
   };
 }

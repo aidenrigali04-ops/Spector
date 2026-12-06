@@ -104,6 +104,14 @@ describe("reconcile", () => {
     expect((await store.get("wrun_1"))?.state).toBe("running");
   });
 
+  it("keeps a check with an unreadable start time running when its run can't be seen", async () => {
+    const store = memoryCheckStore();
+    await store.add({ id: "wrun_nan", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "not a date" });
+    const record = (await store.get("wrun_nan"))!;
+    expect((await reconcile(store, record, gone, minutesAfterStart(600))).state).toBe("running");
+    expect((await store.get("wrun_nan"))?.state).toBe("running");
+  });
+
   it("corrects a gone check once its run turns up finished, and never after that", async () => {
     const { store, record } = await add();
     const late = minutesAfterStart(60);

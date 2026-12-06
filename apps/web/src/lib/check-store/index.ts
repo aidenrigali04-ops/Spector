@@ -2,7 +2,7 @@ import "server-only";
 import { join } from "node:path";
 import type { CheckState, RunMode, StatusCounts } from "@spector/core";
 import type { CheckRecord } from "@/lib/check-record";
-import { isProductionDeployment } from "@/lib/checks-server";
+import { checkStoreAllowed } from "@/lib/checks-server";
 import { sqliteCheckStore } from "./sqlite";
 
 export type { CheckRecord } from "@/lib/check-record";
@@ -48,9 +48,9 @@ export interface CheckStore {
   list(opts?: { limit?: number }): Promise<CheckRecord[]>;
   /**
    * Records how a check ended. Ignored once the record is settled, except that a real result replaces a
-   * `gone` settlement (once: a real result is never replaced).
+   * `gone` settlement (once: a real result is never replaced). True when the record changed.
    */
-  settle(id: string, s: Settlement): Promise<void>;
+  settle(id: string, s: Settlement): Promise<boolean>;
 }
 
 type Env = Record<string, string | undefined>;
@@ -61,7 +61,7 @@ const stores = new Map<string, CheckStore>();
  * production deployment and on Vercel (no durable local disk there), which hides every history surface.
  */
 export function checkStoreFromEnv(env: Env, cwd: string = process.cwd()): CheckStore | null {
-  if (isProductionDeployment(env) || env.VERCEL) return null;
+  if (!checkStoreAllowed(env)) return null;
   const dir = env.SPECTOR_DATA_DIR?.trim() || join(cwd, ".spector-data");
   const file = join(dir, "checks.db");
   let store = stores.get(file);

@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { listLimit, parseCheckRecord, type CheckRecord } from "@/lib/check-record";
-import { maySettle, type CheckStore } from "./index";
+import type { CheckStore } from "./index";
 
 const SCHEMA = `
 create table if not exists checks (
@@ -69,8 +69,14 @@ export function sqliteCheckStore(file: string): CheckStore {
   );
   const byId = db.prepare("select * from checks where id = ?");
   const newest = db.prepare("select * from checks order by started_at desc, rowid desc limit ?");
-  const settle = db.prepare(
-    "update checks set state = ?, finished_at = ?, counts_json = ?, summary = ? where id = ?",
+  // The settle rule (`maySettle`) lives in the WHERE clause, so it holds across processes sharing the file:
+  // a real result replaces a running or gone record; a gone settlement replaces only a running one.
+  const settleReal = db.prepare(
+    `update checks set state = ?, finished_at = ?, counts_json = ?, summary = ?
+     where id = ? and (state = 'running' or (state = 'not_finished' and finished_at is null))`,
+  );
+  const settleGone = db.prepare(
+    "update checks set state = ?, finished_at = null, counts_json = ?, summary = ? where id = ? and state = 'running'",
   );
 
   return {
@@ -86,10 +92,11 @@ export function sqliteCheckStore(file: string): CheckStore {
       return rows.map(toRecord).filter((r): r is CheckRecord => r !== null);
     },
     async settle(id, s) {
-      // One writer per process (node:sqlite is synchronous), so the read and the write can't interleave.
-      const row = byId.get(id) as Row | undefined;
-      if (!row || !maySettle({ state: row.state as CheckRecord["state"], finishedAt: row.finished_at }, s)) return;
-      settle.run(s.state, s.gone ? null : s.finishedAt, JSON.stringify(s.counts), s.summary, id);
+      const counts = JSON.stringify(s.counts);
+      const result = s.gone
+        ? settleGone.run(s.state, counts, s.summary, id)
+        : settleReal.run(s.state, s.finishedAt, counts, s.summary, id);
+      return Number(result.changes) > 0;
     },
   };
 }
