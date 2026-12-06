@@ -14,6 +14,11 @@ export interface ChatColumnProps {
   prompt?: string;
   /** Replaces `prompt` with richer first-run content (greeting, mark and line). */
   intro?: ReactNode;
+  /**
+   * The stored session hasn't been read yet (server render and hydration). Renders a blank column for
+   * that one frame, so a refresh during a run never flashes the first-run screen.
+   */
+  pending?: boolean;
   /** Under the composer: start errors, hints. Announced politely. */
   notice?: ReactNode;
   className?: string;
@@ -24,7 +29,8 @@ export interface ChatColumnProps {
  * composer keeps its place in the tree in both layouts, so it never remounts (or loses focus) when the
  * first check starts.
  */
-export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PROMPT, intro, notice, className }: ChatColumnProps) {
+export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PROMPT, intro, pending = false, notice, className }: ChatColumnProps) {
+  if (pending) return <div aria-busy="true" className={cn("min-h-0 flex-1", className)} />;
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div

@@ -1,4 +1,5 @@
 import { CheckWorkspace } from "@/components/shell/check-workspace";
+import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { UI_SCOPE } from "@/components/ui/scope";
 import type { Metadata } from "next";
 
@@ -11,6 +12,8 @@ export const metadata: Metadata = { title: "New check", robots: { index: false }
 export default function NewCheckPage() {
   return (
     <div className={UI_SCOPE}>
+      {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
+      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <CheckWorkspace />
     </div>
   );

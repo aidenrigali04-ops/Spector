@@ -52,7 +52,7 @@ export function CheckWorkspace() {
   const notice = session.starting ? (
     <p className="text-muted-foreground">Starting the check…</p>
   ) : session.notice ? (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p>{session.notice.message}</p>
       {retryButton}
     </div>
@@ -61,13 +61,15 @@ export function CheckWorkspace() {
   return (
     <AppFrame
       preview={preview}
-      title={run?.name ?? "New check"}
-      sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open }}
+      title={session.ready ? (run?.name ?? "New check") : ""}
+      announcement={session.announcement}
+      sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open, ready: session.ready }}
       previewContent={{
         steps: run ? <RunSteps events={session.events} view={session.view} live={session.live} /> : undefined,
       }}
     >
       <ChatColumn
+        pending={!session.ready}
         empty={run === null}
         intro={<FirstRunIntro />}
         composer={
@@ -85,24 +87,24 @@ export function CheckWorkspace() {
       >
         {run ? (
           <Card>
-            <CardBody className="flex flex-col gap-3">
+            <CardBody className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="min-w-0 flex-1 truncate text-base font-medium tracking-headline">{run.name}</h2>
+                <h2 className="min-w-0 flex-1 truncate text-body font-medium tracking-headline">{run.name}</h2>
                 <Badge variant="outline">{MODE_LABELS[session.view.mode ?? run.mode]}</Badge>
-                <span className="text-xs text-muted-foreground">{run.size}</span>
+                <span className="text-caption text-muted-foreground">{run.size}</span>
               </div>
-              <p className="text-sm">{session.incomplete ? "Not finished" : runStatusText(session.view, "live", session.live)}</p>
+              <p className="text-small">{session.incomplete ? "Not finished" : runStatusText(session.view, "live", session.live)}</p>
               {session.summary ? (
                 <div className="flex flex-col gap-1">
-                  <p className="text-sm leading-6">{session.summary}</p>
-                  <p className="text-xs leading-5 text-muted-foreground">{NOT_A_CITATOR}</p>
+                  <p className="text-small">{session.summary}</p>
+                  <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p>
                 </div>
               ) : null}
               {session.problem ? (
-                <div className="flex flex-col gap-2 border-t border-border pt-3">
-                  <p className="text-sm font-medium">{session.problem.title}</p>
-                  <p className="text-sm text-muted-foreground">{session.problem.detail}</p>
-                  {session.retryUnavailable ? <p className="text-sm text-muted-foreground">{session.retryUnavailable}</p> : null}
+                <div className="flex flex-col gap-2 border-t border-border pt-4">
+                  <p className="text-small font-medium">{session.problem.title}</p>
+                  <p className="text-small text-muted-foreground">{session.problem.detail}</p>
+                  {session.retryUnavailable ? <p className="text-small text-muted-foreground">{session.retryUnavailable}</p> : null}
                   {retryButton ? <div>{retryButton}</div> : null}
                 </div>
               ) : null}

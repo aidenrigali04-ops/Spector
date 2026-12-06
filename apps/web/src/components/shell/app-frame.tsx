@@ -10,8 +10,9 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./preview-panel";
 import { PreviewContext, type PreviewState } from "./preview-state";
 import { clampWidth, ResizeHandle } from "./resize-handle";
-import { CollapseButton, Sidebar, SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_WIDTH, type SidebarProps } from "./sidebar";
-import { useIsWide, useViewportWidth } from "./use-layout";
+import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./layout-constants";
+import { CollapseButton, Sidebar, type SidebarProps } from "./sidebar";
+import { useHydrated, useIsWide, useViewportWidth } from "./use-layout";
 
 export const PREVIEW_MIN_WIDTH = 320;
 export const PREVIEW_MAX_WIDTH = 720;
@@ -30,7 +31,13 @@ export interface AppFrameProps {
   previewContent: PreviewContent;
   /** The chat column (ChatColumn). */
   children: ReactNode;
+  /**
+   * Said once in a polite live region: when a run finishes, reconnects or stops
+   * (`useCheckSession().announcement`). Phase changes only, never progress ticks.
+   */
+  announcement?: string;
 }
+
 
 /** Puts focus on `el` if it is still on the page; true when it did. */
 function focusIfPresent(el: HTMLElement | null | undefined): boolean {
@@ -45,10 +52,12 @@ function focusIfPresent(el: HTMLElement | null | undefined): boolean {
  * the left and the preview a sheet over the chat, each with a labelled close button. Opening the preview
  * moves focus into it only when the person asked; closing it returns focus to the control that opened it.
  */
-export function AppFrame({ preview, sidebar, title, previewContent, children }: AppFrameProps) {
+export function AppFrame({ preview, sidebar, title, previewContent, children, announcement = "" }: AppFrameProps) {
   const wide = useIsWide();
+  const mounted = useHydrated();
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
   const viewport = useViewportWidth();
-  const [sidebarState, setSidebarState] = usePersistentState("spector:sidebar", "open");
+  const [sidebarState, setSidebarState] = usePersistentState(SIDEBAR_KEY, "open");
   const [storedWidth, setStoredWidth] = usePersistentState("spector:preview-width", String(PREVIEW_DEFAULT_WIDTH));
   const [drawer, setDrawer] = useState(false);
   const previewId = useId();
@@ -106,16 +115,26 @@ export function AppFrame({ preview, sidebar, title, previewContent, children }: 
             href="#content"
             className={cn(
               "sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:rounded-control focus:bg-card",
-              "focus:px-4 focus:py-2.5 focus:text-sm focus:font-medium focus:shadow-[0_0_0_1px_var(--border)]",
+              "focus:px-4 focus:py-2 focus:text-small focus:font-medium focus:shadow-float",
               "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring",
             )}
           >
             Skip to content
           </a>
 
+          <p aria-live="polite" className="sr-only">
+            {announcement}
+          </p>
+
           {wide ? (
             <div
-              className="hidden shrink-0 border-r border-border transition-[width] duration-200 motion-reduce:transition-none lg:block"
+              data-rail=""
+              data-mounted={mounted ? "" : undefined}
+              className={cn(
+                "hidden shrink-0 overflow-hidden border-r border-border lg:block",
+                // Animate only the person's own toggles, never the first paint.
+                mounted && "transition-[width] duration-200 motion-reduce:transition-none",
+              )}
               style={{ width: sidebarWidth }}
             >
               <Sidebar
@@ -156,14 +175,23 @@ export function AppFrame({ preview, sidebar, title, previewContent, children }: 
           )}
 
           <main id="content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-hidden">
-            <header className="flex h-14 shrink-0 items-center gap-2 px-2 md:px-4">
-              {wide ? null : (
-                <Button ref={menuRef} variant="ghost" size="icon" aria-label="Open menu" aria-expanded={drawer} onClick={() => setDrawer(true)}>
+            {/* The header's content shares the chat column's width and side padding, so their left edges line up. */}
+            <header className="flex h-14 shrink-0 items-center justify-center border-b border-border px-4 md:px-6">
+              <div className="flex w-full max-w-[760px] min-w-0 items-center gap-2">
+                {/* In the server HTML at every width; CSS hides it from 1024px, where the rail is shown. */}
+                <Button
+                  ref={menuRef}
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Open menu"
+                  aria-expanded={drawer}
+                  onClick={() => setDrawer(true)}
+                  className="-ml-2 lg:hidden"
+                >
                   <Menu aria-hidden />
                 </Button>
-              )}
-              <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium tracking-headline">{title}</h1>
-              <Button
+                <h1 className="min-w-0 flex-1 truncate text-title font-medium tracking-headline">{title}</h1>
+                <Button
                 ref={toggleRef}
                 variant="ghost"
                 size="icon"
@@ -171,9 +199,11 @@ export function AppFrame({ preview, sidebar, title, previewContent, children }: 
                 aria-expanded={wide ? panelOpen : sheetOpen}
                 aria-controls={panelOpen ? previewId : undefined}
                 onClick={() => (!wide && preview.open && !sheetOpen ? preview.show(undefined, { user: true }) : preview.toggle())}
-              >
-                <PanelRight aria-hidden />
-              </Button>
+                  className="-mr-2 text-muted-foreground"
+                >
+                  <PanelRight aria-hidden />
+                </Button>
+              </div>
             </header>
             {children}
           </main>
@@ -187,6 +217,7 @@ export function AppFrame({ preview, sidebar, title, previewContent, children }: 
                 max={maxWidth}
                 controls={previewId}
                 onChange={(px) => setStoredWidth(String(px))}
+                onDrag={setDragWidth}
               />
               <aside
                 ref={panelRef}
@@ -200,7 +231,7 @@ export function AppFrame({ preview, sidebar, title, previewContent, children }: 
                   }
                 }}
                 className="flex shrink-0 flex-col bg-card"
-                style={{ width }}
+                style={{ width: dragWidth ?? width }}
               >
                 {previewPanel(false)}
               </aside>

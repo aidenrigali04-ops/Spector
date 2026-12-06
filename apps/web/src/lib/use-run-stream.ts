@@ -2,7 +2,7 @@
 
 import type { RunEvent } from "@spector/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RunStreamClient } from "./run-stream-client";
+import { RunStreamClient, type RunStreamSnapshot } from "./run-stream-client";
 import type { StreamConnection, StreamEnd } from "./run-ui";
 
 export interface RunStream {
@@ -14,6 +14,15 @@ export interface RunStream {
   /** Opens the stream again from the last event held (after it closed or gave up reconnecting). */
   retry: () => void;
 }
+
+/** Makes the client that follows one run. Tests pass a fake; the default is `RunStreamClient`. */
+export type StreamClientFactory = (
+  runId: string,
+  from: { events: RunEvent[]; nextSeq: number },
+  onChange: (snapshot: RunStreamSnapshot) => void,
+) => { start(): void; dispose(): void };
+
+const defaultFactory: StreamClientFactory = (runId, from, onChange) => new RunStreamClient(runId, from, onChange);
 
 interface State {
   runId: string | null;
@@ -35,7 +44,7 @@ const initial = (runId: string | null): State => ({
  * events held and resumes from the cursor. Unmounting or changing run disposes the client (closes the
  * source and clears its timers).
  */
-export function useRunStream(runId: string | null): RunStream {
+export function useRunStream(runId: string | null, createClient: StreamClientFactory = defaultFactory): RunStream {
   const [state, setState] = useState<State>(() => initial(runId));
   const [attempt, setAttempt] = useState(0);
   /** What a retry of the same run carries over. */
@@ -48,7 +57,7 @@ export function useRunStream(runId: string | null): RunStream {
   useEffect(() => {
     if (!runId) return;
     const from = carry.current.runId === runId ? carry.current : { events: [], nextSeq: 0 };
-    const client = new RunStreamClient(runId, { events: from.events, nextSeq: from.nextSeq }, (s) => {
+    const client = createClient(runId, { events: from.events, nextSeq: from.nextSeq }, (s) => {
       carry.current = { runId, events: s.events, nextSeq: s.nextSeq };
       setState((prev) =>
         prev.runId === runId ? { runId, events: s.events, connection: s.connection, ended: s.ended } : prev,
@@ -56,7 +65,7 @@ export function useRunStream(runId: string | null): RunStream {
     });
     client.start();
     return () => client.dispose();
-  }, [runId, attempt]);
+  }, [runId, attempt, createClient]);
 
   const retry = useCallback(() => {
     setState((s) => ({ ...s, connection: "connecting", ended: null }));

@@ -37,3 +37,14 @@ export function useViewportWidth(): number {
     () => 1440,
   );
 }
+
+const noop = () => () => {};
+
+/** False on the server and during hydration; true from the first client render after it. */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noop,
+    () => true,
+    () => false,
+  );
+}

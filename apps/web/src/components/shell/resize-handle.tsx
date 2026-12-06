@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 /** Which side of the handle the resized panel is on. A right-hand panel grows as the handle moves left. */
 export type PanelSide = "left" | "right";
@@ -35,7 +35,7 @@ export function keyWidth(key: string, value: number, { min, max, step, side = "r
 export interface ResizeHandleProps {
   /** Names the handle, e.g. "Resize preview". */
   label: string;
-  /** The panel's width in px. */
+  /** The panel's stored width in px. */
   value: number;
   min: number;
   max: number;
@@ -45,17 +45,35 @@ export interface ResizeHandleProps {
   side?: PanelSide;
   /** The id of the panel it resizes. */
   controls?: string;
+  /** A new width to keep: each key press, and the end of a drag (pointer-up). */
   onChange: (width: number) => void;
+  /** The width while a drag is under way (every move), or null when it ends. Not for storing. */
+  onDrag?: (width: number | null) => void;
   className?: string;
 }
 
 /**
  * A vertical splitter between two regions: focusable, arrow keys resize, Home and End jump to the limits,
- * and a mouse, pen or finger can drag it. The visible line is 1px; the grab area is 12px wide (44px tall
- * at least, since it spans the panel).
+ * and a mouse, pen or finger can drag it. It takes no width in the layout: the visible line is 1px, and an
+ * invisible 44px grab area is centred on it, reaching 22px into each neighbour (both keep at least 24px of
+ * padding there, so it covers no control). A drag shows its width through `onDrag` and stores it once, on
+ * pointer-up.
  */
-export function ResizeHandle({ label, value, min, max, step = 16, side = "right", controls, onChange, className }: ResizeHandleProps) {
-  const drag = useRef<{ x: number; width: number; id: number } | null>(null);
+export function ResizeHandle({
+  label,
+  value,
+  min,
+  max,
+  step = 16,
+  side = "right",
+  controls,
+  onChange,
+  onDrag,
+  className,
+}: ResizeHandleProps) {
+  const drag = useRef<{ x: number; width: number; id: number; last: number } | null>(null);
+  const [dragging, setDragging] = useState<number | null>(null);
+  const shown = dragging ?? value;
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const next = keyWidth(e.key, value, { min, max, step, side });
@@ -69,7 +87,7 @@ export function ResizeHandle({ label, value, min, max, step = 16, side = "right"
     e.preventDefault();
     e.currentTarget.focus();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { x: e.clientX, width: value, id: e.pointerId };
+    drag.current = { x: e.clientX, width: value, id: e.pointerId, last: value };
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -77,40 +95,53 @@ export function ResizeHandle({ label, value, min, max, step = 16, side = "right"
     if (!d || d.id !== e.pointerId) return;
     const delta = e.clientX - d.x;
     const next = clampWidth(side === "right" ? d.width - delta : d.width + delta, min, max);
-    if (next !== value) onChange(next);
+    if (next === d.last) return;
+    d.last = next;
+    setDragging(next);
+    onDrag?.(next);
   }
 
   function end(e: PointerEvent<HTMLDivElement>) {
-    if (drag.current?.id !== e.pointerId) return;
+    const d = drag.current;
+    if (d?.id !== e.pointerId) return;
     drag.current = null;
     e.currentTarget.releasePointerCapture?.(e.pointerId);
+    setDragging(null);
+    onDrag?.(null);
+    if (d.last !== value) onChange(d.last);
   }
 
   return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={label}
-      aria-valuenow={value}
-      aria-valuemin={min}
-      aria-valuemax={Math.max(min, max)}
-      aria-controls={controls}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={end}
-      onPointerCancel={end}
-      className={cn(
-        "group relative z-10 -mx-1.5 flex w-3 shrink-0 cursor-col-resize touch-none justify-center select-none",
-        "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-        className,
-      )}
-    >
-      <span
-        aria-hidden
-        className="h-full w-px bg-border transition-colors group-hover:w-0.5 group-hover:bg-primary group-focus-visible:w-0.5 group-focus-visible:bg-primary group-active:bg-primary"
-      />
+    <div className={cn("relative w-px shrink-0 bg-border", className)}>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={label}
+        aria-valuenow={shown}
+        aria-valuemin={min}
+        aria-valuemax={Math.max(min, max)}
+        aria-controls={controls}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={end}
+        onPointerCancel={end}
+        className={cn(
+          // 44px grab area centred on the 1px line (WCAG 2.5.8 and the 44px rule).
+          "group absolute inset-y-0 left-1/2 z-10 flex w-11 -translate-x-1/2 cursor-col-resize touch-none justify-center select-none",
+          "outline-hidden",
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            "h-full w-px transition-colors motion-reduce:transition-none",
+            "group-hover:w-0.5 group-hover:bg-primary group-focus-visible:w-1 group-focus-visible:bg-ring group-active:bg-primary",
+            "forced-colors:group-focus-visible:bg-[Highlight]",
+          )}
+        />
+      </div>
     </div>
   );
 }

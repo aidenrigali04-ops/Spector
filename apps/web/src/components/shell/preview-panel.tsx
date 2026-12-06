@@ -29,7 +29,7 @@ export const PREVIEW_EMPTY: Readonly<Record<PreviewTab, string>> = {
 export const PREVIEW_TITLE_SELECTOR = "[data-preview-title]";
 
 function Empty({ children }: { children: string }) {
-  return <p className="max-w-[36ch] pt-2 text-sm leading-6 text-muted-foreground">{children}</p>;
+  return <p className="max-w-prose text-small text-muted-foreground">{children}</p>;
 }
 
 /**
@@ -58,20 +58,21 @@ export function PreviewPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 pr-2 pl-4">
+      {/* 24px sides: the heading, the tabs and the tab content share one left edge. */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border pr-4 pl-6">
         {inSheet ? (
-          <SheetTitle data-preview-title tabIndex={-1} className={cn("rounded-[6px] text-base", FOCUS_RING)}>
+          <SheetTitle data-preview-title tabIndex={-1} className={cn("rounded-control text-small font-medium tracking-normal text-muted-foreground", FOCUS_RING)}>
             Preview
           </SheetTitle>
         ) : (
-          <h2 data-preview-title tabIndex={-1} className={cn("rounded-[6px] text-base font-medium tracking-headline", FOCUS_RING)}>
+          <h2 data-preview-title tabIndex={-1} className={cn("rounded-control text-small font-medium text-muted-foreground", FOCUS_RING)}>
             Preview
           </h2>
         )}
         {inSheet ? <SheetClose asChild>{closeButton}</SheetClose> : closeButton}
       </div>
       <Tabs value={tab} onValueChange={(v) => onTabChange(v as PreviewTab)} className="min-h-0 flex-1 gap-0">
-        <div className="px-4 pb-3">
+        <div className="px-6 pt-4 pb-4">
           <TabsList aria-label="Preview">
             {PREVIEW_TABS.map((t) => (
               <TabsTrigger key={t.value} value={t.value}>
@@ -81,7 +82,7 @@ export function PreviewPanel({
           </TabsList>
         </div>
         {PREVIEW_TABS.map((t) => (
-          <TabsContent key={t.value} value={t.value} className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 focus-visible:outline-offset-[-2px]">
+          <TabsContent key={t.value} value={t.value} className="min-h-0 flex-1 overflow-y-auto rounded-none px-6 pb-6 text-body focus-visible:outline-offset-[-2px]">
             {content[t.value] ?? <Empty>{PREVIEW_EMPTY[t.value]}</Empty>}
           </TabsContent>
         ))}

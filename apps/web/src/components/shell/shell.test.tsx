@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, useEffect, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RecentCheck } from "@/lib/check-session";
@@ -63,7 +64,15 @@ function OpenSources() {
   );
 }
 
-function Harness({ checks = recent, children }: { checks?: RecentCheck[]; children?: ReactNode }) {
+function Harness({
+  checks = recent,
+  children,
+  announcement,
+}: {
+  checks?: RecentCheck[];
+  children?: ReactNode;
+  announcement?: string;
+}) {
   const state = usePreviewState();
   useEffect(() => {
     preview = state;
@@ -74,6 +83,7 @@ function Harness({ checks = recent, children }: { checks?: RecentCheck[]; childr
       title="New check"
       sidebar={{ recent: checks, activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
       previewContent={{}}
+      announcement={announcement}
     >
       <ChatColumn composer={<textarea aria-label="Brief to check" />} empty={false}>
         <OpenSources />
@@ -246,5 +256,92 @@ describe("First-run intro", () => {
     expect(heading.querySelector("img")?.getAttribute("alt")).toBe("");
     expect(heading.textContent).toBe(partOfDay(new Date().getHours()));
     expect(document.body.textContent).toContain("Paste a brief or add a file to check its citations.");
+  });
+});
+
+describe("first paint", () => {
+  function Static() {
+    const state = usePreviewState();
+    return (
+      <AppFrame
+        preview={state}
+        title=""
+        sidebar={{ recent, activeId: null, onNewCheck: () => {}, onOpenRecent: () => {} }}
+        previewContent={{}}
+      >
+        <ChatColumn composer={null} empty pending />
+      </AppFrame>
+    );
+  }
+
+  it("puts the menu button in the server HTML, hidden by CSS at wide widths", () => {
+    const html = renderToString(<Static />);
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    const menu = [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Open menu");
+    expect(menu).toBeDefined();
+    expect(menu!.className).toContain("lg:hidden");
+  });
+
+  it("draws the rail without a width transition until it has mounted", () => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(<Static />);
+    const rail = host.querySelector("[data-rail]")!;
+    expect(rail).not.toBeNull();
+    expect(rail.hasAttribute("data-mounted")).toBe(false);
+    expect(rail.className).not.toContain("transition");
+
+    mount(<Static />);
+    const live = document.querySelector("[data-rail]")!;
+    expect(live.hasAttribute("data-mounted")).toBe(true);
+    expect(live.className).toContain("transition-[width]");
+  });
+
+  it("renders no first-run block and no recent list until the session has been read", () => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(<Static />);
+    expect(host.textContent).not.toContain("Paste a brief or add a file");
+    expect(host.textContent).not.toContain("Checks you run appear here");
+  });
+
+  it("applies a stored collapsed sidebar before paint through a style keyed to the unmounted rail", async () => {
+    const { SIDEBAR_BOOT_SCRIPT } = await import("./layout-constants");
+    localStorage.setItem("spector:sidebar", "collapsed");
+    new Function(SIDEBAR_BOOT_SCRIPT)();
+    const style = [...document.head.querySelectorAll("style")].at(-1)!;
+    expect(style.textContent).toContain("[data-rail]:not([data-mounted]){width:64px!important}");
+    style.remove();
+  });
+});
+
+describe("preview state", () => {
+  it("keeps a sheet the person opened when a late automatic show arrives", () => {
+    wide = false;
+    mount();
+    click(button("Show preview")!);
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    act(() => preview.show("steps"));
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(preview.openedByUser).toBe(true);
+    expect(preview.tab).toBe("steps");
+  });
+
+  it("selects a citation for the Sources tab", () => {
+    mount();
+    expect(preview.selectedCitationId).toBeNull();
+    act(() => {
+      preview.selectCitation("c2");
+      preview.show("sources", { user: true });
+    });
+    expect(preview.selectedCitationId).toBe("c2");
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Sources");
+  });
+});
+
+describe("announcements", () => {
+  it("says the run's phase once, in a polite live region", () => {
+    mount(<Harness announcement="Check finished" />);
+    const regions = [...document.querySelectorAll('[aria-live="polite"]')].filter((r) => r.textContent === "Check finished");
+    expect(regions).toHaveLength(1);
   });
 });

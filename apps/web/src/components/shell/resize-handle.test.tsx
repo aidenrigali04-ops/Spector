@@ -49,9 +49,24 @@ describe("clampWidth", () => {
   });
 });
 
+let commits: number[] = [];
+let drags: (number | null)[] = [];
+
 function Harness() {
   const [width, setWidth] = useState(400);
-  return <ResizeHandle label="Resize preview" value={width} min={320} max={720} onChange={setWidth} />;
+  return (
+    <ResizeHandle
+      label="Resize preview"
+      value={width}
+      min={320}
+      max={720}
+      onChange={(w) => {
+        commits.push(w);
+        setWidth(w);
+      }}
+      onDrag={(w) => drags.push(w)}
+    />
+  );
 }
 
 describe("ResizeHandle", () => {
@@ -75,6 +90,34 @@ describe("ResizeHandle", () => {
     expect(handle.getAttribute("aria-valuemin")).toBe("320");
     expect(handle.getAttribute("aria-valuemax")).toBe("720");
     expect(handle.tabIndex).toBe(0);
+  });
+
+  it("has a 44px grab area around a 1px line that takes no layout width", () => {
+    const handle = mount();
+    expect(handle.className).toContain("w-11");
+    expect(handle.parentElement!.className).toContain("w-px");
+  });
+
+  it("follows a drag live and stores the width once, on pointer-up", () => {
+    commits = [];
+    drags = [];
+    const handle = mount();
+    const fire = (type: string, clientX: number) =>
+      act(() => {
+        const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+        Object.defineProperty(e, "pointerId", { value: 1 });
+        handle.dispatchEvent(e);
+      });
+    fire("pointerdown", 500);
+    fire("pointermove", 450);
+    fire("pointermove", 400);
+    expect(handle.getAttribute("aria-valuenow")).toBe("500");
+    expect(drags).toEqual([450, 500]);
+    expect(commits).toEqual([]);
+    fire("pointerup", 400);
+    expect(commits).toEqual([500]);
+    expect(drags.at(-1)).toBeNull();
+    expect(handle.getAttribute("aria-valuenow")).toBe("500");
   });
 
   it("resizes with the arrow keys, Home and End", () => {

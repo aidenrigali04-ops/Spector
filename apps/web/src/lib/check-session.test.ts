@@ -55,7 +55,7 @@ describe("postCheck", () => {
 
   it("sends text as JSON with the mode, never a model id", async () => {
     const fetchImpl = vi.fn(async () => ok());
-    const result = await postCheck({ kind: "text", text: "hello", name: "Pasted text" }, "thorough", fetchImpl);
+    const result = await postCheck({ kind: "text", text: "hello", name: "Pasted text" }, "thorough", { fetch: fetchImpl });
     expect(result).toEqual({ ok: true, runId: "run_1" });
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("/api/checks");
@@ -64,7 +64,7 @@ describe("postCheck", () => {
 
   it("sends a file as a form with the mode", async () => {
     const fetchImpl = vi.fn(async () => ok());
-    await postCheck({ kind: "file", file: new File(["abc"], "brief.pdf") }, "quick", fetchImpl);
+    await postCheck({ kind: "file", file: new File(["abc"], "brief.pdf") }, "quick", { fetch: fetchImpl });
     const form = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].body as FormData;
     expect(form.get("mode")).toBe("quick");
     expect((form.get("file") as File).name).toBe("brief.pdf");
@@ -73,7 +73,7 @@ describe("postCheck", () => {
 
   it("reports checks being off", async () => {
     const fetchImpl = vi.fn(async () => new Response("{}", { status: 404 }));
-    expect(await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", fetchImpl)).toEqual({
+    expect(await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", { fetch: fetchImpl })).toEqual({
       ok: false,
       error: { kind: "disabled" },
     });
@@ -83,7 +83,7 @@ describe("postCheck", () => {
     const fetchImpl = vi.fn(async () => {
       throw new TypeError("offline");
     });
-    const result = await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", fetchImpl);
+    const result = await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", { fetch: fetchImpl });
     expect(result.ok).toBe(false);
     if (!result.ok && result.error.kind === "error") expect(result.error.retry).toBe(true);
   });
@@ -194,5 +194,14 @@ describe("retryAction", () => {
   });
   it("has nothing to retry while a run is going", () => {
     expect(retryAction({ notice: null, problem: null, canRestart: true })).toBeNull();
+  });
+});
+
+describe("postCheck abort", () => {
+  it("passes the signal to fetch", async () => {
+    const controller = new AbortController();
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ runId: "r" }), { status: 200 }));
+    await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", { fetch: fetchImpl, signal: controller.signal });
+    expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBe(controller.signal);
   });
 });

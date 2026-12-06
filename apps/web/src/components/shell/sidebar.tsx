@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
@@ -20,10 +19,9 @@ export interface SidebarProps {
   onNewCheck: () => void;
   /** Show one of the recent checks. */
   onOpenRecent: (id: string) => void;
+  /** False until the stored session has been read: the list area stays blank instead of flashing its empty state. Default true. */
+  ready?: boolean;
 }
-
-export const SIDEBAR_WIDTH = 256;
-export const SIDEBAR_COLLAPSED_WIDTH = 64;
 
 function startedTime(iso: string): string {
   const date = new Date(iso);
@@ -40,23 +38,24 @@ export function Sidebar({
   activeId,
   onNewCheck,
   onOpenRecent,
+  ready = true,
   collapsed = false,
   action,
   className,
 }: SidebarProps & { collapsed?: boolean; action?: ReactNode; className?: string }) {
   const recentId = useId();
   return (
-    <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col gap-2 bg-card", className)}>
-      <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-3 pt-3" : "h-14 justify-between")}>
-        <div className={cn("flex items-center gap-2", collapsed ? "" : "pl-1")}>
+    <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
+      <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-2 pt-2" : "h-14 justify-between pl-4")}>
+        <div className="flex items-center gap-2">
           <Image src="/brand/spector-logo.png" alt="" width={24} height={24} priority className="size-6 shrink-0" />
-          <span className={cn("text-[15px] font-semibold tracking-headline", collapsed && "sr-only")}>Spector</span>
+          <span className={cn("text-body font-semibold tracking-headline", collapsed && "sr-only")}>Spector</span>
         </div>
         {action}
       </div>
 
       {collapsed ? (
-        <div className="flex flex-col items-center gap-3 px-3">
+        <div className="flex flex-col items-center px-3 pt-2">
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon" aria-label="New check" onClick={onNewCheck}>
@@ -68,48 +67,46 @@ export function Sidebar({
         </div>
       ) : (
         <>
-          <div className="px-3">
-            <Button variant="outline" className="w-full justify-start" onClick={onNewCheck}>
+          <div className="px-3 pt-2">
+            <Button variant="outline" size="lg" className="w-full justify-start px-3 text-small font-semibold" onClick={onNewCheck}>
               <SquarePen aria-hidden />
               New check
             </Button>
           </div>
-          <h2 id={recentId} className="mt-3 px-4 text-xs font-medium text-muted-foreground">
+          <h2 id={recentId} className="px-4 pt-6 pb-2 text-caption font-medium text-muted-foreground">
             Recent
           </h2>
-          {recent.length === 0 ? (
-            <p className="px-4 text-sm leading-6 text-muted-foreground">Checks you run appear here</p>
+          {!ready ? null : recent.length === 0 ? (
+            <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
           ) : (
-            <ScrollArea className="min-h-0 flex-1">
-              <ul aria-labelledby={recentId} className="flex flex-col gap-0.5 px-2 pb-3">
+            // A plain scroller: Radix ScrollArea's table-display wrapper stops `truncate` from working.
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3 pb-4">
                 {recent.map((check) => {
                   const current = check.id === activeId;
+                  const detail = [MODE_LABELS[check.mode], startedTime(check.startedAt), check.summary].filter(Boolean).join(" · ");
                   return (
                     <li key={check.id}>
                       <button
                         type="button"
                         onClick={() => onOpenRecent(check.id)}
                         aria-current={current ? "true" : undefined}
+                        title={detail}
                         className={cn(
-                          "flex min-h-11 w-full cursor-pointer flex-col items-start gap-0.5 rounded-control px-2.5 py-2 text-left hover:bg-accent",
+                          "flex min-h-11 w-full cursor-pointer flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
                           current && "bg-accent",
                           FOCUS_RING,
                           "focus-visible:outline-offset-[-2px]",
                         )}
                       >
-                        <span className="w-full truncate text-sm font-medium">{check.name}</span>
-                        <span className="w-full truncate text-xs text-muted-foreground">
-                          {[MODE_LABELS[check.mode], startedTime(check.startedAt)].filter(Boolean).join(" · ")}
-                        </span>
-                        {check.summary ? (
-                          <span className="line-clamp-2 w-full text-xs leading-5 text-muted-foreground">{check.summary}</span>
-                        ) : null}
+                        <span className="w-full truncate text-small font-medium">{check.name}</span>
+                        <span className="w-full truncate text-caption text-muted-foreground">{detail}</span>
                       </button>
                     </li>
                   );
                 })}
               </ul>
-            </ScrollArea>
+            </div>
           )}
         </>
       )}

@@ -24,24 +24,27 @@ export function sourceFor(input: CheckInput): { source: CheckSource } | { reason
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** `POST /api/checks` with a mode: JSON for text, a form upload for a file. */
+export type PostCheckResult = { ok: true; runId: string } | { ok: false; error: StartError };
+
+/** `POST /api/checks` with a mode: JSON for text, a form upload for a file. `signal` aborts the request. */
 export async function postCheck(
   source: CheckSource,
   mode: RunMode,
-  fetchImpl: FetchLike = (url, init) => fetch(url, init),
-): Promise<{ ok: true; runId: string } | { ok: false; error: StartError }> {
+  { fetch: fetchImpl = (url, init) => fetch(url, init), signal }: { fetch?: FetchLike; signal?: AbortSignal } = {},
+): Promise<PostCheckResult> {
   let res: Response;
   try {
     if (source.kind === "file") {
       const form = new FormData();
       form.set("file", source.file, source.file.name);
       form.set("mode", mode);
-      res = await fetchImpl("/api/checks", { method: "POST", body: form });
+      res = await fetchImpl("/api/checks", { method: "POST", body: form, signal });
     } else {
       res = await fetchImpl("/api/checks", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ text: source.text, mode }),
+        signal,
       });
     }
   } catch {

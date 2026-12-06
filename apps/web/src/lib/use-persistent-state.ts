@@ -61,3 +61,8 @@ export function usePersistentState(
   );
   return [value, set];
 }
+
+/** Tests only: forget the in-memory copies, so one test's stored values don't leak into the next. */
+export function forgetPersistentStateForTests(): void {
+  memory.clear();
+}
