@@ -63,6 +63,132 @@
   }
 }
 
+/*
+ * Spector design system, 2026 (Phase A, Task U1). Light, precise, airy; one confident blue; hairline
+ * borders; 10px radius; Plus Jakarta Sans. Token names follow shadcn/ui.
+ *
+ * Scoped to `.spector-ui` until Task U6 retires Ink & Glass above. Three names collide with the old
+ * system and mean something different there (`--muted` is grey text in Ink & Glass, a background
+ * here; `--ring` is a translucent halo there, a solid focus colour here; `--accent` is the brand
+ * blue there, a hover surface here), so the new set cannot live on :root yet. Wrap every new
+ * surface in `.spector-ui`; the overlay components in components/ui add it to their portals.
+ * U6: change the selector to :root and delete the old block.
+ *
+ * Each token is `light-dark(light, dark)`, so `color-scheme` picks the theme (it follows the OS from
+ * <html>). Keep values as plain hex: src/lib/contrast.test.ts parses this block and checks every
+ * text pair at 4.5:1 and the focus ring and field edges at 3:1, in both themes.
+ */
+/* @tokens:start */
+.spector-ui {
+  --background: light-dark(#fbfdfe, #0b1017);
+  --foreground: light-dark(#0c121a, #e8edf3);
+  --card: light-dark(#ffffff, #121821);
+  --card-foreground: light-dark(#0c121a, #e8edf3);
+  --popover: light-dark(#ffffff, #161d27);
+  --popover-foreground: light-dark(#0c121a, #e8edf3);
+
+  /* Spector blue: #1b63e0, tuned away from the reference's #166fe5. White on it is 5.4:1. */
+  --primary: light-dark(#1b63e0, #5b93ff);
+  --primary-hover: light-dark(#154fba, #7aa8ff);
+  --primary-foreground: light-dark(#ffffff, #08101d);
+
+  --secondary: light-dark(#f1f4f7, #1a212b);
+  --secondary-foreground: light-dark(#0c121a, #e8edf3);
+  --muted: light-dark(#f1f4f7, #1a212b);
+  --muted-foreground: light-dark(#616a74, #98a2ad);
+  --accent: light-dark(#eef2f7, #1e2631);
+  --accent-foreground: light-dark(#0c121a, #e8edf3);
+
+  --destructive: light-dark(#e40014, #ff6166);
+  --destructive-foreground: light-dark(#ffffff, #08101d);
+  --success: light-dark(#00722e, #3fbf74);
+  --warning: light-dark(#f2a618, #f2a618);
+
+  /* Hairlines for cards and dividers; text fields get a stronger edge (3:1, WCAG 1.4.11). */
+  --border: light-dark(#dce0e4, #252d38);
+  --input: light-dark(#8c949d, #5d6773);
+  --ring: light-dark(#1b63e0, #5b93ff);
+
+  /*
+   * Citation status. The base colour is for dots and bars; `-bg` and `-fg` are the badge
+   * (word and icon). Never colour alone: every badge also has its word and its own icon.
+   */
+  --status-verified: light-dark(#00722e, #3fbf74);
+  --status-verified-bg: light-dark(#e6f4ec, #0f2a1b);
+  --status-verified-fg: light-dark(#00722e, #6fdc9a);
+  --status-review: light-dark(#f2a618, #f2a618);
+  --status-review-bg: light-dark(#fdf3df, #2e2410);
+  --status-review-fg: light-dark(#8a5300, #f6c25a);
+  --status-problem: light-dark(#e40014, #ff5a5f);
+  --status-problem-bg: light-dark(#fdecec, #34151a);
+  --status-problem-fg: light-dark(#b80010, #ff8e8f);
+  --status-unchecked: light-dark(#7b848e, #7f8994);
+  --status-unchecked-bg: light-dark(#eef1f4, #1a212b);
+  --status-unchecked-fg: light-dark(#4f5862, #a7b0ba);
+}
+/* @tokens:end */
+
+/* In the base layer so utilities on the same element (e.g. a tooltip's text-background) still win. */
+@layer base {
+  .spector-ui {
+    --radius: 10px;
+    font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+    color: var(--foreground);
+  }
+}
+
+/* Force a theme on a subtree (the design page uses these); otherwise the OS decides. */
+.spector-ui.light,
+.light .spector-ui {
+  color-scheme: light;
+}
+.spector-ui.dark,
+.dark .spector-ui {
+  color-scheme: dark;
+}
+
+/* New-system utilities. Names that also exist above (muted, border, ring, accent) map to the same
+   variable, which resolves to the new value inside `.spector-ui` and the old one outside it. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-input: var(--input);
+
+  --color-status-verified: var(--status-verified);
+  --color-status-verified-bg: var(--status-verified-bg);
+  --color-status-verified-fg: var(--status-verified-fg);
+  --color-status-review: var(--status-review);
+  --color-status-review-bg: var(--status-review-bg);
+  --color-status-review-fg: var(--status-review-fg);
+  --color-status-problem: var(--status-problem);
+  --color-status-problem-bg: var(--status-problem-bg);
+  --color-status-problem-fg: var(--status-problem-fg);
+  --color-status-unchecked: var(--status-unchecked);
+  --color-status-unchecked-bg: var(--status-unchecked-bg);
+  --color-status-unchecked-fg: var(--status-unchecked-fg);
+
+  --font-ui: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  /* Headlines: weight 500 (font-medium) with tracking-headline. */
+  --tracking-headline: -0.035em;
+  /* Buttons, cards and inputs: rounded-control. */
+  --radius-control: 10px;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
