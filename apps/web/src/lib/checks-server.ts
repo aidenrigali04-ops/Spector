@@ -223,9 +223,22 @@ export function resumeFrom(url: URL, headers: Headers): number | null {
   return Math.max(from ?? 0, last === undefined ? 0 : last + 1);
 }
 
-/** One SSE message: the event's seq as its id and the event as JSON. */
+/** One SSE message: the event's seq as its id and the event as the browser may see it (`browserEvent`), as JSON. */
 export function sseFrame(event: RunEvent): string {
-  return `id: ${event.seq}\ndata: ${JSON.stringify(event)}\n\n`;
+  return `id: ${event.seq}\ndata: ${JSON.stringify(browserEvent(event))}\n\n`;
+}
+
+/**
+ * The event as the browser may see it. `run_started` carries the mode ("quick" or "thorough") and never
+ * `spectorModel`: retired model names stay on the server. An older run with no mode gets the mode its
+ * model stood for.
+ */
+export function browserEvent(event: RunEvent): RunEvent {
+  if (event.type !== "run_started") return event;
+  const { spectorModel, ...rest } = event;
+  if (rest.mode !== undefined) return rest;
+  const model = SpectorModelId.safeParse(spectorModel);
+  return { ...rest, mode: model.success ? modeFromSpectorModel(model.data) : DEFAULT_RUN_MODE };
 }
 
 const decoder = new TextDecoder();

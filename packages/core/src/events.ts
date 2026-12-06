@@ -37,7 +37,11 @@ export const RunEvent = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("run_started"),
     task: z.string(),
-    spectorModel: z.string(),
+    /**
+     * The profile the server ran. Server-side only: the stream to the browser drops it and sends `mode`.
+     * Optional so the browser-bound event parses without it; recorded runs that carry it still parse.
+     */
+    spectorModel: z.string().optional(),
     /** The depth the user chose. Optional so runs recorded before modes existed still parse. */
     mode: RunMode.optional(),
     /** Name of the uploaded document, when the run checks one. */

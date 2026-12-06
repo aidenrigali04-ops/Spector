@@ -1,5 +1,5 @@
 import { VerifyRejectedError, VerifyUnavailableError } from "@spector/brain";
-import type { RunEvent } from "@spector/core";
+import { MODE_LABELS, reduceRun, RunEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { ChecksEnv, flagOn } from "./env";
 import {
@@ -474,5 +474,44 @@ describe("streamResponse", () => {
   it("a finished run's answer has no pings", async () => {
     const res = await streamResponse({ from: 0, pingMs: 1, status: async () => "completed", open: () => stream([done]) });
     expect(await res.text()).not.toContain("event: ping");
+  });
+});
+
+describe("retired model names never reach the browser", () => {
+  const started = (fields: Record<string, unknown>): RunEvent =>
+    ({ runId: "wrun_1", seq: 0, at: "2026-12-06T10:00:00.000Z", type: "run_started", task: "Check citations", ...fields }) as RunEvent;
+  const streamed = async (first: RunEvent) => {
+    const frames = await collect(sseFrames(chunks(batch(first, ev(1, "run_completed"))), 0));
+    return frames.join("");
+  };
+  const viewOf = (body: string) =>
+    reduceRun(
+      body
+        .split("\n")
+        .filter((l) => l.startsWith("data: "))
+        .map((l) => RunEvent.parse(JSON.parse(l.slice(6)))),
+    );
+
+  it("a Thorough check's run_started carries the mode and no model name", async () => {
+    const body = await streamed(started({ spectorModel: "anton-3", mode: "thorough" }));
+    expect(body).not.toMatch(/anton|fyse|lyxe|sylis|spectorModel/i);
+    const view = viewOf(body);
+    expect(view.mode).toBe("thorough");
+    expect(MODE_LABELS[view.mode!]).toBe("Thorough");
+  });
+
+  it("an older run with no mode gets the mode its model stood for", async () => {
+    const thorough = await streamed(started({ spectorModel: "anton-3" }));
+    expect(thorough).not.toMatch(/anton|spectorModel/i);
+    expect(viewOf(thorough).mode).toBe("thorough");
+    const quick = await streamed(started({ spectorModel: "fyse" }));
+    expect(quick).not.toMatch(/fyse|spectorModel/i);
+    expect(viewOf(quick).mode).toBe("quick");
+  });
+
+  it("sseFrame strips the field from run_started and leaves other events alone", () => {
+    expect(sseFrame(started({ spectorModel: "lyxe", mode: "quick" }))).not.toMatch(/lyxe|spectorModel/i);
+    const e = ev(3);
+    expect(sseFrame(e)).toBe(`id: 3\ndata: ${JSON.stringify(e)}\n\n`);
   });
 });
