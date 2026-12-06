@@ -3,6 +3,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
 import { asUser, createTestDb, createUser, seedTestFirm } from "./harness";
 
+// Matter and client rows follow their own rule (F3, walls.test.ts); this is about the rest.
+const SESSION_ROWS = "select actor_id from public.audit_events where action in ('signed_in', 'signed_out')";
 const OUTSIDER = "00000000-0000-4000-8000-0000000000aa";
 const { dana, sam, priya } = SEED.people;
 
@@ -87,15 +89,15 @@ describe("audit_events", () => {
     ).rejects.toThrow(/row-level security/);
   });
 
-  it("members read their own rows; the owner reads the firm's", async () => {
+  it("members read their own sign-ins; the owner reads the firm's", async () => {
     await db.query("insert into public.audit_events (workspace_id, actor_id, action) values ($1, $2, 'signed_out')", [
       SEED.firmId,
       sam,
     ]);
-    const priyaSees = await asUser(db, priya, (tx) => tx.query<{ actor_id: string }>("select actor_id from public.audit_events"));
+    const priyaSees = await asUser(db, priya, (tx) => tx.query<{ actor_id: string }>(SESSION_ROWS));
     expect(priyaSees.rows.every((r) => r.actor_id === priya)).toBe(true);
     const danaSees = await asUser(db, dana, (tx) =>
-      tx.query<{ actor_id: string }>("select distinct actor_id from public.audit_events"),
+      tx.query<{ actor_id: string }>(`${SESSION_ROWS} group by actor_id`),
     );
     expect(danaSees.rows.map((r) => r.actor_id).sort()).toEqual([dana, sam].sort());
     const outsider = await asUser(db, OUTSIDER, (tx) => tx.query("select id from public.audit_events"));

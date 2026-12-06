@@ -4,3 +4,20 @@ export { applyMigrations, supabaseShimPath } from "./migrate";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { listSeedMembers, memberOf, recordSession, type MemberRow } from "./repo/members";
+export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
+export {
+  addToTeam,
+  createMatter,
+  getMatter,
+  listMatters,
+  removeFromTeam,
+  setMatterAccess,
+  type MatterAccess,
+  type MatterDetail,
+  type MatterRow,
+  type MatterTeamMember,
+  type MatterTeamRole,
+  type TeamChange,
+} from "./repo/matters";
+export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
+export { LAST_LEAD_COPY, type Actor } from "./repo/errors";

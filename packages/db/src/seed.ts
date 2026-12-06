@@ -12,6 +12,15 @@ export const SEED = {
     sam: "5eed0000-0000-4000-8000-000000005a77",
     priya: "5eed0000-0000-4000-8000-0000000097a1",
   },
+  clients: {
+    bellhaven: "5eed0000-0000-4000-8000-0000000c11e1",
+    ridgeway: "5eed0000-0000-4000-8000-0000000c11e2",
+  },
+  matters: {
+    contractDispute: "5eed0000-0000-4000-8000-00000000a771",
+    leaseRenewal: "5eed0000-0000-4000-8000-00000000a772",
+    ridgewayAcquisition: "5eed0000-0000-4000-8000-00000000a773",
+  },
 } as const;
 
 export interface SeedPerson {
@@ -32,11 +41,71 @@ export function isSeedPerson(userId: string): boolean {
   return SEED_PEOPLE.some((p) => p.userId === userId);
 }
 
+interface SeedMatter {
+  id: string;
+  clientId: string;
+  name: string;
+  access: "open" | "team" | "walled";
+  /** The first is the lead (the matter's creator); the rest are members. */
+  team: string[];
+}
+
+const { dana, sam, priya } = SEED.people;
+
+/** Clients and matters. Priya is walled off from Ridgeway. */
+const SEED_CLIENTS = [
+  { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc.", kind: "organization" },
+  { id: SEED.clients.ridgeway, name: "Ridgeway Holdings LLC", kind: "organization" },
+] as const;
+
+const SEED_MATTERS: SeedMatter[] = [
+  { id: SEED.matters.contractDispute, clientId: SEED.clients.bellhaven, name: "Bellhaven contract dispute", access: "open", team: [dana, sam] },
+  { id: SEED.matters.leaseRenewal, clientId: SEED.clients.bellhaven, name: "Bellhaven lease renewal", access: "team", team: [dana, priya] },
+  { id: SEED.matters.ridgewayAcquisition, clientId: SEED.clients.ridgeway, name: "Ridgeway acquisition review", access: "walled", team: [dana, sam] },
+];
+
 /**
- * Seeds the firm, once: each part is skipped when its first row already exists, so a restart never
- * re-adds what someone changed. Runs as the server.
+ * Seeds the firm, once: each part (people, then clients and matters) is skipped when its first row already
+ * exists, so a restart never re-adds what someone changed. Runs as the server; the audit trail names the
+ * firm's owner as the author.
  */
 export async function seedLocalFirm(db: SpectorDb): Promise<void> {
+  await seedPeople(db);
+  await seedClientsAndMatters(db);
+}
+
+async function seedClientsAndMatters(db: SpectorDb): Promise<void> {
+  await db.asServer(async (q) => {
+    const first = await q.query("select 1 from public.clients where id = $1", [SEED_CLIENTS[0].id]);
+    if (first.rows.length > 0) return;
+    for (const c of SEED_CLIENTS) {
+      await q.query("insert into public.clients (id, workspace_id, name, kind, created_by) values ($1, $2, $3, $4, $5)", [
+        c.id,
+        SEED.firmId,
+        c.name,
+        c.kind,
+        dana,
+      ]);
+    }
+    for (const m of SEED_MATTERS) {
+      const [lead, ...members] = m.team;
+      // The lead trigger puts the creator on the team as lead.
+      await q.query(
+        "insert into public.matters (id, workspace_id, client_id, name, access, created_by) values ($1, $2, $3, $4, $5, $6)",
+        [m.id, SEED.firmId, m.clientId, m.name, m.access, lead],
+      );
+      for (const userId of members) {
+        await q.query("insert into public.matter_team (matter_id, user_id, role, added_by) values ($1, $2, 'member', $3)", [
+          m.id,
+          userId,
+          lead,
+        ]);
+      }
+    }
+  });
+}
+
+async function seedPeople(db: SpectorDb): Promise<void> {
   await db.asServer(async (q) => {
     const firm = await q.query("select 1 from public.workspaces where id = $1", [SEED.firmId]);
     if (firm.rows.length > 0) return;
