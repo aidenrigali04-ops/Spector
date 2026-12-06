@@ -83,7 +83,7 @@ export function MemberBlock({
             "focus-visible:outline-offset-[-2px]",
           )}
         >
-          <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
+          <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-caption font-semibold text-primary-foreground">
             {initials(member.name)}
           </span>
           {collapsed ? null : (
