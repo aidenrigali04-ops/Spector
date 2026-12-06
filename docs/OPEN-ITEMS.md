@@ -20,7 +20,7 @@ Keep this file current: add an entry whenever a review finding is left open, and
 | Case-name check (Task 10b) | Built and reviewed (passed on the fourth round) |
 | Start and stream routes | Built and reviewed |
 | Live run screen (Task 12) | Built and reviewed (old look; being restyled) |
-| New look, layout, composer, modes, status words | In progress (`docs/superpowers/plans/2026-12-06-phase-a-ui-ux-pass.md`): U1 (design foundation), U2 (status words, modes), U3 (layout, at `/internal/new`) U4 (composer) and U5 (results) done and reviewed; U6 (cleanup, new home page) being built |
+| New look, layout, composer, modes, status words | In progress (`docs/superpowers/plans/2026-12-06-phase-a-ui-ux-pass.md`): U1 (design foundation), U2 (status words, modes), U3 (layout, at `/internal/new`) U4 (composer), U5 (results) and U6 (cleanup; the new look is the home page) done and reviewed. One U6 fix is in flight: retired model names still travel in the check's data stream, unseen |
 
 ## Parked: did not pass review within the limit
 
@@ -126,6 +126,13 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - No green (Verified) citation has been seen in a browser: the recorded sample data only produces Not found, Mismatch and Needs review. Verified is covered by unit tests only.
 - A long opinion passage compared with a short quote could strike through most of the passage.
 - The answer card's padding (20px) and the document text's line height sit just off the shared scale.
+
+### After the cleanup
+
+- While reconnecting, a step's icon is still but its word still reads "Running".
+- `docs/PLAN.md` still mentions the old prompt pill.
+- Reduced motion was checked by reading the CSS, not in a browser with the setting on.
+- The phone and tablet passes used narrow frames inside a desktop window, not a real device.
 
 ### Wording
 
