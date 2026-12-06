@@ -1,13 +1,15 @@
 "use client";
 
 import type { FirmRole } from "@spector/db";
-import { ChevronDown, LogOut } from "lucide-react";
+import { ChevronDown, LogIn, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useTransition, type ReactNode } from "react";
 import { signOut } from "@/app/sign-in/actions";
+import { Button } from "@/components/ui/button";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { FOCUS_RING } from "@/components/ui/scope";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { isCurrent, type NavItem } from "./nav";
 
@@ -122,6 +124,49 @@ export function MemberBlock({
           </MenuItem>
         </MenuContent>
       </Menu>
+    </div>
+  );
+}
+
+/**
+ * The sidebar's foot for a visitor, where the account row sits for a member (owner, 2026-12-06): "Sign in"
+ * (outline) and "Create account" (quiet) side by side; collapsed, one sign-in icon button with a tooltip.
+ */
+export function SignedOutFoot({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  if (collapsed) {
+    return (
+      <div data-account-foot="" className="flex shrink-0 justify-center px-2 pb-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Link
+              href="/sign-in"
+              onClick={onNavigate}
+              aria-label="Sign in"
+              className={cn(
+                "flex size-11 items-center justify-center rounded-control border border-border bg-card transition-colors hover:bg-accent pointer-fine:size-9",
+                FOCUS_RING,
+              )}
+            >
+              <LogIn aria-hidden className="size-4" />
+            </Link>
+          </TooltipTrigger>
+          <TooltipContent side="right">Sign in</TooltipContent>
+        </Tooltip>
+      </div>
+    );
+  }
+  return (
+    <div data-account-foot="" className="flex shrink-0 gap-2 px-3 pb-3">
+      <Button asChild variant="outline" size="sm" className="flex-1">
+        <Link href="/sign-in" onClick={onNavigate}>
+          Sign in
+        </Link>
+      </Button>
+      <Button asChild variant="ghost" size="sm" className="flex-1">
+        <Link href="/sign-up" onClick={onNavigate}>
+          Create account
+        </Link>
+      </Button>
     </div>
   );
 }

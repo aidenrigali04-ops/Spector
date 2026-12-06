@@ -27,11 +27,15 @@ let foundation = false;
 let signedIn: { userId: string; role: string; name: string; firmName: string } | null = null;
 vi.mock("@/lib/member", () => ({
   foundationOn: () => foundation,
+  currentMember: async () => signedIn,
   requireMember: async () => {
     if (!signedIn) throw new Error("NEXT_REDIRECT");
     return signedIn;
   },
 }));
+// A signed-out visitor's owner id, from their (signed) visitor cookie; null: no cookie yet.
+let visitor: string | null = null;
+vi.mock("@/lib/visitor", () => ({ currentVisitor: async () => visitor }));
 const listeners = new Set<() => void>();
 
 beforeAll(() => {
@@ -459,6 +463,8 @@ describe("announcements", () => {
 });
 
 describe("a check's address", () => {
+  const V1 = "visitor:11111111-1111-4111-8111-111111111111";
+  const V2 = "visitor:22222222-2222-4222-8222-222222222222";
   async function storeWith() {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -466,7 +472,11 @@ describe("a check's address", () => {
     const env = { ...process.env, SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-n5-")), SPECTOR_CHECKS_ENABLED: "true" };
     const { checkStoreFromEnv } = await import("@/lib/check-store");
     const base = { documentName: "a.pdf", pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" };
-    await checkStoreFromEnv(env)!.add({ ...base, id: "wrun_dana", ownerId: "u-dana" });
+    const store = checkStoreFromEnv(env)!;
+    await store.add({ ...base, id: "wrun_dana", ownerId: "u-dana" });
+    await store.add({ ...base, id: "wrun_v1", ownerId: V1 });
+    await store.add({ ...base, id: "wrun_v2", ownerId: V2 });
+    await store.add({ ...base, id: "wrun_old", ownerId: null });
     return env;
   }
   const screen = async (id: string, env: Record<string, string | undefined>) => {
@@ -477,6 +487,7 @@ describe("a check's address", () => {
   afterEach(() => {
     foundation = false;
     signedIn = null;
+    visitor = null;
   });
 
   it("is not found for an id this computer's store doesn't have", async () => {
@@ -484,11 +495,43 @@ describe("a check's address", () => {
     await expect(screen("wrun_unknown", env)).rejects.toThrow("NEXT_NOT_FOUND");
   });
 
-  it("sends someone signed out to sign-in before any lookup, so a real id and a missing one look the same", async () => {
+  it("with no visitor cookie yet, every id is not found, a real one and a missing one alike", async () => {
     const env = await storeWith();
     foundation = true;
-    await expect(screen("wrun_dana", env)).rejects.toThrow("NEXT_REDIRECT");
-    await expect(screen("wrun_unknown", env)).rejects.toThrow("NEXT_REDIRECT");
+    for (const id of ["wrun_dana", "wrun_v1", "wrun_old", "wrun_unknown"]) await expect(screen(id, env)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("shows a visitor their own check only; never another visitor's, a member's or an ownerless one", async () => {
+    const env = await storeWith();
+    foundation = true;
+    visitor = V1;
+    const el = (await screen("wrun_v1", env)) as { props: { member: unknown; children: { props: { initial: object } } } };
+    expect(el.props.member).toBeNull();
+    expect(JSON.stringify(el.props.children.props.initial)).not.toContain("visitor");
+    for (const id of ["wrun_v2", "wrun_dana", "wrun_old"]) await expect(screen(id, env)).rejects.toThrow("NEXT_NOT_FOUND");
+    visitor = V2;
+    await expect(screen("wrun_v1", env)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("never shows a member a visitor's check, even with the visitor's cookie still there", async () => {
+    const env = await storeWith();
+    foundation = true;
+    visitor = V1;
+    signedIn = { userId: "u-dana", role: "owner", name: "Dana", firmName: "Marrow & Lisle LLP" };
+    await expect(screen("wrun_v1", env)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("History opens for a visitor, with no member in the sidebar", async () => {
+    vi.stubEnv("SPECTOR_CHECKS_ENABLED", "true");
+    foundation = true;
+    const { default: HistoryPage } = await import("@/app/checks/page");
+    const { WithMember, SignedIn } = await import("./signed-in");
+    const page = HistoryPage() as { props: { children: Array<{ props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } }> } };
+    const inner = page.props.children[1]!.props.children;
+    const tree = (await inner.type(inner.props)) as { type: unknown };
+    expect(tree.type).toBe(WithMember);
+    expect(tree.type).not.toBe(SignedIn);
+    vi.unstubAllEnvs();
   });
 
   it("is not found for another member's check", async () => {

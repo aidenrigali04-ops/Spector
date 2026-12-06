@@ -13,7 +13,7 @@ export default function MatterPage({ params }: { params: Promise<{ id: string }>
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<MatterLoading />}>
-        <SignedIn>
+        <SignedIn area="Matters">
           <Matter params={params} />
         </SignedIn>
       </Suspense>

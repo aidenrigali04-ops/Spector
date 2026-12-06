@@ -26,6 +26,7 @@ vi.mock("next/navigation", () => ({
 let foundation = false;
 vi.mock("@/lib/member", () => ({
   foundationOn: () => foundation,
+  currentMember: async () => null,
   requireMember: async () => {
     throw new Error("NEXT_REDIRECT");
   },
@@ -333,7 +334,7 @@ describe("not-found and error screens", () => {
   });
 });
 
-describe("members only (fix round 1)", () => {
+describe("who may open a page (owner, 2026-12-06)", () => {
   /** Every element in a server tree, without rendering it. */
   function* walk(node: unknown): Generator<{ type?: unknown; props?: Record<string, unknown> }> {
     if (Array.isArray(node)) for (const n of node) yield* walk(n);
@@ -343,31 +344,34 @@ describe("members only (fix round 1)", () => {
       yield* walk(el.props?.children);
     }
   }
-  const usesSignedIn = (tree: unknown, SignedIn: unknown) => [...walk(tree)].some((el) => el.type === SignedIn);
+  const uses = (tree: unknown, gate: unknown) => [...walk(tree)].some((el) => el.type === gate);
+  /** A page's tree, with a ModulePage opened up. */
+  const treeOf = (Screen: () => unknown) => {
+    const page = Screen() as { props: { children: unknown } };
+    const content = [...walk(page)].find((el) => typeof el.type === "function" && (el.type as { name?: string }).name === "ModulePage");
+    return content ? (content.type as (p: unknown) => unknown)(content.props) : page;
+  };
 
   afterEach(() => {
     foundation = false;
   });
 
-  it("puts every placement page and both not-found screens behind sign-in when the firm database is on", async () => {
-    const { SignedIn } = await import("./signed-in");
-    const pages = {
-      ...import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true }),
-      ...import.meta.glob<{ default: () => unknown }>("../../app/{clients,matters}/page.tsx", { eager: true }),
-    };
-    const screens = [...Object.values(pages).map((m) => m.default), NotFound as () => unknown, CheckNotFound as () => unknown];
-    expect(screens).toHaveLength(PLACEMENTS.length + 2);
+  it("opens every shown screen, placeholder and not-found screen to a visitor; Clients and Matters ask for an account", async () => {
+    const { SignedIn, WithMember } = await import("./signed-in");
+    const modules = import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true });
+    const firm = import.meta.glob<{ default: () => unknown }>("../../app/{clients,matters}/page.tsx", { eager: true });
+    const open = [...Object.values(modules).map((m) => m.default), NotFound as () => unknown, CheckNotFound as () => unknown];
+    expect(open.length + Object.keys(firm).length).toBe(PLACEMENTS.length + 2);
     foundation = true;
-    for (const Screen of screens) {
-      const page = (Screen() as { props: { children: unknown } });
-      const content = [...walk(page)].find((el) => typeof el.type === "function" && (el.type as { name?: string }).name === "ModulePage");
-      const tree = content ? (content.type as (p: unknown) => unknown)(content.props) : page;
-      expect(usesSignedIn(tree, SignedIn)).toBe(true);
+    for (const Screen of open) {
+      const tree = treeOf(Screen);
+      expect(uses(tree, WithMember)).toBe(true);
+      expect(uses(tree, SignedIn)).toBe(false);
     }
+    for (const { default: Screen } of Object.values(firm)) expect(uses(treeOf(Screen), SignedIn)).toBe(true);
     foundation = false;
-    const page = (Object.values(pages)[0]!.default() as { props: unknown });
-    const content = [...walk(page)].find((el) => (el.type as { name?: string })?.name === "ModulePage")!;
-    expect(usesSignedIn((content.type as (p: unknown) => unknown)(content.props), SignedIn)).toBe(false);
+    const tree = treeOf(Object.values(modules)[0]!.default);
+    expect(uses(tree, WithMember) || uses(tree, SignedIn)).toBe(false);
   });
 
   it("draws the error screen's sidebar with the boot script too", () => {

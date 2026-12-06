@@ -3,9 +3,13 @@
 import { isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import { checkStoreFromEnv } from "@/lib/check-store";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { currentMember, localSignInAllowed } from "@/lib/member";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
+import { clearVisitor, currentVisitor } from "@/lib/visitor";
+
+type Env = Record<string, string | undefined>;
 
 /** Local "Sign in as": only the seeded people, only on this computer. Real sign-in replaces it in Phase B. */
 export async function signInAs(userId: string): Promise<void> {
@@ -24,7 +28,25 @@ export async function signInAs(userId: string): Promise<void> {
     sessionSecret(env, localDataDir(env)),
   );
   (await cookies()).set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);
+  await claimVisitorChecks(env, member.userId);
   redirect("/");
+}
+
+/**
+ * The checks this browser ran signed out move to the member who just signed in (one statement in the
+ * store), then the visitor cookie goes. Only the visitor its signed cookie names: a forged or expired one
+ * claims nothing. If the store can't be written, the cookie stays so the next sign-in tries again.
+ */
+async function claimVisitorChecks(env: Env, memberId: string): Promise<void> {
+  const visitor = await currentVisitor(env);
+  if (visitor) {
+    try {
+      await checkStoreFromEnv(env)?.reown(visitor, memberId);
+    } catch {
+      return;
+    }
+  }
+  await clearVisitor();
 }
 
 /** Signs out: records it, deletes the cookie and goes to /sign-in. */

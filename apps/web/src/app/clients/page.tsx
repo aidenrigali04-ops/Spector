@@ -16,7 +16,7 @@ export default function ClientsPage() {
       {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<ClientsLoading />}>
-        <SignedIn>
+        <SignedIn area="Clients">
           <ClientsScreen />
         </SignedIn>
       </Suspense>

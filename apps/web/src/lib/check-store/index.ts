@@ -6,6 +6,7 @@ import { checkStoreAllowed } from "@/lib/checks-server";
 import { sqliteCheckStore } from "./sqlite";
 
 export type { CheckRecord } from "@/lib/check-record";
+export { assertReownable, isVisitorOwnerId, VISITOR_OWNER_PREFIX, visitorOwnerId } from "./owner";
 
 /** What a start records. Never the brief's text. */
 export interface NewCheck {
@@ -14,7 +15,7 @@ export interface NewCheck {
   pasted: boolean;
   mode: RunMode;
   startedAt: string;
-  /** The signed-in member who ran it; null with the firm database off. */
+  /** Who ran it: the signed-in member, or a visitor (`visitor:<uuid>`); null with the firm database off. */
   ownerId: string | null;
 }
 
@@ -23,6 +24,7 @@ export interface NewCheck {
  * a check with no owner (older local history) belongs to the firm's owner account. No viewer: no filter.
  */
 export interface CheckViewer {
+  /** The reader's owner id: a member's user id, or a visitor's `visitor:<uuid>` (who never sees ownerless). */
   memberId: string;
   /** True for the firm's owner account. */
   seesOwnerless: boolean;
@@ -71,6 +73,12 @@ export interface CheckStore {
    * `gone` settlement (once: a real result is never replaced). True when the record changed.
    */
   settle(id: string, s: Settlement): Promise<boolean>;
+  /**
+   * Moves every check visitor `from` ran to `to` (a sign-in claims the visitor's checks), in one statement.
+   * Throws unless `from` is a visitor's owner id, so a member's or an ownerless check is never claimed.
+   * Answers how many moved.
+   */
+  reown(from: string, to: string): Promise<number>;
 }
 
 type Env = Record<string, string | undefined>;

@@ -1,6 +1,7 @@
 import "server-only";
 import { listLimit, type CheckRecord } from "@/lib/check-record";
 import { maySettle, visibleTo, type CheckStore } from "./index";
+import { assertReownable } from "./owner";
 
 /** A check store in memory, for tests. */
 export function memoryCheckStore(): CheckStore {
@@ -29,6 +30,16 @@ export function memoryCheckStore(): CheckStore {
       const finishedAt = s.gone ? null : s.finishedAt;
       rows.set(id, { ...r, state: s.state, finishedAt, counts: { ...s.counts }, summary: s.summary });
       return true;
+    },
+    async reown(from, to) {
+      assertReownable(from, to);
+      let moved = 0;
+      for (const [id, r] of rows) {
+        if (r.ownerId !== from) continue;
+        rows.set(id, { ...r, ownerId: to });
+        moved += 1;
+      }
+      return moved;
     },
   };
 }

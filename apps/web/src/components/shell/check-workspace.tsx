@@ -20,6 +20,7 @@ import { useState } from "react";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
+import { useMember } from "./member-block";
 import type { NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
@@ -38,7 +39,9 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   const [composerKey, setComposerKey] = useState(0);
   const router = useRouter();
   const [chatNotice, setChatNotice] = useState<string | null>(null);
-  const chatOn = nav?.chatOn === true;
+  // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
+  const member = useMember();
+  const chatOn = nav?.chatOn === true && member !== null;
   // The check on screen's document, while this page holds its text (Choice 5: never stored).
   const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
 

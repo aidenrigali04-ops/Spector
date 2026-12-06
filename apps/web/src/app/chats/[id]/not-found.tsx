@@ -11,7 +11,7 @@ export default function ChatNotFound() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
-      {membersOnly(<MessageScreen title="This chat wasn't found" line="Chats are seen only by the person who started them." nav={navFeatures(process.env)} history />)}
+      {membersOnly(<MessageScreen title="This chat wasn't found" line="Chats are seen only by the person who started them." nav={navFeatures(process.env)} history />, "Chats")}
     </>
   );
 }

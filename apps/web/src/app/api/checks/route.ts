@@ -5,7 +5,7 @@ import type { RunMode } from "@spector/core";
 import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
 import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
-import { checkAccess, SIGN_IN_TO_RUN_COPY, SIGN_IN_TO_SEE_COPY } from "@/lib/check-viewer";
+import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
@@ -18,6 +18,7 @@ import {
   type DailyRunCounter,
 } from "@/lib/checks-server";
 import { ChecksEnv } from "@/lib/env";
+import { startVisitor } from "@/lib/visitor";
 import { citeCheckWorkflow } from "@/workflows/cite-check";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -44,9 +45,9 @@ function dailyRuns(cap: number): DailyRunCounter {
 export async function POST(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  // With the firm database on, a check belongs to the member who runs it.
+  // With the firm database on, a check belongs to whoever runs it: the signed-in member, or a visitor
+  // (owner, 2026-12-06: checks are free without an account).
   const access = await checkAccess(process.env);
-  if (!access.signedIn) return error(401, SIGN_IN_TO_RUN_COPY);
 
   let settings: ChecksEnv;
   try {
@@ -69,6 +70,9 @@ export async function POST(request: Request) {
   if (!(await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP).tryStart())) return error(429, DAILY_CAP_COPY);
 
   try {
+    // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
+    const ownerId =
+      access.kind === "open" ? null : access.kind === "member" ? access.member.userId : (access.viewer?.memberId ?? (await startVisitor(process.env)));
     const run = await start(citeCheckWorkflow, [
       {
         documentName: parsed.documentName,
@@ -80,7 +84,7 @@ export async function POST(request: Request) {
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
-    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId: access.viewer?.memberId ?? null });
+    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
     return Response.json({ runId: run.runId });
   } catch (err) {
     return error(500, publicErrorMessage(err));
@@ -110,8 +114,7 @@ async function recordStart(c: { id: string; documentName: string; mode: RunMode;
 export async function GET(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const access = await checkAccess(process.env);
-  if (!access.signedIn) return error(401, SIGN_IN_TO_SEE_COPY);
+  const viewer = storeViewer(await checkAccess(process.env));
   let store: CheckStore | null;
   try {
     store = checkStoreFromEnv(process.env);
@@ -120,10 +123,13 @@ export async function GET(request: Request) {
   }
   if (!store) return error(404, NOT_FOUND_COPY);
 
+  // A visitor with no visitor cookie yet has no checks.
+  if (viewer === null) return Response.json({ checks: [] });
+
   const raw = new URL(request.url).searchParams.get("limit");
   const limit = listLimit(raw === null ? undefined : Number(raw));
   try {
-    const records = await store.list({ limit, viewer: access.viewer });
+    const records = await store.list({ limit, viewer });
     const checks = await Promise.all(records.map((r) => reconcile(store, r, workflowRuns)));
     return Response.json({ checks: checks.map(publicRecord) });
   } catch {

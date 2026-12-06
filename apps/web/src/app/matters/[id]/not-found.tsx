@@ -10,7 +10,7 @@ export default function MatterNotFoundPage() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
-      {membersOnly(<MatterNotFound />)}
+      {membersOnly(<MatterNotFound />, "Matters")}
     </>
   );
 }

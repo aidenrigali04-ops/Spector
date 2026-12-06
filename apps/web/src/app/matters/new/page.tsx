@@ -14,7 +14,7 @@ export default function NewMatterPage({ searchParams }: { searchParams: SearchPa
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<MattersLoading />}>
-        <SignedIn>
+        <SignedIn area="Matters">
           <NewMatter searchParams={searchParams} />
         </SignedIn>
       </Suspense>

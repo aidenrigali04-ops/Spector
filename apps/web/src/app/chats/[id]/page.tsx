@@ -9,7 +9,8 @@ import { MemberProvider } from "@/components/shell/member-block";
 import { chatOn } from "@/lib/chat-server";
 import { navFeatures } from "@/lib/checks-server";
 import { localDbFromEnv } from "@/lib/local-db";
-import { requireMember } from "@/lib/member";
+import { SignInPrompt } from "@/components/shell/sign-in-prompt";
+import { currentMember } from "@/lib/member";
 
 export const metadata: Metadata = { title: "Chat" };
 
@@ -27,14 +28,16 @@ export default function ChatPage({ params }: PageProps<"/chats/[id]">) {
 }
 
 /**
- * Request-time: chat must be on, then sign-in, then the chat as this member may read it. An unknown id,
+ * Request-time: chat must be on, then a member (a visitor gets the sign-in prompt), then the chat as this member may read it. An unknown id,
  * another member's chat and a chat on a matter behind a wall all read the same: not found.
  */
 async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   const env = process.env;
   if (!chatOn(env)) notFound();
-  const member = await requireMember();
+  // A visitor sees the sign-in prompt, decided before any read, so an id reveals nothing.
+  const member = await currentMember();
+  if (!member) return <SignInPrompt area="Chats" nav={navFeatures(env)} />;
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await localDbFromEnv(env);

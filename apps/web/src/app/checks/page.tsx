@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { HistoryScreen } from "@/components/history/history-list";
 import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { PageFrame } from "@/components/shell/page-frame";
-import { SignedIn } from "@/components/shell/signed-in";
+import { WithMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
 
 export const metadata: Metadata = { title: "History" };
@@ -28,10 +28,10 @@ async function History() {
   const nav = navFeatures(process.env);
   if (!nav.history) notFound();
   return (
-    <SignedIn>
+    <WithMember>
       <PageFrame title="History" nav={nav}>
         <HistoryScreen checksOn={nav.checksOn} />
       </PageFrame>
-    </SignedIn>
+    </WithMember>
   );
 }

@@ -10,7 +10,7 @@ export default function ClientNotFoundPage() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
-      {membersOnly(<ClientNotFound />)}
+      {membersOnly(<ClientNotFound />, "Clients")}
     </>
   );
 }

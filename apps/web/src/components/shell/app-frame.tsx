@@ -15,6 +15,7 @@ import { PreviewContext, type PreviewState } from "./preview-state";
 import { clampWidth, ResizeHandle } from "./resize-handle";
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./layout-constants";
 import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
+import { useMember } from "./member-block";
 import { CollapseButton, Sidebar, type SidebarProps } from "./sidebar";
 import { useHydrated, useIsWide, useViewportWidth } from "./use-layout";
 
@@ -94,10 +95,13 @@ export function AppFrame({
   }
   const hasPreview = previewContent !== undefined;
   const fetched = useRecentChecks(undefined, { enabled: history && sidebar.recent === undefined, refresh: recentKey });
-  const recentChats = useRecentChats(RECENT_LIMIT, { enabled: nav.chatOn === true, refresh: recentKey });
+  // Chats are a member's (owner, 2026-12-06): a visitor's Recent holds their checks only.
+  const member = useMember();
+  const chatsOn = nav.chatOn === true && member !== null;
+  const recentChats = useRecentChats(RECENT_LIMIT, { enabled: chatsOn, refresh: recentKey });
   const withChecks =
     sidebar.recent !== undefined || !history ? sidebar : { ...sidebar, recent: fetched.checks, recentFailed: fetched.failed, ready: (sidebar.ready ?? true) && fetched.ready };
-  const sidebarProps = nav.chatOn ? { ...withChecks, recentChats } : withChecks;
+  const sidebarProps = { ...(chatsOn ? { ...withChecks, recentChats } : withChecks), accounts: nav.foundation === true };
   const previewId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);

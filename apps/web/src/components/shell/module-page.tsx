@@ -4,7 +4,7 @@ import { SIDEBAR_BOOT_SCRIPT } from "./layout-constants";
 import { MODULE_LINES } from "./module-placeholder";
 import { PLACEMENTS } from "./nav";
 import { ModuleFrame } from "./page-frame";
-import { membersOnly } from "./signed-in";
+import { withMember } from "./signed-in";
 
 function placementFor(href: string) {
   const item = PLACEMENTS.find((p) => p.href === href);
@@ -23,7 +23,7 @@ export function ModulePage({ href }: { href: string }) {
     <>
       {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
-      {membersOnly(<ModuleFrame slug={href.slice(1)} title={item.label} line={MODULE_LINES[href] ?? ""} nav={navFeatures(process.env)} />)}
+      {withMember(<ModuleFrame slug={href.slice(1)} title={item.label} line={MODULE_LINES[href] ?? ""} nav={navFeatures(process.env)} />)}
     </>
   );
 }

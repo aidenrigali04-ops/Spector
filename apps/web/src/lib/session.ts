@@ -31,14 +31,14 @@ type Env = Record<string, string | undefined>;
 
 const mac = (payload: string, secret: string) => createHmac("sha256", secret).update(payload).digest();
 
-/** `base64url(json).base64url(hmac)`. */
-export function signSession(c: SessionClaims, secret: string): string {
-  const payload = Buffer.from(JSON.stringify({ uid: c.uid, fid: c.fid, iat: c.iat, exp: c.exp })).toString("base64url");
+/** `base64url(json).base64url(hmac)`: the signed form every local cookie uses (session and visitor). */
+export function signToken(claims: Record<string, unknown>, secret: string): string {
+  const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
   return `${payload}.${mac(payload, secret).toString("base64url")}`;
 }
 
-/** The claims, or null for a missing, malformed, wrongly signed or expired token. */
-export function readSession(token: string | undefined, secret: string, nowSec: number): SessionClaims | null {
+/** A signed token's claims, or null when it is missing, malformed or wrongly signed. Expiry is the caller's. */
+export function openToken(token: string | undefined, secret: string): Record<string, unknown> | null {
   if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
@@ -46,13 +46,21 @@ export function readSession(token: string | undefined, secret: string, nowSec: n
   const expected = mac(payload, secret);
   const given = Buffer.from(sig, "base64url");
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-  let claims: unknown;
   try {
-    claims = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const claims: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    return claims && typeof claims === "object" && !Array.isArray(claims) ? (claims as Record<string, unknown>) : null;
   } catch {
     return null;
   }
-  const c = claims as Partial<SessionClaims> | null;
+}
+
+export function signSession(c: SessionClaims, secret: string): string {
+  return signToken({ uid: c.uid, fid: c.fid, iat: c.iat, exp: c.exp }, secret);
+}
+
+/** The claims, or null for a missing, malformed, wrongly signed or expired token. */
+export function readSession(token: string | undefined, secret: string, nowSec: number): SessionClaims | null {
+  const c = openToken(token, secret) as Partial<SessionClaims> | null;
   if (
     !c ||
     typeof c.uid !== "string" ||

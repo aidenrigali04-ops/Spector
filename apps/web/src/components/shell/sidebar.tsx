@@ -12,7 +12,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
-import { MemberBlock, useMember } from "./member-block";
+import { MemberBlock, SignedOutFoot, useMember } from "./member-block";
 import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
 import { LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 
@@ -29,6 +29,8 @@ export interface SidebarProps {
   recentFailed?: boolean;
   /** The member's latest chats (C4), listed in Recent beside the checks, newest first. */
   recentChats?: RecentChat[];
+  /** Accounts exist here (the local firm database is on): signed out, the foot offers Sign in and Create account. */
+  accounts?: boolean;
 }
 
 /** A chat in Recent. */
@@ -212,6 +214,7 @@ export function Sidebar({
   ready = true,
   recentFailed = false,
   recentChats = [],
+  accounts = false,
   collapsed = false,
   action,
   onNavigate,
@@ -430,17 +433,20 @@ export function Sidebar({
         )}
       </div>
 
-      {/* The foot: signed in, one account row whose menu holds the foot links and Sign out; signed out, the foot links as rows. */}
+      {/* The foot: signed in, one account row whose menu holds the foot links and Sign out; signed out, the foot links as rows, then (with accounts) Sign in and Create account. */}
       {member ? (
         <MemberBlock collapsed={collapsed} items={foot} onNavigate={onNavigate} />
       ) : (
-        <NavList
-          items={foot}
-          pathname={pathname}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-          className="shrink-0 border-t border-border py-2"
-        />
+        <>
+          <NavList
+            items={foot}
+            pathname={pathname}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+            className="shrink-0 border-t border-border py-2"
+          />
+          {accounts ? <SignedOutFoot collapsed={collapsed} onNavigate={onNavigate} /> : null}
+        </>
       )}
     </nav>
   );

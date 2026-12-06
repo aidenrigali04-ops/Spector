@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { getRun } from "workflow/api";
 import { checkStoreFromEnv } from "@/lib/check-store";
-import { checkAccess, SIGN_IN_TO_SEE_COPY } from "@/lib/check-viewer";
+import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { checksEnabled, NOT_FOUND_COPY, resumeFrom, streamResponse } from "@/lib/checks-server";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -24,15 +24,16 @@ const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export async function GET(request: Request, ctx: RouteContext<"/api/checks/[runId]/stream">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const access = await checkAccess(process.env);
-  if (!access.signedIn) return error(401, SIGN_IN_TO_SEE_COPY);
+  const viewer = storeViewer(await checkAccess(process.env));
 
   const { runId } = await ctx.params;
   if (!RUN_ID.test(runId)) return error(404, "This check wasn't found.");
-  // With the firm database on, only the member's own checks stream: another member's id reads as missing.
-  if (access.viewer) {
+  // With the firm database on, only the reader's own checks stream (a member's or a visitor's): anyone
+  // else's id reads as missing, and a visitor with no cookie yet has none.
+  if (viewer === null) return error(404, "This check wasn't found.");
+  if (viewer) {
     try {
-      if (!(await checkStoreFromEnv(process.env)?.get(runId, access.viewer))) return error(404, "This check wasn't found.");
+      if (!(await checkStoreFromEnv(process.env)?.get(runId, viewer))) return error(404, "This check wasn't found.");
     } catch {
       return error(404, "This check wasn't found.");
     }

@@ -7,6 +7,16 @@ const getRun = vi.fn();
 vi.mock("workflow/api", () => ({ start, getRun }));
 vi.mock("@/workflows/cite-check", () => ({ citeCheckWorkflow: {} }));
 
+// The browser's cookies: a visitor's identity lives here (signed, httpOnly).
+const jar = new Map<string, string>();
+vi.mock("next/headers", () => ({
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: (name: string) => void jar.delete(name),
+  }),
+}));
+
 // The signed-in member. The firm database is off unless a test turns it on (fix round 1).
 type TestMember = { userId: string; firmId: string; firmName: string; name: string; email: string; role: string };
 let foundation = false;
@@ -41,6 +51,7 @@ vi.mock("@/lib/check-store", async (importActual) => {
             get: (...a: Parameters<typeof store.get>) => store.get(...a),
             list: (...a: Parameters<typeof store.list>) => store.list(...a),
             settle: (id: string, s: Parameters<typeof store.settle>[1]) => store.settle(id, s),
+            reown: (from: string, to: string) => store.reown(from, to),
           },
   };
 });
@@ -70,6 +81,7 @@ afterEach(() => {
   store = memoryCheckStore();
   foundation = false;
   member = null;
+  jar.clear();
 });
 
 describe("production gate", () => {
@@ -198,6 +210,7 @@ describe("members see only their own checks (firm database on)", () => {
     GET(new Request(`http://localhost/api/checks/${runId}/stream`), { params: Promise.resolve({ runId }) } as never);
 
   async function seed() {
+    vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
     checksOn();
     foundation = true;
     runningWorld();
@@ -206,13 +219,95 @@ describe("members see only their own checks (firm database on)", () => {
     await store.add({ id: "wrun_old", documentName: "old.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z", ownerId: null });
   }
 
-  it("answers 401 to anyone not signed in, on every check route", async () => {
+  it("lets a visitor with no cookie run a check, and sets a signed visitor cookie as it starts", async () => {
     await seed();
     start.mockResolvedValue({ runId: "wrun_new" });
-    for (const res of [await post(), await list(), await one("wrun_dana"), await stream("wrun_dana")]) {
-      expect(res.status).toBe(401);
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(jar.get("spector_visitor")).toMatch(/^[\w-]+\.[\w-]+$/);
+    const owner = (added.mock.calls[0]![0] as { ownerId: string }).ownerId;
+    expect(owner).toMatch(/^visitor:[0-9a-f-]{36}$/);
+    // The visitor id never reaches the response, the workflow's input or the cookie in the clear.
+    const vid = owner.slice("visitor:".length);
+    expect(await res.text()).not.toContain(vid);
+    expect(JSON.stringify(start.mock.calls)).not.toContain(vid);
+    expect(JSON.stringify(start.mock.calls)).not.toContain("visitor");
+    expect(jar.get("spector_visitor")).not.toContain(vid);
+  });
+
+  it("with no visitor cookie yet: History is empty, and any id is not found, on every read route", async () => {
+    await seed();
+    const listed = await list();
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toEqual({ checks: [] });
+    for (const id of ["wrun_dana", "wrun_old", "wrun_nope"]) {
+      expect((await one(id)).status).toBe(404);
+      expect((await stream(id)).status).toBe(404);
     }
-    expect(start).not.toHaveBeenCalled();
+    expect(getRun).not.toHaveBeenCalled();
+    expect(jar.size).toBe(0);
+  });
+
+  it("a visitor sees only their own checks; a second visitor and every member see none of them", async () => {
+    await seed();
+    start.mockResolvedValue({ runId: "wrun_v1" });
+    expect((await post()).status).toBe(200);
+    const visitor1 = jar.get("spector_visitor")!;
+
+    // Visitor 1: their check only; never a member's or an ownerless one.
+    expect(((await (await list()).json()) as { checks: Array<{ id: string }> }).checks.map((c) => c.id)).toEqual(["wrun_v1"]);
+    expect((await one("wrun_v1")).status).toBe(200);
+    expect((await stream("wrun_v1")).status).not.toBe(404);
+    for (const id of ["wrun_dana", "wrun_priya", "wrun_old"]) {
+      expect((await one(id)).status).toBe(404);
+      expect((await stream(id)).status).toBe(404);
+    }
+
+    // Visitor 2 (another browser): starts their own, and can't see visitor 1's.
+    jar.clear();
+    start.mockResolvedValue({ runId: "wrun_v2" });
+    expect((await post()).status).toBe(200);
+    expect(jar.get("spector_visitor")).not.toBe(visitor1);
+    expect(((await (await list()).json()) as { checks: Array<{ id: string }> }).checks.map((c) => c.id)).toEqual(["wrun_v2"]);
+    expect((await one("wrun_v1")).status).toBe(404);
+    expect((await stream("wrun_v1")).status).toBe(404);
+
+    // A member, even the firm's owner, never sees a visitor's check (the cookie is ignored once signed in).
+    for (const m of [DANA, PRIYA]) {
+      member = m;
+      jar.set("spector_visitor", visitor1);
+      const ids = ((await (await list()).json()) as { checks: Array<{ id: string }> }).checks.map((c) => c.id);
+      expect(ids).not.toContain("wrun_v1");
+      expect(ids).not.toContain("wrun_v2");
+      expect((await one("wrun_v1")).status).toBe(404);
+      expect((await stream("wrun_v1")).status).toBe(404);
+    }
+  });
+
+  it("counts a forged or wrongly signed visitor cookie as no cookie", async () => {
+    await seed();
+    start.mockResolvedValue({ runId: "wrun_v1" });
+    await post();
+    const real = jar.get("spector_visitor")!;
+    const [payload, sig] = real.split(".");
+    const forged = [`${payload}x.${sig}`, `${payload}.${sig}x`, "not-a-token", `${payload}.`];
+    for (const value of forged) {
+      jar.set("spector_visitor", value);
+      expect(await (await list()).json()).toEqual({ checks: [] });
+      expect((await one("wrun_v1")).status).toBe(404);
+      expect((await stream("wrun_v1")).status).toBe(404);
+    }
+  });
+
+  it("never sends a visitor's owner id to the browser", async () => {
+    await seed();
+    start.mockResolvedValue({ runId: "wrun_v1" });
+    await post();
+    const bodies = [await (await list()).text(), await (await one("wrun_v1")).text()];
+    for (const body of bodies) {
+      expect(body).not.toContain("ownerId");
+      expect(body).not.toContain("visitor");
+    }
   });
 
   it("records the member who started a check as its owner", async () => {

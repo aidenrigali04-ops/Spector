@@ -12,7 +12,7 @@ export default function NewClientPage() {
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<ClientsLoading />}>
-        <SignedIn>
+        <SignedIn area="Clients">
           <NewClientScreen />
         </SignedIn>
       </Suspense>

@@ -1,26 +1,55 @@
 import { Suspense, type ReactNode } from "react";
-import { foundationOn, requireMember } from "@/lib/member";
-import { MemberProvider } from "./member-block";
+import { navFeatures } from "@/lib/checks-server";
+import { currentMember, foundationOn, type Member } from "@/lib/member";
+import { MemberProvider, type MemberSummary } from "./member-block";
+import { SignInPrompt } from "./sign-in-prompt";
 
-/**
- * With the local firm database on, a page in the frame is for signed-in members only (anyone else goes
- * to /sign-in), and the sidebar's foot shows who they are. Request-time: render it inside Suspense.
+type Env = Record<string, string | undefined>;
+
+/*
+ * Who may open a framed page with the local firm database on (owner, 2026-12-06): the dashboard is free,
+ * firm areas need an account.
+ * - Open pages (`/`, the shown screens and placeholders, checks, not-found): `withMember` / `WithMember`.
+ *   A visitor sees the page; a member sees it with their account in the sidebar's foot.
+ * - Firm areas (clients, matters, chats): `membersOnly` / `SignedIn`. A visitor sees the sign-in prompt
+ *   in the frame, decided before the page renders, so the page makes no database read and an id reveals
+ *   nothing.
+ * With the firm database off, both leave the page as it is. Request-time with it on: inside Suspense.
  */
-/**
- * A framed page's content, behind sign-in when the firm database is on (inside Suspense, since it reads
- * the session cookie); as it is otherwise, so the page stays static.
- */
-export function membersOnly(content: ReactNode, env: Record<string, string | undefined> = process.env): ReactNode {
+
+const summary = ({ name, role, firmName }: Member): MemberSummary => ({ name, role, firmName });
+
+/** An open page's content, with the member (or null for a visitor) in reach of the sidebar. */
+export function withMember(content: ReactNode, env: Env = process.env): ReactNode {
   if (!foundationOn(env)) return content;
   return (
     <Suspense fallback={null}>
-      <SignedIn env={env}>{content}</SignedIn>
+      <WithMember env={env}>{content}</WithMember>
     </Suspense>
   );
 }
 
-export async function SignedIn({ env = process.env, children }: { env?: Record<string, string | undefined>; children: ReactNode }) {
+export async function WithMember({ env = process.env, children }: { env?: Env; children: ReactNode }) {
   if (!foundationOn(env)) return <>{children}</>;
-  const { name, role, firmName } = await requireMember();
-  return <MemberProvider member={{ name, role, firmName }}>{children}</MemberProvider>;
+  const member = await currentMember();
+  return <MemberProvider member={member ? summary(member) : null}>{children}</MemberProvider>;
+}
+
+/** A firm area's content, for members only; `area` names it in the prompt ("Sign in to use Clients."). */
+export function membersOnly(content: ReactNode, area: string, env: Env = process.env): ReactNode {
+  if (!foundationOn(env)) return content;
+  return (
+    <Suspense fallback={null}>
+      <SignedIn env={env} area={area}>
+        {content}
+      </SignedIn>
+    </Suspense>
+  );
+}
+
+export async function SignedIn({ env = process.env, area, children }: { env?: Env; area: string; children: ReactNode }) {
+  if (!foundationOn(env)) return <>{children}</>;
+  const member = await currentMember();
+  if (!member) return <SignInPrompt area={area} nav={navFeatures(env)} />;
+  return <MemberProvider member={summary(member)}>{children}</MemberProvider>;
 }

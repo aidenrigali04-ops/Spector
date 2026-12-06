@@ -82,3 +82,62 @@ describe("signInAs", () => {
     expect((await currentMember())?.name).toBe("Priya Natarajan");
   }, 60_000);
 });
+
+describe("signInAs claims the visitor's checks", () => {
+  const V1 = "11111111-1111-4111-8111-111111111111";
+  const V2 = "22222222-2222-4222-8222-222222222222";
+  const base = { pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" };
+
+  async function seeded() {
+    const { checkStoreFromEnv } = await import("@/lib/check-store");
+    const store = checkStoreFromEnv(process.env)!;
+    const tag = Math.random().toString(36).slice(2);
+    const ids = { v1a: `wrun_v1a_${tag}`, v1b: `wrun_v1b_${tag}`, v2: `wrun_v2_${tag}`, sam: `wrun_sam_${tag}`, old: `wrun_old_${tag}` };
+    await store.add({ ...base, id: ids.v1a, documentName: "a.pdf", ownerId: `visitor:${V1}` });
+    await store.add({ ...base, id: ids.v1b, documentName: "b.pdf", ownerId: `visitor:${V1}` });
+    await store.add({ ...base, id: ids.v2, documentName: "c.pdf", ownerId: `visitor:${V2}` });
+    await store.add({ ...base, id: ids.sam, documentName: "d.pdf", ownerId: SEED.people.sam });
+    await store.add({ ...base, id: ids.old, documentName: "e.pdf", ownerId: null });
+    return { store, ids };
+  }
+  const secret = async () => {
+    const { sessionSecret } = await import("@/lib/session");
+    return sessionSecret(process.env, dataDir);
+  };
+
+  it("moves this browser's visitor checks to the member, then clears the visitor cookie", async () => {
+    const { store, ids } = await seeded();
+    const { signVisitor, VISITOR_COOKIE } = await import("@/lib/visitor");
+    jar.set(VISITOR_COOKIE, signVisitor(V1, await secret(), Math.floor(Date.now() / 1000)));
+    await expect(signInAs(SEED.people.priya)).rejects.toThrow("redirect:/");
+    expect((await store.get(ids.v1a))?.ownerId).toBe(SEED.people.priya);
+    expect((await store.get(ids.v1b))?.ownerId).toBe(SEED.people.priya);
+    // Another visitor's, another member's and the ownerless checks stay where they were.
+    expect((await store.get(ids.v2))?.ownerId).toBe(`visitor:${V2}`);
+    expect((await store.get(ids.sam))?.ownerId).toBe(SEED.people.sam);
+    expect((await store.get(ids.old))?.ownerId).toBeNull();
+    expect(jar.has(VISITOR_COOKIE)).toBe(false);
+    expect(jar.has("spector_session")).toBe(true);
+  }, 60_000);
+
+  it("claims nothing with a forged or session-shaped visitor cookie", async () => {
+    const { store, ids } = await seeded();
+    const { signVisitor, VISITOR_COOKIE } = await import("@/lib/visitor");
+    const { signSession } = await import("@/lib/session");
+    const now = Math.floor(Date.now() / 1000);
+    const forged = [
+      signVisitor(V2, "f".repeat(40), now),
+      signSession({ uid: V2, fid: V2, iat: now, exp: now + 100 }, await secret()),
+      `${signVisitor(V2, await secret(), now)}x`,
+    ];
+    for (const value of forged) {
+      jar.clear();
+      jar.set(VISITOR_COOKIE, value);
+      await expect(signInAs(SEED.people.priya)).rejects.toThrow("redirect:/");
+      expect((await store.get(ids.v2))?.ownerId).toBe(`visitor:${V2}`);
+      expect((await store.get(ids.v1a))?.ownerId).toBe(`visitor:${V1}`);
+      expect((await store.get(ids.sam))?.ownerId).toBe(SEED.people.sam);
+      expect((await store.get(ids.old))?.ownerId).toBeNull();
+    }
+  }, 60_000);
+});

@@ -81,6 +81,49 @@ describe.each(impls)("%s check store", (_name, make) => {
     expect((await store.list()).map((r) => r.id)).toEqual(["wrun_priya", "wrun_dana", "wrun_old"]);
   });
 
+  it("keeps a visitor's checks apart: a visitor sees only their own, never a member's or an ownerless one", async () => {
+    const store = make();
+    const v1 = "visitor:11111111-1111-4111-8111-111111111111";
+    const v2 = "visitor:22222222-2222-4222-8222-222222222222";
+    await store.add(check("wrun_v1", "2026-12-06T10:00:00.000Z", v1));
+    await store.add(check("wrun_v2", "2026-12-06T11:00:00.000Z", v2));
+    await store.add(check("wrun_dana", "2026-12-06T12:00:00.000Z", "dana"));
+    await store.add(check("wrun_old", "2026-12-06T09:00:00.000Z", null));
+    const visitor1 = { memberId: v1, seesOwnerless: false };
+    const dana = { memberId: "dana", seesOwnerless: true };
+    expect((await store.list({ viewer: visitor1 })).map((r) => r.id)).toEqual(["wrun_v1"]);
+    expect(await store.get("wrun_v2", visitor1)).toBeNull();
+    expect(await store.get("wrun_dana", visitor1)).toBeNull();
+    expect(await store.get("wrun_old", visitor1)).toBeNull();
+    // A member, even the firm's owner, never sees a visitor's check.
+    expect((await store.list({ viewer: dana })).map((r) => r.id)).toEqual(["wrun_dana", "wrun_old"]);
+    expect(await store.get("wrun_v1", dana)).toBeNull();
+  });
+
+  it("re-owns one visitor's checks to a member, and nothing else", async () => {
+    const store = make();
+    const v1 = "visitor:11111111-1111-4111-8111-111111111111";
+    const v2 = "visitor:22222222-2222-4222-8222-222222222222";
+    await store.add(check("wrun_v1a", "2026-12-06T10:00:00.000Z", v1));
+    await store.add(check("wrun_v1b", "2026-12-06T10:30:00.000Z", v1));
+    await store.add(check("wrun_v2", "2026-12-06T11:00:00.000Z", v2));
+    await store.add(check("wrun_sam", "2026-12-06T12:00:00.000Z", "sam"));
+    await store.add(check("wrun_old", "2026-12-06T09:00:00.000Z", null));
+    expect(await store.reown(v1, "priya")).toBe(2);
+    const priya = { memberId: "priya", seesOwnerless: false };
+    expect((await store.list({ viewer: priya })).map((r) => r.id)).toEqual(["wrun_v1b", "wrun_v1a"]);
+    expect((await store.list({ viewer: { memberId: v1, seesOwnerless: false } })).map((r) => r.id)).toEqual([]);
+    expect((await store.get("wrun_v2"))?.ownerId).toBe(v2);
+    expect((await store.get("wrun_sam"))?.ownerId).toBe("sam");
+    expect((await store.get("wrun_old"))?.ownerId).toBeNull();
+    // Only a visitor's checks can be claimed: never a member's, never the ownerless ones.
+    await expect(store.reown("sam", "priya")).rejects.toThrow();
+    await expect(store.reown("", "priya")).rejects.toThrow();
+    await expect(store.reown("visitor:not-a-uuid", "priya")).rejects.toThrow();
+    expect((await store.get("wrun_sam"))?.ownerId).toBe("sam");
+    expect((await store.get("wrun_old"))?.ownerId).toBeNull();
+  });
+
   it("answers null for an unknown id", async () => {
     expect(await make().get("wrun_nope")).toBeNull();
   });

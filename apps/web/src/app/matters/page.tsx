@@ -16,7 +16,7 @@ export default function MattersPage() {
       {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<MattersLoading />}>
-        <SignedIn>
+        <SignedIn area="Matters">
           <MattersScreen />
         </SignedIn>
       </Suspense>

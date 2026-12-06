@@ -13,7 +13,7 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
     <>
       <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={<ClientLoading />}>
-        <SignedIn>
+        <SignedIn area="Clients">
           <Client params={params} />
         </SignedIn>
       </Suspense>

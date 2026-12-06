@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { listLimit, parseCheckRecord, type CheckRecord } from "@/lib/check-record";
-import type { CheckStore } from "./index";
+import { type CheckStore } from "./index";
+import { assertReownable } from "./owner";
 
 const SCHEMA = `
 create table if not exists checks (
@@ -89,6 +90,7 @@ export function sqliteCheckStore(file: string): CheckStore {
   const settleGone = db.prepare(
     "update checks set state = ?, finished_at = null, counts_json = ?, summary = ? where id = ? and state = 'running'",
   );
+  const reownAll = db.prepare("update checks set owner_id = ? where owner_id = ?");
 
   return {
     async add(c) {
@@ -114,6 +116,10 @@ export function sqliteCheckStore(file: string): CheckStore {
         ? settleGone.run(s.state, counts, s.summary, id)
         : settleReal.run(s.state, s.finishedAt, counts, s.summary, id);
       return Number(result.changes) > 0;
+    },
+    async reown(from, to) {
+      assertReownable(from, to);
+      return Number(reownAll.run(to, from).changes);
     },
   };
 }

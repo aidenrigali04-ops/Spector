@@ -122,3 +122,74 @@ describe("account row", () => {
     expect(html).toContain('href="/coverage"');
   });
 });
+
+describe("sidebar foot, signed out (owner, 2026-12-06)", () => {
+  function mountSignedOut({ collapsed = false, accounts = true }: { collapsed?: boolean; accounts?: boolean } = {}) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <TooltipProvider>
+          <MemberProvider member={null}>
+            <Sidebar items={items} collapsed={collapsed} accounts={accounts} />
+          </MemberProvider>
+        </TooltipProvider>,
+      ),
+    );
+  }
+
+  it("keeps the foot links as rows, then Sign in (outline) and Create account (quiet) side by side", () => {
+    mountSignedOut();
+    const foot = host!.querySelector<HTMLElement>("[data-account-foot]")!;
+    const links = [...foot.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Sign in", "/sign-in"],
+      ["Create account", "/sign-up"],
+    ]);
+    expect(links[0]!.className).toContain("border");
+    expect(links[1]!.className).not.toContain("border-border");
+    // The foot links stay above, as rows.
+    const settings = host!.querySelector('a[href="/settings"]')!;
+    expect(settings.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host!.querySelector('a[href="/coverage"]')).not.toBeNull();
+    expect(host!.querySelector('button[aria-haspopup="menu"]')).toBeNull();
+  });
+
+  it("collapsed, is one sign-in icon button with a tooltip", () => {
+    mountSignedOut({ collapsed: true });
+    const foot = host!.querySelector<HTMLElement>("[data-account-foot]")!;
+    const links = [...foot.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links).toHaveLength(1);
+    expect(links[0]!.getAttribute("href")).toBe("/sign-in");
+    expect(links[0]!.getAttribute("aria-label")).toBe("Sign in");
+    expect(links[0]!.querySelector("svg")).not.toBeNull();
+    expect(links[0]!.textContent).toBe("");
+    // Its tooltip trigger.
+    expect(links[0]!.hasAttribute("data-state")).toBe(true);
+  });
+
+  it("has no sign-in buttons with accounts off (the firm database off): as before", () => {
+    mountSignedOut({ accounts: false });
+    expect(host!.querySelector("[data-account-foot]")).toBeNull();
+    expect(host!.querySelector('a[href="/sign-in"]')).toBeNull();
+  });
+
+  it("signed in, the account row is as it was, with no sign-in buttons", () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <TooltipProvider>
+          <MemberProvider member={priya}>
+            <Sidebar items={items} accounts />
+          </MemberProvider>
+        </TooltipProvider>,
+      ),
+    );
+    expect(host!.querySelector("[data-account-foot]")).toBeNull();
+    expect(host!.querySelector('a[href="/sign-in"]')).toBeNull();
+    expect(host!.querySelector('button[aria-haspopup="menu"]')!.textContent).toBe("PNPriya Natarajan · Paralegal");
+  });
+});
