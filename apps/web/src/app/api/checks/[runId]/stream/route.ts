@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { getRun } from "workflow/api";
-import { checksEnabled, chunksOf, NOT_FOUND_COPY, resumeFrom, sseFrames } from "@/lib/checks-server";
+import { checksEnabled, NOT_FOUND_COPY, resumeFrom, streamResponse } from "@/lib/checks-server";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
@@ -9,7 +9,8 @@ const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /**
  * A run's events as Server-Sent Events: each message's `id` is the event's seq and its `data` the
  * RunEvent as JSON. Resume with `?from=<seq>` or the `Last-Event-ID` header (EventSource sends it on
- * reconnect). Ends after `run_completed` or `run_failed`. 404 while SPECTOR_CHECKS_ENABLED is off.
+ * reconnect). Ends after `run_completed` or `run_failed`; a reconnect to a finished run with nothing left
+ * to send gets 204, so EventSource stops retrying. 404 while checks are off (`checksEnabled`).
  *
  * The run's durable stream holds one chunk per workflow step; it is read from the start and events before
  * the resume point are skipped, so a reconnect never repeats one, even when a retried step wrote its
@@ -31,33 +32,14 @@ export async function GET(request: Request, ctx: RouteContext<"/api/checks/[runI
     return error(404, "This check wasn't found.");
   }
 
-  const source = run.getReadable({ startIndex: 0 });
-  const encoder = new TextEncoder();
-  const frames = sseFrames(chunksOf(source), from);
-  const body = new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await frames.next();
-        if (next.done) controller.close();
-        else controller.enqueue(encoder.encode(next.value));
-      } catch {
-        controller.close();
-      }
-    },
-    async cancel() {
-      await frames.return(undefined);
-    },
-  });
-  request.signal.addEventListener("abort", () => {
-    void frames.return(undefined);
-  });
-
-  return new Response(body, {
-    headers: {
-      "content-type": "text/event-stream; charset=utf-8",
-      "cache-control": "no-cache, no-transform",
-      connection: "keep-alive",
-      "x-accel-buffering": "no",
-    },
-  });
+  try {
+    return await streamResponse({
+      from,
+      status: () => run.status,
+      open: () => run.getReadable({ startIndex: 0 }),
+      signal: request.signal,
+    });
+  } catch {
+    return error(503, "The check's progress couldn't be read. Please try again.");
+  }
 }

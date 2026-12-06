@@ -1,4 +1,5 @@
 import type { TreatmentOutcome, TreatmentStore } from "@spector/brain";
+import type { RunEvent } from "@spector/core";
 
 /**
  * Pure helpers for the cite-check workflow. The workflow function runs in the Workflow SDK's sandbox and
@@ -7,6 +8,14 @@ import type { TreatmentOutcome, TreatmentStore } from "@spector/brain";
 
 /** Treatment attempts after the first, at most; the last is always final (as in `runCiteCheck`). */
 export const MAX_TREATMENT_ATTEMPTS = 5;
+
+/**
+ * One step's events as the single stream chunk the emit step writes: JSON lines. The same recorded events
+ * always give the same bytes, so a retried write is an exact duplicate that readers drop by seq.
+ */
+export function batchChunk(events: readonly RunEvent[]): string {
+  return events.map((e) => JSON.stringify(e)).join("\n");
+}
 
 export function chunk<T>(items: readonly T[], size: number): T[][] {
   const out: T[][] = [];

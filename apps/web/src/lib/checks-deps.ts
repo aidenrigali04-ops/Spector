@@ -7,22 +7,13 @@ import {
   type CiteCheckDeps,
   type VerifyClient,
 } from "@spector/brain";
-import type { SpectorModelId } from "@spector/core";
 import type { CiteCheckCase } from "@spector/evals";
 import { MemoryCache } from "@spector/sources";
+import type { RunContext } from "@/workflows/orchestrate";
 import { fixtureModeEnabled } from "./checks-server";
 
 type Env = Record<string, string | undefined>;
 
-/** What every step of one run knows about it. Plain JSON: it crosses workflow steps. */
-export interface RunContext {
-  runId: string;
-  spectorModel: SpectorModelId;
-  maxCitations: number;
-  treatmentWaitCapSeconds: number;
-  /** The date treatment results are stated "as of" (YYYY-MM-DD), fixed when the run starts. */
-  today: string;
-}
 
 /** The local verify service (`pnpm verify:dev`), used in fixture mode when SPECTOR_VERIFY_URL is unset. */
 const LOCAL_VERIFY_URL = "http://127.0.0.1:8787";

@@ -3,14 +3,29 @@ import { z } from "zod";
 
 /** An empty value (`NAME=` copied from .env.example) means unset, so the default applies. */
 const unsetIfBlank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
-const flag = z.preprocess(unsetIfBlank, z.enum(["true", "false"]).default("false"));
+
+/**
+ * The one reading of an on/off setting: "true" in any case, spaces ignored, is on. Anything else, even
+ * "1" or "yes", is off, and an odd value never makes parsing throw.
+ */
+export function flagOn(value: unknown): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === "true";
+}
+
+const flag = z
+  .string()
+  .optional()
+  .catch(undefined)
+  .transform((v): "true" | "false" => (flagOn(v) ? "true" : "false"));
+/** A whole number in range, else the default: an odd value never breaks `serverEnv()` or /api/health. */
 const count = (min: number, max: number, fallback: number) =>
-  z.preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback));
+  z.preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback)).catch(fallback);
 
 /**
  * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
- * sample run. Fixture mode (development only) runs checks on the eval fixtures and the fixture model, so
- * no model is paid for and no live source is asked.
+ * sample run. They also stay off in a production deployment until a durable run counter exists (Task 15;
+ * see `checksEnabled`). Fixture mode (development only) runs checks on the eval fixtures and the fixture
+ * model, so no model is paid for and no live source is asked.
  */
 export const ChecksEnv = z.object({
   SPECTOR_CHECKS_ENABLED: flag,

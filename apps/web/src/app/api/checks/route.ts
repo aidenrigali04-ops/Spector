@@ -5,6 +5,7 @@ import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
   DAILY_CAP_COPY,
+  durableRunCounter,
   memoryDailyRunCounter,
   NOT_FOUND_COPY,
   parseCheckRequest,
@@ -16,11 +17,14 @@ import { citeCheckWorkflow } from "@/workflows/cite-check";
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * The daily run cap. No accounts yet, so this counts in memory per server instance; Task 15 replaces it
- * with a Supabase-backed counter per user.
+ * The daily run cap: the durable counter when one is configured (Task 15, Supabase, per user), else an
+ * in-memory count per server instance. The in-memory count is never relied on in production:
+ * `checksEnabled` keeps checks off there until the durable counter exists.
  */
 let counter: { cap: number; counter: DailyRunCounter } | undefined;
 function dailyRuns(cap: number): DailyRunCounter {
+  const durable = durableRunCounter(process.env);
+  if (durable) return durable;
   if (!counter || counter.cap !== cap) counter = { cap, counter: memoryDailyRunCounter(cap) };
   return counter.counter;
 }
@@ -28,7 +32,8 @@ function dailyRuns(cap: number): DailyRunCounter {
 /**
  * Starts a cite check. JSON `{ text, spectorModel? }` or a form upload `{ file, spectorModel? }` (up to
  * 4 MB; the file's text is extracted here, and only text enters the workflow). Answers `{ runId }`; read
- * the run's events from `/api/checks/<runId>/stream`. 404 while SPECTOR_CHECKS_ENABLED is off.
+ * the run's events from `/api/checks/<runId>/stream`. 404 while checks are off (`checksEnabled`: the
+ * flag, and in production a durable run counter).
  */
 export async function POST(request: Request) {
   await connection();

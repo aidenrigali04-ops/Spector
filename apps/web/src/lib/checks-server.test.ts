@@ -1,6 +1,7 @@
 import { VerifyRejectedError, VerifyUnavailableError } from "@spector/brain";
 import type { RunEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
+import { ChecksEnv, flagOn } from "./env";
 import {
   checksEnabled,
   DAILY_CAP_COPY,
@@ -11,6 +12,7 @@ import {
   resumeFrom,
   sseFrame,
   sseFrames,
+  streamResponse,
   TOO_LARGE_COPY,
   UPLOAD_LIMIT_BYTES,
 } from "./checks-server";
@@ -35,14 +37,61 @@ const upload = (file: Blob, name = "brief.pdf", extra: Record<string, string> = 
   return new Request("http://localhost/api/checks", { method: "POST", body: form });
 };
 
+describe("flag parsing (one place)", () => {
+  it("reads true in any case with spaces; anything else, even 1, is off", () => {
+    expect(flagOn(" true ")).toBe(true);
+    expect(flagOn("TRUE")).toBe(true);
+    expect(flagOn("True")).toBe(true);
+    expect(flagOn("1")).toBe(false);
+    expect(flagOn("yes")).toBe(false);
+    expect(flagOn(undefined)).toBe(false);
+  });
+
+  it("an odd value never makes the env parse throw", () => {
+    const parsed = ChecksEnv.parse({
+      SPECTOR_CHECKS_ENABLED: "1",
+      SPECTOR_FIXTURE_MODE: "maybe",
+      SPECTOR_MAX_CITATIONS_PER_RUN: "lots",
+      SPECTOR_DAILY_RUN_CAP: "-3",
+      SPECTOR_TREATMENT_WAIT_CAP_SECONDS: "",
+    });
+    expect(parsed).toEqual({
+      SPECTOR_CHECKS_ENABLED: "false",
+      SPECTOR_FIXTURE_MODE: "false",
+      SPECTOR_MAX_CITATIONS_PER_RUN: 150,
+      SPECTOR_DAILY_RUN_CAP: 50,
+      SPECTOR_TREATMENT_WAIT_CAP_SECONDS: 600,
+    });
+    expect(ChecksEnv.parse({ SPECTOR_CHECKS_ENABLED: " TRUE " }).SPECTOR_CHECKS_ENABLED).toBe("true");
+  });
+});
+
 describe("checksEnabled", () => {
-  it("is off unless the flag is exactly true", () => {
+  it("is off unless the flag is true", () => {
     expect(checksEnabled({})).toBe(false);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "false" })).toBe(false);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "" })).toBe(false);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "yes" })).toBe(false);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true" })).toBe(true);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: " true " })).toBe(true);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "TRUE" })).toBe(true);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "1" })).toBe(false);
+  });
+
+  const PROD = { SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "production", VERCEL_ENV: "production" };
+
+  it("stays off in production without a durable run counter", () => {
+    expect(checksEnabled(PROD)).toBe(false);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "production", SPECTOR_ENV: "production" })).toBe(false);
+  });
+
+  it("is on in production once a durable run counter is configured", () => {
+    expect(checksEnabled(PROD, true)).toBe(true);
+  });
+
+  it("preview and development are unaffected", () => {
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "development" })).toBe(true);
   });
 });
 
@@ -297,5 +346,75 @@ describe("sseFrames", () => {
 
   it("ends when the stream ends, even without a terminal event", async () => {
     expect(seqsOf(await collect(sseFrames(chunks(batch(ev(0))), 0)))).toEqual([0]);
+  });
+});
+
+describe("streamResponse", () => {
+  /** A run stream holding `items`; `open` leaves it unclosed, as a run that failed may. */
+  const stream = (items: string[], opts: { open?: boolean; later?: string[]; laterMs?: number } = {}) => {
+    let tail = items.length - 1;
+    const s = new ReadableStream<string>({
+      start(c) {
+        for (const i of items) c.enqueue(i);
+        if (opts.later) {
+          setTimeout(() => {
+            for (const i of opts.later!) c.enqueue(i);
+            tail += opts.later!.length;
+          }, opts.laterMs ?? 5);
+        }
+        if (!opts.open) c.close();
+      },
+    });
+    return Object.assign(s, { getTailIndex: async () => tail });
+  };
+  const done = batch(ev(0), ev(1), ev(2, "run_completed"));
+
+  it("a finished run sends what is left, then ends", async () => {
+    const res = await streamResponse({ from: 1, status: async () => "completed", open: () => stream([done]) });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    expect(seqsOf((await res.text()).split("\n\n").filter(Boolean))).toEqual([1, 2]);
+  });
+
+  it("answers 204 to a reconnect after the run finished, so EventSource stops retrying", async () => {
+    const res = await streamResponse({ from: 3, status: async () => "completed", open: () => stream([done]) });
+    expect(res.status).toBe(204);
+  });
+
+  it("a run that failed without writing run_failed: sends what exists, then 204 on reconnect", async () => {
+    const partial = batch(ev(0), ev(1));
+    const first = await streamResponse({ from: 0, status: async () => "failed", open: () => stream([partial], { open: true }) });
+    expect(seqsOf((await first.text()).split("\n\n").filter(Boolean))).toEqual([0, 1]);
+    const again = await streamResponse({ from: 2, status: async () => "failed", open: () => stream([partial], { open: true }) });
+    expect(again.status).toBe(204);
+  });
+
+  it("a running run streams until its terminal event", async () => {
+    const res = await streamResponse({
+      from: 0,
+      status: async () => "running",
+      open: () => stream([batch(ev(0)), batch(ev(1, "run_failed")), batch(ev(2))]),
+    });
+    expect(res.status).toBe(200);
+    expect(seqsOf((await res.text()).split("\n\n").filter(Boolean))).toEqual([0, 1]);
+  });
+
+  it("a finished run whose stream was never written or closed answers 204, without hanging", async () => {
+    const res = await streamResponse({ from: 0, status: async () => "failed", open: () => stream([], { open: true }) });
+    expect(res.status).toBe(204);
+  });
+
+  it("a running run that fails without closing its stream: the response still ends", async () => {
+    let status = "running";
+    const res = await streamResponse({
+      from: 0,
+      pollMs: 5,
+      status: async () => status,
+      open: () => stream([batch(ev(0))], { open: true, later: [batch(ev(1))], laterMs: 5 }),
+    });
+    setTimeout(() => {
+      status = "failed";
+    }, 20);
+    expect(seqsOf((await res.text()).split("\n\n").filter(Boolean))).toEqual([0, 1]);
   });
 });

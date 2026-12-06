@@ -19,29 +19,21 @@ import {
 } from "@spector/brain";
 import type { RunEvent } from "@spector/core";
 import { getStepMetadata, getWritable } from "workflow";
-import { citeCheckDeps, type RunContext } from "@/lib/checks-deps";
-import { carriedStore, chunk, type CarriedTreatment } from "./plan";
+import { citeCheckDeps } from "@/lib/checks-deps";
+import type { BatchResult, RunContext, StepResult } from "./orchestrate";
+import { batchChunk, carriedStore, chunk, type CarriedTreatment } from "./plan";
 
 /**
- * The cite-check workflow's steps: one per Brain stage. Each step
- * - builds its own deps and a `RunEmitter` starting at the seq the previous step returned;
- * - buffers its events and writes them to the run's stream once, as one chunk of JSON lines, after the
- *   stage has finished (R32). A retried step re-emits its whole batch from the same seq, so a reader that
- *   drops seqs it has already seen never mixes two attempts;
+ * The cite-check workflow's steps: one per Brain stage, plus `emitStep` and `failStep`. Each stage step
+ * - builds its own deps and a `RunEmitter` starting at the seq the workflow passes in;
+ * - buffers its events and returns them, with the seq after them, in its result. It never writes to the
+ *   stream: the workflow hands the recorded events to `emitStep` (R32, see orchestrate.ts);
  * - returns only plain JSON (the workflow replays from these values).
  *
  * A stage that throws is retried, except a configuration error (a BrainError) or a throw on the last
  * attempt: those come back as `{ ok: false, error }`, with the public message only, and the workflow fails
  * the run. Provider names, model ids and upstream error text never reach the stream.
  */
-
-export type StepResult<T> = { ok: true; nextSeq: number; value: T } | { ok: false; error: string };
-
-export interface BatchResult {
-  pendingTreatment: PendingTreatment[];
-  /** Treatment outcomes this step settled, to carry into later steps (R33). Never a rate-limited one. */
-  settled: CarriedTreatment;
-}
 
 function lastAttempt(): boolean {
   try {
@@ -52,17 +44,6 @@ function lastAttempt(): boolean {
   }
 }
 
-/** Writes one step's events to the run's stream as a single chunk, so a batch lands whole or not at all. */
-async function writeBatch(events: readonly RunEvent[]): Promise<void> {
-  if (events.length === 0) return;
-  const writer = getWritable<string>().getWriter();
-  try {
-    await writer.write(events.map((e) => JSON.stringify(e)).join("\n"));
-  } finally {
-    writer.releaseLock();
-  }
-}
-
 async function runStage<T>(
   ctx: RunContext,
   seq: number,
@@ -70,15 +51,28 @@ async function runStage<T>(
 ): Promise<StepResult<T>> {
   const sink = new MemorySink();
   const emitter = new RunEmitter(ctx.runId, [sink], undefined, { startSeq: seq });
-  let value: T;
   try {
-    value = await fn(emitter, await citeCheckDeps(ctx));
+    const value = await fn(emitter, await citeCheckDeps(ctx));
+    return { ok: true, nextSeq: emitter.nextSeq, events: sink.events, value };
   } catch (err) {
     if (err instanceof BrainError || lastAttempt()) return { ok: false, error: publicErrorMessage(err) };
     throw err;
   }
-  await writeBatch(sink.events);
-  return { ok: true, nextSeq: emitter.nextSeq, value };
+}
+
+/**
+ * Writes recorded events to the run's stream as one chunk, so a batch lands whole. Its only job: a retry
+ * writes the same bytes again, which readers drop by seq.
+ */
+export async function emitStep(events: RunEvent[]): Promise<void> {
+  "use step";
+  if (events.length === 0) return;
+  const writer = getWritable<string>().getWriter();
+  try {
+    await writer.write(batchChunk(events));
+  } finally {
+    writer.releaseLock();
+  }
 }
 
 export async function startStep(
@@ -151,13 +145,13 @@ export async function finishStep(ctx: RunContext, seq: number, startedAt: number
 }
 
 /**
- * Ends the run with `run_failed` at `seq`. `error` is already a public message (from a step); null means a
- * failure the workflow could not name, which gets the generic message.
+ * The `run_failed` event at `seq`, for `emitStep` to write. `error` is already a public message (from a
+ * step); null means a failure the workflow could not name, which gets the generic message.
  */
-export async function failStep(ctx: RunContext, seq: number, error: string | null): Promise<void> {
+export async function failStep(ctx: RunContext, seq: number, error: string | null): Promise<RunEvent[]> {
   "use step";
   const sink = new MemorySink();
   const emitter = new RunEmitter(ctx.runId, [sink], undefined, { startSeq: seq });
   await emitter.emit({ type: "run_failed", error: error ?? publicErrorMessage(undefined) });
-  await writeBatch(sink.events);
+  return sink.events;
 }

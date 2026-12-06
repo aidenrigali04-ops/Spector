@@ -1,6 +1,7 @@
 import "server-only";
 import { VerifyRejectedError } from "@spector/brain";
 import { DEFAULT_SPECTOR_MODEL, RunEvent, SpectorModelId } from "@spector/core";
+import { flagOn } from "./env";
 
 /**
  * The cite-check routes' request handling, kept pure so it can be tested without a server: the feature
@@ -27,9 +28,24 @@ const BAD_MODEL_COPY = "That Spector model isn't available.";
 const UNSUPPORTED_BODY_COPY = "Send pasted text as JSON or a file as a form upload.";
 const VERIFY_DOWN_COPY = "Spector couldn't read the file right now. Please try again.";
 
-/** Checks run only when SPECTOR_CHECKS_ENABLED is "true"; otherwise the routes answer 404. */
-export function checksEnabled(env: Env): boolean {
-  return env.SPECTOR_CHECKS_ENABLED?.trim() === "true";
+/** A production deployment: built for production and deployed as production (Vercel, or SPECTOR_ENV). */
+export function isProductionDeployment(env: Env): boolean {
+  return env.NODE_ENV === "production" && (env.VERCEL_ENV === "production" || env.SPECTOR_ENV === "production");
+}
+
+/**
+ * Checks run only when SPECTOR_CHECKS_ENABLED is "true" (any case, spaces ignored); otherwise the routes
+ * answer 404 and the UI keeps the sample run.
+ *
+ * Production gate: there are no accounts yet, so the only limit on paid runs is the daily cap. A cap kept
+ * in one server instance's memory is no limit across instances, so in a production deployment checks stay
+ * off until a durable run counter is configured (Task 15; `durableRunCounter`). Preview and development
+ * are unaffected.
+ */
+export function checksEnabled(env: Env, hasDurableCounter: boolean = durableRunCounter(env) !== null): boolean {
+  if (!flagOn(env.SPECTOR_CHECKS_ENABLED)) return false;
+  if (isProductionDeployment(env) && !hasDurableCounter) return false;
+  return true;
 }
 
 /**
@@ -37,7 +53,7 @@ export function checksEnabled(env: Env): boolean {
  * model or a live source. Refused in production: a production server asked to use fixtures throws.
  */
 export function fixtureModeEnabled(env: Env): boolean {
-  if (env.SPECTOR_FIXTURE_MODE?.trim() !== "true") return false;
+  if (!flagOn(env.SPECTOR_FIXTURE_MODE)) return false;
   if (env.NODE_ENV === "production") {
     throw new Error("SPECTOR_FIXTURE_MODE is for development only and is refused in production.");
   }
@@ -143,6 +159,16 @@ export interface DailyRunCounter {
   tryStart(now?: Date): Promise<boolean>;
 }
 
+/**
+ * The durable run counter, shared by every instance. Task 15 implements it with Supabase; until then there
+ * is none, which keeps checks off in production (`checksEnabled`).
+ */
+export function durableRunCounter(env: Env): DailyRunCounter | null {
+  void env;
+  return null;
+}
+
+/** The in-memory counter: per server instance, so for development and preview only. */
 export function memoryDailyRunCounter(cap: number): DailyRunCounter {
   let day = "";
   let count = 0;
@@ -240,4 +266,105 @@ export async function* chunksOf<T>(stream: ReadableStream<T>): AsyncGenerator<T>
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
+}
+
+const SSE_HEADERS = {
+  "content-type": "text/event-stream; charset=utf-8",
+  "cache-control": "no-cache, no-transform",
+  connection: "keep-alive",
+  "x-accel-buffering": "no",
+};
+
+const FINISHED_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled"]);
+
+/** A run's durable stream: chunks, plus the index of the last chunk written so far (-1 for none). */
+export type RunStream = ReadableStream<unknown> & { getTailIndex(): Promise<number> };
+
+const TICK = Symbol("tick");
+
+/**
+ * A run's chunks, ending once every chunk the run wrote has been read. A finished run's stream is not
+ * always closed (a run that failed before closing it), so the stream's end is not relied on: while the run
+ * is going, its status is checked every `pollMs` when no chunk arrives, and once it has finished, reading
+ * stops at the tail index.
+ */
+export async function* runChunks(
+  stream: RunStream,
+  status: () => Promise<string>,
+  opts: { finished?: boolean; pollMs?: number } = {},
+): AsyncGenerator<unknown> {
+  const pollMs = opts.pollMs ?? 2000;
+  const reader = stream.getReader();
+  let last: number | null = opts.finished ? await stream.getTailIndex() : null;
+  let index = 0;
+  let pending: Promise<ReadableStreamReadResult<unknown>> | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    for (;;) {
+      if (last !== null && index > last) return;
+      pending ??= reader.read();
+      const tick = new Promise<typeof TICK>((resolve) => {
+        timer = setTimeout(() => resolve(TICK), pollMs);
+      });
+      const next = await Promise.race([pending, tick]);
+      clearTimeout(timer);
+      if (next === TICK) {
+        if (last === null && FINISHED_STATUSES.has(await status())) last = await stream.getTailIndex();
+        continue;
+      }
+      pending = null;
+      if (next.done) return;
+      index += 1;
+      yield next.value;
+    }
+  } finally {
+    clearTimeout(timer);
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/**
+ * The stream route's answer for a run that exists.
+ * - A finished run: every event from `from` on, then the response ends. With nothing left to send (the
+ *   reader has everything, or the run failed before it could write `run_failed`), 204 No Content, which
+ *   tells EventSource to stop reconnecting.
+ * - A running run: events as they arrive, ending after `run_completed` / `run_failed`, or once the run has
+ *   finished and its last chunk is read; a reconnect after that gets the rule above.
+ */
+export async function streamResponse(opts: {
+  from: number;
+  status: () => Promise<string>;
+  open: () => RunStream;
+  signal?: AbortSignal;
+  pollMs?: number;
+}): Promise<Response> {
+  const pollMs = opts.pollMs;
+  if (FINISHED_STATUSES.has(await opts.status())) {
+    let body = "";
+    const chunks = runChunks(opts.open(), opts.status, { finished: true, ...(pollMs ? { pollMs } : {}) });
+    for await (const frame of sseFrames(chunks, opts.from)) body += frame;
+    if (!body) return new Response(null, { status: 204 });
+    return new Response(body, { headers: SSE_HEADERS });
+  }
+
+  const encoder = new TextEncoder();
+  const frames = sseFrames(runChunks(opts.open(), opts.status, pollMs ? { pollMs } : {}), opts.from);
+  opts.signal?.addEventListener("abort", () => {
+    void frames.return(undefined);
+  });
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await frames.next();
+        if (next.done) controller.close();
+        else controller.enqueue(encoder.encode(next.value));
+      } catch {
+        controller.close();
+      }
+    },
+    async cancel() {
+      await frames.return(undefined);
+    },
+  });
+  return new Response(body, { headers: SSE_HEADERS });
 }
