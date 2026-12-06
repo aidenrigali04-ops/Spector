@@ -134,6 +134,12 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Reduced motion was checked by reading the CSS, not in a browser with the setting on.
 - The phone and tablet passes used narrow frames inside a desktop window, not a real device.
 
+### History of checks
+
+- A check marked "Not finished" because its run data was gone cannot be corrected later if the data comes back. Local data only.
+- Each request for the list re-reads the run of every record whose run data is gone.
+- A stopped check is recorded, but the live screen does not show "Stopped" until the real stop is built.
+
 ### Wording
 
 - Core's summary still prints "checked <date>" for a finished run that has unfinished citations. The web screen hides this; core itself should drop the date.
