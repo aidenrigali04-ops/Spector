@@ -174,7 +174,7 @@ Carried over from the old UI:
 
 From the new plan, unchanged:
 - The layout (sidebar, chat, preview panel), the composer's workflows, the status words and colours, Plus Jakarta Sans for all interface text, the palette, and "only what works is shown".
-- One exception to "only what works is shown" (owner, 2026-12-06): the sidebar shows a placement for every planned module, grouped Work, Tools and Firm, each opening a page that says "Not built yet." A phase replaces its placement with the real screen. No placement shows fake data or controls.
+- One exception to "only what works is shown" (owner, 2026-12-06): the sidebar shows a placement for every planned module, grouped Work, Tools and Firm, each opening either a page that says "Not built yet." or, by the owner's later word the same day ("all UI finished… just shown"), the module's planned layout with sample data under a banner: "Preview: this screen shows the planned layout with sample data. It doesn't work yet." A phase replaces it with the real screen. A shown screen never saves, sends or claims a real result.
 
 Rules that keep it consistent:
 - One spacing scale (4, 8, 12, 16, 24, 32, 48, 64) and one fixed set of text sizes (display, title, body, secondary, caption). Both are tokens and are shown on the internal design page.
