@@ -5,7 +5,19 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crossFileDuplicates } from "./datasets";
-import { buildReport, exitDecision, readStoredReport, regressions, reportDir, sameResults, type GateReport } from "./report";
+import {
+  acceptedBaselineRecord,
+  buildReport,
+  controlHarnessErrors,
+  exitDecision,
+  loadControlIds,
+  readStoredReport,
+  regressions,
+  renderMarkdown,
+  reportDir,
+  sameResults,
+  type GateReport,
+} from "./report";
 import { CiteCheckCase as CiteCheckCaseSchema } from "./schema";
 import { briefFor, countsTowardGates, type CiteCheckCase, type LabelBasis } from "./schema";
 
@@ -189,9 +201,11 @@ describe("exit rules", () => {
   });
 
   it("accept regressions only when asked, and never a fabricated case shown green", () => {
-    const fabs = (caught: number) => Array.from({ length: 10 }, (_, i) => o("fabricated", i < caught ? "unverified" : "caution"));
+    const fabs = (caught: number, total = 10) => Array.from({ length: total }, (_, i) => o("fabricated", i < caught ? "unverified" : "caution"));
     const stored = report(fabs(10));
-    const accepted = exitDecision(report(fabs(5)), stored, { enforceGates: false, acceptBaseline: true });
+    // Not asked: a regression fails. Asked, with the dataset changed (12 cases): accepted.
+    expect(exitDecision(report(fabs(5, 12)), stored, { enforceGates: false }).code).toBe(1);
+    const accepted = exitDecision(report(fabs(5, 12)), stored, { enforceGates: false, acceptBaseline: true });
     expect(accepted.code).toBe(0);
     expect(accepted.accepted).toHaveLength(1);
     const green = report([...fabs(5), o("fabricated", "verified")]);
@@ -284,6 +298,116 @@ describe("positive control", () => {
   it("is absent from a run without control cases (a partial run)", () => {
     const r = buildReport({ outcomes: [o("real", "verified", { caseId: "zz" })], mode: "fixtures", generatedAt: "x", control: ctl });
     expect(r.positiveControl).toBeNull();
+  });
+});
+
+describe("positive control on a full run", () => {
+  const ids = { real: ["r1", "r2"], fabricated: ["f1"] };
+  const datasetIds = new Set(["r1", "r2", "f1", "other"]);
+  const ran = (...caseIds: string[]) => caseIds.map((id) => o("real", "verified", { caseId: id }));
+  const tmp = () => `${mkdtempSync(join(tmpdir(), "evals-ctl-"))}/`;
+
+  it("is a harness error when the control file is missing or unreadable", () => {
+    const dir = tmp();
+    const missing = loadControlIds(`${dir}positive-control.json`);
+    expect(missing.ids).toBeNull();
+    expect(controlHarnessErrors({ loaded: missing, datasetIds, outcomes: ran("r1", "r2", "f1") })[0]).toMatch(/Harness error.*missing/);
+    writeFileSync(`${dir}positive-control.json`, "{ nope");
+    expect(loadControlIds(`${dir}positive-control.json`).error).toMatch(/could not be read/);
+    writeFileSync(`${dir}positive-control.json`, JSON.stringify({ real: [] , fabricated: [] }));
+    expect(loadControlIds(`${dir}positive-control.json`).error).toMatch(/does not list/);
+    writeFileSync(`${dir}positive-control.json`, JSON.stringify(ids));
+    expect(loadControlIds(`${dir}positive-control.json`)).toEqual({ ids });
+  });
+
+  it("is a harness error when a listed control case is not in the datasets", () => {
+    const errs = controlHarnessErrors({ loaded: { ids: { ...ids, real: [...ids.real, "gone"] } }, datasetIds, outcomes: ran("r1", "r2", "f1") });
+    expect(errs.join(" ")).toMatch(/not in the datasets: gone/);
+  });
+
+  it("is a harness error when fewer control cases ran than the file lists", () => {
+    expect(controlHarnessErrors({ loaded: { ids }, datasetIds, outcomes: ran("r1", "f1") }).join(" ")).toMatch(/2 of 3 positive-control cases ran \(not run: r2\)/);
+    expect(controlHarnessErrors({ loaded: { ids }, datasetIds, outcomes: ran("r1", "r2", "f1") })).toEqual([]);
+  });
+
+  it("fails the run on any control harness error", () => {
+    const r = buildReport({ outcomes: ran("r1"), mode: "fixtures", generatedAt: "x", controlErrors: ["Harness error: x"] });
+    const d = exitDecision(r, null, { enforceGates: false });
+    expect(d.code).toBe(1);
+    expect(d.reasons).toContain("Harness error: x");
+  });
+
+  it("treats a control present in the stored report and absent now as a regression", () => {
+    const withControl = buildReport({ outcomes: ran("r1", "r2"), mode: "fixtures", generatedAt: "x", control: ids });
+    const without = buildReport({ outcomes: ran("r1", "r2"), mode: "fixtures", generatedAt: "x", control: null });
+    expect(withControl.positiveControl).not.toBeNull();
+    expect(regressions(without, withControl).join(" ")).toMatch(/positive control was in the stored report/);
+    // Not acceptable as a new baseline.
+    expect(exitDecision(without, withControl, { enforceGates: false, acceptBaseline: true }).code).toBe(1);
+  });
+});
+
+describe("--accept-baseline (ruling R40)", () => {
+  const cat = (category: CiteCheckOutcome["category"], hits: number, total: number, hit: Partial<CiteCheckOutcome>, miss: Partial<CiteCheckOutcome>) =>
+    Array.from({ length: total }, (_, i) => o(category, "unverified", i < hits ? hit : miss));
+  const fabs = (caught: number, total = 10) => cat("fabricated", caught, total, {}, { actualBadge: "caution" });
+  const misq = (caught: number, total = 10) => cat("misquote", caught, total, { diffCorrect: true }, { diffCorrect: false });
+
+  it("never accepts a drop in fabricated recall over the same counted cases", () => {
+    const d = exitDecision(report(fabs(5)), report(fabs(10)), { enforceGates: false, acceptBaseline: true });
+    expect(d.code).toBe(1);
+    expect(d.accepted).toEqual([]);
+    expect(d.reasons.join(" ")).toMatch(/can't be accepted/);
+  });
+
+  it("never accepts a drop in misquote recall over the same counted cases", () => {
+    expect(exitDecision(report(misq(5)), report(misq(10)), { enforceGates: false, acceptBaseline: true }).code).toBe(1);
+  });
+
+  it("may accept a recall drop when the counted cases changed (a dataset change)", () => {
+    const d = exitDecision(report(fabs(5, 12)), report(fabs(10)), { enforceGates: false, acceptBaseline: true });
+    expect(d.code).toBe(0);
+    expect(d.accepted.join(" ")).toMatch(/regressed/);
+  });
+
+  it("may accept other gate moves, e.g. fewer counted cases", () => {
+    const d = exitDecision(report(fabs(9, 9)), report(fabs(10)), { enforceGates: false, acceptBaseline: true });
+    expect(d).toMatchObject({ code: 0 });
+    expect(d.accepted.join(" ")).toMatch(/fewer cases: 10 → 9/);
+  });
+
+  it("accepts nothing when the run fails for another reason", () => {
+    const current = report([...fabs(9, 9), o("fabricated", "verified")]);
+    const d = exitDecision(current, report(fabs(20, 20)), { enforceGates: false, acceptBaseline: true });
+    expect(d.code).toBe(1);
+    expect(d.accepted).toEqual([]);
+  });
+
+  it("records every accepted move, dated, in latest.json and under its own heading in latest.md", () => {
+    const stored = report(fabs(10));
+    stored.acceptedBaseline = ["2026-12-05: earlier change"];
+    const current = report(fabs(9, 9));
+    const d = exitDecision(current, stored, { enforceGates: false, acceptBaseline: true });
+    current.acceptedBaseline = acceptedBaselineRecord(stored, d.accepted, "2026-12-06");
+    expect(current.acceptedBaseline).toEqual([
+      "2026-12-05: earlier change",
+      "2026-12-06: Fabricated citations shown green is measured over fewer cases: 10 → 9",
+      "2026-12-06: Fabricated citations caught (red) is measured over fewer cases: 10 → 9",
+    ]);
+    const md = renderMarkdown(current, { sections: [] });
+    expect(md).toMatch(/## Accepted baseline changes/);
+    expect(md).toMatch(/- 2026-12-06: Fabricated citations caught \(red\) is measured over fewer cases/);
+    // Carried forward unchanged on a later run with nothing new to accept.
+    expect(acceptedBaselineRecord(current, [], "2026-12-07")).toEqual(current.acceptedBaseline);
+  });
+});
+
+describe("stopped runs", () => {
+  it("exit 1 when a run stopped early", () => {
+    const r = buildReport({ outcomes: [o("real", "verified")], mode: "live", generatedAt: "x", stoppedEarly: "budget reached; 3 case(s) not run" });
+    const d = exitDecision(r, null, { enforceGates: false });
+    expect(d.code).toBe(1);
+    expect(d.reasons.join(" ")).toMatch(/stopped early: budget reached/);
   });
 });
 

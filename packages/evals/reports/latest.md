@@ -1,6 +1,6 @@
 # Cite-check gate report
 
-Generated 2026-12-06T15:41:45.928Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T15:47:32.773Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
 Cases: 736 (618 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.

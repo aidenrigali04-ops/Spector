@@ -14,7 +14,6 @@ import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
 import { liveRunAllowed, MeteredModel, perCaseEstimate, SpendMeter } from "./cost";
 import type { RunMode } from "./metrics";
-import { existsSync, readFileSync } from "node:fs";
 import { DATASETS_DIR } from "./datasets";
 import {
   buildReport,
@@ -25,6 +24,9 @@ import {
   reportDir,
   sameResults,
   writeReport,
+  acceptedBaselineRecord,
+  controlHarnessErrors,
+  loadControlIds,
   type ControlIds,
 } from "./report";
 import { reportSections } from "./report-sections";
@@ -60,8 +62,8 @@ if (sample) cases = [...cases].sort((a, b) => hash(a.id).localeCompare(hash(b.id
 /** A filtered run never replaces `latest.*` and isn't compared against it. */
 const filtered = category !== undefined || sample !== undefined;
 
-const controlFile = `${DATASETS_DIR}positive-control.json`;
-const control: ControlIds | null = existsSync(controlFile) ? (JSON.parse(readFileSync(controlFile, "utf8")) as ControlIds) : null;
+const controlLoaded = loadControlIds(`${DATASETS_DIR}positive-control.json`);
+const control: ControlIds | null = controlLoaded.ids;
 
 let live: Parameters<typeof runCases>[2]["live"];
 let meter: SpendMeter | null = null;
@@ -115,6 +117,16 @@ const report = buildReport({
   generatedAt: new Date().toISOString(),
   datasetErrors,
   control,
+  // A full fixture run must have its whole positive control; a filtered run may leave it out.
+  ...(mode === "fixtures" && !filtered
+    ? {
+        controlErrors: controlHarnessErrors({
+          loaded: controlLoaded,
+          datasetIds: new Set(citeCheck.flatMap((d) => d.cases.map((c) => c.id))),
+          outcomes,
+        }),
+      }
+    : {}),
   ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${cases.length - outcomes.length} case(s) not run` } : {}),
 });
 const dir = reportDir(mode, filtered);
@@ -127,7 +139,9 @@ const decision = exitDecision(report, stored.report, {
   acceptBaseline,
   ...(stored.error ? { storedError: stored.error } : {}),
 });
-if (decision.accepted.length > 0) {
+// Accepted moves are recorded in the report (dated) and printed, but only when the run passes.
+if (!filtered) report.acceptedBaseline = acceptedBaselineRecord(stored.report, decision.accepted, report.generatedAt.slice(0, 10));
+if (decision.code === 0 && decision.accepted.length > 0) {
   console.log(`\nAccepted as the new baseline (--accept-baseline):\n- ${decision.accepted.join("\n- ")}`);
 }
 const markdown = renderMarkdown(report, { sections: reportSections({ cases, outcomes, misses, mode }) });

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T15:41:45.928Z",
+  "generatedAt": "2026-12-06T15:47:32.773Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -150,5 +150,7 @@
       "verified": 0,
       "verifiedIds": []
     }
-  }
+  },
+  "controlErrors": [],
+  "acceptedBaseline": []
 }

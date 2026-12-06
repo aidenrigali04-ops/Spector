@@ -42,6 +42,16 @@ export interface GateReport {
   positiveControl: PositiveControl | null;
   /** Set when a live run stopped before every case ran (its spend cap). */
   stoppedEarly?: string;
+  /**
+   * Harness errors about the positive control on a full run: its file missing or unreadable, a listed case
+   * not in the datasets, or fewer control cases run than listed. Any one fails the run.
+   */
+  controlErrors: string[];
+  /**
+   * Every gate move accepted with `--accept-baseline`, dated ("YYYY-MM-DD: ..."), carried forward from the
+   * stored report so the record is never lost.
+   */
+  acceptedBaseline: string[];
 }
 
 export interface PositiveControl {
@@ -55,6 +65,45 @@ export const CONTROL_REAL_REQUIRED = 8;
 export interface ControlIds {
   real: string[];
   fabricated: string[];
+}
+
+/** Reads the positive-control file. Missing, unreadable or malformed is an error, never "no control". */
+export function loadControlIds(file: string): { ids: ControlIds | null; error?: string } {
+  if (!existsSync(file)) return { ids: null, error: `${file} is missing` };
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<ControlIds>;
+    const list = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
+    if (!list(raw.real) || !list(raw.fabricated) || raw.real!.length === 0) {
+      return { ids: null, error: `${file} does not list real and fabricated control case ids` };
+    }
+    return { ids: { real: raw.real!, fabricated: raw.fabricated! } };
+  } catch (err) {
+    return { ids: null, error: `${file} could not be read (${err instanceof Error ? err.message : String(err)})` };
+  }
+}
+
+/**
+ * Harness errors for a full, unfiltered run: the green gate is only meaningful while every listed control
+ * case exists and ran. (A filtered run is not checked: it may leave the control out on purpose.)
+ */
+export function controlHarnessErrors(params: {
+  loaded: { ids: ControlIds | null; error?: string };
+  datasetIds: ReadonlySet<string>;
+  outcomes: readonly CiteCheckOutcome[];
+}): string[] {
+  const { loaded, datasetIds, outcomes } = params;
+  if (!loaded.ids) return [`Harness error: positive control unavailable: ${loaded.error ?? "no control file"}`];
+  const listed = [...loaded.ids.real, ...loaded.ids.fabricated];
+  const errors: string[] = [];
+  const unknown = listed.filter((id) => !datasetIds.has(id));
+  if (unknown.length > 0) errors.push(`Harness error: positive-control case(s) not in the datasets: ${unknown.join(", ")}`);
+  const ran = new Set(outcomes.map((o) => o.caseId));
+  const notRun = listed.filter((id) => datasetIds.has(id) && !ran.has(id));
+  if (notRun.length > 0 || ran.size === 0) {
+    const count = listed.filter((id) => ran.has(id)).length;
+    errors.push(`Harness error: ${count} of ${listed.length} positive-control cases ran${notRun.length ? ` (not run: ${notRun.join(", ")})` : ""}`);
+  }
+  return errors;
 }
 
 export function positiveControl(outcomes: readonly CiteCheckOutcome[], ids: ControlIds | null): PositiveControl | null {
@@ -86,6 +135,7 @@ export function buildReport(params: {
   enforceGates?: boolean;
   control?: ControlIds | null;
   stoppedEarly?: string;
+  controlErrors?: string[];
 }): GateReport {
   const { outcomes } = params;
   const counted = outcomes.filter((o) => o.counted).length;
@@ -103,37 +153,63 @@ export function buildReport(params: {
     totals: { cases: outcomes.length, counted, provisional, notCounted: outcomes.length - counted - provisional },
     positiveControl: positiveControl(outcomes, params.control ?? null),
     ...(params.stoppedEarly ? { stoppedEarly: params.stoppedEarly } : {}),
+    controlErrors: params.controlErrors ?? [],
+    acceptedBaseline: [],
   };
 }
 
 const EPSILON = 1e-9;
 
+/** One thing that got worse since the stored report. */
+export interface Regression {
+  text: string;
+  /**
+   * Whether `--accept-baseline` may accept it (ruling R40). Never: a drop in fabricated or misquote recall
+   * over the same counted cases (the engine got worse on the same data), or the positive control vanishing.
+   */
+  acceptable: boolean;
+}
+
+/** Gates whose drop over an unchanged set of counted cases can never be accepted as a new baseline. */
+const NEVER_ACCEPT_DROP = new Set(["fabricatedRecall", "misquoteRecall"]);
+
 /**
  * What got worse since the stored report (same mode only):
  * - a gate value moved the wrong way by more than one case (the rate difference times the cases now);
  * - a gate that was measured is no longer measured;
- * - a gate is measured over fewer counted cases than before (cases were lost, not just relabelled).
+ * - a gate is measured over fewer counted cases than before;
+ * - the positive control was in the stored report and is not in this one.
  */
-export function regressions(current: GateReport, previous: GateReport | null): string[] {
+export function regressionList(current: GateReport, previous: GateReport | null): Regression[] {
   if (!previous || previous.mode !== current.mode) return [];
-  const out: string[] = [];
+  const out: Regression[] = [];
   for (const g of current.gates) {
     const before = previous.gates.find((p) => p.id === g.id);
     const def = GATES.find((d) => d.id === g.id)!;
     if (!before) continue;
     if (before.value !== null && g.value === null) {
-      out.push(`${g.label} is no longer measured (was ${show(def.measure, before.value)} over ${before.cases} cases)`);
+      out.push({ text: `${g.label} is no longer measured (was ${show(def.measure, before.value)} over ${before.cases} cases)`, acceptable: true });
       continue;
     }
-    if (g.cases < before.cases) out.push(`${g.label} is measured over fewer cases: ${before.cases} → ${g.cases}`);
+    if (g.cases < before.cases) out.push({ text: `${g.label} is measured over fewer cases: ${before.cases} → ${g.cases}`, acceptable: true });
     if (before.value === null || g.value === null) continue;
     const scale = def.measure === "rate" ? g.cases : 1;
     const worseBy = ("min" in def.rule ? before.value - g.value : g.value - before.value) * scale;
     if (worseBy > 1 + EPSILON) {
-      out.push(`${g.label} regressed: ${show(def.measure, before.value)} → ${show(def.measure, g.value)} (${g.hits}/${g.cases})`);
+      out.push({
+        text: `${g.label} regressed: ${show(def.measure, before.value)} → ${show(def.measure, g.value)} (${g.hits}/${g.cases})`,
+        acceptable: !(NEVER_ACCEPT_DROP.has(g.id) && g.cases === before.cases),
+      });
     }
   }
+  if (previous.positiveControl && !current.positiveControl) {
+    out.push({ text: "The positive control was in the stored report and is not in this run", acceptable: false });
+  }
   return out;
+}
+
+export function regressions(current: GateReport, previous: GateReport | null): string[] {
+  return regressionList(current, previous).map((r) => r.text);
 }
 
 function show(measure: "count" | "rate", v: number | null): string {
@@ -147,7 +223,7 @@ export function exitDecision(
   previous: GateReport | null,
   opts: { enforceGates: boolean; storedError?: string; acceptBaseline?: boolean } = { enforceGates: ENFORCE_GATES },
 ): { code: 0 | 1; reasons: string[]; accepted: string[] } {
-  const reasons: string[] = [];
+  const reasons: string[] = [...report.controlErrors];
   if (opts.storedError) reasons.push(`The stored report can't be compared against: ${opts.storedError}`);
   if (report.stoppedEarly) reasons.push(`The run stopped early: ${report.stoppedEarly}`);
   const control = report.positiveControl;
@@ -171,15 +247,20 @@ export function exitDecision(
   // A deliberate change to datasets or scoring (`--accept-baseline`) may move gates; it is printed and
   // recorded, never silent. Nothing else above can be accepted: fakes shown green, dataset errors, cases
   // that couldn't run and positive-control failures always fail.
-  const moved = regressions(report, previous);
-  const accepted = opts.acceptBaseline ? moved : [];
-  if (!opts.acceptBaseline) reasons.push(...moved);
+  // Ruling R40 bounds what may be accepted (see `Regression.acceptable`).
+  let accepted: string[] = [];
+  for (const r of regressionList(report, previous)) {
+    if (opts.acceptBaseline && r.acceptable) accepted.push(r.text);
+    else reasons.push(opts.acceptBaseline ? `${r.text} (can't be accepted as a new baseline)` : r.text);
+  }
   if (opts.enforceGates) {
     for (const g of report.gates) {
       if (g.status === "failed") reasons.push(`Gate failed: ${g.label} (${g.requirement})`);
       if (g.status === "not_yet_measured") reasons.push(`Gate not yet measured: ${g.label}`);
     }
   }
+  // A run that fails for any reason accepts nothing.
+  if (reasons.length > 0) accepted = [];
   return { code: reasons.length > 0 ? 1 : 0, reasons, accepted };
 }
 
@@ -208,6 +289,14 @@ export function readStoredReport(dir = REPORTS_DIR): { report: GateReport | null
 export function reportDir(mode: RunMode, filtered: boolean, root = REPORTS_DIR): string {
   const base = mode === "fixtures" ? root : `${root}live/`;
   return filtered ? `${base}partial/` : base;
+}
+
+/**
+ * The accepted-baseline record for a report about to replace the stored one: the stored report's record,
+ * then this run's acceptances, each dated.
+ */
+export function acceptedBaselineRecord(previous: GateReport | null, accepted: readonly string[], date: string): string[] {
+  return [...(previous?.acceptedBaseline ?? []), ...accepted.map((a) => `${date}: ${a}`)];
 }
 
 /** Whether two reports hold the same results (everything but when they were generated). */
@@ -260,6 +349,7 @@ export function renderMarkdown(report: GateReport, extras: ReportExtras): string
     `Fabricated citations shown green: **${report.fabricatedShownGreen.length}**.`,
     controlLine(report),
     ...(report.stoppedEarly ? [`**Stopped early:** ${report.stoppedEarly}`] : []),
+    ...report.controlErrors.map((e) => `**${e}**`),
     "",
     "## Gates",
     "",
@@ -269,6 +359,16 @@ export function renderMarkdown(report: GateReport, extras: ReportExtras): string
       ? "Fixture mode: sources are recorded responses and model verdicts come from each case's construction, so gates that depend on a model's judgment read \"Awaiting live run\"."
       : "Live mode: real sources and models.",
     "",
+    ...(report.acceptedBaseline.length > 0
+      ? [
+          "## Accepted baseline changes",
+          "",
+          "Gate moves accepted with `--accept-baseline` (a deliberate dataset or scoring change), by date:",
+          "",
+          ...report.acceptedBaseline.map((a) => `- ${a}`),
+          "",
+        ]
+      : []),
     "## Badges by category",
     "",
     "All cases, including unreviewed seed cases that count toward nothing.",
