@@ -1,6 +1,6 @@
 import { citationStatusWord, type Answer, type ChatEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { CLIFFORD, CLIFFORD_QUOTE, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
+import { CLIFFORD, CLIFFORD_QUOTE, extractCases, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { answerAsBrief, checkAnswer, type CheckEvent } from "./check-answer";
 import { context } from "./test-support";
 
@@ -141,6 +141,83 @@ describe("checkAnswer", () => {
     const cases = sources.filter((e) => e.citation !== null);
     expect(cases).toHaveLength(2);
     for (const e of cases) expect(citationStatusWord(e.citation!)).toBe("Unchecked");
+  });
+
+  it("says once that the text's citations weren't checked when the finder fails", async () => {
+    const deps = fixtureCheckDeps();
+    deps.verify.extract = async () => {
+      throw new Error("unreachable");
+    };
+    const { events } = await run({ ...ANSWER, bottomLine: `Yes, under ${CLIFFORD}.` }, deps);
+    expect(events.filter((e) => e.type === "text_unchecked")).toHaveLength(1);
+    expect(events.at(-1)).toEqual({ type: "text_unchecked" });
+    expect(events.filter((e) => e.type === "mention")).toEqual([]);
+  });
+
+  it("does not add the note when the finder worked", async () => {
+    const { events } = await run();
+    expect(events.some((e) => e.type === "text_unchecked")).toBe(false);
+  });
+
+  it("calls every citation Unchecked, never blank, when the check fails after finding them", async () => {
+    const deps = fixtureCheckDeps();
+    const down = async () => {
+      throw new Error("source cache down");
+    };
+    deps.sources = { ...deps.sources, cache: { get: down, set: down } as unknown as typeof deps.sources.cache };
+    const { sources, mentions } = await run({ ...ANSWER, bottomLine: `Yes, under ${CLIFFORD}.`, nextStep: `Pull ${FAKE}.` }, deps);
+    const cases = sources.filter((e) => e.citation !== null);
+    expect(cases).toHaveLength(2);
+    expect(mentions).toHaveLength(2);
+    for (const c of [...cases.map((e) => e.citation!), ...mentions.map((m) => m.citation)]) {
+      expect(citationStatusWord(c)).toBe("Unchecked");
+      expect(c.checks.existence!.reason).toBe("Spector couldn't finish checking this citation.");
+    }
+  });
+
+  it("never drops a citation found between fields: it is Unchecked against the field before it", async () => {
+    const deps = fixtureCheckDeps();
+    deps.verify.extract = async (text) => {
+      const gap = text.indexOf("\n\n");
+      return [
+        ...extractCases(text),
+        {
+          id: "gap",
+          type: "other",
+          rawText: "\n",
+          normalized: "",
+          span: { start: gap, end: gap + 1 },
+          fullSpan: { start: gap, end: gap + 1 },
+          fullText: "",
+          resolvesTo: null,
+        },
+      ];
+    };
+    const { mentions } = await run(ANSWER, deps);
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0]).toMatchObject({ field: "bottomLine", index: null });
+    expect(citationStatusWord(mentions[0]!.citation)).toBe("Unchecked");
+  });
+
+  it("gives two sources with the same citation each their own result", async () => {
+    const a: Answer = {
+      ...ANSWER,
+      why: [
+        { point: "The Court weighed the powers kept.", source: { kind: "case", citation: CLIFFORD, quote: CLIFFORD_QUOTE } },
+        {
+          point: "The Court also said this.",
+          source: { kind: "case", citation: CLIFFORD, quote: "a grantor may never be taxed on any trust income whatsoever" },
+        },
+      ],
+      missing: [],
+    };
+    const { sources, mentions } = await run(a);
+    expect(sources).toHaveLength(2);
+    expect(sources[0]!.citation!.id).not.toBe(sources[1]!.citation!.id);
+    expect(citationStatusWord(sources[0]!.citation!)).toBe("Verified");
+    expect(citationStatusWord(sources[1]!.citation!)).not.toBe("Verified");
+    expect(citationStatusWord(sources[1]!.citation!)).not.toBeNull();
+    expect(mentions).toEqual([]);
   });
 
   it("checks document quotations: exact, and a misquote as a mismatch", async () => {

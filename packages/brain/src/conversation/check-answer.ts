@@ -16,8 +16,9 @@ import type { ConversationContext } from "./contracts";
 
 type SourceEvent = Extract<ChatEvent, { type: "source" }>;
 type MentionEvent = Extract<ChatEvent, { type: "mention" }>;
-/** What `checkAnswer` emits: a source's result, or a citation found elsewhere in the answer's text. */
-export type CheckEvent = SourceEvent | MentionEvent;
+type TextUncheckedEvent = Extract<ChatEvent, { type: "text_unchecked" }>;
+/** What `checkAnswer` emits: a source's result, a citation found elsewhere in the answer's text, or the note that the text's citations couldn't be found. */
+export type CheckEvent = SourceEvent | MentionEvent | TextUncheckedEvent;
 type Item = "why" | "missing";
 
 /** One case source in the brief. `citationStart` is where its own citation begins; only a citation found from there on is its own. */
@@ -42,6 +43,8 @@ const ANSWER_RUN_ID = "answer-check";
 const ANSWER_DOCUMENT_NAME = "Answer";
 /** Why a citation that couldn't be read or checked is Unchecked. */
 export const UNREAD_CITATION_COPY = "Spector couldn't read this citation, so it wasn't checked.";
+/** Why a citation whose check ended early (the run failed) is Unchecked. */
+export const UNFINISHED_CITATION_COPY = "Spector couldn't finish checking this citation.";
 
 function items(a: Answer): { item: Item; index: number; text: string; source: SourceRef }[] {
   return [
@@ -84,9 +87,9 @@ export function answerAsBrief(a: Answer): { text: string; spans: BriefSpan[]; fi
 }
 
 /** A citation that couldn't be read or checked: shown as Unchecked, never without a status. */
-function uncheckedView(id: string, rawText: string): CitationView {
+function uncheckedView(id: string, rawText: string, reason: string = UNREAD_CITATION_COPY): CitationView {
   const checks: Partial<Record<(typeof CHECK_KINDS)[number], CheckView>> = {};
-  for (const kind of CHECK_KINDS) checks[kind] = { outcome: "out_of_coverage", reason: UNREAD_CITATION_COPY };
+  for (const kind of CHECK_KINDS) checks[kind] = { outcome: "out_of_coverage", reason };
   return { id, rawText, authorityKind: "case", checks, badge: "out_of_coverage" };
 }
 
@@ -123,7 +126,12 @@ const abortError = () => new DOMException("The answer check was stopped.", "Abor
  * source request after that throws (and source requests in flight are cancelled), so the run ends at once.
  * The pipeline itself is unchanged. Extracted citations are kept in `raws`.
  */
-function guardedDeps(deps: CiteCheckDeps, raws: FoundCitationRaw[], signal: AbortSignal | undefined): CiteCheckDeps {
+function guardedDeps(
+  deps: CiteCheckDeps,
+  raws: FoundCitationRaw[],
+  signal: AbortSignal | undefined,
+  ok: { ok: boolean },
+): CiteCheckDeps {
   const guard = () => {
     if (signal?.aborted) throw abortError();
   };
@@ -133,6 +141,7 @@ function guardedDeps(deps: CiteCheckDeps, raws: FoundCitationRaw[], signal: Abor
       const found = await deps.verify.extract(text);
       guard();
       raws.push(...found);
+      ok.ok = true;
       return found;
     },
     documentText: async (file, name) => {
@@ -183,18 +192,24 @@ export async function checkAnswer(
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
   let byId = new Map<string, CitationView>();
+  const extracted = { ok: false };
 
   if (brief.text) {
     const events = await runCiteCheck(
       { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
-      guardedDeps(deps, raws, signal),
+      guardedDeps(deps, raws, signal, extracted),
       [],
     );
     byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
   }
   if (signal?.aborted) return;
 
-  const viewOf = (raw: FoundCitationRaw) => byId.get(raw.id) ?? uncheckedView(raw.id, raw.fullText || raw.rawText);
+  // Every citation leaves with a status: one the run never reached, or whose check ended early, is Unchecked.
+  const viewOf = (raw: FoundCitationRaw): CitationView => {
+    const view = byId.get(raw.id);
+    if (!view) return uncheckedView(raw.id, raw.fullText || raw.rawText);
+    return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+  };
   const own = new Map<string, FoundCitationRaw>();
   for (const s of brief.spans) {
     const inside = raws.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
@@ -218,8 +233,17 @@ export async function checkAnswer(
 
   for (const raw of [...raws].sort((x, y) => x.span.start - y.span.start)) {
     if (ownIds.has(raw.id)) continue;
+    const text = raw.fullText || raw.rawText;
     const field = brief.fields.find((f) => raw.span.start >= f.start && raw.span.start < f.end);
-    if (!field) continue;
-    emit({ type: "mention", field: field.field, index: field.index, text: raw.fullText || raw.rawText, citation: viewOf(raw) });
+    if (field) {
+      emit({ type: "mention", field: field.field, index: field.index, text, citation: viewOf(raw) });
+      continue;
+    }
+    // Outside every field (between paragraphs): never dropped. Unchecked, against the field before it.
+    const nearest = [...brief.fields].reverse().find((f) => f.start <= raw.span.start) ?? brief.fields[0];
+    if (nearest) {
+      emit({ type: "mention", field: nearest.field, index: nearest.index, text, citation: uncheckedView(raw.id, text) });
+    }
   }
+  if (brief.text && !extracted.ok) emit({ type: "text_unchecked" });
 }

@@ -128,6 +128,45 @@ describe("converse", () => {
     expect((check.model as unknown as { calls: number }).calls).toBe(0);
   });
 
+  it("stops checking when the reader stops reading (the generator is returned)", async () => {
+    const LEASE_TWO = "The term of this lease ends on 31 March 2027. Rent is $4,000 a month, payable in advance.";
+    const model = new FixtureChatModel([
+      {
+        key: "what are the terms?",
+        route: { intent: "document_question", missing: null },
+        answer: {
+          bottomLine: "b",
+          why: [
+            { point: "Trust rule.", source: { kind: "case", citation: "Smith v. Jones, 999 U.S. 999 (2031)", quote: null } },
+            { point: "Term.", source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." } },
+            { point: "Rent.", source: { kind: "document", quote: "Rent is $4,000 a month, payable in advance." } },
+          ],
+          missing: [],
+          nextStep: "n",
+          notInRecord: false,
+        },
+      },
+    ]);
+    const check = fixtureCheckDeps();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const match = check.verify.matchQuote.bind(check.verify);
+    let quoteCalls = 0;
+    check.verify.matchQuote = async (quote, pages, text) => {
+      quoteCalls += 1;
+      await gate;
+      return match(quote, pages, text);
+    };
+    const ctx = context({ documents: [{ name: "lease.pdf", text: LEASE_TWO }] });
+    for await (const e of converse(turn("What are the terms?", {}, ctx), { model, check })) {
+      if (e.type === "source") break;
+    }
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The first quote was already being checked; the second is never asked.
+    expect(quoteCalls).toBe(1);
+  });
+
   it("keeps the help source for a question about Spector", async () => {
     const events = await collect(turn("What can Spector check?"));
     expect(of(events, "answer")[0]!.answer.why[0]!.source).toEqual({ kind: "help" });

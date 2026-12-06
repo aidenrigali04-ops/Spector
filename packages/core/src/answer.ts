@@ -98,6 +98,12 @@ export type ChatEvent =
    * source; `text` is the citation as found, so the reader can mark it where it appears.
    */
   | { type: "mention"; field: AnswerField; index: number | null; text: string; citation: CitationView }
+  /**
+   * The answer's citations couldn't be found (the citation finder failed), so citations written in its text
+   * have no result. Shown once under the answer as TEXT_NOT_CHECKED_COPY. Case sources still get a `source`
+   * event each, Unchecked.
+   */
+  | { type: "text_unchecked" }
   | { type: "final"; messageId: string }
   | { type: "error"; message: string };
 
@@ -105,4 +111,5 @@ export const NOT_IN_RECORD_COPY = "Not from the record";
 export const OUT_OF_SCOPE_COPY =
   "Spector answers questions about your documents, your matters and case law. This one is outside that.";
 export const ASK_JURISDICTION_COPY = "Which court or state is this for?";
+export const TEXT_NOT_CHECKED_COPY = "Citations in this answer's text were not checked.";
 export const ASK_DOCUMENT_COPY = "Which document? Add it with + or paste it.";
