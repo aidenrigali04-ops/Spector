@@ -21,3 +21,28 @@ export {
 } from "./repo/matters";
 export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
 export { LAST_LEAD_COPY, type Actor } from "./repo/errors";
+export {
+  addMessage,
+  ConversationNotFound,
+  conversationTitle,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  settleAnswer,
+  TITLE_MAX,
+  type AssistantMessageContent,
+  type ConversationListRow,
+  type ConversationRow,
+  type MessageContent,
+  type MessageRow,
+  type StoredAnswer,
+  type UserMessageContent,
+} from "./repo/conversations";
+export {
+  assistantText,
+  buildChatContext,
+  CONTEXT_CHECKS_MAX,
+  CONTEXT_HISTORY_TURNS,
+  type ConversationContext,
+} from "./repo/chat-context";
