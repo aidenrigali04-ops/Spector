@@ -60,7 +60,10 @@ function hostName(host: string): string {
   return h.split(":")[0] ?? "";
 }
 
-/** "Sign in as" works only with the local database on, and only when asked for on this computer. */
+/**
+ * "Sign in as" works only with the local database on (the development server, never `next start`), and, as a
+ * second layer, only when the Host is this computer. The dev server also listens on 127.0.0.1 only.
+ */
 export function localSignInAllowed(env: Env, host: string | null): boolean {
   if (!localDbOn(env) || !host) return false;
   return LOCAL_HOSTS.has(hostName(host));

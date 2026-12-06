@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { getClient, getMatter, listActivity, listClients, listMatters, SEED, type SpectorDb } from "../src";
-import { createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
+import { asAnon, createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
 
 /**
  * The roadmap's wall test: a walled person gets zero rows from every new table, through raw SQL and
@@ -9,6 +9,8 @@ import { createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness
  */
 const RUN = "3a110000-0000-4000-8000-0000000000e1";
 const ADMIN = "3a110000-0000-4000-8000-0000000000ad";
+const STRANGER = "3a110000-0000-4000-8000-0000000000e5";
+const STRANGER_FIRM = "3a110000-0000-4000-8000-0000000000f5";
 const ridgeway = SEED.clients.ridgeway;
 const walled = SEED.matters.ridgewayAcquisition;
 
@@ -21,6 +23,8 @@ beforeAll(async () => {
   db = testSpectorDb(pg);
   await createUser(pg, ADMIN, "admin@example.com");
   await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin')", [SEED.firmId, ADMIN]);
+  await createUser(pg, STRANGER, "stranger@example.com");
+  await pg.query("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Elsewhere LLP', $2)", [STRANGER_FIRM, STRANGER]);
 
   // Sam runs a check and files it to the walled matter; it has a citation, a check result and an event.
   const sam = SEED.people.sam;
@@ -80,10 +84,63 @@ describe("the wall", () => {
     expect(sam.audit).toBeGreaterThanOrEqual(5);
   });
 
+  it("the owner of another firm gets zero rows from every table", async () => {
+    expect(await rawCounts(STRANGER)).toEqual(ZERO);
+  });
+
+  it("the anonymous role can read none of the tables", async () => {
+    for (const table of ["clients", "matters", "matter_team", "audit_events", "verification_runs", "citations", "check_results", "run_events"]) {
+      await expect(asAnon(pg, (tx) => tx.query(`select 1 from public.${table}`))).rejects.toThrow(/permission denied/);
+    }
+  });
+
   for (const [who, id] of [
     ["Priya, a paralegal off the team", SEED.people.priya],
     ["an admin off the team", ADMIN],
   ] as const) {
+    it(`${who} cannot change, remove or file into anything behind the wall`, async () => {
+      const affected = (sql: string, params: unknown[]) => db.asMember(id, async (q) => (await q.query(sql, params)).rows.length);
+      expect(await affected("update public.matters set name = 'Renamed' where id = $1 returning id", [walled])).toBe(0);
+      expect(await affected("update public.matters set access = 'open' where id = $1 returning id", [walled])).toBe(0);
+      expect(await affected("delete from public.matter_team where matter_id = $1 returning user_id", [walled])).toBe(0);
+      expect(await affected("update public.verification_runs set document_name = 'x' where id = $1 returning id", [RUN])).toBe(0);
+      expect(await affected("delete from public.verification_runs where id = $1 returning id", [RUN])).toBe(0);
+      expect(await affected("update public.clients set name = 'x' where id = $1 returning id", [ridgeway])).toBe(0);
+      await expect(
+        db.asMember(id, (q) => q.query("insert into public.matter_team (matter_id, user_id) values ($1, $2)", [walled, id])),
+      ).rejects.toThrow();
+      await expect(
+        db.asMember(id, (q) =>
+          q.query("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'Side door', $3)", [
+            SEED.firmId,
+            ridgeway,
+            id,
+          ]),
+        ),
+      ).rejects.toThrow();
+      // Filing a check of their own into the walled matter.
+      const own = id === ADMIN ? "3a110000-0000-4000-8000-0000000000a1" : "3a110000-0000-4000-8000-0000000000a2";
+      await db.asMember(id, (q) =>
+        q.query("insert into public.verification_runs (id, workspace_id, task, spector_model, created_by) values ($1, $2, 'cite_check', 'auto', $3)", [
+          own,
+          SEED.firmId,
+          id,
+        ]),
+      );
+      await expect(
+        db.asMember(id, (q) => q.query("update public.verification_runs set matter_id = $1 where id = $2", [walled, own])),
+      ).rejects.toThrow(/row-level security/);
+
+      const still = await pg.query<{ name: string; access: string; team: number; run: string | null }>(
+        `select m.name, m.access::text as access, (select count(*)::int from public.matter_team t where t.matter_id = m.id) as team,
+                (select r.document_name from public.verification_runs r where r.id = $2) as run
+         from public.matters m where m.id = $1`,
+        [walled, RUN],
+      );
+      expect(still.rows[0]).toEqual({ name: "Ridgeway acquisition review", access: "walled", team: 2, run: "Ridgeway memo.docx" });
+      expect((await pg.query("select 1 from public.matters where name = 'Side door'")).rows).toHaveLength(0);
+    });
+
     it(`${who} gets zero rows from every table`, async () => {
       expect(await rawCounts(id)).toEqual(ZERO);
     });

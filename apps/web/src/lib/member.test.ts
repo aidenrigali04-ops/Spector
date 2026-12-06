@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, SEED, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { localSignInAllowed, memberFromToken } from "./member";
+import { foundationOn, localSignInAllowed, memberFromToken } from "./member";
 import { signSession } from "./session";
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
@@ -68,5 +68,9 @@ describe("localSignInAllowed", () => {
   it("refuses Vercel and production, even on localhost", () => {
     expect(localSignInAllowed({ VERCEL: "1" }, "localhost")).toBe(false);
     expect(localSignInAllowed({ NODE_ENV: "production", SPECTOR_ENV: "production" }, "localhost:3000")).toBe(false);
+    // `next start` anywhere: the Host header alone is never trusted.
+    expect(localSignInAllowed({ NODE_ENV: "production" }, "localhost:3000")).toBe(false);
+    expect(foundationOn({ NODE_ENV: "production" })).toBe(false);
+    expect(foundationOn({ NODE_ENV: "development" })).toBe(true);
   });
 });

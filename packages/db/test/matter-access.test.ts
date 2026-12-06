@@ -221,7 +221,7 @@ describe("filed checks", () => {
       "select action, detail, actor_id from public.audit_events where run_id = $1",
       [runId],
     );
-    expect(filed.rows).toEqual([{ action: "check_filed", detail: { document_name: "Draft brief.docx", from_matter_id: null }, actor_id: sam }]);
+    expect(filed.rows).toEqual([{ action: "check_filed", detail: { document_name: "Draft brief.docx" }, actor_id: sam }]);
     const seen = () => db.asMember(sam, (q) => q.query("select id from public.verification_runs where id = $1", [runId]));
     expect((await seen()).rows).toHaveLength(1);
 
@@ -256,5 +256,133 @@ describe("filed checks", () => {
     await expect(pg.query("update public.verification_runs set matter_id = $1 where id = $2", [MATTERS.open, runId])).rejects.toThrow(
       /not in workspace/,
     );
+  });
+});
+
+describe("fix round 1: every team and filing change is on the trail", () => {
+  const trail = (matterId: string, action: string) =>
+    pg.query<{ detail: Record<string, unknown>; subject_user_id: string | null; run_id: string | null; actor_id: string }>(
+      "select detail, subject_user_id, run_id, actor_id from public.audit_events where matter_id = $1 and action = $2 order by id",
+      [matterId, action],
+    );
+
+  it("a team role change through addToTeam leaves a row with from and to", async () => {
+    expect(await addToTeam(db, as(LEAD), MATTERS.open, TEAMMATE, "lead")).toBe("ok");
+    expect(await addToTeam(db, as(LEAD), MATTERS.open, TEAMMATE, "member")).toBe("ok");
+    const rows = await trail(MATTERS.open, "matter_team_role_changed");
+    expect(rows.rows.map((r) => [r.subject_user_id, r.detail, r.actor_id])).toEqual([
+      [TEAMMATE, { from: "member", to: "lead" }, LEAD],
+      [TEAMMATE, { from: "lead", to: "member" }, LEAD],
+    ]);
+  });
+
+  it("a team row never moves to another person or matter", async () => {
+    await expect(
+      db.asMember(LEAD, (q) =>
+        q.query("update public.matter_team set user_id = $1 where matter_id = $2 and user_id = $3", [ATTORNEY, MATTERS.team, TEAMMATE]),
+      ),
+    ).rejects.toThrow(/cannot move/);
+  });
+
+  it("a check filed when it is created, taken out, and moved is on each matter's own trail", async () => {
+    const sam = SEED.people.sam;
+    const runId = "0000f12a-0000-4000-8000-0000000000f1";
+    const { contractDispute, ridgewayAcquisition } = SEED.matters;
+    await db.asMember(sam, (q) =>
+      q.query(
+        "insert into public.verification_runs (id, workspace_id, task, spector_model, created_by, document_name, matter_id) values ($1, $2, 'cite_check', 'auto', $3, 'Filed at start.docx', $4)",
+        [runId, SEED.firmId, sam, ridgewayAcquisition],
+      ),
+    );
+    expect((await trail(ridgewayAcquisition, "check_filed")).rows.filter((r) => r.run_id === runId)).toEqual([
+      { detail: { document_name: "Filed at start.docx" }, subject_user_id: null, run_id: runId, actor_id: sam },
+    ]);
+
+    // Moved from the walled matter to the open one: the open matter's trail names no other matter.
+    await db.asMember(sam, (q) => q.query("update public.verification_runs set matter_id = $1 where id = $2", [contractDispute, runId]));
+    const moved = (await trail(contractDispute, "check_filed")).rows.filter((r) => r.run_id === runId);
+    expect(moved).toEqual([{ detail: { document_name: "Filed at start.docx" }, subject_user_id: null, run_id: runId, actor_id: sam }]);
+    expect(JSON.stringify(moved)).not.toContain(ridgewayAcquisition);
+    expect((await trail(ridgewayAcquisition, "check_unfiled")).rows.filter((r) => r.run_id === runId)).toHaveLength(1);
+
+    await db.asMember(sam, (q) => q.query("update public.verification_runs set matter_id = null where id = $1", [runId]));
+    expect((await trail(contractDispute, "check_unfiled")).rows.filter((r) => r.run_id === runId)).toEqual([
+      { detail: { document_name: "Filed at start.docx" }, subject_user_id: null, run_id: runId, actor_id: sam },
+    ]);
+  });
+});
+
+describe("fix round 1: no walled name or id confirms anything", () => {
+  const OFF_TEAM = "0000f12a-0000-4000-8000-0000000000b1";
+
+  beforeAll(async () => {
+    await createUser(pg, OFF_TEAM, "offteam@example.com");
+    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [SEED.firmId, OFF_TEAM]);
+  });
+
+  it("an attorney off the Ridgeway team creates a client with Ridgeway's name, with no hint", async () => {
+    const dana = { userId: SEED.people.dana, firmId: SEED.firmId };
+    expect(await createClient(db, dana, { name: "ridgeway holdings llc", kind: "organization" })).toEqual({ error: "name_taken" });
+    const made = await createClient(db, { userId: OFF_TEAM, firmId: SEED.firmId }, { name: "ridgeway holdings llc", kind: "organization" });
+    expect(made).toEqual({ id: expect.any(String) });
+  });
+
+  it("a matter under a hidden client fails exactly like one under a client that doesn't exist", async () => {
+    const missing = "0000f12a-0000-4000-8000-00000000dead";
+    const attempt = async (clientId: string) => {
+      try {
+        await db.asMember(OFF_TEAM, (q) =>
+          q.query("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'Probe', $3)", [
+            SEED.firmId,
+            clientId,
+            OFF_TEAM,
+          ]),
+        );
+        return "created";
+      } catch (err) {
+        const e = err as { code?: string; message: string };
+        return `${e.code}:${e.message.replace(clientId, "<id>")}`;
+      }
+    };
+    const hidden = await attempt(SEED.clients.ridgeway);
+    expect(hidden).not.toBe("created");
+    expect(hidden).toBe(await attempt(missing));
+  });
+});
+
+describe("fix round 1: run events and session rows", () => {
+  it("members cannot append events to a check, their own or anyone else's", async () => {
+    const runId = "0000f12a-0000-4000-8000-0000000000f2";
+    const priya = SEED.people.priya;
+    await db.asMember(priya, (q) =>
+      q.query("insert into public.verification_runs (id, workspace_id, task, spector_model, created_by) values ($1, $2, 'cite_check', 'auto', $3)", [
+        runId,
+        SEED.firmId,
+        priya,
+      ]),
+    );
+    for (const who of [SEED.people.sam, priya]) {
+      await expect(
+        db.asMember(who, (q) =>
+          q.query("insert into public.run_events (run_id, workspace_id, seq, type, payload) values ($1, $2, 0, 'run_started', '{}')", [
+            runId,
+            SEED.firmId,
+          ]),
+        ),
+      ).rejects.toThrow(/row-level security/);
+    }
+  });
+
+  it("the server sets a sign-in row's time, and it carries no detail", async () => {
+    const priya = SEED.people.priya;
+    const r = await db.asMember(priya, (q) =>
+      q.query<{ at: Date; detail: unknown }>(
+        `insert into public.audit_events (workspace_id, actor_id, action, at, detail)
+         values ($1, $2, 'signed_in', '2000-01-01T00:00:00Z', '{"from":"forged"}') returning at, detail`,
+        [SEED.firmId, priya],
+      ),
+    );
+    expect(new Date(r.rows[0]!.at).getUTCFullYear()).toBeGreaterThan(2000);
+    expect(r.rows[0]!.detail).toEqual({});
   });
 });

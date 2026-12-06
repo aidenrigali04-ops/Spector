@@ -7,11 +7,12 @@ import { isProductionDeployment } from "./checks-server";
 type Env = Record<string, string | undefined>;
 
 /**
- * The local firm database is for this computer only: refused in a production deployment and anywhere on
- * Vercel (preview included). When it is off, every foundation surface is absent.
+ * The local firm database is for the development server on this computer only: refused by any production
+ * server (`next start` anywhere, so a Host header can never open it), in a production deployment and anywhere
+ * on Vercel (preview included). When it is off, every foundation surface is absent.
  */
 export function localDbOn(env: Env): boolean {
-  return !isProductionDeployment(env) && !env.VERCEL;
+  return env.NODE_ENV !== "production" && !isProductionDeployment(env) && !env.VERCEL;
 }
 
 /** Where local run data lives: `SPECTOR_DATA_DIR`, else `<cwd>/.spector-data` (ignored by git). */

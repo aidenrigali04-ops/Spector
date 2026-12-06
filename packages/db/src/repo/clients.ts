@@ -33,7 +33,10 @@ export async function getClient(db: SpectorDb, m: Actor, id: string): Promise<Cl
   return r.rows[0] ?? null;
 }
 
-/** Creates a client. Owners, admins and attorneys only; a name is unique in the firm, whatever its case. */
+/**
+ * Creates a client. Owners, admins and attorneys only. A name is unique, whatever its case, among the clients
+ * the person can read: a same-named client behind a wall neither blocks nor confirms anything.
+ */
 export async function createClient(
   db: SpectorDb,
   m: Actor,
