@@ -47,6 +47,13 @@ const TEXT_PAIRS: [string, string][] = [
   ["destructive-foreground", "destructive"],
   ["destructive", "background"],
   ["success", "background"],
+  // Real pairs in the components: a destructive menu item, resting and highlighted; links and
+  // muted text on a hovered row; the tooltip's inverted colours.
+  ["destructive", "popover"],
+  ["destructive-subtle-foreground", "destructive-subtle"],
+  ["primary", "accent"],
+  ["muted-foreground", "accent"],
+  ["background", "foreground"],
 ];
 
 const STATUSES = ["verified", "review", "problem", "unchecked"] as const;
@@ -84,6 +91,18 @@ describe("design tokens", () => {
     expect(tokens.light.border).toBe("#dce0e4");
     expect(tokens.light.muted).toBe("#f1f4f7");
     expect(tokens.light["muted-foreground"]).toBe("#616a74");
+  });
+
+  it("have a light-theme fallback for browsers without light-dark(), matching the light values", () => {
+    const start = css.indexOf("@fallback:start");
+    const end = css.indexOf("@fallback:end");
+    expect(start).toBeGreaterThan(-1);
+    const block = css.slice(start, end);
+    expect(block).toContain("@supports not (color: light-dark(white, black))");
+    const fallback = Object.fromEntries(
+      [...block.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-f]+)\s*;/gi)].map((m) => [m[1], m[2].toLowerCase()]),
+    );
+    expect(fallback).toEqual(tokens.light);
   });
 
   it("use a primary blue tuned away from the reference site's #166fe5", () => {

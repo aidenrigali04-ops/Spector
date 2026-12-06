@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Badge, STATUS_KINDS, STATUS_UI, StatusBadge } from "./badge";
 import { Button } from "./button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger, SheetContent } from "./dialog";
+import { Card, CardBody, CardDescription, CardFooter, CardHeader, CardTitle } from "./card";
+import { Chip } from "./chip";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, DialogTrigger, SheetContent } from "./dialog";
 import { Input } from "./input";
 import { Menu, MenuContent, MenuItem, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "./menu";
 import { ScrollArea } from "./scroll-area";
+import { Separator } from "./separator";
+import { Skeleton } from "./skeleton";
 import { UI_SCOPE } from "./scope";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 import { Textarea } from "./textarea";
@@ -51,6 +58,19 @@ afterEach(() => {
 });
 
 const byRole = (role: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>(`[role="${role}"]`)];
+/**
+ * Reads the tap-target rule from globals.css and returns the smallest width and height its ::after
+ * guarantees. Fails the test if the rule loses either axis or stops being centred.
+ */
+function tapTargetMinimum() {
+  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../app/globals.css"), "utf8");
+  const rule = /@utility tap-target\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+  const px = (prop: string) => Number(new RegExp(`\\b${prop}:\\s*max\\(100%,\\s*(\\d+)px\\)`).exec(rule)?.[1] ?? 0);
+  const centred =
+    /top:\s*50%/.test(rule) && /left:\s*50%/.test(rule) && /transform:\s*translate\(-50%,\s*-50%\)/.test(rule);
+  return { width: px("width"), height: px("height"), centred };
+}
+
 /** Radix moves focus on the next tick (roving focus, focus return), so let timers run too. */
 const key = (el: Element, k: string) =>
   act(async () => {
@@ -67,15 +87,30 @@ describe("Button", () => {
     expect(el.className).toContain(FOCUS);
   });
 
-  it("keeps a 44px touch target at every size", () => {
+  it("has a touch target of at least 44 × 44px at every size, icon included", () => {
+    expect(tapTargetMinimum()).toEqual({ width: 44, height: 44, centred: true });
     const html = render(
       <>
         <Button size="sm">a</Button>
         <Button size="md">b</Button>
-        <Button size="icon" aria-label="Attach">c</Button>
+        <Button size="lg">c</Button>
+        <Button size="icon" aria-label="Attach">d</Button>
       </>,
     );
-    for (const b of html.querySelectorAll("button")) expect(b.className).toContain("touch-target");
+    for (const b of html.querySelectorAll("button")) expect(b.classList.contains("tap-target")).toBe(true);
+  });
+
+  it("lets the caller's className win over the defaults", () => {
+    const b = render(
+      <Button size="md" className="h-14 rounded-full">
+        Send
+      </Button>,
+    ).querySelector("button")!;
+    const classes = b.className.split(" ");
+    expect(classes).toContain("rounded-full");
+    expect(classes).not.toContain("rounded-control");
+    expect(classes).toContain("h-14");
+    expect(classes).not.toContain("h-10");
   });
 
   it("can be disabled, and then cannot take focus", () => {
@@ -121,6 +156,14 @@ describe("Input and Textarea", () => {
     );
     expect(html.querySelector("input")!.getAttribute("aria-invalid")).toBe("true");
     expect(html.querySelector("textarea")!.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("let the caller's height and radius win", () => {
+    const input = render(<Input aria-label="Name" className="h-9 rounded-full" />).querySelector("input")!;
+    const classes = input.className.split(" ");
+    expect(classes).toEqual(expect.arrayContaining(["h-9", "rounded-full"]));
+    expect(classes).not.toContain("h-11");
+    expect(classes).not.toContain("rounded-control");
   });
 
   it("leave aria-invalid off when there is no error", () => {
@@ -179,7 +222,12 @@ describe("Tabs", () => {
     expect(byRole("tablist")).toHaveLength(1);
     const tabs = byRole("tab");
     expect(tabs).toHaveLength(2);
-    for (const t of tabs) expect(t.className).toContain(FOCUS);
+    for (const t of tabs) {
+      expect(t.className).toContain(FOCUS);
+      expect(t.classList.contains("tap-target")).toBe(true);
+      // Forced-colours mode drops the selected tab's fill and shadow; the outline keeps it visible.
+      expect(t.className).toContain("forced-colors:data-[state=active]:outline-solid");
+    }
     expect(byRole("tabpanel")[0].className).toContain(FOCUS);
 
     focus(tabs[0]);
@@ -222,6 +270,10 @@ function DialogFixture({ sheet = false }: { sheet?: boolean }) {
         <DialogTitle>Brown v. Board of Education</DialogTitle>
         <DialogDescription>347 U.S. 483 (1954)</DialogDescription>
         <Input aria-label="Note" />
+        <DialogFooter>
+          <Button variant="outline">Keep it</Button>
+          <Button>Save</Button>
+        </DialogFooter>
       </Content>
     </Dialog>
   );
@@ -246,7 +298,12 @@ describe.each([
 
     const close = [...dialog.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Close")!;
     expect(close.className).toContain(FOCUS);
-    expect(close.className).toContain("touch-target");
+    expect(close.classList.contains("tap-target")).toBe(true);
+
+    // Footer: DOM order is visual order at every width (no reversed stacking on phones).
+    const footer = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Keep it")!.parentElement!;
+    expect(footer.className).not.toMatch(/reverse/);
+    if (sheet) expect(dialog.className).toContain("animate-[sheet-in-right");
 
     await key(document.activeElement!, "Escape");
     expect(byRole("dialog")).toHaveLength(0);
@@ -267,6 +324,7 @@ describe("Menu", () => {
             <MenuRadioItem value="thorough">Thorough</MenuRadioItem>
           </MenuRadioGroup>
           <MenuItem>Settings</MenuItem>
+          <MenuItem destructive>Delete run</MenuItem>
         </MenuContent>
       </Menu>,
     );
@@ -279,10 +337,16 @@ describe("Menu", () => {
     expect(menu).toBeDefined();
     expect(menu.closest(`.${UI_SCOPE}`)).not.toBeNull();
     expect(byRole("menuitemradio", menu)).toHaveLength(2);
-    expect(byRole("menuitem", menu)).toHaveLength(1);
+    expect(byRole("menuitem", menu)).toHaveLength(2);
+    const del = byRole("menuitem", menu)[1];
+    // Stays red when highlighted, on the red-tinted surface (pair checked in contrast.test.ts).
+    expect(del.className).toContain("data-highlighted:bg-destructive-subtle");
+    expect(del.className).toContain("data-highlighted:text-destructive-subtle-foreground");
+    expect(del.className).not.toContain("data-highlighted:text-accent-foreground");
     expect(byRole("menuitemradio", menu)[0].getAttribute("aria-checked")).toBe("true");
     for (const item of [...byRole("menuitemradio", menu), ...byRole("menuitem", menu)]) {
-      expect(item.className).toContain("data-highlighted:bg-accent");
+      expect(item.className).toMatch(/data-highlighted:bg-(accent|destructive-subtle)/);
+      expect(item.className).toContain("forced-colors:data-highlighted:outline-[Highlight]");
     }
 
     await key(document.activeElement!, "Escape");
@@ -301,8 +365,79 @@ describe("ScrollArea", () => {
     const region = byRole("region")[0];
     expect(region.getAttribute("aria-label")).toBe("Citations");
     expect(region.tabIndex).toBe(0);
-    expect(region.className).toContain(FOCUS);
+    expect(region.className).toContain("focus-visible:outline-solid");
+    expect(region.className).toContain("focus-visible:outline-ring");
     focus(region);
     expect(document.activeElement).toBe(region);
+  });
+});
+
+describe("Chip", () => {
+  it("has a remove button named after its label, reachable by Tab, with a 44px target", () => {
+    let removed = 0;
+    render(<Chip label="brief.pdf" onRemove={() => removed++} />);
+    const button = document.querySelector("button")!;
+    expect(button.type).toBe("button");
+    expect(button.getAttribute("aria-label")).toBe("Remove brief.pdf");
+    expect(button.tabIndex).toBe(0);
+    expect(button.classList.contains("tap-target")).toBe(true);
+    expect(button.className).toContain("focus-visible:outline-ring");
+    act(() => button.click());
+    expect(removed).toBe(1);
+  });
+
+  it("is removable from the keyboard with Delete or Backspace on the remove button", async () => {
+    let removed = 0;
+    render(<Chip label="brief.pdf" onRemove={() => removed++} />);
+    const button = document.querySelector("button")!;
+    focus(button);
+    await key(button, "Delete");
+    await key(button, "Backspace");
+    expect(removed).toBe(2);
+  });
+
+  it("has no button when it can't be removed", () => {
+    expect(render(<Chip label="Quick" />).querySelector("button")).toBeNull();
+  });
+});
+
+describe("Separator", () => {
+  it("is a separator, with aria-orientation when vertical", () => {
+    render(
+      <>
+        <Separator />
+        <Separator orientation="vertical" />
+        <Separator decorative />
+      </>,
+    );
+    const seps = byRole("separator");
+    expect(seps).toHaveLength(2);
+    expect(seps[1].getAttribute("aria-orientation")).toBe("vertical");
+    expect(byRole("none")).toHaveLength(1);
+  });
+});
+
+describe("Skeleton", () => {
+  it("is hidden from screen readers and stops pulsing under reduced motion", () => {
+    const el = render(<Skeleton className="h-4 w-32" />).firstElementChild!;
+    expect(el.getAttribute("aria-hidden")).toBe("true");
+    expect(el.className).toContain("motion-reduce:animate-none");
+  });
+});
+
+describe("Card", () => {
+  it("renders its slots with a heading", () => {
+    render(
+      <Card>
+        <CardHeader>
+          <CardTitle>Run summary</CardTitle>
+          <CardDescription>7 citations</CardDescription>
+        </CardHeader>
+        <CardBody>Body</CardBody>
+        <CardFooter>Footer</CardFooter>
+      </Card>,
+    );
+    expect(document.querySelector("h3")!.textContent).toBe("Run summary");
+    expect(document.body.textContent).toContain("Footer");
   });
 });

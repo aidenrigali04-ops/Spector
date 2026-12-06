@@ -101,6 +101,9 @@
 
   --destructive: light-dark(#e40014, #ff6166);
   --destructive-foreground: light-dark(#ffffff, #08101d);
+  /* A quiet red surface, e.g. a highlighted destructive menu item. */
+  --destructive-subtle: light-dark(#fdecec, #34151a);
+  --destructive-subtle-foreground: light-dark(#b80010, #ff8e8f);
   --success: light-dark(#00722e, #3fbf74);
   --warning: light-dark(#f2a618, #f2a618);
 
@@ -128,6 +131,53 @@
 }
 /* @tokens:end */
 
+/*
+ * Browsers without light-dark() (before Chrome 123, Safari 17.5, Firefox 120) would drop every
+ * declaration above. Give them the light theme. contrast.test.ts checks this block matches.
+ */
+/* @fallback:start */
+@supports not (color: light-dark(white, black)) {
+  .spector-ui {
+    --background: #fbfdfe;
+    --foreground: #0c121a;
+    --card: #ffffff;
+    --card-foreground: #0c121a;
+    --popover: #ffffff;
+    --popover-foreground: #0c121a;
+    --primary: #1b63e0;
+    --primary-hover: #154fba;
+    --primary-foreground: #ffffff;
+    --secondary: #f1f4f7;
+    --secondary-foreground: #0c121a;
+    --muted: #f1f4f7;
+    --muted-foreground: #616a74;
+    --accent: #eef2f7;
+    --accent-foreground: #0c121a;
+    --destructive: #e40014;
+    --destructive-foreground: #ffffff;
+    --destructive-subtle: #fdecec;
+    --destructive-subtle-foreground: #b80010;
+    --success: #00722e;
+    --warning: #f2a618;
+    --border: #dce0e4;
+    --input: #8c949d;
+    --ring: #1b63e0;
+    --status-verified: #00722e;
+    --status-verified-bg: #e6f4ec;
+    --status-verified-fg: #00722e;
+    --status-review: #f2a618;
+    --status-review-bg: #fdf3df;
+    --status-review-fg: #8a5300;
+    --status-problem: #e40014;
+    --status-problem-bg: #fdecec;
+    --status-problem-fg: #b80010;
+    --status-unchecked: #7b848e;
+    --status-unchecked-bg: #eef1f4;
+    --status-unchecked-fg: #4f5862;
+  }
+}
+/* @fallback:end */
+
 /* In the base layer so utilities on the same element (e.g. a tooltip's text-background) still win. */
 @layer base {
   .spector-ui {
@@ -137,7 +187,11 @@
   }
 }
 
-/* Force a theme on a subtree (the design page uses these); otherwise the OS decides. */
+/*
+ * Force a theme; otherwise the OS decides. Only a class on <html> or <body> also reaches portalled
+ * overlays (tooltips, menus, dialogs render at the end of <body>); a class on a wrapper or on the
+ * scope element itself affects that subtree only. The design page's switch sets it on <html>.
+ */
 .spector-ui.light,
 .light .spector-ui {
   color-scheme: light;
@@ -165,6 +219,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-subtle: var(--destructive-subtle);
+  --color-destructive-subtle-foreground: var(--destructive-subtle-foreground);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-input: var(--input);
@@ -240,6 +296,51 @@ body {
     left: 0;
     height: max(100%, 44px);
     transform: translateY(-50%);
+  }
+}
+
+/*
+ * The 2026 components' touch target: at least 44 × 44px, centred on the control, without changing
+ * how it looks (WCAG 2.5.8 and the 44px rule in the constraints). Ink & Glass's touch-target above
+ * only guarantees the height; it stays as it is until U6 so old screens don't change.
+ * ui.test.tsx reads this rule and fails if either side drops below 44px.
+ */
+@utility tap-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* Sheets slide in from their side. Reduced motion collapses this to an instant change (below). */
+@keyframes sheet-in-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sheet-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+@keyframes sheet-in-bottom {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
   }
 }
 

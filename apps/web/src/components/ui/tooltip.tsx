@@ -1,6 +1,6 @@
 "use client";
 
-import { clsx } from "clsx";
+import { cn } from "@/lib/cn";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
 import type { ComponentProps } from "react";
 import { UI_SCOPE } from "./scope";
@@ -19,7 +19,7 @@ export function TooltipContent({ className, sideOffset = 6, children, ...props }
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         sideOffset={sideOffset}
-        className={clsx(
+        className={cn(
           UI_SCOPE,
           "z-50 max-w-64 rounded-[8px] bg-foreground px-2.5 py-1.5 text-xs leading-5 text-background",
           "animate-[fade-in_120ms_ease-out]",

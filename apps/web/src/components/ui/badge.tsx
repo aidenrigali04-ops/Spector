@@ -1,4 +1,4 @@
-import { clsx } from "clsx";
+import { cn } from "@/lib/cn";
 import { CircleCheck, CircleDashed, EqualNot, SearchX, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
@@ -14,7 +14,7 @@ const BADGE_BASE = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text
 
 /** A small non-interactive label, e.g. the mode a run used. Not for citation status: use StatusBadge. */
 export function Badge({ variant = "secondary", className, ...props }: ComponentProps<"span"> & { variant?: BadgeVariant }) {
-  return <span className={clsx(BADGE_BASE, BADGE_VARIANTS[variant], className)} {...props} />;
+  return <span className={cn(BADGE_BASE, BADGE_VARIANTS[variant], className)} {...props} />;
 }
 
 /** The five citation statuses, in the order they are listed everywhere. */
@@ -70,7 +70,7 @@ export type StatusBadgeProps = Omit<ComponentProps<"span">, "children"> & {
 export function StatusBadge({ status, detail, className, ...props }: StatusBadgeProps) {
   const { label, Icon, tone } = STATUS_UI[status];
   return (
-    <span className={clsx(BADGE_BASE, "pl-1.5", tone, className)} data-status={status} {...props}>
+    <span className={cn(BADGE_BASE, "pl-1.5", tone, className)} data-status={status} {...props}>
       <Icon aria-hidden className="size-3.5" strokeWidth={2.25} />
       <span>{label}</span>
       {detail ? <span className="sr-only">: {detail}</span> : null}

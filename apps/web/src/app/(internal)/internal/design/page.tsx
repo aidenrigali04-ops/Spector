@@ -27,6 +27,9 @@ import { Input } from "@/components/ui/input";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { UI_SCOPE } from "@/components/ui/scope";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Card, CardBody, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -37,6 +40,7 @@ import { ChevronDown, Paperclip } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import type { ReactNode } from "react";
+import { ChipDemo } from "./chip-demo";
 import { ThemeToggle } from "./theme-toggle";
 
 export const metadata: Metadata = { title: "Design system", robots: { index: false } };
@@ -62,8 +66,13 @@ const GROUPS: { title: string; names: string[]; pairs?: Record<string, string> }
   },
   {
     title: "Feedback",
-    names: ["destructive", "destructive-foreground", "success", "warning"],
-    pairs: { "destructive-foreground": "destructive", destructive: "background", success: "background" },
+    names: ["destructive", "destructive-foreground", "destructive-subtle", "destructive-subtle-foreground", "success", "warning"],
+    pairs: {
+      "destructive-foreground": "destructive",
+      destructive: "background",
+      "destructive-subtle-foreground": "destructive-subtle",
+      success: "background",
+    },
   },
   {
     title: "Lines and focus",
@@ -199,7 +208,7 @@ export default function DesignPage() {
             </div>
           </Section>
 
-          <Section title="Button" note="Hover and focus are forced on in their columns. Every size keeps a 44px touch target.">
+          <Section title="Button" note="Hover and focus are forced on in their columns. Every size, icon included, has a 44 × 44px touch target; the visible size stays as shown.">
             <StateTable
               rows={(["primary", "secondary", "outline", "ghost", "destructive", "link"] as const).map((v) => ({
                 label: v,
@@ -360,6 +369,62 @@ export default function DesignPage() {
                 ))}
               </ol>
             </ScrollArea>
+          </Section>
+
+          <Section title="Card" note="A surface with a hairline border and a 10px radius. Header, body and footer are optional.">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>7 citations checked</CardTitle>
+                  <CardDescription>Quick mode · 4 Dec 2026</CardDescription>
+                </CardHeader>
+                <CardBody className="flex flex-wrap gap-2">
+                  <StatusBadge status="verified" />
+                  <StatusBadge status="review" />
+                  <StatusBadge status="mismatch" />
+                </CardBody>
+                <CardFooter>
+                  <Button size="sm" variant="outline">Copy results</Button>
+                  <Button size="sm">Open</Button>
+                </CardFooter>
+              </Card>
+              <Card>
+                <CardBody>A card with only a body: no header, no footer.</CardBody>
+              </Card>
+            </div>
+          </Section>
+
+          <Section title="Chip" note="A compact tag. The × is a real button named “Remove <label>”, with a 44 × 44px target; Delete and Backspace also remove.">
+            <div className="rounded-control border border-border bg-card p-5">
+              <ChipDemo />
+            </div>
+          </Section>
+
+          <Section title="Separator" note="Hairlines. role=separator, with aria-orientation when vertical; decorative ones are hidden.">
+            <div className="flex flex-col gap-4 rounded-control border border-border bg-card p-5 text-sm">
+              <span>Above</span>
+              <Separator />
+              <div className="flex h-6 items-center gap-3">
+                <span>Quick</span>
+                <Separator orientation="vertical" />
+                <span>Federal</span>
+                <Separator orientation="vertical" decorative />
+                <span>7 citations</span>
+              </div>
+            </div>
+          </Section>
+
+          <Section title="Skeleton" note="Placeholders while content loads. They stop pulsing under reduced motion.">
+            <div className="flex flex-col gap-3 rounded-control border border-border bg-card p-5" aria-busy="true">
+              <span className="sr-only">Loading results</span>
+              <Skeleton className="h-5 w-48" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-4/5" />
+              <div className="flex gap-2">
+                <Skeleton className="h-6 w-20 rounded-full" />
+                <Skeleton className="h-6 w-24 rounded-full" />
+              </div>
+            </div>
           </Section>
         </main>
       </div>

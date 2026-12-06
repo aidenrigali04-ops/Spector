@@ -1,4 +1,4 @@
-import { clsx } from "clsx";
+import { cn } from "@/lib/cn";
 import { Slot } from "radix-ui";
 import type { ComponentProps } from "react";
 import { FOCUS_RING } from "./scope";
@@ -15,7 +15,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   link: "text-primary underline-offset-4 hover:underline",
 };
 
-// Every size keeps a 44px touch target (touch-target utility in globals.css) without looking bigger.
+// Every size keeps a 44 × 44px touch target (tap-target utility in globals.css) without looking bigger.
 const SIZES: Record<ButtonSize, string> = {
   sm: "h-8 gap-1.5 px-3 text-[13px]",
   md: "h-10 gap-2 px-4 text-sm",
@@ -28,8 +28,8 @@ export function buttonClasses({
   size = "md",
   className,
 }: { variant?: ButtonVariant; size?: ButtonSize; className?: string } = {}) {
-  return clsx(
-    "touch-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-control font-medium whitespace-nowrap",
+  return cn(
+    "tap-target inline-flex shrink-0 cursor-pointer items-center justify-center rounded-control font-medium whitespace-nowrap",
     "transition-colors select-none disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
     "[&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
     FOCUS_RING,
@@ -42,7 +42,7 @@ export function buttonClasses({
 export type ButtonProps = ComponentProps<"button"> & {
   /** primary: the one main action on a surface. Default primary. */
   variant?: ButtonVariant;
-  /** sm 32px, md 40px, lg 44px, icon 40px square; all keep a 44px touch target. Default md. */
+  /** Visible height: sm 32px, md 40px, lg 44px, icon 40px square. Every size has a 44 × 44px touch target. Default md. */
   size?: ButtonSize;
   /** Render the single child (e.g. a Next.js Link) with the button's styles instead of a <button>. */
   asChild?: boolean;

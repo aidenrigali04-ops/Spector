@@ -1,4 +1,4 @@
-import { clsx } from "clsx";
+import { cn } from "@/lib/cn";
 import type { ComponentProps } from "react";
 import { FIELD_CLASSES } from "./input";
 
@@ -13,7 +13,7 @@ export function Textarea({ invalid, className, rows = 4, ...props }: TextareaPro
     <textarea
       rows={rows}
       aria-invalid={invalid || props["aria-invalid"] || undefined}
-      className={clsx(FIELD_CLASSES, "min-h-20 px-3 py-2.5 leading-6", className)}
+      className={cn(FIELD_CLASSES, "min-h-20 px-3 py-2.5 leading-6", className)}
       {...props}
     />
   );
