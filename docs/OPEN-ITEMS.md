@@ -20,7 +20,16 @@ Keep this file current: add an entry whenever a review finding is left open, and
 | Case-name check (Task 10b) | Built and reviewed (passed on the fourth round) |
 | Start and stream routes | Built and reviewed |
 | Live run screen (Task 12) | Built and reviewed (old look; being restyled) |
-| New look, layout, composer, modes, status words | In progress (`docs/superpowers/plans/2026-12-06-phase-a-ui-ux-pass.md`): U1 (design foundation), U2 (status words, modes), U3 (layout, at `/internal/new`) U4 (composer), U5 (results) and U6 (cleanup; the new look is the home page) done and reviewed. One U6 fix is in flight: retired model names still travel in the check's data stream, unseen |
+| New look, layout, composer, modes, status words, results screens | Built and reviewed; the new look is the home page |
+| History of checks, checks at their own address, shared frame and navigation | Built and reviewed |
+| Sidebar: flat top list, folding Tools, Firm and Recent, account menu | Built; seen in the browser, covered by the whole-branch review |
+| Shown screens for ten planned modules (sample data under a Preview banner) | Built; one header, width and pill set across the inner pages |
+| Local firm database, local sign-in, roles, audit log | Built and reviewed (local only; refused in production) |
+| Clients, matters, teams, access levels (open to firm, team only, walled) | Built and reviewed, database and screens |
+| Conversation engine: routing, four-part answer, grounding, every citation checked | Built and reviewed; recorded replies only, never run against live models |
+| Stored conversations and chat context behind the wall | Built and reviewed |
+| Chat in the app | Built and reviewed; recorded replies only |
+| Free-access dashboard, sign in and create account screens | In progress |
 
 ## Parked: did not pass review within the limit
 
@@ -179,22 +188,58 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - CourtListener's free limit is 125 requests a day, about five briefs. The bulk-data plan (C12–C15) is not built.
 - Name searches and treatment searches are not cached across runs.
 
+### History and the check store
+
+- Every member with the owner role sees older checks that have no owner recorded. With several owners, all of them do.
+- With the firm database on, if saving a new check fails at the start, the person who started it gets "not found" on their own check.
+- A stale comment sits above `membersOnly` in `signed-in.tsx`.
+
+### Firm database
+
+- The start-up lock is read then written, so two servers starting in the same instant can both get in.
+- Client-name uniqueness is checked by a trigger, so two people creating the same name in the same instant can both succeed.
+- Deleting a matter (server only) deletes its conversations with it.
+- An owner or admin who is not on a matter's team and sets it to Walled loses access at once, with no confirmation.
+- A not-found page answers HTTP 200 once it has started streaming. A walled id and a missing id behave the same.
+- The client list's matter count may be stale right after a matter is created. Not checked.
+- Tests run on the local database only, never on hosted Postgres.
+
+### Conversation
+
+- In sample mode an answer's sources are checked against recorded data only. A case outside the recordings reads "Needs review", including an invented one that a live look-up would mark "Not found".
+- Stopping an answer cannot interrupt the wait between retries of the overruled-or-questioned check; it stops at the next request.
+- An attached document is held in the browser's memory. After a reload, later questions go without it until it is attached again.
+- No screen starts a chat on a matter yet. The matter fact sheet, memory and "Remember this" are not built.
+- The shape of the chat context is written out twice, in the database package and the engine.
+- Conversations are kept until deleted. Nothing is deleted automatically yet.
+
+### Inner pages
+
+- On a narrow window (about 1024px) Invoicing's Work column wraps to three lines.
+- The sidebar has no Search, Help, Language or Usage: nothing exists behind them yet.
+
 ## Not started
 
-In the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector-platform-roadmap.md`):
+Left from the plans in progress:
 
-1. UI and UX pass: new look, layout, composer with chips, modes, status words, citator statement.
-2. Groundwork: local database stack (needs the owner's approval of a Docker download), the single AI gateway, audit log and AI work log, sign-in, seed data.
-3. Shared core: firms, roles, clients, matters, walls, documents, search.
-4. Chat with Verify inside it; verification record, sign-off and export; opposing-filing mode; work log view.
-5. CRM, client onboarding, white-label portal.
-6. Docs with live co-editing, and templates; agents and review tables; agreements, invoicing and calendar; meetings and messages; Word and Outlook add-ins; the marketing site.
-7. Go-live: hosted database and app, production AI account, security review, real providers.
+- Usable basics (`docs/superpowers/plans/2026-12-06-phase-a2-usable-basics.md`): delete a check and 30-day retention, a real stop ("Stop check"), report and copy summary, settings, "What Spector checks" with "Where your text goes", the browser pass.
+- Foundation (`docs/superpowers/plans/2026-12-06-foundation-skeleton.md`): checks filed to matters in the firm database, the matter fact sheet, memory, conversation tests and browser pass.
+- The whole-branch review of everything since the UI pass.
+- A running cost count with a hard stop, then the first paid runs: live checks on real briefs and the accuracy sample.
+
+Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector-platform-roadmap.md`):
+
+1. Groundwork: local database stack (Docker Desktop), the single AI gateway, AI work log, real sign-in and accounts, seed data.
+2. Shared core: documents, search.
+3. Chat with Verify: verification record, sign-off and export; opposing-filing mode; work log view.
+4. CRM, client onboarding, white-label portal, own signing.
+5. Docs with live co-editing, and templates; agents and review tables; agreements, invoicing and calendar; meetings and messages; Word and Outlook add-ins; the marketing site.
+6. Go-live: hosted database and app, production AI account, security review, real providers.
 
 ## Owed by the owner
 
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
-- A yes for the first paid live test run, on a sample of cases.
+- A go-ahead right before each paid run starts (approved 2026-12-06 at a $30 total cap: live checks on real briefs and the accuracy sample; chat stays on recorded samples).
 - First customers, practice areas and launch states.
 - One licensed attorney to review templates, test labels and site pages.
 - A trademark search on the name.

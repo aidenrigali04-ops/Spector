@@ -36,6 +36,8 @@ Status: adopted by the owner on 2026-12-06. This roadmap takes priority over eve
     - Installed when Phase B reaches the local stack. The owner accepts Docker's terms on first launch.
 11. **The product list is the sixteen modules in the owner's plan** (2026-12-06). See "Product list" below. The shared core is designed once, for all sixteen.
 12. **The UI fixes from Phase A's passes are locked.** See "Locked" under the design rules. No later task, cleanup or restyle reverts them without the owner saying so in chat.
+13. The dashboard is free to open. An account comes into play only when someone creates one: firm areas (clients, matters, chat) ask to sign in; a visitor's checks stay with that browser and move to the account on sign-in (owner, 2026-12-06).
+14. The sidebar follows the owner's Claude sidebar: one flat top list, folding sections with the chevron after the label, a one-line account row whose menu opens upward. Where Spector differs it keeps its own: an outlined New check, a status line under each recent check (owner, 2026-12-06).
 
 ## What already exists
 
