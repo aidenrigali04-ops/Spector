@@ -6,8 +6,10 @@ import { extendTailwindMerge } from "tailwind-merge";
 const twMerge = extendTailwindMerge({
   extend: {
     theme: {
-      radius: ["control"],
+      radius: ["control", "composer", "menu", "menu-item"],
+      shadow: ["float", "halo"],
       tracking: ["headline"],
+      text: ["display", "title", "body", "small", "caption"],
     },
   },
 });

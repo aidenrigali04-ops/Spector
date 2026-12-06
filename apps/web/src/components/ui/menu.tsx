@@ -3,7 +3,7 @@
 import { cn } from "@/lib/cn";
 import { Check } from "lucide-react";
 import { DropdownMenu as MenuPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { UI_SCOPE } from "./scope";
 
 /**
@@ -15,6 +15,19 @@ export const MenuTrigger = MenuPrimitive.Trigger;
 export const MenuGroup = MenuPrimitive.Group;
 export const MenuRadioGroup = MenuPrimitive.RadioGroup;
 
+/**
+ * The floating surface shared by menus and the composer's slash listbox, so they read as one family:
+ * 12px outer radius, a hairline, the float shadow.
+ */
+export const MENU_SURFACE = "rounded-menu border border-border bg-popover p-1.5 text-popover-foreground shadow-float";
+
+/**
+ * A rich row (title over a one-line description): 10px vertical and 12px horizontal padding, 10px radius,
+ * a quiet tint when active. The surface's 6px padding (p-1.5) is geometry: it insets the 10px rows
+ * concentrically inside the 12px radius (12 - 6 = 6 ≈ the row radius's visual gap).
+ */
+export const MENU_ROW = "flex min-h-11 items-start gap-3 rounded-menu-item px-3 py-2.5 text-left";
+
 export function MenuContent({ className, sideOffset = 6, align = "start", ...props }: ComponentProps<typeof MenuPrimitive.Content>) {
   return (
     <MenuPrimitive.Portal>
@@ -23,8 +36,8 @@ export function MenuContent({ className, sideOffset = 6, align = "start", ...pro
         align={align}
         className={cn(
           UI_SCOPE,
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto rounded-control border border-border bg-popover p-1 text-popover-foreground",
-          "shadow-[0_8px_24px_rgb(12_18_26/0.08)] animate-[fade-in_120ms_ease-out]",
+          MENU_SURFACE,
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto animate-[fade-in_120ms_ease-out]",
           className,
         )}
         {...props}
@@ -71,4 +84,63 @@ export function MenuLabel({ className, ...props }: ComponentProps<typeof MenuPri
 
 export function MenuSeparator({ className, ...props }: ComponentProps<typeof MenuPrimitive.Separator>) {
   return <MenuPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />;
+}
+
+type RichContent = {
+  /** The row's name. */
+  title: string;
+  /** One line under the name. */
+  description?: string;
+  /** Before the text, e.g. an upload icon. Hidden from screen readers. */
+  icon?: ReactNode;
+};
+
+function RichText({ title, description }: RichContent) {
+  return (
+    <span className="flex min-w-0 flex-1 flex-col">
+      <span className="text-small font-medium">{title}</span>
+      {description ? <span className="text-caption text-muted-foreground">{description}</span> : null}
+    </span>
+  );
+}
+
+const RICH_ITEM = cn(ITEM, MENU_ROW, "sm:min-h-11 [&_svg]:mt-0.5");
+
+/** A rich menu item: an icon, a title and a one-line description, e.g. "Upload a file". */
+export function MenuRichItem({
+  title,
+  description,
+  icon,
+  className,
+  ...props
+}: Omit<ComponentProps<typeof MenuPrimitive.Item>, "children" | "title"> & RichContent) {
+  return (
+    <MenuPrimitive.Item className={cn(RICH_ITEM, className)} {...props}>
+      {icon ? (
+        <span aria-hidden className="flex text-muted-foreground">
+          {icon}
+        </span>
+      ) : null}
+      <RichText title={title} description={description} />
+    </MenuPrimitive.Item>
+  );
+}
+
+/** A rich radio item: a check mark column (shown on the selected one), a title and a one-line description. */
+export function MenuRichRadioItem({
+  title,
+  description,
+  className,
+  ...props
+}: Omit<ComponentProps<typeof MenuPrimitive.RadioItem>, "children" | "title"> & Omit<RichContent, "icon">) {
+  return (
+    <MenuPrimitive.RadioItem className={cn(RICH_ITEM, className)} {...props}>
+      <span aria-hidden className="flex size-4 shrink-0">
+        <MenuPrimitive.ItemIndicator className="flex">
+          <Check className="text-primary" />
+        </MenuPrimitive.ItemIndicator>
+      </span>
+      <RichText title={title} description={description} />
+    </MenuPrimitive.RadioItem>
+  );
 }

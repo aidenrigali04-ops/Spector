@@ -24,7 +24,18 @@ import {
   SheetTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Menu, MenuContent, MenuItem, MenuLabel, MenuRadioGroup, MenuRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import {
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuRichItem,
+  MenuRichRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "@/components/ui/menu";
 import { UI_SCOPE } from "@/components/ui/scope";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardBody, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,9 +45,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { contrastRatio, parseDesignTokens } from "@/lib/contrast";
+import { SPACE_SCALE, TYPE_SCALE } from "@/lib/design-scale";
 import { sampleRunEvents } from "@/lib/sample-run";
 import { Badge, reduceRun } from "@spector/core";
-import { ChevronDown, Paperclip } from "lucide-react";
+import { ChevronDown, FileUp, Paperclip } from "lucide-react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import type { ReactNode } from "react";
@@ -391,6 +403,74 @@ export default function DesignPage() {
               <Card>
                 <CardBody>A card with only a body: no header, no footer.</CardBody>
               </Card>
+            </div>
+          </Section>
+
+          <Section
+            title="Spacing scale"
+            note="A 4px base with these steps only. 8 inside a group, 16 between groups on one surface, 24–32 between surfaces, 48–64 around a page's first block. An arbitrary value only where a component's geometry needs one, with a comment."
+          >
+            <ul className="flex flex-col gap-3 rounded-control border border-border bg-card p-5">
+              {SPACE_SCALE.map((s) => (
+                <li key={s.px} className="grid grid-cols-[3rem_4rem_1fr] items-center gap-4">
+                  <span className="text-small font-medium tabular-nums">{s.px}px</span>
+                  <span aria-hidden className="h-3 rounded-full bg-primary" style={{ width: s.px }} />
+                  <span className="text-small text-muted-foreground">
+                    <code className="text-foreground">*-{s.step}</code> {s.use}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section title="Type scale" note="Five sizes, no others. Each surface has one most-prominent element; labels, hints and status lines stay small or caption.">
+            <ul className="flex flex-col gap-4 rounded-control border border-border bg-card p-5">
+              {TYPE_SCALE.map((t) => (
+                <li key={t.name} className="flex flex-col gap-1">
+                  <span className={`${t.className} ${t.name === "Display" ? "font-serif font-medium tracking-tight" : t.name === "Title" ? "font-medium tracking-headline" : ""}`}>
+                    {t.name} · {t.px}px
+                  </span>
+                  <span className="text-caption text-muted-foreground">
+                    <code>{t.className}</code> {t.use}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+
+          <Section
+            title="Floating surfaces"
+            note="Depth only for things that float: the composer bar (rounded-composer, 26px), menus and the slash listbox (rounded-menu, 12px; rows rounded-menu-item, 10px), all with shadow-float. Focus within the composer adds shadow-halo over a --ring edge. Everything else stays flat with hairlines."
+          >
+            <div className="flex flex-col gap-6 rounded-control border border-border bg-background p-5">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <div className="flex h-24 flex-1 items-end justify-between rounded-composer border border-border bg-card p-2 shadow-float">
+                  <span className="px-3 pb-2 text-sm text-muted-foreground">Composer at rest</span>
+                  <span aria-hidden className="size-9 rounded-full bg-primary" />
+                </div>
+                <div className="flex h-24 flex-1 items-end justify-between rounded-composer border border-ring bg-card p-2 shadow-halo">
+                  <span className="px-3 pb-2 text-sm text-muted-foreground">Focus within (halo)</span>
+                  <span aria-hidden className="size-9 rounded-full bg-primary" />
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Menu>
+                  <MenuTrigger asChild>
+                    <Button variant="outline">
+                      Rich menu: Quick <ChevronDown aria-hidden />
+                    </Button>
+                  </MenuTrigger>
+                  <MenuContent className="w-[300px]">
+                    <MenuRadioGroup aria-label="Mode" value="quick">
+                      <MenuRichRadioItem value="quick" title="Quick" description="Checks every citation" />
+                      <MenuRichRadioItem value="thorough" title="Thorough" description="Adds a second opinion on every citation" />
+                    </MenuRadioGroup>
+                    <MenuSeparator />
+                    <MenuRichItem icon={<FileUp />} title="Upload a file" description="PDF, Word, text or a photo, up to 4 MB" />
+                  </MenuContent>
+                </Menu>
+                <span className="text-sm text-muted-foreground">MenuRichRadioItem and MenuRichItem: a title over a one-line description.</span>
+              </div>
             </div>
           </Section>
 

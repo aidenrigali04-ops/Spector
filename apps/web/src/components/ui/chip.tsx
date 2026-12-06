@@ -2,23 +2,29 @@
 
 import { cn } from "@/lib/cn";
 import { X } from "lucide-react";
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
+import type { ComponentProps, KeyboardEvent, ReactNode, Ref } from "react";
 import { FOCUS_RING } from "./scope";
 
 export type ChipProps = Omit<ComponentProps<"span">, "children"> & {
   /** The visible text, also used in the remove button's name ("Remove <label>"). */
   label: string;
+  /** Shown after the label and never truncated, e.g. a file's size; a long label is cut instead. */
+  detail?: string;
   /** Shown before the label, e.g. a file icon. Hidden from screen readers. */
   icon?: ReactNode;
   /** When given, the chip shows a remove button that calls it. */
   onRemove?: () => void;
+  /** The remove button's name when it should differ from "Remove <label>", e.g. "Remove brief.pdf" for "brief.pdf · 2 MB". */
+  removeLabel?: string;
+  /** A ref to the remove button, e.g. to move focus between chips. */
+  removeRef?: Ref<HTMLButtonElement>;
 };
 
 /**
  * A compact tag, e.g. an attached document. The remove button is a real button (Tab, then Enter or
  * Space), also answers Delete and Backspace, and has a 44 × 44px touch target.
  */
-export function Chip({ label, icon, onRemove, className, ...props }: ChipProps) {
+export function Chip({ label, detail, icon, onRemove, removeLabel, removeRef, className, ...props }: ChipProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
@@ -28,7 +34,7 @@ export function Chip({ label, icon, onRemove, className, ...props }: ChipProps) 
   return (
     <span
       className={cn(
-        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-border bg-secondary pl-2.5 text-[13px] leading-5 text-secondary-foreground",
+        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-border bg-secondary pl-2.5 text-small text-secondary-foreground",
         onRemove ? "pr-0.5" : "pr-2.5",
         className,
       )}
@@ -40,10 +46,13 @@ export function Chip({ label, icon, onRemove, className, ...props }: ChipProps) 
         </span>
       ) : null}
       <span className="truncate">{label}</span>
+      {/* The leading space is trimmed by the flex layout but keeps the text readable as one string. */}
+      {detail ? <span className="shrink-0 text-muted-foreground">{` · ${detail}`}</span> : null}
       {onRemove ? (
         <button
+          ref={removeRef}
           type="button"
-          aria-label={`Remove ${label}`}
+          aria-label={removeLabel ?? `Remove ${label}`}
           onClick={onRemove}
           onKeyDown={onKeyDown}
           className={cn(

@@ -243,6 +243,40 @@
   --tracking-headline: -0.035em;
   /* Buttons, cards and inputs: rounded-control. */
   --radius-control: 10px;
+  /*
+   * Type scale: these five sizes only (lib/design-scale.ts, shown on /internal/design).
+   *   text-display  32px  the first-run greeting only (display serif)
+   *   text-title    18px  section and dialog titles, weight 500
+   *   text-body     16px  content, the composer's input (16px also stops iOS zooming the field)
+   *   text-small    14px  secondary: menu rows, chips, controls, hints (muted when it describes)
+   *   text-caption  12px  captions: status lines, descriptions under a menu row (muted)
+   */
+  --text-display: 2rem;
+  --text-display--line-height: 2.5rem;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.75rem;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.25rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  /*
+   * Spacing scale: Tailwind's 4px base (--spacing), steps 1, 2, 3, 4, 6, 8, 12, 16 only
+   * = 4, 8, 12, 16, 24, 32, 48, 64px. 8 inside a group, 16 between groups on one surface,
+   * 24-32 between surfaces, 48-64 around a page's first block. An arbitrary value is allowed
+   * only where a component's geometry needs it, with a comment saying why.
+   */
+
+  /* The composer bar: one pill-shaped surface (rounded-composer). */
+  --radius-composer: 26px;
+  /* Floating menus and the slash listbox (rounded-menu), and their rows (rounded-menu-item). */
+  --radius-menu: 12px;
+  --radius-menu-item: 10px;
+  /* Depth, used sparingly: only floating things (the composer, menus, the listbox). Everything else is flat with hairlines. */
+  --shadow-float: 0 1px 2px rgb(12 18 26 / 0.04), 0 6px 20px rgb(12 18 26 / 0.07);
+  /* The composer's focus-within halo: a soft primary ring outside its --ring edge, plus the float shadow. */
+  --shadow-halo: 0 0 0 4px color-mix(in srgb, var(--ring) 22%, transparent), 0 1px 2px rgb(12 18 26 / 0.04), 0 6px 20px rgb(12 18 26 / 0.07);
 }
 
 @theme inline {

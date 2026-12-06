@@ -12,6 +12,8 @@ export interface ChatColumnProps {
   empty: boolean;
   /** The one line over the centred composer. */
   prompt?: string;
+  /** Replaces `prompt` with richer first-run content (greeting, mark and line). */
+  intro?: ReactNode;
   /** Under the composer: start errors, hints. Announced politely. */
   notice?: ReactNode;
   className?: string;
@@ -22,27 +24,29 @@ export interface ChatColumnProps {
  * composer keeps its place in the tree in both layouts, so it never remounts (or loses focus) when the
  * first check starts.
  */
-export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PROMPT, notice, className }: ChatColumnProps) {
+export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PROMPT, intro, notice, className }: ChatColumnProps) {
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div
         className={cn(
           "flex min-h-0 flex-col items-center px-4 md:px-6",
-          empty ? "flex-1 justify-end pb-5" : "flex-1 overflow-y-auto",
+          empty ? "flex-1 justify-end pt-12 pb-8" : "flex-1 overflow-y-auto",
         )}
       >
-        <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-4 py-6")}>
-          {empty ? (
+        <div className={cn("flex w-full max-w-[760px] flex-col", empty ? "" : "gap-6 py-6")}>
+          {empty && intro ? (
+            intro
+          ) : empty ? (
             <p className="text-center text-xl leading-8 font-medium tracking-headline text-balance md:text-2xl">{prompt}</p>
           ) : (
             children
           )}
         </div>
       </div>
-      <div className={cn("flex flex-col items-center px-4 md:px-6", empty ? "flex-1 justify-start pb-[12vh]" : "pt-2 pb-4")}>
+      <div className={cn("flex flex-col items-center px-4 md:px-6", empty ? "flex-1 justify-start pb-16" : "pt-2 pb-4")}>
         <div className="flex w-full max-w-[760px] flex-col gap-2">
           {composer}
-          <div aria-live="polite" className="min-h-6 text-sm leading-6">
+          <div aria-live="polite" className="min-h-6 max-w-prose text-small">
             {notice}
           </div>
         </div>

@@ -1,0 +1,455 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CheckInput } from "@/lib/check-session";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { usePersistentState } from "@/lib/use-persistent-state";
+import { Composer, MODE_KEY, type ComposerProps } from "./composer";
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView ??= () => {};
+  Element.prototype.hasPointerCapture ??= () => false;
+});
+
+/** usePersistentState keeps an in-memory copy beside localStorage; put the mode back to its default. */
+function ResetMode() {
+  const [, set] = usePersistentState(MODE_KEY, "quick");
+  set("quick");
+  return null;
+}
+
+beforeEach(() => {
+  const host = document.createElement("div");
+  const r = createRoot(host);
+  act(() => r.render(<ResetMode />));
+  act(() => r.unmount());
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  root = undefined;
+});
+
+type Start = (input: CheckInput) => Promise<boolean>;
+
+function mount(props: Partial<ComposerProps> = {}) {
+  const onStart = vi.fn<Start>(async () => true);
+  const onStop = vi.fn();
+  const all: ComposerProps = { onStart, onStop, starting: false, running: false, ...props };
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const render = (p: ComposerProps) =>
+    act(() =>
+      root!.render(
+        <TooltipProvider>
+          <Composer {...p} />
+        </TooltipProvider>,
+      ),
+    );
+  render(all);
+  return { onStart: (props.onStart as typeof onStart | undefined) ?? onStart, onStop, rerender: (p: Partial<ComposerProps>) => render({ ...all, ...p }) };
+}
+
+const field = () => document.querySelector<HTMLTextAreaElement>("textarea")!;
+const button = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>("button")].find(
+    (b) => b.getAttribute("aria-label") === name || b.textContent?.trim() === name,
+  );
+const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
+
+function type(value: string) {
+  const el = field();
+  act(() => {
+    el.focus();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function press(key: string, init: KeyboardEventInit = {}, el: Element = field()) {
+  const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+  act(() => {
+    el.dispatchEvent(e);
+  });
+  return e;
+}
+
+function paste(text: string) {
+  const e = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+  act(() => {
+    field().focus();
+    field().dispatchEvent(e);
+  });
+  return e;
+}
+
+function sized(name: string, bytes: number, kind = "application/pdf") {
+  const f = new File(["x"], name, { type: kind });
+  Object.defineProperty(f, "size", { value: bytes });
+  return f;
+}
+
+function choose(files: File[]) {
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { value: files, configurable: true });
+  act(() => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+/** Opens the Mode menu from the keyboard and picks a mode. */
+async function pickMode(name: "Quick" | "Thorough") {
+  const trigger = [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith("Mode: "))!;
+  act(() => trigger.focus());
+  press("Enter", {}, trigger);
+  await flush();
+  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find((i) => i.textContent?.startsWith(name))!;
+  act(() => item.click());
+  await flush();
+}
+
+const longBrief = () => Array.from({ length: 450 }, (_, i) => `word${i}`).join(" ");
+const status = () => document.querySelector('[data-testid="composer-status"]')?.textContent;
+
+describe("pasting", () => {
+  it("turns a long paste into a chip instead of filling the input", () => {
+    mount();
+    const e = paste(longBrief());
+    expect(e.defaultPrevented).toBe(true);
+    expect(field().value).toBe("");
+    expect(document.body.textContent).toContain("Pasted text · 450 words");
+    expect(button("Remove pasted text")).toBeDefined();
+  });
+
+  it("leaves a short paste to the input", () => {
+    mount();
+    const e = paste("A short question");
+    expect(e.defaultPrevented).toBe(false);
+    expect(document.body.textContent).not.toContain("Pasted text");
+  });
+
+  it("never writes a pasted brief to storage", () => {
+    mount();
+    const text = longBrief();
+    paste(text);
+    type("typed note");
+    const stored = JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage });
+    expect(stored).not.toContain("word10");
+  });
+});
+
+describe("chips", () => {
+  it("returns focus to the input when the last chip is removed", () => {
+    mount();
+    paste(longBrief());
+    const remove = button("Remove pasted text")!;
+    act(() => {
+      remove.focus();
+      remove.click();
+    });
+    expect(document.body.textContent).not.toContain("Pasted text ·");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("shows an attached file's name and size, removable by name", () => {
+    mount();
+    choose([sized("brief.pdf", 1.5 * 1024 * 1024)]);
+    expect(document.body.textContent).toContain("brief.pdf · 1.5 MB");
+    expect(button("Remove brief.pdf")).toBeDefined();
+  });
+
+  it("lays chips out with at least an 8px gap", () => {
+    mount();
+    paste(longBrief());
+    expect(document.querySelector('[data-testid="context-chips"]')?.className).toMatch(/\bgap-2\b/);
+  });
+});
+
+describe("files", () => {
+  it("refuses a 5 MB file with the exact copy and starts nothing", async () => {
+    const { onStart } = mount();
+    choose([sized("huge.pdf", 5 * 1024 * 1024)]);
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Files up to 4 MB for now");
+    expect(document.body.textContent).not.toContain("huge.pdf");
+    press("Enter");
+    await flush();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it("accepts a file dropped anywhere on the page", () => {
+    mount();
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [sized("dropped.pdf", 2048)] } });
+    act(() => {
+      document.body.dispatchEvent(drop);
+    });
+    expect(drop.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toContain("dropped.pdf · 2 KB");
+  });
+
+  it("checks an attached file in the chosen mode", async () => {
+    const { onStart } = mount();
+    const f = sized("brief.pdf", 2048);
+    choose([f]);
+    await pickMode("Thorough");
+    act(() => button("Send")!.click());
+    await flush();
+    expect(onStart).toHaveBeenCalledWith({ file: f, mode: "thorough" });
+    expect(document.body.textContent).not.toContain("brief.pdf ·");
+  });
+});
+
+describe("the slash menu", () => {
+  it("follows the combobox pattern: '/' opens, arrows move, Esc closes and keeps the text", () => {
+    mount();
+    const el = field();
+    expect(el.getAttribute("role")).toBe("combobox");
+    expect(el.getAttribute("aria-expanded")).toBe("false");
+    type("/");
+    expect(el.getAttribute("aria-expanded")).toBe("true");
+    const listbox = document.getElementById(el.getAttribute("aria-controls")!)!;
+    expect(listbox.getAttribute("role")).toBe("listbox");
+    const options = [...listbox.querySelectorAll('[role="option"]')];
+    expect(options.map((o) => o.textContent)).toEqual(["/cite-checkCheck the citations in this draft"]);
+    expect(el.getAttribute("aria-activedescendant")).toBe(options[0]!.id);
+    expect(options[0]!.getAttribute("aria-selected")).toBe("true");
+    const down = press("ArrowDown");
+    expect(down.defaultPrevented).toBe(true);
+    expect(el.getAttribute("aria-activedescendant")).toBe(options[0]!.id);
+    press("Escape");
+    expect(el.getAttribute("aria-expanded")).toBe("false");
+    expect(el.value).toBe("/");
+    expect(document.activeElement).toBe(el);
+  });
+
+  it("filters as you type", () => {
+    mount();
+    type("/cite");
+    expect(field().getAttribute("aria-expanded")).toBe("true");
+    type("/nothing");
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("Enter picks /cite-check; with nothing attached it asks for a document and keeps focus", async () => {
+    const { onStart } = mount();
+    type("/ci");
+    press("Enter");
+    await flush();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+    expect(document.body.textContent).toContain("Add a file or paste a brief to check.");
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("Enter picks /cite-check; with a brief attached it starts the check", async () => {
+    const { onStart } = mount();
+    const text = longBrief();
+    paste(text);
+    type("/");
+    press("Enter");
+    await flush();
+    expect(onStart).toHaveBeenCalledWith({ text, name: "Pasted text", mode: "quick" });
+  });
+});
+
+describe("sending", () => {
+  it("Enter sends and Shift+Enter doesn't", async () => {
+    const { onStart } = mount();
+    const brief = "See 410 U.S. 113 and 505 U.S. 833.";
+    type(brief);
+    const shift = press("Enter", { shiftKey: true });
+    expect(shift.defaultPrevented).toBe(false);
+    await flush();
+    expect(onStart).not.toHaveBeenCalled();
+    const enter = press("Enter");
+    expect(enter.defaultPrevented).toBe(true);
+    await flush();
+    expect(onStart).toHaveBeenCalledWith({ text: brief, mode: "quick" });
+    expect(field().value).toBe("");
+  });
+
+  it("keeps the input when the check doesn't start", async () => {
+    const { onStart } = mount({ onStart: vi.fn<Start>(async () => false) });
+    type("See 410 U.S. 113 and 505 U.S. 833.");
+    press("Enter");
+    await flush();
+    expect(onStart).toHaveBeenCalled();
+    expect(field().value).toBe("See 410 U.S. 113 and 505 U.S. 833.");
+  });
+
+  it("answers a question honestly and offers to check its citations", async () => {
+    const { onStart } = mount();
+    type("Is 410 U.S. 113 still good law?");
+    press("Enter");
+    await flush();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Answers aren't open yet. Spector can check the citations in a brief.");
+    act(() => button("Check 1 citation")!.click());
+    await flush();
+    expect(onStart).toHaveBeenCalledWith({ text: "Is 410 U.S. 113 still good law?", mode: "quick" });
+  });
+
+  it("offers no check for a question without citations", async () => {
+    mount();
+    type("What is a tort?");
+    press("Enter");
+    await flush();
+    expect(document.body.textContent).toContain("Answers aren't open yet.");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.startsWith("Check "))).toBe(false);
+  });
+
+  it("disables Send with a reason when there is nothing to send", () => {
+    mount();
+    const send = button("Send")!;
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    const reason = document.getElementById(send.getAttribute("aria-describedby")!.split(" ")[0]!);
+    expect(reason?.textContent).toBe("Type a message, paste a brief or add a file to send.");
+    type("hello");
+    expect(send.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("Up in an empty input restores the last message", async () => {
+    mount();
+    type("What is a tort?");
+    press("Enter");
+    await flush();
+    expect(field().value).toBe("");
+    const up = press("ArrowUp");
+    expect(up.defaultPrevented).toBe(true);
+    expect(field().value).toBe("What is a tort?");
+  });
+});
+
+describe("the mode and the status line", () => {
+  it("is a quiet chip opening a Mode menu with each mode's hint and a check on the selected one", async () => {
+    mount();
+    const trigger = button("Mode: Quick")!;
+    expect(trigger.textContent).toBe("Quick");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    act(() => trigger.focus());
+    press("Enter", {}, trigger);
+    await flush();
+    const group = document.querySelector('[role="menu"] [role="group"]')!;
+    expect(group.getAttribute("aria-label")).toBe("Mode");
+    const items = [...group.querySelectorAll('[role="menuitemradio"]')];
+    expect(items.map((i) => i.textContent)).toEqual([
+      "QuickChecks every citation",
+      "ThoroughAdds a second opinion on every citation",
+    ]);
+    expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(document.body.textContent).not.toMatch(/claude|anthropic|lyxe|fyse|sylis|anton/i);
+  });
+
+  it("reflects the chips and the mode", async () => {
+    mount();
+    expect(status()).toBe("Nothing in context · Quick");
+    choose([sized("brief.pdf", 2048)]);
+    expect(status()).toBe("In context: 1 file · Quick");
+    await pickMode("Thorough");
+    expect(status()).toBe("In context: 1 file · Thorough");
+    expect(button("Mode: Thorough")).toBeDefined();
+  });
+
+  it("remembers the mode between visits", async () => {
+    mount();
+    await pickMode("Thorough");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    mount();
+    expect(button("Mode: Thorough")).toBeDefined();
+    expect(status()).toBe("Nothing in context · Thorough");
+  });
+});
+
+describe("the add menu and suggestions", () => {
+  it("offers only what works: Upload a file", async () => {
+    mount();
+    const add = button("Add")!;
+    act(() => add.focus());
+    press("Enter", {}, add);
+    await flush();
+    const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')];
+    expect(items.map((i) => i.textContent)).toEqual(["Upload a filePDF, Word, text or a photo, up to 4 MB"]);
+  });
+
+  it("shows 'Check citations' on first run, which focuses the input with the hint", () => {
+    mount({ firstRun: true });
+    const suggestion = button("Check citations")!;
+    act(() => {
+      suggestion.focus();
+      suggestion.click();
+    });
+    expect(document.activeElement).toBe(field());
+    expect(document.body.textContent).toContain("Add a file or paste a brief to check.");
+  });
+
+  it("shows no suggestions once a conversation exists", () => {
+    mount({ firstRun: false });
+    expect(button("Check citations")).toBeUndefined();
+  });
+});
+
+describe("stopping", () => {
+  it("Esc while a check runs offers to stop following it, truthfully", async () => {
+    const { onStop } = mount({ running: true });
+    press("Escape");
+    await flush();
+    const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!;
+    expect(dialog.textContent).toContain("Stop following this check?");
+    expect(dialog.textContent).toContain("It will finish in the background.");
+    expect(dialog.textContent).not.toMatch(/cancel/i);
+    act(() => button("Stop following")!.click());
+    await flush();
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(field());
+  });
+
+  it("Keep following closes the offer without stopping", async () => {
+    const { onStop } = mount({ running: true });
+    press("Escape");
+    await flush();
+    act(() => button("Keep following")!.click());
+    await flush();
+    expect(onStop).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("Esc does nothing special when no check is running", async () => {
+    mount();
+    press("Escape");
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});
+
+describe("the scales", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const files = ["composer.tsx", "context-chips.tsx", "mode-select.tsx", "slash-menu.tsx", "../shell/first-run.tsx"];
+
+  it("uses only the five type sizes and no arbitrary spacing", () => {
+    for (const f of files) {
+      const src = readFileSync(resolve(here, f), "utf8");
+      expect(src, f).not.toMatch(/\btext-(?:(?:xs|sm|base|lg|xl|2xl|3xl)\b|\[\d)/);
+      expect(src, f).not.toMatch(/\b-?(p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|gap-x|gap-y)-\[/);
+      for (const [, step] of src.matchAll(/\b(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|gap-x|gap-y)-(\d+(?:\.\d)?)\b/g)) {
+        expect(["0", "1", "1.5", "2", "3", "4", "6", "8", "12", "16"], `${f}: ${step}`).toContain(step);
+      }
+    }
+  });
+});

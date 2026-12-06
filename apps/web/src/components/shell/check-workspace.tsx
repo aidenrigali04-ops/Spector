@@ -3,6 +3,8 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { Composer } from "@/components/composer/composer";
+import type { CheckInput } from "@/lib/check-session";
 import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS, NOT_A_CITATOR } from "@spector/core";
@@ -10,14 +12,14 @@ import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
-import { PlaceholderComposer } from "./placeholder-composer";
+import { FirstRunIntro } from "./first-run";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
 
 /**
- * The new chat-first experience at /internal/new: the frame, the run state, the stand-in composer and a
- * plain run card. U4 swaps the composer, U5 the conversation and the preview's Document and Sources tabs.
+ * The new chat-first experience at /internal/new: the frame, the run state, the composer and a plain run
+ * card. U5 swaps the conversation and fills the preview's Document and Sources tabs.
  */
 export function CheckWorkspace() {
   const session = useCheckSession();
@@ -25,8 +27,8 @@ export function CheckWorkspace() {
   const [composerKey, setComposerKey] = useState(0);
   const { run } = session;
 
-  async function send(text: string) {
-    const started = await session.start({ text, mode: "quick" });
+  async function start(input: CheckInput) {
+    const started = await session.start(input);
     // Beside the chat on a wide screen; never as a sheet the person didn't ask for.
     if (started) preview.show("steps");
     return started;
@@ -67,7 +69,18 @@ export function CheckWorkspace() {
     >
       <ChatColumn
         empty={run === null}
-        composer={<PlaceholderComposer key={composerKey} onSend={send} busy={session.starting} />}
+        intro={<FirstRunIntro />}
+        composer={
+          <Composer
+            key={composerKey}
+            onStart={start}
+            starting={session.starting}
+            running={session.phase === "checking" || session.phase === "reconnecting"}
+            // No cancel endpoint: the check finishes on the server; this session stops showing it.
+            onStop={session.reset}
+            firstRun={run === null}
+          />
+        }
         notice={notice}
       >
         {run ? (

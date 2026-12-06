@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { RecentCheck } from "@/lib/check-session";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
+import { FirstRunIntro, partOfDay } from "./first-run";
 import { usePreview, usePreviewState, type PreviewState } from "./preview-state";
 
 let wide = true;
@@ -233,5 +234,17 @@ describe("Sidebar", () => {
     expect(localStorage.getItem("spector:sidebar")).toBe("collapsed");
     // Collapsed, New check stays reachable as a labelled icon button.
     expect(button("New check")).toBeDefined();
+  });
+});
+
+describe("First-run intro", () => {
+  it("greets by local time beside the mark, with the one line, in the empty column", () => {
+    expect([partOfDay(8), partOfDay(13), partOfDay(20)]).toEqual(["Good morning", "Good afternoon", "Good evening"]);
+    mount(<ChatColumn composer={<textarea aria-label="Message Spector" />} empty intro={<FirstRunIntro />} />);
+    const heading = document.querySelector("h2")!;
+    expect(heading.className).toContain("font-serif");
+    expect(heading.querySelector("img")?.getAttribute("alt")).toBe("");
+    expect(heading.textContent).toBe(partOfDay(new Date().getHours()));
+    expect(document.body.textContent).toContain("Paste a brief or add a file to check its citations.");
   });
 });

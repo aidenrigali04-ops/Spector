@@ -1,0 +1,225 @@
+import { describe, expect, it } from "vitest";
+import {
+  ANSWERS_NOT_OPEN_COPY,
+  composerReducer,
+  canSend,
+  checkCitationsLabel,
+  INITIAL_COMPOSER,
+  isLongPaste,
+  LONG_PASTE_CHARS,
+  NEED_DOCUMENT_COPY,
+  oneDocumentCopy,
+  SLASH_COMMANDS,
+  slashMatches,
+  statusLine,
+  submission,
+  type ComposerAction,
+  type ComposerState,
+} from "./composer-state";
+
+const reduce = (actions: ComposerAction[], from: ComposerState = INITIAL_COMPOSER) => actions.reduce(composerReducer, from);
+const file = (name: string, size: number, type = "application/pdf") => new File([new Uint8Array(1)], name, { type });
+function sized(name: string, bytes: number) {
+  const f = file(name, 1);
+  Object.defineProperty(f, "size", { value: bytes });
+  return f;
+}
+const longText = (words: number) => Array.from({ length: words }, (_, i) => `word${i}`).join(" ");
+
+describe("pastes", () => {
+  it("treats a paste over 2,000 characters as long, and 2,000 or fewer as short", () => {
+    expect(LONG_PASTE_CHARS).toBe(2000);
+    expect(isLongPaste("a".repeat(2001))).toBe(true);
+    expect(isLongPaste("a".repeat(2000))).toBe(false);
+  });
+
+  it("turns a long paste into a 'Pasted text · N words' chip, leaving the input alone", () => {
+    const text = longText(400);
+    const s = reduce([{ type: "input", value: "Please check" }, { type: "paste", text }]);
+    expect(s.input).toBe("Please check");
+    expect(s.chips).toHaveLength(1);
+    expect(s.chips[0]).toMatchObject({ kind: "paste", text, label: "Pasted text · 400 words", removeLabel: "Remove pasted text" });
+  });
+
+  it("formats the word count with separators", () => {
+    const s = reduce([{ type: "paste", text: longText(3400) }]);
+    expect(s.chips[0]!.label).toBe("Pasted text · 3,400 words");
+  });
+
+  it("leaves a short paste to the input (the reducer does nothing)", () => {
+    const s = reduce([{ type: "paste", text: "short" }]);
+    expect(s).toEqual(INITIAL_COMPOSER);
+  });
+});
+
+describe("files", () => {
+  it("adds a readable file as a chip with its name and size", () => {
+    const s = reduce([{ type: "addFiles", files: [sized("brief.pdf", 1.5 * 1024 * 1024)] }]);
+    expect(s.chips[0]).toMatchObject({ kind: "file", label: "brief.pdf · 1.5 MB", removeLabel: "Remove brief.pdf" });
+    expect(s.message).toBeNull();
+  });
+
+  it("refuses a 5 MB file with the exact copy and adds nothing", () => {
+    const s = reduce([{ type: "addFiles", files: [sized("big.pdf", 5 * 1024 * 1024)] }]);
+    expect(s.chips).toHaveLength(0);
+    expect(s.message).toEqual({ text: "Files up to 4 MB for now", tone: "error" });
+  });
+
+  it("refuses a file it can't read", () => {
+    const s = reduce([{ type: "addFiles", files: [file("song.mp3", 10, "audio/mpeg")] }]);
+    expect(s.chips).toHaveLength(0);
+    expect(s.message?.text).toBe("song.mp3 can't be read here. Add a PDF, Word file, text file or photo.");
+  });
+
+  it("holds one document per check and says so", () => {
+    const s = reduce([{ type: "addFiles", files: [file("a.pdf", 1), file("b.pdf", 1)] }]);
+    expect(s.chips.map((c) => c.label.split(" · ")[0])).toEqual(["a.pdf"]);
+    expect(s.message).toEqual({ text: oneDocumentCopy("a.pdf"), tone: "error" });
+    expect(oneDocumentCopy("a.pdf")).toBe("One document per check for now. Remove a.pdf to add another.");
+    const t = reduce([{ type: "paste", text: longText(500) }], s);
+    expect(t.chips).toHaveLength(1);
+    expect(t.message?.text).toBe(oneDocumentCopy("a.pdf"));
+  });
+
+  it("removes a chip by id", () => {
+    const s = reduce([{ type: "addFiles", files: [file("a.pdf", 1)] }]);
+    const t = reduce([{ type: "remove", id: s.chips[0]!.id }], s);
+    expect(t.chips).toHaveLength(0);
+  });
+});
+
+describe("the slash menu", () => {
+  it("registers /cite-check, and only it, from one array", () => {
+    expect(SLASH_COMMANDS.map((c) => [c.name, c.description])).toEqual([["/cite-check", "Check the citations in this draft"]]);
+  });
+
+  it("opens on '/', filters as you type, and closes when nothing matches", () => {
+    let s = reduce([{ type: "input", value: "/" }]);
+    expect(s.menu.open).toBe(true);
+    expect(slashMatches(s.input).map((c) => c.id)).toEqual(["cite-check"]);
+    s = reduce([{ type: "input", value: "/cite" }], s);
+    expect(s.menu.open).toBe(true);
+    s = reduce([{ type: "input", value: "/zzz" }], s);
+    expect(s.menu.open).toBe(false);
+    s = reduce([{ type: "input", value: "a /cite" }], s);
+    expect(s.menu.open).toBe(false);
+  });
+
+  it("moves the active option with wrap-around", () => {
+    let s = reduce([{ type: "input", value: "/" }]);
+    expect(s.menu.active).toBe(0);
+    s = reduce([{ type: "menuMove", delta: 1 }], s);
+    expect(s.menu.active).toBe(0); // one option: wraps onto itself
+    s = reduce([{ type: "menuMove", delta: -1 }], s);
+    expect(s.menu.active).toBe(0);
+  });
+
+  it("closes on Esc, keeps the text, and stays closed until the text changes", () => {
+    let s = reduce([{ type: "input", value: "/ci" }, { type: "menuClose" }]);
+    expect(s.menu.open).toBe(false);
+    expect(s.input).toBe("/ci");
+    s = reduce([{ type: "input", value: "/cit" }], s);
+    expect(s.menu.open).toBe(true);
+  });
+
+  it("picking a command clears the command text and closes the menu", () => {
+    const s = reduce([{ type: "input", value: "/cite" }, { type: "pickCommand" }]);
+    expect(s.input).toBe("");
+    expect(s.menu.open).toBe(false);
+  });
+
+  it("asks for a document when /cite-check has nothing to check", () => {
+    const s = reduce([{ type: "input", value: "/" }, { type: "pickCommand" }, { type: "needDocument" }]);
+    expect(NEED_DOCUMENT_COPY).toBe("Add a file or paste a brief to check.");
+    expect(s.message).toEqual({ text: NEED_DOCUMENT_COPY, tone: "hint" });
+  });
+});
+
+describe("what Send does", () => {
+  it("has nothing to send when the input is blank and nothing is attached", () => {
+    expect(canSend(INITIAL_COMPOSER)).toBe(false);
+    expect(submission(INITIAL_COMPOSER)).toEqual({ kind: "none" });
+    expect(canSend(reduce([{ type: "input", value: "   " }]))).toBe(false);
+  });
+
+  it("checks an attached file, in the chosen mode", () => {
+    const f = file("a.pdf", 1);
+    const s = reduce([{ type: "addFiles", files: [f] }, { type: "mode", mode: "thorough" }]);
+    expect(submission(s)).toEqual({ kind: "check", input: { file: f, mode: "thorough" } });
+  });
+
+  it("checks a pasted brief as 'Pasted text'", () => {
+    const text = longText(500);
+    const s = reduce([{ type: "paste", text }]);
+    expect(submission(s)).toEqual({ kind: "check", input: { text, name: "Pasted text", mode: "quick" } });
+  });
+
+  it("checks typed text that looks like a brief", () => {
+    const text = "See 410 U.S. 113 and 505 U.S. 833.";
+    const s = reduce([{ type: "input", value: text }]);
+    expect(submission(s)).toEqual({ kind: "check", input: { text, mode: "quick" } });
+  });
+
+  it("answers a question honestly and counts its citations", () => {
+    const one = reduce([{ type: "input", value: "Is 410 U.S. 113 still good law?" }]);
+    expect(submission(one)).toEqual({ kind: "question", text: "Is 410 U.S. 113 still good law?", citations: 1 });
+    const none = reduce([{ type: "input", value: "What is a tort?" }]);
+    expect(submission(none)).toEqual({ kind: "question", text: "What is a tort?", citations: 0 });
+    expect(ANSWERS_NOT_OPEN_COPY).toBe("Answers aren't open yet. Spector can check the citations in a brief.");
+    expect(checkCitationsLabel(1)).toBe("Check 1 citation");
+    expect(checkCitationsLabel(3)).toBe("Check 3 citations");
+  });
+
+  it("records the reply to a question and clears the input", () => {
+    const s = reduce([{ type: "input", value: "Is 410 U.S. 113 still good law?" }, { type: "asked", text: "Is 410 U.S. 113 still good law?", citations: 1 }]);
+    expect(s.input).toBe("");
+    expect(s.reply).toEqual({ text: "Is 410 U.S. 113 still good law?", citations: 1 });
+    expect(s.lastSent).toBe("Is 410 U.S. 113 still good law?");
+  });
+
+  it("clears the input, chips, reply and message once sent, remembering only typed text", () => {
+    const s = reduce([
+      { type: "input", value: "typed" },
+      { type: "paste", text: longText(500) },
+      { type: "sent" },
+    ]);
+    expect(s.input).toBe("");
+    expect(s.chips).toHaveLength(0);
+    expect(s.reply).toBeNull();
+    expect(s.lastSent).toBe("typed");
+  });
+
+  it("restores the last typed message with Up only when the input is empty", () => {
+    let s = reduce([{ type: "input", value: "hello" }, { type: "sent" }, { type: "restore" }]);
+    expect(s.input).toBe("hello");
+    s = reduce([{ type: "input", value: "other" }, { type: "restore" }], s);
+    expect(s.input).toBe("other");
+  });
+});
+
+describe("the mode and the status line", () => {
+  it("defaults to Quick and switches to Thorough", () => {
+    expect(INITIAL_COMPOSER.mode).toBe("quick");
+    expect(reduce([{ type: "mode", mode: "thorough" }]).mode).toBe("thorough");
+  });
+
+  it("reports only what is in context and the mode", () => {
+    expect(statusLine(INITIAL_COMPOSER)).toBe("Nothing in context · Quick");
+    expect(statusLine(reduce([{ type: "addFiles", files: [file("a.pdf", 1)] }]))).toBe("In context: 1 file · Quick");
+    expect(statusLine(reduce([{ type: "paste", text: longText(500) }, { type: "mode", mode: "thorough" }]))).toBe(
+      "In context: pasted text · Thorough",
+    );
+  });
+
+  it("never names a model or provider", () => {
+    const all = JSON.stringify([statusLine(INITIAL_COMPOSER), SLASH_COMMANDS, ANSWERS_NOT_OPEN_COPY, NEED_DOCUMENT_COPY]);
+    expect(all).not.toMatch(/claude|anthropic|openai|gpt|lyxe|fyse|sylis|anton/i);
+  });
+});
+
+describe("messages", () => {
+  it("clears a message when the person types", () => {
+    const s = reduce([{ type: "addFiles", files: [sized("big.pdf", 5 * 1024 * 1024)] }, { type: "input", value: "x" }]);
+    expect(s.message).toBeNull();
+  });
+});
