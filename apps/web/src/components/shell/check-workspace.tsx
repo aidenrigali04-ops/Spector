@@ -16,6 +16,7 @@ import { useState } from "react";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
+import type { NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
@@ -24,7 +25,7 @@ import { WIDE_QUERY } from "./use-layout";
  * The chat-first experience on the home page: the frame, the run state, the composer, and the
  * conversation (what was sent, then the answer card), with the preview's Document, Sources and Steps tabs.
  */
-export function CheckWorkspace() {
+export function CheckWorkspace({ nav }: { nav?: NavFeatures } = {}) {
   const session = useCheckSession();
   const { run } = session;
   // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
@@ -70,6 +71,7 @@ export function CheckWorkspace() {
   return (
     <AppFrame
       preview={preview}
+      nav={nav}
       title={session.ready ? (run?.name ?? "New check") : ""}
       announcement={session.announcement}
       sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open, ready: session.ready }}

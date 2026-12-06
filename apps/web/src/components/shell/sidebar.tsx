@@ -8,18 +8,23 @@ import type { RecentCheck } from "@/lib/check-session";
 import { MODE_LABELS } from "@spector/core";
 import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
 import { MemberBlock } from "./member-block";
+import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
 
 export interface SidebarProps {
-  /** This session's checks, newest first (`useCheckSession().recent`). */
-  recent: RecentCheck[];
+  /** The page links (`navItems`), in order. */
+  items?: NavItem[];
+  /** This session's checks, newest first (`useCheckSession().recent`). Left out: no Recent section. */
+  recent?: RecentCheck[];
   /** The run on screen, marked as current in the list. */
-  activeId: string | null;
-  /** Back to an empty chat. */
-  onNewCheck: () => void;
+  activeId?: string | null;
+  /** Runs as the New check link is followed (it goes to `/`). */
+  onNewCheck?: () => void;
   /** Show one of the recent checks. */
-  onOpenRecent: (id: string) => void;
+  onOpenRecent?: (id: string) => void;
   /** False until the stored session has been read: the list area stays blank instead of flashing its empty state. Default true. */
   ready?: boolean;
 }
@@ -29,22 +34,112 @@ function startedTime(iso: string): string {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+/** A row: 44px for touch, 36px under a mouse. */
+const ROW = "min-h-11 pointer-fine:min-h-9";
+
 /**
- * The sidebar, and nothing else: the mark and name, "New check", and "Recent" (this session's checks).
- * `collapsed` shows the mark and a New check icon only. `action` is the button at the top right: the
- * collapse toggle in the rail, the close button in the drawer.
+ * One page link. The current page is shown by a tint, a 2px bar and medium weight, never colour alone.
+ * A placement looks like any other link.
+ */
+function NavLink({ item, current, collapsed, onNavigate }: { item: NavItem; current: boolean; collapsed: boolean; onNavigate?: () => void }) {
+  const Icon = item.icon;
+  const link = (
+    <Link
+      href={item.href}
+      onClick={onNavigate}
+      aria-current={current ? "page" : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      className={cn(
+        "relative flex items-center gap-3 rounded-control text-small transition-colors hover:bg-accent",
+        ROW,
+        collapsed ? "w-11 justify-center pointer-fine:w-9" : "w-full px-3",
+        current && "bg-accent font-medium",
+        // The bar: inside the row's left edge, so it shows in the rail and the drawer alike.
+        current && "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
+        FOCUS_RING,
+        "focus-visible:outline-offset-[-2px]",
+      )}
+    >
+      <Icon aria-hidden className={cn("size-4 shrink-0", current ? "text-foreground" : "text-muted-foreground")} />
+      {collapsed ? null : <span className="min-w-0 truncate">{item.label}</span>}
+    </Link>
+  );
+  if (!collapsed) return link;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent side="right">{item.label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function NavList({
+  items,
+  pathname,
+  collapsed,
+  onNavigate,
+  labelledBy,
+  className,
+}: {
+  items: NavItem[];
+  pathname: string | null;
+  collapsed: boolean;
+  onNavigate?: () => void;
+  labelledBy?: string;
+  className?: string;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <ul aria-labelledby={labelledBy} className={cn("flex flex-col gap-0.5", collapsed ? "items-center px-3" : "px-3", className)}>
+      {items.map((item) => (
+        <li key={item.href}>
+          <NavLink item={item} current={isCurrent(item.href, pathname)} collapsed={collapsed} onNavigate={onNavigate} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Caption({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <h2 id={id} className="px-4 pt-6 pb-2 text-caption font-medium text-muted-foreground">
+      {children}
+    </h2>
+  );
+}
+
+const GROUPS = ["work", "tools", "firm"] as const;
+
+/**
+ * The sidebar: the mark and name, "New check" (its one prominent element), the main links (History),
+ * the Work, Tools and Firm groups under quiet captions, Recent, then the member block and the foot links.
+ * The middle scrolls when the window is short. `collapsed` shows icons only, each with a tooltip. `action`
+ * is the button at the top right: the collapse toggle in the rail, the close button in the drawer.
+ * `onNavigate` runs when any link is followed (the drawer closes).
  */
 export function Sidebar({
+  items = [],
   recent,
-  activeId,
+  activeId = null,
   onNewCheck,
   onOpenRecent,
   ready = true,
   collapsed = false,
   action,
+  onNavigate,
   className,
-}: SidebarProps & { collapsed?: boolean; action?: ReactNode; className?: string }) {
-  const recentId = useId();
+}: SidebarProps & { collapsed?: boolean; action?: ReactNode; onNavigate?: () => void; className?: string }) {
+  const baseId = useId();
+  const recentId = `${baseId}-recent`;
+  const pathname = usePathname();
+  const main = items.filter((i) => i.group === "main");
+  const foot = items.filter((i) => i.group === "foot");
+
+  const newCheck = () => {
+    onNewCheck?.();
+    onNavigate?.();
+  };
+
   return (
     <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
       <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-2 pt-2" : "h-12 justify-between pl-4")}>
@@ -56,33 +151,55 @@ export function Sidebar({
       </div>
 
       {collapsed ? (
-        <div className="flex flex-col items-center px-3 pt-2">
+        <div className="flex shrink-0 flex-col items-center px-3 pt-2">
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="New check" onClick={onNewCheck}>
-                <SquarePen aria-hidden />
+              <Button asChild variant="ghost" size="icon">
+                <Link href="/" aria-label="New check" onClick={newCheck}>
+                  <SquarePen aria-hidden />
+                </Link>
               </Button>
             </TooltipTrigger>
             <TooltipContent side="right">New check</TooltipContent>
           </Tooltip>
         </div>
       ) : (
-        <>
-          <div className="px-3 pt-2">
-            <Button variant="outline" size="lg" className="w-full justify-start px-3 text-small font-semibold" onClick={onNewCheck}>
+        <div className="shrink-0 px-3 pt-2">
+          <Button asChild variant="outline" size="lg" className="w-full justify-start px-3 text-small font-semibold">
+            <Link href="/" onClick={newCheck}>
               <SquarePen aria-hidden />
               New check
-            </Button>
-          </div>
-          <h2 id={recentId} className="px-4 pt-6 pb-2 text-caption font-medium text-muted-foreground">
-            Recent
-          </h2>
-          {!ready ? null : recent.length === 0 ? (
-            <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
-          ) : (
-            // A plain scroller: Radix ScrollArea's table-display wrapper stops `truncate` from working.
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3 pb-4">
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {/* A plain scroller: Radix ScrollArea's table-display wrapper stops `truncate` from working. */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <NavList items={main} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="pt-2" />
+        {GROUPS.map((group) => {
+          const groupItems = items.filter((i) => i.group === group);
+          if (groupItems.length === 0) return null;
+          const id = `${baseId}-${group}`;
+          return (
+            <div key={group}>
+              {collapsed ? (
+                <div role="presentation" className="mx-auto my-3 h-px w-6 bg-border" />
+              ) : (
+                <Caption id={id}>{NAV_GROUP_LABELS[group]}</Caption>
+              )}
+              <NavList items={groupItems} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} labelledBy={collapsed ? undefined : id} />
+            </div>
+          );
+        })}
+
+        {collapsed || recent === undefined ? null : (
+          <>
+            <Caption id={recentId}>Recent</Caption>
+            {!ready ? null : recent.length === 0 ? (
+              <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
+            ) : (
+              <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
                 {recent.map((check) => {
                   const current = check.id === activeId;
                   const detail = [MODE_LABELS[check.mode], startedTime(check.startedAt), check.summary].filter(Boolean).join(" · ");
@@ -90,7 +207,10 @@ export function Sidebar({
                     <li key={check.id}>
                       <button
                         type="button"
-                        onClick={() => onOpenRecent(check.id)}
+                        onClick={() => {
+                          onOpenRecent?.(check.id);
+                          onNavigate?.();
+                        }}
                         aria-current={current ? "true" : undefined}
                         title={detail}
                         className={cn(
@@ -107,11 +227,14 @@ export function Sidebar({
                   );
                 })}
               </ul>
-            </div>
-          )}
-        </>
-      )}
+            )}
+          </>
+        )}
+      </div>
+
+      {/* The foot: the signed-in member (another task's block), then the foot links. */}
       <MemberBlock collapsed={collapsed} />
+      <NavList items={foot} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="shrink-0 border-t border-border py-2" />
     </nav>
   );
 }

@@ -6,11 +6,13 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { Menu, PanelRight, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { PREVIEW_FOCUS_SELECTOR, PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./preview-panel";
 import { PreviewContext, type PreviewState } from "./preview-state";
 import { clampWidth, ResizeHandle } from "./resize-handle";
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./layout-constants";
+import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
 import { CollapseButton, Sidebar, type SidebarProps } from "./sidebar";
 import { useHydrated, useIsWide, useViewportWidth } from "./use-layout";
 
@@ -23,12 +25,17 @@ const CHAT_MIN_WIDTH = 420;
 export interface AppFrameProps {
   /** From `usePreviewState()` in the page. Also available to everything inside as `usePreview()`. */
   preview: PreviewState;
-  /** The sidebar's data and actions. */
-  sidebar: SidebarProps;
-  /** The chat header's title: the document's name, or "New check". */
+  /** The sidebar's data and actions (its links come from `nav`). */
+  sidebar?: Omit<SidebarProps, "items">;
+  /** What the server allows (`navFeatures(env)`, passed down by the page); picks the sidebar's links. */
+  nav?: NavFeatures;
+  /** The header's title: the document's name, "New check", or the page's name. */
   title: string;
-  /** The preview tabs' contents; a tab left out shows its empty state. */
-  previewContent: PreviewContent;
+  /**
+   * The preview tabs' contents; a tab left out shows its empty state. Left out entirely: the page has no
+   * preview, so there is no preview region and no panel button.
+   */
+  previewContent?: PreviewContent;
   /** The chat column (ChatColumn). */
   children: ReactNode;
   /**
@@ -52,7 +59,7 @@ function focusIfPresent(el: HTMLElement | null | undefined): boolean {
  * the left and the preview a sheet over the chat, each with a labelled close button. Opening the preview
  * moves focus into it only when the person asked; closing it returns focus to the control that opened it.
  */
-export function AppFrame({ preview, sidebar, title, previewContent, children, announcement = "" }: AppFrameProps) {
+export function AppFrame({ preview, sidebar = {}, nav = NO_FEATURES, title, previewContent, children, announcement = "" }: AppFrameProps) {
   const wide = useIsWide();
   const mounted = useHydrated();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -60,6 +67,16 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
   const [sidebarState, setSidebarState] = usePersistentState(SIDEBAR_KEY, "open");
   const [storedWidth, setStoredWidth] = usePersistentState("spector:preview-width", String(PREVIEW_DEFAULT_WIDTH));
   const [drawer, setDrawer] = useState(false);
+  const { checksOn, history } = nav;
+  const items = useMemo(() => navItems({ checksOn, history }), [checksOn, history]);
+  // Below 1024px the drawer closes once the page changes (a link was followed, or Back).
+  const pathname = usePathname();
+  const [drawerPath, setDrawerPath] = useState(pathname);
+  if (drawerPath !== pathname) {
+    setDrawerPath(pathname);
+    setDrawer(false);
+  }
+  const hasPreview = previewContent !== undefined;
   const previewId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -71,8 +88,8 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
   const width = clampWidth(Number(storedWidth) || PREVIEW_DEFAULT_WIDTH, PREVIEW_MIN_WIDTH, maxWidth);
 
   // On a phone the preview is modal, so it only opens when the person asked for it.
-  const sheetOpen = !wide && preview.open && preview.openedByUser;
-  const panelOpen = wide && preview.open;
+  const sheetOpen = hasPreview && !wide && preview.open && preview.openedByUser;
+  const panelOpen = hasPreview && wide && preview.open;
 
   function returnFocus() {
     if (!focusIfPresent(preview.takeOpener())) focusIfPresent(toggleRef.current);
@@ -95,17 +112,10 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panelOpen, wide, preview.openedByUser]);
 
-  const newCheck = () => {
-    setDrawer(false);
-    sidebar.onNewCheck();
-  };
-  const openRecent = (id: string) => {
-    setDrawer(false);
-    sidebar.onOpenRecent(id);
-  };
+  const closeDrawer = () => setDrawer(false);
 
   const previewPanel = (inSheet: boolean) => (
-    <PreviewPanel tab={preview.tab} onTabChange={preview.setTab} onClose={preview.close} content={previewContent} inSheet={inSheet} />
+    <PreviewPanel tab={preview.tab} onTabChange={preview.setTab} onClose={preview.close} content={previewContent ?? {}} inSheet={inSheet} />
   );
 
   return (
@@ -140,8 +150,7 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
             >
               <Sidebar
                 {...sidebar}
-                onNewCheck={newCheck}
-                onOpenRecent={openRecent}
+                items={items}
                 collapsed={collapsed}
                 action={<CollapseButton collapsed={collapsed} onToggle={() => setSidebarState(collapsed ? "open" : "collapsed")} />}
               />
@@ -161,8 +170,8 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
                 <SheetTitle className="sr-only">Menu</SheetTitle>
                 <Sidebar
                   {...sidebar}
-                  onNewCheck={newCheck}
-                  onOpenRecent={openRecent}
+                  items={items}
+                  onNavigate={closeDrawer}
                   action={
                     <SheetClose asChild>
                       <Button variant="ghost" size="icon" aria-label="Close menu" className="text-muted-foreground">
@@ -192,18 +201,20 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
                   <Menu aria-hidden />
                 </Button>
                 <h1 className="min-w-0 flex-1 truncate text-title font-medium tracking-headline">{title}</h1>
-                <Button
-                ref={toggleRef}
-                variant="ghost"
-                size="icon"
-                aria-label={preview.open && (wide || sheetOpen) ? "Hide preview" : "Show preview"}
-                aria-expanded={wide ? panelOpen : sheetOpen}
-                aria-controls={panelOpen ? previewId : undefined}
-                onClick={() => (!wide && preview.open && !sheetOpen ? preview.show(undefined, { user: true }) : preview.toggle())}
-                  className="-mr-2 text-muted-foreground"
-                >
-                  <PanelRight aria-hidden />
-                </Button>
+                {hasPreview ? (
+                  <Button
+                    ref={toggleRef}
+                    variant="ghost"
+                    size="icon"
+                    aria-label={preview.open && (wide || sheetOpen) ? "Hide preview" : "Show preview"}
+                    aria-expanded={wide ? panelOpen : sheetOpen}
+                    aria-controls={panelOpen ? previewId : undefined}
+                    onClick={() => (!wide && preview.open && !sheetOpen ? preview.show(undefined, { user: true }) : preview.toggle())}
+                    className="-mr-2 text-muted-foreground"
+                  >
+                    <PanelRight aria-hidden />
+                  </Button>
+                ) : null}
               </div>
             </header>
             {children}
@@ -239,7 +250,7 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
             </>
           ) : null}
 
-          {wide ? null : (
+          {wide || !hasPreview ? null : (
             <Sheet open={sheetOpen} onOpenChange={(open) => (open ? preview.show(undefined, { user: true }) : preview.close())}>
               <SheetContent
                 side="right"

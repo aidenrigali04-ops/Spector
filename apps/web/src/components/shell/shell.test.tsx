@@ -7,6 +7,7 @@ import type { RecentCheck } from "@/lib/check-session";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro, partOfDay } from "./first-run";
+import { navItems, NO_FEATURES } from "./nav";
 import { usePreview, usePreviewState, type PreviewState } from "./preview-state";
 
 let wide = true;
@@ -220,16 +221,19 @@ describe("Sidebar", () => {
       .map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "")
       .filter(Boolean);
 
-  it("lists only the mark, New check and Recent", () => {
+  // Replaces U3's "lists only the mark, New check and Recent": the owner asked for the placements (A2 N4).
+  it("lists the mark, New check, the nav items and Recent, and no model names", () => {
     mount();
     const nav = document.querySelector("nav")!;
     expect(nav.textContent).toContain("Spector");
     expect(nav.textContent).toContain("Recent");
     const labels = items(nav);
     expect(labels).toContain("New check");
-    const allowed = (label: string) => label === "New check" || label === "Collapse sidebar" || label.startsWith("Pasted text");
+    const navLabels = navItems(NO_FEATURES).map((i) => i.label);
+    const allowed = (label: string) =>
+      label === "New check" || label === "Collapse sidebar" || label.startsWith("Pasted text") || navLabels.includes(label);
     expect(labels.filter((l) => !allowed(l))).toEqual([]);
-    expect(nav.textContent).not.toMatch(/Clients|Matters|Docs|Calendar|Settings|Lyxe|Fyse|Sylis|Anton/);
+    expect(nav.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton/);
   });
 
   it("says where checks will appear when there are none", () => {
@@ -242,8 +246,8 @@ describe("Sidebar", () => {
     click(button("Collapse sidebar")!);
     expect(button("Expand sidebar")?.getAttribute("aria-expanded")).toBe("false");
     expect(localStorage.getItem("spector:sidebar")).toBe("collapsed");
-    // Collapsed, New check stays reachable as a labelled icon button.
-    expect(button("New check")).toBeDefined();
+    // Collapsed, New check stays reachable as a labelled icon link.
+    expect([...document.querySelectorAll("nav a")].find((a) => a.getAttribute("aria-label") === "New check")?.getAttribute("href")).toBe("/");
   });
 });
 

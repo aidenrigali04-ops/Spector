@@ -38,6 +38,20 @@ export function isProductionDeployment(env: Env): boolean {
   return env.NODE_ENV === "production" && (env.VERCEL_ENV === "production" || env.SPECTOR_ENV === "production");
 }
 
+/** A local check store can exist: not in a production deployment, and not on Vercel (no durable local disk). */
+export function checkStoreAllowed(env: Env): boolean {
+  return !isProductionDeployment(env) && !env.VERCEL;
+}
+
+/**
+ * What the sidebar may link to, for a page to pass to its client frame (icons can't cross from server to
+ * client, so the frame picks the items with `navItems`). `history` is true when `checkStoreFromEnv` would
+ * give a store; it is worked out from env alone, so rendering a page never opens the store's file.
+ */
+export function navFeatures(env: Env): { checksOn: boolean; history: boolean } {
+  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env) };
+}
+
 /**
  * Checks run only when SPECTOR_CHECKS_ENABLED is "true" (any case, spaces ignored); otherwise the routes
  * answer 404 and the UI keeps the sample run.
