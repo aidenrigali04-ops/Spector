@@ -1,0 +1,117 @@
+"use client";
+
+import { NewCheckLink } from "@/components/shell/page-frame";
+import { FOCUS_RING } from "@/components/ui/scope";
+import { cn } from "@/lib/cn";
+import { countsLine, parseCheckRecord, type CheckRecord } from "@/lib/check-record";
+import { CHECKS_OFF_COPY } from "@/lib/check-session";
+import { CHECK_STATE_WORDS, MODE_LABELS, type CheckState } from "@spector/core";
+import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+
+export const HISTORY_LIMIT = 50;
+
+/** Each state's icon: the word always goes with it, never the icon alone. */
+const STATE_ICONS: Record<CheckState, LucideIcon> = {
+  running: LoaderCircle,
+  finished: CircleCheck,
+  stopped: CircleStop,
+  not_finished: CircleDashed,
+};
+
+/** "Dec 6, 2026, 2:14 PM", local time. */
+export function historyTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** What a row says about its citations: "In progress" while running, else the counts (may be empty). */
+function rowCounts(check: CheckRecord): string {
+  if (check.state === "running") return "In progress";
+  return check.counts ? countsLine(check.counts, check.state) : "";
+}
+
+const newestFirst = (a: CheckRecord, b: CheckRecord) => Date.parse(b.startedAt) - Date.parse(a.startedAt);
+
+/**
+ * The checks this computer's store keeps, newest first: one list, each row a link to the check. Rows
+ * wrap rather than scroll sideways on a phone.
+ */
+export function HistoryList({ checks, checksOn, ready = true }: { checks: CheckRecord[]; checksOn: boolean; ready?: boolean }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
+      <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-6 py-8">
+        {!checksOn ? (
+          <p className="text-body">{CHECKS_OFF_COPY}</p>
+        ) : !ready ? null : checks.length === 0 ? (
+          <div className="flex flex-col items-start gap-4 py-8">
+            <p className="text-body">Checks you run appear here.</p>
+            <NewCheckLink />
+          </div>
+        ) : (
+          <>
+            <p className="text-small text-muted-foreground">Kept on this computer. The latest {HISTORY_LIMIT} checks.</p>
+            <ul className="flex flex-col border-t border-border">
+              {[...checks].sort(newestFirst).map((check) => {
+                const Icon = STATE_ICONS[check.state];
+                const counts = rowCounts(check);
+                return (
+                  <li key={check.id} className="border-b border-border">
+                    <Link
+                      href={`/checks/${encodeURIComponent(check.id)}`}
+                      className={cn(
+                        "flex min-h-11 min-w-0 flex-col gap-1 rounded-control px-3 py-3 transition-colors hover:bg-accent",
+                        FOCUS_RING,
+                        "focus-visible:outline-offset-[-2px]",
+                      )}
+                    >
+                      <span className="min-w-0 text-small font-medium break-words">{check.documentName}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 text-foreground">
+                          <Icon aria-hidden className="size-3.5 shrink-0" />
+                          {CHECK_STATE_WORDS[check.state]}
+                        </span>
+                        <span aria-hidden>·</span>
+                        <span>{MODE_LABELS[check.mode]}</span>
+                        <span aria-hidden>·</span>
+                        <span>{historyTime(check.startedAt)}</span>
+                        {counts ? (
+                          <>
+                            <span aria-hidden>·</span>
+                            <span className="min-w-0 break-words">{counts}</span>
+                          </>
+                        ) : null}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** The History screen's body: the latest checks from `GET /api/checks?limit=50`. */
+export function HistoryScreen({ checksOn }: { checksOn: boolean }) {
+  const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean }>({ checks: [], ready: false });
+  useEffect(() => {
+    if (!checksOn) return;
+    const controller = new AbortController();
+    fetch(`/api/checks?limit=${HISTORY_LIMIT}`, { signal: controller.signal, cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ checks?: unknown }>) : null))
+      .then((body) => {
+        const checks = Array.isArray(body?.checks) ? body.checks.map(parseCheckRecord).filter((c): c is CheckRecord => c !== null) : [];
+        setState({ checks, ready: true });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setState({ checks: [], ready: true });
+      });
+    return () => controller.abort();
+  }, [checksOn]);
+  return <HistoryList checks={state.checks} checksOn={checksOn} ready={state.ready} />;
+}

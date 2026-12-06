@@ -4,6 +4,7 @@ import {
   CalendarDays,
   FileSignature,
   FileText,
+  History,
   LayoutTemplate,
   Mail,
   MessagesSquare,
@@ -77,8 +78,11 @@ export const PLACEMENTS: readonly NavItem[] = [
 
 /** The screens that are built, given what the server allows. */
 export function builtItems(features: NavFeatures): NavItem[] {
-  void features;
-  return [];
+  const items: NavItem[] = [];
+  if (features.checksOn && features.history) {
+    items.push({ href: "/checks", label: "History", icon: History, place: "main", group: "main", built: true });
+  }
+  return items;
 }
 
 /**
