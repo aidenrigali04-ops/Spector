@@ -5,6 +5,7 @@ import { addToTeamAction, removeFromTeamAction } from "@/app/matters/actions";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASSES } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
+import { ROW, ROW_ITEM, RowCard } from "./firm-body";
 import { FieldError, LABEL } from "./form-bits";
 
 /** A person's name as the team shows it; a member with no profile name is "Unnamed member". */
@@ -44,9 +45,9 @@ export function TeamPanel({
   const soleLead = team.filter((p) => p.lead).length === 1;
   return (
     <div className="flex flex-col gap-4">
-      <ul className="flex flex-col border-t border-border">
+      <RowCard>
         {team.map((p, i) => (
-          <li key={p.id ?? `${i}:${p.name}`} className="flex min-h-11 items-center justify-between gap-4 border-b border-border px-3 py-2">
+          <li key={p.id ?? `${i}:${p.name}`} className={cn("flex min-h-11 items-center justify-between gap-4", ROW_ITEM, ROW)}>
             <span className="flex min-w-0 flex-col gap-1">
               <span className="text-small font-medium break-words">{p.name}</span>
               <span className="text-caption text-muted-foreground">
@@ -67,7 +68,7 @@ export function TeamPanel({
             ) : null}
           </li>
         ))}
-      </ul>
+      </RowCard>
       {error ? <FieldError id="team-error">{error}</FieldError> : null}
       {canManage && candidates.length > 0 ? (
         <form action={addAction} className="flex flex-col gap-2">

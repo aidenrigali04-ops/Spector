@@ -2,6 +2,9 @@
 import { createElement, type ReactElement } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { ClientList, ClientView } from "@/components/firm/client-list";
+import { FirmLoadError } from "@/components/firm/firm-body";
+import { MatterList } from "@/components/firm/matter-list";
 import { HistoryList } from "@/components/history/history-list";
 import { MODULE_SCREENS } from "@/components/modules";
 import type { CheckRecord } from "@/lib/check-record";
@@ -21,11 +24,20 @@ const check: CheckRecord = {
   summary: "1 citation: 1 verified",
 } as CheckRecord;
 
+const client = { id: "c1", name: "Bellhaven Marine Supply Inc.", kind: "organization" as const, matterCount: 1 };
+const matter = { id: "m1", name: "Bellhaven contract dispute", clientId: "c1", clientName: client.name, access: "open" as const, teamSize: 2 };
+
 /** Every inner page's body, as the frame shows it under its header. */
 const PAGES: [string, ReactElement][] = [
   ...Object.entries(MODULE_SCREENS).map(([slug, Screen]) => [slug, createElement(Screen)] as [string, ReactElement]),
   ["history", <HistoryList key="h" checks={[check]} checksOn />],
   ["history, empty", <HistoryList key="e" checks={[]} checksOn />],
+  ["clients", <ClientList key="cl" clients={[client]} canCreate />],
+  ["clients, empty", <ClientList key="ce" clients={[]} canCreate={false} />],
+  ["a client", <ClientView key="cv" client={client} matters={[matter]} canCreate />],
+  ["matters", <MatterList key="ml" matters={[matter]} canCreate />],
+  ["matters, empty", <MatterList key="me" matters={[]} canCreate={false} />],
+  ["a firm page that couldn't load", <FirmLoadError key="fe" line="Couldn't load matters." />],
   ["settings", <ModulePlaceholder key="s" line={MODULE_LINES["/settings"]!} />],
   ["coverage", <ModulePlaceholder key="c" line={MODULE_LINES["/coverage"]!} />],
 ];

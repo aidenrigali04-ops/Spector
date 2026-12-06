@@ -2,6 +2,7 @@ import "server-only";
 import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFirmPeople, listMatters } from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
 import { navFeatures } from "@/lib/checks-server";
@@ -10,7 +11,7 @@ import { canCreateWork } from "@/lib/firm-rules";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
-import { FirmBody, FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
+import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { MatterForm } from "./matter-form";
 import { MatterList } from "./matter-list";
 import { personName, TeamPanel, type TeamRow } from "./team-panel";
@@ -28,9 +29,7 @@ export async function MattersScreen() {
   return (
     <PageFrame title="Matters" nav={nav()}>
       {matters.ok ? (
-        <FirmBody>
-          <MatterList matters={matters.value} canCreate={canCreateWork(member.role)} />
-        </FirmBody>
+        <MatterList matters={matters.value} canCreate={canCreateWork(member.role)} />
       ) : (
         <FirmLoadError line="Couldn't load matters." />
       )}
@@ -56,9 +55,9 @@ export async function NewMatterScreen({ clientId }: { clientId: string | undefin
   const preselect = clients.some((c) => c.id === clientId) ? clientId : undefined;
   return (
     <PageFrame title="New matter" nav={nav()}>
-      <FirmBody>
+      <PageBody>
         <MatterForm clients={clients} clientId={preselect} />
-      </FirmBody>
+      </PageBody>
     </PageFrame>
   );
 }
@@ -88,16 +87,18 @@ export async function MatterScreen({ id }: { id: string }) {
   const candidates = people.filter((p) => !onTeam.has(p.userId)).map((p) => ({ id: p.userId, name: personName(p.name) }));
   return (
     <PageFrame title={matter.name} nav={nav()}>
-      <FirmBody>
-        <p className="flex flex-wrap items-center gap-2 text-small">
-          <Link href={`/clients/${matter.clientId}`} className="text-primary underline-offset-4 hover:underline">
-            {matter.clientName}
-          </Link>
-          <span aria-hidden className="text-muted-foreground">
-            ·
-          </span>
-          <AccessLabel access={matter.access} />
-        </p>
+      <PageBody>
+        <PageIntro
+          description={
+            <span className="flex flex-wrap items-center gap-2">
+              <Link href={`/clients/${matter.clientId}`} className="text-primary underline-offset-4 hover:underline">
+                {matter.clientName}
+              </Link>
+              <span aria-hidden>·</span>
+              <AccessLabel access={matter.access} />
+            </span>
+          }
+        />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>
           <p className="text-body">No checks filed yet.</p>
@@ -111,7 +112,7 @@ export async function MatterScreen({ id }: { id: string }) {
           <SectionHeading id="matter-activity">Activity</SectionHeading>
           <ActivityList rows={activity} />
         </section>
-      </FirmBody>
+      </PageBody>
     </PageFrame>
   );
 }

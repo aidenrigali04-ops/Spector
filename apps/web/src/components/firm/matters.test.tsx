@@ -172,6 +172,7 @@ describe("New matter", () => {
     me = SAM;
     const html = renderToString(await NewMatterScreen({ clientId: "5eed0000-0000-4000-8000-0000000c11ff" }));
     expect(html).toContain("New matter</h1>");
+    expect(html.match(/data-page-body=""/g)).toHaveLength(1);
     expect(html).not.toContain("5eed0000-0000-4000-8000-0000000c11ff");
     expect(html).toMatch(new RegExp(`value="${SEED.clients.bellhaven}" selected=""`));
   });
@@ -197,6 +198,9 @@ describe("Matter page", () => {
   it("shows the client, the access, and Checks, Team and Activity in that order", async () => {
     const html = renderToString(await MatterScreen({ id: SEED.matters.contractDispute }));
     expect(html).toContain("Bellhaven contract dispute</h1>");
+    // The shared inner-page container, with the client and access as its intro.
+    expect(html.match(/data-page-body=""/g)).toHaveLength(1);
+    expect(html.match(/data-page-intro=""/g)).toHaveLength(1);
     expect(html).toContain(`href="/clients/${SEED.clients.bellhaven}"`);
     expect(html).toContain("Open to firm");
     const order = [">Checks<", ">Team<", ">Activity<"].map((h) => html.indexOf(h));

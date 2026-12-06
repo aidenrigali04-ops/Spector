@@ -1,17 +1,16 @@
 import "server-only";
 import { getClient, listClients, listMatters } from "@spector/db";
-import { Plus } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { PageBody } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
-import { AccessLabel } from "./access-label";
-import { CLIENT_KIND_WORDS, ClientList } from "./client-list";
+import { ClientList, ClientView } from "./client-list";
 import { ClientForm } from "./client-form";
-import { FirmBody, FirmLoadError, FirmLoading, FrameFallback, ROW_LINK, SectionHeading } from "./firm-body";
+import { FirmLoadError, FirmLoading, FrameFallback } from "./firm-body";
 
 /**
  * The Clients screens, for the pages under app/clients (a page file may export only what Next allows).
@@ -27,9 +26,7 @@ export async function ClientsScreen() {
   return (
     <PageFrame title="Clients" nav={nav()}>
       {clients.ok ? (
-        <FirmBody>
-          <ClientList clients={clients.value} canCreate={canCreateWork(member.role)} />
-        </FirmBody>
+        <ClientList clients={clients.value} canCreate={canCreateWork(member.role)} />
       ) : (
         <FirmLoadError line="Couldn't load clients." />
       )}
@@ -52,9 +49,9 @@ export async function NewClientScreen() {
   if (!canCreateWork(member.role)) notFound();
   return (
     <PageFrame title="New client" nav={nav()}>
-      <FirmBody>
+      <PageBody>
         <ClientForm />
-      </FirmBody>
+      </PageBody>
     </PageFrame>
   );
 }
@@ -69,41 +66,9 @@ export async function ClientScreen({ id }: { id: string }) {
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
   const { client, matters } = loaded.value;
-  const canCreate = canCreateWork(member.role);
   return (
     <PageFrame title={client.name} nav={nav()}>
-      <FirmBody>
-        <p className="text-small text-muted-foreground">{CLIENT_KIND_WORDS[client.kind]}</p>
-        <section aria-labelledby="client-matters" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <SectionHeading id="client-matters">Matters</SectionHeading>
-            {canCreate ? (
-              <Button asChild variant="outline" size="lg" className="px-4 text-small">
-                <Link href={`/matters/new?client=${client.id}`}>
-                  <Plus aria-hidden />
-                  New matter for this client
-                </Link>
-              </Button>
-            ) : null}
-          </div>
-          {matters.length === 0 ? (
-            <p className="text-body">No matters yet.</p>
-          ) : (
-            <ul className="flex flex-col border-t border-border">
-              {matters.map((m) => (
-                <li key={m.id} className="border-b border-border">
-                  <Link href={`/matters/${m.id}`} className={ROW_LINK}>
-                    <span className="min-w-0 text-small font-medium break-words">{m.name}</span>
-                    <span>
-                      <AccessLabel access={m.access} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </FirmBody>
+      <ClientView client={client} matters={matters} canCreate={canCreateWork(member.role)} />
     </PageFrame>
   );
 }

@@ -150,6 +150,7 @@ describe("New client", () => {
   it("shows the form: Name, Type with two options, Create client and Cancel", async () => {
     const html = renderToString(await NewClientScreen());
     expect(html).toContain("New client</h1>");
+    expect(html.match(/data-page-body=""/g)).toHaveLength(1);
     expect(html).toContain(">Name<");
     expect(html).toContain(">Type<");
     expect(html).toContain("Organization");

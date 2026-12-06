@@ -1,41 +1,34 @@
 import { Suspense, type ReactNode } from "react";
+import { PageBody } from "@/components/shell/page-body";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { RetryButton } from "./retry-button";
 
-/** The column a firm screen sits in, as History's. */
-export function FirmBody({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
-      <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-6 py-8">{children}</div>
-    </div>
-  );
-}
-
 /** A firm screen while it loads: what is loading, and three rows' worth of skeleton. */
 export function FirmLoading({ line }: { line: string }) {
   return (
-    <FirmBody>
+    <PageBody>
       <div aria-busy="true" className="flex flex-col gap-3">
         <p className="text-small text-muted-foreground">{line}</p>
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
       </div>
-    </FirmBody>
+    </PageBody>
   );
 }
 
 /** A firm screen whose read failed: what couldn't load, and Try again. */
 export function FirmLoadError({ line }: { line: string }) {
   return (
-    <FirmBody>
-      <div role="alert" className="flex flex-col items-start gap-4 py-8">
+    <PageBody>
+      <div role="alert" className="flex flex-col items-start gap-4">
         <p className="text-body">{line}</p>
         <RetryButton />
       </div>
-    </FirmBody>
+    </PageBody>
   );
 }
 
@@ -48,12 +41,25 @@ export function FrameFallback({ children }: { children: ReactNode }) {
   return <Suspense fallback={null}>{children}</Suspense>;
 }
 
-/** A row link in a firm list: a 44px target, a quiet tint on hover. */
-export const ROW_LINK = cn(
-  "flex min-h-11 min-w-0 flex-col gap-1 rounded-control px-3 py-3 transition-colors hover:bg-accent",
-  FOCUS_RING,
-  "focus-visible:outline-offset-[-2px]",
-);
+/** History's row padding: 16px, 24px from 640px; 12px tall. */
+export const ROW = "px-4 py-3 sm:px-6";
+
+/** A row link in a firm list, as History's: a 44px target, a quiet tint on hover. */
+export const ROW_LINK = cn("flex min-h-11 min-w-0 flex-col gap-1 transition-colors hover:bg-accent", ROW, FOCUS_RING, "focus-visible:outline-offset-[-2px]");
+
+/** A list in History's card: hairlines between rows, none after the last. */
+export function RowCard({ children, label }: { children: ReactNode; label?: string }) {
+  return (
+    <Card className="overflow-hidden">
+      <ul aria-label={label} className="flex flex-col">
+        {children}
+      </ul>
+    </Card>
+  );
+}
+
+/** A row of a `RowCard`. */
+export const ROW_ITEM = "border-b border-border last:border-b-0";
 
 /** A section's heading inside a firm screen. */
 export function SectionHeading({ id, children }: { id: string; children: ReactNode }) {

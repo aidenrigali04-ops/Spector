@@ -1,8 +1,10 @@
-import type { ClientKind, ClientRow } from "@spector/db";
+import type { ClientKind, ClientRow, MatterRow } from "@spector/db";
 import { Plus } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { ROW_LINK } from "./firm-body";
+import { PageBody, PageIntro } from "@/components/shell/page-body";
+import { AccessLabel } from "./access-label";
+import { ROW_ITEM, ROW_LINK, RowCard, SectionHeading } from "./firm-body";
 
 export const CLIENT_KIND_WORDS: Record<ClientKind, string> = { organization: "Organization", person: "Person" };
 
@@ -24,20 +26,14 @@ export function NewClientButton() {
 /** The firm's clients the member can read. `canCreate` only decides whether "New client" is offered. */
 export function ClientList({ clients, canCreate }: { clients: readonly ClientRow[]; canCreate: boolean }) {
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <p className="text-small text-muted-foreground">People and organizations the firm works for.</p>
-        {canCreate && clients.length > 0 ? <NewClientButton /> : null}
-      </div>
+    <PageBody>
+      <PageIntro description="People and organizations the firm works for." action={canCreate ? <NewClientButton /> : undefined} />
       {clients.length === 0 ? (
-        <div className="flex flex-col items-start gap-4 py-8">
-          <p className="text-body">No clients yet.</p>
-          {canCreate ? <NewClientButton /> : null}
-        </div>
+        <p className="text-body">No clients yet.</p>
       ) : (
-        <ul className="flex flex-col border-t border-border">
+        <RowCard>
           {clients.map((c) => (
-            <li key={c.id} className="border-b border-border">
+            <li key={c.id} className={ROW_ITEM}>
               <Link href={`/clients/${c.id}`} className={ROW_LINK}>
                 <span className="min-w-0 text-small font-medium break-words">{c.name}</span>
                 <span className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
@@ -48,8 +44,48 @@ export function ClientList({ clients, canCreate }: { clients: readonly ClientRow
               </Link>
             </li>
           ))}
-        </ul>
+        </RowCard>
       )}
-    </>
+    </PageBody>
+  );
+}
+
+/** One client: its type, and its matters with their access. `canCreate` only decides "New matter for this client". */
+export function ClientView({ client, matters, canCreate }: { client: ClientRow; matters: readonly MatterRow[]; canCreate: boolean }) {
+  return (
+    <PageBody>
+      <PageIntro
+        description={CLIENT_KIND_WORDS[client.kind]}
+        action={
+          canCreate ? (
+            <Button asChild variant="primary" size="lg" className="px-4 text-small">
+              <Link href={`/matters/new?client=${client.id}`}>
+                <Plus aria-hidden />
+                New matter for this client
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
+      <section aria-labelledby="client-matters" className="flex flex-col gap-3">
+        <SectionHeading id="client-matters">Matters</SectionHeading>
+        {matters.length === 0 ? (
+          <p className="text-body">No matters yet.</p>
+        ) : (
+          <RowCard>
+            {matters.map((m) => (
+              <li key={m.id} className={ROW_ITEM}>
+                <Link href={`/matters/${m.id}`} className={ROW_LINK}>
+                  <span className="min-w-0 text-small font-medium break-words">{m.name}</span>
+                  <span>
+                    <AccessLabel access={m.access} />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </RowCard>
+        )}
+      </section>
+    </PageBody>
   );
 }
