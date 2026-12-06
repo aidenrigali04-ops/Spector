@@ -5,3 +5,5 @@ export * from "./route";
 export * from "./compose";
 export * from "./grounding";
 export * from "./fixture";
+export * from "./check-answer";
+export * from "./converse";
