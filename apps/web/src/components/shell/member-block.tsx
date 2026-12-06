@@ -1,7 +1,7 @@
 "use client";
 
 import type { FirmRole } from "@spector/db";
-import { ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronDown, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useTransition, type ReactNode } from "react";
@@ -49,9 +49,9 @@ export function initials(name: string): string {
 }
 
 /**
- * The sidebar's foot: one account row (initials, name, role) that opens a menu upward with the firm's
- * name, the foot links (`items`: Settings, What Spector checks) and Sign out. Collapsed, the row is the
- * initials alone and opens the same menu. Nothing when signed out: the sidebar then shows the foot links
+ * The sidebar's foot: one compact account row ("DO  Dana Okafor · Owner ⌄") that opens a menu upward with
+ * the firm's name, the foot links (`items`: Settings, What Spector checks) and Sign out. Collapsed, the row
+ * is the initials alone and opens the same menu. Nothing when signed out: the sidebar then shows the foot links
  * as plain rows.
  */
 export function MemberBlock({
@@ -78,25 +78,25 @@ export function MemberBlock({
           aria-label={collapsed ? `Account: ${member.name}` : undefined}
           className={cn(
             "flex items-center gap-3 rounded-control text-left transition-colors hover:bg-accent data-[state=open]:bg-accent",
-            collapsed ? "size-11 justify-center pointer-fine:size-9" : "min-h-12 w-full px-2 py-1.5",
+            collapsed ? "size-11 justify-center pointer-fine:size-9" : "min-h-11 max-w-full gap-2 px-2 pointer-fine:min-h-9",
             FOCUS_RING,
             "focus-visible:outline-offset-[-2px]",
           )}
         >
-          <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-caption font-semibold text-primary-foreground">
+          <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
             {initials(member.name)}
           </span>
           {collapsed ? null : (
             <>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate text-small font-medium">{member.name}</span>
-                <span className="truncate text-caption text-muted-foreground">{role}</span>
+              <span className="min-w-0 truncate text-small">
+                <span className="font-medium">{member.name}</span>
+                <span className="text-muted-foreground"> · {role}</span>
               </span>
-              <ChevronsUpDown aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+              <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
             </>
           )}
         </MenuTrigger>
-        <MenuContent side="top" align="start" sideOffset={8} collisionPadding={8} className="w-(--radix-dropdown-menu-trigger-width) min-w-60">
+        <MenuContent side="top" align="start" sideOffset={8} collisionPadding={8} className="w-60">
           <MenuLabel className="truncate">{member.firmName}</MenuLabel>
           {items.map((item) => {
             const Icon = item.icon;

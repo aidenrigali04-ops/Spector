@@ -71,10 +71,10 @@ describe("account row", () => {
     expect(initials("")).toBe("");
   });
 
-  it("shows initials, the name and the role in one button at the sidebar's foot", () => {
+  it("shows initials, then the name and role on one line, in one button at the sidebar's foot", () => {
     mount();
     const trigger = host!.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
-    expect(trigger.textContent).toBe("PNPriya NatarajanParalegal");
+    expect(trigger.textContent).toBe("PNPriya Natarajan · Paralegal");
   });
 
   it("moves the foot links into the menu: no Settings row in the sidebar itself", () => {
