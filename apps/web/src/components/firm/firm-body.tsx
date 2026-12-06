@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { FOCUS_RING } from "@/components/ui/scope";
@@ -24,6 +24,15 @@ export function FirmLoading({ line }: { line: string }) {
       </div>
     </FirmBody>
   );
+}
+
+/**
+ * A page's Suspense fallback in the frame. The frame reads the pathname, which a dynamic route (`/clients/<id>`)
+ * only has at request time, so it sits in its own boundary: the prerendered shell is empty, and a request
+ * shows the frame with the loading line.
+ */
+export function FrameFallback({ children }: { children: ReactNode }) {
+  return <Suspense fallback={null}>{children}</Suspense>;
 }
 
 /** A row link in a firm list: a 44px target, a quiet tint on hover. */

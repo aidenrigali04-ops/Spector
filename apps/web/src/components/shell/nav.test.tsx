@@ -108,16 +108,17 @@ describe("navItems", () => {
     expect(merged.map((i) => i.href)).toEqual(PLACEMENTS.map((p) => p.href));
   });
 
-  it("with the firm database on, Clients is built in its place in Work; Matters stays a placement", () => {
+  it("with the firm database on, Clients and Matters are built in their places in Work; nothing is added", () => {
     const items = navItems({ checksOn: false, history: false, foundation: true });
     expect(items).toHaveLength(PLACEMENTS.length);
-    const clients = items.find((i) => i.href === "/clients")!;
-    expect(clients).toMatchObject({ label: "Clients", group: "work", place: "main", built: true, icon: PLACEMENTS[0]!.icon });
-    expect(items.find((i) => i.href === "/matters")).toBe(PLACEMENTS[1]);
+    for (const [href, label, i] of [["/clients", "Clients", 0], ["/matters", "Matters", 1]] as const) {
+      expect(items.find((item) => item.href === href)).toMatchObject({ label, group: "work", place: "main", built: true, icon: PLACEMENTS[i]!.icon });
+    }
+    expect(items.filter((i) => i.built).map((i) => i.href)).toEqual(["/clients", "/matters"]);
     expect(items.map((i) => i.href)).toEqual(PLACEMENTS.map((p) => p.href));
   });
 
-  it("with the firm database off, Clients is the placement", () => {
+  it("with the firm database off, Clients and Matters are the placements", () => {
     expect(navItems({ checksOn: false, history: false, foundation: false })).toEqual(PLACEMENTS);
   });
 });

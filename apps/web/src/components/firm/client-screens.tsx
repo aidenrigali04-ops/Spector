@@ -11,7 +11,7 @@ import { canCreateWork } from "@/lib/firm-rules";
 import { AccessLabel } from "./access-label";
 import { CLIENT_KIND_WORDS, ClientList } from "./client-list";
 import { ClientForm } from "./client-form";
-import { FirmBody, FirmLoading, ROW_LINK, SectionHeading } from "./firm-body";
+import { FirmBody, FirmLoading, FrameFallback, ROW_LINK, SectionHeading } from "./firm-body";
 
 /**
  * The Clients screens, for the pages under app/clients (a page file may export only what Next allows).
@@ -35,9 +35,11 @@ export async function ClientsScreen() {
 
 export function ClientsLoading() {
   return (
-    <PageFrame title="Clients" nav={nav()}>
-      <FirmLoading line="Loading clients" />
-    </PageFrame>
+    <FrameFallback>
+      <PageFrame title="Clients" nav={nav()}>
+        <FirmLoading line="Loading clients" />
+      </PageFrame>
+    </FrameFallback>
   );
 }
 
@@ -99,9 +101,11 @@ export async function ClientScreen({ id }: { id: string }) {
 
 export function ClientLoading() {
   return (
-    <PageFrame title="Client" nav={nav()}>
-      <FirmLoading line="Loading client" />
-    </PageFrame>
+    <FrameFallback>
+      <PageFrame title="Client" nav={nav()}>
+        <FirmLoading line="Loading client" />
+      </PageFrame>
+    </FrameFallback>
   );
 }
 

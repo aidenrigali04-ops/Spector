@@ -41,7 +41,7 @@ beforeAll(async () => {
 const { AccessLabel } = await import("./access-label");
 const { ClientList } = await import("./client-list");
 const { ClientForm } = await import("./client-form");
-const { ClientsScreen, ClientScreen, NewClientScreen, ClientsLoading, ClientNotFound } = await import("./client-screens");
+const { ClientsScreen, ClientScreen, NewClientScreen, ClientsLoading, ClientLoading, ClientNotFound } = await import("./client-screens");
 const { createClientAction } = await import("@/app/clients/actions");
 
 beforeEach(() => {
@@ -118,6 +118,7 @@ describe("Clients screen", () => {
 
   it("has a loading state with its line", () => {
     expect(renderToString(<ClientsLoading />)).toContain("Loading clients");
+    expect(renderToString(<ClientLoading />)).toContain("Loading client<");
   });
 });
 

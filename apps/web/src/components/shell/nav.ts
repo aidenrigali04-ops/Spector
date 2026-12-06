@@ -86,6 +86,7 @@ export function builtItems(features: NavFeatures): NavItem[] {
   }
   if (features.foundation) {
     items.push({ href: "/clients", label: "Clients", icon: Users, place: "main", group: "work", built: true });
+    items.push({ href: "/matters", label: "Matters", icon: Briefcase, place: "main", group: "work", built: true });
   }
   return items;
 }
