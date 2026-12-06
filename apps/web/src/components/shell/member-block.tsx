@@ -102,7 +102,13 @@ export function MemberBlock({
             const Icon = item.icon;
             return (
               <MenuItem key={item.href} asChild>
-                <Link href={item.href} onClick={onNavigate} aria-current={isCurrent(item.href, pathname) ? "page" : undefined}>
+                <Link
+                  href={item.href}
+                  onClick={onNavigate}
+                  aria-current={isCurrent(item.href, pathname) ? "page" : undefined}
+                  // The page on screen: a tint and medium weight, not colour alone.
+                  className="aria-[current=page]:bg-accent aria-[current=page]:font-medium"
+                >
                   <Icon aria-hidden className="text-muted-foreground" />
                   {item.label}
                 </Link>

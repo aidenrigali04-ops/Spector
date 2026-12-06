@@ -5,8 +5,9 @@ import { FOCUS_RING } from "@/components/ui/scope";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import type { CheckRecord } from "@/lib/check-record";
+import { usePersistentState } from "@/lib/use-persistent-state";
 import { CHECK_STATE_WORDS, MODE_LABELS } from "@spector/core";
-import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -110,9 +111,43 @@ function Caption({ id, children }: { id: string; children: ReactNode }) {
 
 const GROUPS = ["work", "tools", "firm"] as const;
 
+/** localStorage: the folded groups, comma-separated ("tools,firm"). Empty: all open. */
+export const FOLDED_KEY = "spector:nav-folded";
+
+/**
+ * A group's caption as a button that folds the group. Same height as the plain caption under a mouse
+ * (16px above, a 32px row); 44px for touch.
+ */
+function GroupToggle({ id, listId, open, onToggle, children }: { id: string; listId: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <h2 id={id} className="px-3 pt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={onToggle}
+        className={cn(
+          "group flex min-h-11 w-full items-center justify-between rounded-control px-1 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground pointer-fine:min-h-8",
+          FOCUS_RING,
+          "focus-visible:outline-offset-[-2px]",
+        )}
+      >
+        {children}
+        <ChevronDown
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 transition-[rotate,opacity] pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:opacity-100",
+            !open && "-rotate-90 pointer-fine:opacity-100",
+          )}
+        />
+      </button>
+    </h2>
+  );
+}
+
 /**
  * The sidebar: the mark and name, "New check" (its one prominent element), the main links (History),
- * the Work, Tools and Firm groups under quiet captions, Recent, then the account row (its menu holds the
+ * the Work, Tools and Firm groups under quiet captions that fold (remembered), Recent, then the account row (its menu holds the
  * foot links and Sign out) or, signed out, the foot links.
  * The middle scrolls when the window is short. `collapsed` shows icons only, each with a tooltip. `action`
  * is the button at the top right: the collapse toggle in the rail, the close button in the drawer.
@@ -132,6 +167,13 @@ export function Sidebar({
   const recentId = `${baseId}-recent`;
   const pathname = usePathname();
   const member = useMember();
+  const [foldedValue, setFoldedValue] = usePersistentState(FOLDED_KEY, "");
+  const folded = new Set(foldedValue.split(",").filter(Boolean));
+  const toggleGroup = (group: string) => {
+    const next = new Set(folded);
+    if (!next.delete(group)) next.add(group);
+    setFoldedValue([...next].join(","));
+  };
   const main = items.filter((i) => i.group === "main");
   const foot = items.filter((i) => i.group === "foot");
 
@@ -181,14 +223,22 @@ export function Sidebar({
           const groupItems = items.filter((i) => i.group === group);
           if (groupItems.length === 0) return null;
           const id = `${baseId}-${group}`;
+          const listId = `${id}-list`;
+          // The rail always shows every icon. A folded group still shows the page on screen.
+          const open = collapsed || !folded.has(group);
+          const shown = open ? groupItems : groupItems.filter((i) => isCurrent(i.href, pathname));
           return (
             <div key={group}>
               {collapsed ? (
                 <div role="presentation" className="mx-auto my-3 h-px w-6 bg-border" />
               ) : (
-                <Caption id={id}>{NAV_GROUP_LABELS[group]}</Caption>
+                <GroupToggle id={id} listId={listId} open={open} onToggle={() => toggleGroup(group)}>
+                  {NAV_GROUP_LABELS[group]}
+                </GroupToggle>
               )}
-              <NavList items={groupItems} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} labelledBy={collapsed ? undefined : id} />
+              <div id={listId}>
+                <NavList items={shown} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} labelledBy={collapsed ? undefined : id} />
+              </div>
             </div>
           );
         })}

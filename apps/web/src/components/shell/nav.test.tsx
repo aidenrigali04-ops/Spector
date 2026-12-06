@@ -9,7 +9,8 @@ import { ModulePlaceholder, MODULE_LINES } from "./module-placeholder";
 import { navFeatures } from "@/lib/checks-server";
 import { mergeNav, navItems, PLACEMENTS, type NavItem } from "./nav";
 import { usePreviewState } from "./preview-state";
-import { Sidebar } from "./sidebar";
+import { FOLDED_KEY, Sidebar } from "./sidebar";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/app/not-found";
 import CheckNotFound from "@/app/checks/[id]/not-found";
 import ErrorScreen from "@/app/error";
@@ -124,6 +125,42 @@ describe("Sidebar links", () => {
     const nav = document.querySelector("nav")!;
     for (const caption of ["Work", "Tools", "Firm"]) expect(nav.textContent).toContain(caption);
     expect(nav.textContent).not.toMatch(PROVIDER_NAMES);
+  });
+});
+
+describe("folding groups", () => {
+  const group = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("nav h2 button")].find((b) => b.textContent === name)!;
+  const labels = () => [...document.querySelectorAll("nav a")].map((a) => a.textContent?.trim());
+
+  it("folds a group from its caption, keeps the page on screen, and remembers it", () => {
+    window.localStorage.removeItem(FOLDED_KEY);
+    pathname = "/agents";
+    mount(<Sidebar items={PLACEMENTS as NavItem[]} />);
+    expect(group("Tools").getAttribute("aria-expanded")).toBe("true");
+    expect(labels()).toContain("Templates");
+
+    act(() => group("Tools").click());
+    expect(group("Tools").getAttribute("aria-expanded")).toBe("false");
+    expect(labels()).not.toContain("Templates");
+    expect(labels()).toContain("Agents");
+    expect(labels()).toContain("Clients");
+    expect(window.localStorage.getItem(FOLDED_KEY)).toBe("tools");
+
+    act(() => group("Tools").click());
+    expect(labels()).toContain("Templates");
+    expect(window.localStorage.getItem(FOLDED_KEY) ?? "").toBe("");
+  });
+
+  it("the icon rail ignores folding", () => {
+    window.localStorage.setItem(FOLDED_KEY, "firm");
+    pathname = "/";
+    mount(
+      <TooltipProvider>
+        <Sidebar items={PLACEMENTS as NavItem[]} collapsed />
+      </TooltipProvider>,
+    );
+    expect(document.querySelector('nav a[href="/invoicing"]')).not.toBeNull();
+    window.localStorage.removeItem(FOLDED_KEY);
   });
 });
 
