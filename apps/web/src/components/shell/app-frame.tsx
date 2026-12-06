@@ -94,7 +94,7 @@ export function AppFrame({
   const hasPreview = previewContent !== undefined;
   const fetched = useRecentChecks(undefined, { enabled: history && sidebar.recent === undefined, refresh: recentKey });
   const sidebarProps =
-    sidebar.recent !== undefined || !history ? sidebar : { ...sidebar, recent: fetched.checks, ready: (sidebar.ready ?? true) && fetched.ready };
+    sidebar.recent !== undefined || !history ? sidebar : { ...sidebar, recent: fetched.checks, recentFailed: fetched.failed, ready: (sidebar.ready ?? true) && fetched.ready };
   const previewId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);

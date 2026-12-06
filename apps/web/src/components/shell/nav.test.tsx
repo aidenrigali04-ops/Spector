@@ -21,6 +21,15 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, prefetch: () => {} }),
 }));
 
+// The firm database is off unless a test turns it on (fix round 1).
+let foundation = false;
+vi.mock("@/lib/member", () => ({
+  foundationOn: () => foundation,
+  requireMember: async () => {
+    throw new Error("NEXT_REDIRECT");
+  },
+}));
+
 let wide = true;
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -264,5 +273,45 @@ describe("not-found and error screens", () => {
     expect(reset).toHaveBeenCalledTimes(1);
     const link = [...document.querySelectorAll("main a")].find((a) => a.textContent?.trim() === "New check");
     expect(link?.getAttribute("href")).toBe("/");
+  });
+});
+
+describe("members only (fix round 1)", () => {
+  /** Every element in a server tree, without rendering it. */
+  function* walk(node: unknown): Generator<{ type?: unknown; props?: Record<string, unknown> }> {
+    if (Array.isArray(node)) for (const n of node) yield* walk(n);
+    else if (node && typeof node === "object") {
+      const el = node as { type?: unknown; props?: Record<string, unknown> };
+      yield el;
+      yield* walk(el.props?.children);
+    }
+  }
+  const usesSignedIn = (tree: unknown, SignedIn: unknown) => [...walk(tree)].some((el) => el.type === SignedIn);
+
+  afterEach(() => {
+    foundation = false;
+  });
+
+  it("puts every placement page and both not-found screens behind sign-in when the firm database is on", async () => {
+    const { SignedIn } = await import("./signed-in");
+    const pages = import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true });
+    const screens = [...Object.values(pages).map((m) => m.default), NotFound as () => unknown, CheckNotFound as () => unknown];
+    expect(screens).toHaveLength(PLACEMENTS.length + 2);
+    foundation = true;
+    for (const Screen of screens) {
+      const page = (Screen() as { props: { children: unknown } });
+      const content = [...walk(page)].find((el) => typeof el.type === "function" && (el.type as { name?: string }).name === "ModulePage");
+      const tree = content ? (content.type as (p: unknown) => unknown)(content.props) : page;
+      expect(usesSignedIn(tree, SignedIn)).toBe(true);
+    }
+    foundation = false;
+    const page = (Object.values(pages)[0]!.default() as { props: unknown });
+    const content = [...walk(page)].find((el) => (el.type as { name?: string })?.name === "ModulePage")!;
+    expect(usesSignedIn((content.type as (p: unknown) => unknown)(content.props), SignedIn)).toBe(false);
+  });
+
+  it("draws the error screen's sidebar with the boot script too", () => {
+    mount(<ErrorScreen error={new Error("x")} reset={() => {}} />);
+    expect([...document.querySelectorAll("script")].some((s) => s.innerHTML.includes("spector:sidebar"))).toBe(true);
   });
 });

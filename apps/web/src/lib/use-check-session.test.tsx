@@ -130,7 +130,6 @@ describe("useCheckSession", () => {
     expect(session.run?.mode).toBe("thorough");
     expect(session.documentName).toBe("Pasted text");
     expect(session.documentText).toBe(BRIEF);
-    expect(session.recent.map((r) => r.id)).toEqual(["r1"]);
     // The text is never stored.
     expect(sessionStorage.getItem("spector:checks") ?? "").not.toContain("grantor");
 
@@ -145,7 +144,6 @@ describe("useCheckSession", () => {
     expect(session.phase).toBe("done");
     expect(session.announcement).toBe("Check finished");
     expect(session.summary).toMatch(/^1 citation: 1 verified/);
-    expect(session.recent[0]!.summary).toBe(session.summary);
   });
 
   // Replaces U3's "records the summary once" (A2 N5): the session list is no longer kept in sessionStorage.
@@ -173,7 +171,6 @@ describe("useCheckSession", () => {
     await answer(0, { ok: true, runId: "late" });
     expect(await started).toBe(false);
     expect(session.run).toBeNull();
-    expect(session.recent).toEqual([]);
     expect(clients).toHaveLength(0);
   });
 
@@ -255,7 +252,6 @@ describe("useCheckSession", () => {
     expect(posts[1]!.text).toBe(BRIEF);
     await answer(1, { ok: true, runId: "r2" });
     expect(session.run?.id).toBe("r2");
-    expect(session.recent.map((r) => r.id)).toEqual(["r2", "r1"]);
   });
 
   it("puts a started check at its own address, without a remount", async () => {

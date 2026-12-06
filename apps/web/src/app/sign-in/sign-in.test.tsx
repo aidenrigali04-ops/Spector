@@ -8,6 +8,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 const jar = new Map<string, string>();
 let host = "localhost:3000";
 
+// `currentMember` calls connection() (A2 fix round 1); outside a request it would throw.
+vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),

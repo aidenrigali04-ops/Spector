@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
 import { MemberBlock, useMember } from "./member-block";
 import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
+import { LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 
 export interface SidebarProps {
   /** The page links (`navItems`), in order. */
@@ -24,6 +25,8 @@ export interface SidebarProps {
   onNewCheck?: () => void;
   /** False until the list has loaded: the list area stays blank instead of flashing its empty state. Default true. */
   ready?: boolean;
+  /** The list couldn't be loaded: a quiet note instead of the empty state. */
+  recentFailed?: boolean;
 }
 
 /** "2:14 PM" today; "Dec 5, 2:14 PM" on another day. */
@@ -158,6 +161,7 @@ export function Sidebar({
   recent,
   onNewCheck,
   ready = true,
+  recentFailed = false,
   collapsed = false,
   action,
   onNavigate,
@@ -246,7 +250,9 @@ export function Sidebar({
         {collapsed || recent === undefined ? null : (
           <>
             <Caption id={recentId}>Recent</Caption>
-            {!ready ? null : recent.length === 0 ? (
+            {!ready ? null : recentFailed && recent.length === 0 ? (
+              <p className="px-4 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
+            ) : recent.length === 0 ? (
               <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
             ) : (
               <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">

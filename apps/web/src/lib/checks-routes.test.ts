@@ -7,6 +7,17 @@ const getRun = vi.fn();
 vi.mock("workflow/api", () => ({ start, getRun }));
 vi.mock("@/workflows/cite-check", () => ({ citeCheckWorkflow: {} }));
 
+// The signed-in member. The firm database is off unless a test turns it on (fix round 1).
+type TestMember = { userId: string; firmId: string; firmName: string; name: string; email: string; role: string };
+let foundation = false;
+let member: TestMember | null = null;
+vi.mock("@/lib/member", () => ({
+  foundationOn: () => foundation,
+  currentMember: async () => member,
+}));
+const DANA: TestMember = { userId: "u-dana", firmId: "f1", firmName: "Marrow & Lisle LLP", name: "Dana Okafor", email: "d@x", role: "owner" };
+const PRIYA: TestMember = { userId: "u-priya", firmId: "f1", firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
+
 // The real store gate (`checkStoreFromEnv`), but a memory store whose calls the tests can read.
 const { memoryCheckStore } = await import("@/lib/check-store/memory");
 let store = memoryCheckStore();
@@ -27,8 +38,8 @@ vi.mock("@/lib/check-store", async (importActual) => {
               added(c);
               await store.add(c);
             },
-            get: (id: string) => store.get(id),
-            list: (o?: { limit?: number }) => store.list(o),
+            get: (...a: Parameters<typeof store.get>) => store.get(...a),
+            list: (...a: Parameters<typeof store.list>) => store.list(...a),
             settle: (id: string, s: Parameters<typeof store.settle>[1]) => store.settle(id, s),
           },
   };
@@ -57,6 +68,8 @@ afterEach(() => {
   getRun.mockReset();
   added.mockReset();
   store = memoryCheckStore();
+  foundation = false;
+  member = null;
 });
 
 describe("production gate", () => {
@@ -118,7 +131,8 @@ describe("recording checks", () => {
     expect(res.status).toBe(200);
     expect(added).toHaveBeenCalledTimes(1);
     const record = added.mock.calls[0]![0] as Record<string, unknown>;
-    expect(Object.keys(record).sort()).toEqual(["documentName", "id", "mode", "pasted", "startedAt"]);
+    expect(Object.keys(record).sort()).toEqual(["documentName", "id", "mode", "ownerId", "pasted", "startedAt"]);
+    expect(record.ownerId).toBeNull();
     expect(record).toMatchObject({ id: "wrun_new", documentName: "Pasted text", pasted: true, mode: "thorough" });
     expect(JSON.stringify(record)).not.toContain("distinctive sentence");
     expect(JSON.stringify(record)).not.toContain("347 U.S.");
@@ -138,8 +152,8 @@ describe("recording checks", () => {
   it("lists checks newest first, reconciled", async () => {
     checksOn();
     runningWorld();
-    await store.add({ id: "wrun_old", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z" });
-    await store.add({ id: "wrun_new", documentName: "b.pdf", pasted: false, mode: "thorough", startedAt: "2026-12-06T11:00:00.000Z" });
+    await store.add({ id: "wrun_old", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z", ownerId: null });
+    await store.add({ id: "wrun_new", documentName: "b.pdf", pasted: false, mode: "thorough", startedAt: "2026-12-06T11:00:00.000Z", ownerId: null });
     const res = await list("?limit=10");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { checks: Array<{ id: string; state: string }> };
@@ -150,7 +164,7 @@ describe("recording checks", () => {
   it("reads one check back, settling one whose run is gone", async () => {
     checksOn();
     getRun.mockImplementation(() => ({ exists: Promise.resolve(false) }));
-    await store.add({ id: "wrun_gone", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z" });
+    await store.add({ id: "wrun_gone", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z", ownerId: null });
     const res = await one("wrun_gone");
     expect(res.status).toBe(200);
     expect(((await res.json()) as { check: { state: string } }).check.state).toBe("not_finished");
@@ -176,5 +190,79 @@ describe("recording checks", () => {
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "Not found" });
     expect((await one("wrun_1")).status).toBe(404);
+  });
+});
+
+describe("members see only their own checks (firm database on)", () => {
+  const stream = (runId: string) =>
+    GET(new Request(`http://localhost/api/checks/${runId}/stream`), { params: Promise.resolve({ runId }) } as never);
+
+  async function seed() {
+    checksOn();
+    foundation = true;
+    runningWorld();
+    await store.add({ id: "wrun_dana", documentName: "dana.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z", ownerId: DANA.userId });
+    await store.add({ id: "wrun_priya", documentName: "priya.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T11:00:00.000Z", ownerId: PRIYA.userId });
+    await store.add({ id: "wrun_old", documentName: "old.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z", ownerId: null });
+  }
+
+  it("answers 401 to anyone not signed in, on every check route", async () => {
+    await seed();
+    start.mockResolvedValue({ runId: "wrun_new" });
+    for (const res of [await post(), await list(), await one("wrun_dana"), await stream("wrun_dana")]) {
+      expect(res.status).toBe(401);
+    }
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("records the member who started a check as its owner", async () => {
+    await seed();
+    member = PRIYA;
+    start.mockResolvedValue({ runId: "wrun_new" });
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect((added.mock.calls[0]![0] as { ownerId: string }).ownerId).toBe(PRIYA.userId);
+  });
+
+  it("Priya cannot list, open or stream Dana's check; another member's id reads exactly like a missing one", async () => {
+    await seed();
+    member = PRIYA;
+    const listed = (await (await list()).json()) as { checks: Array<{ id: string }> };
+    expect(listed.checks.map((c) => c.id)).toEqual(["wrun_priya"]);
+
+    const theirs = await one("wrun_dana");
+    const missing = await one("wrun_nope");
+    expect(theirs.status).toBe(missing.status);
+    expect(await theirs.json()).toEqual(await missing.json());
+
+    const theirStream = await stream("wrun_dana");
+    const missingStream = await stream("wrun_nope");
+    expect(theirStream.status).toBe(404);
+    expect(theirStream.status).toBe(missingStream.status);
+    expect(await theirStream.json()).toEqual(await missingStream.json());
+    // The world was never asked about Dana's run.
+    expect(getRun).not.toHaveBeenCalledWith("wrun_dana");
+  });
+
+  it("shows an ownerless (older) check only to the firm's owner account", async () => {
+    await seed();
+    member = DANA;
+    const listed = (await (await list()).json()) as { checks: Array<{ id: string }> };
+    expect(listed.checks.map((c) => c.id)).toEqual(["wrun_dana", "wrun_old"]);
+    expect((await one("wrun_old")).status).toBe(200);
+    member = PRIYA;
+    expect((await one("wrun_old")).status).toBe(404);
+  });
+
+  it("never sends ownerId to the browser", async () => {
+    await seed();
+    member = DANA;
+    const bodies = [await (await list()).text(), await (await one("wrun_dana")).text()];
+    for (const body of bodies) {
+      expect(body).not.toContain("ownerId");
+      expect(body).not.toContain(DANA.userId);
+    }
+    foundation = false;
+    expect(await (await list()).text()).not.toContain("ownerId");
   });
 });

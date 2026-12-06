@@ -79,8 +79,6 @@ export interface RecentCheck {
   mode: RunMode;
   /** ISO time the check started. */
   startedAt: string;
-  /** The one-line run summary, once the run has finished. */
-  summary?: string;
 }
 
 export interface SessionState {
@@ -95,14 +93,6 @@ export const EMPTY_SESSION: SessionState = { current: null, recent: [] };
 /** A check that just started: newest first, current, listed once. */
 export function addRecent(state: SessionState, check: RecentCheck): SessionState {
   return { current: check.id, recent: [check, ...state.recent.filter((r) => r.id !== check.id)].slice(0, MAX_RECENT) };
-}
-
-/** Keep a finished run's summary. The same object back when nothing changes. */
-export function recordSummary(state: SessionState, id: string, summary: string): SessionState {
-  if (!summary) return state;
-  const found = state.recent.find((r) => r.id === id);
-  if (!found || found.summary === summary) return state;
-  return { ...state, recent: state.recent.map((r) => (r.id === id ? { ...r, summary } : r)) };
 }
 
 // ---------------------------------------------------------------------------------------------

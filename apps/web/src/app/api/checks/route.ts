@@ -2,9 +2,10 @@ import { connection } from "next/server";
 import { start } from "workflow/api";
 import { publicErrorMessage, validateCiteCheckDeps } from "@spector/brain";
 import type { RunMode } from "@spector/core";
-import { listLimit } from "@/lib/check-record";
+import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
 import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
+import { checkAccess, SIGN_IN_TO_RUN_COPY, SIGN_IN_TO_SEE_COPY } from "@/lib/check-viewer";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
@@ -43,6 +44,9 @@ function dailyRuns(cap: number): DailyRunCounter {
 export async function POST(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
+  // With the firm database on, a check belongs to the member who runs it.
+  const access = await checkAccess(process.env);
+  if (!access.signedIn) return error(401, SIGN_IN_TO_RUN_COPY);
 
   let settings: ChecksEnv;
   try {
@@ -76,7 +80,7 @@ export async function POST(request: Request) {
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
-    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode });
+    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId: access.viewer?.memberId ?? null });
     return Response.json({ runId: run.runId });
   } catch (err) {
     return error(500, publicErrorMessage(err));
@@ -84,7 +88,7 @@ export async function POST(request: Request) {
 }
 
 /** Adds the check to history. Never the brief's text, and a store error never fails the start. */
-async function recordStart(c: { id: string; documentName: string; mode: RunMode }): Promise<void> {
+async function recordStart(c: { id: string; documentName: string; mode: RunMode; ownerId: string | null }): Promise<void> {
   try {
     await checkStoreFromEnv(process.env)?.add({
       id: c.id,
@@ -92,6 +96,7 @@ async function recordStart(c: { id: string; documentName: string; mode: RunMode 
       pasted: c.documentName === PASTED_TEXT_NAME,
       mode: c.mode,
       startedAt: new Date().toISOString(),
+      ownerId: c.ownerId,
     });
   } catch {
     // History misses this check; the check itself goes on.
@@ -105,6 +110,8 @@ async function recordStart(c: { id: string; documentName: string; mode: RunMode 
 export async function GET(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
+  const access = await checkAccess(process.env);
+  if (!access.signedIn) return error(401, SIGN_IN_TO_SEE_COPY);
   let store: CheckStore | null;
   try {
     store = checkStoreFromEnv(process.env);
@@ -116,9 +123,9 @@ export async function GET(request: Request) {
   const raw = new URL(request.url).searchParams.get("limit");
   const limit = listLimit(raw === null ? undefined : Number(raw));
   try {
-    const records = await store.list({ limit });
+    const records = await store.list({ limit, viewer: access.viewer });
     const checks = await Promise.all(records.map((r) => reconcile(store, r, workflowRuns)));
-    return Response.json({ checks });
+    return Response.json({ checks: checks.map(publicRecord) });
   } catch {
     return error(503, "History couldn't be read. Please try again.");
   }

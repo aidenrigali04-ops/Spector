@@ -3,10 +3,13 @@
 import { NewCheckLink } from "@/components/shell/page-frame";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { cn } from "@/lib/cn";
-import { countsLine, parseCheckRecord, type CheckRecord } from "@/lib/check-record";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { countsLine, type CheckRecord } from "@/lib/check-record";
+import { fetchChecks, LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 import { CHECKS_OFF_COPY } from "@/lib/check-session";
 import { CHECK_STATE_WORDS, MODE_LABELS, type CheckState } from "@spector/core";
-import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, type LucideIcon } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, RotateCcw, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -39,13 +42,41 @@ const newestFirst = (a: CheckRecord, b: CheckRecord) => Date.parse(b.startedAt) 
  * The checks this computer's store keeps, newest first: one list, each row a link to the check. Rows
  * wrap rather than scroll sideways on a phone.
  */
-export function HistoryList({ checks, checksOn, ready = true }: { checks: CheckRecord[]; checksOn: boolean; ready?: boolean }) {
+export function HistoryList({
+  checks,
+  checksOn,
+  ready = true,
+  failed = false,
+  onRetry,
+}: {
+  checks: CheckRecord[];
+  checksOn: boolean;
+  ready?: boolean;
+  /** The list couldn't be loaded: say so, with Try again; never the empty state. */
+  failed?: boolean;
+  onRetry?: () => void;
+}) {
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
       <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-6 py-8">
         {!checksOn ? (
           <p className="text-body">{CHECKS_OFF_COPY}</p>
-        ) : !ready ? null : checks.length === 0 ? (
+        ) : !ready ? (
+          <div aria-busy="true" className="flex flex-col gap-3">
+            <p className="text-small text-muted-foreground">Loading checks</p>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : failed ? (
+          <div role="alert" className="flex flex-col items-start gap-4 py-8">
+            <p className="text-body">{LOAD_FAILED_COPY}</p>
+            <Button variant="outline" size="lg" className="px-4 text-small" onClick={onRetry}>
+              <RotateCcw aria-hidden />
+              Try again
+            </Button>
+          </div>
+        ) : checks.length === 0 ? (
           <div className="flex flex-col items-start gap-4 py-8">
             <p className="text-body">Checks you run appear here.</p>
             <NewCheckLink />
@@ -96,22 +127,23 @@ export function HistoryList({ checks, checksOn, ready = true }: { checks: CheckR
   );
 }
 
-/** The History screen's body: the latest checks from `GET /api/checks?limit=50`. */
+/** The History screen's body: the latest checks from `GET /api/checks?limit=50`, or why they couldn't load. */
 export function HistoryScreen({ checksOn }: { checksOn: boolean }) {
-  const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean }>({ checks: [], ready: false });
+  const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean; failed: boolean }>({ checks: [], ready: false, failed: false });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!checksOn) return;
     const controller = new AbortController();
-    fetch(`/api/checks?limit=${HISTORY_LIMIT}`, { signal: controller.signal, cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<{ checks?: unknown }>) : null))
-      .then((body) => {
-        const checks = Array.isArray(body?.checks) ? body.checks.map(parseCheckRecord).filter((c): c is CheckRecord => c !== null) : [];
-        setState({ checks, ready: true });
-      })
+    fetchChecks(HISTORY_LIMIT, controller.signal)
+      .then((checks) => setState(checks ? { checks, ready: true, failed: false } : { checks: [], ready: true, failed: true }))
       .catch(() => {
-        if (!controller.signal.aborted) setState({ checks: [], ready: true });
+        if (!controller.signal.aborted) setState({ checks: [], ready: true, failed: true });
       });
     return () => controller.abort();
-  }, [checksOn]);
-  return <HistoryList checks={state.checks} checksOn={checksOn} ready={state.ready} />;
+  }, [checksOn, attempt]);
+  const retry = () => {
+    setState({ checks: [], ready: false, failed: false });
+    setAttempt((n) => n + 1);
+  };
+  return <HistoryList checks={state.checks} checksOn={checksOn} ready={state.ready} failed={state.failed} onRetry={retry} />;
 }

@@ -25,12 +25,13 @@ const counts = (over: Partial<StatusCounts> = {}): StatusCounts => ({
   ...over,
 });
 
-const check = (id: string, startedAt: string): NewCheck => ({
+const check = (id: string, startedAt: string, ownerId: string | null = null): NewCheck => ({
   id,
   documentName: `${id}.pdf`,
   pasted: false,
   mode: "quick",
   startedAt,
+  ownerId,
 });
 
 const settlement: Settlement = {
@@ -59,7 +60,25 @@ describe.each(impls)("%s check store", (_name, make) => {
       finishedAt: null,
       counts: null,
       summary: null,
+      ownerId: null,
     });
+  });
+
+  it("shows a member only their own checks, and ownerless ones only to the firm's owner (RF1)", async () => {
+    const store = make();
+    await store.add(check("wrun_dana", "2026-12-06T10:00:00.000Z", "dana"));
+    await store.add(check("wrun_priya", "2026-12-06T11:00:00.000Z", "priya"));
+    await store.add(check("wrun_old", "2026-12-06T09:00:00.000Z", null));
+    const priya = { memberId: "priya", seesOwnerless: false };
+    const dana = { memberId: "dana", seesOwnerless: true };
+    expect((await store.list({ viewer: priya })).map((r) => r.id)).toEqual(["wrun_priya"]);
+    expect((await store.list({ viewer: dana })).map((r) => r.id)).toEqual(["wrun_dana", "wrun_old"]);
+    expect(await store.get("wrun_dana", priya)).toBeNull();
+    expect(await store.get("wrun_old", priya)).toBeNull();
+    expect((await store.get("wrun_old", dana))?.id).toBe("wrun_old");
+    expect((await store.get("wrun_dana", dana))?.ownerId).toBe("dana");
+    // No viewer (the firm database is off): everything, as before.
+    expect((await store.list()).map((r) => r.id)).toEqual(["wrun_priya", "wrun_dana", "wrun_old"]);
   });
 
   it("answers null for an unknown id", async () => {
@@ -139,7 +158,8 @@ describe("sqlite check store on disk", () => {
     expect(await again.get("wrun_r")).toMatchObject({ id: "wrun_r", state: "finished", counts: settlement.counts });
   });
 
-  it("has exactly the nine index columns and none for a brief's text", async () => {
+  // A2 fix round 1: a tenth column, owner_id (was "exactly the nine index columns").
+  it("has exactly the ten index columns and none for a brief's text", async () => {
     const file = freshFile();
     await sqliteCheckStore(file).add(check("wrun_c", "2026-12-06T10:00:00.000Z"));
     const db = new DatabaseSync(file);
@@ -155,7 +175,23 @@ describe("sqlite check store on disk", () => {
       "finished_at",
       "counts_json",
       "summary",
+      "owner_id",
     ]);
+  });
+
+  it("adds owner_id to a file made before it existed, keeping its rows as ownerless", async () => {
+    const file = freshFile();
+    const { mkdirSync } = await import("node:fs");
+    const { dirname } = await import("node:path");
+    mkdirSync(dirname(file), { recursive: true });
+    const old = new DatabaseSync(file);
+    old.exec(`create table checks (id text primary key, document_name text not null, pasted integer not null, mode text not null,
+      state text not null, started_at text not null, finished_at text, counts_json text, summary text)`);
+    old.exec("insert into checks values ('wrun_old', 'a.pdf', 0, 'quick', 'running', '2026-12-06T09:00:00.000Z', null, null, null)");
+    old.close();
+    const store = sqliteCheckStore(file);
+    expect((await store.get("wrun_old"))?.ownerId).toBeNull();
+    expect(await store.get("wrun_old", { memberId: "priya", seesOwnerless: false })).toBeNull();
   });
 });
 

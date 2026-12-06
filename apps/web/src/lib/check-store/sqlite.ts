@@ -15,10 +15,14 @@ create table if not exists checks (
   started_at text not null,
   finished_at text,
   counts_json text,
-  summary text
+  summary text,
+  owner_id text
 );
 create index if not exists checks_started_at on checks (started_at desc);
 `;
+
+/** RF1 in SQL: a member's own checks, plus ownerless ones for the firm's owner account. */
+const VISIBLE = "(owner_id = :member or (owner_id is null and :ownerless = 1))";
 
 interface Row {
   id: string;
@@ -30,6 +34,7 @@ interface Row {
   finished_at: string | null;
   counts_json: string | null;
   summary: string | null;
+  owner_id: string | null;
 }
 
 function toRecord(row: Row): CheckRecord | null {
@@ -39,7 +44,7 @@ function toRecord(row: Row): CheckRecord | null {
   } catch {
     counts = null;
   }
-  return parseCheckRecord({
+  const record = parseCheckRecord({
     id: row.id,
     documentName: row.document_name,
     pasted: row.pasted === 1,
@@ -50,6 +55,7 @@ function toRecord(row: Row): CheckRecord | null {
     counts,
     summary: row.summary,
   });
+  return record ? { ...record, ownerId: row.owner_id ?? null } : null;
 }
 
 /**
@@ -63,12 +69,17 @@ export function sqliteCheckStore(file: string): CheckStore {
   const db: DatabaseSync = new Database(file);
   db.exec("pragma journal_mode = wal; pragma busy_timeout = 5000;");
   db.exec(SCHEMA);
+  // A file made before owner_id existed: add it; its rows stay ownerless (RF1: the firm's owner's).
+  const columns = (db.prepare("pragma table_info(checks)").all() as Array<{ name: string }>).map((c) => c.name);
+  if (!columns.includes("owner_id")) db.exec("alter table checks add column owner_id text");
 
   const insert = db.prepare(
-    "insert or ignore into checks (id, document_name, pasted, mode, state, started_at) values (?, ?, ?, ?, 'running', ?)",
+    "insert or ignore into checks (id, document_name, pasted, mode, state, started_at, owner_id) values (?, ?, ?, ?, 'running', ?, ?)",
   );
   const byId = db.prepare("select * from checks where id = ?");
+  const byIdFor = db.prepare(`select * from checks where id = :id and ${VISIBLE}`);
   const newest = db.prepare("select * from checks order by started_at desc, rowid desc limit ?");
+  const newestFor = db.prepare(`select * from checks where ${VISIBLE} order by started_at desc, rowid desc limit :limit`);
   // The settle rule (`maySettle`) lives in the WHERE clause, so it holds across processes sharing the file:
   // a real result replaces a running or gone record; a gone settlement replaces only a running one.
   const settleReal = db.prepare(
@@ -81,14 +92,20 @@ export function sqliteCheckStore(file: string): CheckStore {
 
   return {
     async add(c) {
-      insert.run(c.id, c.documentName, c.pasted ? 1 : 0, c.mode, c.startedAt);
+      insert.run(c.id, c.documentName, c.pasted ? 1 : 0, c.mode, c.startedAt, c.ownerId);
     },
-    async get(id) {
-      const row = byId.get(id) as Row | undefined;
+    async get(id, viewer) {
+      const row = (viewer ? byIdFor.get({ id, member: viewer.memberId, ownerless: viewer.seesOwnerless ? 1 : 0 }) : byId.get(id)) as
+        | Row
+        | undefined;
       return row ? toRecord(row) : null;
     },
     async list(opts) {
-      const rows = newest.all(listLimit(opts?.limit)) as unknown as Row[];
+      const limit = listLimit(opts?.limit);
+      const viewer = opts?.viewer;
+      const rows = (
+        viewer ? newestFor.all({ limit, member: viewer.memberId, ownerless: viewer.seesOwnerless ? 1 : 0 }) : newest.all(limit)
+      ) as unknown as Row[];
       return rows.map(toRecord).filter((r): r is CheckRecord => r !== null);
     },
     async settle(id, s) {

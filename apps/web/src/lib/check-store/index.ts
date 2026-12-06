@@ -14,6 +14,25 @@ export interface NewCheck {
   pasted: boolean;
   mode: RunMode;
   startedAt: string;
+  /** The signed-in member who ran it; null with the firm database off. */
+  ownerId: string | null;
+}
+
+/**
+ * Who is reading, when the firm database is on (owner's ruling RF1): a member sees the checks they ran;
+ * a check with no owner (older local history) belongs to the firm's owner account. No viewer: no filter.
+ */
+export interface CheckViewer {
+  memberId: string;
+  /** True for the firm's owner account. */
+  seesOwnerless: boolean;
+}
+
+/** Whether `viewer` may see `record`. Without a viewer (firm database off), everything is visible. */
+export function visibleTo(record: Pick<CheckRecord, "ownerId">, viewer: CheckViewer | undefined): boolean {
+  if (!viewer) return true;
+  const owner = record.ownerId ?? null;
+  return owner === null ? viewer.seesOwnerless : owner === viewer.memberId;
 }
 
 /**
@@ -43,9 +62,10 @@ export const maySettle = (current: Pick<CheckRecord, "state" | "finishedAt">, s:
  */
 export interface CheckStore {
   add(c: NewCheck): Promise<void>;
-  get(id: string): Promise<CheckRecord | null>;
-  /** Newest first; `limit` defaults to 50, at most 200. */
-  list(opts?: { limit?: number }): Promise<CheckRecord[]>;
+  /** Null when there is none, or `viewer` may not see it: the two are indistinguishable. */
+  get(id: string, viewer?: CheckViewer): Promise<CheckRecord | null>;
+  /** Newest first; `limit` defaults to 50, at most 200; only what `viewer` may see. */
+  list(opts?: { limit?: number; viewer?: CheckViewer }): Promise<CheckRecord[]>;
   /**
    * Records how a check ended. Ignored once the record is settled, except that a real result replaces a
    * `gone` settlement (once: a real result is never replaced). True when the record changed.

@@ -76,7 +76,7 @@ describe("settlementFrom", () => {
 describe("reconcile", () => {
   const add = async () => {
     const store = memoryCheckStore();
-    await store.add({ id: "wrun_1", documentName: "brief.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z" });
+    await store.add({ id: "wrun_1", documentName: "brief.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z", ownerId: null });
     return { store, record: (await store.get("wrun_1"))! };
   };
 
@@ -106,7 +106,7 @@ describe("reconcile", () => {
 
   it("keeps a check with an unreadable start time running when its run can't be seen", async () => {
     const store = memoryCheckStore();
-    await store.add({ id: "wrun_nan", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "not a date" });
+    await store.add({ id: "wrun_nan", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "not a date", ownerId: null });
     const record = (await store.get("wrun_nan"))!;
     expect((await reconcile(store, record, gone, minutesAfterStart(600))).state).toBe("running");
     expect((await store.get("wrun_nan"))?.state).toBe("running");

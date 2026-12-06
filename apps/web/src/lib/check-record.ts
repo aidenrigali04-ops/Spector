@@ -15,6 +15,18 @@ export interface CheckRecord {
   finishedAt: string | null;
   counts: StatusCounts | null;
   summary: string | null;
+  /**
+   * Server-side only: the member who ran it (null for older local history, or with the firm database
+   * off). `publicRecord` strips it from every API answer and page prop.
+   */
+  ownerId?: string | null;
+}
+
+/** A record as the browser may see it: without `ownerId`. */
+export function publicRecord(record: CheckRecord): CheckRecord {
+  const { ownerId, ...rest } = record;
+  void ownerId;
+  return rest;
 }
 
 const count = z.number().int().nonnegative();

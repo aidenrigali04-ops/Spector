@@ -22,6 +22,16 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
+// The firm database and the signed-in member, for the check page (fix round 1).
+let foundation = false;
+let signedIn: { userId: string; role: string; name: string; firmName: string } | null = null;
+vi.mock("@/lib/member", () => ({
+  foundationOn: () => foundation,
+  requireMember: async () => {
+    if (!signedIn) throw new Error("NEXT_REDIRECT");
+    return signedIn;
+  },
+}));
 const listeners = new Set<() => void>();
 
 beforeAll(() => {
@@ -272,6 +282,21 @@ describe("Sidebar", () => {
     expect(rows[1]!.textContent).toMatch(/Quick · Finished · \S+/);
   });
 
+  it("says quietly when Recent couldn't load, never the empty state (fix round 1)", () => {
+    function Failed() {
+      const state = usePreviewState();
+      return (
+        <AppFrame preview={state} title="x" sidebar={{ recent: [], recentFailed: true }}>
+          <div />
+        </AppFrame>
+      );
+    }
+    mount(<Failed />);
+    const nav = document.querySelector("nav")!;
+    expect(nav.textContent).toContain("Couldn't load your checks.");
+    expect(nav.textContent).not.toContain("Checks you run appear here");
+  });
+
   it("says where checks will appear when there are none", () => {
     mount(<Harness checks={[]} />);
     expect(document.querySelector("nav")!.textContent).toContain("Checks you run appear here");
@@ -434,12 +459,46 @@ describe("announcements", () => {
 });
 
 describe("a check's address", () => {
-  it("is not found for an id this computer's store doesn't have", async () => {
+  async function storeWith() {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
     const { join } = await import("node:path");
-    const { CheckScreen } = await import("./check-screen");
     const env = { ...process.env, SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-n5-")), SPECTOR_CHECKS_ENABLED: "true" };
-    await expect(CheckScreen({ params: Promise.resolve({ id: "wrun_unknown" }), env })).rejects.toThrow("NEXT_NOT_FOUND");
+    const { checkStoreFromEnv } = await import("@/lib/check-store");
+    const base = { documentName: "a.pdf", pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" };
+    await checkStoreFromEnv(env)!.add({ ...base, id: "wrun_dana", ownerId: "u-dana" });
+    return env;
+  }
+  const screen = async (id: string, env: Record<string, string | undefined>) => {
+    const { CheckScreen } = await import("./check-screen");
+    return CheckScreen({ params: Promise.resolve({ id }), env });
+  };
+
+  afterEach(() => {
+    foundation = false;
+    signedIn = null;
+  });
+
+  it("is not found for an id this computer's store doesn't have", async () => {
+    const env = await storeWith();
+    await expect(screen("wrun_unknown", env)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("sends someone signed out to sign-in before any lookup, so a real id and a missing one look the same", async () => {
+    const env = await storeWith();
+    foundation = true;
+    await expect(screen("wrun_dana", env)).rejects.toThrow("NEXT_REDIRECT");
+    await expect(screen("wrun_unknown", env)).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("is not found for another member's check", async () => {
+    const env = await storeWith();
+    foundation = true;
+    signedIn = { userId: "u-priya", role: "paralegal", name: "Priya", firmName: "Marrow & Lisle LLP" };
+    await expect(screen("wrun_dana", env)).rejects.toThrow("NEXT_NOT_FOUND");
+    signedIn = { userId: "u-dana", role: "owner", name: "Dana", firmName: "Marrow & Lisle LLP" };
+    const el = (await screen("wrun_dana", env)) as { props: { children: { props: { initial: object } } } };
+    // The page prop never carries the owner.
+    expect(JSON.stringify(el.props.children.props.initial)).not.toContain("ownerId");
   });
 });

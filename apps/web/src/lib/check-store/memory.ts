@@ -1,6 +1,6 @@
 import "server-only";
 import { listLimit, type CheckRecord } from "@/lib/check-record";
-import { maySettle, type CheckStore } from "./index";
+import { maySettle, visibleTo, type CheckStore } from "./index";
 
 /** A check store in memory, for tests. */
 export function memoryCheckStore(): CheckStore {
@@ -11,12 +11,13 @@ export function memoryCheckStore(): CheckStore {
       if (rows.has(c.id)) return;
       rows.set(c.id, { ...c, state: "running", finishedAt: null, counts: null, summary: null });
     },
-    async get(id) {
+    async get(id, viewer) {
       const r = rows.get(id);
-      return r ? copy(r) : null;
+      return r && visibleTo(r, viewer) ? copy(r) : null;
     },
     async list(opts) {
       return [...rows.values()]
+        .filter((r) => visibleTo(r, opts?.viewer))
         .reverse()
         .sort((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0))
         .slice(0, listLimit(opts?.limit))

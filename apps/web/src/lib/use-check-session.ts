@@ -9,7 +9,6 @@ import {
   EMPTY_SESSION,
   noticeFor,
   postCheck,
-  recordSummary,
   retryAction,
   sourceFor,
   type CheckInput,
@@ -57,7 +56,6 @@ function fromRecord(record: CheckRecord): RecentCheck {
     pasted: record.pasted,
     mode: record.mode,
     startedAt: record.startedAt,
-    ...(record.summary ? { summary: record.summary } : {}),
   };
 }
 
@@ -67,7 +65,7 @@ export interface CheckSession {
    * so the first paint never flashes the empty screen.
    */
   ready: boolean;
-  /** The run on screen (its id, name, size, mode, start time and, once done, summary), or null for a new check. */
+  /** The run on screen (its id, name, size, mode and start time), or null for a new check. */
   run: RecentCheck | null;
   /** The current document's name ("Pasted text" or the file name); null without a run. */
   documentName: string | null;
@@ -108,8 +106,6 @@ export interface CheckSession {
   retry: () => void;
   /** Back to a new check at `/`. A start still in flight is aborted and its answer dropped. */
   reset: () => void;
-  /** The checks started on this page, newest first (memory only; the sidebar lists the store's). */
-  recent: RecentCheck[];
 }
 
 /** Test seams: a fake start request and a fake stream client. Pass a stable object (module-level). */
@@ -176,7 +172,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
   const [notice, setNotice] = useState<SessionNotice | null>(null);
   /** The last start attempt, for retrying a failed start. */
   const attempt = useRef<CheckInput | null>(null);
-  /** Bumped by reset, open and each start, so a start still in flight is dropped when it answers. */
+  /** Bumped by reset and by each start, so a start still in flight is dropped when it answers. */
   const generation = useRef(0);
   const busy = useRef(false);
   const inFlight = useRef<AbortController | null>(null);
@@ -201,13 +197,6 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
   const summary = run && over ? runSummary(view, checkedAt(stream.events) ?? "") : "";
   const source = run ? recallSource(run.id) : undefined;
   const canRestart = source !== undefined;
-
-  // Keep a finished run's summary in the recent list.
-  useEffect(() => {
-    if (!run || !summary) return;
-    const next = recordSummary(latest.current, run.id, summary);
-    if (next !== latest.current) write(next);
-  }, [run, summary, write]);
 
   /** Drops whatever start is in flight: it is aborted, and its answer is ignored. */
   const supersede = useCallback(() => {
@@ -236,7 +225,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
       setStarting(true);
       setNotice(null);
       const result = await post(found.source, input.mode, { signal: controller.signal });
-      // Superseded (reset, open, another start): this answer belongs to nobody, and busy is someone else's.
+      // Superseded (reset, another start): this answer belongs to nobody, and busy is someone else's.
       if (gen !== generation.current) return false;
       busy.current = false;
       inFlight.current = null;
@@ -303,6 +292,5 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
     start,
     retry,
     reset,
-    recent: session.recent,
   };
 }

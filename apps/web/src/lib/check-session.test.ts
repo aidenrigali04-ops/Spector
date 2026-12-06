@@ -8,7 +8,6 @@ import {
   NOTHING_TO_CHECK_COPY,
   noticeFor,
   postCheck,
-  recordSummary,
   retryAction,
   sourceFor,
   stepsFromEvents,
@@ -114,21 +113,6 @@ describe("addRecent", () => {
     for (let i = 0; i < MAX_RECENT + 5; i++) s = addRecent(s, recent(`r${i}`));
     expect(s.recent).toHaveLength(MAX_RECENT);
     expect(s.recent[0]!.id).toBe(`r${MAX_RECENT + 4}`);
-  });
-});
-
-describe("recordSummary", () => {
-  it("sets the summary on that run only", () => {
-    const s = recordSummary(addRecent(addRecent(EMPTY_SESSION, recent("a")), recent("b")), "a", "1 citation: 1 verified");
-    expect(s.recent.find((r) => r.id === "a")!.summary).toBe("1 citation: 1 verified");
-    expect(s.recent.find((r) => r.id === "b")!.summary).toBeUndefined();
-  });
-
-  it("returns the same object when nothing changes, so no write loops", () => {
-    const s = recordSummary(addRecent(EMPTY_SESSION, recent("a")), "a", "x");
-    expect(recordSummary(s, "a", "x")).toBe(s);
-    expect(recordSummary(s, "missing", "x")).toBe(s);
-    expect(recordSummary(s, "a", "")).toBe(s);
   });
 });
 
