@@ -11,7 +11,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
-import { MemberBlock } from "./member-block";
+import { MemberBlock, useMember } from "./member-block";
 import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
 
 export interface SidebarProps {
@@ -112,7 +112,8 @@ const GROUPS = ["work", "tools", "firm"] as const;
 
 /**
  * The sidebar: the mark and name, "New check" (its one prominent element), the main links (History),
- * the Work, Tools and Firm groups under quiet captions, Recent, then the member block and the foot links.
+ * the Work, Tools and Firm groups under quiet captions, Recent, then the account row (its menu holds the
+ * foot links and Sign out) or, signed out, the foot links.
  * The middle scrolls when the window is short. `collapsed` shows icons only, each with a tooltip. `action`
  * is the button at the top right: the collapse toggle in the rail, the close button in the drawer.
  * `onNavigate` runs when any link is followed (the drawer closes).
@@ -130,6 +131,7 @@ export function Sidebar({
   const baseId = useId();
   const recentId = `${baseId}-recent`;
   const pathname = usePathname();
+  const member = useMember();
   const main = items.filter((i) => i.group === "main");
   const foot = items.filter((i) => i.group === "foot");
 
@@ -229,9 +231,12 @@ export function Sidebar({
         )}
       </div>
 
-      {/* The foot: the signed-in member (another task's block), then the foot links. */}
-      <MemberBlock collapsed={collapsed} />
-      <NavList items={foot} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="shrink-0 border-t border-border py-2" />
+      {/* The foot: signed in, one account row whose menu holds the foot links and Sign out; signed out, the foot links as rows. */}
+      {member ? (
+        <MemberBlock collapsed={collapsed} items={foot} onNavigate={onNavigate} />
+      ) : (
+        <NavList items={foot} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="shrink-0 border-t border-border py-2" />
+      )}
     </nav>
   );
 }
