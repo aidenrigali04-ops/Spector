@@ -89,7 +89,7 @@ describe("the wall", () => {
   });
 
   it("the anonymous role can read none of the tables", async () => {
-    for (const table of ["clients", "matters", "matter_team", "audit_events", "verification_runs", "citations", "check_results", "run_events"]) {
+    for (const table of ["clients", "matters", "matter_team", "audit_events", "verification_runs", "citations", "check_results", "run_events", "conversations", "messages"]) {
       await expect(asAnon(pg, (tx) => tx.query(`select 1 from public.${table}`))).rejects.toThrow(/permission denied/);
     }
   });
@@ -129,7 +129,7 @@ describe("the wall", () => {
       );
       await expect(
         db.asMember(id, (q) => q.query("update public.verification_runs set matter_id = $1 where id = $2", [walled, own])),
-      ).rejects.toThrow(/row-level security/);
+      ).rejects.toThrow(/matter not found/);
 
       const still = await pg.query<{ name: string; access: string; team: number; run: string | null }>(
         `select m.name, m.access::text as access, (select count(*)::int from public.matter_team t where t.matter_id = m.id) as team,
