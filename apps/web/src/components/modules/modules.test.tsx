@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MODULE_SCREENS } from "./index";
 import { CONSENT_LINE } from "./meetings-screen";
-import { NOT_BUILT, PREVIEW_TEXT } from "./shared";
+import { NOT_BUILT, PREVIEW_NOTE_ID, PREVIEW_TEXT } from "./shared";
 
 const SLUGS = [
   "documents",
@@ -35,12 +35,33 @@ describe("shown module screens", () => {
   });
 
   describe.each(SLUGS)("%s", (slug) => {
-    it("renders under the Preview banner with exactly one h1", () => {
+    it("renders under the Preview banner, leaving the page's one h1 to the frame", () => {
       const root = render(slug);
       const note = root.querySelector('[role="note"]');
       expect(note?.textContent).toBe(PREVIEW_TEXT);
-      expect(root.querySelectorAll("h1")).toHaveLength(1);
-      expect(root.querySelector("h1")?.textContent?.trim()).not.toBe("");
+      // The frame's header carries the title; the screen never repeats it.
+      expect(root.querySelectorAll("h1")).toHaveLength(0);
+      expect(root.querySelector("[data-page-intro] p")?.textContent?.trim()).not.toBe("");
+    });
+
+    it("lets every inert control announce the preview", () => {
+      const root = render(slug);
+      for (const el of root.querySelectorAll("button, input")) {
+        expect(el.getAttribute("aria-describedby"), el.outerHTML).toBe(PREVIEW_NOTE_ID);
+      }
+      expect(root.querySelector(`#${PREVIEW_NOTE_ID}`)?.getAttribute("role")).toBe("note");
+    });
+
+    it("builds every pill from the shared pill and badge", () => {
+      const root = render(slug);
+      // A toggle or filter pill: the shared pill shape, and the selected one carries a check, not colour alone.
+      for (const b of root.querySelectorAll("button[aria-pressed]")) {
+        expect(b.className, b.outerHTML).toContain("h-7");
+        expect(b.className, b.outerHTML).toContain("rounded-full");
+        expect(b.querySelector("svg") !== null, b.outerHTML).toBe(b.getAttribute("aria-pressed") === "true");
+      }
+      // No hand-rolled pill: anything rounded-full and 28px high comes from ui/chip.
+      for (const el of root.querySelectorAll("li.rounded-full, li.h-7")) throw new Error(`hand-rolled pill: ${el.outerHTML}`);
     });
 
     it("names no model or provider", () => {
@@ -76,6 +97,31 @@ describe("shown module screens", () => {
       const html = render(slug).innerHTML;
       expect(html).not.toMatch(/\btext-display\b|\btext-(lg|xl|2xl|3xl|4xl|base)\b/);
     });
+  });
+
+  it("invoicing gives the row's action its own right-aligned column", () => {
+    const root = render("invoicing");
+    const table = root.querySelector("table")!;
+    const headers = [...table.querySelectorAll("th")].map((th) => th.textContent);
+    expect(headers.at(-2)).toBe("Status");
+    expect(headers.at(-1)).toBe("Action");
+    for (const row of table.querySelectorAll("tbody tr")) {
+      const [status, action] = [...row.querySelectorAll("td")].slice(-2);
+      expect(status!.querySelector("button")).toBeNull();
+      expect(action!.className).toContain("text-right");
+    }
+  });
+
+  it("calendar shows each event's time on one line and its title on up to three", () => {
+    const cell = [...render("calendar").querySelectorAll('[role="cell"]')].find((c) => c.textContent?.includes("Hearing"))!;
+    expect(cell.querySelector(".line-clamp-3")?.textContent).toBe("Hearing on motion to dismiss");
+    expect(cell.querySelector(".whitespace-nowrap")?.textContent).toBe("9:30 AM");
+  });
+
+  it("messages shows sample citations with the real result badge", () => {
+    const badges = render("messages").querySelectorAll('[data-status="verified"]');
+    expect(badges.length).toBeGreaterThan(0);
+    for (const b of badges) expect(b.textContent).toBe("Verified");
   });
 
   it("meetings carries the consent line", () => {

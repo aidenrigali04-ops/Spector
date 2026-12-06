@@ -26,19 +26,25 @@ const ENTRY_COLUMNS: Column<Entry>[] = [
       </span>
     ),
   },
-  { header: "Hours", className: "text-right", cell: (e) => e.hours },
+  { header: "Hours", className: "text-right tabular-nums", cell: (e) => e.hours },
   {
     header: "Status",
     cell: (e) =>
       e.approved ? (
-        <StatusTag tone="good" icon={CircleCheck} label="Approved" />
+        <StatusTag tone="good" icon={CircleCheck} label="Approved" className="-my-0.5" />
       ) : (
-        <span className="flex flex-col items-start gap-2">
-          <StatusTag tone="neutral" icon={Sparkles} label="Suggested" />
-          <InertButton size="sm" variant="ghost" className="-ml-3">
-            Approve
-          </InertButton>
-        </span>
+        <StatusTag tone="neutral" icon={Sparkles} label="Suggested" className="-my-0.5" />
+      ),
+  },
+  {
+    // The row's action, right-aligned on the row's first line (a 32px button on a 20px line: -6px above and below).
+    header: "Action",
+    className: "w-px text-right whitespace-nowrap",
+    cell: (e) =>
+      e.approved ? null : (
+        <InertButton size="sm" className="-my-1.5">
+          Approve
+        </InertButton>
       ),
   },
 ];
@@ -53,7 +59,7 @@ const PAYMENT: Record<PaymentStatus, { label: string; icon: LucideIcon; tone: To
 export function InvoicingScreen() {
   return (
     <ModuleScreen>
-      <PageHeader title="Invoicing" purpose="Approve time, send invoices and see what each client has paid." action="New invoice" icon={Plus} />
+      <PageHeader purpose="Approve time, send invoices and see what each client has paid." action="New invoice" icon={Plus} />
 
       <Panel title="Time entries" description="Drafted from the work log. Each one is billed only after its lawyer approves it.">
         <DataTable caption="Time entries" columns={ENTRY_COLUMNS} rows={TIME_ENTRIES} rowKey={(e) => `${e.date}-${e.description}`} minWidth="min-w-[720px]" />

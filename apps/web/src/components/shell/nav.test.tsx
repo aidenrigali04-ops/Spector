@@ -265,7 +265,7 @@ describe("placement pages", () => {
     expect(region.textContent).toContain("Not built yet.");
     expect(region.querySelector("form, input, textarea, select")).toBeNull();
     const controls = [...region.querySelectorAll("a, button")].map((el) => el.textContent?.trim());
-    expect(controls).toEqual(["New check"]);
+    expect(controls).toEqual([]);
     expect(region.textContent).not.toMatch(PROVIDER_NAMES);
   });
 

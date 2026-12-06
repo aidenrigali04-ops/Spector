@@ -10,7 +10,8 @@ const BADGE_VARIANTS: Record<BadgeVariant, string> = {
   outline: "border border-border text-foreground",
 };
 
-const BADGE_BASE = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs leading-5 font-medium whitespace-nowrap";
+/** 24px high: a 20px line and 2px above and below (geometry). Status pills, sample or real, all use it. */
+const BADGE_BASE = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-caption leading-5 font-medium whitespace-nowrap";
 
 /** A small non-interactive label, e.g. the mode a run used. Not for citation status: use StatusBadge. */
 export function Badge({ variant = "secondary", className, ...props }: ComponentProps<"span"> & { variant?: BadgeVariant }) {

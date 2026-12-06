@@ -119,7 +119,7 @@ export const AGENT_RUN = {
   title: "Research memo: is the limitation-of-liability clause enforceable?",
   matter: MATTERS.acmeBeta.name,
   startedBy: PEOPLE.sam,
-  started: "Today, 9:12",
+  started: "Today, 9:12 AM",
   budget: "18 of 30 minutes used",
   steps: [
     { label: "Planning the memo", detail: "4 questions to answer", state: "done" },
@@ -215,11 +215,11 @@ export const SIGNING_RECORD = {
   name: "Engagement letter: Acme Corp",
   fingerprint: "SHA-256 4f1c…9a07",
   events: [
-    { what: "Sent by Dana Okafor", when: "Nov 21, 10:04", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
-    { what: "Opened by Jordan Park", when: "Nov 21, 14:37", who: "j.park@acme.example", ip: "203.0.113.42" },
-    { what: "Signed by Jordan Park", when: "Nov 21, 14:41", who: "j.park@acme.example", ip: "203.0.113.42" },
-    { what: "Signed by Dana Okafor", when: "Nov 21, 16:02", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
-    { what: "Certificate added and filed", when: "Nov 21, 16:02", who: "Acme Corp record", ip: "" },
+    { what: "Sent by Dana Okafor", when: "Nov 21, 10:04 AM", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
+    { what: "Opened by Jordan Park", when: "Nov 21, 2:37 PM", who: "j.park@acme.example", ip: "203.0.113.42" },
+    { what: "Signed by Jordan Park", when: "Nov 21, 2:41 PM", who: "j.park@acme.example", ip: "203.0.113.42" },
+    { what: "Signed by Dana Okafor", when: "Nov 21, 4:02 PM", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
+    { what: "Certificate added and filed", when: "Nov 21, 4:02 PM", who: "Acme Corp record", ip: "" },
   ],
 };
 
@@ -293,21 +293,21 @@ export type EventKind = "court" | "deadline" | "meeting" | "consultation";
 
 /** December 2026. Day numbers; the month starts on a Tuesday. */
 export const CALENDAR_EVENTS: { day: number; time: string; title: string; kind: EventKind; matter: string }[] = [
-  { day: 3, time: "11:00", title: "Consultation: Mira Castell", kind: "consultation", matter: "New inquiry" },
-  { day: 8, time: "9:30", title: "Hearing on motion to dismiss", kind: "court", matter: MATTERS.acmeBeta.name },
-  { day: 11, time: "17:00", title: "Reply brief due", kind: "deadline", matter: MATTERS.acmeBeta.name },
-  { day: 15, time: "14:00", title: "Renewal call with Acme", kind: "meeting", matter: MATTERS.acmeLease.name },
-  { day: 17, time: "10:00", title: "Deposition of Jordan Park", kind: "court", matter: MATTERS.acmeBeta.name },
-  { day: 22, time: "17:00", title: "Estate inventory due", kind: "deadline", matter: MATTERS.harlow.name },
+  { day: 3, time: "11:00 AM", title: "Consultation: Mira Castell", kind: "consultation", matter: "New inquiry" },
+  { day: 8, time: "9:30 AM", title: "Hearing on motion to dismiss", kind: "court", matter: MATTERS.acmeBeta.name },
+  { day: 11, time: "5:00 PM", title: "Reply brief due", kind: "deadline", matter: MATTERS.acmeBeta.name },
+  { day: 15, time: "2:00 PM", title: "Renewal call with Acme", kind: "meeting", matter: MATTERS.acmeLease.name },
+  { day: 17, time: "10:00 AM", title: "Deposition of Jordan Park", kind: "court", matter: MATTERS.acmeBeta.name },
+  { day: 22, time: "5:00 PM", title: "Estate inventory due", kind: "deadline", matter: MATTERS.harlow.name },
 ];
 
 export const BOOKING = {
   title: "Consultation with Dana Okafor",
   link: "marrowlisle.spector.example/book/dana",
   length: "30 minutes",
-  hours: "Mon to Thu, 9:00 to 16:00",
+  hours: "Mon to Thu, 9:00 AM to 4:00 PM",
   buffer: "15 minutes between calls",
-  slots: ["Tue Dec 8, 14:00", "Wed Dec 9, 10:30", "Thu Dec 10, 15:00"],
+  slots: ["Tue, Dec 8, 2:00 PM", "Wed, Dec 9, 10:30 AM", "Thu, Dec 10, 3:00 PM"],
 };
 
 // ── Email ────────────────────────────────────────────────────────────────────
@@ -320,14 +320,14 @@ export const MAILBOX = [
         from: "Jordan Park",
         subject: "Beta Supply's new price list",
         snippet: "Attached is the notice Beta sent on Monday. It says the increase starts January 1…",
-        time: "9:41",
+        time: "9:41 AM",
         unread: true,
         open: true,
       },
       {
         from: "Court clerk",
         subject: "Hearing moved to December 8",
-        snippet: "The hearing on the motion to dismiss is rescheduled to 9:30…",
+        snippet: "The hearing on the motion to dismiss is rescheduled to 9:30 AM…",
         time: "Yesterday",
         unread: false,
         open: false,
@@ -367,7 +367,7 @@ export const OPEN_EMAIL = {
   address: "j.park@acme.example",
   to: "Dana Okafor",
   subject: "Beta Supply's new price list",
-  time: "Today, 9:41",
+  time: "Today, 9:41 AM",
   filed: `${MATTERS.acmeBeta.client} · ${MATTERS.acmeBeta.name}`,
   attachment: "Beta price notice.pdf",
   body: [
@@ -406,17 +406,17 @@ export const THREAD = {
   messages: [
     {
       who: PEOPLE.dana,
-      time: "10:02",
+      time: "10:02 AM",
       text: "Hearing is now December 8. Sam, can you get the reply outline to me by Wednesday?",
     },
     {
       who: PEOPLE.sam,
-      time: "10:15",
+      time: "10:15 AM",
       text: "Will do. @Spector what is the standard the court applies to our motion, and what's in the record on notice?",
     },
   ],
   answer: {
-    time: "10:15",
+    time: "10:15 AM",
     text: "To survive the motion, the complaint must state a claim that is plausible on its face, not merely conceivable. On notice, the supply agreement requires 60 days' written notice before a price increase, and Beta's notice is dated November 30.",
     sources: [
       { kind: "case" as const, label: "Bell Atlantic Corp. v. Twombly, 550 U.S. 544 (2007)" },
@@ -425,7 +425,7 @@ export const THREAD = {
       { kind: "document" as const, label: "Beta price notice.pdf, p. 1" },
     ],
   },
-  reply: { who: PEOPLE.priya, time: "10:21", text: "I'll add the price notice to the exhibit list." },
+  reply: { who: PEOPLE.priya, time: "10:21 AM", text: "I'll add the price notice to the exhibit list." },
 };
 
 // ── Meetings ─────────────────────────────────────────────────────────────────
@@ -433,10 +433,10 @@ export const THREAD = {
 export const MEETING = {
   title: "Acme lease renewal call",
   matter: `${MATTERS.acmeLease.client} · ${MATTERS.acmeLease.name}`,
-  when: "Dec 3, 14:00 to 14:42",
+  when: "Dec 3, 2:00 PM to 2:42 PM",
   length: "42 minutes",
   people: [PEOPLE.dana, PEOPLE.priya, JPARK],
-  consent: "All 3 people agreed at 14:00 before recording started.",
+  consent: "All 3 people agreed at 2:00 PM before recording started.",
   notes: [
     { text: "Landlord offers a 5-year renewal at 4% higher rent, with a 3% yearly increase.", fromTranscript: false },
     { text: "Acme wants a 3-year term with an option to renew for 2 more.", fromTranscript: false },

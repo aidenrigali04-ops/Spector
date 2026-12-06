@@ -1,7 +1,8 @@
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
 import { CalendarCheck, ChevronLeft, ChevronRight, Copy, Flag, Gavel, Link2, Plus, Users, type LucideIcon } from "lucide-react";
 import { BOOKING, CALENDAR_EVENTS, type EventKind } from "./sample-data";
-import { Facts, InertButton, ModuleScreen, PageHeader, Panel } from "./shared";
+import { Facts, InertButton, ModuleScreen, PageHeader, Panel, PillGroup } from "./shared";
 
 const KIND: Record<EventKind, { label: string; icon: LucideIcon; className: string }> = {
   court: { label: "Court date", icon: Gavel, className: "text-foreground" },
@@ -29,81 +30,75 @@ export function CalendarScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Calendar"
         purpose="Court dates and deadlines beside meetings, each tied to its matter."
         action="New event"
         icon={Plus}
       />
 
-      <div className="grid gap-6 @5xl:grid-cols-[minmax(0,1fr)_18rem]">
-        <Panel
-          title="December 2026"
-          actions={
-            <>
-              <InertButton size="icon" variant="ghost" aria-label="Previous month">
-                <ChevronLeft aria-hidden />
-              </InertButton>
-              <InertButton size="icon" variant="ghost" aria-label="Next month">
-                <ChevronRight aria-hidden />
-              </InertButton>
-              <div role="group" aria-label="View" className="flex gap-1">
-                {VIEWS.map((v) => (
-                  <InertButton
-                    key={v}
-                    size="sm"
-                    variant={v === "Month" ? "secondary" : "ghost"}
-                    aria-pressed={v === "Month"}
-                    className={cn(v === "Month" && "border border-border")}
-                  >
-                    {v}
-                  </InertButton>
-                ))}
-              </div>
-            </>
-          }
-        >
-          <div className="flex flex-col gap-4">
-            <Legend />
-            {/* The month grid needs room; a narrow frame gets the same month as an agenda. */}
-            <div className="hidden @3xl:block">
-              <MonthGrid />
-            </div>
-            <div className="@3xl:hidden">
-              <Agenda />
-            </div>
+      {/* The month takes the full width so each day can show its events; the booking link sits below. */}
+      <Panel
+        title="December 2026"
+        actions={
+          <>
+            <InertButton size="icon" variant="ghost" aria-label="Previous month">
+              <ChevronLeft aria-hidden />
+            </InertButton>
+            <InertButton size="icon" variant="ghost" aria-label="Next month">
+              <ChevronRight aria-hidden />
+            </InertButton>
+            <PillGroup label="View" options={VIEWS} selected="Month" />
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Legend />
+          {/* The month grid needs room; a narrow frame gets the same month as an agenda. */}
+          <div className="hidden @3xl:block">
+            <MonthGrid />
           </div>
-        </Panel>
+          <div className="@3xl:hidden">
+            <Agenda />
+          </div>
+        </div>
+      </Panel>
 
-        <Panel title="Booking link" description={BOOKING.title} className="self-start">
+      <Panel
+        title="Booking link"
+        description={BOOKING.title}
+        actions={
+          <InertButton size="sm">
+            <Copy aria-hidden />
+            Copy link
+          </InertButton>
+        }
+      >
+        <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="flex flex-col gap-4">
             <p className="flex items-center gap-2 text-small break-all">
               <Link2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
               {BOOKING.link}
             </p>
             <Facts
+              className="@xl:flex-row @xl:gap-8"
               items={[
                 { label: "Length", value: BOOKING.length },
                 { label: "Working hours", value: BOOKING.hours },
                 { label: "Buffer", value: BOOKING.buffer },
               ]}
             />
-            <div className="flex flex-col gap-2">
-              <p className="text-caption text-muted-foreground">Next open times</p>
-              <ul className="flex flex-wrap gap-2">
-                {BOOKING.slots.map((s) => (
-                  <li key={s} className="inline-flex h-7 items-center rounded-full border border-border bg-secondary px-3 text-small">
-                    {s}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <InertButton size="sm" className="self-start">
-              <Copy aria-hidden />
-              Copy link
-            </InertButton>
           </div>
-        </Panel>
-      </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-caption text-muted-foreground">Next open times</p>
+            <ul className="flex flex-wrap gap-2">
+              {BOOKING.slots.map((slot) => (
+                <li key={slot}>
+                  <Chip label={slot} />
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </Panel>
     </ModuleScreen>
   );
 }
@@ -140,7 +135,7 @@ function MonthGrid() {
               <div
                 key={`${w}-${i}`}
                 role="cell"
-                className={cn("flex min-h-24 min-w-0 flex-col gap-1 border-r border-border p-2 last:border-r-0", !c.inMonth && "bg-muted")}
+                className={cn("flex min-h-24 min-w-0 flex-col gap-1 border-r border-border p-1 last:border-r-0", !c.inMonth && "bg-muted")}
               >
                 <span
                   className={cn(
@@ -154,12 +149,13 @@ function MonthGrid() {
                 {events.map((e) => {
                   const k = KIND[e.kind];
                   return (
-                    <span key={e.title} className="flex min-w-0 items-start gap-1 rounded-sm bg-accent px-1 py-1 text-caption" title={e.matter}>
-                      <k.icon aria-hidden className={cn("mt-0.5 size-3 shrink-0", k.className)} />
-                      <span className="min-w-0 truncate">
-                        <span className="sr-only">{k.label}: </span>
-                        {e.time} {e.title}
+                    <span key={e.title} className="flex min-w-0 flex-col gap-1 rounded-sm bg-accent p-1 text-caption" title={`${e.title} · ${e.matter}`}>
+                      <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                        <k.icon aria-hidden className={cn("size-3 shrink-0", k.className)} />
+                        <span className="sr-only">{k.label}, </span>
+                        <span className="whitespace-nowrap tabular-nums">{e.time}</span>
                       </span>
+                      <span className="line-clamp-3 min-w-0 hyphens-auto text-foreground">{e.title}</span>
                     </span>
                   );
                 })}
@@ -179,7 +175,7 @@ function Agenda() {
         const k = KIND[e.kind];
         return (
           <li key={e.title} className="flex items-start gap-3 border-b border-border py-3">
-            <span className="w-12 shrink-0 text-small font-medium">Dec {e.day}</span>
+            <span className="w-16 shrink-0 text-small font-medium">Dec {e.day}</span>
             <k.icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", k.className)} />
             <span className="flex min-w-0 flex-col gap-1">
               <span className="text-small">{e.title}</span>

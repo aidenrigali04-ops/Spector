@@ -8,7 +8,7 @@ export function EmailScreen() {
   const mail = OPEN_EMAIL;
   return (
     <ModuleScreen>
-      <PageHeader title="Email" purpose="Mail filed to each client and matter, with replies drafted for you to approve." action="Compose" icon={PenLine} />
+      <PageHeader purpose="Mail filed to each client and matter, with replies drafted for you to approve." action="Compose" icon={PenLine} />
 
       <div className="grid gap-6 @4xl:grid-cols-[20rem_minmax(0,1fr)]">
         <Panel title="Inbox" description="Filed by client and matter" bodyClassName="flex flex-col gap-4">

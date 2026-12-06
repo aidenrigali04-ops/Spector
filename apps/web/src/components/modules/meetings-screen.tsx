@@ -9,7 +9,7 @@ export function MeetingsScreen() {
   const m = MEETING;
   return (
     <ModuleScreen>
-      <PageHeader title="Meetings" purpose="Notes, tasks and time from your calls, filed to the matter." action="New recording" icon={Mic} />
+      <PageHeader purpose="Notes, tasks and time from your calls, filed to the matter." action="New recording" icon={Mic} />
 
       <p className="flex items-start gap-2 text-small">
         <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-success" />

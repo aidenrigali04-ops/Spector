@@ -1,9 +1,11 @@
+import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { Badge } from "@/components/ui/badge";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { pillClasses } from "@/components/ui/chip";
 import { Input, type InputProps } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { ArrowUpRight, Info, Search, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, Info, Search, type LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { Person } from "./sample-data";
 
@@ -21,20 +23,16 @@ import type { Person } from "./sample-data";
 export const PREVIEW_TEXT = "Preview: this screen shows the planned layout with sample data. It doesn't work yet.";
 export const NOT_BUILT = "Not built yet";
 
-/**
- * The screen's frame: fills the main area, content up to about 1100px, 16px side padding on a phone and
- * 24px from 640px. It is a size container, so the screens lay out by the space the frame gives them,
- * not by the window (the sidebar and preview panel take part of the window).
- */
+/** The banner's id: every inert control points at it, so a screen reader hears that this is a preview. */
+export const PREVIEW_NOTE_ID = "preview-note";
+
+/** The screen's frame: the shared inner-page container (PageBody) with the Preview banner first. */
 export function ModuleScreen({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className="@container w-full min-w-0">
-      {/* 1100px: the content width the module screens share (geometry, not a spacing step). */}
-      <div className={cn("mx-auto flex w-full max-w-[1100px] flex-col gap-6 px-4 pt-6 pb-12 sm:px-6 sm:pt-8", className)}>
-        <PreviewBanner />
-        {children}
-      </div>
-    </div>
+    <PageBody className={className}>
+      <PreviewBanner />
+      {children}
+    </PageBody>
   );
 }
 
@@ -43,6 +41,7 @@ export function PreviewBanner() {
   return (
     <div
       role="note"
+      id={PREVIEW_NOTE_ID}
       className="flex items-start gap-2 rounded-control border border-border bg-muted px-4 py-3 text-small text-muted-foreground"
     >
       <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -51,26 +50,49 @@ export function PreviewBanner() {
   );
 }
 
-/** The page's title (the only h1), its one-line purpose and its one primary action. */
-export function PageHeader({ title, purpose, action, icon: Icon }: { title: string; purpose: string; action: string; icon: LucideIcon }) {
+/**
+ * The screen's first row: its one-line purpose and its one primary action. The frame's header already
+ * carries the title (the page's only h1), so it is not repeated here.
+ */
+export function PageHeader({ purpose, action, icon: Icon }: { purpose: string; action: string; icon: LucideIcon }) {
   return (
-    <header className="flex flex-col gap-4 @xl:flex-row @xl:items-start @xl:justify-between">
-      <div className="flex min-w-0 flex-col gap-1">
-        <h1 className="text-title font-medium tracking-headline">{title}</h1>
-        <p className="text-small text-muted-foreground">{purpose}</p>
-      </div>
-      <InertButton variant="primary" className="self-start">
-        <Icon aria-hidden />
-        {action}
-      </InertButton>
-    </header>
+    <PageIntro
+      description={purpose}
+      action={
+        <InertButton variant="primary">
+          <Icon aria-hidden />
+          {action}
+        </InertButton>
+      }
+    />
   );
 }
 
 /**
- * A button that looks real and does nothing: type="button", aria-disabled and a "Not built yet" title.
- * The base button fades and blocks pointer events when aria-disabled; here it keeps its look and its
- * hover title, because the screen shows how the finished control will look.
+ * Filter or view pills, one selected: the shared pill (ui/chip), inert. The selected one has a check,
+ * a blue border and medium weight, so it is never told by colour alone.
+ */
+export function PillGroup({ label, options, selected }: { label: string; options: readonly string[]; selected: string }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map((o) => {
+        const on = o === selected;
+        return (
+          <InertButton key={o} aria-pressed={on} className={pillClasses({ selected: on })}>
+            {on ? <Check aria-hidden className="size-3.5" strokeWidth={2.25} /> : null}
+            {o}
+          </InertButton>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * A button that looks real and does nothing: type="button", aria-disabled, a "Not built yet" title, and
+ * described by the Preview banner, so focusing it says the screen is a preview. It stays focusable. The
+ * base button fades and blocks pointer events when aria-disabled; here it keeps its full look, hover and
+ * title, because the screen shows how the finished control will look. The one approach for inert controls.
  */
 export function InertButton({ className, variant = "outline", ...props }: Omit<ButtonProps, "type" | "onClick" | "asChild">) {
   return (
@@ -79,6 +101,7 @@ export function InertButton({ className, variant = "outline", ...props }: Omit<B
       variant={variant}
       type="button"
       aria-disabled="true"
+      aria-describedby={PREVIEW_NOTE_ID}
       title={NOT_BUILT}
       className={cn("aria-disabled:pointer-events-auto aria-disabled:cursor-default aria-disabled:opacity-100", className)}
     />
@@ -87,7 +110,7 @@ export function InertButton({ className, variant = "outline", ...props }: Omit<B
 
 /** A read-only text field. Give it a label or an aria-label. */
 export function InertInput(props: Omit<InputProps, "readOnly" | "onChange">) {
-  return <Input {...props} readOnly title={NOT_BUILT} />;
+  return <Input {...props} readOnly aria-describedby={PREVIEW_NOTE_ID} title={NOT_BUILT} />;
 }
 
 /** A search field with its icon; read-only. */
@@ -260,10 +283,10 @@ export function BoardColumn({ title, count, icon: Icon, children }: { title: str
 }
 
 /** A quiet block for a list with nothing in it yet. */
-export function EmptyState({ icon: Icon, title, line }: { icon: LucideIcon; title: string; line: string }) {
+export function EmptyState({ icon: Icon, title, line }: { icon?: LucideIcon; title: string; line: string }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-control border border-dashed border-border px-4 py-8 text-center">
-      <Icon aria-hidden className="size-5 text-muted-foreground" />
+      {Icon ? <Icon aria-hidden className="size-5 text-muted-foreground" /> : null}
       <p className="text-small font-medium">{title}</p>
       <p className="max-w-prose text-caption text-muted-foreground">{line}</p>
     </div>

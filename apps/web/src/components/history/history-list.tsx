@@ -1,6 +1,8 @@
 "use client";
 
+import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { NewCheckLink } from "@/components/shell/page-frame";
+import { Card } from "@/components/ui/card";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
@@ -57,43 +59,44 @@ export function HistoryList({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
-      <div className="flex w-full max-w-[760px] min-w-0 flex-col gap-6 py-8">
-        {!checksOn ? (
-          <p className="text-body">{CHECKS_OFF_COPY}</p>
-        ) : !ready ? (
-          <div aria-busy="true" className="flex flex-col gap-3">
-            <p className="text-small text-muted-foreground">Loading checks</p>
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-            <Skeleton className="h-14 w-full" />
-          </div>
-        ) : failed ? (
-          <div role="alert" className="flex flex-col items-start gap-4 py-8">
-            <p className="text-body">{LOAD_FAILED_COPY}</p>
-            <Button variant="outline" size="lg" className="px-4 text-small" onClick={onRetry}>
-              <RotateCcw aria-hidden />
-              Try again
-            </Button>
-          </div>
-        ) : checks.length === 0 ? (
-          <div className="flex flex-col items-start gap-4 py-8">
-            <p className="text-body">Checks you run appear here.</p>
-            <NewCheckLink />
-          </div>
-        ) : (
-          <>
-            <p className="text-small text-muted-foreground">Kept on this computer. The latest {HISTORY_LIMIT} checks.</p>
-            <ul className="flex flex-col border-t border-border">
+    <PageBody>
+      {!checksOn ? (
+        <p className="text-body">{CHECKS_OFF_COPY}</p>
+      ) : !ready ? (
+        <div aria-busy="true" className="flex flex-col gap-3">
+          <p className="text-small text-muted-foreground">Loading checks</p>
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
+        </div>
+      ) : failed ? (
+        <div role="alert" className="flex flex-col items-start gap-4">
+          <p className="text-body">{LOAD_FAILED_COPY}</p>
+          <Button variant="outline" size="lg" className="px-4 text-small" onClick={onRetry}>
+            <RotateCcw aria-hidden />
+            Try again
+          </Button>
+        </div>
+      ) : checks.length === 0 ? (
+        <div className="flex flex-col items-start gap-4">
+          <p className="text-body">Checks you run appear here.</p>
+          <NewCheckLink />
+        </div>
+      ) : (
+        <>
+          <PageIntro description={`Kept on this computer. The latest ${HISTORY_LIMIT} checks.`} action={<NewCheckLink />} />
+          {/* The same card and row padding as the tables on the other pages (16px, 24px from 640px; 12px tall). */}
+          <Card className="overflow-hidden">
+            <ul className="flex flex-col">
               {[...checks].sort(newestFirst).map((check) => {
                 const Icon = STATE_ICONS[check.state];
                 const counts = rowCounts(check);
                 return (
-                  <li key={check.id} className="border-b border-border">
+                  <li key={check.id} className="border-b border-border last:border-b-0">
                     <Link
                       href={`/checks/${encodeURIComponent(check.id)}`}
                       className={cn(
-                        "flex min-h-11 min-w-0 flex-col gap-1 rounded-control px-3 py-3 transition-colors hover:bg-accent",
+                        "flex min-h-11 min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
                         FOCUS_RING,
                         "focus-visible:outline-offset-[-2px]",
                       )}
@@ -120,10 +123,10 @@ export function HistoryList({
                 );
               })}
             </ul>
-          </>
-        )}
-      </div>
-    </div>
+          </Card>
+        </>
+      )}
+    </PageBody>
   );
 }
 

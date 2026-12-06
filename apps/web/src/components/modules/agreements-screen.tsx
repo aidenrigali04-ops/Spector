@@ -16,7 +16,6 @@ export function AgreementsScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Agreements"
         purpose="Engagement letters, fee agreements and NDAs sent for signature, with a record of every step."
         action="Send an agreement"
         icon={Send}
@@ -86,7 +85,7 @@ export function AgreementsScreen() {
                 className="flex flex-col gap-1 border-b border-border py-3 last:border-b-0 @2xl:flex-row @2xl:items-baseline @2xl:gap-4"
               >
                 <span className="text-small font-medium @2xl:w-56 @2xl:shrink-0">{e.what}</span>
-                <span className="text-small text-muted-foreground @2xl:w-32 @2xl:shrink-0">{e.when}</span>
+                <span className="text-small text-muted-foreground @2xl:w-40 @2xl:shrink-0">{e.when}</span>
                 <span className="min-w-0 text-small break-words text-muted-foreground">
                   {e.who}
                   {e.ip ? ` · IP ${e.ip}` : ""}

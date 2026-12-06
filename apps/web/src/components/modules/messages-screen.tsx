@@ -11,7 +11,6 @@ export function MessagesScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Messages"
         purpose="Talk with the team next to the client and matter each conversation is about."
         action="New message"
         icon={MessageSquarePlus}

@@ -17,7 +17,6 @@ export function AgentsScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Agents"
         purpose="Hand off a multi-step job, watch each step, approve anything that leaves the firm."
         action="New job"
         icon={Plus}

@@ -1,7 +1,8 @@
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
 import { CircleCheck, CircleDashed, Clock3, FileText, GitBranch, Inbox, Plus } from "lucide-react";
 import { OPEN_TEMPLATE, PRACTICE_AREAS, TEMPLATES, type TemplateStatus } from "./sample-data";
-import { EmptyState, InertButton, ListRow, ModuleScreen, PageHeader, Panel, SearchField, StatusTag, type Tone } from "./shared";
+import { EmptyState, InertButton, ListRow, ModuleScreen, PageHeader, Panel, PillGroup, SearchField, StatusTag, type Tone } from "./shared";
 
 const STATUS: Record<TemplateStatus, { label: string; tone: Tone; icon: typeof CircleCheck }> = {
   approved: { label: "Approved", tone: "good", icon: CircleCheck },
@@ -14,7 +15,6 @@ export function TemplatesScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Templates"
         purpose="The firm's approved starting points, filled from the client record."
         action="New template"
         icon={Plus}
@@ -22,19 +22,7 @@ export function TemplatesScreen() {
 
       <section aria-label="Template gallery" className="flex flex-col gap-4">
         <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
-          <div role="group" aria-label="Practice area" className="flex flex-wrap gap-2">
-            {PRACTICE_AREAS.map((area, i) => (
-              <InertButton
-                key={area}
-                size="sm"
-                variant={i === 0 ? "secondary" : "ghost"}
-                aria-pressed={i === 0}
-                className={cn("rounded-full", i === 0 && "border border-border")}
-              >
-                {area}
-              </InertButton>
-            ))}
-          </div>
+          <PillGroup label="Practice area" options={PRACTICE_AREAS} selected={PRACTICE_AREAS[0]!} />
           <SearchField label="Search templates" placeholder="Search templates" className="w-full @2xl:w-64" />
         </div>
         <ul className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
@@ -86,11 +74,8 @@ export function TemplatesScreen() {
               </h3>
               <ul className="flex flex-wrap gap-2">
                 {OPEN_TEMPLATE.fields.map((f) => (
-                  <li
-                    key={f}
-                    className="inline-flex h-7 items-center rounded-full border border-border bg-secondary px-3 text-small text-secondary-foreground"
-                  >
-                    {f}
+                  <li key={f}>
+                    <Chip label={f} />
                   </li>
                 ))}
               </ul>

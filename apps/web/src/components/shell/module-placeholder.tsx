@@ -1,6 +1,4 @@
-import { Button } from "@/components/ui/button";
-import { SquarePen } from "lucide-react";
-import Link from "next/link";
+import { PageBody } from "./page-body";
 
 /** One line on what each placement will do, by href. */
 export const MODULE_LINES: Record<string, string> = {
@@ -21,24 +19,20 @@ export const MODULE_LINES: Record<string, string> = {
 };
 
 /**
- * A planned module's page until its phase builds it (the frame's header carries the name): one line on
- * what it will do, and "Not built yet." Nothing here looks usable: no form, no sample data, no button but New check.
+ * A planned module's page until its phase builds it (the frame's header carries the name): in the shared
+ * container, an empty state with what will be here and "Not built yet." Nothing here looks usable: no
+ * form, no sample data, no button.
  */
 export function ModulePlaceholder({ line }: { line: string }) {
   return (
-    <div data-module-placeholder="" className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
-      <div className="flex w-full max-w-[760px] flex-col items-start gap-4 py-16">
-        <div className="flex flex-col gap-1">
-          <p className="text-body">{line}</p>
-          <p className="text-small text-muted-foreground">Not built yet.</p>
-        </div>
-        <Button asChild variant="outline" size="lg" className="mt-2 px-4 text-small">
-          <Link href="/">
-            <SquarePen aria-hidden />
-            New check
-          </Link>
-        </Button>
+    <PageBody>
+      <div
+        data-module-placeholder=""
+        className="flex flex-col items-center gap-2 rounded-control border border-dashed border-border px-4 py-12 text-center"
+      >
+        <p className="text-small font-medium">{line}</p>
+        <p className="text-small text-muted-foreground">Not built yet.</p>
       </div>
-    </div>
+    </PageBody>
   );
 }

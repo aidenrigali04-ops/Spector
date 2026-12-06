@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppFrame } from "./app-frame";
 import { ModulePlaceholder } from "./module-placeholder";
+import { PageBody } from "./page-body";
 import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 
@@ -61,23 +62,21 @@ export function MessageScreen({
   const showHistory = history && navItems(nav).some((i) => i.href === "/checks" && i.built);
   return (
     <PageFrame title={title} nav={nav}>
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4 md:px-6">
-        <div className="flex w-full max-w-[760px] flex-col items-start gap-4 py-16">
-          <div className="flex flex-col gap-1">
-            <p className="text-body">{line}</p>
-            {reference ? <p className="text-small text-muted-foreground">Reference: {reference}</p> : null}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {actions}
-            {showHistory ? (
-              <Button asChild variant="outline" size="lg" className="px-4 text-small">
-                <Link href="/checks">History</Link>
-              </Button>
-            ) : null}
-            <NewCheckLink />
-          </div>
+      <PageBody className="items-start">
+        <div className="flex flex-col gap-1">
+          <p className="text-body">{line}</p>
+          {reference ? <p className="text-small text-muted-foreground">Reference: {reference}</p> : null}
         </div>
-      </div>
+        <div className="flex flex-wrap gap-2">
+          {actions}
+          {showHistory ? (
+            <Button asChild variant="outline" size="lg" className="px-4 text-small">
+              <Link href="/checks">History</Link>
+            </Button>
+          ) : null}
+          <NewCheckLink />
+        </div>
+      </PageBody>
     </PageFrame>
   );
 }

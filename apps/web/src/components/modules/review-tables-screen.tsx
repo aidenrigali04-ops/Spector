@@ -39,7 +39,6 @@ export function ReviewTablesScreen() {
   return (
     <ModuleScreen>
       <PageHeader
-        title="Review tables"
         purpose="Ask the same questions across up to 100 documents and see every answer's passage."
         action="New table"
         icon={Plus}
