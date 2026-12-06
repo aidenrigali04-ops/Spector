@@ -1,0 +1,301 @@
+import { VerifyRejectedError, VerifyUnavailableError } from "@spector/brain";
+import type { RunEvent } from "@spector/core";
+import { describe, expect, it } from "vitest";
+import {
+  checksEnabled,
+  DAILY_CAP_COPY,
+  eventsInChunk,
+  fixtureModeEnabled,
+  memoryDailyRunCounter,
+  parseCheckRequest,
+  resumeFrom,
+  sseFrame,
+  sseFrames,
+  TOO_LARGE_COPY,
+  UPLOAD_LIMIT_BYTES,
+} from "./checks-server";
+
+const ON = { SPECTOR_CHECKS_ENABLED: "true" };
+
+const noExtract = async (): Promise<{ text: string }> => {
+  throw new Error("extract not expected");
+};
+
+const json = (body: unknown) =>
+  new Request("http://localhost/api/checks", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+const upload = (file: Blob, name = "brief.pdf", extra: Record<string, string> = {}) => {
+  const form = new FormData();
+  form.append("file", file, name);
+  for (const [k, v] of Object.entries(extra)) form.append(k, v);
+  return new Request("http://localhost/api/checks", { method: "POST", body: form });
+};
+
+describe("checksEnabled", () => {
+  it("is off unless the flag is exactly true", () => {
+    expect(checksEnabled({})).toBe(false);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "false" })).toBe(false);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "" })).toBe(false);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "yes" })).toBe(false);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true" })).toBe(true);
+    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: " true " })).toBe(true);
+  });
+});
+
+describe("fixtureModeEnabled", () => {
+  it("is off by default and on only when asked for outside production", () => {
+    expect(fixtureModeEnabled({})).toBe(false);
+    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "development" })).toBe(true);
+  });
+
+  it("is refused in production", () => {
+    expect(() => fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "production" })).toThrow();
+    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "false", NODE_ENV: "production" })).toBe(false);
+  });
+});
+
+describe("parseCheckRequest", () => {
+  it("answers 404 when checks are disabled", async () => {
+    const r = await parseCheckRequest(json({ text: "Brown v. Board" }), { env: {}, extractText: noExtract });
+    expect(r).toEqual({ ok: false, status: 404, message: "Not found" });
+  });
+
+  it("accepts pasted JSON text as 'Pasted text'", async () => {
+    const r = await parseCheckRequest(json({ text: "  See 347 U.S. 483.  ", spectorModel: "fyse" }), {
+      env: ON,
+      extractText: noExtract,
+    });
+    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Pasted text", spectorModel: "fyse" });
+  });
+
+  it("uses the default Spector model when none is given", async () => {
+    const r = await parseCheckRequest(json({ text: "See 347 U.S. 483." }), { env: ON, extractText: noExtract });
+    expect(r.ok && r.spectorModel).toBe("auto");
+  });
+
+  it("rejects an unknown Spector model", async () => {
+    const r = await parseCheckRequest(json({ text: "x", spectorModel: "gpt" }), { env: ON, extractText: noExtract });
+    expect(r).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("answers 400 on empty text", async () => {
+    for (const body of [{ text: "" }, { text: "   \n " }, {}, { text: 5 }]) {
+      const r = await parseCheckRequest(json(body), { env: ON, extractText: noExtract });
+      expect(r).toMatchObject({ ok: false, status: 400 });
+    }
+  });
+
+  it("answers 400 on malformed JSON", async () => {
+    const req = new Request("http://localhost/api/checks", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{not json",
+    });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("answers 413 for a file over 4 MB, before extracting it", async () => {
+    const big = new Blob([new Uint8Array(UPLOAD_LIMIT_BYTES + 1)]);
+    const r = await parseCheckRequest(upload(big), { env: ON, extractText: noExtract });
+    expect(r).toEqual({ ok: false, status: 413, message: TOO_LARGE_COPY });
+    expect(TOO_LARGE_COPY).toBe("Files up to 4 MB for now");
+  });
+
+  it("answers 413 from the declared length, without reading the body", async () => {
+    const req = new Request("http://localhost/api/checks", {
+      method: "POST",
+      headers: { "content-type": "multipart/form-data; boundary=x", "content-length": String(UPLOAD_LIMIT_BYTES * 2) },
+      body: "--x--",
+    });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 413 });
+  });
+
+  it("answers 413 for pasted text over 4 MB", async () => {
+    const r = await parseCheckRequest(json({ text: "a".repeat(UPLOAD_LIMIT_BYTES + 1) }), {
+      env: ON,
+      extractText: noExtract,
+    });
+    expect(r).toMatchObject({ ok: false, status: 413 });
+  });
+
+  it("extracts a file's text and names the run after the file", async () => {
+    const seen: string[] = [];
+    const r = await parseCheckRequest(upload(new Blob(["%PDF"]), "Opening Brief.pdf", { spectorModel: "lyxe" }), {
+      env: ON,
+      extractText: async (_file, name) => {
+        seen.push(name);
+        return { text: "  See 347 U.S. 483.  " };
+      },
+    });
+    expect(seen).toEqual(["Opening Brief.pdf"]);
+    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Opening Brief.pdf", spectorModel: "lyxe" });
+  });
+
+  it("passes the verify service's rejection through (422)", async () => {
+    const r = await parseCheckRequest(upload(new Blob(["x"])), {
+      env: ON,
+      extractText: async () => {
+        throw new VerifyRejectedError(422, "This PDF has no text layer.");
+      },
+    });
+    expect(r).toEqual({ ok: false, status: 422, message: "This PDF has no text layer." });
+  });
+
+  it("never passes an unreachable verify service's error text through", async () => {
+    const r = await parseCheckRequest(upload(new Blob(["x"])), {
+      env: ON,
+      extractText: async () => {
+        throw new VerifyUnavailableError("verify service returned HTTP 500 at 10.0.0.3");
+      },
+    });
+    expect(r).toMatchObject({ ok: false, status: 503 });
+    expect(JSON.stringify(r)).not.toMatch(/HTTP 500|10\.0\.0\.3/);
+  });
+
+  it("answers 400 when a file has no text", async () => {
+    const r = await parseCheckRequest(upload(new Blob(["x"])), { env: ON, extractText: async () => ({ text: " " }) });
+    expect(r).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("answers 400 for a form with no file", async () => {
+    const form = new FormData();
+    form.append("spectorModel", "auto");
+    const req = new Request("http://localhost/api/checks", { method: "POST", body: form });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it("answers 415 for any other body", async () => {
+    const req = new Request("http://localhost/api/checks", {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "See 347 U.S. 483.",
+    });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 415 });
+  });
+});
+
+describe("daily run cap", () => {
+  it("allows up to the cap per UTC day, then refuses until the next day", async () => {
+    const counter = memoryDailyRunCounter(2);
+    const day = new Date("2026-12-06T10:00:00Z");
+    expect(await counter.tryStart(day)).toBe(true);
+    expect(await counter.tryStart(day)).toBe(true);
+    expect(await counter.tryStart(day)).toBe(false);
+    expect(await counter.tryStart(new Date("2026-12-07T00:00:01Z"))).toBe(true);
+  });
+
+  it("a cap of 0 refuses every run", async () => {
+    expect(await memoryDailyRunCounter(0).tryStart(new Date())).toBe(false);
+  });
+
+  it("has the agreed copy", () => {
+    expect(DAILY_CAP_COPY).toBe("Today's check limit has been reached. Try again tomorrow.");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// SSE
+
+const ev = (seq: number, type: "step_started" | "run_completed" | "run_failed" = "step_started"): RunEvent => {
+  const base = { runId: "wrun_1", seq, at: "2026-12-06T10:00:00.000Z" };
+  if (type === "run_completed") return { ...base, type, durationMs: 5 };
+  if (type === "run_failed") return { ...base, type, error: "Something went wrong. Please try again." };
+  return { ...base, type, step: "look_up" };
+};
+
+/** One workflow step's batch: JSON lines, written as a single stream chunk (R32). */
+const batch = (...events: RunEvent[]) => events.map((e) => JSON.stringify(e)).join("\n");
+
+async function* chunks(...items: unknown[]) {
+  for (const item of items) yield item;
+}
+
+async function collect(gen: AsyncIterable<string>) {
+  const out: string[] = [];
+  for await (const s of gen) out.push(s);
+  return out;
+}
+
+const seqsOf = (frames: string[]) => frames.map((f) => Number(/^id: (\d+)$/m.exec(f)![1]));
+
+describe("sseFrame", () => {
+  it("frames one event with its seq as the id and the event as JSON data", () => {
+    const e = ev(7);
+    expect(sseFrame(e)).toBe(`id: 7\ndata: ${JSON.stringify(e)}\n\n`);
+  });
+});
+
+describe("resumeFrom", () => {
+  const url = (q = "") => new URL(`http://localhost/api/checks/wrun_1/stream${q}`);
+
+  it("starts at 0 by default", () => {
+    expect(resumeFrom(url(), new Headers())).toBe(0);
+  });
+
+  it("starts at ?from", () => {
+    expect(resumeFrom(url("?from=5"), new Headers())).toBe(5);
+  });
+
+  it("resumes after Last-Event-ID", () => {
+    expect(resumeFrom(url(), new Headers({ "last-event-id": "9" }))).toBe(10);
+  });
+
+  it("takes the later of the two", () => {
+    expect(resumeFrom(url("?from=3"), new Headers({ "last-event-id": "9" }))).toBe(10);
+    expect(resumeFrom(url("?from=12"), new Headers({ "last-event-id": "9" }))).toBe(12);
+  });
+
+  it("is null for a value that isn't a whole number", () => {
+    expect(resumeFrom(url("?from=-1"), new Headers())).toBeNull();
+    expect(resumeFrom(url("?from=abc"), new Headers())).toBeNull();
+    expect(resumeFrom(url("?from=1.5"), new Headers())).toBeNull();
+    expect(resumeFrom(url(), new Headers({ "last-event-id": "x" }))).toBeNull();
+  });
+});
+
+describe("eventsInChunk", () => {
+  it("reads a batch of JSON lines, as text or bytes", () => {
+    const text = batch(ev(0), ev(1));
+    expect(eventsInChunk(text).map((e) => e.seq)).toEqual([0, 1]);
+    expect(eventsInChunk(new TextEncoder().encode(text)).map((e) => e.seq)).toEqual([0, 1]);
+  });
+
+  it("skips lines that aren't RunEvents", () => {
+    expect(eventsInChunk(`${JSON.stringify(ev(0))}\n{"nope":1}\nnot json\n`).map((e) => e.seq)).toEqual([0]);
+  });
+});
+
+describe("sseFrames", () => {
+  it("streams every event in order and ends at run_completed", async () => {
+    const frames = await collect(
+      sseFrames(chunks(batch(ev(0), ev(1)), batch(ev(2), ev(3, "run_completed")), batch(ev(4))), 0),
+    );
+    expect(seqsOf(frames)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("ends at run_failed", async () => {
+    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1, "run_failed")), batch(ev(2))), 0));
+    expect(seqsOf(frames)).toEqual([0, 1]);
+  });
+
+  it("resumes from a seq without repeating earlier events", async () => {
+    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1), ev(2)), batch(ev(3), ev(4), ev(5, "run_completed"))), 2));
+    expect(seqsOf(frames)).toEqual([2, 3, 4, 5]);
+  });
+
+  it("drops a retried step's repeated batch (same seqs), keeping the first attempt whole", async () => {
+    const first = batch(ev(2), ev(3));
+    const retried = batch({ ...ev(2), at: "2026-12-06T10:00:09.000Z" }, { ...ev(3), at: "2026-12-06T10:00:09.000Z" });
+    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1)), first, retried, batch(ev(4, "run_completed"))), 0));
+    expect(seqsOf(frames)).toEqual([0, 1, 2, 3, 4]);
+    expect(frames[2]).toContain('"at":"2026-12-06T10:00:00.000Z"');
+  });
+
+  it("ends when the stream ends, even without a terminal event", async () => {
+    expect(seqsOf(await collect(sseFrames(chunks(batch(ev(0))), 0)))).toEqual([0]);
+  });
+});

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withWorkflow } from "workflow/next";
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -14,4 +15,5 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// The Workflow SDK compiles "use workflow" / "use step" and generates its routes under src/app/.well-known/workflow.
+export default withWorkflow(nextConfig);

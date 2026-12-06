@@ -208,9 +208,28 @@ async function runTreatment(
   }
 }
 
+/** The store's outcome for `key`, or undefined when it has none or fails: a store failure means a live search. */
+async function storedTreatment(store: TreatmentStore, key: string): Promise<TreatmentOutcome | undefined> {
+  try {
+    return await store.get(key);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Keeps a settled outcome. A store failure only costs a later search; it never fails the check. */
+async function keepTreatment(store: TreatmentStore, key: string, outcome: TreatmentOutcome): Promise<void> {
+  try {
+    await store.set(key, outcome);
+  } catch {
+    // Ignored: the outcome is still returned to this check.
+  }
+}
+
 /**
  * Treatment for one case and citation: the store's settled outcome, else one check shared by every caller
  * in this stage call (`inFlight`). A settled outcome goes into the store; a rate-limited one does not.
+ * A store that throws is treated as empty (R33).
  */
 function treatmentFor(
   rc: ResolvedCase,
@@ -223,10 +242,10 @@ function treatmentFor(
   let pending = inFlight.get(key);
   if (!pending) {
     pending = (async () => {
-      const known = await store.get(key);
-      if (known) return known;
+      const known = await storedTreatment(store, key);
+      if (known && !known.retryAt) return known;
       const outcome = await runTreatment(rc, cite, deps);
-      if (!outcome.retryAt) await store.set(key, outcome);
+      if (!outcome.retryAt) await keepTreatment(store, key, outcome);
       return outcome;
     })();
     inFlight.set(key, pending);

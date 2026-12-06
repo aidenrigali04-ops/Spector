@@ -10,6 +10,7 @@ import {
 } from "../src/citecheck/pipeline";
 import {
   citationWork,
+  createRunMemo,
   OPINION_UNAVAILABLE_COPY,
   stageCheckBatch,
   stageFind,
@@ -651,6 +652,30 @@ describe("stageCheckBatch", () => {
     expect(pendingTreatment[0]!.retryAt).toBe("2026-12-04T12:01:00.000Z");
     expect(badgeOf(sink.events, "c0")).toBeUndefined();
     expect(badgeOf(sink.events, "c1")).toBe("unverified");
+  });
+});
+
+describe("treatment store failures (R33)", () => {
+  it("a store that throws on get and set falls back to a live search and never fails a check", async () => {
+    const { deps, sources } = makeDeps(BRIEF);
+    const broken = {
+      async get(): Promise<undefined> {
+        throw new Error("store down");
+      },
+      async set(): Promise<void> {
+        throw new Error("store down");
+      },
+    };
+    const sink = new MemorySink();
+    const emitter = new RunEmitter("r", [sink]);
+    const found = await stageFind(emitter, BRIEF, deps);
+    const lookups = await stageLookUp(emitter, BRIEF, found, deps);
+    const work = citationWork(found, lookups, deps.maxCitations);
+    const { pendingTreatment } = await stageCheckBatch(emitter, work, deps, createRunMemo(broken));
+    expect(pendingTreatment).toEqual([]);
+    expect(checks(sink.events, "c0").treatment!.outcome).toBe("pass");
+    expect(badgeOf(sink.events, "c0")).toBe("verified");
+    expect(sources.calls.some((c) => c.includes(`${SEARCH_URL}?`))).toBe(true);
   });
 });
 

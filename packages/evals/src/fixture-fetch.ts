@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
 
@@ -35,7 +36,12 @@ export interface FixtureStore {
   lookupHits: Map<string, RawLookupHit>;
 }
 
-export const FIXTURES_DIR = fileURLToPath(new URL("../fixtures/sources/", import.meta.url));
+/**
+ * Built with `path`, not `new URL("../fixtures/sources/", import.meta.url)`: a bundler (Turbopack, in the web
+ * app's fixture mode) treats that form as an asset import and fails on a directory. A bundled caller passes
+ * its own `dir` to `loadFixtureStore`.
+ */
+export const FIXTURES_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "sources") + sep;
 
 export interface FixtureManifest {
   version: 1;

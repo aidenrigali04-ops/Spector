@@ -1,6 +1,30 @@
 import "server-only";
 import { z } from "zod";
 
+/** An empty value (`NAME=` copied from .env.example) means unset, so the default applies. */
+const unsetIfBlank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+const flag = z.preprocess(unsetIfBlank, z.enum(["true", "false"]).default("false"));
+const count = (min: number, max: number, fallback: number) =>
+  z.preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback));
+
+/**
+ * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
+ * sample run. Fixture mode (development only) runs checks on the eval fixtures and the fixture model, so
+ * no model is paid for and no live source is asked.
+ */
+export const ChecksEnv = z.object({
+  SPECTOR_CHECKS_ENABLED: flag,
+  /** Case citations checked per run (the rest are shown as not checked). At most 150. */
+  SPECTOR_MAX_CITATIONS_PER_RUN: count(1, 150, 150),
+  /** Runs started per day. Until accounts exist (Task 15) this counts per server instance. */
+  SPECTOR_DAILY_RUN_CAP: count(0, 1_000_000, 50),
+  /** How long a run waits, in total, for a rate-limited treatment check. */
+  SPECTOR_TREATMENT_WAIT_CAP_SECONDS: count(0, 86_400, 600),
+  SPECTOR_FIXTURE_MODE: flag,
+});
+
+export type ChecksEnv = z.infer<typeof ChecksEnv>;
+
 /**
  * Server environment, validated once. Every variable is optional in development so the app boots
  * without keys; production requirements are enforced by `assertProductionEnv`.
@@ -17,6 +41,7 @@ const ServerEnv = z.object({
   SPECTOR_VERIFY_URL: z.string().url().optional(),
   SPECTOR_VERIFY_KEY: z.string().min(16).optional(),
   COURTLISTENER_API_TOKEN: z.string().min(1).optional(),
+  ...ChecksEnv.shape,
 });
 
 export type ServerEnv = z.infer<typeof ServerEnv>;
