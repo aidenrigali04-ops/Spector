@@ -608,3 +608,67 @@ describe("fix round 1", () => {
     // Slow on a busy machine (it paces a paste, a file, a mode change and two sends): 5s was not enough once.
   }, 20_000);
 });
+
+describe("with chat on (C4)", () => {
+  const chatProps = (over: Partial<NonNullable<ComposerProps["chat"]>> = {}) => {
+    const onAsk = vi.fn(async () => true);
+    return { onAsk, chat: { onAsk, ...over } };
+  };
+
+  it("sends a typed question as a chat turn, clears the input, and never says answers aren't open", async () => {
+    const { onAsk, chat } = chatProps();
+    const { onStart } = mount({ chat });
+    type("What does the brief say about the limitations period?");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith({ text: "What does the brief say about the limitations period?", mode: "quick", document: null, matterId: null });
+    expect(onStart).not.toHaveBeenCalled();
+    expect(field().value).toBe("");
+    expect(document.body.textContent).not.toContain("Answers aren't open yet.");
+  });
+
+  it("sends the attached file with the question, and drops the typed-text note", async () => {
+    const { onAsk, chat } = chatProps();
+    mount({ chat });
+    const f = sized("brief.pdf", 1000);
+    choose([f]);
+    type("Is it timely?");
+    expect(document.body.textContent).not.toContain("Typed text isn't sent");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith({ text: "Is it timely?", mode: "quick", document: { name: "brief.pdf", file: f }, matterId: null });
+  });
+
+  it("with nothing attached, asks about the check on screen's document", async () => {
+    const current = { name: "brief.pdf", text: "The brief." };
+    const { onAsk, chat } = chatProps({ currentDocument: current });
+    mount({ chat });
+    type("Is it timely?");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }));
+  });
+
+  it("shows what the answer reads under the chips, and a fixed matter chip with no remove button", () => {
+    const { chat } = chatProps({ matter: { id: "m1", name: "Bellhaven contract dispute", locked: true }, initialDocument: { name: "brief.pdf", text: "The brief." }, filedChecks: 1 });
+    mount({ chat });
+    expect(document.querySelector('[data-testid="context-line"]')!.textContent).toBe("Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check");
+    expect(button("Remove Bellhaven contract dispute")).toBeUndefined();
+    expect(button("Remove brief.pdf")).toBeDefined();
+  });
+
+  it("reads only this chat when nothing is attached", () => {
+    const { chat } = chatProps();
+    mount({ chat });
+    expect(document.querySelector('[data-testid="context-line"]')!.textContent).toBe("Reads only this chat.");
+  });
+
+  it("with chat off there is no context line and a question still gets the not-open copy", async () => {
+    mount();
+    expect(document.querySelector('[data-testid="context-line"]')).toBeNull();
+    type("What is a tort?");
+    press("Enter");
+    await flush();
+    expect(document.body.textContent).toContain("Answers aren't open yet. Spector can check the citations in a brief.");
+  });
+});

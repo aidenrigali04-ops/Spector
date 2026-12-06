@@ -1,0 +1,270 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { FOCUS_RING } from "@/components/ui/scope";
+import { usePreview } from "@/components/shell/preview-state";
+import { cn } from "@/lib/cn";
+import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
+import {
+  NOT_A_CITATOR,
+  NOT_IN_RECORD_COPY,
+  TEXT_NOT_CHECKED_COPY,
+  type Answer,
+  type AnswerField,
+  type QuoteResult,
+  type SourceRef,
+} from "@spector/core";
+import { ChevronDown } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { CitationChip } from "./citation-chip";
+import { ResultBadge } from "./result-badge";
+import { PENDING_WORD, resultStatus, shortCite, UNFINISHED_WORD, type ResultStatus } from "./results";
+
+/** The most "What you might be missing" rows shown before "More (n)". */
+export const MISSING_SHOWN = 3;
+
+const QUOTE_LINE: Record<QuoteResult, string> = {
+  exact: "Quote matches",
+  exact_with_alterations: "Quote matches, with marked changes",
+  mismatch: "Quote doesn't match the document",
+  not_found: "Quote not found in the document",
+};
+const QUOTE_UNCHECKED_LINE = "Quote couldn't be checked";
+
+const QUOTE_STATUS: Record<QuoteResult, ResultStatus> = {
+  exact: { kind: "verified", word: "Verified" },
+  exact_with_alterations: { kind: "verified", word: "Verified" },
+  mismatch: { kind: "mismatch", word: "Mismatch" },
+  not_found: { kind: "not_found", word: "Not found" },
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** A case or document quote: the sources Verify checks. */
+const checkable = (s: SourceRef) => s.kind === "case" || s.kind === "document";
+
+/**
+ * The status a checked source shows: its own result once its event arrived; "Checking" until then; and
+ * "Not finished" when the answer is over without one. Never a guess.
+ */
+function sourceStatus(source: SourceRef, state: SourceState | undefined, final: boolean): ResultStatus {
+  if (state) {
+    if (source.kind === "case" && state.citation) return resultStatus(state.citation, true);
+    if (source.kind === "document") return state.quote ? QUOTE_STATUS[state.quote] : { kind: "unchecked", word: "Unchecked" };
+    return { kind: "unchecked", word: "Unchecked" };
+  }
+  return final ? { kind: "unfinished", word: UNFINISHED_WORD } : { kind: "pending", word: PENDING_WORD };
+}
+
+/**
+ * An answer to a question, in the chat column, in the owner's fixed order: the bottom line (the card's
+ * most prominent element); Why, up to three points each with its source and that source's status; What you
+ * might be missing, three shown and the rest under "More (n)"; the next step. Under it, how many sources are
+ * being or were checked, and the citator statement once a case was checked. Citations written in the text
+ * are marked in place once their result arrives (`mentions`).
+ */
+export function ChatAnswerCard({
+  answer,
+  sources,
+  final,
+  mentions = [],
+  textUnchecked = false,
+}: {
+  answer: Answer;
+  /** Each checked source's result, keyed `sourceKey(item, index)`; absent until its event arrives. */
+  sources: Record<string, SourceState>;
+  /** The checks are over. */
+  final: boolean;
+  mentions?: Mention[];
+  textUnchecked?: boolean;
+}) {
+  const items = [
+    ...answer.why.map((w, i) => ({ item: "why" as const, index: i, source: w.source })),
+    ...answer.missing.map((m, i) => ({ item: "missing" as const, index: i, source: m.source })),
+  ].filter((x) => checkable(x.source));
+  const results = items.filter((x) => sources[sourceKey(x.item, x.index)]).length;
+  const caseChecked = mentions.length > 0 || Object.values(sources).some((s) => s.citation !== null);
+  const mark = (field: AnswerField, index: number | null, text: string) =>
+    marked(
+      text,
+      mentions.filter((m) => m.field === field && m.index === index),
+      final,
+    );
+
+  return (
+    <Card aria-label="Answer" role="region" className="gap-6 p-5">
+      <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
+        {mark("bottomLine", null, answer.bottomLine)}
+      </p>
+
+      {answer.why.length > 0 ? (
+        <Section title="Why">
+          <ul data-testid="why" className="flex flex-col gap-4">
+            {answer.why.map((w, i) => (
+              <li key={i} className="flex flex-col gap-2">
+                <p className="text-body">{mark("why", i, w.point)}</p>
+                <SourceLine source={w.source} state={sources[sourceKey("why", i)]} final={final} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+
+      {answer.missing.length > 0 ? (
+        <Missing
+          flags={answer.missing.map((m, i) => (
+            <li key={i} className="flex flex-col gap-2">
+              <p className="text-body">{mark("missing", i, m.flag)}</p>
+              {m.source.kind !== "none" ? <SourceLine source={m.source} state={sources[sourceKey("missing", i)]} final={final} /> : null}
+            </li>
+          ))}
+        />
+      ) : null}
+
+      {answer.nextStep ? (
+        <Section title="Next step">
+          <p className="text-body">{mark("nextStep", null, answer.nextStep)}</p>
+        </Section>
+      ) : null}
+
+      {items.length > 0 || textUnchecked || caseChecked ? (
+        <div className="flex flex-col gap-1 text-caption text-muted-foreground">
+          {!final && items.length > 0 ? <p>Checking {plural(items.length, "source", "sources")}</p> : null}
+          {final && results > 0 ? <p>{plural(results, "source", "sources")} checked</p> : null}
+          {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
+          {final && caseChecked ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
+        </div>
+      ) : null}
+    </Card>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <h3 id={id} className="text-small font-medium text-muted-foreground">
+        {title}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function Missing({ flags }: { flags: ReactNode[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
+  const hidden = flags.length - MISSING_SHOWN;
+  return (
+    <Section title="What you might be missing">
+      <ul id={listId} data-testid="missing" className="flex flex-col gap-4">
+        {expanded ? flags : flags.slice(0, MISSING_SHOWN)}
+      </ul>
+      {hidden > 0 ? (
+        <div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-ml-3 text-muted-foreground"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => setExpanded((e) => !e)}
+          >
+            {expanded ? "Fewer" : `More (${hidden})`}
+            <ChevronDown aria-hidden className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
+          </Button>
+        </div>
+      ) : null}
+    </Section>
+  );
+}
+
+const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document">, string> = {
+  fact: "From the fact sheet",
+  check: "From a filed check",
+  help: "From Spector's help",
+  none: NOT_IN_RECORD_COPY,
+};
+
+/** Where a point comes from. A case or a quote shows its status and opens the Sources or Document tab. */
+function SourceLine({ source, state, final }: { source: SourceRef; state: SourceState | undefined; final: boolean }) {
+  const preview = usePreview();
+  if (source.kind !== "case" && source.kind !== "document") {
+    return (
+      <p data-testid="source-line" className="text-small text-muted-foreground">
+        {SOURCE_LINE[source.kind]}
+      </p>
+    );
+  }
+  const status = sourceStatus(source, state, final);
+  const badge = (
+    <span data-testid="source-status" className="shrink-0">
+      <ResultBadge status={status} live={!final} />
+    </span>
+  );
+  if (source.kind === "case") {
+    const citation = state?.citation ?? null;
+    const label = shortCite(source.citation);
+    return (
+      <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+        {badge}
+        {citation ? (
+          <button
+            type="button"
+            onClick={() => preview.openCitation(citation.id)}
+            className={cn("tap-target min-w-0 cursor-pointer truncate text-left underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="min-w-0 truncate">{label}</span>
+        )}
+      </div>
+    );
+  }
+  const line = state ? (state.quote ? QUOTE_LINE[state.quote] : QUOTE_UNCHECKED_LINE) : null;
+  return (
+    <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+      {badge}
+      <button
+        type="button"
+        onClick={() => preview.show("document", { user: true })}
+        className={cn("tap-target cursor-pointer text-left underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+      >
+        From the document
+      </button>
+      {line ? <span className="text-muted-foreground">{line}</span> : null}
+    </div>
+  );
+}
+
+/** The text with each mentioned citation marked where it appears (its first unmarked occurrence). */
+function marked(text: string, mentions: Mention[], final: boolean): ReactNode {
+  if (mentions.length === 0) return text;
+  const spots: { start: number; end: number; m: Mention }[] = [];
+  for (const m of mentions) {
+    let from = 0;
+    for (;;) {
+      const at = text.indexOf(m.text, from);
+      if (at === -1) break;
+      const end = at + m.text.length;
+      if (!spots.some((s) => at < s.end && end > s.start)) {
+        spots.push({ start: at, end, m });
+        break;
+      }
+      from = at + 1;
+    }
+  }
+  if (spots.length === 0) return text;
+  spots.sort((a, b) => a.start - b.start);
+  const out: ReactNode[] = [];
+  let at = 0;
+  spots.forEach((s, i) => {
+    if (s.start > at) out.push(text.slice(at, s.start));
+    out.push(<CitationChip key={i} citation={s.m.citation} settled={final} label={text.slice(s.start, s.end)} />);
+    at = s.end;
+  });
+  if (at < text.length) out.push(text.slice(at));
+  return out;
+}

@@ -1,0 +1,184 @@
+"use client";
+
+import { ChatAnswerCard } from "@/components/results/chat-answer-card";
+import { DocumentView } from "@/components/results/document-view";
+import { SentLine } from "@/components/results/sent-line";
+import { SourceView } from "@/components/results/source-view";
+import { Composer } from "@/components/composer/composer";
+import { AppFrame } from "@/components/shell/app-frame";
+import { ChatColumn } from "@/components/shell/chat-column";
+import type { NavFeatures } from "@/components/shell/nav";
+import { usePreviewState } from "@/components/shell/preview-state";
+import { Button } from "@/components/ui/button";
+import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
+import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
+import type { ChatAsk } from "@/lib/composer-state";
+import { takeHandOff, useChat } from "@/lib/use-chat";
+import { emptyRunView, type CitationView, type RunView } from "@spector/core";
+import { RotateCcw } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+export const NEW_CHAT_TITLE = "New chat";
+export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
+export const ANSWERING_COPY = "Spector is answering…";
+export const CHECK_NEEDS_DOCUMENT_COPY = "Add a file or paste a brief, then send it to check its citations.";
+
+export interface ChatThreadProps {
+  chatId: string;
+  title: string | null;
+  /** The stored messages, oldest first (`getConversation`). */
+  messages: StoredMessage[];
+  /** The chat's matter, fixed. */
+  matter: { id: string; name: string } | null;
+  /** Filed checks on the matter this member may read. */
+  filedChecks: number;
+  nav: NavFeatures;
+}
+
+/** Every citation the thread's answers checked, for the Sources tab. */
+function threadView(turns: Turn[]): RunView {
+  const citations: CitationView[] = [];
+  for (const t of turns) {
+    if (t.reply.kind !== "answer") continue;
+    for (const s of Object.values(t.reply.sources)) if (s.citation) citations.push(s.citation);
+    for (const m of t.reply.mentions) citations.push(m.citation);
+  }
+  return { ...emptyRunView(), status: "done", citations };
+}
+
+/**
+ * A chat at `/chats/<id>`: the thread (each question as a sent line; each answer as a checked answer card;
+ * a clarifying question as a plain reply) and the composer, with the matter fixed. The Sources tab lists
+ * every checked citation; the Document tab shows the document sent with the questions, while this page
+ * holds it (Choice 5: its text is never stored).
+ */
+export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }: ChatThreadProps) {
+  const initial = useMemo(() => turnsFromMessages(messages), [messages]);
+  const chat = useChat(chatId, initial);
+  const preview = usePreviewState("sources", null);
+  const router = useRouter();
+  const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
+  const [handed] = useState(() => takeHandOff(chatId));
+  const [notice, setNotice] = useState<string | null>(null);
+  const started = useRef(false);
+
+  async function ask(a: ChatAsk): Promise<boolean> {
+    if (a.document && "text" in a.document) setDocument({ name: a.document.name, text: a.document.text });
+    return chat.send({ ...a, matterId: matter?.id ?? null });
+  }
+
+  // A question handed over from another page is asked once, as this page opens.
+  useEffect(() => {
+    if (started.current || !handed?.ask) return;
+    started.current = true;
+    void ask(handed.ask);
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function startCheck(input: CheckInput): Promise<boolean> {
+    const chosen = sourceFor(input);
+    if ("reason" in chosen) {
+      setNotice(chosen.reason);
+      return false;
+    }
+    const result = await postCheck(chosen.source, input.mode);
+    if (!result.ok) {
+      setNotice(noticeFor(result.error).message);
+      return false;
+    }
+    router.push(`/checks/${encodeURIComponent(result.runId)}`);
+    return true;
+  }
+
+  const view = threadView(chat.turns);
+  const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
+  const last = chat.turns.at(-1);
+
+  return (
+    <AppFrame
+      preview={preview}
+      nav={nav}
+      title={title ?? last?.question ?? NEW_CHAT_TITLE}
+      recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
+      previewContent={{
+        sources: <SourceView view={view} settled={settled} live={!settled} />,
+        document: document ? <DocumentView text={document.text} pasted view={{ ...emptyRunView(), status: "done" }} settled /> : undefined,
+      }}
+    >
+      <ChatColumn
+        empty={chat.turns.length === 0}
+        prompt={CHAT_PROMPT}
+        composer={
+          <Composer
+            onStart={startCheck}
+            starting={chat.busy}
+            running={false}
+            onStop={() => undefined}
+            chat={{
+              onAsk: ask,
+              matter: matter ? { ...matter, locked: true } : null,
+              initialDocument: handed?.document ?? (handed?.ask?.document && "text" in handed.ask.document ? handed.ask.document : null),
+              filedChecks,
+            }}
+          />
+        }
+        notice={notice}
+      >
+        {chat.turns.map((turn) => (
+          <ChatTurn key={turn.id} turn={turn} busy={chat.busy && turn === last} document={document} onRetry={() => chat.retry(turn.id)} onCheck={startCheck} />
+        ))}
+      </ChatColumn>
+    </AppFrame>
+  );
+}
+
+function ChatTurn({
+  turn,
+  busy,
+  document,
+  onRetry,
+  onCheck,
+}: {
+  turn: Turn;
+  busy: boolean;
+  document: { name: string; text: string } | null;
+  onRetry: () => void;
+  onCheck: (input: CheckInput) => Promise<boolean>;
+}) {
+  const { reply } = turn;
+  return (
+    <div className="flex flex-col gap-4" data-testid="chat-turn">
+      <SentLine question text={turn.document ? `${turn.question} · ${turn.document}` : turn.question} />
+      {reply.kind === "answer" ? (
+        <ChatAnswerCard answer={reply.answer} sources={reply.sources} final={reply.final} mentions={reply.mentions} textUnchecked={reply.textUnchecked} />
+      ) : reply.kind === "clarify" ? (
+        <p className="max-w-prose text-body">{reply.question}</p>
+      ) : reply.kind === "start_check" ? (
+        <div className="flex flex-col items-start gap-2">
+          {document ? (
+            <Button variant="outline" onClick={() => void onCheck({ text: document.text, name: document.name, mode: turn.mode })}>
+              Check the citations in {document.name}
+            </Button>
+          ) : (
+            <p className="max-w-prose text-body">{CHECK_NEEDS_DOCUMENT_COPY}</p>
+          )}
+        </div>
+      ) : busy && !turn.error ? (
+        <p className="text-small text-muted-foreground" aria-live="polite">
+          {ANSWERING_COPY}
+        </p>
+      ) : null}
+      {turn.error ? (
+        <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
+          <p>{turn.error}</p>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            <RotateCcw aria-hidden />
+            Try again
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -92,8 +92,13 @@ describe("files", () => {
 });
 
 describe("the slash menu", () => {
-  it("registers /cite-check, and only it, from one array", () => {
-    expect(SLASH_COMMANDS.map((c) => [c.name, c.description])).toEqual([["/cite-check", "Check the citations in this draft"]]);
+  it("registers /cite-check and /remember from one array; the menu offers only /cite-check until /remember is wired (C6)", () => {
+    expect(SLASH_COMMANDS.map((c) => [c.name, c.description])).toEqual([
+      ["/cite-check", "Check the citations in this draft"],
+      ["/remember", "Remember this for later answers"],
+    ]);
+    expect(slashMatches("/").map((c) => c.name)).toEqual(["/cite-check"]);
+    expect(slashMatches("/rem")).toEqual([]);
   });
 
   it("opens on '/', filters as you type, and closes when nothing matches", () => {
@@ -273,5 +278,67 @@ describe("messages", () => {
   it("clears a message when the person types", () => {
     const s = reduce([{ type: "addFiles", files: [sized("big.pdf", 5 * 1024 * 1024)] }, { type: "input", value: "x" }]);
     expect(s.message).toBeNull();
+  });
+});
+
+describe("with chat on (C4)", () => {
+  const chat = { chatOn: true };
+  const typed = (text: string, from: ComposerState = INITIAL_COMPOSER) => reduce([{ type: "input", value: text }], from);
+
+  it("a typed question is a chat turn, with no document", () => {
+    expect(submission(typed("What is a tort?"), chat)).toEqual({ kind: "ask", ask: { text: "What is a tort?", mode: "quick", document: null, matterId: null } });
+  });
+
+  it("a typed question goes with the attached file or pasted text", () => {
+    const f = file("brief.pdf", 10);
+    const s = reduce([{ type: "addFiles", files: [f] }, { type: "input", value: "Is it timely?" }]);
+    expect(submission(s, chat)).toEqual({ kind: "ask", ask: { text: "Is it timely?", mode: "quick", document: { name: "brief.pdf", file: f }, matterId: null } });
+    const text = longText(500);
+    const p = reduce([{ type: "paste", text }, { type: "input", value: "Is it timely?" }]);
+    expect(submission(p, chat)).toEqual({ kind: "ask", ask: { text: "Is it timely?", mode: "quick", document: { name: "Pasted text", text }, matterId: null } });
+  });
+
+  it("with nothing attached, a question goes with the current check's document", () => {
+    const current = { name: "brief.pdf", text: "The brief." };
+    expect(submission(typed("Is it timely?"), { chatOn: true, currentDocument: current })).toMatchObject({ kind: "ask", ask: { document: current } });
+  });
+
+  it("an attached document with no question is still checked", () => {
+    const f = file("brief.pdf", 10);
+    expect(submission(reduce([{ type: "addFiles", files: [f] }]), chat)).toEqual({ kind: "check", input: { file: f, mode: "quick" } });
+  });
+
+  it("the typed-text note and Answers aren't open yet are for chat off only", () => {
+    const s = reduce([{ type: "addFiles", files: [file("brief.pdf", 10)] }, { type: "input", value: "Is it timely?" }]);
+    expect(typedTextNotSent(s)).toBe(true);
+    expect(typedTextNotSent(s, true)).toBe(false);
+    expect(statusLine(s, true)).not.toContain("typed text not sent");
+    expect(ANSWERS_NOT_OPEN_COPY).toBe("Answers aren't open yet. Spector can check the citations in a brief.");
+  });
+
+  it("a matter chip sits beside a document, is sent as the matter, and can't be removed once locked", () => {
+    const m = reduce([{ type: "setMatter", matter: { id: "m1", name: "Bellhaven contract dispute", locked: false } }, { type: "addFiles", files: [file("brief.pdf", 10)] }]);
+    expect(m.chips.map((c) => c.kind)).toEqual(["matter", "file"]);
+    expect(submission(reduce([{ type: "input", value: "Q?" }], m), chat)).toMatchObject({ kind: "ask", ask: { matterId: "m1" } });
+    const matterChip = m.chips[0]!;
+    expect(reduce([{ type: "remove", id: matterChip.id }], m).chips.map((c) => c.kind)).toEqual(["file"]);
+    const locked = reduce([{ type: "setMatter", matter: { id: "m1", name: "Bellhaven contract dispute", locked: true } }]);
+    expect(reduce([{ type: "remove", id: locked.chips[0]!.id }], locked).chips).toHaveLength(1);
+  });
+
+  it("a document handed over from a check becomes a chip with its name", () => {
+    const s = reduce([{ type: "attachDocument", document: { name: "brief.pdf", text: "The brief." } }]);
+    expect(s.chips).toMatchObject([{ kind: "paste", name: "brief.pdf", text: "The brief." }]);
+  });
+
+  it("after a question is sent the input clears and the document stays for the next one", () => {
+    const s = reduce([{ type: "attachDocument", document: { name: "brief.pdf", text: "The brief." } }, { type: "input", value: "Q?" }, { type: "askSent" }]);
+    expect(s.input).toBe("");
+    expect(s.chips).toHaveLength(1);
+    expect(s.lastSent).toBe("Q?");
+  });
+
+  it("/remember is a slash command", () => {
+    expect(SLASH_COMMANDS).toContainEqual({ id: "remember", name: "/remember", description: "Remember this for later answers" });
   });
 });

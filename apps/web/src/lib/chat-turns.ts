@@ -1,0 +1,152 @@
+import { Answer, RunMode, type AnswerField, type ChatEvent, type CitationView, type QuoteResult } from "@spector/core";
+import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
+
+/**
+ * A conversation as the browser shows it: one turn per question, each with the reply as far as it has
+ * arrived. Built from the stream's events (`applyChatEvent`) or from stored messages after a reload
+ * (`turnsFromMessages`). Pure and browser-safe.
+ */
+
+/** What a source's check said. Absent from `sources` until its event arrives ("Checking"). */
+export interface SourceState {
+  citation: CitationView | null;
+  quote: QuoteResult | null;
+}
+
+export interface Mention {
+  field: AnswerField;
+  index: number | null;
+  text: string;
+  citation: CitationView;
+}
+
+export type Reply =
+  /** Nothing yet (the question is on its way), or nothing to show (a `/remember`). */
+  | { kind: "none" }
+  | {
+      kind: "answer";
+      messageId: string;
+      answer: Answer;
+      sources: Record<string, SourceState>;
+      mentions: Mention[];
+      textUnchecked: boolean;
+      /** The checks are over: a source with no state now reads "Not finished". */
+      final: boolean;
+      /** Stored before its checks finished (the reader left): over, but not every check ran. */
+      interrupted?: boolean;
+    }
+  | { kind: "clarify"; question: string }
+  /** The question asked for a cite check: the thread offers to run one. */
+  | { kind: "start_check" };
+
+export interface Turn {
+  id: string;
+  question: string;
+  mode: RunMode;
+  /** The document's name, when one was sent with the question. */
+  document: string | null;
+  reply: Reply;
+  /** Set when the turn failed: shown under what arrived, with a way to try again. */
+  error: string | null;
+}
+
+export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
+
+export function newTurn(id: string, q: { text: string; mode: RunMode; document: string | null }): Turn {
+  return { id, question: q.text, mode: q.mode, document: q.document, reply: { kind: "none" }, error: null };
+}
+
+/** Citation ids are per answer; the Sources tab lists every answer's, so each is prefixed with its answer's id. */
+const scoped = (messageId: string, c: CitationView): CitationView => ({ ...c, id: `${messageId}/${c.id}` });
+
+export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
+  const reply = turn.reply;
+  switch (e.type) {
+    case "routed":
+      return turn;
+    case "answer":
+      return {
+        ...turn,
+        reply: { kind: "answer", messageId: e.messageId, answer: e.answer, sources: {}, mentions: [], textUnchecked: false, final: false },
+      };
+    case "source":
+      if (reply.kind !== "answer") return turn;
+      return {
+        ...turn,
+        reply: {
+          ...reply,
+          sources: {
+            ...reply.sources,
+            [sourceKey(e.item, e.index)]: { citation: e.citation ? scoped(reply.messageId, e.citation) : null, quote: e.quote },
+          },
+        },
+      };
+    case "mention":
+      if (reply.kind !== "answer") return turn;
+      return {
+        ...turn,
+        reply: { ...reply, mentions: [...reply.mentions, { field: e.field, index: e.index, text: e.text, citation: scoped(reply.messageId, e.citation) }] },
+      };
+    case "text_unchecked":
+      return reply.kind === "answer" ? { ...turn, reply: { ...reply, textUnchecked: true } } : turn;
+    case "final":
+      return reply.kind === "answer" ? { ...turn, reply: { ...reply, final: true } } : turn;
+    case "clarify":
+      return { ...turn, reply: { kind: "clarify", question: e.question } };
+    case "start_check":
+      return { ...turn, reply: { kind: "start_check" } };
+    case "error":
+      // What arrived stays; the answer's checks are over.
+      return { ...turn, reply: reply.kind === "answer" ? { ...reply, final: true } : reply, error: e.message };
+  }
+}
+
+/** A stored message as the chat page passes it (`@spector/db`'s `MessageRow`, minus the time). */
+export type StoredMessage =
+  | { id: string; role: "user"; content: { text: string; slash: string | null; mode: string; document: { name: string; sha256?: string } | null } }
+  | {
+      id: string;
+      role: "assistant";
+      content:
+        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean }
+        | { kind: "clarify"; question: string }
+        | { kind: "error"; message: string };
+    };
+
+/** The stored check results of an answer, read back through the stream's own schema; anything else is dropped. */
+function storedEvents(sources: unknown[]): ChatEvent[] {
+  return sources
+    .map((s) => parseChatLine(JSON.stringify(s)))
+    .filter((e): e is ChatEvent => e !== null && (e.type === "source" || e.type === "mention" || e.type === "text_unchecked"));
+}
+
+/** The thread on reload: each question with its stored reply. */
+export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
+  const turns: Turn[] = [];
+  for (const m of messages) {
+    if (m.role === "user") {
+      const mode = RunMode.safeParse(m.content.mode);
+      turns.push(newTurn(m.id, { text: m.content.text, mode: mode.success ? mode.data : "quick", document: m.content.document?.name ?? null }));
+      continue;
+    }
+    const last = turns.at(-1);
+    if (!last) continue;
+    const c = m.content;
+    let turn: Turn = last;
+    if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
+    else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
+    else {
+      const answer = Answer.safeParse(c.answer);
+      if (!answer.success) {
+        turn = { ...turn, error: STREAM_ERROR_COPY };
+      } else {
+        turn = applyChatEvent(turn, { type: "answer", messageId: m.id, answer: answer.data });
+        for (const e of storedEvents(c.sources)) turn = applyChatEvent(turn, e);
+        turn = applyChatEvent(turn, { type: "final", messageId: m.id });
+        if (!c.final && turn.reply.kind === "answer") turn = { ...turn, reply: { ...turn.reply, interrupted: true } };
+      }
+    }
+    turns[turns.length - 1] = turn;
+  }
+  return turns;
+}

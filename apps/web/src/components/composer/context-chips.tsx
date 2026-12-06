@@ -2,11 +2,11 @@
 
 import { Chip } from "@/components/ui/chip";
 import type { ComposerChip } from "@/lib/composer-state";
-import { ClipboardPaste, FileText } from "lucide-react";
+import { Briefcase, ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";
 
 /**
- * What the next check will read: attached files and pasted briefs. After a chip is removed, focus moves
+ * What the next check or answer will read: attached files, pasted briefs and, in a chat, its matter. After a chip is removed, focus moves
  * to the next chip's remove button (or the previous one), and to the input when none is left, so it
  * never falls to <body>.
  */
@@ -40,8 +40,9 @@ export function ContextChips({
             label={chip.name}
             detail={chip.detail}
             removeLabel={chip.removeLabel}
-            icon={chip.kind === "file" ? <FileText /> : <ClipboardPaste />}
-            onRemove={() => remove(i)}
+            icon={chip.kind === "file" ? <FileText /> : chip.kind === "matter" ? <Briefcase /> : <ClipboardPaste />}
+            // A chat's matter is fixed once the chat has a message.
+            onRemove={chip.kind === "matter" && chip.locked ? undefined : () => remove(i)}
             removeRef={(el) => {
               if (el) buttons.current.set(chip.id, el);
               else buttons.current.delete(chip.id);

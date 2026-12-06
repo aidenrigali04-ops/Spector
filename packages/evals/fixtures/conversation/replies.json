@@ -87,5 +87,57 @@
       "nextStep": "Paste a brief or add it with +, then type /cite-check.",
       "notInRecord": false
     }
+  },
+  {
+    "key": "what does the brief say about the limitations period?",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "The brief argues the claim is time-barred: the agreement allows four years to sue, and the complaint came more than four years after the last delivery.",
+      "why": [
+        {
+          "point": "The agreement sets a four-year period for any action for breach.",
+          "source": {
+            "kind": "document",
+            "quote": "any action for breach must be commenced within four years after the cause of action has accrued"
+          }
+        },
+        {
+          "point": "The brief says the complaint was filed more than four years after the last delivery.",
+          "source": {
+            "kind": "document",
+            "quote": "The complaint was filed on 3 September 2024, more than four years after the last delivery."
+          }
+        },
+        {
+          "point": "For accrual on delivery, the brief relies on one case.",
+          "source": {
+            "kind": "case",
+            "citation": "Varghese v. China Southern Airlines Co., 925 F.3d 1339 (11th Cir. 2019)",
+            "quote": null
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The brief gives no authority Spector could find for the rule that the claim accrued on delivery.",
+          "severity": "high",
+          "source": {
+            "kind": "none"
+          }
+        },
+        {
+          "flag": "The brief does not say whether anything paused the period, such as later repair promises.",
+          "severity": "medium",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Find a real authority for accrual on delivery before relying on section II.",
+      "notInRecord": false
+    }
   }
 ]

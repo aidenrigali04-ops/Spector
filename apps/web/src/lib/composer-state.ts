@@ -43,7 +43,11 @@ export interface SlashCommand {
 
 export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { id: "cite-check", name: "/cite-check", description: "Check the citations in this draft" },
+  { id: "remember", name: "/remember", description: "Remember this for later answers" },
 ];
+
+/** Commands that do something yet; the menu offers only these ("only what works is shown"). /remember is wired in C6. */
+const WIRED_COMMANDS: ReadonlySet<string> = new Set(["cite-check"]);
 
 const SLASH_QUERY = /^\/(\S*)$/;
 
@@ -52,7 +56,7 @@ export function slashMatches(input: string): SlashCommand[] {
   const query = SLASH_QUERY.exec(input)?.[1];
   if (query === undefined) return [];
   const q = query.toLowerCase();
-  return SLASH_COMMANDS.filter(
+  return SLASH_COMMANDS.filter((c) => WIRED_COMMANDS.has(c.id)).filter(
     (c) => c.id.startsWith(q) || c.description.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)),
   );
 }
@@ -69,7 +73,29 @@ interface ChipText {
   removeLabel: string;
 }
 
-export type ComposerChip = ({ id: string; kind: "file"; file: File } | { id: string; kind: "paste"; text: string }) & ChipText;
+export type ComposerChip = (
+  | { id: string; kind: "file"; file: File }
+  | { id: string; kind: "paste"; text: string }
+  /** The chat's matter (its fact sheet and filed checks are read). `locked` once the chat has a message. */
+  | { id: string; kind: "matter"; matterId: string; locked: boolean }
+) &
+  ChipText;
+
+/** A document chip: what a check or a question reads. */
+export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" }>;
+export const isDocumentChip = (c: ComposerChip): c is DocumentChip => c.kind !== "matter";
+const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
+
+/** The document sent with a question: text in memory, or a file whose text the server extracts. */
+export type ChatDocument = { name: string; text: string } | { name: string; file: File };
+
+/** A question for the chat (C4). */
+export interface ChatAsk {
+  text: string;
+  mode: RunMode;
+  document: ChatDocument | null;
+  matterId: string | null;
+}
 
 const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
   name,
@@ -135,6 +161,9 @@ export type ComposerAction =
   | { type: "pickCommand" }
   | { type: "needDocument" }
   | { type: "asked"; text: string; citations: number }
+  | { type: "setMatter"; matter: { id: string; name: string; locked: boolean } | null }
+  | { type: "attachDocument"; document: { name: string; text: string } }
+  | { type: "askSent" }
   | { type: "sent" }
   | { type: "restore" }
   | { type: "dismissMessage" };
@@ -147,9 +176,9 @@ function withInput(state: ComposerState, value: string): ComposerState {
 
 /** Adds a chip unless a document is already attached. */
 function addChip(state: ComposerState, make: (id: string) => ComposerChip): ComposerState {
-  const held = state.chips[0];
-  if (state.chips.length >= MAX_CHIPS && held) {
-    const name = held.kind === "file" ? held.file.name : "the pasted text";
+  const held = documentChip(state);
+  if (held && state.chips.filter(isDocumentChip).length >= MAX_CHIPS) {
+    const name = held.kind === "file" ? held.file.name : held.name === PASTED_NAME ? "the pasted text" : held.name;
     return { ...state, message: { text: oneDocumentCopy(name), tone: "error" } };
   }
   const id = `chip-${state.nextId}`;
@@ -204,7 +233,31 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       };
     }
     case "remove":
-      return { ...state, chips: state.chips.filter((c) => c.id !== action.id), message: null };
+      return { ...state, chips: state.chips.filter((c) => c.id !== action.id || (c.kind === "matter" && c.locked)), message: null };
+    case "setMatter": {
+      const others = state.chips.filter((c) => c.kind !== "matter");
+      if (!action.matter) return { ...state, chips: others };
+      const { id, name, locked } = action.matter;
+      const chip: ComposerChip = { id: `chip-${state.nextId}`, kind: "matter", matterId: id, locked, ...chipText(name, "Matter", `Remove ${name}`) };
+      return { ...state, chips: [chip, ...others], nextId: state.nextId + 1 };
+    }
+    case "attachDocument":
+      return addChip(state, (id) => ({
+        id,
+        kind: "paste",
+        text: action.document.text,
+        ...chipText(action.document.name, `${wordCount(action.document.text).toLocaleString("en-US")} words`, `Remove ${action.document.name}`),
+      }));
+    case "askSent":
+      return {
+        ...state,
+        input: "",
+        menu: INITIAL_COMPOSER.menu,
+        message: null,
+        reply: null,
+        announcement: null,
+        lastSent: state.input.trim() ? state.input : state.lastSent,
+      };
     case "mode":
       return state.mode === action.mode ? state : { ...state, mode: action.mode };
     case "menuMove": {
@@ -229,11 +282,12 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
       };
     case "sent": {
       // Text typed beside a document wasn't sent with it: keep it in the input rather than lose it.
-      const keepInput = state.chips.length > 0;
+      const keepInput = state.chips.some(isDocumentChip);
       return {
         ...state,
         input: keepInput ? state.input : "",
-        chips: [],
+        // The matter stays: it belongs to the chat, not to one check.
+        chips: state.chips.filter((c) => c.kind === "matter"),
         menu: INITIAL_COMPOSER.menu,
         message: null,
         reply: null,
@@ -250,40 +304,63 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
 
 // ---------------------------------------------------------------------------------------------
 
-/** A document is attached and the input holds text that isn't a slash command: that text won't be sent. */
-export function typedTextNotSent(state: ComposerState): boolean {
-  return state.chips.length > 0 && state.input.trim().length > 0 && slashMatches(state.input).length === 0;
+/**
+ * A document is attached and the input holds text that isn't a slash command: that text won't be sent.
+ * Never with chat on, where the text is sent as a question about the document.
+ */
+export function typedTextNotSent(state: ComposerState, chatOn = false): boolean {
+  if (chatOn) return false;
+  return state.chips.some(isDocumentChip) && state.input.trim().length > 0 && slashMatches(state.input).length === 0;
 }
 
 export function canSend(state: ComposerState): boolean {
-  return state.chips.length > 0 || state.input.trim().length > 0;
+  return state.chips.some(isDocumentChip) || state.input.trim().length > 0;
 }
 
 export type Submission =
   | { kind: "none" }
   | { kind: "check"; input: CheckInput }
-  | { kind: "question"; text: string; citations: number };
+  | { kind: "question"; text: string; citations: number }
+  | { kind: "ask"; ask: ChatAsk };
+
+export interface ChatSubmitOptions {
+  /** Chat is on (`chatOn` on the server): questions are answered. */
+  chatOn?: boolean;
+  /** The check on screen's document, sent with a question when nothing is attached. */
+  currentDocument?: { name: string; text: string } | null;
+}
 
 /**
- * What Send does. An attached document is checked. Typed text that looks like a brief (two or more
- * citations, or long with one) is checked too. Anything else is a question, which isn't answered yet.
+ * What Send does. An attached document with nothing typed is checked. Typed text that looks like a brief
+ * (two or more citations, or long with one) is checked too. Anything else is a question: with chat on, a
+ * chat turn (with the attached document, else the current check's); with chat off, it isn't answered yet.
  */
-export function submission(state: ComposerState): Submission {
-  const chip = state.chips[0];
-  if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode: state.mode } };
-  if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: PASTED_NAME, mode: state.mode } };
+export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): Submission {
+  const chip = documentChip(state);
   const text = state.input;
+  const asking = opts.chatOn === true && text.trim().length > 0 && slashMatches(text).length === 0;
+  if (asking && (chip || !briefPasteOffer(text))) {
+    const document: ChatDocument | null = chip
+      ? chip.kind === "file"
+        ? { name: chip.file.name, file: chip.file }
+        : { name: chip.name, text: chip.text }
+      : (opts.currentDocument ?? null);
+    const matter = state.chips.find((c) => c.kind === "matter");
+    return { kind: "ask", ask: { text: text.trim(), mode: state.mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null } };
+  }
+  if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode: state.mode } };
+  if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode: state.mode } };
   if (!text.trim()) return { kind: "none" };
   if (briefPasteOffer(text)) return { kind: "check", input: { text, mode: state.mode } };
   return { kind: "question", text, citations: countCitations(text) };
 }
 
 /** "In context: 1 file · Quick": what will be read and the mode, from the state alone. */
-export function statusLine(state: ComposerState): string {
+export function statusLine(state: ComposerState, chatOn = false): string {
   const files = state.chips.filter((c) => c.kind === "file").length;
   const pasted = state.chips.some((c) => c.kind === "paste");
   const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
-  const note = typedTextNotSent(state) ? " · typed text not sent" : "";
+  const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
   return `${context}${note} · ${MODE_LABELS[state.mode]}`;
 }

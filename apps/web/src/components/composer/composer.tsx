@@ -24,9 +24,12 @@ import {
   submission,
   TYPED_TEXT_NOT_SENT_COPY,
   typedTextNotSent,
+  type ChatAsk,
+  type ComposerState,
   type SlashCommand,
   type Submission,
 } from "@/lib/composer-state";
+import { ContextLine } from "@/components/chat/context-line";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, RunMode } from "@spector/core";
 import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
@@ -59,6 +62,29 @@ export interface ComposerProps {
   onStop: () => void;
   /** A new session: show the suggestion row under the composer. */
   firstRun?: boolean;
+  /** Chat is on (C4): a typed question is answered. Left out: chat is off and nothing changes. */
+  chat?: ComposerChat;
+}
+
+export interface ComposerChat {
+  /** Sends a question. Resolves true once it is on its way; the input then clears. */
+  onAsk: (ask: ChatAsk) => Promise<boolean>;
+  /** The check on screen's document, sent with a question when nothing is attached. */
+  currentDocument?: { name: string; text: string } | null;
+  /** The chat's matter, shown as a chip; `locked` once the chat has a message. */
+  matter?: { id: string; name: string; locked: boolean } | null;
+  /** A document to start with (handed over from a check, or kept from the chat's last question). */
+  initialDocument?: { name: string; text: string } | null;
+  /** Filed checks the matter's answers read. */
+  filedChecks?: number;
+}
+
+/** The first state with the chat's matter and starting document as chips. */
+function initWithChat(storedMode: string, chat: ComposerChat | undefined): ComposerState {
+  let state = initComposer(storedMode);
+  if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
+  if (chat?.initialDocument) state = { ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }), announcement: null };
+  return state;
 }
 
 /**
@@ -66,10 +92,10 @@ export interface ComposerProps {
  * context chips (one file or one pasted brief), the mode and the slash menu (`composerReducer`).
  * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
  */
-export function Composer({ onStart, starting, running, onStop, firstRun = false }: ComposerProps) {
+export function Composer({ onStart, starting, running, onStop, firstRun = false, chat }: ComposerProps) {
   const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
   // Start in the remembered mode (the default while hydrating, then the effect below catches up).
-  const [state, dispatch] = useReducer(composerReducer, storedMode, initComposer);
+  const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) => initWithChat(mode, chat));
   const [confirmStop, setConfirmStop] = useState(false);
   const [dragging, setDragging] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -100,6 +126,16 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
       return;
     }
     if (starting || sending.current) return;
+    if (sub.kind === "ask") {
+      if (!chat) return;
+      sending.current = true;
+      try {
+        if (await chat.onAsk(sub.ask)) dispatch({ type: "askSent" });
+      } finally {
+        sending.current = false;
+      }
+      return;
+    }
     sending.current = true;
     setConfirmStop(false); // an offer left over from a check that ended must not open on the next one
     try {
@@ -111,7 +147,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
 
   function send() {
     if (!sendable) return;
-    void run(submission(state));
+    void run(submission(state, { chatOn: chat !== undefined, currentDocument: chat?.currentDocument ?? null }));
   }
 
   function pick(command: SlashCommand) {
@@ -234,6 +270,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
             )}
           >
             <ContextChips chips={state.chips} onRemove={(chipId) => dispatch({ type: "remove", id: chipId })} focusInput={focusInput} />
+            {chat ? <ChatContextLine state={state} chat={chat} /> : null}
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
@@ -320,7 +357,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
         </div>
 
         <p id={statusId} data-testid="composer-status" className="px-3 text-caption text-muted-foreground">
-          {statusLine(state)}
+          {statusLine(state, chat !== undefined)}
         </p>
 
         {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
@@ -329,7 +366,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
         </div>
         <div aria-live="polite" className="flex max-w-prose flex-col gap-2 px-3 text-small empty:hidden">
           {state.message?.tone === "hint" ? <p>{state.message.text}</p> : null}
-          {typedTextNotSent(state) ? <p className="text-muted-foreground">{TYPED_TEXT_NOT_SENT_COPY}</p> : null}
+          {typedTextNotSent(state, chat !== undefined) ? <p className="text-muted-foreground">{TYPED_TEXT_NOT_SENT_COPY}</p> : null}
           {state.announcement ? <p className="sr-only">{state.announcement}</p> : null}
         </div>
 
@@ -420,5 +457,18 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** What the next answer reads, from the chips (else the check on screen's document) and the chat's matter. */
+function ChatContextLine({ state, chat }: { state: ComposerState; chat: ComposerChat }) {
+  const doc = state.chips.find((c) => c.kind !== "matter");
+  const matter = state.chips.find((c) => c.kind === "matter");
+  return (
+    <ContextLine
+      document={doc?.name ?? chat.currentDocument?.name ?? null}
+      matter={matter?.name ?? null}
+      filedChecks={matter ? (chat.filedChecks ?? 0) : 0}
+    />
   );
 }

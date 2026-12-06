@@ -41,6 +41,8 @@ export interface NavFeatures {
   history: boolean;
   /** The local firm database is on: Clients and Matters are built. */
   foundation?: boolean;
+  /** Chat is on (C4): Recent lists chats too. */
+  chatOn?: boolean;
 }
 
 export const NO_FEATURES: NavFeatures = { checksOn: false, history: false };

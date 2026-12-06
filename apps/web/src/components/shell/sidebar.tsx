@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import type { CheckRecord } from "@/lib/check-record";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { CHECK_STATE_WORDS, MODE_LABELS } from "@spector/core";
-import { ChevronDown, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { ChevronDown, MessageSquare, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -27,7 +27,29 @@ export interface SidebarProps {
   ready?: boolean;
   /** The list couldn't be loaded: a quiet note instead of the empty state. */
   recentFailed?: boolean;
+  /** The member's latest chats (C4), listed in Recent beside the checks, newest first. */
+  recentChats?: RecentChat[];
 }
+
+/** A chat in Recent. */
+export interface RecentChat {
+  id: string;
+  title: string | null;
+  updatedAt: string;
+}
+
+/** Recent's rows: checks and chats together, newest first, at most `limit`. */
+export function recentRows(checks: readonly CheckRecord[], chats: readonly RecentChat[], limit = 8) {
+  const rows = [
+    ...checks.map((check) => ({ kind: "check" as const, at: check.startedAt, check })),
+    ...chats.map((chat) => ({ kind: "chat" as const, at: chat.updatedAt, chat })),
+  ];
+  if (chats.length === 0) return rows;
+  return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, limit);
+}
+
+/** A chat's name in Recent: its title (the first question), or "New chat" before it has one. */
+export const chatName = (chat: RecentChat) => chat.title ?? "New chat";
 
 /** "2:14 PM" today; "Dec 5, 2:14 PM" on another day. */
 function startedTime(iso: string, now: Date = new Date()): string {
@@ -189,6 +211,7 @@ export function Sidebar({
   onNewCheck,
   ready = true,
   recentFailed = false,
+  recentChats = [],
   collapsed = false,
   action,
   onNavigate,
@@ -331,11 +354,40 @@ export function Sidebar({
             <div id={`${recentId}-list`}>
               {folded.has("recent") || !ready ? null : recentFailed && recent.length === 0 ? (
                 <p className="px-4 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
-              ) : recent.length === 0 ? (
+              ) : recent.length === 0 && recentChats.length === 0 ? (
                 <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
               ) : (
                 <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
-                  {recent.map((check) => {
+                  {recentRows(recent, recentChats).map((row) => {
+                    if (row.kind === "chat") {
+                      const chatHref = `/chats/${encodeURIComponent(row.chat.id)}`;
+                      const chatCurrent = isCurrent(chatHref, pathname);
+                      return (
+                        <li key={`chat-${row.chat.id}`}>
+                          <Link
+                            href={chatHref}
+                            onClick={onNavigate}
+                            aria-current={chatCurrent ? "page" : undefined}
+                            title={`Chat · ${startedTime(row.chat.updatedAt)}`}
+                            className={cn(
+                              "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
+                              chatCurrent && "bg-accent",
+                              chatCurrent &&
+                                "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
+                              FOCUS_RING,
+                              "focus-visible:outline-offset-[-2px]",
+                            )}
+                          >
+                            <span className="flex w-full items-center gap-2 text-small font-medium">
+                              <MessageSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                              <span className="truncate">{chatName(row.chat)}</span>
+                            </span>
+                            <span className="w-full truncate text-caption text-muted-foreground">{`Chat · ${startedTime(row.chat.updatedAt)}`}</span>
+                          </Link>
+                        </li>
+                      );
+                    }
+                    const check = row.check;
                     const href = `/checks/${encodeURIComponent(check.id)}`;
                     const current = isCurrent(href, pathname);
                     const detail = [

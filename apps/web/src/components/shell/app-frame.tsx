@@ -5,7 +5,8 @@ import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/dia
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
-import { useRecentChecks } from "@/lib/use-recent-checks";
+import { RECENT_LIMIT, useRecentChecks } from "@/lib/use-recent-checks";
+import { useRecentChats } from "@/lib/use-recent-chats";
 import { Menu, PanelRight, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -93,8 +94,10 @@ export function AppFrame({
   }
   const hasPreview = previewContent !== undefined;
   const fetched = useRecentChecks(undefined, { enabled: history && sidebar.recent === undefined, refresh: recentKey });
-  const sidebarProps =
+  const recentChats = useRecentChats(RECENT_LIMIT, { enabled: nav.chatOn === true, refresh: recentKey });
+  const withChecks =
     sidebar.recent !== undefined || !history ? sidebar : { ...sidebar, recent: fetched.checks, recentFailed: fetched.failed, ready: (sidebar.ready ?? true) && fetched.ready };
+  const sidebarProps = nav.chatOn ? { ...withChecks, recentChats } : withChecks;
   const previewId = useId();
   const toggleRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);

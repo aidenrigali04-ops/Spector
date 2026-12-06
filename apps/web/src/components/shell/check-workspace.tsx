@@ -9,10 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
 import type { CheckRecord } from "@/lib/check-record";
 import type { CheckInput } from "@/lib/check-session";
+import type { ChatAsk } from "@/lib/composer-state";
+import { handOff, startChat, type HandOff } from "@/lib/use-chat";
 import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
-import { RotateCcw } from "lucide-react";
+import { MessageSquare, RotateCcw } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
@@ -33,6 +36,24 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
   const preview = usePreviewState("document", run?.id ?? null);
   const [composerKey, setComposerKey] = useState(0);
+  const router = useRouter();
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  const chatOn = nav?.chatOn === true;
+  // The check on screen's document, while this page holds its text (Choice 5: never stored).
+  const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
+
+  /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
+  async function openChat(h: HandOff): Promise<boolean> {
+    setChatNotice(null);
+    const made = await startChat(h.ask?.matterId ?? null);
+    if (!made.ok) {
+      setChatNotice(made.message);
+      return false;
+    }
+    handOff(made.id, h);
+    router.push(`/chats/${encodeURIComponent(made.id)}`);
+    return true;
+  }
   // The run is over (finished or not): a citation with no badge now won't get one.
   const settled = session.phase === "done" || session.phase === "incomplete";
   // Only live checking animates; while reconnecting, pending citations hold still.
@@ -61,7 +82,9 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
     </Button>
   ) : null;
 
-  const notice = session.starting ? (
+  const notice = chatNotice ? (
+    <p>{chatNotice}</p>
+  ) : session.starting ? (
     <p className="text-muted-foreground">Starting the check…</p>
   ) : session.notice ? (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -97,6 +120,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             // No cancel endpoint: the check finishes on the server; this session stops showing it.
             onStop={session.reset}
             firstRun={run === null}
+            chat={chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined}
           />
         }
         notice={notice}
@@ -128,6 +152,14 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                 ) : null
               }
             />
+            {chatOn && currentDocument ? (
+              <div>
+                <Button variant="ghost" size="sm" onClick={() => void openChat({ document: currentDocument })}>
+                  <MessageSquare aria-hidden />
+                  Ask about this document
+                </Button>
+              </div>
+            ) : null}
           </>
         ) : null}
       </ChatColumn>

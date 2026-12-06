@@ -1,0 +1,249 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import {
+  chatModelFromEnv,
+  converse,
+  publicErrorMessage,
+  VerifyRejectedError,
+  type CiteCheckDeps,
+  type StructuredModel,
+} from "@spector/brain";
+import { RunMode, type ChatEvent } from "@spector/core";
+import { addMessage, buildChatContext, settleAnswer, type Actor, type ConversationContext, type SpectorDb } from "@spector/db";
+import { z } from "zod";
+import { ChatEventSchema } from "./chat-stream-client";
+import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
+import { localDbOn } from "./local-db";
+
+/**
+ * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
+ * whether chat is on, reading a turn, and running one turn (store the question, build the context behind
+ * the wall, converse, store the answer and settle it once its checks are in).
+ */
+
+type Env = Record<string, string | undefined>;
+
+export { TOO_LARGE_COPY };
+export const SIGN_IN_TO_ASK_COPY = "Sign in to ask a question.";
+/** An unknown chat, and one this member may not read: the same words and status for both. */
+export const CHAT_NOT_FOUND_COPY = "This chat wasn't found.";
+const BAD_REQUEST_COPY = "The request couldn't be read.";
+const EMPTY_QUESTION_COPY = "Type a question to send.";
+const EMPTY_FILE_COPY = "This file has no text to read.";
+const VERIFY_DOWN_COPY = "Spector couldn't read the file right now. Please try again.";
+const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
+
+/**
+ * The model chat runs on: the recorded replies (fixture mode, development only), or null. Live answers are
+ * refused here whatever SPECTOR_CHAT_LIVE says: nothing in this slice may make a paid call.
+ */
+export function chatModel(env: Env): StructuredModel | null {
+  if (!localDbOn(env)) return null;
+  return chatModelFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+}
+
+/** Chat is on: the local firm database is on (so a member signs in) and the recorded replies are. */
+export function chatOn(env: Env): boolean {
+  return chatModel(env) !== null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Requests
+
+export const CreateChatBody = z.object({ matterId: z.string().uuid().optional() }).strict();
+
+const DocumentBody = z.object({ name: z.string().trim().min(1).max(200), text: z.string().min(1) }).strict();
+
+const TurnBody = z
+  .object({
+    text: z.string().trim().min(1, EMPTY_QUESTION_COPY),
+    mode: RunMode,
+    slash: z.enum(["cite-check", "remember"]).nullable().optional(),
+    document: DocumentBody.optional(),
+  })
+  .strict();
+
+export interface Turn {
+  text: string;
+  mode: RunMode;
+  slash: "cite-check" | "remember" | null;
+  document: { name: string; text: string } | null;
+}
+
+export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
+
+const fail = (status: number, message: string): ParsedTurn => ({ ok: false, status, message });
+const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
+
+function turnFrom(body: unknown): ParsedTurn {
+  const parsed = TurnBody.safeParse(body);
+  if (!parsed.success) {
+    return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
+  }
+  const { text, mode, slash, document } = parsed.data;
+  // Up to 4 MB, as checks: the question and the document together.
+  if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
+  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null } };
+}
+
+/**
+ * Reads a turn: JSON `{ text, mode, slash?, document?: { name, text } }`, or a form upload with the same
+ * fields and a `file` (its text comes from `extractText`, the verify service). Up to 4 MB, as checks.
+ */
+export async function parseTurnRequest(
+  req: Request,
+  extractText: (file: Blob, name: string) => Promise<{ text: string }>,
+): Promise<ParsedTurn> {
+  const length = Number(req.headers.get("content-length"));
+  if (Number.isFinite(length) && length > UPLOAD_LIMIT_BYTES + MULTIPART_OVERHEAD_BYTES) return fail(413, TOO_LARGE_COPY);
+  const type = (req.headers.get("content-type") ?? "").toLowerCase();
+
+  if (type.startsWith("multipart/form-data")) {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return fail(400, BAD_REQUEST_COPY);
+    }
+    const file = form.get("file");
+    const fields = { text: form.get("text"), mode: form.get("mode"), ...(form.get("slash") ? { slash: form.get("slash") } : {}) };
+    if (!(file instanceof Blob)) return turnFrom(fields);
+    if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
+    const name = (file instanceof File ? file.name : "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Uploaded document";
+    let text: string;
+    try {
+      ({ text } = await extractText(file, name));
+    } catch (err) {
+      if (err instanceof VerifyRejectedError) return fail(err.status, err.message);
+      return fail(503, VERIFY_DOWN_COPY);
+    }
+    if (!text.trim()) return fail(400, EMPTY_FILE_COPY);
+    return turnFrom({ ...fields, document: { name, text } });
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return fail(400, BAD_REQUEST_COPY);
+  }
+  return turnFrom(body);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The stream
+
+/** One NDJSON line: the event with its own fields only (anything else on the object is dropped). */
+export function chatLine(event: ChatEvent): string {
+  return `${JSON.stringify(publicChatEvent(event))}\n`;
+}
+
+/** The event with only the fields the browser may see (the same shape is stored with an answer). */
+export function publicChatEvent<E extends ChatEvent>(event: E): E | Extract<ChatEvent, { type: "error" }> {
+  const parsed = ChatEventSchema.safeParse(event);
+  return parsed.success ? (parsed.data as E) : { type: "error", message: publicErrorMessage(null) };
+}
+
+export const NDJSON_HEADERS = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-cache, no-transform",
+  "x-accel-buffering": "no",
+};
+
+/** A turn's events as an NDJSON response body; when the reader goes away the turn is stopped. */
+export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: AbortSignal): Response {
+  const encoder = new TextEncoder();
+  signal?.addEventListener("abort", () => void events.return(undefined), { once: true });
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await events.next();
+        if (next.done) controller.close();
+        else controller.enqueue(encoder.encode(chatLine(next.value)));
+      } catch {
+        controller.close();
+      }
+    },
+    async cancel() {
+      await events.return(undefined);
+    },
+  });
+  return new Response(body, { headers: NDJSON_HEADERS });
+}
+
+/** The context a turn may read, or null when the member can't read the chat (the route answers 404). */
+export function turnContext(db: SpectorDb, m: Actor, conversationId: string, turn: Turn): Promise<ConversationContext | null> {
+  return buildChatContext(db, m, conversationId, turn.document ? [turn.document] : []);
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** The answer's check results, stored with it so a reload shows the same statuses. */
+type CheckResult = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
+
+/**
+ * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
+ * (built before the question was stored, so it isn't in its own history). The answer is stored when it
+ * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
+ * replies. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ */
+export async function* runTurn(opts: {
+  db: SpectorDb;
+  member: Actor;
+  conversationId: string;
+  turn: Turn;
+  ctx: ConversationContext;
+  model: StructuredModel;
+  check: CiteCheckDeps;
+  signal?: AbortSignal;
+}): AsyncGenerator<ChatEvent> {
+  const { db, member, conversationId, turn, ctx } = opts;
+  let answerId: string | null = null;
+  let replyId: string | null = null;
+  const checked: CheckResult[] = [];
+  try {
+    await addMessage(db, member, conversationId, "user", {
+      text: turn.text,
+      slash: turn.slash,
+      mode: turn.mode,
+      document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
+    });
+    const events = converse(
+      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
+      { model: opts.model, check: opts.check, ...(opts.signal ? { signal: opts.signal } : {}) },
+    );
+    for await (const e of events) {
+      switch (e.type) {
+        case "answer": {
+          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", { kind: "answer", answer: e.answer, sources: [], final: false }));
+          replyId = answerId;
+          yield { ...e, messageId: answerId };
+          break;
+        }
+        case "source":
+        case "mention":
+        case "text_unchecked":
+          checked.push(publicChatEvent(e) as CheckResult);
+          yield e;
+          break;
+        case "clarify":
+          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: e.question }));
+          yield e;
+          break;
+        case "error":
+          await addMessage(db, member, conversationId, "assistant", { kind: "error", message: e.message }).catch(() => undefined);
+          yield e;
+          return;
+        case "final":
+          if (answerId) await settleAnswer(db, member, answerId, checked);
+          yield { type: "final", messageId: replyId ?? "none" };
+          return;
+        default:
+          yield e;
+      }
+    }
+  } catch (err) {
+    if (opts.signal?.aborted) return;
+    yield { type: "error", message: publicErrorMessage(err) };
+  }
+}

@@ -48,9 +48,11 @@ export function checkStoreAllowed(env: Env): boolean {
  * client, so the frame picks the items with `navItems`). `history` is true when `checkStoreFromEnv` would
  * give a store; it is worked out from env alone, so rendering a page never opens the store's file.
  */
-export function navFeatures(env: Env): { checksOn: boolean; history: boolean; foundation: boolean } {
+export function navFeatures(env: Env): { checksOn: boolean; history: boolean; foundation: boolean; chatOn: boolean } {
   // `foundation` is `localDbOn(env)` (lib/local-db imports this file, so it is spelled out here; a test pins them equal).
-  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env), foundation: env.NODE_ENV !== "production" && checkStoreAllowed(env) };
+  const foundation = env.NODE_ENV !== "production" && checkStoreAllowed(env);
+  // `chatOn` is chat-server's `chatOn(env)`: the firm database and the recorded replies (a test pins them equal).
+  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env), foundation, chatOn: foundation && flagOn(env.SPECTOR_FIXTURE_MODE) };
 }
 
 /**
