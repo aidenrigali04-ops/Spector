@@ -182,6 +182,147 @@ describe("findCitations", () => {
     expect(found[0]?.quotedText).toBe("separate is inherently unequal.");
   });
 
+  describe("case names the extractor gets wrong", () => {
+    // Each `raw` below is what the extractor really returned for the text.
+    it("fix 2: an apostrophe does not cut a name", async () => {
+      const doc = "The statute reaches state employees as a class. New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982).";
+      const full = "New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982)";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", full, { core: "88 N.J. 605", plaintiff: "New Jersey Civil Service Ass'", defendant: "State" }),
+        ]),
+      );
+      expect(found[0]?.caseName).toBe("New Jersey Civil Service Ass'n v. State");
+      expect(found[0]?.proposition).toBe("The statute reaches state employees as a class.");
+    });
+
+    it("fix 3: the name starts at the plaintiff, and the claim is the sentence before it", async () => {
+      const doc =
+        "It is obvious that the acts of such offenders evidence a want of attachment required by the Naturalization Act. United States v. Schwimmer, 279 U.S. 644 (1929).";
+      const full = "the Naturalization Act. United States v. Schwimmer, 279 U.S. 644 (1929)";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", full, {
+            core: "279 U.S. 644",
+            plaintiff: "Naturalization Act. United States",
+            defendant: "Schwimmer",
+          }),
+        ]),
+      );
+      expect(found[0]).toMatchObject({
+        caseName: "United States v. Schwimmer",
+        proposition:
+          "It is obvious that the acts of such offenders evidence a want of attachment required by the Naturalization Act.",
+        fullText: "United States v. Schwimmer, 279 U.S. 644 (1929)",
+      });
+      expect(found[0]?.fullSpan.start).toBe(doc.indexOf("United States"));
+    });
+
+    it("fix 4: an ampersand does not cut the name or leave the claim without a proposition", async () => {
+      const doc =
+        "The entertaining of the petition keeps the jurisdiction alive and the rehearing may be granted. Aspen Mining & Smelting Co. v. Billings, 150 U.S. 31 (1893).";
+      const full = "Smelting Co. v. Billings, 150 U.S. 31 (1893)";
+      const found = await findCitations(
+        doc,
+        stubClient([raw(doc, "c0", full, { core: "150 U.S. 31", plaintiff: "Smelting Co.", defendant: "Billings" })]),
+      );
+      expect(found[0]?.caseName).toBe("Aspen Mining & Smelting Co. v. Billings");
+      expect(found[0]?.proposition).toBe(
+        "The entertaining of the petition keeps the jurisdiction alive and the rehearing may be granted.",
+      );
+    });
+
+    it("fix 4: ex rel. does not cut the name", async () => {
+      const doc = "As to the balance of the assessment no question is raised. People ex rel. Crook v. Wells, 179 N.Y. 257 (1904).";
+      const full = "Crook v. Wells, 179 N.Y. 257 (1904)";
+      const found = await findCitations(
+        doc,
+        stubClient([raw(doc, "c0", full, { core: "179 N.Y. 257", plaintiff: "Crook", defendant: "Wells" })]),
+      );
+      expect(found[0]?.caseName).toBe("People ex rel. Crook v. Wells");
+      expect(found[0]?.proposition).toBe("As to the balance of the assessment no question is raised.");
+    });
+
+    it("fix 5: quotation marks in a case name are not read as a quote", async () => {
+      const doc =
+        'Hence its judgment must be reversed as founded on an erroneous interpretation. A Book Named "John Cleland\'s Memoirs of a Woman of Pleasure" v. Attorney General of Massachusetts, 383 U.S. 413 (1966).';
+      const full = "v. Attorney General of Massachusetts, 383 U.S. 413 (1966)";
+      const found = await findCitations(
+        doc,
+        stubClient([raw(doc, "c0", full, { core: "383 U.S. 413", defendant: "Attorney General of Massachusetts" })]),
+      );
+      expect(found[0]?.caseName).toBe(
+        'A Book Named "John Cleland\'s Memoirs of a Woman of Pleasure" v. Attorney General of Massachusetts',
+      );
+      expect(found[0]?.quotedText).toBeNull();
+      expect(found[0]?.proposition).toBe("Hence its judgment must be reversed as founded on an erroneous interpretation.");
+    });
+
+    it("a short form takes the full citation's repaired name", async () => {
+      const doc =
+        "The petition keeps the jurisdiction alive and the rehearing may be granted. Aspen Mining & Smelting Co. v. Billings, 150 U.S. 31 (1893). The Court said more. Id. at 35.";
+      const full = "Smelting Co. v. Billings, 150 U.S. 31 (1893)";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", full, { core: "150 U.S. 31", plaintiff: "Smelting Co.", defendant: "Billings", volume: "150", reporter: "U.S.", page: "31" }),
+          raw(doc, "c1", "Id. at 35", { type: "id", resolvesTo: "c0" }),
+        ]),
+      );
+      expect(found[1]?.caseName).toBe("Aspen Mining & Smelting Co. v. Billings");
+    });
+
+    it("reads a Bluebook circuit the extractor does not (3d Cir.), and nothing else", async () => {
+      const read = async (paren: string, court?: string) => {
+        const doc = `The rule is old and settled. United States v. Montgomery, 747 F.3d 303, 305 ${paren}.`;
+        const full = `United States v. Montgomery, 747 F.3d 303, 305 ${paren}`;
+        const found = await findCitations(
+          doc,
+          stubClient([raw(doc, "c0", full, { core: "747 F.3d 303", ...(court ? { court } : {}) })]),
+        );
+        return found[0]?.court;
+      };
+      expect(await read("(3d Cir. 2014)")).toBe("ca3");
+      expect(await read("(5th Cir. 2014)")).toBe("ca5");
+      expect(await read("(11th Cir. 2014)")).toBe("ca11");
+      expect(await read("(3d Cir.)")).toBe("ca3");
+      // What the extractor read wins, and a parenthetical that is not a circuit is not read as one.
+      expect(await read("(3d Cir. 2014)", "ca9")).toBe("ca9");
+      expect(await read("(S.D.N.Y. 2014)")).toBeUndefined();
+      expect(await read("(13th Cir. 2014)")).toBeUndefined();
+      expect(await read("(2014)")).toBeUndefined();
+    });
+
+    it("keeps what the extractor said when the text is not `A v. B,`", async () => {
+      const doc = "Counsel is entitled to be heard here. In re Gault, 387 U.S. 1 (1967).";
+      const found = await findCitations(
+        doc,
+        stubClient([raw(doc, "c0", "In re Gault, 387 U.S. 1 (1967)", { core: "387 U.S. 1", plaintiff: "Gault" })]),
+      );
+      expect(found[0]?.caseName).toBe("Gault");
+    });
+
+    it("does not change a name the extractor read correctly", async () => {
+      const doc = "Segregation is inherently unequal in schools. See Brown v. Board of Education, 347 U.S. 483 (1954).";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", "Brown v. Board of Education, 347 U.S. 483 (1954)", {
+            core: "347 U.S. 483",
+            plaintiff: "Brown",
+            defendant: "Board of Education",
+          }),
+        ]),
+      );
+      expect(found[0]).toMatchObject({
+        caseName: "Brown v. Board of Education",
+        proposition: "Segregation is inherently unequal in schools.",
+      });
+    });
+  });
+
   it("returns nothing for a document with no citations", async () => {
     expect(await findCitations("No citations here.", stubClient([]))).toEqual([]);
   });

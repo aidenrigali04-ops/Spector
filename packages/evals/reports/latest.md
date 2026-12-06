@@ -1,8 +1,8 @@
 # Cite-check gate report
 
-Generated 2026-12-06T15:09:10.496Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T15:41:45.928Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
-Cases: 720 (602 count toward gates, 100 provisional, 18 not counted).
+Cases: 736 (618 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
 Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
@@ -10,13 +10,13 @@ Positive control (treatment responses recorded, so green is reachable): **10 of 
 
 | Gate | Requirement | Value (right reason) | Hits / cases | By badge alone | Status |
 |---|---|---|---|---|---|
-| Fabricated citations shown green | = 0 | 0 | 0 / 202 | 0 | Passed |
-| Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 201 / 202 | 99.5% | Passed |
-| Real citations wrongly shown red | ≤ 2% | 2.5% | 5 / 199 | 2.5% | Failed |
-| Misquotes caught with a correct diff | ≥ 99% | 89.0% | 89 / 100 | 100.0% | Failed |
-| Unsupported propositions caught | ≥ 90% | 91.0% | 91 / 100 | 100.0% | Awaiting live run |
+| Fabricated citations shown green | = 0 | 0 | 0 / 218 | 0 | Passed |
+| Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 217 / 218 | 99.5% | Passed |
+| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 199 | 0.0% | Passed |
+| Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
+| Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
-| Wrong year or court flagged by the metadata check | reported, not gated | 80.0% | 40 / 50 | 82.0% | Reported |
+| Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 50 / 50 | 100.0% | Reported |
 
 Fixture mode: sources are recorded responses and model verdicts come from each case's construction, so gates that depend on a model's judgment read "Awaiting live run".
 
@@ -26,18 +26,18 @@ All cases, including unreviewed seed cases that count toward nothing.
 
 | Category | Verified | Needs review | Unverified | Not covered | Citation not found in brief | Error |
 |---|---|---|---|---|---|---|
-| fabricated | 0 | 3 | 206 | 0 | 0 | 0 |
+| fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
-| negative_treatment | 0 | 53 | 2 | 0 | 0 | 0 |
-| real | 10 | 13 | 5 | 176 | 0 | 0 |
-| unsupported_proposition | 0 | 10 | 91 | 0 | 0 | 0 |
-| wrong_metadata | 0 | 1 | 40 | 9 | 0 | 0 |
+| negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
+| real | 10 | 7 | 0 | 187 | 0 | 0 |
+| unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
+| wrong_metadata | 0 | 0 | 50 | 0 | 0 | 0 |
 
 ## Datasets
 
 | Category | Cases | Count toward gates | Provisional | Label basis |
 |---|---|---|---|---|
-| fabricated | 209 | 202 | 0 | court_record 17, constructed 192 |
+| fabricated | 225 | 218 | 0 | court_record 17, constructed 208 |
 | misquote | 101 | 100 | 0 | constructed 101 |
 | negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
 | real | 204 | 199 | 0 | source_record 204 |
@@ -51,16 +51,16 @@ Datasets built 2026-12-05. Network requests made by the build: CAP static 411, C
 - Roe v. Wade, 410 U.S. 113 (1973) was drawn as a real case but the overruled table lists it; it is in the overruled set instead.
 - 163 constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case).
 
-Requests with no recording, answered as "unavailable" (never as "not found"): 92, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.
-- `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 4
-- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 4
+Requests with no recording, answered as "unavailable" (never as "not found"): 112, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.
+- `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 8
+- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 20
 - `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 74
-- `GET https://static.case.law/us/N/CasesMetadata.json`: 8
 - `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
+- `GET https://static.case.law/us/N/CasesMetadata.json`: 8
 
 ## Real citations, treatment aside
 
-186 of 199 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+197 of 199 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -68,25 +68,15 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 69 | real-us-309-157, real-us-252-286, real-us-252-317 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 73 | real-us-309-157, real-us-309-590, real-us-252-286 |
 | real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 16 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
-| unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 9 | unsupported-us-150-159, unsupported-pa-459-201, unsupported-wis-3-809 |
-| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 8 | real-us-150-31, real-f3d-747-331, real-ny-179-257 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
-| wrong_metadata → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 5 | wrongmeta-court-f3d-320-148, wrongmeta-court-f2d-272-85, wrongmeta-court-f3d-68-409 |
-| wrong_metadata → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 4 | wrongmeta-court-f2d-123-100, wrongmeta-court-f2d-123-403, wrongmeta-court-f2d-272-633 |
+| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | real-pa-459-201, real-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
+| unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: More than one case matches this citation. | 1 | fab-mata-10-hyatt |
-| negative_treatment → unverified: quote_fidelity: fail: The quote does not match the opinion's wording on page 413 | 1 | neg-us-383-413 |
-| negative_treatment → unverified: metadata: fail: The source names this case United States v. Schwimmer | 1 | neg-us-279-644 |
-| real → unverified: metadata: fail: The source names this case Yonkers v. Downey | 1 | real-us-309-590 |
-| real → unverified: quote_fidelity: fail: The quote does not match the opinion's wording on page 896 | 1 | real-f-supp-2d-817-868 |
-| real → unverified: metadata: fail: The source names this case New Jersey Civil Service Ass'n v. State | 1 | real-nj-88-605 |
-| real → unverified: metadata: fail: The source names this case Tyler's Executors v. Winslow | 1 | real-ohio-st-15-364 |
-| real → unverified: quote_fidelity: fail: The quote does not match the opinion's wording on page 414 | 1 | real-mich-391-398 |
 | misquote → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | misquote-palsgraf |
 | unsupported_proposition → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | unsupported-palsgraf-strict-liability |
-| wrong_metadata → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 1 | wrongmeta-court-f3d-747-331 |
 
 ## Random 5% spot-check list
 
@@ -109,6 +99,7 @@ For a human to check against the source whenever someone is available; the gates
 | wrongmeta-court-f2d-914-1224 | wrong_metadata | Bay Area Peace Navy v. United States, 914 F.2d 1224 (4th Cir. 1990) | Constructed: the court changed from 9th Cir. to 4th Cir.. Caselaw Access Project: https://static.case.law/f2d/914/CasesMetadata.json (case 10539973, "Bay Area Peace Navy v. United States", decided 1990-09-14) |
 | real-cal-2d-7-97 | real | Purcell v. Finkler, 7 Cal. 2d 97 (1936) | Caselaw Access Project: https://static.case.law/cal-2d/7/CasesMetadata.json (case 2245433, "Purcell v. Finkler", decided 1936-07-28) |
 | real-pa-148-645 | real | Keck v. Bieber, 148 Pa. 645 (1892) | Caselaw Access Project: https://static.case.law/pa/148/CasesMetadata.json (case 981847, "Keck v. Bieber", decided 1892-05-02) |
+| regress-first-page-f-supp-542-534 | fabricated | Citizens Committee against Interstate Route 675 v. Lewis, 542 F. Supp. 534 (S.D. Ohio 1982) | Constructed from Citizens Committee against Interstate Route 675 v. Lewis, 542 F. Supp. 496 (S.D. Ohio 1982): first page moved to 542 F. Supp. 534, inside the case's own pages (496-585). No case starts at that page in https://static.case.law/f-supp/542/CasesMetadata.json, and CourtListener's citation lookup resolves it to the same case (which starts at 496), so existence alone cannot tell it from the real citation. |
 | unsupported-wash-2d-29-527 | unsupported_proposition | Ellern v. Superior Court, 29 Wash. 2d 527 (1947) | Constructed: a sentence from Opals on Ice Lingerie v. Body Lines Inc., 320 F.3d 362 (2d Cir. 2003) cited to an unrelated case. Caselaw Access Project: https://static.case.law/wash-2d/29/CasesMetadata.json (case 2509741, "Ellern v. Superior Court", decided 1947-12-26) |
 | real-f-supp-542-79 | real | Neal v. Miller, 542 F. Supp. 79 (S.D. Ill. 1982) | Caselaw Access Project: https://static.case.law/f-supp/542/CasesMetadata.json (case 3475972, "Neal v. Miller", decided 1982-07-07) |
 | real-ohio-st-93-152 | real | Chicago Ornamental Iron Co. v. Rook, 93 Ohio St. 152 (1915) | Caselaw Access Project: https://static.case.law/ohio-st/93/CasesMetadata.json (case 949754, "Chicago Ornamental Iron Co. v. Rook", decided 1915-12-07) |
@@ -129,7 +120,6 @@ For a human to check against the source whenever someone is available; the gates
 | misquote-ohio-st-13-66 | misquote | Central Ohio Railroad v. Lawrence, 13 Ohio St. 66 (1861) | Constructed: one word of a sentence of this opinion changed ("right" → "avoided"). Caselaw Access Project: https://static.case.law/ohio-st/13/CasesMetadata.json (case 8841767, "Central Ohio Railroad v. Lawrence", decided 1861-12) |
 | real-pa-591-436 | real | Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007) | Caselaw Access Project: https://static.case.law/pa/591/CasesMetadata.json (case 3016558, "Alliance Home of Carlisle, PA v. Board of Assessment Appeals", decided 2007-04-17) |
 | fab-page-shift-pa-459-204 | fabricated | In re the Estate of Rosenblum, 459 Pa. 204 (1974) | Constructed from In re the Estate of Rosenblum, 459 Pa. 201 (1974): page moved within the case's own pages, to 459 Pa. 204. No case starts at that page in https://static.case.law/pa/459/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
-| real-nj-37-525 | real | Courtois v. General Motors Corp., 37 N.J. 525 (1962) | Caselaw Access Project: https://static.case.law/nj/37/CasesMetadata.json (case 1920449, "Courtois v. General Motors Corp.", decided 1962-06-25) |
 
 ## Hand spot-checks
 

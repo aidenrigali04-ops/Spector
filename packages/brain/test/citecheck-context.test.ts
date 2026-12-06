@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationContext } from "../src/citecheck/context";
+import { caseNameBefore, citationContext } from "../src/citecheck/context";
 
 /** Span of the first occurrence of `cite` in `doc`, as the extractor's `full_span` would report it. */
 function span(doc: string, cite: string) {
@@ -136,5 +136,95 @@ describe("citationContext", () => {
     expect(citationContext(doc, span(doc, "Brown, 347 U.S. at 495")).proposition).toBe(
       "The Court held that schools may not segregate.",
     );
+  });
+});
+
+describe("caseNameBefore", () => {
+  /** The name read before the citation's core (`core` is found in `doc`). */
+  const nameOf = (doc: string, core: string) => caseNameBefore(doc, doc.indexOf(core))?.name ?? null;
+
+  it("fix 2: keeps an apostrophe inside a party's name", () => {
+    expect(nameOf("A claim is made here. New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982).", "88 N.J.")).toBe(
+      "New Jersey Civil Service Ass'n v. State",
+    );
+    expect(nameOf("Another claim here. Tyler's Executors v. Winslow, 15 Ohio St. 364 (1864).", "15 Ohio")).toBe(
+      "Tyler's Executors v. Winslow",
+    );
+    expect(nameOf("The rule is old. Comm'r v. O'Brien, 1 U.S. 1 (1990).", "1 U.S.")).toBe("Comm'r v. O'Brien");
+  });
+
+  it("fix 3: starts at the plaintiff when a capitalised phrase ends the sentence before it", () => {
+    const doc =
+      "The applicant must show attachment to the principles of the Constitution required by the Naturalization Act. United States v. Schwimmer, 279 U.S. 644 (1929).";
+    expect(nameOf(doc, "279 U.S.")).toBe("United States v. Schwimmer");
+    expect(caseNameBefore(doc, doc.indexOf("279 U.S."))?.start).toBe(doc.indexOf("United States"));
+  });
+
+  it("fix 4: keeps an ampersand and ex rel. inside a name", () => {
+    expect(nameOf("A claim is made here. Aspen Mining & Smelting Co. v. Billings, 150 U.S. 31 (1893).", "150 U.S.")).toBe(
+      "Aspen Mining & Smelting Co. v. Billings",
+    );
+    expect(nameOf("A claim is made here. People ex rel. Crook v. Wells, 179 N.Y. 257 (1904).", "179 N.Y.")).toBe(
+      "People ex rel. Crook v. Wells",
+    );
+    expect(
+      nameOf(
+        "A claim is made here. United States ex rel. Kansas City Southern Railway Co. v. Interstate Commerce Commission, 252 U.S. 178 (1920).",
+        "252 U.S.",
+      ),
+    ).toBe("United States ex rel. Kansas City Southern Railway Co. v. Interstate Commerce Commission");
+    expect(
+      nameOf("A claim is made here. Toledo, St. Louis & Kansas City Railroad v. Cline, 135 Ill. 41 (1890).", "135 Ill."),
+    ).toBe("Toledo, St. Louis & Kansas City Railroad v. Cline");
+    expect(nameOf("A claim is made here. Chevron U.S.A. Inc. v. NRDC, Inc., 467 U.S. 837 (1984).", "467 U.S.")).toBe(
+      "Chevron U.S.A. Inc. v. NRDC, Inc.",
+    );
+    expect(nameOf("A claim is made here. Warner Bros. Pictures v. Smith, 1 U.S. 1 (1990).", "1 U.S.")).toBe(
+      "Warner Bros. Pictures v. Smith",
+    );
+    expect(nameOf("A claim is made here. 21st Century Financial Services, L.L.C. v. Manchester Bank, 747 F.3d 331 (2014).", "747 F.3d")).toBe(
+      "21st Century Financial Services, L.L.C. v. Manchester Bank",
+    );
+    expect(nameOf("A claim is made here. Citizens Committee against Interstate Route 675 v. Lewis, 542 F. Supp. 496 (1982).", "542 F.")).toBe(
+      "Citizens Committee against Interstate Route 675 v. Lewis",
+    );
+  });
+
+  it("fix 5: a name that holds quotation marks is one name", () => {
+    const doc =
+      'Its judgment must be reversed as founded on an error. A Book Named "John Cleland\'s Memoirs of a Woman of Pleasure" v. Attorney General of Massachusetts, 383 U.S. 413 (1966).';
+    expect(nameOf(doc, "383 U.S.")).toBe(
+      'A Book Named "John Cleland\'s Memoirs of a Woman of Pleasure" v. Attorney General of Massachusetts',
+    );
+  });
+
+  it("does not take a signal, a lead-in, a clause or an earlier citation for part of the name", () => {
+    expect(nameOf("See Brown v. Board of Education, 347 U.S. 483 (1954).", "347 U.S.")).toBe("Brown v. Board of Education");
+    expect(nameOf("See also Brown v. Board of Education, 347 U.S. 483 (1954).", "347 U.S.")).toBe("Brown v. Board of Education");
+    expect(nameOf("In Brown v. Board of Education, 347 U.S. 483 (1954), the Court held.", "347 U.S.")).toBe(
+      "Brown v. Board of Education",
+    );
+    expect(nameOf("Moreover, Smith v. Jones, 1 U.S. 1 (1990).", "1 U.S.")).toBe("Smith v. Jones");
+    expect(nameOf("Accordingly, Smith v. Jones, 1 U.S. 1 (1990).", "1 U.S.")).toBe("Smith v. Jones");
+    expect(nameOf("The rule is that the court held for Smith v. Jones, 1 U.S. 1 (1990).", "1 U.S.")).toBe("Smith v. Jones");
+    expect(nameOf("That is the law (see Smith v. Jones, 1 U.S. 1 (1990)).", "1 U.S.")).toBe("Smith v. Jones");
+    expect(nameOf("It was so held in United States v. Smith, 1 U.S. 1 (1990); see also Doe v. Roe, 2 U.S. 2 (1991).", "2 U.S.")).toBe(
+      "Doe v. Roe",
+    );
+    expect(nameOf("Smith v. Jones, 1 U.S. 1 (1990), Doe v. Roe, 2 U.S. 2 (1991).", "2 U.S.")).toBe("Doe v. Roe");
+    // A quotation before the name is a quotation, not the name.
+    expect(
+      nameOf('The agent was bound by the "law of the State of New York" Gypsum Contractors, Inc. v. American Surety Co., 37 N.J. 315 (1962).', "37 N.J."),
+    ).toBe("Gypsum Contractors, Inc. v. American Surety Co.");
+    expect(nameOf('The Plaintiff said so. "It was the Plaintiff" Hill v. HOM/ADE Foods, Inc., 136 F. Supp. 2d 605 (2001).', "136 F.")).toBe(
+      "Hill v. HOM/ADE Foods, Inc.",
+    );
+  });
+
+  it("returns null when the text before the citation is not `A v. B,`", () => {
+    expect(nameOf("It was held in re Gault, 387 U.S. 1 (1967).", "387 U.S.")).toBeNull();
+    expect(nameOf("Claim text here. Brown v. Board of Education, 347 U.S. 483, 74 S. Ct. 686 (1954).", "74 S. Ct.")).toBeNull();
+    expect(nameOf("Claim text here. Brown v. Board of Education (Brown I), 347 U.S. 483 (1954).", "347 U.S.")).toBeNull();
+    expect(nameOf("1 U.S. 1.", "1 U.S.")).toBeNull();
   });
 });

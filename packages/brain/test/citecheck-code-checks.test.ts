@@ -1,5 +1,5 @@
 import type { CheckResult } from "@spector/core";
-import type { OpinionText } from "@spector/sources";
+import { QUOTE_BREAK, type OpinionText } from "@spector/sources";
 import { describe, expect, it } from "vitest";
 import {
   existenceCheck as existenceCheckRaw,
@@ -293,6 +293,68 @@ describe("metadataCheck", () => {
     expect(withName("Acme Co. v. Smith", "Acme Co. v. Smith")).toEqual(PASS_ALL);
   });
 
+  it("fix 8: an all-caps acronym beats the abbreviation map (INS v. Chadha)", () => {
+    const chadha = "Immigration and Naturalization Service v. Chadha";
+    expect(withName("INS v. Chadha", chadha)).toEqual(PASS_ALL);
+    expect(withName("INS v. Chadha", "Immigration & Naturalization Service v. Chadha")).toEqual(PASS_ALL);
+    // The other way round, and the abbreviation's own meaning still works for mixed case.
+    expect(withName(chadha, "INS v. Chadha")).toEqual(PASS_ALL);
+    expect(withName("Ins. Co. of North America v. Smith", "Insurance Co. of North America v. Smith")).toEqual(
+      PASS_ALL,
+    );
+    // Wrong initials, a different party and part of a name still fail.
+    expect(withName("INS v. Chadha", "Smith v. Chadha")).toEqual(nameFail("Smith v. Chadha"));
+    expect(withName("INS v. Chadha", "Immigration Services v. Chadha")).toEqual(
+      nameFail("Immigration Services v. Chadha"),
+    );
+    expect(withName("INS v. Chadha", "Immigration and Naturalization Service Staff v. Chadha")).toEqual(
+      nameFail("Immigration and Naturalization Service Staff v. Chadha"),
+    );
+  });
+
+  it("fix 8: Res. and Def. expand, and generic words do not count in an acronym's initials", () => {
+    const nrdc = "Natural Resources Defense Council, Inc. v. Smith";
+    expect(withName("Natural Res. Def. Council v. Smith", nrdc)).toEqual(PASS_ALL);
+    expect(withName("Natural Res. Def. Council, Inc. v. Smith", nrdc)).toEqual(PASS_ALL);
+    expect(withName("NRDC v. Smith", nrdc)).toEqual(PASS_ALL);
+    expect(withName(nrdc, "NRDC v. Smith")).toEqual(PASS_ALL);
+    expect(withName("IBM v. Smith", "International Business Machines Corp. v. Smith")).toEqual(PASS_ALL);
+    // Negative: a word the source lacks, the wrong initials, and part of a name.
+    expect(withName("Natural Res. Def. Council v. Smith", "Natural Resources Council, Inc. v. Smith")).toEqual(
+      nameFail("Natural Resources Council, Inc. v. Smith"),
+    );
+    expect(withName("NRDC v. Smith", "Natural Resources Council, Inc. v. Smith")).toEqual(
+      nameFail("Natural Resources Council, Inc. v. Smith"),
+    );
+    expect(withName("NRDC v. Smith", "Natural Resources Defense Council Foundation v. Smith")).toEqual(
+      nameFail("Natural Resources Defense Council Foundation v. Smith"),
+    );
+    // Generic words alone still make a party not comparable (R26).
+    expect(withName("Inc. v. Smith", "Acme Inc. v. Jones")).toEqual(nameFail("Acme Inc. v. Jones"));
+  });
+
+  it("fix 8: AT&T is one acronym, and a leading Mr. is not part of the name", () => {
+    expect(withName("AT&T Corp. v. Iowa Utilities Board", "AT&T Corp. v. Iowa Utilities Board")).toEqual(
+      PASS_ALL,
+    );
+    expect(
+      withName("AT&T v. Smith", "American Telephone & Telegraph Co. v. Smith"),
+    ).toEqual(PASS_ALL);
+    expect(
+      withName("American Telephone & Telegraph Co. v. Smith", "AT&T Corp. v. Smith"),
+    ).toEqual(PASS_ALL);
+    expect(withName("AT&T v. Smith", "Atlantic Telegraph Co. v. Smith")).toEqual(
+      nameFail("Atlantic Telegraph Co. v. Smith"),
+    );
+    expect(withName("AT&T v. Smith", "Smith v. Jones")).toEqual(nameFail("Smith v. Jones"));
+
+    expect(withName("Mr. Smith v. Jones", "Smith v. Jones")).toEqual(PASS_ALL);
+    expect(withName("Smith v. Jones", "Mr. Smith v. Jones")).toEqual(PASS_ALL);
+    expect(withName("Mr. Jones v. Smith", "Smith v. Brown")).toEqual(nameFail("Smith v. Brown"));
+    // Only a leading Mr. is dropped: another honorific is a word of the name.
+    expect(withName("Dr. Smith v. Jones", "Smith v. Jones")).toEqual(nameFail("Smith v. Jones"));
+  });
+
   it("R23: compares courts only by known court id", () => {
     // Prose court, not an id: not compared even though it differs from the source's court.
     const prose = metadataCheck(cite({ court: "Supreme Court" }), {
@@ -314,8 +376,145 @@ describe("metadataCheck", () => {
     expect(
       metadataCheck(cite({ court: "nosuchcourt" }), BROWN).reason,
     ).toBe("The case name and year match the source");
-    // A known id against an unknown source id is not compared.
-    expect(metadataCheck(cite({ court: "ca9" }), { ...BROWN, courtId: "" }).outcome).toBe("pass");
+    // A known id against a source that names no court at all is not compared.
+    expect(
+      metadataCheck(cite({ court: "ca9" }), { ...BROWN, courtId: "", courtName: "" }).outcome,
+    ).toBe("pass");
+  });
+
+  describe("fix 1: the cited first page must be the case's first page", () => {
+    // CourtListener resolves 309 U.S. 333 to Helvering v. Clifford, which starts at 331.
+    const CLIFFORD: ResolvedCase = {
+      ...BROWN,
+      name: "Helvering v. Clifford",
+      year: "1940",
+      firstPage: 331,
+      lastPage: 340,
+    };
+    const clifford = (over: Partial<FoundCitation> = {}) =>
+      cite({
+        caseName: "Helvering v. Clifford",
+        year: "1940",
+        court: undefined,
+        volume: "309",
+        page: "333",
+        ...over,
+      });
+
+    it("fails a page inside the case's range, with the real numbers", () => {
+      expect(metadataCheck(clifford(), CLIFFORD)).toEqual({
+        kind: "metadata",
+        outcome: "fail",
+        performedBy: "code",
+        reason: "This case starts on page 331, not 333",
+      });
+    });
+
+    it("joins with the other problems", () => {
+      const r = metadataCheck(clifford({ year: "1941" }), CLIFFORD);
+      expect(r.reason).toBe(
+        "The brief gives the year as 1941. The source says 1940. This case starts on page 331, not 333",
+      );
+    });
+
+    it("passes the case's own first page", () => {
+      expect(metadataCheck(clifford({ page: "331" }), CLIFFORD).outcome).toBe("pass");
+    });
+
+    it("is not triggered when the first page is unknown, or the cited page is outside the range", () => {
+      expect(metadataCheck(clifford(), { ...CLIFFORD, firstPage: null, lastPage: null }).outcome).toBe("pass");
+      expect(metadataCheck(clifford(), { ...CLIFFORD, lastPage: null }).outcome).toBe("pass");
+      expect(metadataCheck(clifford({ page: "341" }), CLIFFORD).outcome).toBe("pass");
+      expect(metadataCheck(clifford({ page: "330" }), CLIFFORD).outcome).toBe("pass");
+      expect(metadataCheck(clifford({ page: undefined }), CLIFFORD).outcome).toBe("pass");
+      expect(metadataCheck(clifford({ page: "abc" }), CLIFFORD).outcome).toBe("pass");
+    });
+
+    it("leaves a pin cite alone: it is a different field", () => {
+      expect(metadataCheck(clifford({ page: "331", pinCite: "333" }), CLIFFORD).outcome).toBe("pass");
+    });
+  });
+
+  describe("fix 7: a swapped court is caught when the Caselaw Access Project supplies the case", () => {
+    // CAP names the court in words and gives no CourtListener id.
+    const cap = (courtName: string, over: Partial<ResolvedCase> = {}): ResolvedCase => ({
+      ...BROWN,
+      sourceId: "cap:1",
+      label: "Caselaw Access Project",
+      courtId: "",
+      courtName,
+      federal: true,
+      year: "1990",
+      ...over,
+    });
+    const NINTH = "United States Court of Appeals for the Ninth Circuit";
+    const SDNY = "United States District Court for the Southern District of New York";
+    const brief = (court: string) => cite({ court, year: "1990", caseName: undefined });
+
+    it("fails a different circuit and says what the source says", () => {
+      expect(metadataCheck(brief("ca4"), cap(NINTH))).toEqual({
+        kind: "metadata",
+        outcome: "fail",
+        performedBy: "code",
+        reason: `The brief gives the court as ca4. The source says ${NINTH}`,
+      });
+      expect(metadataCheck(brief("ca9"), cap(NINTH))).toMatchObject({ outcome: "pass" });
+      expect(metadataCheck(brief("ca9"), cap(NINTH)).reason).toBe("The year and court match the source");
+    });
+
+    it("fails a circuit court against a district court, and the Supreme Court against either", () => {
+      expect(metadataCheck(brief("ca2"), cap(SDNY)).outcome).toBe("fail");
+      expect(metadataCheck(brief("nysd"), cap(NINTH)).outcome).toBe("fail");
+      expect(metadataCheck(brief("scotus"), cap(NINTH)).outcome).toBe("fail");
+      expect(metadataCheck(brief("ca9"), cap("Supreme Court of the United States")).outcome).toBe("fail");
+      expect(metadataCheck(brief("scotus"), cap("Supreme Court of the United States")).outcome).toBe("pass");
+    });
+
+    it("compares districts by their direction and place", () => {
+      expect(metadataCheck(brief("nysd"), cap(SDNY)).reason).toBe("The year and court match the source");
+      expect(metadataCheck(brief("nyed"), cap(SDNY)).outcome).toBe("fail");
+      expect(metadataCheck(brief("nynd"), cap(SDNY)).outcome).toBe("fail");
+      expect(metadataCheck(brief("txsd"), cap(SDNY)).outcome).toBe("fail");
+      expect(
+        metadataCheck(brief("mad"), cap("United States District Court for the District of Massachusetts"))
+          .reason,
+      ).toBe("The year and court match the source");
+      expect(
+        metadataCheck(brief("dcd"), cap("United States District Court for the District of Columbia")).reason,
+      ).toBe("The year and court match the source");
+    });
+
+    it("knows the D.C. and Federal Circuits by name", () => {
+      expect(
+        metadataCheck(brief("cadc"), cap("United States Court of Appeals for the District of Columbia Circuit"))
+          .reason,
+      ).toBe("The year and court match the source");
+      expect(
+        metadataCheck(brief("cafc"), cap("United States Court of Appeals for the Federal Circuit")).reason,
+      ).toBe("The year and court match the source");
+      expect(
+        metadataCheck(brief("cadc"), cap("United States Court of Appeals for the Federal Circuit")).outcome,
+      ).toBe("fail");
+    });
+
+    it("fails a federal court cited for a case from a state's courts", () => {
+      const state = cap("Supreme Court of California", { federal: false });
+      expect(metadataCheck(brief("ca9"), state)).toMatchObject({
+        outcome: "fail",
+        reason: "The brief gives the court as ca9. The source says Supreme Court of California",
+      });
+    });
+
+    it("never fails an unknown court: a court CAP names in words we cannot read is not compared", () => {
+      expect(metadataCheck(brief("ca9"), cap("Court of Customs and Patent Appeals")).outcome).toBe("pass");
+      expect(metadataCheck(brief("ca9"), cap("")).reason).toBe("The year matches the source");
+      // A federal source whose jurisdiction is not known says nothing about a federal court.
+      expect(metadataCheck(brief("ca9"), cap("Court of Claims", { federal: null })).outcome).toBe("pass");
+      // A brief court we do not know is not compared.
+      expect(metadataCheck(brief("nosuchcourt"), cap(NINTH)).reason).toBe("The year matches the source");
+      // A court written in prose is compared only by exact equality, as before.
+      expect(metadataCheck(brief("Ninth Circuit"), cap(NINTH)).outcome).toBe("pass");
+    });
   });
 
   it("passes on what is present when the brief gives only a year", () => {
@@ -585,6 +784,140 @@ describe("quoteCheck", () => {
 
   const TRUNCATED_COPY =
     "This quote was not found, but the opinion text was cut short, so it may lie in the part not read";
+
+  describe("fix 6: a quote across a page break", () => {
+    const LAYOUT: OpinionText = {
+      ...OPINION,
+      text: "unused",
+      pages: [{ page: 895, text: "unused" }],
+      layout: [
+        { page: 895, body: "If you choose to answer questions or make a state", notes: [] },
+        {
+          page: 896,
+          body: "ment, you have the right to stop at any time. An inter-",
+          notes: ["Officers were also present."],
+          continues: "word",
+        },
+        { page: 897, body: "ested party may speak.", notes: [], continues: "hyphen" },
+      ],
+    };
+
+    /** A matcher that records what it was sent and answers from `answer`. */
+    function recording(answer: (pages: Array<{ page: number; text: string }> | null, n: number) => Partial<QuoteMatchResult>) {
+      const sent: Array<Array<{ page: number; text: string }> | null> = [];
+      const quotes: string[] = [];
+      const client: VerifyClient = {
+        extract: async () => [],
+        documentText: async () => ({ text: "", kind: "text", warnings: [] }),
+        matchQuote: async (quote, pages) => {
+          sent.push(pages);
+          quotes.push(quote);
+          return {
+            status: "not_found",
+            similarity: 0,
+            page: null,
+            endPage: null,
+            matchedText: null,
+            diff: null,
+            ...answer(pages, sent.length),
+          };
+        },
+      };
+      return { client, sent, quotes };
+    }
+    const text = (pages: Array<{ text: string }> | null) => (pages ?? []).map((p) => p.text).join(" ");
+
+    it("sends the matcher body pages with split words whole and the footnotes set apart", async () => {
+      const { client, sent } = recording(() => ({ status: "exact", similarity: 1, page: 895, endPage: 896, matchedText: "x" }));
+      const out = await quoteCheck(
+        cite({ quotedText: "make a statement, you have the right to stop at any time" }),
+        LAYOUT,
+        client,
+      );
+      expect(out.result.outcome).toBe("pass");
+      expect(out.page).toBe(895);
+      expect(out.endPage).toBe(896);
+      const body = text(sent[0]!);
+      expect(body).toContain("make a statement, you have the right to stop at any time");
+      // The footnote is not between the pages' words, and it does not run on from the body.
+      expect(body).not.toContain("time. Officers");
+      expect(sent[0]!.some((p) => p.text === "Officers were also present.")).toBe(true);
+      // A hyphenated break gives a second reading, asked only if the first did not match.
+      expect(sent).toHaveLength(1);
+    });
+
+    it("asks again with the hyphen kept when the first reading does not match, and passes on that", async () => {
+      const { client, sent } = recording((pages, n) =>
+        n === 2 && text(pages).includes("inter-ested")
+          ? { status: "exact", similarity: 1, page: 896, endPage: 897, matchedText: "inter-ested" }
+          : { status: "not_found" },
+      );
+      const out = await quoteCheck(cite({ quotedText: "An inter-ested party may speak" }), LAYOUT, client);
+      expect(sent).toHaveLength(2);
+      expect(text(sent[0]!)).toContain("interested party");
+      expect(out.result.outcome).toBe("pass");
+      expect(out.endPage).toBe(897);
+    });
+
+    it("reports the first reading's diff for a misquote that neither reading matches", async () => {
+      const first = recording((_p, n) =>
+        n === 1
+          ? { status: "mismatch", similarity: 0.9, page: 896, endPage: 896, matchedText: "an interested party may speak.", diff: "-interested\n+bored" }
+          : { status: "not_found" },
+      );
+      const out = await quoteCheck(cite({ quotedText: "an bored party may speak" }), LAYOUT, first.client);
+      expect(first.sent).toHaveLength(2);
+      expect(out.result).toMatchObject({
+        outcome: "fail",
+        diff: "-interested\n+bored",
+        evidenceText: "an interested party may speak.",
+      });
+    });
+
+    it("never turns a mismatch in both readings into a pass", async () => {
+      const { client } = recording(() => ({ status: "mismatch", similarity: 0.9, page: 896, endPage: 896, matchedText: "m", diff: "-a\n+b" }));
+      const out = await quoteCheck(cite({ quotedText: "x y z w" }), LAYOUT, client);
+      expect(out.result.outcome).toBe("fail");
+    });
+
+    it("removes the break marker from the passage and the diff the matcher returns", async () => {
+      const { client } = recording(() => ({
+        status: "mismatch",
+        similarity: 0.8,
+        page: 896,
+        endPage: 896,
+        matchedText: `the end ${QUOTE_BREAK} Officers were`,
+        diff: `-${QUOTE_BREAK}\n-Officers\n+Offices`,
+      }));
+      const out = await quoteCheck(cite({ quotedText: "the end Offices were here" }), LAYOUT, client);
+      expect(out.result.evidenceText).toBe("the end Officers were");
+      expect(out.result.diff).toBe("-Officers\n+Offices");
+    });
+
+    it("reads a quote's own star-page markers as page markers, not words", async () => {
+      const { client, quotes } = recording(() => ({ status: "exact", similarity: 1, page: 895, endPage: 896, matchedText: "x" }));
+      await quoteCheck(cite({ quotedText: "make a state*896ment, you have the right" }), LAYOUT, client);
+      await quoteCheck(cite({ quotedText: "make a state[*896]ment, you have the right" }), LAYOUT, client);
+      await quoteCheck(cite({ quotedText: "answer questions or *896 make a statement" }), LAYOUT, client);
+      expect(quotes).toEqual([
+        "make a statement, you have the right",
+        "make a statement, you have the right",
+        "answer questions or make a statement",
+      ]);
+    });
+
+    it("leaves a quote that merely contains an asterisk or a number alone", async () => {
+      const { client, quotes } = recording(() => ({ status: "exact", similarity: 1, matchedText: "x" }));
+      await quoteCheck(cite({ quotedText: "the sum of 5 * 3 and 1896 dollars" }), LAYOUT, client);
+      expect(quotes).toEqual(["the sum of 5 * 3 and 1896 dollars"]);
+    });
+
+    it("sends the opinion's pages as they are when there is no layout (cached before this existed)", async () => {
+      const { client, sent } = recording(() => ({ status: "exact", similarity: 1, matchedText: "x" }));
+      await quoteCheck(cite({ quotedText: "inherently unequal" }), OPINION, client);
+      expect(sent[0]).toEqual(OPINION.pages);
+    });
+  });
 
   it("is not applicable when nothing is quoted, and does not call the service", async () => {
     const verify = verifyReturning({});

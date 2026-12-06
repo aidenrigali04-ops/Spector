@@ -1,5 +1,5 @@
 import type { AuthorityKind } from "@spector/core";
-import { CONTEXT_WINDOW, citationContext } from "./context";
+import { CONTEXT_WINDOW, caseNameBefore, citationContext } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
@@ -23,6 +23,18 @@ function kindOf(raw: FoundCitationRaw): AuthorityKind {
     return "record";
   }
   return "other";
+}
+
+/**
+ * The court of a federal circuit written the Bluebook way, "(3d Cir. 2014)". The extractor reads "2d Cir." and
+ * "3rd Cir." but not "3d Cir.", so such a citation would have no court and the court would never be compared.
+ * Only the numbered circuits are read here; any other form stays as the extractor left it.
+ */
+function circuitCourt(text: string, raw: FoundCitationRaw): string | undefined {
+  const tail = text.slice(raw.span.end, raw.fullSpan.end);
+  const m = /\((?:[^()]*?\s)?(\d{1,2})(?:st|nd|rd|d|th)\s+Cir\.(?:\s+\d{4})?\)/.exec(tail);
+  const n = m ? Number(m[1]) : 0;
+  return n >= 1 && n <= 11 ? `ca${n}` : undefined;
 }
 
 /**
@@ -77,9 +89,32 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
     return current;
   };
 
-  const spans = raws.map((r) => r.fullSpan).sort((a, b) => a.start - b.start);
+  // The extractor cuts a case name short at an ampersand, a comma, "ex rel.", an apostrophe or a quotation
+  // mark, and runs on past a sentence ending in a word it does not know. A full case citation's name is
+  // read again from the text; its span then starts where the name does, so the claim it supports is what
+  // came before the name, and a name that holds quotation marks is not read as a quotation.
+  const named = new Map<string, { name: string; start: number }>();
+  for (const raw of raws) {
+    if (raw.type !== "case") continue;
+    const found = caseNameBefore(text, raw.span.start);
+    if (found && found.start <= raw.span.start) named.set(raw.id, found);
+  }
+  const fullSpanOf = (raw: FoundCitationRaw): Span => {
+    const n = named.get(raw.id);
+    return n ? { start: n.start, end: raw.fullSpan.end } : raw.fullSpan;
+  };
 
-  return raws.map((raw): FoundCitation => {
+  const spans = raws.map(fullSpanOf).sort((a, b) => a.start - b.start);
+
+  return raws.map((rawCitation): FoundCitation => {
+    const own = named.get(rawCitation.id);
+    const raw: FoundCitationRaw = own
+      ? {
+          ...rawCitation,
+          fullSpan: fullSpanOf(rawCitation),
+          fullText: text.slice(own.start, rawCitation.fullSpan.end),
+        }
+      : rawCitation;
     const short = SHORT_FORMS.has(raw.type);
     const root = short ? rootOf(raw) : raw;
     const inherits = short && root !== null && root.type === "case";
@@ -97,7 +132,8 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
     const unresolved = short && root === null;
     const source = inherits ? root : raw;
     const kind: AuthorityKind = short ? (root ? kindOf(root) : "case") : kindOf(raw);
-    const name = caseName(source) ?? caseName(raw);
+    const court = raw.court ?? source.court ?? (raw.type === "case" ? circuitCourt(text, raw) : undefined);
+    const name = (source ? (named.get(source.id)?.name ?? caseName(source)) : undefined) ?? caseName(raw);
 
     return {
       id: raw.id,
@@ -113,7 +149,7 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
       ...(raw.pinCite !== undefined ? { pinCite: raw.pinCite } : {}),
       ...(name !== undefined ? { caseName: name } : {}),
       ...((raw.year ?? source.year) !== undefined ? { year: (raw.year ?? source.year)! } : {}),
-      ...((raw.court ?? source.court) !== undefined ? { court: (raw.court ?? source.court)! } : {}),
+      ...(court !== undefined ? { court } : {}),
       proposition: hasClaim ? context.proposition : null,
       quotedText: hasClaim ? context.quotedText : null,
     };

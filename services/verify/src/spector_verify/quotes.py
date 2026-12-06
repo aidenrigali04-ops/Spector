@@ -140,24 +140,43 @@ def _closest(quote: str, src: str) -> QuoteMatch:
     start = max(0, anchor.a - anchor.b)
     end = min(len(s_keys), start + len(q_keys))
     # Score = share of the quote's words found in the window (so the window covers the whole quote),
-    # lightly penalizing windows much longer or shorter than the quote.
-    best_score, best_ratio, best = -1.0, 0.0, (start, max(start + 1, end))
+    # lightly penalizing windows much longer or shorter than the quote. Windows that score the same are
+    # told apart by how many edits it takes to turn one into the quote: a changed word at the edge of the
+    # quote is one replacement in the aligned window, but a delete plus an insert in a window shifted a
+    # word to one side, and the shifted window must not win the tie.
+    best_key: tuple[float, int] = (-1.0, 0)
+    best_ratio, best = 0.0, (start, max(start + 1, end))
     for lo in range(max(0, start - 4), min(len(s_keys), start + 4)):
         for hi in range(max(lo + 1, end - 4), min(len(s_keys), end + 4) + 1):
             sm = difflib.SequenceMatcher(None, s_keys[lo:hi], q_keys, autojunk=False)
             matched = sum(b.size for b in sm.get_matching_blocks())
-            score = matched / len(q_keys) - 0.01 * abs((hi - lo) - len(q_keys))
-            if score > best_score:
-                best_score, best_ratio, best = score, sm.ratio(), (lo, hi)
+            score = round(
+                matched / len(q_keys) - 0.01 * abs((hi - lo) - len(q_keys)), 9
+            )
+            edits = sum(1 for op in sm.get_opcodes() if op[0] != "equal")
+            key = (score, -edits)
+            if key > best_key:
+                best_key, best_ratio, best = key, sm.ratio(), (lo, hi)
 
     lo, hi = best
     if best_ratio < _MIN_SIMILARITY_FOR_MISMATCH:
         return QuoteMatch(status="not_found", similarity=round(best_ratio, 3))
 
+    def opcodes() -> list[tuple[str, int, int, int, int]]:
+        return difflib.SequenceMatcher(
+            None, s_keys[lo:hi], q_keys, autojunk=False
+        ).get_opcodes()
+
+    # The passage starts and ends where the quote does: source words beyond the quote's first and last
+    # words (a word of the neighbouring sentence the window reached for) were not quoted.
+    ops = opcodes()
+    if len(ops) > 1 and ops[0][0] == "delete":
+        lo += ops[0][2]
+        ops = opcodes()
+    if len(ops) > 1 and ops[-1][0] == "delete":
+        hi = lo + ops[-1][1]
+        ops = opcodes()
     diff_lines: list[str] = []
-    ops = difflib.SequenceMatcher(
-        None, s_keys[lo:hi], q_keys, autojunk=False
-    ).get_opcodes()
     for tag, i1, i2, j1, j2 in ops:
         if tag in ("replace", "delete"):
             diff_lines += [f"-{w}" for w in s_words[lo + i1 : lo + i2]]

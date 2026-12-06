@@ -174,3 +174,85 @@ def test_not_found_has_no_page():
     )
     assert r.status == "not_found"
     assert r.page is None and r.end_page is None
+
+
+# --- Task 10b: the nearest passage must line up with the changed word -------------------------------
+#
+# Real failures from the evals: a quote whose last word was changed matched the window one word to the
+# left (a word of the previous sentence in, the changed word out), so the diff was "-objectionable." and
+# "+careless" instead of "-whistle" and "+careless".
+
+SENTENCE_BEFORE = (
+    "The instruction was not objectionable. The only negligence charged in the declaration in respect to "
+    "the personal injuries received by plaintiff, and in regard to which the instruction would have "
+    "application, was a failure to ring a bell or sound a whistle. The court agreed."
+)
+
+
+def test_changed_last_word_diff_names_the_changed_word():
+    r = match_quote(
+        "The only negligence charged in the declaration in respect to the personal injuries received by "
+        "plaintiff, and in regard to which the instruction would have application, was a failure to ring "
+        "a bell or sound a careless",
+        SENTENCE_BEFORE,
+    )
+    assert r.status == "mismatch"
+    assert r.diff == "-whistle.\n+careless"
+    assert r.matched_text is not None
+    assert r.matched_text.startswith("The only negligence")
+    assert r.matched_text.endswith("sound a whistle.")
+
+
+def test_changed_first_word_diff_names_the_changed_word():
+    r = match_quote(
+        "Incorrect negligence charged in the declaration in respect to the personal injuries received by "
+        "plaintiff, and in regard to which the instruction would have application",
+        SENTENCE_BEFORE,
+    )
+    assert r.status == "mismatch"
+    assert r.diff == "-The\n-only\n+Incorrect" or r.diff == "-only\n+Incorrect"
+    assert r.matched_text is not None and "only negligence charged" in r.matched_text
+
+
+def test_changed_middle_word_diff_is_one_replacement():
+    r = match_quote(
+        "The only negligence charged in the declaration in respect to the personal injuries received by "
+        "defendant, and in regard to which the instruction would have application",
+        SENTENCE_BEFORE,
+    )
+    assert r.status == "mismatch"
+    assert r.diff == "-plaintiff,\n+defendant,"
+
+
+def test_matched_passage_does_not_start_or_end_on_words_the_quote_lacks():
+    r = match_quote(
+        "the instruction would have application, was a failure to ring a bell or sound a whistle",
+        SENTENCE_BEFORE,
+    )
+    assert r.status == "exact"
+    # A one-word change inside it is still a mismatch, and the passage is exactly the quote's span.
+    r = match_quote(
+        "the instruction would have application, was a failure to ring a bell or sound a siren",
+        SENTENCE_BEFORE,
+    )
+    assert r.status == "mismatch"
+    assert r.diff == "-whistle.\n+siren"
+    assert r.matched_text == (
+        "the instruction would have application, was a failure to ring a bell or sound a whistle."
+    )
+
+
+def test_a_real_word_change_is_never_an_exact_match():
+    # Zero fake quotes pass: every single-word substitution of the quote is a mismatch with a diff.
+    quote = (
+        "The only negligence charged in the declaration in respect to the personal injuries received "
+        "by plaintiff, and in regard to which the instruction would have application, was a failure "
+        "to ring a bell or sound a whistle"
+    )
+    words = quote.split()
+    for i in range(len(words)):
+        changed = words[:i] + ["zzyzx"] + words[i + 1 :]
+        r = match_quote(" ".join(changed), SENTENCE_BEFORE)
+        assert r.status == "mismatch", i
+        assert r.diff is not None and "+zzyzx" in r.diff, i
+        assert r.matched_text is not None and words[i].rstrip(",.") in r.matched_text, i

@@ -2,6 +2,7 @@ import type { CheckResult } from "@spector/core";
 import { courtInfo } from "@spector/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
+import { courtKey, sameCourt } from "./court";
 import { caseNamesMatch, normalizeCaseName } from "./names";
 
 const result = (outcome: CheckResult["outcome"], reason: string): CheckResult => ({
@@ -12,18 +13,27 @@ const result = (outcome: CheckResult["outcome"], reason: string): CheckResult =>
 });
 
 /**
- * Compares the court the brief gives with the source's, only when it can be done soundly. A court is
- * compared when the brief gives a CourtListener court id the sources package knows ("scotus", "ca9") and
- * the source's id is known; the two ids must then be equal. Court written in prose ("Supreme Court") is
- * a match only on exact normalized equality with the source's court name and is otherwise not comparable,
+ * Compares the court the brief gives with the source's, only when both are known (ruling R23): an unknown
+ * court is never a mismatch. A court is compared when the brief gives a CourtListener court id the sources
+ * package knows ("scotus", "ca9"). Against a source that supplies an id the two ids must be equal. Against
+ * one that names its court in words (the Caselaw Access Project) the brief's court is read into the same
+ * kind of key (Supreme Court, circuit, district and place) and the keys compared; a court that cannot be
+ * read with certainty is not compared. A federal court cited for a case the source files under a state's
+ * courts is a mismatch, since the source's jurisdiction is known. Court written in prose ("Supreme Court")
+ * is a match only on exact normalized equality with the source's court name and is otherwise not comparable,
  * never a mismatch: "Supreme Court" is also the name of 50 state courts. Null means not comparable.
  */
 function courtMatches(briefCourt: string, rc: ResolvedCase): boolean | null {
   const brief = briefCourt.trim();
   if (!brief || !(rc.courtId || rc.courtName)) return null;
   const id = brief.toLowerCase();
-  if (courtInfo(id).federal) {
-    return rc.courtId ? id === rc.courtId : null;
+  const info = courtInfo(id);
+  if (info.federal) {
+    if (rc.courtId) return id === rc.courtId;
+    const ours = courtKey(info.name);
+    const theirs = courtKey(rc.courtName);
+    if (ours && theirs) return sameCourt(ours, theirs);
+    return rc.federal === false ? false : null;
   }
   const a = normalizeCaseName(brief);
   const b = normalizeCaseName(rc.courtName);
@@ -58,6 +68,19 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
         `The brief gives the court as ${c.court}. The source says ${rc.courtName || rc.courtId}`,
       );
     }
+  }
+
+  // CourtListener resolves a page inside a case to that case, so a brief can cite a case's page 333 and be
+  // "found". Only when the case's whole range is known can the cited first page be called wrong.
+  const cited = /^\d+$/.test(c.page?.trim() ?? "") ? Number(c.page!.trim()) : null;
+  if (
+    cited !== null &&
+    rc.firstPage !== null &&
+    rc.lastPage !== null &&
+    cited > rc.firstPage &&
+    cited <= rc.lastPage
+  ) {
+    problems.push(`This case starts on page ${rc.firstPage}, not ${cited}`);
   }
 
   if (problems.length > 0) return result("fail", problems.join(". "));

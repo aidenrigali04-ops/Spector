@@ -21,6 +21,7 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   commr: "commissioner",
   corp: "corporation",
   cty: "county",
+  def: "defense",
   dept: "department",
   dist: "district",
   educ: "education",
@@ -37,6 +38,7 @@ export const ABBREVIATIONS: Readonly<Record<string, string>> = {
   mun: "municipal",
   natl: "national",
   pub: "public",
+  res: "resources",
   rr: "railroad",
   ry: "railway",
   sav: "savings",
@@ -111,9 +113,15 @@ const MIN_ACRONYM = 3;
 const MAX_ACRONYM = 6;
 
 interface Word {
-  /** Canonical lowercase token. */
+  /** Canonical lowercase token, abbreviation expanded. */
   token: string;
-  /** Written in capitals, 3-6 letters, and not a known abbreviation: a candidate acronym ("NLRB"). */
+  /** The word as written, lowercase and unexpanded ("ins" for "INS"). What an acronym is compared as. */
+  raw: string;
+  /**
+   * Written in capitals, 3-6 letters: a candidate acronym ("NLRB"). This holds even when the letters are
+   * also a known abbreviation: "INS" is the Immigration and Naturalization Service as well as insurance, so
+   * such a word is compared both ways (its expansion, and its letters against a party's initials).
+   */
   acronym: boolean;
 }
 
@@ -121,6 +129,9 @@ interface Word {
 function words(name: string): Word[] {
   const plain = name
     .normalize("NFD")
+    // "AT&T" is one acronym, not "AT" and "T". Only a joined pair of short capitalised runs: a spaced
+    // ampersand ("Jones & Laughlin") separates two words.
+    .replace(/\b([A-Z]{1,3})&([A-Z]{1,3})\b/g, "$1$2")
     .replace(/[̀-ͯ]/g, "")
     // Periods and apostrophes join letters ("R.R." -> "RR", "Dep't" -> "Dept"); other marks separate words.
     .replace(/[.'’]/g, "")
@@ -136,11 +147,13 @@ function words(name: string): Word[] {
       i += 1;
       continue;
     }
+    // A leading "Mr." is a title, not part of who the party is ("Mr. Gatti's, Inc." is also "Gatti's, Inc.").
+    // Other titles are kept: "Dr. Pepper" is a name.
+    if (lower === "mr" && out.length === 0) continue;
     const abbreviation = ABBREVIATIONS[lower];
-    const acronym =
-      abbreviation === undefined && w.length >= MIN_ACRONYM && w.length <= MAX_ACRONYM && /^[A-Z]+$/.test(w);
+    const acronym = w.length >= MIN_ACRONYM && w.length <= MAX_ACRONYM && /^[A-Z]+$/.test(w);
     for (const token of (abbreviation ?? lower).split(" ")) {
-      if (!DROPPED.has(token)) out.push({ token, acronym });
+      if (!DROPPED.has(token)) out.push({ token, raw: lower, acronym });
     }
   }
   return out;
@@ -172,8 +185,15 @@ function fold(token: string): string {
   return token.endsWith("s") ? token.slice(0, -1) : token;
 }
 
-/** Initials of each word, so a party can be tested against an acronym. */
-const initials = (tokens: string[]) => tokens.map((t) => t[0] ?? "").join("");
+/**
+ * Initials of the words that say which party it is, so a party can be tested against an acronym. Generic
+ * words ("Inc.", "Co.") are skipped: the NRDC is the Natural Resources Defense Council, Inc.
+ */
+const initials = (tokens: string[]) =>
+  tokens
+    .filter((t) => !GENERIC.has(t))
+    .map((t) => t[0] ?? "")
+    .join("");
 
 /** A party is comparable only when it has at least one word that says which party it is. */
 const comparable = (party: Word[]) => party.some((w) => !GENERIC.has(w.token));
@@ -189,12 +209,14 @@ function partyCovered(brief: Word[], source: Word[]): boolean {
   const have = new Set(sourceTokens.map(fold));
 
   const sourceInitials = initials(sourceTokens);
-  if (brief.every((w) => have.has(fold(w.token)) || (w.acronym && w.token === sourceInitials))) {
+  if (brief.every((w) => have.has(fold(w.token)) || (w.acronym && w.raw === sourceInitials))) {
     return true;
   }
-  // A source party that is just an acronym covers a brief party spelled out to the same initials.
-  const only = source.length === 1 ? source[0]! : null;
-  return only !== null && only.acronym && only.token === initials(brief.map((w) => w.token));
+  // A source party that is just an acronym (generic words aside) covers a brief party spelled out to the
+  // same initials.
+  const core = source.filter((w) => !GENERIC.has(w.token));
+  const only = core.length === 1 ? core[0]! : null;
+  return only !== null && only.acronym && only.raw === initials(brief.map((w) => w.token));
 }
 
 /**

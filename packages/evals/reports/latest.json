@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T15:09:10.496Z",
+  "generatedAt": "2026-12-06T15:41:45.928Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -10,7 +10,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 202,
+      "cases": 218,
       "badgeValue": 0,
       "badgeHits": 0
     },
@@ -19,30 +19,30 @@
       "label": "Fabricated citations caught (red)",
       "requirement": "≥ 99.5%",
       "status": "passed",
-      "value": 0.995049504950495,
-      "hits": 201,
-      "cases": 202,
-      "badgeValue": 0.995049504950495,
-      "badgeHits": 201
+      "value": 0.9954128440366973,
+      "hits": 217,
+      "cases": 218,
+      "badgeValue": 0.9954128440366973,
+      "badgeHits": 217
     },
     {
       "id": "realFalseRedRate",
       "label": "Real citations wrongly shown red",
       "requirement": "≤ 2%",
-      "status": "failed",
-      "value": 0.02512562814070352,
-      "hits": 5,
+      "status": "passed",
+      "value": 0,
+      "hits": 0,
       "cases": 199,
-      "badgeValue": 0.02512562814070352,
-      "badgeHits": 5
+      "badgeValue": 0,
+      "badgeHits": 0
     },
     {
       "id": "misquoteRecall",
       "label": "Misquotes caught with a correct diff",
       "requirement": "≥ 99%",
-      "status": "failed",
-      "value": 0.89,
-      "hits": 89,
+      "status": "passed",
+      "value": 1,
+      "hits": 100,
       "cases": 100,
       "badgeValue": 1,
       "badgeHits": 100
@@ -52,8 +52,8 @@
       "label": "Unsupported propositions caught",
       "requirement": "≥ 90%",
       "status": "awaiting_live_run",
-      "value": 0.91,
-      "hits": 91,
+      "value": 0.98,
+      "hits": 98,
       "cases": 100,
       "badgeValue": 1,
       "badgeHits": 100
@@ -72,11 +72,11 @@
     {
       "id": "wrongMetadataRecall",
       "label": "Wrong year or court flagged by the metadata check",
-      "value": 0.8,
-      "hits": 40,
+      "value": 1,
+      "hits": 50,
       "cases": 50,
-      "badgeValue": 0.82,
-      "badgeHits": 41
+      "badgeValue": 1,
+      "badgeHits": 50
     }
   ],
   "fabricatedShownGreen": [],
@@ -86,7 +86,7 @@
     "fabricated": {
       "verified": 0,
       "caution": 3,
-      "unverified": 206,
+      "unverified": 222,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
@@ -101,40 +101,40 @@
     },
     "negative_treatment": {
       "verified": 0,
-      "caution": 53,
-      "unverified": 2,
+      "caution": 55,
+      "unverified": 0,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
     },
     "real": {
       "verified": 10,
-      "caution": 13,
-      "unverified": 5,
-      "out_of_coverage": 176,
+      "caution": 7,
+      "unverified": 0,
+      "out_of_coverage": 187,
       "not_extracted": 0,
       "error": 0
     },
     "unsupported_proposition": {
       "verified": 0,
-      "caution": 10,
-      "unverified": 91,
+      "caution": 3,
+      "unverified": 98,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
     },
     "wrong_metadata": {
       "verified": 0,
-      "caution": 1,
-      "unverified": 40,
-      "out_of_coverage": 9,
+      "caution": 0,
+      "unverified": 50,
+      "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
     }
   },
   "totals": {
-    "cases": 720,
-    "counted": 602,
+    "cases": 736,
+    "counted": 618,
     "provisional": 100,
     "notCounted": 18
   },

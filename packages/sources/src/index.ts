@@ -6,5 +6,6 @@ export * from "./courtlistener";
 export * from "./courts";
 export * from "./http";
 export * from "./overruled";
+export * from "./quote-pages";
 export * from "./reporters";
 export * from "./result";

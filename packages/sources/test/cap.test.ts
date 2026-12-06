@@ -8,6 +8,7 @@ import {
   getCapVolume,
   MemoryCache,
   parseCapHtml,
+  parseCapLayout,
   reporterIsInCap,
   type SourceDeps,
 } from "../src/index";
@@ -245,6 +246,54 @@ describe("parseCapHtml", () => {
       { page: 5, text: "Alpha" },
       { page: 6, text: "Beta & gamma" },
     ]);
+  });
+});
+
+describe("parseCapLayout (fix 6)", () => {
+  // The shape CAP really gives: a page label inside a word, and the footnote printed after the body.
+  const label = (n: number) =>
+    `<a id="p${n}" href="#p${n}" data-label="${n}" class="page-label">*${n}</a>`;
+  const html =
+    `<p>If you choose to answer questions or make a state${label(896)}ment, you have the right to stop.` +
+    `<a class="footnotemark" href="#footnote_1_1" id="ref_footnote_1_1">1</a></p>` +
+    `<p>An inter-${label(897)}ested party may speak. The word well-${label(898)}known stands.</p>` +
+    `<p>Then, ${label(899)}Alpha begins the page. Here ${label(900)}the next page starts.</p>` +
+    `<aside data-label="1" class="footnote" id="footnote_1_1"><a href="#ref_footnote_1_1">1</a><p>Officers were also present.</p></aside>`;
+  const layout = parseCapLayout(html, 895);
+
+  it("keeps each page's body apart from the footnotes it cites", () => {
+    expect(layout.map((l) => l.page)).toEqual([895, 896, 897, 898, 899, 900]);
+    expect(layout[0]).toMatchObject({ page: 895, body: "If you choose to answer questions or make a state", notes: [] });
+    expect(layout[1]!.body).toBe("ment, you have the right to stop.\nAn inter-");
+    expect(layout[1]!.notes).toEqual(["Officers were also present."]);
+  });
+
+  it("marks a page that opens by finishing a word, and says whether it broke at a hyphen", () => {
+    expect(layout[0]!.continues).toBeUndefined();
+    expect(layout[1]!.continues).toBe("word");
+    expect(layout[2]!.continues).toBe("hyphen");
+    expect(layout[3]!.continues).toBe("hyphen");
+  });
+
+  it("does not mark a break between two words, or one that opens a capitalised word", () => {
+    expect(layout[4]!.continues).toBeUndefined();
+    expect(layout[5]!.continues).toBeUndefined();
+  });
+
+  it("leaves parseCapHtml's pages as they were: footnotes follow the body", () => {
+    const pages = parseCapHtml(html, 895);
+    expect(pages[1]!.text).toBe("ment, you have the right to stop.\nAn inter-\nOfficers were also present.");
+  });
+
+  it("is kept on the opinion getCapOpinion returns", async () => {
+    const deps = makeDeps();
+    const found = await findCapCase("U.S.", "347", 483, deps);
+    if (!found.ok) throw new Error("fixture lookup failed");
+    const res = await getCapOpinion(found.value, deps);
+    if (!res.ok) throw new Error("fixture opinion failed");
+    expect(res.value.layout?.map((l) => l.page)).toEqual(res.value.pages?.map((p) => p.page));
+    expect(res.value.layout?.find((l) => l.page === 486)?.notes.join(" ")).toContain("In the Kansas case");
+    expect(res.value.layout?.find((l) => l.page === 486)?.body).not.toContain("In the Kansas case");
   });
 });
 
