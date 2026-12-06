@@ -1,0 +1,90 @@
+import "server-only";
+import { getRun } from "workflow/api";
+import { reduceRun, runSummary, statusCounts, type RunEvent } from "@spector/core";
+import type { CheckRecord } from "@/lib/check-record";
+import type { CheckStore, Settlement } from "@/lib/check-store";
+import { eventsInChunk, runChunks, type RunStream } from "@/lib/checks-server";
+
+/**
+ * Every event a run has written so far, in seq order, or null when the run doesn't exist. Reads the run's
+ * durable stream up to its current tail (never waits for more); a seq already read (a retried step
+ * re-writing its batch) is skipped, as the stream route does.
+ */
+export async function readRunEvents(runId: string): Promise<RunEvent[] | null> {
+  const run = getRun(runId);
+  if (!(await run.exists)) return null;
+  const stream: RunStream = run.getReadable({ startIndex: 0 });
+  const events: RunEvent[] = [];
+  let next = 0;
+  for await (const chunk of runChunks(stream, () => run.status, { finished: true })) {
+    for (const event of eventsInChunk(chunk)) {
+      if (event.seq < next) continue;
+      next = event.seq + 1;
+      events.push(event);
+    }
+  }
+  return events;
+}
+
+/**
+ * How a check ended, from the world's run status and the run's events; null while it is still going.
+ * - `completed` with `run_completed` → finished; `completed` without it, or `failed` → not_finished.
+ * - `cancelled` → stopped: counted as if a `run_stopped` came after the last event.
+ * `finishedAt` is the last event's time, else `now`. Counts and summary cover what the events show.
+ */
+export function settlementFrom(status: string, events: readonly RunEvent[], now: Date): Settlement | null {
+  let state: Settlement["state"];
+  if (status === "completed") state = events.some((e) => e.type === "run_completed") ? "finished" : "not_finished";
+  else if (status === "failed") state = "not_finished";
+  else if (status === "cancelled") state = "stopped";
+  else return null;
+
+  const sorted = [...events].sort((a, b) => a.seq - b.seq);
+  const last = sorted.at(-1);
+  const finishedAt = last?.at ?? now.toISOString();
+  const log = [...sorted];
+  if (state === "stopped" && !log.some((e) => e.type === "run_stopped")) {
+    log.push({ runId: last?.runId ?? "unknown", seq: (last?.seq ?? -1) + 1, at: finishedAt, type: "run_stopped" });
+  }
+
+  let view = reduceRun(log);
+  // A run that ended without finishing is summarised as not finished, never as still going or done.
+  if (state === "not_finished") view = { ...view, status: "failed" };
+  return { state, finishedAt, counts: statusCounts(view), summary: runSummary(view, finishedAt) };
+}
+
+/** How `reconcile` asks the world about a run. `status` is null when the run doesn't exist. */
+export interface RunLookup {
+  status(id: string): Promise<string | null>;
+  events(id: string): Promise<RunEvent[] | null>;
+}
+
+/** The Workflow world as a `RunLookup`. */
+export const workflowRuns: RunLookup = {
+  async status(id) {
+    const run = getRun(id);
+    if (!(await run.exists)) return null;
+    return await run.status;
+  },
+  events: readRunEvents,
+};
+
+/**
+ * A record as it stands now. A running record whose run has ended, or is gone (it died with the server),
+ * is settled in the store and returned settled, so history never says "Checking" forever. If the world
+ * can't be asked, the record is returned as it is.
+ */
+export async function reconcile(store: CheckStore, record: CheckRecord, runs: RunLookup): Promise<CheckRecord> {
+  if (record.state !== "running") return record;
+  try {
+    const status = await runs.status(record.id);
+    if (status === "pending" || status === "running") return record;
+    const events = status === null ? [] : ((await runs.events(record.id)) ?? []);
+    const settlement = settlementFrom(status ?? "failed", events, new Date());
+    if (!settlement) return record;
+    await store.settle(record.id, settlement);
+    return (await store.get(record.id)) ?? { ...record, ...settlement };
+  } catch {
+    return record;
+  }
+}

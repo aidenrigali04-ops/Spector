@@ -1,6 +1,10 @@
 import { connection } from "next/server";
 import { start } from "workflow/api";
 import { publicErrorMessage, validateCiteCheckDeps } from "@spector/brain";
+import type { RunMode } from "@spector/core";
+import { listLimit } from "@/lib/check-record";
+import { reconcile, workflowRuns } from "@/lib/check-history";
+import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
@@ -9,6 +13,7 @@ import {
   memoryDailyRunCounter,
   NOT_FOUND_COPY,
   parseCheckRequest,
+  PASTED_TEXT_NAME,
   type DailyRunCounter,
 } from "@/lib/checks-server";
 import { ChecksEnv } from "@/lib/env";
@@ -71,8 +76,50 @@ export async function POST(request: Request) {
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
+    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode });
     return Response.json({ runId: run.runId });
   } catch (err) {
     return error(500, publicErrorMessage(err));
+  }
+}
+
+/** Adds the check to history. Never the brief's text, and a store error never fails the start. */
+async function recordStart(c: { id: string; documentName: string; mode: RunMode }): Promise<void> {
+  try {
+    await checkStoreFromEnv(process.env)?.add({
+      id: c.id,
+      documentName: c.documentName,
+      pasted: c.documentName === PASTED_TEXT_NAME,
+      mode: c.mode,
+      startedAt: new Date().toISOString(),
+    });
+  } catch {
+    // History misses this check; the check itself goes on.
+  }
+}
+
+/**
+ * History: `{ checks: CheckRecord[] }`, newest first (`?limit=N`, default 50, at most 200), each settled
+ * against its run first. 404 while checks are off or there is no store (a production deployment, Vercel).
+ */
+export async function GET(request: Request) {
+  await connection();
+  if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
+  let store: CheckStore | null;
+  try {
+    store = checkStoreFromEnv(process.env);
+  } catch {
+    store = null;
+  }
+  if (!store) return error(404, NOT_FOUND_COPY);
+
+  const raw = new URL(request.url).searchParams.get("limit");
+  const limit = listLimit(raw === null ? undefined : Number(raw));
+  try {
+    const records = await store.list({ limit });
+    const checks = await Promise.all(records.map((r) => reconcile(store, r, workflowRuns)));
+    return Response.json({ checks });
+  } catch {
+    return error(503, "History couldn't be read. Please try again.");
   }
 }

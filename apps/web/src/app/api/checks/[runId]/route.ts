@@ -1,0 +1,36 @@
+import { connection } from "next/server";
+import { reconcile, workflowRuns } from "@/lib/check-history";
+import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
+import { checksEnabled, NOT_FOUND_COPY } from "@/lib/checks-server";
+
+const error = (status: number, message: string) => Response.json({ error: message }, { status });
+
+const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const UNKNOWN_COPY = "This check wasn't found.";
+
+/**
+ * One check from history: `{ check: CheckRecord }`, settled against its run first. 404 while checks are
+ * off or there is no store; an unknown id is 404 "This check wasn't found." Its events come from
+ * `/api/checks/<runId>/stream`.
+ */
+export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
+  await connection();
+  if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
+  let store: CheckStore | null;
+  try {
+    store = checkStoreFromEnv(process.env);
+  } catch {
+    store = null;
+  }
+  if (!store) return error(404, NOT_FOUND_COPY);
+
+  const { runId } = await ctx.params;
+  if (!RUN_ID.test(runId)) return error(404, UNKNOWN_COPY);
+  try {
+    const record = await store.get(runId);
+    if (!record) return error(404, UNKNOWN_COPY);
+    return Response.json({ check: await reconcile(store, record, workflowRuns) });
+  } catch {
+    return error(503, "This check couldn't be read. Please try again.");
+  }
+}
