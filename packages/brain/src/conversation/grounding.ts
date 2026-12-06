@@ -1,0 +1,59 @@
+import type { Answer, Intent, SourceRef } from "@spector/core";
+import type { ConversationContext } from "./contracts";
+
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+const NONE: SourceRef = { kind: "none" };
+
+/**
+ * Holds an answer to what the conversation may use, in code, whatever the model wrote (and whatever a
+ * document told it to write). A source becomes `{ kind: "none" }` ("Not from the record") and counts in
+ * `outside` when it is:
+ * - a document quote that is in no context document (whitespace ignored), or empty;
+ * - a fact id or run ref that is not in the context;
+ * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
+ * - a case with no citation.
+ * Cases with a citation pass unchanged: the checks (C2) decide what they are.
+ */
+export function enforceGrounding(
+  a: Answer,
+  ctx: ConversationContext,
+  opts: { intent?: Intent } = {},
+): { answer: Answer; outside: number } {
+  const documents = ctx.documents.map((d) => squash(d.text));
+  const factIds = new Set(ctx.facts.map((f) => f.id));
+  const runRefs = new Set(ctx.checks.map((c) => c.runRef));
+  let outside = 0;
+
+  const grounded = (s: SourceRef): boolean => {
+    switch (s.kind) {
+      case "document": {
+        const quote = squash(s.quote);
+        return quote.length > 0 && documents.some((d) => d.includes(quote));
+      }
+      case "fact":
+        return factIds.has(s.factId);
+      case "check":
+        return runRefs.has(s.runRef);
+      case "case":
+        return s.citation.trim().length > 0;
+      case "help":
+        return opts.intent === "app_question";
+      case "none":
+        return true;
+    }
+  };
+
+  const hold = (s: SourceRef): SourceRef => {
+    if (grounded(s)) return s;
+    outside += 1;
+    return NONE;
+  };
+
+  const answer: Answer = {
+    ...a,
+    why: a.why.map((w) => ({ ...w, source: hold(w.source) })),
+    missing: a.missing.map((m) => ({ ...m, source: hold(m.source) })),
+  };
+  return { answer, outside };
+}

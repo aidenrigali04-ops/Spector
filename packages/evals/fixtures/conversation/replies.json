@@ -1,0 +1,91 @@
+[
+  {
+    "key": "is a grantor who keeps control of a short-term trust taxed on its income?",
+    "route": { "intent": "case_law_question", "missing": null },
+    "answer": {
+      "bottomLine": "Yes. A grantor who keeps broad control over a short-term family trust can be taxed on its income as its owner.",
+      "why": [
+        {
+          "point": "The Court weighed the grantor's retained powers over the trust, while noting the limits on them.",
+          "source": {
+            "kind": "case",
+            "citation": "Helvering v. Clifford, 309 U.S. 331 (1940)",
+            "quote": "There were, we may assume, exceptions, such as his disability to make a gift of the corpus to others during the term of the trust and to make loans to himself"
+          }
+        },
+        {
+          "point": "A later court is said to have applied the same rule to a ten-year trust.",
+          "source": { "kind": "case", "citation": "Smith v. Jones, 999 U.S. 999 (2031)", "quote": null }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The trust instrument is not attached, so the retained powers can't be compared.",
+          "severity": "high",
+          "source": { "kind": "none" }
+        }
+      ],
+      "nextStep": "Attach the trust instrument and list the powers the grantor kept.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "when does the lease end?",
+    "route": { "intent": "document_question", "missing": null },
+    "answer": {
+      "bottomLine": "The lease ends on 31 March 2027.",
+      "why": [
+        {
+          "point": "Clause 2 sets the term.",
+          "source": { "kind": "document", "quote": "The term of this lease ends on 31 March 2027." }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "No renewal option appears in the lease.",
+          "severity": "medium",
+          "source": { "kind": "none" }
+        }
+      ],
+      "nextStep": "Diary the notice date three months before the end of the term.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "what does the indemnity clause require?",
+    "route": { "intent": "document_question", "missing": "document" },
+    "answer": null
+  },
+  {
+    "key": "how long do i have to sue for fraud?",
+    "route": { "intent": "case_law_question", "missing": "jurisdiction" },
+    "answer": null
+  },
+  {
+    "key": "check the citations in this brief",
+    "route": { "intent": "cite_check", "missing": null },
+    "answer": null
+  },
+  {
+    "key": "what can spector check?",
+    "route": { "intent": "app_question", "missing": null },
+    "answer": {
+      "bottomLine": "Spector checks every case citation in a brief, and every case and quotation in its own answers.",
+      "why": [
+        {
+          "point": "A cite check confirms the case exists, its name, court and year, the pin cite, any quotation, the point it is cited for, and looks for signs it was overruled or questioned.",
+          "source": { "kind": "help" }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "Statutes and record cites aren't checked yet.",
+          "severity": "low",
+          "source": { "kind": "help" }
+        }
+      ],
+      "nextStep": "Paste a brief or add it with +, then type /cite-check.",
+      "notInRecord": false
+    }
+  }
+]

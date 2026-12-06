@@ -11,3 +11,4 @@ export * from "./events";
 export * from "./prompt";
 export * from "./providers";
 export * from "./citecheck";
+export * from "./conversation";

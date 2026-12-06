@@ -1,0 +1,15 @@
+# Conversation prompt versions
+
+Each prompt carries a version constant. Change the prompt text, bump the constant and add a line here in the same commit. Re-run the conversation evals before relying on a new version.
+
+## Router (`prompt.ts`, `ROUTE_PROMPT_VERSION`)
+
+- `2026-12-06.1`: first version. Sorts a message into cite_check, document_question, case_law_question, app_question or out_of_scope, and says whether a document or a jurisdiction is missing. Sees document names, never their text. Names, jurisdiction, the last two turns and the question are wrapped as data. Code overrides `missing` when a document is attached or a jurisdiction is set.
+
+## Answer (`prompt.ts`, re-exported from `compose.ts`, `ANSWER_PROMPT_VERSION`)
+
+- `2026-12-06.1`: first version. The fixed order (bottom line, why, missing, next step), at most three of each list, one source per point (document quote, fact id, run ref, case with full citation, help, or none), `notInRecord` when the material doesn't answer. Memories, history (summary and last six turns), facts, checks and documents are wrapped as data and escaped. A preferences layer sets answer length and citation style. `enforceGrounding` holds the answer to the context in code.
+
+## App help (`app-help.ts`, `APP_HELP_VERSION`)
+
+- `2026-12-06.1`: first version. What is built today: cite checks, the status words, Quick and Thorough, the citator statement, questions in the fixed order.
