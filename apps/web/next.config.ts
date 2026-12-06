@@ -9,6 +9,8 @@ Object.assign(process.env, localWorldEnv(process.env, process.cwd()));
 const nextConfig: NextConfig = {
   /* config options here */
   cacheComponents: true,
+  // The dev badge sits bottom-right: bottom-left is the sidebar's account row.
+  devIndicators: { position: "bottom-right" },
   partialPrefetching: true,
   turbopack: {
     rules: {
