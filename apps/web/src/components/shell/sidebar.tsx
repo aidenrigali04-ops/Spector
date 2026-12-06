@@ -45,7 +45,17 @@ const ROW = "min-h-11 pointer-fine:min-h-9";
  * One page link. The current page is shown by a tint, a 2px bar and medium weight, never colour alone.
  * A placement looks like any other link.
  */
-function NavLink({ item, current, collapsed, onNavigate }: { item: NavItem; current: boolean; collapsed: boolean; onNavigate?: () => void }) {
+function NavLink({
+  item,
+  current,
+  collapsed,
+  onNavigate,
+}: {
+  item: NavItem;
+  current: boolean;
+  collapsed: boolean;
+  onNavigate?: () => void;
+}) {
   const Icon = item.icon;
   const link = (
     <Link
@@ -59,12 +69,16 @@ function NavLink({ item, current, collapsed, onNavigate }: { item: NavItem; curr
         collapsed ? "w-11 justify-center pointer-fine:w-9" : "w-full px-3",
         current && "bg-accent font-medium",
         // The bar: inside the row's left edge, so it shows in the rail and the drawer alike.
-        current && "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
+        current &&
+          "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
         FOCUS_RING,
         "focus-visible:outline-offset-[-2px]",
       )}
     >
-      <Icon aria-hidden className={cn("size-4 shrink-0", current ? "text-foreground" : "text-muted-foreground")} />
+      <Icon
+        aria-hidden
+        className={cn("size-4 shrink-0", current ? "text-foreground" : "text-muted-foreground")}
+      />
       {collapsed ? null : <span className="min-w-0 truncate">{item.label}</span>}
     </Link>
   );
@@ -94,34 +108,51 @@ function NavList({
 }) {
   if (items.length === 0) return null;
   return (
-    <ul aria-labelledby={labelledBy} className={cn("flex flex-col gap-0.5", collapsed ? "items-center px-3" : "px-3", className)}>
+    <ul
+      aria-labelledby={labelledBy}
+      className={cn("flex flex-col gap-0.5", collapsed ? "items-center px-3" : "px-3", className)}
+    >
       {items.map((item) => (
         <li key={item.href}>
-          <NavLink item={item} current={isCurrent(item.href, pathname)} collapsed={collapsed} onNavigate={onNavigate} />
+          <NavLink
+            item={item}
+            current={isCurrent(item.href, pathname)}
+            collapsed={collapsed}
+            onNavigate={onNavigate}
+          />
         </li>
       ))}
     </ul>
   );
 }
 
-function Caption({ id, children }: { id: string; children: ReactNode }) {
-  return (
-    <h2 id={id} className="px-4 pt-6 pb-2 text-caption font-medium text-muted-foreground">
-      {children}
-    </h2>
-  );
-}
-
-const GROUPS = ["work", "tools", "firm"] as const;
-
-/** localStorage: the folded groups, comma-separated ("tools,firm"). Empty: all open. */
-export const FOLDED_KEY = "spector:nav-folded";
+/** The groups under a caption. "work" has none: its links sit in the top list, right under History. */
+const GROUPS = ["tools", "firm"] as const;
 
 /**
- * A group's caption as a button that folds the group. Same height as the plain caption under a mouse
- * (16px above, a 32px row); 44px for touch.
+ * localStorage: the folded sections, comma-separated ("firm,recent"); "none" when every one is open.
+ * Unset: Firm starts folded (none of its screens works yet), the rest open.
  */
-function GroupToggle({ id, listId, open, onToggle, children }: { id: string; listId: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+export const FOLDED_KEY = "spector:nav-folded";
+const FOLDED_DEFAULT = "firm";
+
+/**
+ * A section's caption as a button that folds it: the label, then a small chevron (down when open).
+ * 16px above; a 32px row under a mouse, 44px for touch.
+ */
+function SectionToggle({
+  id,
+  listId,
+  open,
+  onToggle,
+  children,
+}: {
+  id: string;
+  listId: string;
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
   return (
     <h2 id={id} className="px-3 pt-4">
       <button
@@ -130,18 +161,14 @@ function GroupToggle({ id, listId, open, onToggle, children }: { id: string; lis
         aria-controls={listId}
         onClick={onToggle}
         className={cn(
-          "group flex min-h-11 w-full items-center justify-between rounded-control px-1 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground pointer-fine:min-h-8",
+          "flex min-h-11 items-center gap-1 rounded-control px-1 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground pointer-fine:min-h-8",
           FOCUS_RING,
-          "focus-visible:outline-offset-[-2px]",
         )}
       >
         {children}
         <ChevronDown
           aria-hidden
-          className={cn(
-            "size-4 shrink-0 transition-[rotate,opacity] pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-visible:opacity-100",
-            !open && "-rotate-90 pointer-fine:opacity-100",
-          )}
+          className={cn("size-3 shrink-0 transition-[rotate]", !open && "-rotate-90")}
         />
       </button>
     </h2>
@@ -149,8 +176,8 @@ function GroupToggle({ id, listId, open, onToggle, children }: { id: string; lis
 }
 
 /**
- * The sidebar: the mark and name, "New check" (its one prominent element), the main links (History),
- * the Work, Tools and Firm groups under quiet captions that fold (remembered), Recent, then the account row (its menu holds the
+ * The sidebar: the mark and name, "New check" (its one prominent element), one flat list (History, then
+ * Work's links), Tools, Firm and Recent under quiet captions that fold (remembered; Firm starts folded), then the account row (its menu holds the
  * foot links and Sign out) or, signed out, the foot links.
  * The middle scrolls when the window is short. `collapsed` shows icons only, each with a tooltip. `action`
  * is the button at the top right: the collapse toggle in the rail, the close button in the drawer.
@@ -166,19 +193,25 @@ export function Sidebar({
   action,
   onNavigate,
   className,
-}: SidebarProps & { collapsed?: boolean; action?: ReactNode; onNavigate?: () => void; className?: string }) {
+}: SidebarProps & {
+  collapsed?: boolean;
+  action?: ReactNode;
+  onNavigate?: () => void;
+  className?: string;
+}) {
   const baseId = useId();
   const recentId = `${baseId}-recent`;
   const pathname = usePathname();
   const member = useMember();
-  const [foldedValue, setFoldedValue] = usePersistentState(FOLDED_KEY, "");
-  const folded = new Set(foldedValue.split(",").filter(Boolean));
-  const toggleGroup = (group: string) => {
+  const [foldedValue, setFoldedValue] = usePersistentState(FOLDED_KEY, FOLDED_DEFAULT);
+  const folded = new Set(foldedValue.split(",").filter((name) => name && name !== "none"));
+  const toggleSection = (section: string) => {
     const next = new Set(folded);
-    if (!next.delete(group)) next.add(group);
-    setFoldedValue([...next].join(","));
+    if (!next.delete(section)) next.add(section);
+    setFoldedValue(next.size === 0 ? "none" : [...next].join(","));
   };
-  const main = items.filter((i) => i.group === "main");
+  // The top list: the main links, then Work's, with no caption between them.
+  const main = items.filter((i) => i.group === "main" || i.group === "work");
   const foot = items.filter((i) => i.group === "foot");
 
   const newCheck = () => {
@@ -188,10 +221,26 @@ export function Sidebar({
 
   return (
     <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
-      <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-2 pt-2" : "h-12 justify-between pl-4")}>
+      <div
+        className={cn(
+          "flex shrink-0 items-center gap-2 px-3",
+          collapsed ? "flex-col gap-2 pt-2" : "h-12 justify-between pl-4",
+        )}
+      >
         <div className="flex items-center gap-2">
-          <Image src="/brand/spector-logo.png" alt="" width={24} height={24} priority className="size-6 shrink-0" />
-          <span className={cn("text-small font-medium text-muted-foreground", collapsed && "sr-only")}>Spector</span>
+          <Image
+            src="/brand/spector-logo.png"
+            alt=""
+            width={24}
+            height={24}
+            priority
+            className="size-6 shrink-0"
+          />
+          <span
+            className={cn("text-small font-medium text-muted-foreground", collapsed && "sr-only")}
+          >
+            Spector
+          </span>
         </div>
         {action}
       </div>
@@ -211,7 +260,12 @@ export function Sidebar({
         </div>
       ) : (
         <div className="shrink-0 px-3 pt-2">
-          <Button asChild variant="outline" size="lg" className="w-full justify-start px-3 text-small font-semibold">
+          <Button
+            asChild
+            variant="outline"
+            size="lg"
+            className="w-full justify-start px-3 text-small font-semibold"
+          >
             <Link href="/" onClick={newCheck}>
               <SquarePen aria-hidden />
               New check
@@ -222,7 +276,13 @@ export function Sidebar({
 
       {/* A plain scroller: Radix ScrollArea's table-display wrapper stops `truncate` from working. */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <NavList items={main} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="pt-2" />
+        <NavList
+          items={main}
+          pathname={pathname}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+          className="pt-2"
+        />
         {GROUPS.map((group) => {
           const groupItems = items.filter((i) => i.group === group);
           if (groupItems.length === 0) return null;
@@ -236,12 +296,23 @@ export function Sidebar({
               {collapsed ? (
                 <div role="presentation" className="mx-auto my-3 h-px w-6 bg-border" />
               ) : (
-                <GroupToggle id={id} listId={listId} open={open} onToggle={() => toggleGroup(group)}>
+                <SectionToggle
+                  id={id}
+                  listId={listId}
+                  open={open}
+                  onToggle={() => toggleSection(group)}
+                >
                   {NAV_GROUP_LABELS[group]}
-                </GroupToggle>
+                </SectionToggle>
               )}
               <div id={listId}>
-                <NavList items={shown} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} labelledBy={collapsed ? undefined : id} />
+                <NavList
+                  items={shown}
+                  pathname={pathname}
+                  collapsed={collapsed}
+                  onNavigate={onNavigate}
+                  labelledBy={collapsed ? undefined : id}
+                />
               </div>
             </div>
           );
@@ -249,40 +320,60 @@ export function Sidebar({
 
         {collapsed || recent === undefined ? null : (
           <>
-            <Caption id={recentId}>Recent</Caption>
-            {!ready ? null : recentFailed && recent.length === 0 ? (
-              <p className="px-4 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
-            ) : recent.length === 0 ? (
-              <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
-            ) : (
-              <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
-                {recent.map((check) => {
-                  const href = `/checks/${encodeURIComponent(check.id)}`;
-                  const current = isCurrent(href, pathname);
-                  const detail = [MODE_LABELS[check.mode], CHECK_STATE_WORDS[check.state], startedTime(check.startedAt)].filter(Boolean).join(" · ");
-                  return (
-                    <li key={check.id}>
-                      <Link
-                        href={href}
-                        onClick={onNavigate}
-                        aria-current={current ? "page" : undefined}
-                        title={check.summary ? `${detail} · ${check.summary}` : detail}
-                        className={cn(
-                          "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
-                          current && "bg-accent",
-                          current && "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
-                          FOCUS_RING,
-                          "focus-visible:outline-offset-[-2px]",
-                        )}
-                      >
-                        <span className="w-full truncate text-small font-medium">{check.documentName}</span>
-                        <span className="w-full truncate text-caption text-muted-foreground">{detail}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <SectionToggle
+              id={recentId}
+              listId={`${recentId}-list`}
+              open={!folded.has("recent")}
+              onToggle={() => toggleSection("recent")}
+            >
+              Recent
+            </SectionToggle>
+            <div id={`${recentId}-list`}>
+              {folded.has("recent") || !ready ? null : recentFailed && recent.length === 0 ? (
+                <p className="px-4 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
+              ) : recent.length === 0 ? (
+                <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
+              ) : (
+                <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
+                  {recent.map((check) => {
+                    const href = `/checks/${encodeURIComponent(check.id)}`;
+                    const current = isCurrent(href, pathname);
+                    const detail = [
+                      MODE_LABELS[check.mode],
+                      CHECK_STATE_WORDS[check.state],
+                      startedTime(check.startedAt),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <li key={check.id}>
+                        <Link
+                          href={href}
+                          onClick={onNavigate}
+                          aria-current={current ? "page" : undefined}
+                          title={check.summary ? `${detail} · ${check.summary}` : detail}
+                          className={cn(
+                            "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
+                            current && "bg-accent",
+                            current &&
+                              "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
+                            FOCUS_RING,
+                            "focus-visible:outline-offset-[-2px]",
+                          )}
+                        >
+                          <span className="w-full truncate text-small font-medium">
+                            {check.documentName}
+                          </span>
+                          <span className="w-full truncate text-caption text-muted-foreground">
+                            {detail}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           </>
         )}
       </div>
@@ -291,14 +382,26 @@ export function Sidebar({
       {member ? (
         <MemberBlock collapsed={collapsed} items={foot} onNavigate={onNavigate} />
       ) : (
-        <NavList items={foot} pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} className="shrink-0 border-t border-border py-2" />
+        <NavList
+          items={foot}
+          pathname={pathname}
+          collapsed={collapsed}
+          onNavigate={onNavigate}
+          className="shrink-0 border-t border-border py-2"
+        />
       )}
     </nav>
   );
 }
 
 /** The rail's collapse toggle. */
-export function CollapseButton({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+export function CollapseButton({
+  collapsed,
+  onToggle,
+}: {
+  collapsed: boolean;
+  onToggle: () => void;
+}) {
   return (
     <Button
       variant="ghost"

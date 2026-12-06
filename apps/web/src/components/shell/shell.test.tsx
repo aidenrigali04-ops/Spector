@@ -263,8 +263,8 @@ describe("Sidebar", () => {
     const labels = items(nav);
     expect(labels).toContain("New check");
     const navLabels = navItems(NO_FEATURES).map((i) => i.label);
-    // The group captions are buttons: they fold their group.
-    const groupCaptions = ["Work", "Tools", "Firm"];
+    // The section captions are buttons: they fold their section.
+    const groupCaptions = ["Tools", "Firm", "Recent"];
     const allowed = (label: string) =>
       label === "New check" || label === "Collapse sidebar" || label.startsWith("Pasted text") || navLabels.includes(label) || groupCaptions.includes(label);
     expect(labels.filter((l) => !allowed(l))).toEqual([]);

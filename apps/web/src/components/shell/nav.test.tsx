@@ -132,7 +132,9 @@ describe("Sidebar links", () => {
     const newCheck = [...document.querySelectorAll("nav a")].find((a) => a.textContent?.trim() === "New check");
     expect(newCheck?.getAttribute("href")).toBe("/");
     const nav = document.querySelector("nav")!;
-    for (const caption of ["Work", "Tools", "Firm"]) expect(nav.textContent).toContain(caption);
+    for (const caption of ["Tools", "Firm"]) expect(nav.textContent).toContain(caption);
+    // Work has no caption: its links sit in the top list.
+    expect([...nav.querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Tools", "Firm"]);
     expect(nav.textContent).not.toMatch(PROVIDER_NAMES);
   });
 });
@@ -141,8 +143,24 @@ describe("folding groups", () => {
   const group = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("nav h2 button")].find((b) => b.textContent === name)!;
   const labels = () => [...document.querySelectorAll("nav a")].map((a) => a.textContent?.trim());
 
-  it("folds a group from its caption, keeps the page on screen, and remembers it", () => {
+  // First: the hook keeps an in-memory copy, so this must run before any test writes the key.
+  it("starts with Firm folded and everything else open; opening Firm is remembered", () => {
     window.localStorage.removeItem(FOLDED_KEY);
+    pathname = "/";
+    mount(<Sidebar items={PLACEMENTS as NavItem[]} />);
+    expect(group("Firm").getAttribute("aria-expanded")).toBe("false");
+    expect(labels()).not.toContain("Invoicing");
+    expect(labels()).toContain("Templates");
+    expect(labels()).toContain("Clients");
+
+    act(() => group("Firm").click());
+    expect(labels()).toContain("Invoicing");
+    expect(window.localStorage.getItem(FOLDED_KEY)).toBe("none");
+    window.localStorage.removeItem(FOLDED_KEY);
+  });
+
+  it("folds a group from its caption, keeps the page on screen, and remembers it", () => {
+    window.localStorage.setItem(FOLDED_KEY, "none");
     pathname = "/agents";
     mount(<Sidebar items={PLACEMENTS as NavItem[]} />);
     expect(group("Tools").getAttribute("aria-expanded")).toBe("true");
@@ -157,7 +175,20 @@ describe("folding groups", () => {
 
     act(() => group("Tools").click());
     expect(labels()).toContain("Templates");
-    expect(window.localStorage.getItem(FOLDED_KEY) ?? "").toBe("");
+    expect(window.localStorage.getItem(FOLDED_KEY)).toBe("none");
+    window.localStorage.removeItem(FOLDED_KEY);
+  });
+
+  it("folds Recent too", () => {
+    window.localStorage.setItem(FOLDED_KEY, "none");
+    pathname = "/";
+    mount(<Sidebar items={PLACEMENTS as NavItem[]} recent={[]} />);
+    expect(document.querySelector("nav")!.textContent).toContain("Checks you run appear here");
+    act(() => group("Recent").click());
+    expect(group("Recent").getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("nav")!.textContent).not.toContain("Checks you run appear here");
+    expect(window.localStorage.getItem(FOLDED_KEY)).toBe("recent");
+    window.localStorage.removeItem(FOLDED_KEY);
   });
 
   it("the icon rail ignores folding", () => {
