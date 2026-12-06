@@ -9,6 +9,7 @@ import { MODE_LABELS } from "@spector/core";
 import { PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
 import { useId, type ReactNode } from "react";
+import { MemberBlock } from "./member-block";
 
 export interface SidebarProps {
   /** This session's checks, newest first (`useCheckSession().recent`). */
@@ -110,6 +111,7 @@ export function Sidebar({
           )}
         </>
       )}
+      <MemberBlock collapsed={collapsed} />
     </nav>
   );
 }

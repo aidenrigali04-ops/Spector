@@ -20,6 +20,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@electric-sql/pglite':
+        specifier: ^0.6.1
+        version: 0.6.1
+      '@electric-sql/pglite-pgvector':
+        specifier: ^0.1.1
+        version: 0.1.1(@electric-sql/pglite@0.6.1)
       '@spector/brain':
         specifier: workspace:*
         version: link:../../packages/brain

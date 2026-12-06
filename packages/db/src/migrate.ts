@@ -4,16 +4,19 @@ import { fileURLToPath } from "node:url";
 import type { PGlite } from "@electric-sql/pglite";
 
 /** What Supabase provides before our migrations run (roles, `auth.users`, `auth.uid()`). Local and tests only. */
-export const SUPABASE_SHIM_PATH = fileURLToPath(new URL("./supabase-shim.sql", import.meta.url));
+export function supabaseShimPath(): string {
+  // Not bundled as an asset: read from the package's own folder at run time.
+  return fileURLToPath(new URL(/* webpackIgnore: true */ "./supabase-shim.sql", import.meta.url));
+}
 
 /**
  * Brings a PGlite database up to date: the Supabase shim once (when schema `auth` is missing), then each
  * migration in `dir` not yet applied, in name order, each in its own transaction and recorded in
  * `spector_local.migrations`. Returns the names applied this time.
  */
-export async function applyMigrations(db: PGlite, dir: string, shimPath: string = SUPABASE_SHIM_PATH): Promise<string[]> {
+export async function applyMigrations(db: PGlite, dir: string, shimPath?: string): Promise<string[]> {
   const hasAuth = await db.query<{ ok: boolean }>("select exists (select 1 from pg_namespace where nspname = 'auth') as ok");
-  if (!hasAuth.rows[0]?.ok) await db.exec(readFileSync(shimPath, "utf8"));
+  if (!hasAuth.rows[0]?.ok) await db.exec(readFileSync(shimPath ?? supabaseShimPath(), "utf8"));
 
   await db.exec(`
     create schema if not exists spector_local;

@@ -11,6 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
     "@spector/brain": "workspace:*",
     "@spector/core": "workspace:*",
     "@spector/db": "workspace:*",

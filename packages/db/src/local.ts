@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { PGlite, type Transaction } from "@electric-sql/pglite";
-import { vector } from "@electric-sql/pglite-pgvector";
+import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { applyMigrations } from "./migrate";
 import type { Queryable, SpectorDb } from "./types";
 
@@ -34,6 +33,19 @@ export function spectorDbOver(pg: PGlite): SpectorDb {
     },
     close: () => pg.close(),
   };
+}
+
+/**
+ * PGlite and pgvector, loaded at run time and never bundled: they find their WebAssembly and extension
+ * files next to their own modules, which a bundler would move. (The web app depends on both directly so
+ * Node can resolve them from its build output.)
+ */
+async function loadPGlite() {
+  const [{ PGlite }, { vector }] = await Promise.all([
+    import(/* webpackIgnore: true */ "@electric-sql/pglite"),
+    import(/* webpackIgnore: true */ "@electric-sql/pglite-pgvector"),
+  ]);
+  return { PGlite, vector };
 }
 
 /** True when a process with this pid is running (a pid we may not signal is running too). */
@@ -81,6 +93,7 @@ export async function openLocalDb(dataDir: string, migrationsDir: string): Promi
   let pg: PGlite;
   let applied: string[];
   try {
+    const { PGlite, vector } = await loadPGlite();
     pg = await PGlite.create(dataDir, { extensions: { vector } });
     applied = await applyMigrations(pg, migrationsDir);
   } catch (err) {

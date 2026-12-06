@@ -1,0 +1,39 @@
+"use server";
+
+import { isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
+import { cookies, headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { localDataDir, localDbFromEnv } from "@/lib/local-db";
+import { currentMember, localSignInAllowed } from "@/lib/member";
+import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
+
+/** Local "Sign in as": only the seeded people, only on this computer. Real sign-in replaces it in Phase B. */
+export async function signInAs(userId: string): Promise<void> {
+  const env = process.env;
+  if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
+  if (typeof userId !== "string" || !isSeedPerson(userId)) throw new Error("Only the people listed can sign in here.");
+  const db = await localDbFromEnv(env);
+  if (!db) notFound();
+  const member = await memberOf(db, userId, SEED.firmId);
+  if (!member) throw new Error("That person is no longer at the firm.");
+
+  await recordSession(db, member, "signed_in");
+  const now = Math.floor(Date.now() / 1000);
+  const token = signSession(
+    { uid: member.userId, fid: member.firmId, iat: now, exp: now + SESSION_MAX_AGE_SECONDS },
+    sessionSecret(env, localDataDir(env)),
+  );
+  (await cookies()).set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);
+  redirect("/");
+}
+
+/** Signs out: records it, deletes the cookie and goes to /sign-in. */
+export async function signOut(): Promise<void> {
+  const env = process.env;
+  if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
+  const member = await currentMember();
+  const db = await localDbFromEnv(env);
+  if (member && db) await recordSession(db, member, "signed_out");
+  (await cookies()).delete(SESSION_COOKIE);
+  redirect("/sign-in");
+}
