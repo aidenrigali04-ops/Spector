@@ -6,12 +6,12 @@ import { notFound } from "next/navigation";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
 import { navFeatures } from "@/lib/checks-server";
-import { firmContext } from "@/lib/firm";
+import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
 import { AccessLabel } from "./access-label";
 import { CLIENT_KIND_WORDS, ClientList } from "./client-list";
 import { ClientForm } from "./client-form";
-import { FirmBody, FirmLoading, FrameFallback, ROW_LINK, SectionHeading } from "./firm-body";
+import { FirmBody, FirmLoadError, FirmLoading, FrameFallback, ROW_LINK, SectionHeading } from "./firm-body";
 
 /**
  * The Clients screens, for the pages under app/clients (a page file may export only what Next allows).
@@ -23,12 +23,16 @@ const nav = () => navFeatures(process.env);
 
 export async function ClientsScreen() {
   const { db, member } = await firmContext();
-  const clients = await listClients(db, member);
+  const clients = await tryLoad(() => listClients(db, member));
   return (
     <PageFrame title="Clients" nav={nav()}>
-      <FirmBody>
-        <ClientList clients={clients} canCreate={canCreateWork(member.role)} />
-      </FirmBody>
+      {clients.ok ? (
+        <FirmBody>
+          <ClientList clients={clients.value} canCreate={canCreateWork(member.role)} />
+        </FirmBody>
+      ) : (
+        <FirmLoadError line="Couldn't load clients." />
+      )}
     </PageFrame>
   );
 }
@@ -57,9 +61,14 @@ export async function NewClientScreen() {
 
 export async function ClientScreen({ id }: { id: string }) {
   const { db, member } = await firmContext();
-  const client = await getClient(db, member, id);
-  if (!client) notFound();
-  const matters = await listMatters(db, member, { clientId: client.id });
+  const loaded = await tryLoad(async () => {
+    const client = await getClient(db, member, id);
+    return client ? { client, matters: await listMatters(db, member, { clientId: client.id }) } : null;
+  });
+  if (!loaded.ok) return <ClientLoadError />;
+  // Walled, missing or a bad id: the same not-found.
+  if (!loaded.value) notFound();
+  const { client, matters } = loaded.value;
   const canCreate = canCreateWork(member.role);
   return (
     <PageFrame title={client.name} nav={nav()}>
@@ -95,6 +104,15 @@ export async function ClientScreen({ id }: { id: string }) {
           )}
         </section>
       </FirmBody>
+    </PageFrame>
+  );
+}
+
+/** A client page whose read failed. The title never names the client. */
+export function ClientLoadError() {
+  return (
+    <PageFrame title="Client" nav={nav()}>
+      <FirmLoadError line="Couldn't load this client." />
     </PageFrame>
   );
 }

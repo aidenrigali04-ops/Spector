@@ -2,6 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { FOCUS_RING } from "@/components/ui/scope";
+import { RetryButton } from "./retry-button";
 
 /** The column a firm screen sits in, as History's. */
 export function FirmBody({ children }: { children: ReactNode }) {
@@ -21,6 +22,18 @@ export function FirmLoading({ line }: { line: string }) {
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
+      </div>
+    </FirmBody>
+  );
+}
+
+/** A firm screen whose read failed: what couldn't load, and Try again. */
+export function FirmLoadError({ line }: { line: string }) {
+  return (
+    <FirmBody>
+      <div role="alert" className="flex flex-col items-start gap-4 py-8">
+        <p className="text-body">{line}</p>
+        <RetryButton />
       </div>
     </FirmBody>
   );

@@ -5,6 +5,24 @@ import { SEED, type MemberRow } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+// A read can be made to fail, to show each screen's own error state.
+const failing = vi.hoisted(() => new Set<string>());
+vi.mock("@spector/db", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@spector/db")>();
+  const wrap =
+    <A extends unknown[], R>(name: string, fn: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> =>
+      failing.has(name) ? Promise.reject(new Error("database down")) : fn(...args);
+  return {
+    ...real,
+    listClients: wrap("listClients", real.listClients),
+    getClient: wrap("getClient", real.getClient),
+    listMatters: wrap("listMatters", real.listMatters),
+    getMatter: wrap("getMatter", real.getMatter),
+    listActivity: wrap("listActivity", real.listActivity),
+  };
+});
+
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, refresh: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -40,12 +58,13 @@ beforeAll(async () => {
 const { MatterList } = await import("./matter-list");
 const { MatterForm } = await import("./matter-form");
 const { ActivityList } = await import("./activity-list");
-const { TeamPanel } = await import("./team-panel");
+const { personName, TeamPanel } = await import("./team-panel");
 const { MattersScreen, MatterScreen, NewMatterScreen, MattersLoading, MatterLoading, MatterNotFound } = await import("./matter-screens");
 const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/matters/actions");
 
 beforeEach(() => {
   me = DANA;
+  failing.clear();
 });
 
 function form(fields: Record<string, string>): FormData {
@@ -204,7 +223,9 @@ describe("Matter page", () => {
     expect(html).toContain("Priya Natarajan");
     expect(html).toContain(">Add<");
     expect(html).toContain('aria-label="Remove Sam Reyes from the team"');
-    expect(html).toContain('aria-label="Remove Dana Okafor from the team"');
+    // The only lead has no Remove: the quiet line says why.
+    expect(html).not.toContain('aria-label="Remove Dana Okafor from the team"');
+    expect(html).toContain("A matter needs at least one lead.");
     expect(html).toContain("Save access");
   });
 
@@ -278,5 +299,144 @@ describe("team and access actions", () => {
     expect(await setAccessAction(undefined, form({ matterId: SEED.matters.contractDispute, access: "everyone" }))).toEqual({
       error: "You can't change this matter.",
     });
+  });
+});
+
+describe("team rows", () => {
+  it("offers Remove on every lead when there are two", () => {
+    const html = renderToString(
+      <TeamPanel
+        matterId={SEED.matters.contractDispute}
+        team={[
+          { id: SEED.people.dana, name: "Dana Okafor", role: "Owner", lead: true },
+          { id: SEED.people.sam, name: "Sam Reyes", role: "Attorney", lead: true },
+        ]}
+        candidates={[]}
+        canManage
+      />,
+    );
+    expect(html).toContain('aria-label="Remove Dana Okafor from the team"');
+    expect(html).toContain('aria-label="Remove Sam Reyes from the team"');
+    expect(html).not.toContain("A matter needs at least one lead.");
+  });
+
+  it("names a member with no profile name Unnamed member", () => {
+    expect(personName("")).toBe("Unnamed member");
+    expect(personName("  ")).toBe("Unnamed member");
+    expect(personName(null)).toBe("Unnamed member");
+    expect(personName("Sam Reyes")).toBe("Sam Reyes");
+  });
+
+  it("renders rows without ids, and same-named people, each once", () => {
+    const html = renderToString(
+      <TeamPanel
+        matterId={SEED.matters.contractDispute}
+        team={[
+          { name: "Unnamed member", role: "Staff", lead: false },
+          { name: "Unnamed member", role: "Staff", lead: false },
+        ]}
+        candidates={[]}
+        canManage={false}
+      />,
+    );
+    expect(html.match(/Unnamed member/g)).toHaveLength(2);
+    expect(html).not.toContain("Remove");
+  });
+});
+
+describe("walls on every surface", () => {
+  const ADMIN_ID = "5eed0000-0000-4000-8000-0000000ad111";
+  const ADMIN: MemberRow = { userId: ADMIN_ID, name: "Ari Admin", email: "ari@example.com", role: "admin", ...firm };
+
+  beforeAll(async () => {
+    const { localDbFromEnv } = await import("@/lib/local-db");
+    const db = (await localDbFromEnv(process.env))!;
+    await db.asServer(async (q) => {
+      await q.query(
+        `insert into auth.users (id, email, raw_user_meta_data) values ($1, 'ari@example.com', jsonb_build_object('display_name', 'Ari Admin'))
+         on conflict (id) do nothing`,
+        [ADMIN_ID],
+      );
+      await q.query(
+        "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin') on conflict do nothing",
+        [SEED.firmId, ADMIN_ID],
+      );
+    });
+  }, 60_000);
+
+  it("Priya can't open the walled matter's activity trail", async () => {
+    me = PRIYA;
+    const { listActivity } = await import("@spector/db");
+    const { localDbFromEnv } = await import("@/lib/local-db");
+    const db = (await localDbFromEnv(process.env))!;
+    expect(await listActivity(db, PRIYA, SEED.matters.ridgewayAcquisition)).toEqual([]);
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
+  });
+
+  it("a matter for a client the attorney can't read answers exactly like a missing client", async () => {
+    me = DANA;
+    const { createClientAction } = await import("@/app/clients/actions");
+    const data = new FormData();
+    data.set("name", "Northgate Salvage Ltd.");
+    data.set("kind", "organization");
+    const clientId = String(await createClientAction(undefined, data).catch((e: Error) => e.message)).replace("redirect:/clients/", "");
+    await createMatterAction(undefined, form({ name: "Northgate salvage claim", clientId, access: "walled" })).catch(() => {});
+    me = SAM;
+    const unreadable = await createMatterAction(undefined, form({ name: "Probe", clientId, access: "team" }));
+    const missing = await createMatterAction(undefined, form({ name: "Probe", clientId: "5eed0000-0000-4000-8000-0000000c11ff", access: "team" }));
+    expect(unreadable).toEqual(missing);
+    expect(unreadable).toEqual({ error: "Choose a client.", field: "client" });
+  });
+
+  it("an attorney off a team-only matter gets not-found", async () => {
+    const id = await newMatter(DANA, "Bellhaven board minutes", "team");
+    me = SAM;
+    await expect(MatterScreen({ id })).rejects.toThrow("not-found");
+  });
+
+  it("an admin sees a team-only matter they are off, but not a walled one", async () => {
+    const teamOnly = await newMatter(DANA, "Bellhaven payroll audit", "team");
+    me = ADMIN;
+    expect(renderToString(await MatterScreen({ id: teamOnly }))).toContain("Bellhaven payroll audit</h1>");
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
+  });
+});
+
+describe("a failed read", () => {
+  beforeEach(() => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    return () => quiet.mockRestore();
+  });
+
+  it("Matters says it couldn't load them, with Try again", async () => {
+    failing.add("listMatters");
+    const html = renderToString(await MattersScreen());
+    expect(html).toContain("Matters</h1>");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Couldn&#x27;t load matters.");
+    expect(html).toContain("Try again");
+  });
+
+  it("a matter page says it couldn't load it, never naming it, and the same for any id", async () => {
+    failing.add("getMatter");
+    const html = renderToString(await MatterScreen({ id: SEED.matters.contractDispute }));
+    expect(html).toContain("Matter</h1>");
+    expect(html).toContain("Couldn&#x27;t load this matter.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("contract dispute");
+    me = PRIYA;
+    const walled = renderToString(await MatterScreen({ id: SEED.matters.ridgewayAcquisition }));
+    const missing = renderToString(await MatterScreen({ id: "5eed0000-0000-4000-8000-00000000a7ff" }));
+    expect(walled).toBe(missing);
+  });
+
+  it("a failed activity read is the same error state", async () => {
+    failing.add("listActivity");
+    expect(renderToString(await MatterScreen({ id: SEED.matters.contractDispute }))).toContain("Couldn&#x27;t load this matter.");
+  });
+
+  it("with the database working, a walled matter is still plain not-found", async () => {
+    me = PRIYA;
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
   });
 });

@@ -7,7 +7,7 @@ export function ActivityList({ rows }: { rows: readonly ActivityRow[] }) {
   return (
     <ul className="flex flex-col border-t border-border">
       {rows.map((a) => (
-        <li key={a.id} className="flex flex-col gap-0.5 border-b border-border px-3 py-3">
+        <li key={a.id} className="flex flex-col gap-1 border-b border-border px-3 py-3">
           <span className="text-small break-words">{activityLine(a)}</span>
           <time dateTime={a.at} className="text-caption text-muted-foreground">
             {activityTime(a.at)}

@@ -5,15 +5,15 @@ import { notFound } from "next/navigation";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
 import { navFeatures } from "@/lib/checks-server";
-import { firmContext } from "@/lib/firm";
+import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
-import { FirmBody, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
+import { FirmBody, FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { MatterForm } from "./matter-form";
 import { MatterList } from "./matter-list";
-import { TeamPanel, type TeamRow } from "./team-panel";
+import { personName, TeamPanel, type TeamRow } from "./team-panel";
 
 /**
  * The Matters screens, for the pages under app/matters. Each reads as the signed-in member; a matter the
@@ -24,12 +24,16 @@ const nav = () => navFeatures(process.env);
 
 export async function MattersScreen() {
   const { db, member } = await firmContext();
-  const matters = await listMatters(db, member);
+  const matters = await tryLoad(() => listMatters(db, member));
   return (
     <PageFrame title="Matters" nav={nav()}>
-      <FirmBody>
-        <MatterList matters={matters} canCreate={canCreateWork(member.role)} />
-      </FirmBody>
+      {matters.ok ? (
+        <FirmBody>
+          <MatterList matters={matters.value} canCreate={canCreateWork(member.role)} />
+        </FirmBody>
+      ) : (
+        <FirmLoadError line="Couldn't load matters." />
+      )}
     </PageFrame>
   );
 }
@@ -61,20 +65,27 @@ export async function NewMatterScreen({ clientId }: { clientId: string | undefin
 
 export async function MatterScreen({ id }: { id: string }) {
   const { db, member } = await firmContext();
-  const matter = await getMatter(db, member, id);
-  if (!matter) notFound();
-  const [activity, people] = await Promise.all([
-    listActivity(db, member, matter.id, 50),
-    matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
-  ]);
+  const loaded = await tryLoad(async () => {
+    const matter = await getMatter(db, member, id);
+    if (!matter) return null;
+    const [activity, people] = await Promise.all([
+      listActivity(db, member, matter.id, 50),
+      matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
+    ]);
+    return { matter, activity, people };
+  });
+  if (!loaded.ok) return <MatterLoadError />;
+  // Walled, missing or a bad id: the same not-found.
+  if (!loaded.value) notFound();
+  const { matter, activity, people } = loaded.value;
   const onTeam = new Set(matter.team.map((t) => t.userId));
   const team: TeamRow[] = matter.team.map((t) => ({
     ...(matter.canManage ? { id: t.userId } : {}),
-    name: t.name,
+    name: personName(t.name),
     role: FIRM_ROLE_LABELS[t.role],
     lead: t.teamRole === "lead",
   }));
-  const candidates = people.filter((p) => !onTeam.has(p.userId)).map((p) => ({ id: p.userId, name: p.name }));
+  const candidates = people.filter((p) => !onTeam.has(p.userId)).map((p) => ({ id: p.userId, name: personName(p.name) }));
   return (
     <PageFrame title={matter.name} nav={nav()}>
       <FirmBody>
@@ -101,6 +112,15 @@ export async function MatterScreen({ id }: { id: string }) {
           <ActivityList rows={activity} />
         </section>
       </FirmBody>
+    </PageFrame>
+  );
+}
+
+/** A matter page whose read failed. The title never names the matter. */
+export function MatterLoadError() {
+  return (
+    <PageFrame title="Matter" nav={nav()}>
+      <FirmLoadError line="Couldn't load this matter." />
     </PageFrame>
   );
 }

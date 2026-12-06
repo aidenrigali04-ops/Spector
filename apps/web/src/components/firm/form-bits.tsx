@@ -29,7 +29,7 @@ export function RadioRow({
   defaultChecked?: boolean;
 }) {
   return (
-    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-3 py-2.5 transition-colors hover:bg-accent">
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-3 py-3 transition-colors hover:bg-accent">
       <input
         type="radio"
         name={name}
@@ -37,7 +37,7 @@ export function RadioRow({
         defaultChecked={defaultChecked}
         className={cn("mt-0.5 size-4 shrink-0 accent-primary", FOCUS_RING)}
       />
-      <span className="flex flex-col gap-0.5">
+      <span className="flex flex-col gap-1">
         <span className="text-small font-medium">{label}</span>
         {use ? <span className="text-caption text-muted-foreground">{use}</span> : null}
       </span>

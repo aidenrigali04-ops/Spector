@@ -7,6 +7,11 @@ import { FIELD_CLASSES } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { FieldError, LABEL } from "./form-bits";
 
+/** A person's name as the team shows it; a member with no profile name is "Unnamed member". */
+export function personName(name: string | null | undefined): string {
+  return name?.trim() || "Unnamed member";
+}
+
 /** A team row as the browser gets it: the id only when the member can manage the team. */
 export interface TeamRow {
   id?: string;
@@ -35,19 +40,23 @@ export function TeamPanel({
   const [removed, removeAction, removing] = useActionState(removeFromTeamAction, initialError ? { error: initialError } : undefined);
   const [added, addAction, adding] = useActionState(addToTeamAction, undefined);
   const error = removed?.error ?? added?.error;
+  // The only lead can't be removed (the database refuses it), so their row offers no Remove.
+  const soleLead = team.filter((p) => p.lead).length === 1;
   return (
     <div className="flex flex-col gap-4">
       <ul className="flex flex-col border-t border-border">
-        {team.map((p) => (
-          <li key={p.id ?? p.name} className="flex min-h-11 items-center justify-between gap-4 border-b border-border px-3 py-2">
-            <span className="flex min-w-0 flex-col gap-0.5">
+        {team.map((p, i) => (
+          <li key={p.id ?? `${i}:${p.name}`} className="flex min-h-11 items-center justify-between gap-4 border-b border-border px-3 py-2">
+            <span className="flex min-w-0 flex-col gap-1">
               <span className="text-small font-medium break-words">{p.name}</span>
               <span className="text-caption text-muted-foreground">
                 {p.role}
                 {p.lead ? " · Lead" : null}
               </span>
             </span>
-            {canManage && p.id ? (
+            {canManage && p.id && p.lead && soleLead ? (
+              <span className="text-caption text-muted-foreground">A matter needs at least one lead.</span>
+            ) : canManage && p.id ? (
               <form action={removeAction}>
                 <input type="hidden" name="matterId" value={matterId} />
                 <input type="hidden" name="userId" value={p.id} />

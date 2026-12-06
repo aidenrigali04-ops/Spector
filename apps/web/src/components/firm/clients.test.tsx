@@ -5,6 +5,24 @@ import { SEED, type MemberRow } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+// A read can be made to fail, to show each screen's own error state.
+const failing = vi.hoisted(() => new Set<string>());
+vi.mock("@spector/db", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@spector/db")>();
+  const wrap =
+    <A extends unknown[], R>(name: string, fn: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> =>
+      failing.has(name) ? Promise.reject(new Error("database down")) : fn(...args);
+  return {
+    ...real,
+    listClients: wrap("listClients", real.listClients),
+    getClient: wrap("getClient", real.getClient),
+    listMatters: wrap("listMatters", real.listMatters),
+    getMatter: wrap("getMatter", real.getMatter),
+    listActivity: wrap("listActivity", real.listActivity),
+  };
+});
+
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, refresh: () => {} }));
 vi.mock("next/navigation", () => ({
@@ -46,6 +64,7 @@ const { createClientAction } = await import("@/app/clients/actions");
 
 beforeEach(() => {
   me = DANA;
+  failing.clear();
 });
 
 function form(fields: Record<string, string>): FormData {
@@ -213,5 +232,44 @@ describe("Client page", () => {
     expect(html).toContain("This client wasn&#x27;t found");
     expect(html).toContain('href="/clients"');
     expect(html).toContain(">Clients<");
+  });
+});
+
+describe("a failed read", () => {
+  beforeEach(() => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    return () => quiet.mockRestore();
+  });
+
+  it("Clients says it couldn't load them, with Try again", async () => {
+    failing.add("listClients");
+    const html = renderToString(await ClientsScreen());
+    expect(html).toContain("Clients</h1>");
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Couldn&#x27;t load clients.");
+    expect(html).toContain("Try again");
+  });
+
+  it("a client page says it couldn't load it, never naming it, and the same for any id", async () => {
+    failing.add("getClient");
+    const html = renderToString(await ClientScreen({ id: SEED.clients.bellhaven }));
+    expect(html).toContain("Client</h1>");
+    expect(html).toContain("Couldn&#x27;t load this client.");
+    expect(html).toContain("Try again");
+    expect(html).not.toContain("Bellhaven");
+    me = PRIYA;
+    const walled = renderToString(await ClientScreen({ id: SEED.clients.ridgeway }));
+    const missing = renderToString(await ClientScreen({ id: "5eed0000-0000-4000-8000-0000000c11ff" }));
+    expect(walled).toBe(missing);
+  });
+
+  it("a failed matters read on a client page is the same error state", async () => {
+    failing.add("listMatters");
+    expect(renderToString(await ClientScreen({ id: SEED.clients.bellhaven }))).toContain("Couldn&#x27;t load this client.");
+  });
+
+  it("with the database working, a walled client is still plain not-found", async () => {
+    me = PRIYA;
+    await expect(ClientScreen({ id: SEED.clients.ridgeway })).rejects.toThrow("not-found");
   });
 });

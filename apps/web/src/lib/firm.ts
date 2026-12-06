@@ -15,3 +15,17 @@ export async function firmContext(env: Record<string, string | undefined> = proc
   if (!db) notFound();
   return { db, member };
 }
+
+/**
+ * A firm screen's read, with a failure kept apart from "not found": the caller shows its own error state.
+ * Only database work goes in `load`; `notFound()` is decided by the caller from the value, so a walled id
+ * is never mistaken for a failure.
+ */
+export async function tryLoad<T>(load: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false }> {
+  try {
+    return { ok: true, value: await load() };
+  } catch (err) {
+    console.error("Firm screen read failed", err);
+    return { ok: false };
+  }
+}
