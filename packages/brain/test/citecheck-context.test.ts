@@ -267,3 +267,34 @@ describe("caseNameBefore: R41", () => {
     expect(nameOf("The court in Smith v. Jones relied on Ex parte Wisner, 203 U.S. 449 (1906).", "203 U.S.")).toBeNull();
   });
 });
+
+describe("caseNameBefore: openers with a lowercase word inside (R41a)", () => {
+  const nameOf = (doc: string) => caseNameBefore(doc, doc.indexOf("410 U.S."))?.name ?? null;
+
+  it("drops an opener that holds an institution or role noun", () => {
+    for (const lead of [
+      "The Court of Appeals in",
+      "The Court of Appeals for the Ninth Circuit in",
+      "The State Legislature in",
+      "The majority in",
+      "The Government relies on",
+      "Judge Smith in",
+    ]) {
+      const doc = `The rule is clear. ${lead} Roe v. Wade, 410 U.S. 113 (1973), supports this.`;
+      // "relies" is a lowercase verb, so that name starts after it by itself.
+      expect(nameOf(doc), lead).toBe("Roe v. Wade");
+    }
+  });
+
+  it("keeps a party that merely has a preposition inside it", () => {
+    expect(nameOf("The rule is clear. Bank in Illinois v. Smith, 410 U.S. 113 (1973).")).toBe("Bank in Illinois v. Smith");
+    expect(nameOf("The rule is clear. Opals on Ice Lingerie v. Smith, 410 U.S. 113 (1973).")).toBe("Opals on Ice Lingerie v. Smith");
+  });
+
+  it("drops a leading lead-in word, but never leaves only a generic word", () => {
+    expect(nameOf("The rule is clear. Moreover Roe v. Wade, 410 U.S. 113 (1973).")).toBe("Roe v. Wade");
+    expect(nameOf("The rule is clear. Rejecting Roe v. Wade, 410 U.S. 113 (1973).")).toBe("Roe v. Wade");
+    expect(nameOf("The rule is clear. Reading Co. v. Wade, 410 U.S. 113 (1973).")).toBe("Reading Co. v. Wade");
+    expect(nameOf("The rule is clear. First National Bank v. Wade, 410 U.S. 113 (1973).")).toBe("First National Bank v. Wade");
+  });
+});

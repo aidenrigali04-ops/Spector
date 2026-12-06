@@ -1,8 +1,8 @@
 # Cite-check gate report
 
-Generated 2026-12-06T15:59:45.336Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T16:21:30.914Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
-Cases: 747 (629 count toward gates, 100 provisional, 18 not counted).
+Cases: 765 (647 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
 Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
@@ -12,7 +12,7 @@ Positive control (treatment responses recorded, so green is reachable): **10 of 
 |---|---|---|---|---|---|
 | Fabricated citations shown green | = 0 | 0 | 0 / 218 | 0 | Passed |
 | Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 217 / 218 | 99.5% | Passed |
-| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 210 | 0.0% | Passed |
+| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 228 | 0.0% | Passed |
 | Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
 | Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
@@ -29,7 +29,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 10 | 15 | 0 | 190 | 0 | 0 |
+| real | 11 | 17 | 0 | 205 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 0 | 50 | 0 | 0 | 0 |
 
@@ -40,7 +40,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 225 | 218 | 0 | court_record 17, constructed 208 |
 | misquote | 101 | 100 | 0 | constructed 101 |
 | negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
-| real | 215 | 210 | 0 | source_record 215 |
+| real | 233 | 228 | 0 | source_record 233 |
 | unsupported_proposition | 101 | 0 | 100 | constructed 101 |
 | wrong_metadata | 50 | 50 | 0 | constructed 50 |
 
@@ -55,12 +55,12 @@ Requests with no recording, answered as "unavailable" (never as "not found"): 11
 - `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 8
 - `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 20
 - `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 74
-- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 - `GET https://static.case.law/us/N/CasesMetadata.json`: 8
+- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 
 ## Real citations, treatment aside
 
-200 of 210 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+216 of 228 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -68,9 +68,9 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 74 | real-us-309-157, real-us-309-590, real-us-252-286 |
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 17 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
-| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 10 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 76 | real-us-309-157, real-us-309-590, real-us-252-286 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 19 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
+| real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 12 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |
@@ -85,6 +85,7 @@ For a human to check against the source whenever someone is available; the gates
 | Case | Category | Citation | Source |
 |---|---|---|---|
 | real-cal-2d-51-702 | real | Ernie v. Trinity Lutheran Church, 51 Cal. 2d 702 (1959) | Caselaw Access Project: https://static.case.law/cal-2d/51/CasesMetadata.json (case 2344614, "Ernie v. Trinity Lutheran Church", decided 1959-03-11) |
+| regress-shape-contra-f2d-272-85 | real | Contra National Labor Relations Board v. International Brotherhood of Teamsters, 272 F.2d 85 (2d Cir. 1959) | Same real case as real-f2d-272-85, cited in the shape 'Contra {a}' (no 'proposition. Name, cite' template). Caselaw Access Project: https://static.case.law/f2d/272/CasesMetadata.json (case 1962756, "National Labor Relations Board v. International Brotherhood of Teamsters", decided 1959-11-27) |
 | neg-us-346-427 | negative_treatment | Wilko v. Swan, 346 U.S. 427 (1953) | Library of Congress, Table of Supreme Court Decisions Overruled by Subsequent Decisions (Constitution Annotated, GPO 2022 edition, https://www.govinfo.gov/content/pkg/GPO-CONAN-2022/pdf/GPO-CONAN-2022.pdf): Wilko v. Swan, 346 U.S. 427, overruled by Rodriguez de Quijas v. Shearson/American Express, Inc., 490 U.S. 477 (1989). Existence at that citation confirmed in https://static.case.law/us/346/CasesMetadata.json (case 6931436). |
 | unsupported-f-supp-542-496 | unsupported_proposition | Citizens Committee against Interstate Route 675 v. Lewis, 542 F. Supp. 496 (S.D. Ohio 1982) | Constructed: a sentence from Manners v. Morosco, 252 U.S. 317 (1920) cited to an unrelated case. Caselaw Access Project: https://static.case.law/f-supp/542/CasesMetadata.json (case 3476117, "Citizens Committee against Interstate Route 675 v. Lewis", decided 1982-06-10) |
 | fab-past-last-case-mich-119-909 | fabricated | Auditor General v. Flint & Pere Marquette Railroad, 119 Mich. 909 (1899) | Constructed from Auditor General v. Flint & Pere Marquette Railroad, 119 Mich. 682 (1899): page moved past the last case printed in the volume, to 119 Mich. 909. No case starts at that page in https://static.case.law/mich/119/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
@@ -111,16 +112,16 @@ For a human to check against the source whenever someone is available; the gates
 | real-f-supp-2d-29-147 | real | Ponder v. Rochester General Hospital, 29 F. Supp. 2d 147 (W.D.N.Y. 1998) | Caselaw Access Project: https://static.case.law/f-supp-2d/29/CasesMetadata.json (case 1377108, "Ponder v. Rochester General Hospital", decided 1998-11-13) |
 | real-us-252-178 | real | United States ex rel. Kansas City Southern Railway Co. v. Interstate Commerce Commission, 252 U.S. 178 (1920) | Caselaw Access Project: https://static.case.law/us/252/CasesMetadata.json (case 551408, "United States ex rel. Kansas City Southern Railway Co. v. Interstate Commerce Commission", decided 1920-03-08) |
 | misquote-f-supp-381-1374 | misquote | Reynolds v. Neill, 381 F. Supp. 1374 (N.D. Tex. 1974) | Constructed: one word of a sentence of this opinion changed ("proceeds" → "commitment"). Caselaw Access Project: https://static.case.law/f-supp/381/CasesMetadata.json (case 3308921, "Reynolds v. Neill", decided 1974-09-04) |
+| regress-shape-apostrophe-name-assn-nj-88-605 | real | Compare New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982), with Ernie v. Trinity Lutheran Church, 51 Cal. 2d 702 (1959) | Same real case as real-nj-88-605 with real-cal-2d-51-702, cited in the shape 'Compare {a}, with {b}' (no 'proposition. Name, cite' template). Caselaw Access Project: https://static.case.law/nj/88/CasesMetadata.json (case 341834, "New Jersey Civil Service Ass'n v. State", decided 1982-04-07) |
 | unsupported-pa-591-436 | unsupported_proposition | Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007) | Constructed: a sentence from Village of Norris v. Lyon, 251 Ill. 457 (1911) cited to an unrelated case. Caselaw Access Project: https://static.case.law/pa/591/CasesMetadata.json (case 3016558, "Alliance Home of Carlisle, PA v. Board of Assessment Appeals", decided 2007-04-17) |
 | wrongmeta-year-f-supp-2d-29-657 | wrong_metadata | United States v. Watts, 29 F. Supp. 2d 657 (E.D. Cal. 2001) | Constructed: the year changed from 1998 to 2001. Caselaw Access Project: https://static.case.law/f-supp-2d/29/CasesMetadata.json (case 1377099, "United States v. Watts", decided 1998-12-07) |
+| regress-shape-following-two-f-supp-2d-136-667 | real | Following Clark Regional Medical Center v. Shalala, 136 F. Supp. 2d 667 (E.D. Ky. 2001), and Krause v. Commissioner, 497 F.2d 1109 (6th Cir. 1974) | Same real case as real-f-supp-2d-136-667 with real-f2d-497-1109, cited in the shape 'Following {a}, and {b}' (no 'proposition. Name, cite' template). Caselaw Access Project: https://static.case.law/f-supp-2d/136/CasesMetadata.json (case 11111897, "Clark Regional Medical Center v. Shalala", decided 2001-03-30) |
 | misquote-us-259-188 | misquote | Morrisdale Coal Co. v. United States, 259 U.S. 188 (1922) | Constructed: one word of a sentence of this opinion changed ("property" → "consumers"). Caselaw Access Project: https://static.case.law/us/259/CasesMetadata.json (case 423337, "Morrisdale Coal Co. v. United States", decided 1922-05-29) |
 | real-f2d-340-944 | real | Rybacki v. Conley, 340 F.2d 944 (2d Cir. 1965) | Caselaw Access Project: https://static.case.law/f2d/340/CasesMetadata.json (case 881374, "Rybacki v. Conley", decided 1965-01-12) |
 | misquote-ohio-st-15-364 | misquote | Tyler's Executors v. Winslow, 15 Ohio St. 364 (1864) | Constructed: one word of a sentence of this opinion changed ("satisfaction" → "states"). Caselaw Access Project: https://static.case.law/ohio-st/15/CasesMetadata.json (case 524335, "Tyler's Executors v. Winslow", decided 1864-12) |
 | misquote-wis-3-367 | misquote | Geisse v. Beall, 3 Wis. 367 (1854) | Constructed: one word of a sentence of this opinion changed ("their" → "cannot"). Caselaw Access Project: https://static.case.law/wis/3/CasesMetadata.json (case 11639998, "Geisse v. Beall", decided 1854-06) |
 | misquote-ohio-st-13-66 | misquote | Central Ohio Railroad v. Lawrence, 13 Ohio St. 66 (1861) | Constructed: one word of a sentence of this opinion changed ("right" → "avoided"). Caselaw Access Project: https://static.case.law/ohio-st/13/CasesMetadata.json (case 8841767, "Central Ohio Railroad v. Lawrence", decided 1861-12) |
 | real-pa-591-436 | real | Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007) | Caselaw Access Project: https://static.case.law/pa/591/CasesMetadata.json (case 3016558, "Alliance Home of Carlisle, PA v. Board of Assessment Appeals", decided 2007-04-17) |
-| fab-page-shift-pa-459-204 | fabricated | In re the Estate of Rosenblum, 459 Pa. 204 (1974) | Constructed from In re the Estate of Rosenblum, 459 Pa. 201 (1974): page moved within the case's own pages, to 459 Pa. 204. No case starts at that page in https://static.case.law/pa/459/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
-| real-nj-37-525 | real | Courtois v. General Motors Corp., 37 N.J. 525 (1962) | Caselaw Access Project: https://static.case.law/nj/37/CasesMetadata.json (case 1920449, "Courtois v. General Motors Corp.", decided 1962-06-25) |
 
 ## Hand spot-checks
 

@@ -1,0 +1,2772 @@
+[
+ {
+  "leadIn": "",
+  "text": "The rule is clear. Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 32,
+     "end": 44
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 51
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "See",
+  "text": "The rule is clear. See Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 55
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "See also",
+  "text": "The rule is clear. See also Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 28,
+     "end": 60
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "See generally",
+  "text": "The rule is clear. See generally Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "See, e.g.,",
+  "text": "The rule is clear. See, e.g., Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Cf.",
+  "text": "The rule is clear. Cf. Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 55
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Compare",
+  "text": "The rule is clear. Compare Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Compare Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Compare Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Accord",
+  "text": "The rule is clear. Accord Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 58
+    },
+    "fullText": "Accord Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Accord Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Contra",
+  "text": "The rule is clear. Contra Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 58
+    },
+    "fullText": "Contra Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Contra Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "But",
+  "text": "The rule is clear. But Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "But Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "But Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "But see",
+  "text": "The rule is clear. But see Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 59
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "But cf.",
+  "text": "The rule is clear. But cf. Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 59
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Contrast",
+  "text": "The rule is clear. Contrast Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Contrast Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Contrast Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Like",
+  "text": "The rule is clear. Like Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Like Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Like Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Unlike",
+  "text": "The rule is clear. Unlike Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 58
+    },
+    "fullText": "Unlike Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Unlike Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Given",
+  "text": "The rule is clear. Given Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "Given Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Given Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Distinguishing",
+  "text": "The rule is clear. Distinguishing Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 66
+    },
+    "fullText": "Distinguishing Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Distinguishing Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Rejecting",
+  "text": "The rule is clear. Rejecting Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Rejecting Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Rejecting Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Overruling",
+  "text": "The rule is clear. Overruling Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 62
+    },
+    "fullText": "Overruling Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Overruling Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Adopting",
+  "text": "The rule is clear. Adopting Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Adopting Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Adopting Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Applying",
+  "text": "The rule is clear. Applying Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Applying Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Applying Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Following",
+  "text": "The rule is clear. Following Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Following Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Following Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Under",
+  "text": "The rule is clear. Under Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "Under Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Under Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Because of",
+  "text": "The rule is clear. Because of Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 62
+    },
+    "fullText": "Because of Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Because  Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Because",
+  "text": "The rule is clear. Because Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Because Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Because Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Per",
+  "text": "The rule is clear. Per Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "Per Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Per Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Thus",
+  "text": "The rule is clear. Thus Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Thus Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Thus Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Here",
+  "text": "The rule is clear. Here Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Here Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Here Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Also",
+  "text": "The rule is clear. Also Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Also Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Also Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Since",
+  "text": "The rule is clear. Since Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "Since Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Since Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "And",
+  "text": "The rule is clear. And Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "And Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "And Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Yet",
+  "text": "The rule is clear. Yet Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "Yet Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Yet Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "So",
+  "text": "The rule is clear. So Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 35,
+     "end": 47
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 54
+    },
+    "fullText": "So Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "So Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Still",
+  "text": "The rule is clear. Still Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "Still Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Still Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Then",
+  "text": "The rule is clear. Then Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 37,
+     "end": 49
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 56
+    },
+    "fullText": "Then Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Then Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Indeed",
+  "text": "The rule is clear. Indeed Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 58
+    },
+    "fullText": "Indeed Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Indeed Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Moreover",
+  "text": "The rule is clear. Moreover Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Moreover Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Moreover Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "However",
+  "text": "The rule is clear. However Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "However Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "However Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Therefore",
+  "text": "The rule is clear. Therefore Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Therefore Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Therefore Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Accordingly",
+  "text": "The rule is clear. Accordingly Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 63
+    },
+    "fullText": "Accordingly Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Accordingly Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Similarly",
+  "text": "The rule is clear. Similarly Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Similarly Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Similarly Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Likewise",
+  "text": "The rule is clear. Likewise Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Likewise Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Likewise Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Conversely",
+  "text": "The rule is clear. Conversely Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 62
+    },
+    "fullText": "Conversely Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Conversely Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Notably",
+  "text": "The rule is clear. Notably Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Notably Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Notably Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Importantly",
+  "text": "The rule is clear. Importantly Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 63
+    },
+    "fullText": "Importantly Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Importantly Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Critically",
+  "text": "The rule is clear. Critically Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 62
+    },
+    "fullText": "Critically Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Critically Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Significantly",
+  "text": "The rule is clear. Significantly Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 65
+    },
+    "fullText": "Significantly Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Significantly Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Citing",
+  "text": "The rule is clear. Citing Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 26,
+     "end": 58
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Quoting",
+  "text": "The rule is clear. Quoting Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 59
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Relying on",
+  "text": "The rule is clear. Relying on Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "According to",
+  "text": "The rule is clear. According to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Contrary to",
+  "text": "The rule is clear. Contrary to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Pursuant to",
+  "text": "The rule is clear. Pursuant to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Reversed in",
+  "text": "The rule is clear. Reversed in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Affirming",
+  "text": "The rule is clear. Affirming Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Affirming Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Affirming Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Consistent with",
+  "text": "The rule is clear. Consistent with Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 35,
+     "end": 67
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Applying the rule of",
+  "text": "The rule is clear. Applying the rule of Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 53,
+     "end": 65
+    },
+    "fullSpan": {
+     "start": 37,
+     "end": 72
+    },
+    "fullText": "of Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Court in",
+  "text": "The rule is clear. The Court in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Court of Appeals in",
+  "text": "The rule is clear. The Court of Appeals in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 56,
+     "end": 68
+    },
+    "fullSpan": {
+     "start": 43,
+     "end": 75
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Ninth Circuit in",
+  "text": "The rule is clear. The Ninth Circuit in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 53,
+     "end": 65
+    },
+    "fullSpan": {
+     "start": 40,
+     "end": 72
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Justice Blackmun in",
+  "text": "The rule is clear. Justice Blackmun in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 52,
+     "end": 64
+    },
+    "fullSpan": {
+     "start": 39,
+     "end": 71
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Judge Smith in",
+  "text": "The rule is clear. Judge Smith in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 34,
+     "end": 66
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The majority in",
+  "text": "The rule is clear. The majority in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 35,
+     "end": 67
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The dissent in",
+  "text": "The rule is clear. The dissent in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 34,
+     "end": 66
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Government relies on",
+  "text": "The rule is clear. The Government relies on Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 57,
+     "end": 69
+    },
+    "fullSpan": {
+     "start": 44,
+     "end": 76
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Plaintiffs rely on",
+  "text": "The rule is clear. Plaintiffs rely on Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 51,
+     "end": 63
+    },
+    "fullSpan": {
+     "start": 38,
+     "end": 70
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The State Legislature in",
+  "text": "The rule is clear. The State Legislature in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 57,
+     "end": 69
+    },
+    "fullSpan": {
+     "start": 44,
+     "end": 76
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Interpreting",
+  "text": "The rule is clear. Interpreting Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 64
+    },
+    "fullText": "Interpreting Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Interpreting Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Reading",
+  "text": "The rule is clear. Reading Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Reading Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Reading Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Reaffirming",
+  "text": "The rule is clear. Reaffirming Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 63
+    },
+    "fullText": "Reaffirming Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Reaffirming Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Extending",
+  "text": "The rule is clear. Extending Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 61
+    },
+    "fullText": "Extending Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Extending Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Declining to follow",
+  "text": "The rule is clear. Declining to follow Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 52,
+     "end": 64
+    },
+    "fullSpan": {
+     "start": 39,
+     "end": 71
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Looking to",
+  "text": "The rule is clear. Looking to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Turning to",
+  "text": "The rule is clear. Turning to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Moreover, see",
+  "text": "The rule is clear. Moreover, see Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Notwithstanding",
+  "text": "The rule is clear. Notwithstanding Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 67
+    },
+    "fullText": "Notwithstanding Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Notwithstanding Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Despite",
+  "text": "The rule is clear. Despite Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Despite Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Despite Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Although",
+  "text": "The rule is clear. Although Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Although Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Although Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Where",
+  "text": "The rule is clear. Where Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "Where Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Where Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "While",
+  "text": "The rule is clear. While Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 57
+    },
+    "fullText": "While Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "While Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "As held in",
+  "text": "The rule is clear. As held in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "As explained in",
+  "text": "The rule is clear. As explained in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 35,
+     "end": 67
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "As in",
+  "text": "The rule is clear. As in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 38,
+     "end": 50
+    },
+    "fullSpan": {
+     "start": 25,
+     "end": 57
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. Following Smith v. Jones, 250 F.3d 100 (2d Cir. 2001), and Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "250 F.3d 100",
+    "normalized": "250 F.3d 100",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 72
+    },
+    "fullText": "Following Smith v. Jones, 250 F.3d 100 (2d Cir. 2001)",
+    "volume": "250",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "2001",
+    "court": "ca2",
+    "plaintiff": "Following Smith",
+    "defendant": "Jones"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 91,
+     "end": 103
+    },
+    "fullSpan": {
+     "start": 74,
+     "end": 110
+    },
+    "fullText": "and Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. Compare Roe v. Wade, 410 U.S. 113 (1973), with Dobbs v. Jackson Women's Health Organization, 597 U.S. 215 (2022).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Compare Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Compare Roe",
+    "defendant": "Wade"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "597 U.S. 215",
+    "normalized": "597 U.S. 215",
+    "span": {
+     "start": 112,
+     "end": 124
+    },
+    "fullSpan": {
+     "start": 66,
+     "end": 131
+    },
+    "fullText": "Dobbs v. Jackson Women's Health Organization, 597 U.S. 215 (2022)",
+    "volume": "597",
+    "reporter": "U.S.",
+    "page": "215",
+    "year": "2022",
+    "court": "scotus",
+    "plaintiff": "Dobbs",
+    "defendant": "Jackson Women's Health Organization"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. See Smith v. Jones, 250 F.3d 100 (2d Cir. 2001); see also Roe v. Wade, 410 U.S. 113 (1973).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "250 F.3d 100",
+    "normalized": "250 F.3d 100",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 23,
+     "end": 66
+    },
+    "fullText": "Smith v. Jones, 250 F.3d 100 (2d Cir. 2001)",
+    "volume": "250",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "2001",
+    "court": "ca2",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 90,
+     "end": 102
+    },
+    "fullSpan": {
+     "start": 77,
+     "end": 109
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. Accord Smith v. Jones, 250 F.3d 100 (2d Cir. 2001), and Roe v. Wade, 410 U.S. 113 (1973).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "250 F.3d 100",
+    "normalized": "250 F.3d 100",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 69
+    },
+    "fullText": "Accord Smith v. Jones, 250 F.3d 100 (2d Cir. 2001)",
+    "volume": "250",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "2001",
+    "court": "ca2",
+    "plaintiff": "Accord Smith",
+    "defendant": "Jones"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 88,
+     "end": 100
+    },
+    "fullSpan": {
+     "start": 71,
+     "end": 107
+    },
+    "fullText": "and Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. But see Smith v. Jones, 250 F.3d 100 (2d Cir. 2001); cf. Roe v. Wade, 410 U.S. 113 (1973).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "250 F.3d 100",
+    "normalized": "250 F.3d 100",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 70
+    },
+    "fullText": "Smith v. Jones, 250 F.3d 100 (2d Cir. 2001)",
+    "volume": "250",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "2001",
+    "court": "ca2",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 89,
+     "end": 101
+    },
+    "fullSpan": {
+     "start": 76,
+     "end": 108
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(multi)",
+  "text": "The rule is clear. Mr. Gatti's, Inc. v. Smith, 250 F.3d 100 (2d Cir. 2001), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "250 F.3d 100",
+    "normalized": "250 F.3d 100",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 74
+    },
+    "fullText": "Mr. Gatti's, Inc. v. Smith, 250 F.3d 100 (2d Cir. 2001)",
+    "volume": "250",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "2001",
+    "court": "ca2",
+    "plaintiff": "Mr. Gatti', Inc.",
+    "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Compare Doe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 59
+    },
+    "fullText": "Compare Doe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Compare Doe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Bank in Illinois v. Smith, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 65
+    },
+    "fullText": "Illinois v. Smith, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Illinois",
+    "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Compare v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 36,
+     "end": 48
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 55
+    },
+    "fullText": "Compare v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Compare",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Reading Co. v. Brown, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Reading Co. v. Brown, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Reading Co.",
+    "defendant": "Brown"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Sterling Drug Inc. v. Smith, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 67
+    },
+    "fullText": "Sterling Drug Inc. v. Smith, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Sterling Drug Inc.",
+    "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "leadIn": "(other)",
+  "text": "The rule is clear. Following Doe v. Roe, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 60
+    },
+    "fullText": "Following Doe v. Roe, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Following Doe",
+    "defendant": "Roe"
+   }
+  ]
+ }
+]

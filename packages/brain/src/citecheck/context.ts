@@ -283,25 +283,94 @@ const NAME_CONNECTORS = new Set([
 /** Lowercase connectors a name does not start with ("held that the Smith v. Jones"). */
 const LEADING_FILLER = new Set(["the", "of", "and", "for", "a", "an", "on", "in", "to", "at", "et", "against"]);
 
-/** Sentence-opening adverbs that take no comma ("Importantly Roe v. Wade"). A name never starts with one. */
-const OPENING_ADVERBS = new Set([
-  "importantly", "notably", "similarly", "accordingly", "finally", "specifically", "additionally",
-  "conversely", "likewise", "indeed", "moreover", "however", "furthermore", "therefore", "nevertheless",
-  "nonetheless", "meanwhile", "overall", "otherwise", "instead",
-]);
-
 /**
- * First words of a sentence-opening phrase that ends in "on" or "to" ("Relying on", "According to"). "in"
- * needs no such list: a capitalised run followed by a lowercase "in" and then a capitalised name is an
- * opener ("The Court in", "Justice Blackmun in", "Reversed in").
+ * First words of a sentence-opening phrase that ends in "on" or "to" ("Relying on", "According to"). Such a
+ * phrase is an opener only when it begins with one of these or holds a role noun (see `ROLE_NOUNS`).
  */
 const OPENER_FIRST_WORDS = new Set([
   "according", "relying", "contrary", "pursuant", "due", "subject", "based", "turning", "looking",
   "focusing", "deferring", "applying", "following", "citing", "quoting", "reversed", "affirmed",
 ]);
 
+/** Institution and role nouns: a capitalised run holding one and ending in "in"/"on"/... is an opener ("The Court of Appeals in"). */
+const ROLE_NOUNS = new Set([
+  "court", "courts", "circuit", "justice", "judge", "panel", "appeals", "district", "tribunal", "majority",
+  "dissent", "plaintiff", "plaintiffs", "defendant", "defendants", "government", "state", "legislature",
+  "congress",
+]);
+
+/** The lowercase prepositions that end an opener ("The Court in", "Reversed in", "Relying on", "According to"). */
+const OPENER_PREPOSITIONS = new Set(["in", "on", "to", "under", "by", "from"]);
+
+/**
+ * LEAD-IN WORDS (ruling R41a). A word that opens a sentence or a citation and is not part of a case name:
+ * a Bluebook signal, an adverb or conjunction that starts a sentence, or a preposition that ends a lead-in
+ * ("Because of", "Relying on"). Written lowercase, letters only ("e.g." is "eg"). One list, in one place.
+ *
+ * Besides these, a capitalised word at the start of a sentence that ends in "-ing" ("Following", "Rejecting",
+ * "Overruling") is a lead-in word too; see `isLeadInRun`. The ordinals "First", "Second" and "Third" are left
+ * out on purpose: "First National Bank" is a name.
+ *
+ * Why dropping them is safe: removing a lead-in word can only shorten the brief's name toward the text
+ * immediately before the citation, and `metadataCheck` still compares both parties with the source, so a
+ * wrong case does not become a right one. The most a drop can do is compare fewer words of a real name that
+ * begins with one ("Under Armour", "Reading Co.").
+ */
+export const LEAD_IN_WORDS: ReadonlySet<string> = new Set([
+  // Bluebook signals
+  "see", "also", "generally", "eg", "cf", "compare", "with", "accord", "contra", "but",
+  // Function words and sentence-opening adverbs
+  "under", "per", "thus", "here", "since", "because", "given", "like", "unlike", "contrast", "of", "and",
+  "yet", "so", "still", "then", "indeed", "moreover", "however", "therefore", "accordingly", "similarly",
+  "likewise", "conversely", "notably", "importantly", "critically", "significantly", "finally",
+  "specifically", "additionally", "furthermore", "nevertheless", "nonetheless", "meanwhile", "overall",
+  "otherwise", "instead", "further", "hence", "there", "when", "while", "where", "although", "though",
+  "despite", "notwithstanding", "unless", "whereas", "if", "after", "before", "or", "for",
+  // The words that end a lead-in phrase
+  "in", "on", "to", "by", "from", "as",
+  // First words of the lead-in phrases ("Relying on", "According to", "Reversed in")
+  ...OPENER_FIRST_WORDS,
+]);
+
+const isParticiple = (word: string) => /^[A-Z][a-z]{3,}ing$/.test(word);
+
+/** A word as the lead-in list spells it: lowercase letters only. */
+const lettersOf = (w: string) => w.toLowerCase().replace(/[^a-z]/g, "");
+
+/**
+ * True when `words` (the last of them a lowercase "in", "on", "to", "under", "by" or "from") are a
+ * sentence-opening phrase: the words before the preposition are capitalised (lowercase "of", "for", "the" and
+ * "and" may sit between them) and either hold a role noun ("The Court of Appeals in", "Justice Blackmun in")
+ * or begin with an opener word ("Reversed in", "According to"). "Bank in Illinois" is not an opener.
+ */
+export function isOpenerPhrase(words: readonly string[]): boolean {
+  const prep = words[words.length - 1];
+  if (prep === undefined || !OPENER_PREPOSITIONS.has(prep)) return false;
+  const run = words.slice(0, -1);
+  if (run.length === 0) return false;
+  const inside = new Set(["of", "for", "the", "and"]);
+  if (!run.every((w) => /^[("“‘'\[]*[A-Z0-9]/.test(w) || inside.has(w))) return false;
+  return run.some((w) => ROLE_NOUNS.has(lettersOf(w))) || OPENER_FIRST_WORDS.has(lettersOf(run[0]!));
+}
+
+/**
+ * True when every word in `words` is a lead-in word, so the run can be dropped from the front of a plaintiff.
+ * `sentenceInitial` says the run starts a sentence, which is what lets a first word ending in "-ing" count.
+ */
+export function isLeadInRun(words: readonly string[], sentenceInitial: boolean): boolean {
+  if (words.length === 0) return false;
+  if (isOpenerPhrase(words)) return true;
+  return words.every(
+    (w, i) =>
+      LEAD_IN_WORDS.has(lettersOf(w)) || (i === 0 && sentenceInitial && isParticiple(w.replace(/[^A-Za-z]/g, ""))),
+  );
+}
+
 /** Lowercase words that sit inside the second party's name; any other lowercase word ends it. */
 const DEFENDANT_LOWERCASE = new Set([...NAME_CONNECTORS, "at", "by", "as", "with", "from", "into", "under", "over"]);
+
+/** Words that say what kind of party it is, not which one: a plaintiff of only these is not a name. */
+const GENERIC_WORDS = new Set(["co", "company", "inc", "corp", "corporation", "llc", "ltd", "lp", "of", "the", "and", "et", "al", "v"]);
 
 const MAX_NAME_WORDS = 25;
 const NAME_LOOKBACK = 600;
@@ -366,33 +435,35 @@ function joinsName(tok: string, left: string | undefined, next: string): boolean
   return NAME_CONNECTORS.has(lower);
 }
 
-/** True when `words` are only a sentence-opening adverb ("Importantly"). */
-export function isOpeningAdverb(words: readonly string[]): boolean {
-  return words.length === 1 && OPENING_ADVERBS.has(words[0]!.toLowerCase().replace(/[^a-z]/g, ""));
-}
-
 /**
  * Where a plaintiff really starts: past a capitalised opening phrase that ends in a lowercase preposition
- * ("The Court in", "Justice Blackmun in", "According to"), and past a single opening adverb. Returns the
- * index of the first token that belongs to the name.
+ * ("The Court in", "The Court of Appeals in", "Justice Blackmun in", "According to"; see `isOpenerPhrase`),
+ * and then past the lead-in words that open the sentence ("Importantly", "Following", "Because of"). Never
+ * past the last word, and never to leave only generic words ("Co."). Returns the index of the first token that
+ * belongs to the name.
  */
 function afterOpeners(toks: Tok[], first: number): number {
   const isCap = (t: Tok) => /^[("“‘'\[]*[A-Z0-9]/.test(t.text);
   let at = first;
-  if (at < toks.length - 1 && OPENING_ADVERBS.has(toks[at]!.text.toLowerCase().replace(/[^a-z]/g, "")) && isCap(toks[at]!)) {
-    at += 1;
-  }
-  // The last lowercase "in" (or "on"/"to" after an opener word) that follows only capitalised words and
-  // precedes a capitalised name word ends the opener.
   for (let j = toks.length - 2; j > at; j--) {
-    const word = toks[j]!.text;
-    if (!/^(?:in|on|to)$/.test(word) || !isCap(toks[j + 1]!)) continue;
-    const run = toks.slice(at, j);
-    if (!run.every((t) => isCap(t))) continue;
-    if (word === "in" || OPENER_FIRST_WORDS.has(run[0]!.text.toLowerCase().replace(/[^a-z]/g, ""))) {
+    if (!OPENER_PREPOSITIONS.has(toks[j]!.text) || !isCap(toks[j + 1]!)) continue;
+    if (isOpenerPhrase(toks.slice(at, j + 1).map((t) => t.text))) {
       at = j + 1;
       break;
     }
+  }
+  // The text before the name ends a sentence (or there is none), so a leading "-ing" word is a lead-in.
+  const prior = toks[first - 1]?.text;
+  const sentenceInitial = at === first && (prior === undefined || /[.!?:;,)]["”’')\]]*$/.test(prior));
+  while (at < toks.length - 1) {
+    const word = toks[at]!.text;
+    const lead = LEAD_IN_WORDS.has(lettersOf(word)) && isCap(toks[at]!);
+    const participle = sentenceInitial && at === first && isParticiple(word.replace(/[^A-Za-z]/g, ""));
+    if (!lead && !participle) break;
+    // Leave a name, not just "Co." or "Inc.".
+    const rest = toks.slice(at + 1).map((t) => lettersOf(t.text));
+    if (rest.every((w) => w === "" || GENERIC_WORDS.has(w))) break;
+    at += 1;
   }
   return at;
 }

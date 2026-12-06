@@ -1,5 +1,5 @@
 import type { AuthorityKind } from "@spector/core";
-import { CONTEXT_WINDOW, caseNameBefore, citationContext, isOpeningAdverb } from "./context";
+import { CONTEXT_WINDOW, caseNameBefore, citationContext, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
@@ -38,14 +38,18 @@ function sameWord(extractor: string, reader: string): boolean {
   const a = cmp(extractor);
   const b = cmp(reader);
   if (a === b) return true;
-  return /['’]$/.test(extractor) && b.startsWith(a);
+  // The cut leaves the apostrophe last, or last before punctuation: "Ass'", "Gatti',".
+  return /['’][^A-Za-z0-9]*$/.test(extractor) && b.startsWith(a);
 }
 
-/** True when `part` is a contiguous run of `whole`'s words that starts (`at: "start"`) or ends (`"end"`) it. */
-function runAt(part: string[], whole: string[], at: "start" | "end"): boolean {
+/**
+ * True when `part` is a contiguous run of `whole`'s words that starts (`at: "start"`) or ends (`"end"`) it.
+ * `partIs` says whose words `part` holds, which matters only for a word the extractor cut at an apostrophe.
+ */
+function runAt(part: string[], whole: string[], at: "start" | "end", partIs: "extractor" | "reader" = "extractor"): boolean {
   if (part.length === 0 || part.length > whole.length) return false;
   const offset = at === "start" ? 0 : whole.length - part.length;
-  return part.every((w, i) => sameWord(w, whole[offset + i]!));
+  return part.every((w, i) => (partIs === "extractor" ? sameWord(w, whole[offset + i]!) : sameWord(whole[offset + i]!, w)));
 }
 
 /**
@@ -57,7 +61,7 @@ function runAt(part: string[], whole: string[], at: "start" | "end"): boolean {
  * United States", "Importantly Roe"). With no name from the extractor (a bare cite) the reader's stands:
  * `caseNameBefore` only reads a name that ends right before the citation.
  */
-function readerExtends(raw: FoundCitationRaw, reader: string): boolean {
+function readerExtends(raw: FoundCitationRaw, reader: string, sentenceInitial: boolean): boolean {
   const extPlaintiff = raw.plaintiff?.trim() ?? "";
   const extDefendant = raw.defendant?.trim() ?? "";
   if (!extPlaintiff && !extDefendant) return true;
@@ -69,13 +73,45 @@ function readerExtends(raw: FoundCitationRaw, reader: string): boolean {
   if (!extPlaintiff) return true;
   const ep = wordsOf(extPlaintiff);
   if (runAt(ep, rp, "end")) return true;
-  // The reader dropped words from the front of the extractor's plaintiff: allowed when they were an
-  // opening adverb or ended a sentence.
-  if (runAt(rp, ep, "end")) {
+  // The reader dropped words from the front of the extractor's plaintiff: allowed when they were all lead-in
+  // words ("Compare", "Following", "Because of": see `LEAD_IN_WORDS`) or ended a sentence. Dropping only
+  // shortens the name toward the text right before the citation; the metadata check still compares both
+  // parties with the source. A plaintiff's only word is never dropped: the reader's plaintiff is a run of
+  // its words, so at least one word remains.
+  if (runAt(rp, ep, "end", "reader")) {
     const dropped = ep.slice(0, ep.length - rp.length);
-    return isOpeningAdverb(dropped) || /\.["”’')\]]*$/.test(dropped[dropped.length - 1]!);
+    return isLeadInRun(dropped, sentenceInitial) || /\.["”’')\]]*$/.test(dropped[dropped.length - 1]!);
   }
   return false;
+}
+
+/**
+ * The extractor reads two citations joined by ", and" or ", with" as one when the first has a year in
+ * parentheses and the second follows: the first then gets the second's year and court, and a span that runs to
+ * the second's end ("Chisholm, 298 Mich. 25 (1941), and 21st Century ..., 747 F.3d 331 (5th Cir. 2014)" gives
+ * the first 2014 and ca5). A case citation whose span holds another citation is cut back to its own
+ * parenthetical: its year is the one written there, its court is kept only when that parenthetical names a
+ * numbered circuit, and otherwise unknown (never a mismatch).
+ */
+function unmergeParentheticals(text: string, raws: FoundCitationRaw[]): FoundCitationRaw[] {
+  return raws.map((raw) => {
+    if (raw.type !== "case") return raw;
+    const merged = raws.some((o) => o !== raw && o.span.start > raw.span.end && o.span.start < raw.fullSpan.end);
+    if (!merged) return raw;
+    const own = /^[^()]*?\(([^()]*)\)/.exec(text.slice(raw.span.end, raw.fullSpan.end));
+    const { year: _year, court: _court, ...rest } = raw;
+    if (!own) return rest;
+    const end = raw.span.end + own[0].length;
+    const year = /\b(1[6-9]\d\d|20\d\d)\b/.exec(own[1]!)?.[1];
+    const court = circuitCourt(own[0], { ...raw, span: { start: 0, end: 0 }, fullSpan: { start: 0, end: own[0].length } });
+    return {
+      ...rest,
+      fullSpan: { start: raw.fullSpan.start, end },
+      fullText: text.slice(raw.fullSpan.start, end),
+      ...(year ? { year } : {}),
+      ...(court ? { court } : {}),
+    };
+  });
 }
 
 /**
@@ -126,7 +162,7 @@ function textBefore(
  * authority's kind instead, and one with no full citation stays a case that cannot be looked up.
  */
 export async function findCitations(text: string, verify: VerifyClient): Promise<FoundCitation[]> {
-  const raws = await verify.extract(text);
+  const raws = unmergeParentheticals(text, await verify.extract(text));
   const byId = new Map(raws.map((r) => [r.id, r]));
 
   /** The full citation a short form ultimately refers to, or null when the chain breaks. */
@@ -151,7 +187,11 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
   for (const raw of raws) {
     if (raw.type !== "case") continue;
     const found = caseNameBefore(text, raw.span.start);
-    if (found && found.start <= raw.span.start && readerExtends(raw, found.name)) named.set(raw.id, found);
+    const before = text.slice(Math.max(0, raw.fullSpan.start - 20), raw.fullSpan.start);
+    const sentenceInitial = raw.fullSpan.start === 0 || /(?:^|[.!?:;,(\[]["”’')\]]*\s*)$/.test(before) || before.trim() === "";
+    if (found && found.start <= raw.span.start && readerExtends(raw, found.name, sentenceInitial)) {
+      named.set(raw.id, found);
+    }
   }
   const fullSpanOf = (raw: FoundCitationRaw): Span => {
     const n = named.get(raw.id);

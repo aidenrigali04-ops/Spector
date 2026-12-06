@@ -398,6 +398,53 @@ describe("findCitations", () => {
       });
     });
 
+    it("a lead-in run into an apostrophe-cut plaintiff: Compare New Jersey Civil Service Ass'n v. State", async () => {
+      const doc = "Compare New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982), with Ernie v. Trinity Lutheran Church, 51 Cal. 2d 702 (1959).";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", "Compare New Jersey Civil Service Ass'n v. State, 88 N.J. 605 (1982)", {
+            core: "88 N.J. 605",
+            plaintiff: "Compare New Jersey Civil Service Ass'",
+            defendant: "State",
+            year: "1982",
+          }),
+          raw(doc, "c1", "Ernie v. Trinity Lutheran Church, 51 Cal. 2d 702 (1959)", {
+            core: "51 Cal. 2d 702",
+            plaintiff: "Ernie",
+            defendant: "Trinity Lutheran Church",
+            year: "1959",
+          }),
+        ]),
+      );
+      expect(found.map((c) => c.caseName)).toEqual([
+        "New Jersey Civil Service Ass'n v. State",
+        "Ernie v. Trinity Lutheran Church",
+      ]);
+    });
+
+    it("two citations the extractor read as one: the first keeps its own year, and a court it did not write is not invented", async () => {
+      // The extractor gave the first citation the second's year (2014) and span, and no court.
+      const doc =
+        "Chisholm v. Chisholm Construction Co., 298 Mich. 25 (1941), and 21st Century Financial Services, L.L.C. v. Manchester Financial Bank, 747 F.3d 331 (5th Cir. 2014).";
+      const found = await findCitations(
+        doc,
+        stubClient([
+          raw(doc, "c0", doc.slice(0, -1), { core: "298 Mich. 25", plaintiff: "Chisholm", defendant: "Chisholm Construction Co.", year: "2014" }),
+          raw(doc, "c1", "Century Financial Services, L.L.C. v. Manchester Financial Bank, 747 F.3d 331 (5th Cir. 2014)", {
+            core: "747 F.3d 331",
+            plaintiff: "Century Financial Services, L.L.C.",
+            defendant: "Manchester Financial Bank",
+            year: "2014",
+            court: "ca5",
+          }),
+        ]),
+      );
+      expect(found[0]).toMatchObject({ caseName: "Chisholm v. Chisholm Construction Co.", year: "1941", fullText: "Chisholm v. Chisholm Construction Co., 298 Mich. 25 (1941)" });
+      expect(found[0]!.court).toBeUndefined();
+      expect(found[1]).toMatchObject({ year: "2014", court: "ca5", caseName: "21st Century Financial Services, L.L.C. v. Manchester Financial Bank" });
+    });
+
     it("keeps what the extractor said when the text is not `A v. B,`", async () => {
       const doc = "Counsel is entitled to be heard here. In re Gault, 387 U.S. 1 (1967).";
       const found = await findCitations(
