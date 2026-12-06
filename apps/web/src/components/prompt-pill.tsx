@@ -41,6 +41,18 @@ interface Attachment {
   detail: string;
   /** Pasted text kept as an attachment so the pill stays readable. */
   text?: string;
+  /** The file itself, for an upload. */
+  file?: File;
+}
+
+/** What Send hands over: the typed text, the chosen action, and the attachments' files and pasted text. */
+export interface PromptSubmission {
+  text: string;
+  action: ActionId | null;
+  attachments: number;
+  files: File[];
+  pasted: string[];
+  jurisdiction: JurisdictionId;
 }
 
 function isAccepted(file: File): boolean {
@@ -62,12 +74,15 @@ export function PromptPill({
   model,
   onModelChange,
   onSubmit,
+  busy = false,
 }: {
   persona: Persona;
   docked?: boolean;
   model: SpectorModelId;
   onModelChange: (id: SpectorModelId) => void;
-  onSubmit: (input: { text: string; action: ActionId | null; attachments: number; jurisdiction: JurisdictionId }) => void;
+  onSubmit: (input: PromptSubmission) => void;
+  /** A check is starting: Send waits. */
+  busy?: boolean;
 }) {
   const [value, setValue] = usePersistentState("spector:draft:home", "");
   const [action, setAction] = useState<ActionId | null>(null);
@@ -82,7 +97,7 @@ export function PromptPill({
 
   const inferred = detectJurisdiction(value) ?? DEFAULT_JURISDICTION;
   const jurisdiction = jurisdictionOverride ?? inferred;
-  const canSend = value.trim().length > 0 || attachments.length > 0;
+  const canSend = !busy && (value.trim().length > 0 || attachments.length > 0);
 
   const slashQuery = /^\/(\w*)$/.exec(value)?.[1];
   const slashMatches =
@@ -145,7 +160,12 @@ export function PromptPill({
     if (accepted.length > 0) {
       setAttachments((a) => [
         ...a,
-        ...accepted.map((f) => ({ id: `${f.name}-${f.size}-${f.lastModified}`, name: f.name, detail: formatSize(f.size) })),
+        ...accepted.map((f) => ({
+          id: `${f.name}-${f.size}-${f.lastModified}`,
+          name: f.name,
+          detail: formatSize(f.size),
+          file: f,
+        })),
       ]);
       setAction((current) => current ?? "check");
     }
@@ -187,7 +207,14 @@ export function PromptPill({
   function submit(forcedAction?: ActionId) {
     if (!canSend) return;
     setOffer(null);
-    onSubmit({ text: value, action: forcedAction ?? action, attachments: attachments.length, jurisdiction });
+    onSubmit({
+      text: value,
+      action: forcedAction ?? action,
+      attachments: attachments.length,
+      files: attachments.flatMap((a) => (a.file ? [a.file] : [])),
+      pasted: attachments.flatMap((a) => (a.text !== undefined ? [a.text] : [])),
+      jurisdiction,
+    });
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -380,7 +407,7 @@ export function PromptPill({
 
             <button
               type="submit"
-              aria-label="Send"
+              aria-label={busy ? "Starting the check" : "Send"}
               disabled={!canSend}
               className="ml-auto flex size-10 items-center justify-center rounded-full bg-accent text-accent-fg transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-30"
             >
@@ -403,11 +430,11 @@ export function PromptPill({
               setAction("check");
               submit("check");
             }}
-            className="h-8 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-fg"
+            className="touch-target h-8 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-fg"
           >
             {offer.citations > 0 ? `Check ${offer.citations} ${offer.citations === 1 ? "citation" : "citations"}` : "Check citations"}
           </button>
-          <button type="button" onClick={keepAsText} className="h-8 rounded-full px-3 text-[13px] font-medium text-muted hover:bg-surface-2">
+          <button type="button" onClick={keepAsText} className="touch-target h-8 rounded-full px-3 text-[13px] font-medium text-muted hover:bg-surface-2">
             Keep as text
           </button>
         </div>

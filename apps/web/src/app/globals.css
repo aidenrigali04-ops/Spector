@@ -103,6 +103,20 @@ body {
   color: var(--text);
 }
 
+/* A 44px touch target around a smaller control (UI-PLAN.md §11), without changing how it looks. */
+@utility touch-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
+  }
+}
+
 /* "Thinking" shimmer: a highlight sweeping across the text, only while the Brain is working. */
 @keyframes spector-shimmer {
   from {

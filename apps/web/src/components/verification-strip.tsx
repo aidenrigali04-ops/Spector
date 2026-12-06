@@ -7,9 +7,18 @@ const ORDER: Badge[] = ["unverified", "caution", "out_of_coverage", "verified"];
 
 /**
  * First line of every answer (UI-PLAN.md §6): what was checked and how it came out, before the prose.
- * Problems are listed first. Opens the live panel.
+ * Problems are listed first. Opens the live panel. `settled`: the run stopped before finishing, so
+ * citations still without a badge read "not finished", not "checking".
  */
-export function VerificationStrip({ run, onOpen }: { run: RunView; onOpen?: () => void }) {
+export function VerificationStrip({
+  run,
+  onOpen,
+  settled = false,
+}: {
+  run: RunView;
+  onOpen?: () => void;
+  settled?: boolean;
+}) {
   const total = run.citations.length;
 
   if (total === 0 && run.status === "done") {
@@ -30,7 +39,13 @@ export function VerificationStrip({ run, onOpen }: { run: RunView; onOpen?: () =
           </span>
         );
       })}
-      {run.counts.pending > 0 ? <span className="thinking-shimmer">{run.counts.pending} checking</span> : null}
+      {run.counts.pending > 0 ? (
+        settled ? (
+          <span className="text-muted">{run.counts.pending} not finished</span>
+        ) : (
+          <span className="thinking-shimmer">{run.counts.pending} checking</span>
+        )
+      ) : null}
       {onOpen ? (
         <>
           <ChevronRight aria-hidden className="size-4 text-muted" />
@@ -45,7 +60,10 @@ export function VerificationStrip({ run, onOpen }: { run: RunView; onOpen?: () =
     <button
       type="button"
       onClick={onOpen}
-      className={clsx(className, "-mx-2 rounded-full px-2 py-1 hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent")}
+      className={clsx(
+        className,
+        "-mx-2 min-h-11 rounded-full px-2 py-1 text-left hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent",
+      )}
     >
       {content}
     </button>

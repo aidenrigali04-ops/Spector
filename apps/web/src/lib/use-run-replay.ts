@@ -16,22 +16,26 @@ export interface RunReplay {
 
 /**
  * Plays a recorded run at its original pace (sample runs, replays of finished runs) and lets the
- * user scrub back through it. A live run from the server would feed `arrived` from its stream
- * instead; the scrub behavior stays the same. Remount with a new `key` to restart.
+ * user scrub back through it. A live run (`live: true`) has every event it holds arrived already: the
+ * stream feeds them. The scrub behavior is the same for both. Remount with a new `key` to restart.
  */
-export function useRunReplay(events: readonly RunEvent[], { speed = 1 }: { speed?: number } = {}): RunReplay {
-  const [arrived, setArrived] = useState(0);
+export function useRunReplay(
+  events: readonly RunEvent[],
+  { speed = 1, live = false }: { speed?: number; live?: boolean } = {},
+): RunReplay {
+  const [played, setArrived] = useState(0);
   const [pinned, setPinned] = useState<number | null>(null);
+  const arrived = live ? events.length : played;
 
   useEffect(() => {
-    if (events.length === 0) return;
+    if (live || events.length === 0) return;
     const start = Date.parse(events[0]!.at);
     const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const timers = events.map((e, i) =>
       window.setTimeout(() => setArrived(i + 1), reduced ? 0 : (Date.parse(e.at) - start) / speed),
     );
     return () => timers.forEach((t) => window.clearTimeout(t));
-  }, [events, speed]);
+  }, [events, speed, live]);
 
   const following = pinned === null || pinned >= arrived;
   return {
