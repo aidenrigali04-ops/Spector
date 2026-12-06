@@ -1,5 +1,10 @@
 # Phase 1 Cite Check Implementation Plan
 
+> **Superseded in part (2026-12-06):** `2026-12-06-spector-platform-roadmap.md` now sets the order of work and the fixed decisions. Read it first.
+
+> Tasks 10b and 12 finish as the roadmap's Phase A. Task 13 folds into the Phase B restyle. Tasks 14–16 are paused until go-live.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** A team member pastes a brief or uploads a file, Spector finds every case citation, checks each one six ways against CAP and CourtListener, streams it live into the panel, and keeps a replayable record; plus the 17 UI/UX audit fixes.
@@ -288,6 +293,44 @@
 - [ ] **Step 5: Run** `pnpm evals`. Expected: report written; 0 fabricated green; exit 0.
 - [ ] **Step 6: Amend** CLAUDE.md (label basis rule), PLAN.md §3.7 and the Phase 1 eval list (behavior evals move to Phase 3), per spec §2 and §7.
 - [ ] **Step 7: Commit** `feat(evals): label basis, pipeline runners, fixtures and gate report`.
+
+### Task 10b: Engine fixes found by the evals (added 2026-12-05, ruling R38)
+
+**Why:** Task 10's first measurement found real engine bugs. Real citations shown red were 2.5% (limit 2%), and misquotes caught with a correct diff were 89% (target 99%). A wrong first page could also pass.
+
+**Files:**
+- Modify: `packages/brain/src/citecheck/find.ts` and `context.ts` (case names and quotes), `lookup.ts` (first page), `checks/metadata.ts` and `checks/names.ts` (court, name forms), `services/verify` (quotes that cross a page break).
+- Test: the existing brain and verify test files, plus a regression case per bug in `packages/evals/datasets`.
+
+**Fixes, one failing test each:**
+
+1. **Wrong first page.** CourtListener resolves a page inside a case to that case: `309 U.S. 333` → Helvering v. Clifford, which starts at 331. If the cited first page is not the matched case's first page, metadata fails with "This case starts on page 331, not 333". Pin cites are unaffected.
+2. **Apostrophes cut party names.** "Ass'n" must not become "Ass'".
+3. **A capitalised phrase before the citation is absorbed into the plaintiff's name.** In "… Act. United States v. X", the name must start at "United States".
+4. **"&" and "ex rel." cut case names short.** These now give amber; with the fix, the name and the proposition are kept whole.
+5. **Case names containing quotation marks are read as quotes.**
+6. **Quotes across a page break** in CAP page text fail, because footnotes sit at the end of each page and words split across pages aren't rejoined. Matching must:
+   - skip the page-end footnote block and page markers inside a quote;
+   - rejoin hyphenated or split words;
+   - report the page the quote starts on and its end page.
+7. **A swapped court is missed when CAP supplies the case** (9 of 10). Compare the brief's court with CAP's court and jurisdiction under ruling R23: compare only when both sides are known, and never fail an unknown court.
+8. **Common case names fail on abbreviations** (Task 7 deferred list):
+   - "INS v. Chadha": an all-caps acronym beats the abbreviation map;
+   - "Natural Res. Def. Council": add `res` and `def`;
+   - generic words are skipped when building initials, so "NRDC" matches "Natural Resources Defense Council, Inc.";
+   - "AT&T";
+   - a leading "Mr."
+
+**Steps:**
+- [ ] Step 1: Write a failing test for each fix above, using the evals' real failing cases where they exist.
+- [ ] Step 2: Run the tests. Expected: FAIL.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Run `pnpm evals`. Expected:
+  - real citations shown red ≤ 2%;
+  - misquotes caught with a correct diff ≥ 99%;
+  - 0 fabricated green, with the positive control still green;
+  - no other gate worse.
+- [ ] Step 5: Run the full check suite, then commit `fix(brain): first-page check, case-name parsing, cross-page quotes, court comparison`.
 
 **Milestone 2 gate:** run the full check suite. Expected: all green.
 
