@@ -49,11 +49,13 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 /**
  * "14 citations: 2 not found, 1 mismatch, 11 verified": worst first (Not found, Mismatch, Needs review,
- * Unchecked, Not finished, Verified), zero parts left out, in the words `runSummary` uses.
+ * Unchecked, Not finished, Verified), zero parts left out, in the words `runSummary` uses. With no
+ * citations, only a finished check says "No case citations found"; any other state gives "" (a stopped
+ * or lost check may have ended before finding any).
  */
-export function countsLine(counts: StatusCounts): string {
+export function countsLine(counts: StatusCounts, state: CheckState): string {
   const total = [...STATUS_WORDS, "Not finished" as const].reduce((sum, word) => sum + counts[word], 0);
-  if (total === 0) return "No case citations found";
+  if (total === 0) return state === "finished" ? "No case citations found" : "";
   const parts = [
     counts["Not found"] > 0 ? `${counts["Not found"]} not found` : null,
     counts.Mismatch > 0 ? plural(counts.Mismatch, "mismatch", "mismatches") : null,

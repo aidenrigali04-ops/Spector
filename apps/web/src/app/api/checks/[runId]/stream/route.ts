@@ -9,7 +9,8 @@ const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /**
  * A run's events as Server-Sent Events: each message's `id` is the event's seq and its `data` the
  * RunEvent as JSON. Resume with `?from=<seq>` or the `Last-Event-ID` header (EventSource sends it on
- * reconnect). Ends after `run_completed` or `run_failed`; a reconnect to a finished run with nothing left
+ * reconnect). Ends after `run_completed`, `run_failed` or `run_stopped`, or once a finished run's last
+ * chunk has been read (a run that ended without its terminal event); a reconnect to a finished run with nothing left
  * to send gets 204, so EventSource stops retrying. While a run is quiet a named `ping` event (no id) goes
  * out every 15 s, so the client can tell a quiet run from a stalled connection. 404 while checks are off
  * (`checksEnabled`).

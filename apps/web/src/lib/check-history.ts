@@ -2,7 +2,7 @@ import "server-only";
 import { getRun } from "workflow/api";
 import { reduceRun, runSummary, statusCounts, type RunEvent } from "@spector/core";
 import type { CheckRecord } from "@/lib/check-record";
-import type { CheckStore, Settlement } from "@/lib/check-store";
+import { isGoneRecord, type CheckStore, type Settlement } from "@/lib/check-store";
 import { eventsInChunk, runChunks, type RunStream } from "@/lib/checks-server";
 
 /**
@@ -53,6 +53,12 @@ export function settlementFrom(status: string, events: readonly RunEvent[], now:
   return { state, finishedAt, counts: statusCounts(view), summary: runSummary(view, finishedAt) };
 }
 
+/**
+ * How long a check's run may be invisible before the check is settled as gone. A run data folder that
+ * is briefly not visible (a restart in progress, a wrong working folder) must not end a live check.
+ */
+export const GONE_AFTER_MS = 10 * 60_000;
+
 /** How `reconcile` asks the world about a run. `status` is null when the run doesn't exist. */
 export interface RunLookup {
   status(id: string): Promise<string | null>;
@@ -70,20 +76,34 @@ export const workflowRuns: RunLookup = {
 };
 
 /**
- * A record as it stands now. A running record whose run has ended, or is gone (it died with the server),
- * is settled in the store and returned settled, so history never says "Checking" forever. If the world
- * can't be asked, the record is returned as it is.
+ * A record as it stands now, so history never says "Checking" forever:
+ * - A running record whose run has ended is settled with the run's result.
+ * - A running record whose run can't be found, started more than `GONE_AFTER_MS` ago, is settled as gone
+ *   ("not_finished", no finish time, zero counts). Younger ones stay running.
+ * - A gone record whose run turns up ended gets its real result, once; a real result is never replaced.
+ * If the world can't be asked, the record is returned as it is.
  */
-export async function reconcile(store: CheckStore, record: CheckRecord, runs: RunLookup): Promise<CheckRecord> {
-  if (record.state !== "running") return record;
+export async function reconcile(
+  store: CheckStore,
+  record: CheckRecord,
+  runs: RunLookup,
+  now: Date = new Date(),
+): Promise<CheckRecord> {
+  const gone = isGoneRecord(record);
+  if (record.state !== "running" && !gone) return record;
   try {
     const status = await runs.status(record.id);
-    if (status === "pending" || status === "running") return record;
-    const events = status === null ? [] : ((await runs.events(record.id)) ?? []);
-    const settlement = settlementFrom(status ?? "failed", events, new Date());
+    let settlement: Settlement | null;
+    if (status === null) {
+      if (gone || now.getTime() - Date.parse(record.startedAt) <= GONE_AFTER_MS) return record;
+      settlement = { ...settlementFrom("failed", [], now)!, finishedAt: null, summary: "", gone: true };
+    } else {
+      if (status === "pending" || status === "running") return record;
+      settlement = settlementFrom(status, (await runs.events(record.id)) ?? [], now);
+    }
     if (!settlement) return record;
     await store.settle(record.id, settlement);
-    return (await store.get(record.id)) ?? { ...record, ...settlement };
+    return (await store.get(record.id)) ?? { ...record, ...settlement, finishedAt: settlement.finishedAt };
   } catch {
     return record;
   }

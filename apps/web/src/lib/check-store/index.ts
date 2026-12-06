@@ -16,13 +16,26 @@ export interface NewCheck {
   startedAt: string;
 }
 
-/** How a check ended. */
+/**
+ * How a check ended. A `gone` settlement (the run can't be found in the world) is "not_finished" with no
+ * finish time, and is the one settlement a real result may later replace.
+ */
 export interface Settlement {
   state: Exclude<CheckState, "running">;
-  finishedAt: string;
+  /** Null only for a `gone` settlement. */
+  finishedAt: string | null;
   counts: StatusCounts;
   summary: string;
+  gone?: boolean;
 }
+
+/** A record settled as gone: not finished, with no finish time. */
+export const isGoneRecord = (r: Pick<CheckRecord, "state" | "finishedAt">): boolean =>
+  r.state === "not_finished" && r.finishedAt === null;
+
+/** Whether `s` may be written over `current`: a running record, or a gone one replaced by a real result. */
+export const maySettle = (current: Pick<CheckRecord, "state" | "finishedAt">, s: Settlement): boolean =>
+  current.state === "running" || (isGoneRecord(current) && !s.gone);
 
 /**
  * The index of checks history reads: one row per check. A run's events stay in the Workflow world; this
@@ -33,7 +46,10 @@ export interface CheckStore {
   get(id: string): Promise<CheckRecord | null>;
   /** Newest first; `limit` defaults to 50, at most 200. */
   list(opts?: { limit?: number }): Promise<CheckRecord[]>;
-  /** Records how a check ended. Ignored once the record is settled. */
+  /**
+   * Records how a check ended. Ignored once the record is settled, except that a real result replaces a
+   * `gone` settlement (once: a real result is never replaced).
+   */
   settle(id: string, s: Settlement): Promise<void>;
 }
 

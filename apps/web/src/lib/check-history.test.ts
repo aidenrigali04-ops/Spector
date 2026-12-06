@@ -3,7 +3,7 @@ import { RunEvent, type RunEventInput } from "@spector/core";
 
 vi.mock("workflow/api", () => ({ getRun: vi.fn() }));
 
-const { reconcile, settlementFrom } = await import("./check-history");
+const { GONE_AFTER_MS, reconcile, settlementFrom } = await import("./check-history");
 const { memoryCheckStore } = await import("./check-store/memory");
 
 const NOW = new Date("2026-12-06T12:00:00.000Z");
@@ -87,11 +87,41 @@ describe("reconcile", () => {
     expect((await store.get("wrun_1"))?.state).toBe("stopped");
   });
 
-  it("settles a run that died with the server (gone from the world) to not finished", async () => {
+  const gone = { status: async () => null, events: async () => null };
+  const minutesAfterStart = (m: number) => new Date(Date.parse("2026-12-06T10:00:00.000Z") + m * 60_000);
+
+  it("settles a run gone from the world for more than ten minutes to not finished, with no finish time", async () => {
     const { store, record } = await add();
-    const settled = await reconcile(store, record, { status: async () => null, events: async () => null });
-    expect(settled).toMatchObject({ state: "not_finished", counts: zero });
+    const settled = await reconcile(store, record, gone, minutesAfterStart(GONE_AFTER_MS / 60_000 + 1));
+    expect(settled).toMatchObject({ state: "not_finished", finishedAt: null, counts: zero, summary: "" });
     expect((await store.get("wrun_1"))?.state).toBe("not_finished");
+  });
+
+  it("keeps a younger check whose run can't be seen running", async () => {
+    const { store, record } = await add();
+    const result = await reconcile(store, record, gone, minutesAfterStart(GONE_AFTER_MS / 60_000 - 1));
+    expect(result.state).toBe("running");
+    expect((await store.get("wrun_1"))?.state).toBe("running");
+  });
+
+  it("corrects a gone check once its run turns up finished, and never after that", async () => {
+    const { store, record } = await add();
+    const late = minutesAfterStart(60);
+    const settledGone = await reconcile(store, record, gone, late);
+    const found = await reconcile(store, settledGone, { status: async () => "completed", events: async () => completed }, late);
+    expect(found).toMatchObject({ state: "finished", finishedAt: LAST, counts: { ...zero, Verified: 2 } });
+    const status = vi.fn(async () => null);
+    expect(await reconcile(store, found, { status, events: async () => null }, late)).toEqual(found);
+    expect(status).not.toHaveBeenCalled();
+    expect((await store.get("wrun_1"))?.state).toBe("finished");
+  });
+
+  it("leaves a gone check as it is while its run is still missing or still going", async () => {
+    const { store, record } = await add();
+    const late = minutesAfterStart(60);
+    const settledGone = await reconcile(store, record, gone, late);
+    expect(await reconcile(store, settledGone, gone, late)).toEqual(settledGone);
+    expect(await reconcile(store, settledGone, { status: async () => "running", events: async () => partial }, late)).toEqual(settledGone);
   });
 
   it("leaves a running run, and a settled record, as they are", async () => {

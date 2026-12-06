@@ -1,9 +1,9 @@
 import "server-only";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { listLimit, parseCheckRecord, type CheckRecord } from "@/lib/check-record";
-import type { CheckStore } from "./index";
+import { maySettle, type CheckStore } from "./index";
 
 const SCHEMA = `
 create table if not exists checks (
@@ -52,10 +52,15 @@ function toRecord(row: Row): CheckRecord | null {
   });
 }
 
-/** The local check store: one `checks` table in a SQLite file. Creates the folder and table if missing. */
+/**
+ * The local check store: one `checks` table in a SQLite file. Creates the folder and table if missing.
+ * `node:sqlite` is loaded here, on first use, so a module that imports the store needn't have it where the
+ * store is off (a production deployment, Vercel).
+ */
 export function sqliteCheckStore(file: string): CheckStore {
   mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
+  const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+  const db: DatabaseSync = new Database(file);
   db.exec("pragma journal_mode = wal; pragma busy_timeout = 5000;");
   db.exec(SCHEMA);
 
@@ -65,7 +70,7 @@ export function sqliteCheckStore(file: string): CheckStore {
   const byId = db.prepare("select * from checks where id = ?");
   const newest = db.prepare("select * from checks order by started_at desc, rowid desc limit ?");
   const settle = db.prepare(
-    "update checks set state = ?, finished_at = ?, counts_json = ?, summary = ? where id = ? and state = 'running'",
+    "update checks set state = ?, finished_at = ?, counts_json = ?, summary = ? where id = ?",
   );
 
   return {
@@ -81,7 +86,10 @@ export function sqliteCheckStore(file: string): CheckStore {
       return rows.map(toRecord).filter((r): r is CheckRecord => r !== null);
     },
     async settle(id, s) {
-      settle.run(s.state, s.finishedAt, JSON.stringify(s.counts), s.summary, id);
+      // One writer per process (node:sqlite is synchronous), so the read and the write can't interleave.
+      const row = byId.get(id) as Row | undefined;
+      if (!row || !maySettle({ state: row.state as CheckRecord["state"], finishedAt: row.finished_at }, s)) return;
+      settle.run(s.state, s.gone ? null : s.finishedAt, JSON.stringify(s.counts), s.summary, id);
     },
   };
 }

@@ -89,6 +89,34 @@ describe.each(impls)("%s check store", (_name, make) => {
   });
 });
 
+describe.each(impls)("%s check store, a run that went missing", (_name, make) => {
+  const gone: Settlement = { state: "not_finished", finishedAt: null, counts: counts(), summary: "", gone: true };
+
+  it("records a gone settlement with no finish time", async () => {
+    const store = make();
+    await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
+    await store.settle("wrun_g", gone);
+    expect(await store.get("wrun_g")).toMatchObject({ state: "not_finished", finishedAt: null, summary: "" });
+  });
+
+  it("lets a real result replace a gone settlement once", async () => {
+    const store = make();
+    await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
+    await store.settle("wrun_g", gone);
+    await store.settle("wrun_g", settlement);
+    await store.settle("wrun_g", { ...settlement, state: "stopped", summary: "other" });
+    expect(await store.get("wrun_g")).toMatchObject({ state: "finished", finishedAt: settlement.finishedAt, summary: settlement.summary });
+  });
+
+  it("never lets a gone settlement replace a real result", async () => {
+    const store = make();
+    await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
+    await store.settle("wrun_g", settlement);
+    await store.settle("wrun_g", gone);
+    expect(await store.get("wrun_g")).toMatchObject({ state: "finished", finishedAt: settlement.finishedAt });
+  });
+});
+
 describe("sqlite check store on disk", () => {
   it("keeps its rows for a new store on the same file (a restart)", async () => {
     const file = freshFile();
@@ -151,15 +179,20 @@ describe("localWorldEnv", () => {
 
 describe("countsLine", () => {
   it("lists the counts worst first and leaves zero parts out", () => {
-    expect(countsLine(counts({ "Not found": 2, Mismatch: 1, Verified: 11 }))).toBe("14 citations: 2 not found, 1 mismatch, 11 verified");
+    expect(countsLine(counts({ "Not found": 2, Mismatch: 1, Verified: 11 }), "finished")).toBe(
+      "14 citations: 2 not found, 1 mismatch, 11 verified",
+    );
     expect(
-      countsLine(counts({ Verified: 1, "Needs review": 2, Unchecked: 1, "Not finished": 3, Mismatch: 2, "Not found": 1 })),
+      countsLine(counts({ Verified: 1, "Needs review": 2, Unchecked: 1, "Not finished": 3, Mismatch: 2, "Not found": 1 }), "stopped"),
     ).toBe("10 citations: 1 not found, 2 mismatches, 2 need review, 1 unchecked, 3 not finished, 1 verified");
-    expect(countsLine(counts({ "Needs review": 1 }))).toBe("1 citation: 1 needs review");
+    expect(countsLine(counts({ "Needs review": 1 }), "not_finished")).toBe("1 citation: 1 needs review");
   });
 
-  it("says when there were no case citations", () => {
-    expect(countsLine(counts())).toBe("No case citations found");
+  it("says there were no case citations only for a finished check", () => {
+    expect(countsLine(counts(), "finished")).toBe("No case citations found");
+    expect(countsLine(counts(), "stopped")).toBe("");
+    expect(countsLine(counts(), "not_finished")).toBe("");
+    expect(countsLine(counts(), "running")).toBe("");
   });
 });
 

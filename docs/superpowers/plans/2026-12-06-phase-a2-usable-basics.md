@@ -176,7 +176,7 @@ How they are protected: each item is pinned by a test or shown on the internal d
 **Files:** Create `apps/web/src/app/checks/page.tsx`, `apps/web/src/components/history/history-list.tsx`; Modify `apps/web/src/components/shell/nav.ts`; Test `apps/web/src/components/history/history.test.tsx`
 
 **Interfaces:** Consumes N2 `countsLine`, N1 `CHECK_STATE_WORDS`, N3 `GET /api/checks?limit=50`. Adds `{ href: "/checks", label: "History", icon: History, place: "main" }` when `checksOn && history`.
-- Heading "History"; line under it "Kept on this computer. The latest 50 checks." One `<ul>`; each row is a link to `/checks/<id>` showing the name, the state word with its icon, the mode label, the date and time (`Dec 6, 2026, 2:14 PM`), and `countsLine` (running rows: "In progress"). Rows stack at 390px with no sideways scroll.
+- Heading "History"; line under it "Kept on this computer. The latest 50 checks." One `<ul>`; each row is a link to `/checks/<id>` showing the name, the state word with its icon, the mode label, the date and time (`Dec 6, 2026, 2:14 PM`), and `countsLine(counts, state)` (running rows: "In progress"; it is empty for a stopped or not-finished check with no citations). Rows stack at 390px with no sideways scroll.
 - Empty: "Checks you run appear here." and a "New check" button. Checks off: `CHECKS_OFF_COPY`.
 
 - [ ] Step 1: Failing tests: rows newest first; a stopped row shows "Stopped", an icon and "1 not finished"; a running row shows "Checking" and "In progress"; the empty state; each row's href; `navItems({ checksOn: false, history: true })` has no History.
