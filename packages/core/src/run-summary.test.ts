@@ -99,3 +99,22 @@ describe("runSummary", () => {
     expect(lines[0]).toBe("3 citations: 2 unchecked, 1 not finished · 1 other citation unchecked · checked Dec 4, 2026");
   });
 });
+
+describe("runSummary of a stopped run", () => {
+  it("counts what didn't finish and gives no checked date", () => {
+    const view = reduceRun(
+      (
+        [
+          { type: "run_started", task: "t", spectorModel: "auto" },
+          { type: "citation_extracted", citationId: "c0", rawText: "1 U.S. 1" },
+          { type: "citation_extracted", citationId: "c1", rawText: "2 U.S. 2" },
+          { type: "badge_assigned", citationId: "c0", badge: "verified" },
+          { type: "run_stopped" },
+        ] as RunEventInput[]
+      ).map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: AT })),
+    );
+    const line = runSummary(view, AT);
+    expect(line).toContain("1 not finished");
+    expect(line).not.toContain("checked");
+  });
+});

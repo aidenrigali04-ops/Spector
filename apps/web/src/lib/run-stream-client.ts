@@ -1,4 +1,4 @@
-import { RunEvent } from "@spector/core";
+import { isTerminalEvent, RunEvent } from "@spector/core";
 import { mergeEvents } from "./merge-events";
 import type { StreamConnection, StreamEnd } from "./run-ui";
 
@@ -49,7 +49,6 @@ export const WATCHDOG_MS = 45_000;
 
 const CONNECTING = 0;
 const backoff = (failures: number) => Math.min(30_000, 1000 * 2 ** failures);
-const isTerminal = (e: RunEvent) => e.type === "run_completed" || e.type === "run_failed";
 
 const browserDeps = (): RunStreamDeps => ({
   EventSource: window.EventSource as unknown as RunStreamDeps["EventSource"],
@@ -189,7 +188,7 @@ export class RunStreamClient {
       }
       if (!parsed.success) return;
       this.buffer.push(parsed.data);
-      if (isTerminal(parsed.data)) {
+      if (isTerminalEvent(parsed.data)) {
         this.finished = true;
         es.close();
         this.flush();

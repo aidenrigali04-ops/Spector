@@ -66,7 +66,7 @@ export interface RunTick {
   citationId?: string;
 }
 
-export type RunStatus = "idle" | "running" | "done" | "failed";
+export type RunStatus = "idle" | "running" | "done" | "failed" | "stopped";
 
 export interface RunView {
   status: RunStatus;
@@ -198,6 +198,11 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
         view.currentStep = undefined;
         view.ticks.push({ seq: e.seq, label: "Stopped", tone: "unverified" });
         break;
+      case "run_stopped":
+        view.status = "stopped";
+        view.currentStep = undefined;
+        view.ticks.push({ seq: e.seq, label: "Stopped", tone: "neutral" });
+        break;
     }
   }
 
@@ -220,7 +225,8 @@ export function sortCitationsForReview(citations: readonly CitationView[]): Cita
 
 /** Found order while the run is going (rows must not jump), problems first once it has finished. */
 export function displayCitations(view: RunView): CitationView[] {
-  return view.status === "done" || view.status === "failed" ? sortCitationsForReview(view.citations) : view.citations;
+  return view.status === "done" || view.status === "failed" || view.status === "stopped"
+    ? sortCitationsForReview(view.citations) : view.citations;
 }
 
 /** Higher = worse. Used to pick the check whose reason a collapsed row shows. */

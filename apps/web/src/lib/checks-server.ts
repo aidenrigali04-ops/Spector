@@ -1,6 +1,6 @@
 import "server-only";
 import { profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
-import { DEFAULT_RUN_MODE, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
+import { DEFAULT_RUN_MODE, isTerminalEvent, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
 import { flagOn } from "./env";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
 
@@ -251,12 +251,10 @@ export function eventsInChunk(chunk: unknown): RunEvent[] {
   return events;
 }
 
-export const isTerminal = (e: RunEvent) => e.type === "run_completed" || e.type === "run_failed";
-
 /**
  * SSE messages for a run's stream, from seq `from` on. Seqs only move forward: an event at or below one
  * already sent (a retried step re-writing its batch from the same seq) is dropped, so the first attempt
- * that reached the stream is the one read, whole. Ends after `run_completed` or `run_failed`, or when the
+ * that reached the stream is the one read, whole. Ends after `run_completed`, `run_failed` or `run_stopped`, or when the
  * stream ends.
  */
 export async function* sseFrames(chunks: AsyncIterable<unknown>, from: number): AsyncGenerator<string> {
@@ -266,7 +264,7 @@ export async function* sseFrames(chunks: AsyncIterable<unknown>, from: number): 
       if (event.seq < next) continue;
       next = event.seq + 1;
       yield sseFrame(event);
-      if (isTerminal(event)) return;
+      if (isTerminalEvent(event)) return;
     }
   }
 }

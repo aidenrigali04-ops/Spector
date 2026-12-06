@@ -90,6 +90,8 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("claim_removed"), claimId: z.string(), reason: z.string() }),
   z.object({ ...base, type: z.literal("run_completed"), durationMs: z.number().nonnegative() }),
   z.object({ ...base, type: z.literal("run_failed"), error: z.string() }),
+  /** The user stopped the run. The step in flight finishes; nothing after it runs. */
+  z.object({ ...base, type: z.literal("run_stopped") }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;
 export type RunEventType = RunEvent["type"];
@@ -97,3 +99,8 @@ export type RunEventType = RunEvent["type"];
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** What callers pass to an emitter; runId/seq/at are filled in by the emitter. */
 export type RunEventInput = DistributiveOmit<RunEvent, "runId" | "seq" | "at">;
+
+/** The events that end a run: nothing comes after them. */
+export function isTerminalEvent(e: RunEvent): boolean {
+  return e.type === "run_completed" || e.type === "run_failed" || e.type === "run_stopped";
+}
