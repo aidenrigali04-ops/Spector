@@ -24,7 +24,7 @@ Fixture mode: sources are recorded responses and model verdicts come from each c
 
 All cases, including unreviewed seed cases that count toward nothing.
 
-| Category | Verified | Needs review | Unverified | Not covered | Citation not found in brief | Error |
+| Category | Verified | Needs review | Unverified | Unchecked | Citation not found in brief | Error |
 |---|---|---|---|---|---|---|
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |

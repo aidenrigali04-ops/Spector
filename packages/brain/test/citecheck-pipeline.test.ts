@@ -438,17 +438,17 @@ describe("runCiteCheck: coverage", () => {
     expect(ofType(events, "citation_extracted")[0]).toMatchObject({ authorityKind: "statute" });
     const view = reduceRun(events);
     expect(view.status).toBe("done");
-    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 other citation not covered");
+    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 other citation unchecked");
     expect(sources.calls).toEqual([]);
   });
 
-  it("citation cap marks the rest not checked", async () => {
+  it("citation cap marks the rest unchecked", async () => {
     const { deps, verify } = makeDeps(BRIEF, { maxCitations: 2 });
     const events = await run(deps);
     expect(badgeOf(events, "c2")).toBe("out_of_coverage");
     const over = checks(events, "c2");
     for (const kind of SIX) {
-      expect(over[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Not checked: this run's limit is 2 citations" });
+      expect(over[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Unchecked: this run's limit is 2 citations" });
     }
     // Never silently dropped: it was extracted and shown.
     expect(ofType(events, "citation_extracted").map((e) => e.citationId)).toEqual(["c0", "c1", "c2"]);

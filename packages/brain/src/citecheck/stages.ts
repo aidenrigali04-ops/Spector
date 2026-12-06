@@ -34,7 +34,7 @@ export interface CiteCheckDeps {
   verify: VerifyClient;
   model: StructuredModel;
   spectorModel: SpectorModelId;
-  /** Case citations checked per run; the rest are shown as not checked. */
+  /** Case citations checked per run; the rest are shown as unchecked. */
   maxCitations: number;
   /** The date treatment results are stated "as of" (YYYY-MM-DD). */
   today: string;
@@ -71,7 +71,7 @@ export interface PendingTreatment {
 // Copy
 
 export const STATUTE_COPY = "Statutes and record cites aren't checked yet";
-export const overCapCopy = (limit: number) => `Not checked: this run's limit is ${limit} citations`;
+export const overCapCopy = (limit: number) => `Unchecked: this run's limit is ${limit} citations`;
 export const NOT_FOUND_SKIP_COPY = "Skipped because the case wasn't found";
 export const UNCONFIRMED_SKIP_COPY = "Skipped because the case couldn't be confirmed";
 export const COULD_NOT_FINISH_COPY = "This check couldn't finish";

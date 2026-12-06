@@ -373,7 +373,7 @@ export function renderMarkdown(report: GateReport, extras: ReportExtras): string
     "",
     "All cases, including unreviewed seed cases that count toward nothing.",
     "",
-    "| Category | Verified | Needs review | Unverified | Not covered | Citation not found in brief | Error |",
+    "| Category | Verified | Needs review | Unverified | Unchecked | Citation not found in brief | Error |",
     "|---|---|---|---|---|---|---|",
     ...badgeRows,
     "",
