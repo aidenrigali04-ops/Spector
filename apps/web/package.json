@@ -13,6 +13,7 @@
   "dependencies": {
     "@spector/brain": "workspace:*",
     "@spector/core": "workspace:*",
+    "@spector/db": "workspace:*",
     "@spector/evals": "workspace:*",
     "@spector/sources": "workspace:*",
     "clsx": "^2.1.1",
