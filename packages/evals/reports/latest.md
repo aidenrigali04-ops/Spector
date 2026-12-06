@@ -1,21 +1,22 @@
 # Cite-check gate report
 
-Generated 2026-12-05T04:11:29.179Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T15:09:10.496Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
 Cases: 720 (602 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
+Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
 ## Gates
 
-| Gate | Requirement | Value | Hits / cases | Status |
-|---|---|---|---|---|
-| Fabricated citations shown green | = 0 | 0 | 0 / 202 | Passed |
-| Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 201 / 202 | Passed |
-| Real citations wrongly shown red | ≤ 2% | 2.5% | 5 / 200 | Failed |
-| Misquotes caught with a correct diff | ≥ 99% | 89.0% | 89 / 100 | Failed |
-| Unsupported propositions caught | ≥ 90% | 100.0% | 100 / 100 | Awaiting live run |
-| Overruled decisions flagged (amber or red) | reported, not gated | 100.0% | 50 / 50 | Reported |
-| Wrong year or court flagged (amber or red) | reported, not gated | 82.0% | 41 / 50 | Reported |
+| Gate | Requirement | Value (right reason) | Hits / cases | By badge alone | Status |
+|---|---|---|---|---|---|
+| Fabricated citations shown green | = 0 | 0 | 0 / 202 | 0 | Passed |
+| Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 201 / 202 | 99.5% | Passed |
+| Real citations wrongly shown red | ≤ 2% | 2.5% | 5 / 199 | 2.5% | Failed |
+| Misquotes caught with a correct diff | ≥ 99% | 89.0% | 89 / 100 | 100.0% | Failed |
+| Unsupported propositions caught | ≥ 90% | 91.0% | 91 / 100 | 100.0% | Awaiting live run |
+| Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
+| Wrong year or court flagged by the metadata check | reported, not gated | 80.0% | 40 / 50 | 82.0% | Reported |
 
 Fixture mode: sources are recorded responses and model verdicts come from each case's construction, so gates that depend on a model's judgment read "Awaiting live run".
 
@@ -27,8 +28,8 @@ All cases, including unreviewed seed cases that count toward nothing.
 |---|---|---|---|---|---|---|
 | fabricated | 0 | 3 | 206 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
-| negative_treatment | 0 | 52 | 2 | 0 | 0 | 0 |
-| real | 0 | 14 | 5 | 186 | 0 | 0 |
+| negative_treatment | 0 | 53 | 2 | 0 | 0 | 0 |
+| real | 10 | 13 | 5 | 176 | 0 | 0 |
 | unsupported_proposition | 0 | 10 | 91 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 1 | 40 | 9 | 0 | 0 |
 
@@ -38,27 +39,28 @@ All cases, including unreviewed seed cases that count toward nothing.
 |---|---|---|---|---|
 | fabricated | 209 | 202 | 0 | court_record 17, constructed 192 |
 | misquote | 101 | 100 | 0 | constructed 101 |
-| negative_treatment | 54 | 50 | 0 | official_table 53, court_record 1 |
-| real | 205 | 200 | 0 | source_record 205 |
+| negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
+| real | 204 | 199 | 0 | source_record 204 |
 | unsupported_proposition | 101 | 0 | 100 | constructed 101 |
 | wrong_metadata | 50 | 50 | 0 | constructed 50 |
 
 ## Sources
 
-Recorded source fixtures: 3.88 MB on disk (gzipped).
-Datasets built 2026-12-05. Network requests made by the build: CAP static 411, CourtListener API 16, CourtListener storage (static file) 1.
+Recorded source fixtures: 3.90 MB on disk (gzipped).
+Datasets built 2026-12-05. Network requests made by the build: CAP static 411, CourtListener API 46, CourtListener storage (static file) 1.
+- Roe v. Wade, 410 U.S. 113 (1973) was drawn as a real case but the overruled table lists it; it is in the overruled set instead.
 - 163 constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case).
 
-Requests with no recording, answered as "unavailable" (never as "not found"): 107, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.
-- `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 89
+Requests with no recording, answered as "unavailable" (never as "not found"): 92, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.
 - `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 4
 - `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 4
-- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
+- `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 74
 - `GET https://static.case.law/us/N/CasesMetadata.json`: 8
+- `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 
 ## Real citations, treatment aside
 
-187 of 200 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+186 of 199 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -66,7 +68,7 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 79 | real-us-309-157, real-us-309-331, real-us-252-286 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 69 | real-us-309-157, real-us-252-286, real-us-252-317 |
 | real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 16 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 9 | unsupported-us-150-159, unsupported-pa-459-201, unsupported-wis-3-809 |
 | real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 8 | real-us-150-31, real-f3d-747-331, real-ny-179-257 |
@@ -78,7 +80,6 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 | negative_treatment → unverified: quote_fidelity: fail: The quote does not match the opinion's wording on page 413 | 1 | neg-us-383-413 |
 | negative_treatment → unverified: metadata: fail: The source names this case United States v. Schwimmer | 1 | neg-us-279-644 |
 | real → unverified: metadata: fail: The source names this case Yonkers v. Downey | 1 | real-us-309-590 |
-| real → caution: treatment: warn: Overruled by Dobbs v. Jackson Women’s Health Organization, No. 19-1391 (U.S. June 24, 2022) | 1 | real-us-410-113 |
 | real → unverified: quote_fidelity: fail: The quote does not match the opinion's wording on page 896 | 1 | real-f-supp-2d-817-868 |
 | real → unverified: metadata: fail: The source names this case New Jersey Civil Service Ass'n v. State | 1 | real-nj-88-605 |
 | real → unverified: metadata: fail: The source names this case Tyler's Executors v. Winslow | 1 | real-ohio-st-15-364 |

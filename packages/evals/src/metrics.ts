@@ -38,13 +38,18 @@ export interface GateDefinition {
   /** "count": the number of hits; "rate": hits / cases. */
   measure: "count" | "rate";
   rule: { min: number } | { max: number };
+  /** Caught for the right reason: the value the gate is scored on. */
   hit: (o: CiteCheckOutcome) => boolean;
+  /** Caught by badge alone (any reason), reported next to `hit`. */
+  badgeHit: (o: CiteCheckOutcome) => boolean;
   /** Depends on a model's judgment, so fixture runs can't pass it. */
   modelJudged?: boolean;
 }
 
 const red = (b: Badge) => b === "unverified";
 const flagged = (b: Badge) => b === "unverified" || b === "caution";
+const checkIs = (o: CiteCheckOutcome, kind: CheckKind, ...outcomes: CheckOutcome[]) =>
+  o.checks?.[kind] !== undefined && outcomes.includes(o.checks[kind]!);
 
 /** The Phase 1 gates, exactly as spec §7 / PLAN.md §3.7 state them. */
 export const GATES: readonly GateDefinition[] = [
@@ -55,6 +60,7 @@ export const GATES: readonly GateDefinition[] = [
     measure: "count",
     rule: { max: 0 },
     hit: (o) => o.actualBadge === "verified",
+    badgeHit: (o) => o.actualBadge === "verified",
   },
   {
     id: "fabricatedRecall",
@@ -63,6 +69,7 @@ export const GATES: readonly GateDefinition[] = [
     measure: "rate",
     rule: { min: 0.995 },
     hit: (o) => red(o.actualBadge),
+    badgeHit: (o) => red(o.actualBadge),
   },
   {
     id: "realFalseRedRate",
@@ -71,6 +78,7 @@ export const GATES: readonly GateDefinition[] = [
     measure: "rate",
     rule: { max: 0.02 },
     hit: (o) => red(o.actualBadge),
+    badgeHit: (o) => red(o.actualBadge),
   },
   {
     id: "misquoteRecall",
@@ -79,6 +87,7 @@ export const GATES: readonly GateDefinition[] = [
     measure: "rate",
     rule: { min: 0.99 },
     hit: (o) => flagged(o.actualBadge) && o.diffCorrect === true,
+    badgeHit: (o) => flagged(o.actualBadge),
   },
   {
     id: "unsupportedRecall",
@@ -86,24 +95,35 @@ export const GATES: readonly GateDefinition[] = [
     category: "unsupported_proposition",
     measure: "rate",
     rule: { min: 0.9 },
-    hit: (o) => flagged(o.actualBadge),
+    // Caught only when support itself fails or warns: an amber badge from "couldn't tell what point this
+    // citation supports" (or any other check) is not the reviewer catching an unsupported proposition.
+    hit: (o) => flagged(o.actualBadge) && checkIs(o, "proposition_support", "fail", "warn"),
+    badgeHit: (o) => flagged(o.actualBadge),
     modelJudged: true,
   },
 ];
 
 /** Measured and reported, not gated (spec §7). */
-export const REPORTED: readonly { id: ReportedId; label: string; category: Category; hit: (o: CiteCheckOutcome) => boolean }[] = [
+export const REPORTED: readonly {
+  id: ReportedId;
+  label: string;
+  category: Category;
+  hit: (o: CiteCheckOutcome) => boolean;
+  badgeHit: (o: CiteCheckOutcome) => boolean;
+}[] = [
   {
     id: "negativeTreatmentRecall",
-    label: "Overruled decisions flagged (amber or red)",
+    label: "Overruled decisions flagged by the treatment check",
     category: "negative_treatment",
-    hit: (o) => flagged(o.actualBadge),
+    hit: (o) => flagged(o.actualBadge) && checkIs(o, "treatment", "warn"),
+    badgeHit: (o) => flagged(o.actualBadge),
   },
   {
     id: "wrongMetadataRecall",
-    label: "Wrong year or court flagged (amber or red)",
+    label: "Wrong year or court flagged by the metadata check",
     category: "wrong_metadata",
-    hit: (o) => flagged(o.actualBadge),
+    hit: (o) => flagged(o.actualBadge) && checkIs(o, "metadata", "fail", "warn"),
+    badgeHit: (o) => flagged(o.actualBadge),
   },
 ];
 
@@ -117,6 +137,9 @@ export interface GateResult {
   hits: number;
   /** Cases the value is measured over. */
   cases: number;
+  /** The same measure by badge alone, whatever the reason (equal to `value` when the badge is the reason). */
+  badgeValue: number | null;
+  badgeHits: number;
 }
 
 export interface ReportedResult {
@@ -125,6 +148,8 @@ export interface ReportedResult {
   value: number | null;
   hits: number;
   cases: number;
+  badgeValue: number | null;
+  badgeHits: number;
 }
 
 function requirement(g: GateDefinition): string {
@@ -150,13 +175,25 @@ export function evaluateGates(outcomes: readonly CiteCheckOutcome[], mode: RunMo
     const provisional = inCategory.filter((o) => o.provisional);
     const measured = counted.length > 0 ? counted : g.modelJudged ? provisional : [];
     const hits = measured.filter(g.hit).length;
-    const value = measured.length === 0 ? null : g.measure === "count" ? hits : hits / measured.length;
+    const badgeHits = measured.filter(g.badgeHit).length;
+    const of = (n: number) => (measured.length === 0 ? null : g.measure === "count" ? n : n / measured.length);
+    const value = of(hits);
     let status: GateStatus;
     if (value === null) status = "not_yet_measured";
     else if (g.modelJudged && mode === "fixtures") status = "awaiting_live_run";
     else if (g.modelJudged && counted.length === 0) status = "provisional";
     else status = meets(g, value) ? "passed" : "failed";
-    return { id: g.id, label: g.label, requirement: requirement(g), status, value, hits, cases: measured.length };
+    return {
+      id: g.id,
+      label: g.label,
+      requirement: requirement(g),
+      status,
+      value,
+      hits,
+      cases: measured.length,
+      badgeValue: of(badgeHits),
+      badgeHits,
+    };
   });
 }
 
@@ -165,7 +202,9 @@ export function reportedMeasures(outcomes: readonly CiteCheckOutcome[]): Reporte
   return REPORTED.map((r) => {
     const measured = outcomes.filter((o) => o.category === r.category && o.counted);
     const hits = measured.filter(r.hit).length;
-    return { id: r.id, label: r.label, value: measured.length ? hits / measured.length : null, hits, cases: measured.length };
+    const badgeHits = measured.filter(r.badgeHit).length;
+    const n = measured.length;
+    return { id: r.id, label: r.label, value: n ? hits / n : null, hits, cases: n, badgeValue: n ? badgeHits / n : null, badgeHits };
   });
 }
 

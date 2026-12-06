@@ -66,6 +66,9 @@ export const CiteCheckCase = z.object({
   /** For negative treatment: the authority that overruled or abrogated it. */
   treatedBy: z.string().optional(),
   construction: Construction.optional(),
+}).refine((c) => !c.reviewed || (c.reviewer ?? "").trim().length > 0, {
+  message: "a reviewed case must name its reviewer",
+  path: ["reviewer"],
 });
 export type CiteCheckCase = z.infer<typeof CiteCheckCase>;
 

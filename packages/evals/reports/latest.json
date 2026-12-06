@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-05T04:11:29.179Z",
+  "generatedAt": "2026-12-06T15:09:10.496Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -10,7 +10,9 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 202
+      "cases": 202,
+      "badgeValue": 0,
+      "badgeHits": 0
     },
     {
       "id": "fabricatedRecall",
@@ -19,16 +21,20 @@
       "status": "passed",
       "value": 0.995049504950495,
       "hits": 201,
-      "cases": 202
+      "cases": 202,
+      "badgeValue": 0.995049504950495,
+      "badgeHits": 201
     },
     {
       "id": "realFalseRedRate",
       "label": "Real citations wrongly shown red",
       "requirement": "≤ 2%",
       "status": "failed",
-      "value": 0.025,
+      "value": 0.02512562814070352,
       "hits": 5,
-      "cases": 200
+      "cases": 199,
+      "badgeValue": 0.02512562814070352,
+      "badgeHits": 5
     },
     {
       "id": "misquoteRecall",
@@ -37,32 +43,40 @@
       "status": "failed",
       "value": 0.89,
       "hits": 89,
-      "cases": 100
+      "cases": 100,
+      "badgeValue": 1,
+      "badgeHits": 100
     },
     {
       "id": "unsupportedRecall",
       "label": "Unsupported propositions caught",
       "requirement": "≥ 90%",
       "status": "awaiting_live_run",
-      "value": 1,
-      "hits": 100,
-      "cases": 100
+      "value": 0.91,
+      "hits": 91,
+      "cases": 100,
+      "badgeValue": 1,
+      "badgeHits": 100
     }
   ],
   "reported": [
     {
       "id": "negativeTreatmentRecall",
-      "label": "Overruled decisions flagged (amber or red)",
+      "label": "Overruled decisions flagged by the treatment check",
       "value": 1,
-      "hits": 50,
-      "cases": 50
+      "hits": 51,
+      "cases": 51,
+      "badgeValue": 1,
+      "badgeHits": 51
     },
     {
       "id": "wrongMetadataRecall",
-      "label": "Wrong year or court flagged (amber or red)",
-      "value": 0.82,
-      "hits": 41,
-      "cases": 50
+      "label": "Wrong year or court flagged by the metadata check",
+      "value": 0.8,
+      "hits": 40,
+      "cases": 50,
+      "badgeValue": 0.82,
+      "badgeHits": 41
     }
   ],
   "fabricatedShownGreen": [],
@@ -87,17 +101,17 @@
     },
     "negative_treatment": {
       "verified": 0,
-      "caution": 52,
+      "caution": 53,
       "unverified": 2,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
     },
     "real": {
-      "verified": 0,
-      "caution": 14,
+      "verified": 10,
+      "caution": 13,
       "unverified": 5,
-      "out_of_coverage": 186,
+      "out_of_coverage": 176,
       "not_extracted": 0,
       "error": 0
     },
@@ -123,5 +137,18 @@
     "counted": 602,
     "provisional": 100,
     "notCounted": 18
+  },
+  "positiveControl": {
+    "real": {
+      "cases": 10,
+      "verified": 10,
+      "required": 8,
+      "notVerified": []
+    },
+    "fabricated": {
+      "cases": 5,
+      "verified": 0,
+      "verifiedIds": []
+    }
   }
 }

@@ -1528,6 +1528,126 @@
   "https://static.case.law/us/163/html/0537-01.html": {
    "status": 200,
    "file": "cap/us/163/html/0537-01.html.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/103312/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-098278ab358e5cbf0f9c34f4.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-a04dd475e2d4dcdebef969b7.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/118026/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-f9b942b6ba15179772fc2c06.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-4a26decfd95d782c326bdf8f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/99540/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-77378853222e50d66c41a4c9.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-f2b287f5b04744ee5072da26.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/308775/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-ac164c43793ed5dbdc180ad3.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-aea20788cdc15238f4318464.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/520295/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-7e6c36dd3637bdfce99ad4d3.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-282990479d9063d717ce859e.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/4421064/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-9c1694c7dde6405a4fa7219a.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-de3ba7861c7a12e640fb4eb2.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/628989/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-49cd4588ac1b42dacdf72841.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-48c187333d584d6a6bf4beda.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/1402299/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-ad8055f0e070a143f23d113f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-8a3ec2201ebbc8e8e787fd82.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/1459731/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-7c2d8fa55c89ce4a73ac4904.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-c2880ced607dadd68732565a.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/8731626/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-ac9ddcbbe4c3872c8c0207e8.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-209ec0e61d35384c55cad544.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/2661490/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-5e2b48b27e205241d995138c.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-bbcadf78840ea99fe58fedb8.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/3011108/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-d9c66ea8541dbb795b466eab.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-a84a8230faf13e75441feb7f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/438784/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-9a12d74361f282a51a0d7909.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-2ad2afaf143a39a94b5a28ef.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/8914231/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-6e10217167ca32d30d5511ae.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-aa9c19e905a5d9a6c760899c.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/clusters/2755019/?fields=id,sub_opinions": {
+   "status": 200,
+   "file": "courtlistener/get-8498275728789df7bc4b5879.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
+   "status": 200,
+   "file": "courtlistener/get-3aaac8f387e7e8e58189e500.json.gz"
   }
  },
  "lookup": "courtlistener/citation-lookup.json.gz"

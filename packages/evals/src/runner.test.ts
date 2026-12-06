@@ -3,7 +3,7 @@ import { ClaimAudit, FIXED_ROLES } from "@spector/brain";
 import { z } from "zod";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { estimateLiveCost, liveRunAllowed } from "./cost";
+import { callCost, estimateLiveCost, liveRunAllowed, MeteredModel, SpendMeter } from "./cost";
 import { FixtureFetch, type FixtureStore } from "./fixture-fetch";
 import { FixtureModel } from "./fixture-model";
 import { outcomeFor, runCases } from "./runner";
@@ -65,8 +65,11 @@ describe("outcomeFor", () => {
       ev({ type: "check_completed", citationId: "c0", kind: "quote_fidelity", outcome: "fail", reason: "x", evidenceText });
     const right = [extracted("c0"), quote("Separate educational facilities are inherently unequal."), badge("c0", "unverified")];
     const wrong = [extracted("c0"), quote("Some other passage entirely."), badge("c0", "unverified")];
+    // The changed word is there, but the passage stops short of the original's words: the diff would be wrong.
+    const cut = [extracted("c0"), quote("Separate educational facilities are inherently"), badge("c0", "unverified")];
     expect(outcomeFor(misquote, right).diffCorrect).toBe(true);
     expect(outcomeFor(misquote, wrong).diffCorrect).toBe(false);
+    expect(outcomeFor(misquote, cut).diffCorrect).toBe(false);
   });
 
   it("marks support cases without a human label provisional, not counted", () => {
@@ -178,6 +181,52 @@ describe("FixtureModel", () => {
     expect((await new FixtureModel(kase()).generate(req)).data.treatment).toBe("neutral");
     const overruled = kase({ category: "negative_treatment", labelBasis: "official_table", expectedBadge: "caution" });
     expect((await new FixtureModel(overruled).generate(req)).data.treatment).toBe("negative");
+  });
+});
+
+describe("live spend cap", () => {
+  const verify = {
+    extract: async () => [],
+    documentText: async () => ({ text: "", kind: "", warnings: [] }),
+    matchQuote: async () => {
+      throw new Error();
+    },
+  };
+
+  it("meters actual usage at the published prices", () => {
+    const meter = new SpendMeter(1);
+    meter.record(FIXED_ROLES.auditor, { inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0 });
+    expect(meter.usd).toBeCloseTo(3 + 1.5, 6);
+    expect(callCost(FIXED_ROLES.auditor, { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 1_000_000 })).toBeCloseTo(0.15, 6);
+  });
+
+  it("records every call made through the metered model", async () => {
+    const meter = new SpendMeter(10);
+    const inner = {
+      generate: async () => ({ data: {} as never, usage: { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0 }, servedByFallback: false }),
+    };
+    await new MeteredModel(inner, meter).generate({ binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() });
+    expect(meter.calls).toBe(1);
+    expect(meter.usd).toBeCloseTo((1000 * 0.1 + 1000 * 0.5) / 1e6, 9);
+  });
+
+  it("stops the run early once spend would exceed the budget, and says why", async () => {
+    const meter = new SpendMeter(1);
+    const stopped: string[] = [];
+    const cases = Array.from({ length: 5 }, (_, i) => kase({ id: `c${i}` }));
+    const outcomes = await runCases(cases, "live", {
+      verify,
+      live: { model: { generate: async () => { throw new Error(); } }, sources: { fetch, cache: { get: async () => undefined, set: async () => undefined } } },
+      concurrency: 1,
+      stopBefore: () => meter.stopReason(0.3),
+      stopped,
+      run: async () => {
+        meter.usd += 0.3; // each case "spends" 30 cents
+        return [extracted("c0"), badge("c0", "verified")];
+      },
+    });
+    expect(outcomes.map((o) => o.caseId)).toEqual(["c0", "c1", "c2"]);
+    expect(stopped[0]).toMatch(/would exceed the \$1\.00 budget/);
   });
 });
 

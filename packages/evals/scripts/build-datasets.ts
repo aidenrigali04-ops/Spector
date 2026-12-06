@@ -44,8 +44,9 @@ const MATA_SOURCE =
   "Mata v. Avianca, Inc., No. 22-cv-1461 (PKC), ECF No. 54, Opinion and Order on Sanctions (S.D.N.Y. June 22, 2023)";
 const LOC_TABLE = `${REPO}packages/sources/data/loc-overruled.json`;
 
-const CL_BUDGET = 40;
-const CL_MIN_GAP_MS = 13_000;
+/** Across every build: the 16 the datasets used (cap 40) plus at most 30 for the positive control (fix round 1). */
+const CL_BUDGET = 46;
+const CL_MIN_GAP_MS = 15_000;
 const LOOKUP_BATCH = 55;
 const LOOKUP_GAP_MS = 62_000;
 
@@ -294,6 +295,29 @@ interface ClHit {
   status: number;
   error_message?: string;
   clusters: Array<Record<string, unknown>>;
+}
+
+/** The runtime's negative-treatment terms (packages/sources courtlistener.ts), so the recorded URL is the one it asks. */
+const NEGATIVE_TERMS = '(overruled OR abrogated OR "no longer good law" OR disapproved OR superseded)';
+
+/** A search page trimmed to the first 10 results and the fields the runtime reads (ruling R3). */
+function trimSearch(body: Buffer): Buffer {
+  try {
+    const page = JSON.parse(body.toString("utf8")) as { count?: number; results?: Array<Record<string, unknown>> };
+    const results = (page.results ?? []).slice(0, 10).map((r) => ({
+      cluster_id: r.cluster_id,
+      caseName: r.caseName ?? null,
+      dateFiled: r.dateFiled ?? null,
+      court_id: r.court_id ?? null,
+      citation: r.citation ?? [],
+      absolute_url: r.absolute_url ?? null,
+      docket_id: r.docket_id ?? null,
+      opinions: Array.isArray(r.opinions) ? (r.opinions as Array<Record<string, unknown>>).map((o) => ({ snippet: o.snippet ?? null })) : [],
+    }));
+    return Buffer.from(JSON.stringify({ count: page.count ?? results.length, next: null, results }));
+  } catch {
+    return body;
+  }
 }
 
 /** Keeps only the cluster fields the runtime reads (ruling R3: trimmed fixtures). */
@@ -802,7 +826,35 @@ async function main(): Promise<void> {
   console.log(`Mata v. Avianca…`);
   const mata = await mataCases();
 
-  const realCases: Case[] = real.map((p, i) => {
+  // A real case the overruled table lists is not "real, good law": it moves to the overruled set, labelled
+  // by the table (it was drawn at random; e.g. Roe v. Wade).
+  const table = JSON.parse(readFileSync(LOC_TABLE, "utf8")) as { entries: LocEntry[]; edition: string; parsedFrom: string };
+  const listed = new Map(table.entries.map((e) => [e.overruled.usCite, e]));
+  const realCases: Case[] = [];
+  for (const [i, p] of real.entries()) {
+    const entry = p.slug === "us" ? listed.get(p.cite) : undefined;
+    if (!entry) {
+      realCases.push(realCase(p, i));
+      continue;
+    }
+    if (overruled.cases.some((c) => c.id === `neg-us-${p.vol}-${p.meta.first_page}`)) continue;
+    const by = `${entry.overruledBy.name}, ${entry.overruledBy.cite} (${entry.overruledBy.year})`;
+    overruled.cases.push({
+      id: `neg-us-${p.vol}-${p.meta.first_page}`,
+      category: "negative_treatment",
+      labelBasis: "official_table",
+      citation: citationOf(p),
+      proposition: p.sentences[0]!,
+      expectedBadge: "caution",
+      treatedBy: by,
+      source: `Library of Congress, Table of Supreme Court Decisions Overruled by Subsequent Decisions (Constitution Annotated, GPO ${table.edition} edition, ${table.parsedFrom}): ${entry.overruled.name}, ${entry.overruled.usCite}, overruled${entry.inPart ? " in part" : ""} by ${by}. Drawn in the random real sample and moved here. ${capSource(p)}`,
+      reviewed: true,
+      reviewer: "construction-verified:official-table+cap-metadata",
+      construction: { method: "official-table", supportingText: p.sentences[0]! },
+    });
+    notes.push(`${citationOf(p)} was drawn as a real case but the overruled table lists it; it is in the overruled set instead.`);
+  }
+  function realCase(p: Picked, i: number): Case {
     const withQuote = i % 2 === 1;
     const s = p.sentences[0]!;
     return {
@@ -818,7 +870,7 @@ async function main(): Promise<void> {
       ...(p.federal ? {} : { notes: "State case: treatment is not covered yet, so the best badge is Partly verified (grey)." }),
       construction: { method: "random-cap-case", supportingText: s },
     };
-  });
+  }
   const misquoteCases = misquotes(real, 100);
   const wrongMetaCases = wrongMetadata(real, 40, 10);
   const unsupportedCases = unsupported(real, 100);
@@ -941,6 +993,37 @@ async function main(): Promise<void> {
     const file = `cap/${path}.gz`;
     write(`${FIXTURES}${file}`, gzipSync(res.body, { level: 9 }));
     responses[url] = { status: 200, file };
+  }
+
+  // Positive control: the treatment search for each control case, exactly as the runtime asks it
+  // (packages/sources findNegativeTreatment): the cluster's sub_opinions, then the cites: search.
+  const controlFile = `${DATASETS}positive-control.json`;
+  if (existsSync(controlFile)) {
+    const control = JSON.parse(readFileSync(controlFile, "utf8")) as { real: string[]; fabricated: string[] };
+    const byId = new Map(allCases.map((c) => [c.id, c]));
+    for (const id of [...control.real, ...control.fabricated]) {
+      const c = byId.get(id);
+      if (!c) throw new Error(`Positive-control case ${id} is not in the datasets.`);
+      const hits = answered.get(c.citation) ?? [];
+      const clusters = hits.length === 1 && hits[0]!.status === 200 ? hits[0]!.clusters : [];
+      if (clusters.length !== 1) throw new Error(`Positive-control case ${id} has no single CourtListener cluster.`);
+      const clusterId = clusters[0]!.id as number;
+      const clusterUrl = `${CL_API}/clusters/${clusterId}/?fields=id,sub_opinions`;
+      const cluster = await clRequest(`get-${sha(clusterUrl)}`, clusterUrl, { method: "GET" });
+      const file = `courtlistener/get-${sha(clusterUrl)}.json.gz`;
+      write(`${FIXTURES}${file}`, gzipSync(cluster.body));
+      responses[clusterUrl] = { status: cluster.status, file };
+      if (cluster.status !== 200) continue;
+      const subs = (JSON.parse(cluster.body.toString("utf8")) as { sub_opinions?: string[] }).sub_opinions ?? [];
+      const ids = subs.map((u) => /\/opinions\/(\d+)\/?$/.exec(u)?.[1]).filter((x): x is string => x !== undefined);
+      if (ids.length === 0) continue;
+      const q = `cites:(${ids.join(" OR ")}) AND ${NEGATIVE_TERMS}`;
+      const searchUrl = `${CL_API}/search/?${new URLSearchParams({ type: "o", q, highlight: "on", order_by: "score desc" }).toString()}`;
+      const search = await clRequest(`get-${sha(searchUrl)}`, searchUrl, { method: "GET" });
+      const searchFile = `courtlistener/get-${sha(searchUrl)}.json.gz`;
+      write(`${FIXTURES}${searchFile}`, gzipSync(trimSearch(search.body)));
+      responses[searchUrl] = { status: search.status, file: searchFile };
+    }
   }
 
   // Recorded CourtListener GETs (name searches the runtime makes for citations it can't read).

@@ -12,9 +12,21 @@ import { ModelRouter } from "@spector/brain";
 import { MemoryCache } from "@spector/sources";
 import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
-import { liveRunAllowed } from "./cost";
+import { liveRunAllowed, MeteredModel, perCaseEstimate, SpendMeter } from "./cost";
 import type { RunMode } from "./metrics";
-import { buildReport, ENFORCE_GATES, exitDecision, readStoredReport, renderMarkdown, REPORTS_DIR, writeReport } from "./report";
+import { existsSync, readFileSync } from "node:fs";
+import { DATASETS_DIR } from "./datasets";
+import {
+  buildReport,
+  ENFORCE_GATES,
+  exitDecision,
+  readStoredReport,
+  renderMarkdown,
+  reportDir,
+  sameResults,
+  writeReport,
+  type ControlIds,
+} from "./report";
 import { reportSections } from "./report-sections";
 import { evalVerifyClient, runCases } from "./runner";
 import type { CiteCheckCase } from "./schema";
@@ -45,8 +57,14 @@ const category = option("--category");
 if (category) cases = cases.filter((c) => c.category === category);
 const sample = option("--sample");
 if (sample) cases = [...cases].sort((a, b) => hash(a.id).localeCompare(hash(b.id))).slice(0, Number(sample));
+/** A filtered run never replaces `latest.*` and isn't compared against it. */
+const filtered = category !== undefined || sample !== undefined;
+
+const controlFile = `${DATASETS_DIR}positive-control.json`;
+const control: ControlIds | null = existsSync(controlFile) ? (JSON.parse(readFileSync(controlFile, "utf8")) as ControlIds) : null;
 
 let live: Parameters<typeof runCases>[2]["live"];
+let meter: SpendMeter | null = null;
 if (mode === "live") {
   const allowed = liveRunAllowed(cases, process.env);
   console.log(`\nLive run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} (budget $${allowed.budgetUsd.toFixed(2)}).`);
@@ -60,14 +78,18 @@ if (mode === "live") {
     process.exit(1);
   }
   const token = process.env.COURTLISTENER_API_TOKEN?.trim();
+  // Spec section 2: the run stops early, with a report, once spend would exceed the budget.
+  meter = new SpendMeter(allowed.budgetUsd);
   live = {
-    model: new ModelRouter(),
+    model: new MeteredModel(new ModelRouter(), meter),
     sources: { fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
   };
 }
 
 const verifyServer = await startVerifyServer();
 const misses: string[] = [];
+const stopped: string[] = [];
+const nextCaseUsd = perCaseEstimate(cases);
 const started = Date.now();
 let outcomes;
 try {
@@ -75,6 +97,8 @@ try {
     verify: evalVerifyClient(verifyServer.url),
     ...(mode === "fixtures" ? { fixtures: loadFixtureStore() } : { live, concurrency: 2 }),
     misses,
+    stopped,
+    ...(meter ? { stopBefore: () => meter!.stopReason(nextCaseUsd) } : {}),
     onProgress: (done, total) => {
       if (done % 100 === 0 || done === total) console.log(`  ${done}/${total} cases`);
     },
@@ -82,11 +106,30 @@ try {
 } finally {
   await verifyServer.stop();
 }
-console.log(`Ran ${cases.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
+console.log(`Ran ${outcomes.length} of ${cases.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
+if (meter) console.log(`Live spend: $${meter.usd.toFixed(2)} over ${meter.calls} model calls.`);
 
-const report = buildReport({ outcomes, mode, generatedAt: new Date().toISOString(), datasetErrors });
-const stored = mode === "fixtures" ? readStoredReport() : readStoredReport(`${REPORTS_DIR}live/`);
-const decision = exitDecision(report, stored, { enforceGates: ENFORCE_GATES });
+const report = buildReport({
+  outcomes,
+  mode,
+  generatedAt: new Date().toISOString(),
+  datasetErrors,
+  control,
+  ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${cases.length - outcomes.length} case(s) not run` } : {}),
+});
+const dir = reportDir(mode, filtered);
+// Only a full run is compared with (and may replace) the stored report.
+const stored = filtered ? { report: null } : readStoredReport(dir);
+/** `--accept-baseline`: a deliberate dataset or scoring change; its gate moves are printed, not failed. */
+const acceptBaseline = args.includes("--accept-baseline");
+const decision = exitDecision(report, stored.report, {
+  enforceGates: ENFORCE_GATES,
+  acceptBaseline,
+  ...(stored.error ? { storedError: stored.error } : {}),
+});
+if (decision.accepted.length > 0) {
+  console.log(`\nAccepted as the new baseline (--accept-baseline):\n- ${decision.accepted.join("\n- ")}`);
+}
 const markdown = renderMarkdown(report, { sections: reportSections({ cases, outcomes, misses, mode }) });
 
 for (const g of report.gates) {
@@ -98,10 +141,18 @@ for (const r of report.reported) {
 }
 if (misses.length > 0) console.log(`  ${new Set(misses).size} request(s) had no recording (answered as unavailable).`);
 
-const dir = mode === "fixtures" ? REPORTS_DIR : `${REPORTS_DIR}live/`;
+if (report.positiveControl) {
+  const c = report.positiveControl;
+  console.log(`  Positive control: ${c.real.verified}/${c.real.cases} real green (need ${c.real.required}), ${c.fabricated.verified}/${c.fabricated.cases} fabricated green (must be 0)`);
+}
 if (decision.code === 0) {
-  writeReport(report, markdown, dir);
-  console.log(`\nReport written to ${dir}latest.md`);
+  if (sameResults(report, stored.report)) {
+    // Unchanged results: leave latest.* alone so a run doesn't dirty the tree with a new timestamp.
+    console.log(`\nResults unchanged; ${dir}latest.md left as is.`);
+  } else {
+    writeReport(report, markdown, dir);
+    console.log(`\nReport written to ${dir}latest.md`);
+  }
 } else {
   // A failing run never replaces the stored report: the next run would then compare against it.
   writeReport(report, markdown, `${dir}failed/`);

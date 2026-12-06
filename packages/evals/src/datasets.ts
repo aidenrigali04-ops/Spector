@@ -39,10 +39,28 @@ export function loadJsonl<T>(file: string, schema: z.ZodType<T>): LoadResult<T> 
   return { file, cases, errors };
 }
 
+/** Ids that appear in more than one dataset file (within a file, `loadJsonl` reports them). */
+export function crossFileDuplicates(results: readonly LoadResult<{ id: string }>[]): string[] {
+  const firstFile = new Map<string, string>();
+  const errors: string[] = [];
+  for (const r of results) {
+    for (const c of r.cases) {
+      const seen = firstFile.get(c.id);
+      if (seen !== undefined && seen !== r.file) errors.push(`${r.file}: duplicate id ${c.id} (also in ${seen})`);
+      if (seen === undefined) firstFile.set(c.id, r.file);
+    }
+  }
+  return errors;
+}
+
+/** Every dataset, validated. Ids must be unique across all files; a clash is reported on the later file. */
 export function loadAll() {
   const files = readdirSync(DATASETS_DIR).filter((f) => f.endsWith(".jsonl"));
-  return {
-    citeCheck: files.filter((f) => f.startsWith("cite-check")).map((f) => loadJsonl(f, CiteCheckCase)),
-    behavior: files.filter((f) => f.startsWith("behavior")).map((f) => loadJsonl(f, BehaviorCase)),
-  };
+  const citeCheck = files.filter((f) => f.startsWith("cite-check")).map((f) => loadJsonl(f, CiteCheckCase));
+  const behavior = files.filter((f) => f.startsWith("behavior")).map((f) => loadJsonl(f, BehaviorCase));
+  for (const error of crossFileDuplicates([...citeCheck, ...behavior])) {
+    const file = error.slice(0, error.indexOf(":"));
+    [...citeCheck, ...behavior].find((r) => r.file === file)?.errors.push(error);
+  }
+  return { citeCheck, behavior };
 }

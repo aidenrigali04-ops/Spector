@@ -26,21 +26,39 @@ export interface RunCasesOptions {
   /** Fixture mode: requests with no recording are added here ("METHOD url"). */
   misses?: string[];
   onProgress?: (done: number, total: number) => void;
+  /**
+   * Asked before each case starts; a reason stops the run there (live spend cap). Cases not started get no
+   * outcome, and the reason is pushed to `stopped`.
+   */
+  stopBefore?: () => string | null;
+  stopped?: string[];
 }
 
-const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Quote text compared as the reader sees it: curly quotes and dashes plain, whitespace collapsed, case ignored. */
+const plain = (t: string) =>
+  t
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[‐-―]/g, "-")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
 
-/** Misquote: the matched passage holds the opinion's original word, so the reader's diff shows the change. */
+/**
+ * Misquote: the passage the quote check matched holds the opinion's original words (`originalQuote`) in full,
+ * so the reader's diff of the brief's quote against that passage shows exactly the change. A passage cut
+ * short, or a different passage that merely contains the changed word, is not a correct diff.
+ */
 function diffCorrect(c: CiteCheckCase, events: RunEvent[], citationId: string): boolean | undefined {
   if (c.category !== "misquote") return undefined;
-  const from = c.construction?.changedWord?.from;
-  if (!from) return false;
+  const original = c.construction?.originalQuote;
+  if (!original) return false;
   const quote = events.find(
     (e): e is Extract<RunEvent, { type: "check_completed" }> =>
       e.type === "check_completed" && e.citationId === citationId && e.kind === "quote_fidelity",
   );
   if (!quote || quote.outcome === "pass" || !quote.evidenceText) return false;
-  return new RegExp(`(^|[^A-Za-z0-9])${escapeRe(from)}($|[^A-Za-z0-9])`, "i").test(quote.evidenceText);
+  return plain(quote.evidenceText).includes(plain(original));
 }
 
 /**
@@ -116,9 +134,15 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
   const outcomes: CiteCheckOutcome[] = new Array(cases.length);
   let next = 0;
   let done = 0;
+  let halted: string | null = null;
   const worker = async () => {
     for (let i = next++; i < cases.length; i = next++) {
       const c = cases[i]!;
+      const stop = halted ?? opts.stopBefore?.() ?? null;
+      if (stop) {
+        halted = stop;
+        break;
+      }
       try {
         const events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch));
         outcomes[i] = outcomeFor(c, events);
@@ -139,7 +163,9 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
   const width = Math.max(1, Math.min(opts.concurrency ?? DEFAULT_CONCURRENCY, cases.length));
   await Promise.all(Array.from({ length: width }, worker));
   if (fixtureFetch && opts.misses) opts.misses.push(...fixtureFetch.misses);
-  return outcomes;
+  if (halted) opts.stopped?.push(halted);
+  // A stopped run leaves holes for the cases it never started.
+  return outcomes.filter((o): o is CiteCheckOutcome => o !== undefined);
 }
 
 /** A verify client for an eval run's local service (no key: development mode). */

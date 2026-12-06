@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { loadAll } from "./datasets";
 import { evaluateGates, fabricatedShownGreen, reportedMeasures, type CiteCheckOutcome } from "./metrics";
-import { buildReport, exitDecision, regressions, type GateReport } from "./report";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { crossFileDuplicates } from "./datasets";
+import { buildReport, exitDecision, readStoredReport, regressions, reportDir, sameResults, type GateReport } from "./report";
+import { CiteCheckCase as CiteCheckCaseSchema } from "./schema";
 import { briefFor, countsTowardGates, type CiteCheckCase, type LabelBasis } from "./schema";
 
 let n = 0;
@@ -110,18 +115,43 @@ describe("gates", () => {
   });
 
   it("report support gates as awaiting a live run in fixture mode", () => {
-    const outcomes = [o("unsupported_proposition", "unverified", { counted: false, provisional: true })];
+    const supportFailed = { checks: { proposition_support: "fail" as const } };
+    const outcomes = [o("unsupported_proposition", "unverified", { counted: false, provisional: true, ...supportFailed })];
     expect(gate(outcomes, "unsupportedRecall", "fixtures")).toMatchObject({ status: "awaiting_live_run", value: 1 });
     expect(gate(outcomes, "unsupportedRecall", "live").status).toBe("provisional");
-    const human = [o("unsupported_proposition", "unverified")];
+    const human = [o("unsupported_proposition", "unverified", supportFailed)];
     expect(gate(human, "unsupportedRecall", "fixtures").status).toBe("awaiting_live_run");
     expect(gate(human, "unsupportedRecall", "live").status).toBe("passed");
     // Awaiting a live run is never a failure, even when enforced.
     expect(exitDecision(report(outcomes), null, { enforceGates: true }).reasons.join(" ")).not.toMatch(/unsupported/i);
   });
 
+  it("count an unsupported proposition as caught only when the support check fails or warns", () => {
+    const outcomes = [
+      o("unsupported_proposition", "unverified", { checks: { proposition_support: "fail" } }),
+      o("unsupported_proposition", "caution", { checks: { proposition_support: "warn" } }),
+      // Amber because the proposition couldn't be read: flagged by badge, not caught.
+      o("unsupported_proposition", "caution", { checks: { proposition_support: "uncertain" } }),
+      // Red because of the quote, not support.
+      o("unsupported_proposition", "unverified", { checks: { proposition_support: "pass", quote_fidelity: "fail" } }),
+    ];
+    const g = gate(outcomes, "unsupportedRecall", "live");
+    expect(g).toMatchObject({ hits: 2, cases: 4, value: 0.5, badgeHits: 4, badgeValue: 1 });
+  });
+
+  it("count an overruled decision as flagged only when the treatment check warns", () => {
+    const m = reportedMeasures([
+      o("negative_treatment", "caution", { checks: { treatment: "warn" } }),
+      o("negative_treatment", "caution", { checks: { treatment: "out_of_coverage", proposition_support: "uncertain" } }),
+    ]).find((r) => r.id === "negativeTreatmentRecall")!;
+    expect(m).toMatchObject({ hits: 1, value: 0.5, badgeHits: 2, badgeValue: 1 });
+  });
+
   it("measures overruled and wrong-metadata recall without gating them", () => {
-    const measures = reportedMeasures([o("negative_treatment", "caution"), o("wrong_metadata", "verified")]);
+    const measures = reportedMeasures([
+      o("negative_treatment", "caution", { checks: { treatment: "warn" } }),
+      o("wrong_metadata", "verified", { checks: { metadata: "pass" } }),
+    ]);
     expect(measures.find((m) => m.id === "negativeTreatmentRecall")?.value).toBe(1);
     expect(measures.find((m) => m.id === "wrongMetadataRecall")?.value).toBe(0);
   });
@@ -158,9 +188,127 @@ describe("exit rules", () => {
     expect(regressions(stored, worse)).toEqual([]);
   });
 
+  it("accept regressions only when asked, and never a fabricated case shown green", () => {
+    const fabs = (caught: number) => Array.from({ length: 10 }, (_, i) => o("fabricated", i < caught ? "unverified" : "caution"));
+    const stored = report(fabs(10));
+    const accepted = exitDecision(report(fabs(5)), stored, { enforceGates: false, acceptBaseline: true });
+    expect(accepted.code).toBe(0);
+    expect(accepted.accepted).toHaveLength(1);
+    const green = report([...fabs(5), o("fabricated", "verified")]);
+    expect(exitDecision(green, stored, { enforceGates: false, acceptBaseline: true }).code).toBe(1);
+  });
+
+  it("treat a gate that was measured and no longer is as a regression", () => {
+    const stored = report([o("misquote", "unverified", { diffCorrect: true })]);
+    const now = report([o("real", "out_of_coverage")]);
+    expect(regressions(now, stored).join(" ")).toMatch(/Misquotes caught with a correct diff is no longer measured/);
+    expect(exitDecision(now, stored, { enforceGates: false }).code).toBe(1);
+  });
+
+  it("treat fewer counted cases for a gate as a regression, even at the same rate", () => {
+    const fabs = (n: number) => Array.from({ length: n }, () => o("fabricated", "unverified"));
+    const out = regressions(report(fabs(90)), report(fabs(100)));
+    expect(out.some((r) => /fewer cases: 100 → 90/.test(r))).toBe(true);
+  });
+
+  it("fail the run when the stored report is corrupt, never skipping the comparison", () => {
+    const dir = `${mkdtempSync(join(tmpdir(), "evals-"))}/`;
+    expect(readStoredReport(dir)).toEqual({ report: null });
+    writeFileSync(`${dir}latest.json`, "{ not json");
+    const corrupt = readStoredReport(dir);
+    expect(corrupt.report).toBeNull();
+    expect(corrupt.error).toMatch(/could not be read/);
+    writeFileSync(`${dir}latest.json`, JSON.stringify({ hello: "world" }));
+    expect(readStoredReport(dir).error).toMatch(/not a gate report/);
+    const decision = exitDecision(report([o("fabricated", "unverified")]), null, { enforceGates: false, storedError: corrupt.error! });
+    expect(decision.code).toBe(1);
+  });
+
   it("compares only runs of the same mode", () => {
     const fabs = (caught: number) => Array.from({ length: 10 }, (_, i) => o("fabricated", i < caught ? "unverified" : "caution"));
     expect(regressions(report(fabs(5), "live"), report(fabs(10), "fixtures"))).toEqual([]);
+  });
+});
+
+describe("where reports go", () => {
+  it("writes latest.* only for a full run; a filtered run goes to partial/", () => {
+    expect(reportDir("fixtures", false, "/r/")).toBe("/r/");
+    expect(reportDir("fixtures", true, "/r/")).toBe("/r/partial/");
+    expect(reportDir("live", false, "/r/")).toBe("/r/live/");
+    expect(reportDir("live", true, "/r/")).toBe("/r/live/partial/");
+  });
+
+  it("leaves latest.* alone when only the timestamp changed", () => {
+    const a = buildReport({ outcomes: [o("fabricated", "unverified", { caseId: "x" })], mode: "fixtures", generatedAt: "2026-12-05T00:00:00Z" });
+    const b = { ...a, generatedAt: "2026-12-06T00:00:00Z" };
+    expect(sameResults(b, a)).toBe(true);
+    expect(sameResults(b, null)).toBe(false);
+    const c = buildReport({ outcomes: [o("fabricated", "caution", { caseId: "x" })], mode: "fixtures", generatedAt: "2026-12-06T00:00:00Z" });
+    expect(sameResults(c, a)).toBe(false);
+  });
+});
+
+describe("positive control", () => {
+  const ctl = { real: ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"], fabricated: ["f1", "f2"] };
+  const run = (greens: number, fabGreen = 0) =>
+    buildReport({
+      outcomes: [
+        ...ctl.real.map((id, i) => o("real", i < greens ? "verified" : "out_of_coverage", { caseId: id })),
+        ...ctl.fabricated.map((id, i) => o("fabricated", i < fabGreen ? "verified" : "unverified", { caseId: id })),
+      ],
+      mode: "fixtures",
+      generatedAt: "x",
+      control: ctl,
+    });
+
+  it("passes with at least 8 of the real control cases green and no fabricated one", () => {
+    const r = run(8);
+    expect(r.positiveControl).toMatchObject({ real: { cases: 10, verified: 8, required: 8 }, fabricated: { verified: 0 } });
+    expect(exitDecision(r, null, { enforceGates: false }).code).toBe(0);
+  });
+
+  it("fails with fewer than 8 real control cases green", () => {
+    expect(exitDecision(run(7), null, { enforceGates: false }).reasons.join(" ")).toMatch(/7 of 10 real control cases/);
+  });
+
+  it("calls zero green controls a harness error", () => {
+    const d = exitDecision(run(0), null, { enforceGates: false });
+    expect(d.code).toBe(1);
+    expect(d.reasons.join(" ")).toMatch(/Harness error/);
+  });
+
+  it("fails when a fabricated control case is green", () => {
+    expect(exitDecision(run(10, 1), null, { enforceGates: false }).code).toBe(1);
+  });
+
+  it("is absent from a run without control cases (a partial run)", () => {
+    const r = buildReport({ outcomes: [o("real", "verified", { caseId: "zz" })], mode: "fixtures", generatedAt: "x", control: ctl });
+    expect(r.positiveControl).toBeNull();
+  });
+});
+
+describe("dataset rules", () => {
+  const base = {
+    id: "a",
+    source: "s",
+    category: "real",
+    labelBasis: "source_record",
+    citation: "Brown v. Board of Education, 347 U.S. 483 (1954)",
+    expectedBadge: "verified",
+  };
+
+  it("requires a reviewer on a reviewed case", () => {
+    expect(CiteCheckCaseSchema.safeParse({ ...base, reviewed: true }).success).toBe(false);
+    expect(CiteCheckCaseSchema.safeParse({ ...base, reviewed: true, reviewer: "construction-verified:x" }).success).toBe(true);
+    expect(CiteCheckCaseSchema.safeParse({ ...base, reviewed: false }).success).toBe(true);
+  });
+
+  it("reports an id used in two dataset files", () => {
+    const errs = crossFileDuplicates([
+      { file: "a.jsonl", cases: [{ id: "x" }, { id: "y" }], errors: [] },
+      { file: "b.jsonl", cases: [{ id: "x" }], errors: [] },
+    ]);
+    expect(errs).toEqual(["b.jsonl: duplicate id x (also in a.jsonl)"]);
   });
 });
 

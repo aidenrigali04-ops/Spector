@@ -1,20 +1,30 @@
-import { FIXED_ROLES, PROVIDER_MODELS, type ModelBinding } from "@spector/brain";
+import {
+  FIXED_ROLES,
+  PROVIDER_MODELS,
+  type ModelBinding,
+  type StructuredModel,
+  type StructuredRequest,
+  type StructuredResult,
+} from "@spector/brain";
 import type { CiteCheckCase } from "./schema";
 
 /**
  * Published prices, USD per million tokens. INTERNAL: model ids appear only here and in the cost breakdown
  * of the internal report, never in anything users see.
  */
-const PRICES: Record<string, { input: number; output: number; note?: string }> = {
-  [PROVIDER_MODELS.opus]: { input: 4, output: 20 },
-  [PROVIDER_MODELS.sonnet]: { input: 2, output: 10 },
-  [PROVIDER_MODELS.haiku]: { input: 0.1, output: 0.5 },
-  /**
-   * TODO(owner): confirm. The auditor model id is set by GEMINI_AUDITOR_MODEL at run time and the repo
-   * records no price for it. This placeholder is deliberately on the high side for a top Pro model.
-   */
-  [PROVIDER_MODELS.geminiAuditor]: { input: 2.5, output: 15, note: "placeholder price, owner to confirm" },
+const PRICES: Record<string, { input: number; output: number; cacheRead: number; note?: string }> = {
+  [PROVIDER_MODELS.opus]: { input: 4, output: 20, cacheRead: 0.2 },
+  [PROVIDER_MODELS.sonnet]: { input: 2, output: 10, cacheRead: 0.1 },
+  /** No cached-input price was given; cache reads are priced as input (the higher figure). */
+  [PROVIDER_MODELS.haiku]: { input: 0.1, output: 0.5, cacheRead: 0.1 },
+  /** Owner-supplied (2026-12-05); output includes thinking. The model id itself is set by GEMINI_AUDITOR_MODEL. */
+  [PROVIDER_MODELS.geminiAuditor]: { input: 3, output: 15, cacheRead: 0.15 },
 };
+/** A model with no listed price is priced high, so an unknown model can't slip under the cap. */
+const UNKNOWN_PRICE = { input: 20, output: 100, cacheRead: 20, note: "unknown model, priced high" };
+
+const priceOf = (model: string): { input: number; output: number; cacheRead: number; note?: string } =>
+  PRICES[model] ?? UNKNOWN_PRICE;
 
 /**
  * Token estimates per call, conservative. Support reads the whole opinion (capped at 400,000 characters,
@@ -58,7 +68,7 @@ export function estimateLiveCost(cases: readonly CiteCheckCase[]): CostEstimate 
   const reaching = cases.filter(reachesModels);
   const tiebreaks = reaching.filter((c) => c.category === "unsupported_proposition").length + Math.ceil(reaching.length / 5);
   const line = (role: string, binding: ModelBinding, calls: number, inTok: number, outTok: number): CostLine => {
-    const price = PRICES[binding.model] ?? { input: 20, output: 100, note: "unknown model, priced high" };
+    const price = priceOf(binding.model);
     const inputTokens = calls * inTok;
     const outputTokens = calls * outTok;
     return {
@@ -120,4 +130,49 @@ export function liveRunAllowed(
     );
   }
   return { ok: reasons.length === 0, estimate, budgetUsd, reasons };
+}
+
+/** What a call actually cost, from its reported usage and the published prices. */
+export function callCost(binding: ModelBinding, usage: StructuredResult<unknown>["usage"]): number {
+  const p = priceOf(binding.model);
+  const freshInput = Math.max(0, usage.inputTokens - usage.cacheReadTokens);
+  return (freshInput * p.input + usage.cacheReadTokens * p.cacheRead + usage.outputTokens * p.output) / 1_000_000;
+}
+
+/** A running total of live spend (spec section 2: a run stops early when it would exceed the cap). */
+export class SpendMeter {
+  usd = 0;
+  calls = 0;
+  constructor(readonly budgetUsd: number) {}
+  record(binding: ModelBinding, usage: StructuredResult<unknown>["usage"]): void {
+    this.usd += callCost(binding, usage);
+    this.calls += 1;
+  }
+  /**
+   * Why the run must stop before starting another case, or null. `nextCaseUsd` is the estimated cost of
+   * one more case: the run stops while it can still finish that case under the cap.
+   */
+  stopReason(nextCaseUsd: number): string | null {
+    if (this.usd + nextCaseUsd <= this.budgetUsd) return null;
+    const usd = (n: number) => "$" + n.toFixed(2);
+    return `spend so far ${usd(this.usd)} plus the next case (about ${usd(nextCaseUsd)}) would exceed the ${usd(this.budgetUsd)} budget`;
+  }
+}
+
+/** Wraps the real model so every call's usage is metered. */
+export class MeteredModel implements StructuredModel {
+  constructor(
+    private readonly inner: StructuredModel,
+    private readonly meter: SpendMeter,
+  ) {}
+  async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    const result = await this.inner.generate(req);
+    this.meter.record(req.binding, result.usage);
+    return result;
+  }
+}
+
+/** The estimated cost of one more case, for the meter (the plan's estimate divided over its cases). */
+export function perCaseEstimate(cases: readonly CiteCheckCase[]): number {
+  return cases.length === 0 ? 0 : estimateLiveCost(cases).usd / cases.length;
 }
