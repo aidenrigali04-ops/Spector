@@ -323,6 +323,18 @@ describe("preview state", () => {
     act(() => preview.show("steps"));
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(preview.openedByUser).toBe(true);
+    // The person's tab is kept: an automatic show never switches away from what they are reading.
+    expect(preview.tab).toBe("document");
+  });
+
+  it("switches tab automatically only when the preview is closed or already on that tab", () => {
+    mount();
+    act(() => preview.show("sources", { user: true }));
+    act(() => preview.show("steps"));
+    expect(preview.tab).toBe("sources");
+    act(() => preview.close());
+    act(() => preview.show("steps"));
+    expect(preview.open).toBe(true);
     expect(preview.tab).toBe("steps");
   });
 

@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn";
 import { MODE_HINTS, MODE_LABELS, RunMode } from "@spector/core";
 import { ChevronDown, ShieldCheck } from "lucide-react";
 import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { Meter } from "@/components/ui/meter";
 import { FOCUS_RING } from "@/components/ui/scope";
 
 const MODES = RunMode.options;
@@ -25,22 +26,6 @@ export const BAR_CHIP = cn(
   "transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
   FOCUS_RING,
 );
-
-/** "Speed" and four pips. The pips are decorative; screen readers hear "Speed 4 of 4". */
-function Meter({ label, value }: { label: string; value: number }) {
-  return (
-    <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
-      {label}
-      <span aria-hidden className="flex gap-1">
-        {[1, 2, 3, 4].map((n) => (
-          // Pip geometry (6 × 10px), not spacing.
-          <span key={n} className={cn("h-1.5 w-2.5 rounded-full", n <= value ? "bg-primary" : "bg-border")} />
-        ))}
-      </span>
-      <span className="sr-only">{value} of 4</span>
-    </span>
-  );
-}
 
 /**
  * "Mode": a quiet chip ("Quick ▾") that opens a menu upward in the old model picker's form: one row per

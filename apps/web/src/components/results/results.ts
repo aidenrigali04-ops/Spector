@@ -1,0 +1,240 @@
+import type { StatusKind } from "@/components/ui/badge";
+import {
+  CHECK_KINDS,
+  CHECK_LABELS,
+  citationStatusWord,
+  decidingReason,
+  isPartlyVerified,
+  statusWord,
+  wordDiff,
+  type CheckKind,
+  type CitationView,
+  type DiffPart,
+  type RunView,
+  type StatusWord,
+} from "@spector/core";
+
+/**
+ * The pure parts of the results: how a citation's status reads, the answer card's bottom line and
+ * problem list, where each citation sits in the document's text, the compared passage and the
+ * misquote difference. Browser-safe, free of React, tested on its own.
+ */
+
+/** What a citation shows: one of the five status words, or a run state while it has no badge. */
+export type ResultKind = StatusKind | "pending" | "unfinished";
+
+export interface ResultStatus {
+  kind: ResultKind;
+  /** The word shown, e.g. "Verified", "Mismatch", "Checking". */
+  word: string;
+  /** A second line under the word, e.g. "Overruled-or-questioned check not run". */
+  note?: string;
+}
+
+export const PENDING_WORD = "Checking";
+export const UNFINISHED_WORD = "Not finished";
+export const PARTLY_VERIFIED_NOTE = "Overruled-or-questioned check not run";
+
+const KIND_OF_WORD: Record<StatusWord, StatusKind> = {
+  Verified: "verified",
+  "Needs review": "review",
+  "Not found": "not_found",
+  Mismatch: "mismatch",
+  Unchecked: "unchecked",
+};
+
+/** The checks a partly verified citation couldn't run, worded for the note under "Verified". */
+function notRunNote(c: CitationView): string {
+  if (c.checks.treatment?.outcome === "out_of_coverage") return PARTLY_VERIFIED_NOTE;
+  const kind = CHECK_KINDS.find((k) => c.checks[k]?.outcome === "out_of_coverage");
+  return kind ? `${CHECK_LABELS[kind]} check not run` : PARTLY_VERIFIED_NOTE;
+}
+
+/**
+ * A citation's status. Partly verified (core's `isPartlyVerified`: everything Spector could check passed,
+ * one check couldn't run) reads "Verified" with the check that didn't run on a second line, not "Unchecked".
+ * `settled`: the run is over, so a citation with no badge will not get one ("Not finished").
+ */
+export function resultStatus(c: CitationView, settled: boolean): ResultStatus {
+  if (c.badge === undefined) return settled ? { kind: "unfinished", word: UNFINISHED_WORD } : { kind: "pending", word: PENDING_WORD };
+  if (isPartlyVerified(c)) return { kind: "verified", word: statusWord("verified", []), note: notRunNote(c) };
+  const word = citationStatusWord(c)!;
+  return { kind: KIND_OF_WORD[word], word };
+}
+
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
+/**
+ * The answer card's bottom line, one or two sentences: "12 of 14 citations verified. 2 need attention."
+ * Partly verified citations count as verified. A run that stopped says "Not finished." first.
+ */
+export function bottomLine(view: RunView, settled: boolean): string {
+  const total = view.citations.length;
+  const kinds = view.citations.map((c) => resultStatus(c, settled).kind);
+  const count = (...ks: ResultKind[]) => kinds.filter((k) => ks.includes(k)).length;
+
+  if (view.status !== "done") {
+    if (total === 0) return "Not finished.";
+    const checked = total - count("pending", "unfinished");
+    return `Not finished. ${checked} of ${total} ${plural(total, "citation", "citations")} checked before it stopped.`;
+  }
+  if (total === 0) return "No citations found.";
+
+  const verified = count("verified");
+  const attention = count("not_found", "mismatch", "review");
+  const unchecked = count("unchecked");
+  const unfinished = count("pending", "unfinished");
+  const rest = [
+    attention > 0 ? `${attention} ${plural(attention, "needs", "need")} attention` : null,
+    unchecked > 0 ? `${unchecked} unchecked` : null,
+    unfinished > 0 ? `${unfinished} not finished` : null,
+  ].filter((p): p is string => p !== null);
+  const first = `${verified} of ${total} ${plural(total, "citation", "citations")} verified.`;
+  return rest.length ? `${first} ${rest.join(", ")}.` : first;
+}
+
+const SEVERITY: Partial<Record<ResultKind, number>> = { not_found: 0, mismatch: 1, review: 2 };
+
+/** What needs attention: Not found, then Mismatch, then Needs review, each in found order. */
+export function attentionCitations(view: RunView): CitationView[] {
+  return view.citations
+    .map((c, i) => ({ c, i, rank: SEVERITY[resultStatus(c, true).kind] }))
+    .filter((x): x is { c: CitationView; i: number; rank: number } => x.rank !== undefined)
+    .sort((a, b) => a.rank - b.rank || a.i - b.i)
+    .map((x) => x.c);
+}
+
+/** How many problems the answer card lists before "More". */
+export const ATTENTION_SHOWN = 3;
+
+/** "Palsgraf v. Long Island R.R. Co., 248 N.Y. 339, 344" → "Palsgraf, 248 N.Y. at 344". */
+export function shortCite(raw: string): string {
+  const m = /^(.+?)\sv\.\s.+?,\s(\d+)\s(.+?)\s(\d+)(?:,\s(\d+))?/.exec(raw);
+  if (!m) return raw;
+  const [, party, vol, reporter, page, pin] = m;
+  return pin ? `${party}, ${vol} ${reporter} at ${pin}` : `${party}, ${vol} ${reporter} ${page}`;
+}
+
+/**
+ * The case name as the document cites it: "Federal Insurance v. Safenet, Inc., 817 F. Supp. 2d 290" →
+ * "Federal Insurance v. Safenet, Inc.". The whole citation when it has no "v." name.
+ */
+export function caseName(raw: string): string {
+  return /^(.+?\sv\.\s.+?),\s*\d/.exec(raw)?.[1] ?? raw;
+}
+
+/** One sentence for the hover card and the problem row: why the citation got its status. */
+export function citationReason(c: CitationView, settled: boolean): string {
+  const status = resultStatus(c, settled);
+  if (status.kind === "pending") return "Spector is still checking this citation.";
+  if (status.kind === "unfinished") return "The check stopped before this citation was finished.";
+  return decidingReason(c) ?? "Every check passed.";
+}
+
+/** The source text a citation was compared with, and which check compared it. */
+export function comparedPassage(c: CitationView): { kind: CheckKind; text: string } | null {
+  // The deciding check's passage first, then the quote, then what was read for support.
+  const order: CheckKind[] = [...CHECK_KINDS].sort((a, b) => rank(c, b) - rank(c, a));
+  for (const kind of order) {
+    const text = c.checks[kind]?.evidenceText?.trim();
+    if (text) return { kind, text };
+  }
+  return null;
+}
+
+function rank(c: CitationView, kind: CheckKind): number {
+  const outcome = c.checks[kind]?.outcome;
+  const base = outcome === "fail" ? 30 : outcome === "warn" || outcome === "uncertain" ? 20 : 0;
+  return base + (kind === "quote_fidelity" ? 2 : kind === "proposition_support" ? 1 : 0);
+}
+
+/**
+ * The word-level difference for a misquote (the quote check didn't pass and has both texts), from the
+ * opinion to the document's quote: "removed" words are in the opinion but not the quote, "added" words are
+ * in the quote but not the opinion. Null when there is no misquote to show.
+ */
+export function misquoteDiff(c: CitationView): DiffPart[] | null {
+  const q = c.checks.quote_fidelity;
+  if (!q || q.outcome === "pass" || q.outcome === "not_applicable") return null;
+  const quoted = q.quotedText ?? c.quotedText;
+  if (!q.evidenceText || !quoted) return null;
+  const parts = wordDiff(q.evidenceText, quoted);
+  return parts.some((p) => p.op !== "same") ? parts : null;
+}
+
+function formatDay(iso: string): string | null {
+  const date = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * When and where the overruled-or-questioned (treatment) check looked: its "as of" date, else the run's
+ * date; CourtListener's citation index, plus the Library of Congress table for Supreme Court cases. Null
+ * when the check didn't look anywhere (not run, not applicable, outside coverage).
+ */
+export function treatmentProvenance(c: CitationView, checkedAt: string | null): { date: string | null; source: string } | null {
+  const t = c.checks.treatment;
+  if (!t || t.outcome === "out_of_coverage" || t.outcome === "not_applicable") return null;
+  const asOf = /as of (\d{4}-\d{2}-\d{2})/.exec(t.reason)?.[1];
+  const date = asOf ? formatDay(asOf) : checkedAt ? formatDay(checkedAt) : null;
+  const loc = /list of overruled decisions|Library of Congress/i.test(t.reason);
+  return { date, source: loc ? "Library of Congress table of overruled decisions, CourtListener" : "CourtListener" };
+}
+
+export type DocumentSegment = { text: string } | { text: string; citation: CitationView };
+
+/**
+ * The document's text cut into plain runs and citations, each citation at the first place its text
+ * appears after the previous one. Citations whose text isn't found are returned in `unplaced`.
+ */
+export function locateCitations(text: string, citations: readonly CitationView[]): { segments: DocumentSegment[]; unplaced: CitationView[] } {
+  const found: { start: number; end: number; citation: CitationView }[] = [];
+  const unplaced: CitationView[] = [];
+  let cursor = 0;
+  for (const c of citations) {
+    const raw = c.rawText.trim();
+    let at = raw ? text.indexOf(raw, cursor) : -1;
+    // Out of order in the text: look again from the start, without overlapping one already placed.
+    if (at < 0 && raw) {
+      at = text.indexOf(raw);
+      while (at >= 0 && found.some((f) => at < f.end && at + raw.length > f.start)) at = text.indexOf(raw, at + 1);
+    }
+    if (at < 0) {
+      unplaced.push(c);
+      continue;
+    }
+    found.push({ start: at, end: at + raw.length, citation: c });
+    cursor = at + raw.length;
+  }
+  found.sort((a, b) => a.start - b.start);
+  const segments: DocumentSegment[] = [];
+  let pos = 0;
+  for (const f of found) {
+    if (f.start > pos) segments.push({ text: text.slice(pos, f.start) });
+    segments.push({ text: text.slice(f.start, f.end), citation: f.citation });
+    pos = f.end;
+  }
+  if (pos < text.length) segments.push({ text: text.slice(pos) });
+  return { segments, unplaced };
+}
+
+/** "Pasted text · 412 words · Quick", "brief.pdf · Thorough": what the person sent, said once. */
+export function sentLine({
+  name,
+  pasted,
+  size,
+  text,
+  mode,
+}: {
+  name: string;
+  pasted: boolean;
+  size: string;
+  text: string | null;
+  mode: string;
+}): string {
+  if (!pasted) return `${name} · ${mode}`;
+  const words = text ? text.trim().split(/\s+/).filter(Boolean).length : null;
+  const amount = words !== null ? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}` : size;
+  return `${name} · ${amount} · ${mode}`;
+}

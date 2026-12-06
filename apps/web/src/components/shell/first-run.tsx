@@ -26,8 +26,8 @@ export function FirstRunIntro() {
   );
   return (
     <div className="flex flex-col items-center gap-2 text-center">
-      <h2 className="flex min-h-10 items-center justify-center gap-3 font-serif text-display font-medium tracking-tight">
-        <Image src="/brand/spector-logo.png" alt="" width={40} height={40} priority className="size-10 shrink-0" />
+      <h2 className="flex min-h-(--text-display--line-height) items-center justify-center gap-3 font-serif text-display font-medium tracking-tight">
+        <Image src="/brand/spector-logo.png" alt="" width={32} height={32} priority className="size-8 shrink-0" />
         <span>{greeting ?? " "}</span>
       </h2>
       <p className="max-w-prose text-body text-balance text-muted-foreground">{NEW_SESSION_PROMPT}</p>

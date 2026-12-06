@@ -27,6 +27,11 @@ export const PREVIEW_EMPTY: Readonly<Record<PreviewTab, string>> = {
 
 /** Focus target when the person opens the preview. */
 export const PREVIEW_TITLE_SELECTOR = "[data-preview-title]";
+/**
+ * A better focus target inside the open tab, when there is one (the citation the person picked in the
+ * Sources tab). Opening the preview focuses it instead of the title.
+ */
+export const PREVIEW_FOCUS_SELECTOR = "[data-preview-focus]";
 
 function Empty({ children }: { children: string }) {
   return <p className="max-w-prose text-small text-muted-foreground">{children}</p>;
@@ -59,7 +64,7 @@ export function PreviewPanel({
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* 24px sides: the heading, the tabs and the tab content share one left edge. */}
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border pr-4 pl-6">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border pr-4 pl-6">
         {inSheet ? (
           <SheetTitle data-preview-title tabIndex={-1} className={cn("rounded-control text-small font-medium tracking-normal text-muted-foreground", FOCUS_RING)}>
             Preview

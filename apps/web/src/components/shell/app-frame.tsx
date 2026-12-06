@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { Menu, PanelRight, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./preview-panel";
+import { PREVIEW_FOCUS_SELECTOR, PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./preview-panel";
 import { PreviewContext, type PreviewState } from "./preview-state";
 import { clampWidth, ResizeHandle } from "./resize-handle";
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./layout-constants";
@@ -86,7 +86,8 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
       return;
     }
     if (panelOpen && !wasOpen.current && preview.openedByUser) {
-      focusIfPresent(panelRef.current?.querySelector<HTMLElement>(PREVIEW_TITLE_SELECTOR));
+      const panel = panelRef.current;
+      focusIfPresent(panel?.querySelector<HTMLElement>(PREVIEW_FOCUS_SELECTOR) ?? panel?.querySelector<HTMLElement>(PREVIEW_TITLE_SELECTOR));
     }
     if (!panelOpen && wasOpen.current) returnFocus();
     wasOpen.current = panelOpen;
@@ -176,7 +177,7 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
 
           <main id="content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-hidden">
             {/* The header's content shares the chat column's width and side padding, so their left edges line up. */}
-            <header className="flex h-14 shrink-0 items-center justify-center border-b border-border px-4 md:px-6">
+            <header className="flex h-12 shrink-0 items-center justify-center border-b border-border px-4 md:px-6">
               <div className="flex w-full max-w-[760px] min-w-0 items-center gap-2">
                 {/* In the server HTML at every width; CSS hides it from 1024px, where the rail is shown. */}
                 <Button
@@ -246,7 +247,9 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
                 aria-describedby={undefined}
                 className="w-full max-w-md gap-0 p-0"
                 onOpenAutoFocus={(e) => {
-                  const heading = (e.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>(PREVIEW_TITLE_SELECTOR);
+                  const sheet = e.currentTarget as HTMLElement | null;
+                  const heading =
+                    sheet?.querySelector<HTMLElement>(PREVIEW_FOCUS_SELECTOR) ?? sheet?.querySelector<HTMLElement>(PREVIEW_TITLE_SELECTOR);
                   if (heading) {
                     e.preventDefault();
                     heading.focus();

@@ -43,7 +43,7 @@ export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PRO
           {empty && intro ? (
             intro
           ) : empty ? (
-            <p className="text-center text-xl leading-8 font-medium tracking-headline text-balance md:text-2xl">{prompt}</p>
+            <p className="text-center text-title font-medium tracking-headline text-balance">{prompt}</p>
           ) : (
             children
           )}

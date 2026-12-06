@@ -36,7 +36,7 @@ export function RunSteps({ events, view, live }: { events: readonly RunEvent[]; 
                   />
                 )}
                 <span className="min-w-0 flex-1">{s.label}</span>
-                <span className="text-caption text-muted-foreground">{word}</span>
+                <span className="text-small text-muted-foreground">{word}</span>
               </li>
             );
           })}

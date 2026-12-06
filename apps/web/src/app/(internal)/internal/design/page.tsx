@@ -23,6 +23,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/dialog";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import {
   Menu,
@@ -36,6 +37,7 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@/components/ui/menu";
+import { Meter } from "@/components/ui/meter";
 import { UI_SCOPE } from "@/components/ui/scope";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardBody, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -460,16 +462,56 @@ export default function DesignPage() {
                       Rich menu: Quick <ChevronDown aria-hidden />
                     </Button>
                   </MenuTrigger>
-                  <MenuContent className="w-[300px]">
+                  <MenuContent className="w-[340px]">
                     <MenuRadioGroup aria-label="Mode" value="quick">
-                      <MenuRichRadioItem value="quick" title="Quick" description="Checks every citation" />
-                      <MenuRichRadioItem value="thorough" title="Thorough" description="Adds a second opinion on every citation" />
+                      <MenuRichRadioItem
+                        value="quick"
+                        title="Quick"
+                        description="Checks every citation"
+                        extra={
+                          <span className="mt-1 flex gap-3">
+                            <Meter label="Speed" value={4} />
+                            <Meter label="Depth" value={2} />
+                          </span>
+                        }
+                      />
+                      <MenuRichRadioItem
+                        value="thorough"
+                        title="Thorough"
+                        description="Adds a second opinion on every citation"
+                        extra={
+                          <span className="mt-1 flex gap-3">
+                            <Meter label="Speed" value={2} />
+                            <Meter label="Depth" value={4} />
+                          </span>
+                        }
+                      />
                     </MenuRadioGroup>
                     <MenuSeparator />
                     <MenuRichItem icon={<FileUp />} title="Upload a file" description="PDF, Word, text or a photo, up to 4 MB" />
                   </MenuContent>
                 </Menu>
-                <span className="text-sm text-muted-foreground">MenuRichRadioItem and MenuRichItem: a title over a one-line description.</span>
+                <span className="text-sm text-muted-foreground">
+                  MenuRichRadioItem and MenuRichItem: a title over a one-line description, with Meter pips where they help.
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <HoverCard>
+                  <HoverCardTrigger asChild>
+                    <Button variant="outline">Hover card: Brown, 347 U.S. at 495</Button>
+                  </HoverCardTrigger>
+                  <HoverCardContent side="top" align="start">
+                    <StatusBadge status="mismatch" className="self-start" />
+                    <p className="text-small">One word differs from the opinion.</p>
+                    <blockquote className="border-l-2 border-border pl-3 text-small text-muted-foreground">
+                      Separate educational facilities are inherently unequal.
+                    </blockquote>
+                    <p className="text-caption text-muted-foreground">Select to open its source.</p>
+                  </HoverCardContent>
+                </HoverCard>
+                <span className="text-sm text-muted-foreground">
+                  HoverCard: a rich, non-interactive preview on hover and focus, in the menus&apos; family. Citation chips use it.
+                </span>
               </div>
             </div>
           </Section>

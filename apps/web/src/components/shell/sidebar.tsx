@@ -46,10 +46,10 @@ export function Sidebar({
   const recentId = useId();
   return (
     <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
-      <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-2 pt-2" : "h-14 justify-between pl-4")}>
+      <div className={cn("flex shrink-0 items-center gap-2 px-3", collapsed ? "flex-col gap-2 pt-2" : "h-12 justify-between pl-4")}>
         <div className="flex items-center gap-2">
           <Image src="/brand/spector-logo.png" alt="" width={24} height={24} priority className="size-6 shrink-0" />
-          <span className={cn("text-body font-semibold tracking-headline", collapsed && "sr-only")}>Spector</span>
+          <span className={cn("text-small font-medium text-muted-foreground", collapsed && "sr-only")}>Spector</span>
         </div>
         {action}
       </div>

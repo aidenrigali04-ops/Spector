@@ -28,7 +28,8 @@ export interface PreviewState {
   selectedCitationId: string | null;
   /**
    * Opens the preview on `tab` (default: the tab it was on). An automatic open (no `user`) never closes
-   * the preview or takes it back from the person, however late it arrives.
+   * the preview or takes it back from the person, however late it arrives, and never switches away from
+   * a tab the person is reading: it changes the tab only when the preview is closed or already on `tab`.
    */
   show: (tab?: PreviewTab, options?: ShowOptions) => void;
   /** Closes it. Focus goes back to the control that opened it (AppFrame does this). */
@@ -41,6 +42,15 @@ export interface PreviewState {
    * `selectCitation(id)` then `show("sources", { user: true })`.
    */
   selectCitation: (id: string | null) => void;
+  /**
+   * The person picked a citation (a chip, a problem row): selects it, opens the Sources tab as the person's
+   * own action, and asks the Sources tab to move focus to that citation's heading.
+   */
+  openCitation: (id: string) => void;
+  /** Bumped by each `openCitation`, so the Sources tab can react even when the same citation is picked again. */
+  citationRequest: number;
+  /** True once after `openCitation`: the Sources tab calls it, and moves focus to the heading when true. */
+  takeCitationFocus: () => boolean;
   /** The element that had focus when the person opened the preview, cleared as it is read. AppFrame calls it on close. */
   takeOpener: () => HTMLElement | null;
 }
@@ -65,14 +75,33 @@ export function usePreviewState(initialTab: PreviewTab = "document"): PreviewSta
   const [state, setState] = useState<State>({ open: false, tab: initialTab, openedByUser: false });
   const [selectedCitationId, setSelectedCitationId] = useState<string | null>(null);
   const opener = useRef<HTMLElement | null>(null);
+  const [citationRequest, setCitationRequest] = useState(0);
+  const citationFocus = useRef(false);
 
   const show = useCallback((next?: PreviewTab, { user = false }: ShowOptions = {}) => {
     if (user) opener.current = focusedElement();
     setState((prev) => ({
       open: true,
-      tab: next ?? prev.tab,
+      // An automatic open keeps the tab the person is reading.
+      tab: next === undefined || (!user && prev.open && prev.tab !== next) ? prev.tab : next,
       openedByUser: user || (prev.open && prev.openedByUser),
     }));
+  }, []);
+
+  const openCitation = useCallback(
+    (id: string) => {
+      setSelectedCitationId(id);
+      citationFocus.current = true;
+      setCitationRequest((n) => n + 1);
+      show("sources", { user: true });
+    },
+    [show],
+  );
+
+  const takeCitationFocus = useCallback(() => {
+    const pending = citationFocus.current;
+    citationFocus.current = false;
+    return pending;
   }, []);
 
   const close = useCallback(() => setState((prev) => (prev.open ? { ...prev, open: false } : prev)), []);
@@ -96,8 +125,20 @@ export function usePreviewState(initialTab: PreviewTab = "document"): PreviewSta
   }, []);
 
   return useMemo(
-    () => ({ ...state, selectedCitationId, show, close, toggle, setTab, selectCitation: setSelectedCitationId, takeOpener }),
-    [state, selectedCitationId, show, close, toggle, setTab, takeOpener],
+    () => ({
+      ...state,
+      selectedCitationId,
+      citationRequest,
+      show,
+      close,
+      toggle,
+      setTab,
+      selectCitation: setSelectedCitationId,
+      openCitation,
+      takeCitationFocus,
+      takeOpener,
+    }),
+    [state, selectedCitationId, citationRequest, show, close, toggle, setTab, openCitation, takeCitationFocus, takeOpener],
   );
 }
 

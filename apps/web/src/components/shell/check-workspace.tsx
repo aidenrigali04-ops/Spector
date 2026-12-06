@@ -1,13 +1,16 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { AnswerCard } from "@/components/results/answer-card";
+import { DocumentView } from "@/components/results/document-view";
+import { sentLine } from "@/components/results/results";
+import { SentLine } from "@/components/results/sent-line";
+import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
-import { Card, CardBody } from "@/components/ui/card";
 import { Composer } from "@/components/composer/composer";
 import type { CheckInput } from "@/lib/check-session";
-import { runStatusText } from "@/lib/run-ui";
+import { checkedAt, runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
-import { MODE_LABELS, NOT_A_CITATOR } from "@spector/core";
+import { MODE_LABELS } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 import { AppFrame } from "./app-frame";
@@ -18,19 +21,25 @@ import { RunSteps } from "./run-steps";
 import { WIDE_QUERY } from "./use-layout";
 
 /**
- * The new chat-first experience at /internal/new: the frame, the run state, the composer and a plain run
- * card. U5 swaps the conversation and fills the preview's Document and Sources tabs.
+ * The new chat-first experience at /internal/new: the frame, the run state, the composer, and the
+ * conversation (what was sent, then the answer card), with the preview's Document, Sources and Steps tabs.
  */
 export function CheckWorkspace() {
   const session = useCheckSession();
   const preview = usePreviewState();
   const [composerKey, setComposerKey] = useState(0);
   const { run } = session;
+  // The run is over (finished or not): a citation with no badge now won't get one.
+  const settled = session.phase === "done" || session.phase === "incomplete";
 
   async function start(input: CheckInput) {
     const started = await session.start(input);
-    // Beside the chat on a wide screen; never as a sheet the person didn't ask for.
-    if (started) preview.show("steps");
+    // Beside the chat on a wide screen; never as a sheet the person didn't ask for. An automatic show
+    // keeps the tab the person is reading (Sources, Document) and opens Steps only when closed or on it.
+    if (started) {
+      preview.selectCitation(null);
+      preview.show("steps");
+    }
     return started;
   }
 
@@ -66,6 +75,8 @@ export function CheckWorkspace() {
       sidebar={{ recent: session.recent, activeId: run?.id ?? null, onNewCheck: newCheck, onOpenRecent: session.open, ready: session.ready }}
       previewContent={{
         steps: run ? <RunSteps events={session.events} view={session.view} live={session.live} /> : undefined,
+        document: run ? <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} /> : undefined,
+        sources: run ? <SourceView view={session.view} settled={settled} checkedAt={checkedAt(session.events)} /> : undefined,
       }}
     >
       <ChatColumn
@@ -86,35 +97,33 @@ export function CheckWorkspace() {
         notice={notice}
       >
         {run ? (
-          <Card>
-            <CardBody className="flex flex-col gap-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="min-w-0 flex-1 truncate text-body font-medium tracking-headline">{run.name}</h2>
-                <Badge variant="outline">{MODE_LABELS[session.view.mode ?? run.mode]}</Badge>
-                <span className="text-caption text-muted-foreground">{run.size}</span>
-              </div>
-              <p className="text-small">{session.incomplete ? "Not finished" : runStatusText(session.view, "live", session.live)}</p>
-              {session.summary ? (
-                <div className="flex flex-col gap-1">
-                  <p className="text-small">{session.summary}</p>
-                  <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p>
-                </div>
-              ) : null}
-              {session.problem ? (
-                <div className="flex flex-col gap-2 border-t border-border pt-4">
-                  <p className="text-small font-medium">{session.problem.title}</p>
-                  <p className="text-small text-muted-foreground">{session.problem.detail}</p>
-                  {session.retryUnavailable ? <p className="text-small text-muted-foreground">{session.retryUnavailable}</p> : null}
-                  {retryButton ? <div>{retryButton}</div> : null}
-                </div>
-              ) : null}
-              <div>
-                <Button variant="link" size="sm" className="px-0" onClick={() => preview.show("steps", { user: true })}>
-                  See the steps
-                </Button>
-              </div>
-            </CardBody>
-          </Card>
+          <>
+            <SentLine
+              pasted={run.pasted}
+              text={sentLine({
+                name: run.name,
+                pasted: run.pasted,
+                size: run.size,
+                text: session.documentText,
+                mode: MODE_LABELS[session.view.mode ?? run.mode],
+              })}
+            />
+            <AnswerCard
+              view={session.view}
+              phase={session.phase ?? "checking"}
+              statusText={runStatusText(session.view, "live", session.live)}
+              problem={
+                session.problem ? (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-small font-medium">{session.problem.title}</p>
+                    <p className="text-small text-muted-foreground">{session.problem.detail}</p>
+                    {session.retryUnavailable ? <p className="text-small text-muted-foreground">{session.retryUnavailable}</p> : null}
+                    {retryButton ? <div>{retryButton}</div> : null}
+                  </div>
+                ) : null
+              }
+            />
+          </>
         ) : null}
       </ChatColumn>
     </AppFrame>
