@@ -132,7 +132,8 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
     const last = turns.at(-1);
     if (!last) continue;
     const c = m.content;
-    let turn: Turn = last;
+    // A reply stored after an error on the same question is its retry: the error is over.
+    let turn: Turn = c.kind === "error" ? last : { ...last, error: null };
     if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
     else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
     else {

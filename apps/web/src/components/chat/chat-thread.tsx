@@ -1,23 +1,23 @@
 "use client";
 
 import { ChatAnswerCard } from "@/components/results/chat-answer-card";
-import { DocumentView } from "@/components/results/document-view";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
 import { Button } from "@/components/ui/button";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";
-import { takeHandOff, useChat } from "@/lib/use-chat";
+import { peekHandOff, takeHandOff, useChat } from "@/lib/use-chat";
 import { emptyRunView, type CitationView, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
@@ -59,23 +59,46 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
   const preview = usePreviewState("sources", null);
   const router = useRouter();
   const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
-  const [handed] = useState(() => takeHandOff(chatId));
+  // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
+  const [handed] = useState(() => peekHandOff(chatId));
   const [notice, setNotice] = useState<string | null>(null);
-  const started = useRef(false);
+  const [passage, setPassage] = useState<string | null>(null);
+  const lastTurn = useRef<HTMLDivElement>(null);
+
+  function openQuote(quote: string) {
+    setPassage(quote);
+    preview.show("document", { user: true });
+  }
 
   async function ask(a: ChatAsk): Promise<boolean> {
     if (a.document && "text" in a.document) setDocument({ name: a.document.name, text: a.document.text });
     return chat.send({ ...a, matterId: matter?.id ?? null });
   }
 
-  // A question handed over from another page is asked once, as this page opens.
+  // A question handed over from another page is asked once, as this page opens. It is sent after the
+  // mount settles: StrictMode's simulated unmount cancels the timer, never a request in flight, and the
+  // hand-off is taken when it is sent, so a second mount can't send it twice.
   useEffect(() => {
-    if (started.current || !handed?.ask) return;
-    started.current = true;
-    void ask(handed.ask);
+    if (!handed?.ask) {
+      // A handed-over document is a chip already (`handed`); use the hand-off up.
+      if (handed) takeHandOff(chatId);
+      return;
+    }
+    const timer = setTimeout(() => {
+      const first = takeHandOff(chatId)?.ask;
+      if (first) void ask(first);
+    }, 0);
+    return () => clearTimeout(timer);
     // Once, on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // A new question, and then its answer, scroll into view at the top of the thread (the composer sits
+  // below the thread, never over it).
+  const lastKind = chat.turns.at(-1)?.reply.kind;
+  useEffect(() => {
+    lastTurn.current?.scrollIntoView?.({ block: "start" });
+  }, [chat.turns.length, lastKind]);
 
   async function startCheck(input: CheckInput): Promise<boolean> {
     const chosen = sourceFor(input);
@@ -104,7 +127,7 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
       recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
       previewContent={{
         sources: <SourceView view={view} settled={settled} live={!settled} />,
-        document: document ? <DocumentView text={document.text} pasted view={{ ...emptyRunView(), status: "done" }} settled /> : undefined,
+        document: document ? <QuoteDocument name={document.name} text={document.text} passage={passage} /> : undefined,
       }}
     >
       <ChatColumn
@@ -121,13 +144,23 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
               matter: matter ? { ...matter, locked: true } : null,
               initialDocument: handed?.document ?? (handed?.ask?.document && "text" in handed.ask.document ? handed.ask.document : null),
               filedChecks,
+              reads: true,
             }}
           />
         }
         notice={notice}
       >
         {chat.turns.map((turn) => (
-          <ChatTurn key={turn.id} turn={turn} busy={chat.busy && turn === last} document={document} onRetry={() => chat.retry(turn.id)} onCheck={startCheck} />
+          <ChatTurn
+            key={turn.id}
+            anchor={turn === last ? lastTurn : undefined}
+            turn={turn}
+            busy={chat.busy && turn === last}
+            document={document}
+            onRetry={() => chat.retry(turn.id)}
+            onCheck={startCheck}
+            onOpenQuote={document ? openQuote : undefined}
+          />
         ))}
       </ChatColumn>
     </AppFrame>
@@ -135,12 +168,16 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
 }
 
 function ChatTurn({
+  anchor,
+  onOpenQuote,
   turn,
   busy,
   document,
   onRetry,
   onCheck,
 }: {
+  anchor?: Ref<HTMLDivElement>;
+  onOpenQuote?: (quote: string) => void;
   turn: Turn;
   busy: boolean;
   document: { name: string; text: string } | null;
@@ -149,10 +186,18 @@ function ChatTurn({
 }) {
   const { reply } = turn;
   return (
-    <div className="flex flex-col gap-4" data-testid="chat-turn">
+    <div ref={anchor} className="flex scroll-mt-6 flex-col gap-4" data-testid="chat-turn">
       <SentLine question text={turn.document ? `${turn.question} · ${turn.document}` : turn.question} />
       {reply.kind === "answer" ? (
-        <ChatAnswerCard answer={reply.answer} sources={reply.sources} final={reply.final} mentions={reply.mentions} textUnchecked={reply.textUnchecked} />
+        <ChatAnswerCard
+          answer={reply.answer}
+          sources={reply.sources}
+          final={reply.final}
+          mentions={reply.mentions}
+          textUnchecked={reply.textUnchecked}
+          interrupted={reply.interrupted === true}
+          onOpenQuote={onOpenQuote}
+        />
       ) : reply.kind === "clarify" ? (
         <p className="max-w-prose text-body">{reply.question}</p>
       ) : reply.kind === "start_check" ? (

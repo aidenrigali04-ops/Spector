@@ -27,14 +27,16 @@ vi.mock("@/lib/local-db", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/local-db")>();
   return { ...actual, localDbFromEnv: async (env: Record<string, string | undefined>) => (actual.localDbOn(env) ? db : null) };
 });
+const documentText = vi.fn(async () => ({ text: "The extracted text of the file." }));
 vi.mock("@/lib/checks-deps", () => ({
   citeCheckDeps: async () => fixtureCheckDeps(),
-  verifyClientFromEnv: () => ({ documentText: async () => ({ text: "" }) }),
+  verifyClientFromEnv: () => ({ documentText }),
 }));
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
+const { turnsFromMessages } = await import("./chat-turns");
 
 const BRIEF = (await import("node:fs")).readFileSync(
   resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "conversation", "sample-brief.txt"),
@@ -248,3 +250,47 @@ describe("who may ask", () => {
 });
 
 void STREAM_ERROR_COPY;
+
+describe("fix round 1", () => {
+  it("a file sent to a chat the member can't use is never read: the 404 comes first", async () => {
+    const made = await createConversation(db, sam, { matterId: SEED.matters.ridgewayAcquisition });
+    if ("error" in made) throw new Error("Sam couldn't start a Ridgeway chat");
+    member = priya;
+    documentText.mockClear();
+    const form = new FormData();
+    form.set("text", "What does it say?");
+    form.set("mode", "quick");
+    form.set("file", new File(["%PDF"], "brief.pdf"));
+    const res = await SEND(new Request(`http://localhost/api/chats/${made.id}/messages`, { method: "POST", body: form }), {
+      params: Promise.resolve({ id: made.id }),
+    } as never);
+    expect(res.status).toBe(404);
+    expect(documentText).not.toHaveBeenCalled();
+  });
+
+  it("a retry after a failed attempt keeps the question once; a reload shows it once, with its answer", async () => {
+    const id = await newChat();
+    // The first attempt: the question is stored, then the reader leaves before the answer.
+    const leave = new AbortController();
+    const first = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
+    const reader = first.body!.getReader();
+    await reader.read();
+    leave.abort();
+    await reader.cancel();
+    await events(await send(id, { text: TRUST, mode: "quick", retry: true }));
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(1);
+    const turns = turnsFromMessages(stored!.messages);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true });
+    expect(turns[0]!.error).toBeNull();
+  }, 60_000);
+
+  it("a retry of a different question is stored as asked", async () => {
+    const id = await newChat();
+    await events(await send(id, { text: TRUST, mode: "quick" }));
+    await events(await send(id, { text: "Write me a poem about autumn", mode: "quick", retry: true }));
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(2);
+  }, 60_000);
+});

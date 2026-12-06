@@ -55,7 +55,15 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-function render(props: { answer?: Answer; sources?: Record<string, SourceState>; final?: boolean; mentions?: Mention[]; textUnchecked?: boolean }) {
+function render(props: {
+  answer?: Answer;
+  sources?: Record<string, SourceState>;
+  final?: boolean;
+  mentions?: Mention[];
+  textUnchecked?: boolean;
+  interrupted?: boolean;
+  onOpenQuote?: (quote: string) => void;
+}) {
   if (!root) {
     const host = document.createElement("div");
     document.body.append(host);
@@ -64,7 +72,15 @@ function render(props: { answer?: Answer; sources?: Record<string, SourceState>;
   act(() =>
     root!.render(
       <Frame>
-        <ChatAnswerCard answer={props.answer ?? ANSWER} sources={props.sources ?? {}} final={props.final ?? false} mentions={props.mentions} textUnchecked={props.textUnchecked} />
+        <ChatAnswerCard
+          answer={props.answer ?? ANSWER}
+          sources={props.sources ?? {}}
+          final={props.final ?? false}
+          mentions={props.mentions}
+          textUnchecked={props.textUnchecked}
+          interrupted={props.interrupted}
+          onOpenQuote={props.onOpenQuote}
+        />
       </Frame>,
     ),
   );
@@ -171,5 +187,26 @@ describe("ChatAnswerCard", () => {
     expect(document.querySelectorAll("h3")).toHaveLength(0);
     expect(document.body.textContent).not.toContain("sources checked");
     expect(document.body.textContent).not.toContain(NOT_A_CITATOR);
+  });
+
+  it("an answer stored before its checks finished says Not finished on the answer itself, even with no source rows", () => {
+    render({ final: true, interrupted: true, answer: { bottomLine: "Short.", why: [], missing: [], nextStep: "", notInRecord: false } });
+    const note = document.querySelector("[data-testid=answer-unfinished]")!;
+    expect(note.textContent).toContain("Not finished");
+  });
+
+  it("shows at most three reasons under Why, whatever arrives", () => {
+    const four = [1, 2, 3, 4].map((n) => ({ point: `Reason ${n}.`, source: { kind: "none" as const } }));
+    render({ final: true, answer: { ...ANSWER, why: four } });
+    expect(rows()).toHaveLength(3);
+    expect(document.body.textContent).not.toContain("Reason 4.");
+  });
+
+  it("a quote row opens the document at the quoted passage", () => {
+    const opened: string[] = [];
+    render({ onOpenQuote: (q) => opened.push(q) });
+    const open = [...rows()[2]!.querySelectorAll("button")].find((b) => b.textContent === "From the document")!;
+    act(() => open.click());
+    expect(opened).toEqual(["The term of this lease ends on 31 March 2027."]);
   });
 });

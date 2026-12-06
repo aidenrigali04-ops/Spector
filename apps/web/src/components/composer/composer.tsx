@@ -29,9 +29,9 @@ import {
   type SlashCommand,
   type Submission,
 } from "@/lib/composer-state";
-import { ContextLine } from "@/components/chat/context-line";
+import { contextLineText } from "@/components/chat/context-line";
 import { usePersistentState } from "@/lib/use-persistent-state";
-import { DEFAULT_RUN_MODE, RunMode } from "@spector/core";
+import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
 import {
   useEffect,
@@ -77,6 +77,11 @@ export interface ComposerChat {
   initialDocument?: { name: string; text: string } | null;
   /** Filed checks the matter's answers read. */
   filedChecks?: number;
+  /**
+   * Inside a chat: the status line under the composer says what the next answer reads ("Reads brief.pdf ·
+   * Quick") instead of "In context: …". Left out on the first screen. Nothing is added inside the form.
+   */
+  reads?: boolean;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -270,7 +275,6 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false,
             )}
           >
             <ContextChips chips={state.chips} onRemove={(chipId) => dispatch({ type: "remove", id: chipId })} focusInput={focusInput} />
-            {chat ? <ChatContextLine state={state} chat={chat} /> : null}
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
@@ -357,7 +361,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false,
         </div>
 
         <p id={statusId} data-testid="composer-status" className="px-3 text-caption text-muted-foreground">
-          {statusLine(state, chat !== undefined)}
+          {chat?.reads ? chatStatusLine(state, chat) : statusLine(state, chat !== undefined)}
         </p>
 
         {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
@@ -460,15 +464,18 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false,
   );
 }
 
-/** What the next answer reads, from the chips (else the check on screen's document) and the chat's matter. */
-function ChatContextLine({ state, chat }: { state: ComposerState; chat: ComposerChat }) {
+/**
+ * Inside a chat, the status line: what the next answer reads, from the chips (else the check on screen's
+ * document) and the chat's matter, then the mode: "Reads brief.pdf · Bellhaven contract dispute fact sheet ·
+ * 1 filed check · Quick".
+ */
+export function chatStatusLine(state: ComposerState, chat: ComposerChat): string {
   const doc = state.chips.find((c) => c.kind !== "matter");
   const matter = state.chips.find((c) => c.kind === "matter");
-  return (
-    <ContextLine
-      document={doc?.name ?? chat.currentDocument?.name ?? null}
-      matter={matter?.name ?? null}
-      filedChecks={matter ? (chat.filedChecks ?? 0) : 0}
-    />
-  );
+  const reads = contextLineText({
+    document: doc?.name ?? chat.currentDocument?.name ?? null,
+    matter: matter?.name ?? null,
+    filedChecks: matter ? (chat.filedChecks ?? 0) : 0,
+  });
+  return `${reads.replace(/\.$/, "")} · ${MODE_LABELS[state.mode]}`;
 }

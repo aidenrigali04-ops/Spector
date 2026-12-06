@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, StrictMode, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,12 +49,14 @@ afterEach(() => {
   push.mockReset();
 });
 
-function mount(messages: StoredMessage[], over: { matter?: { id: string; name: string } | null; chatId?: string } = {}) {
+function mount(messages: StoredMessage[], over: { matter?: { id: string; name: string } | null; chatId?: string; strict?: boolean } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  const Wrap = over.strict ? StrictMode : ({ children }: { children: ReactNode }) => <>{children}</>;
   act(() =>
     root!.render(
+      <Wrap>
       <TooltipProvider>
         <ChatThread
           chatId={over.chatId ?? "c1"}
@@ -64,7 +66,8 @@ function mount(messages: StoredMessage[], over: { matter?: { id: string; name: s
           filedChecks={1}
           nav={{ checksOn: true, history: true, chatOn: true }}
         />
-      </TooltipProvider>,
+      </TooltipProvider>
+      </Wrap>,
     ),
   );
 }
@@ -126,6 +129,32 @@ describe("ChatThread", () => {
     expect(document.body.textContent).toContain("Citations in this answer's text were not checked.");
   });
 
+  it("under StrictMode (next dev) a handed-over question is posted exactly once and its answer arrives", async () => {
+    const enc = new TextEncoder();
+    const posts: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        posts.push({ url, init });
+        const lines = [
+          { type: "routed", intent: "case_law_question" },
+          { type: "answer", messageId: "a1", answer: ANSWER },
+          { type: "final", messageId: "a1" },
+        ];
+        return new Response(new ReadableStream({ start: (c) => (lines.forEach((l) => c.enqueue(enc.encode(JSON.stringify(l) + "\n"))), c.close()) }));
+      }),
+    );
+    handOff("c-strict", { ask: { text: "Is a grantor taxed?", mode: "quick", document: null, matterId: null } });
+    mount([], { chatId: "c-strict", strict: true });
+    await flush();
+    await flush();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.init.signal?.aborted).toBe(false);
+    expect(document.querySelector("[data-testid=bottom-line]")?.textContent).toBe(ANSWER.bottomLine);
+    expect(document.querySelectorAll("[data-testid=chat-turn]")).toHaveLength(1);
+  });
+
   it("a stored refusal shows its copy and a way to try again", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
     mount([
@@ -141,7 +170,7 @@ describe("ChatThread", () => {
     mount([], { matter: { id: "m1", name: "Bellhaven contract dispute" } });
     expect(document.body.textContent).toContain("Bellhaven contract dispute");
     expect(document.querySelector('[aria-label="Remove Bellhaven contract dispute"]')).toBeNull();
-    expect(document.querySelector("[data-testid=context-line]")!.textContent).toBe("Reads Bellhaven contract dispute fact sheet · 1 filed check");
+    expect(document.querySelector("[data-testid=composer-status]")!.textContent).toBe("Reads Bellhaven contract dispute fact sheet · 1 filed check · Quick");
   });
 });
 
@@ -165,5 +194,46 @@ describe("Recent with chats", () => {
     );
     expect(rows.map((r) => (r.kind === "chat" ? r.chat.id : r.check.id))).toEqual(["c2", "k1", "c1", "k2"]);
     expect(chatName({ id: "c2", title: null, updatedAt: "" })).toBe("New chat");
+  });
+});
+
+describe("fix round 1: layout, scrolling and the quoted passage", () => {
+  it("the composer sits below the thread's scroll area, never inside or over it, and a new answer scrolls into view", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    const form = document.querySelector("form")!;
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    let scroller: HTMLElement | null = turn.parentElement;
+    while (scroller && !scroller.className.includes("overflow-y-auto")) scroller = scroller.parentElement;
+    expect(scroller).not.toBeNull();
+    expect(scroller!.contains(form)).toBe(false);
+    expect(scrolled).toContain(turn);
+  });
+
+  it("a quote row opens the Document tab with the quoted passage marked", async () => {
+    const { findPassage, QuoteDocument } = await import("./quote-document");
+    expect(findPassage("The term of this\n lease ends on 31 March 2027.", "this lease ends")).toEqual({ start: 12, end: 28 });
+    expect(findPassage("Nothing here.", "this lease ends")).toBeNull();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(<QuoteDocument name="lease.txt" text={"Clause 2. The term of this lease ends on 31 March 2027. Clause 3."} passage="The term of this lease ends on 31 March 2027." />));
+    expect(document.querySelector("mark")!.textContent).toBe("The term of this lease ends on 31 March 2027.");
+  });
+
+  it("an interrupted stored answer says Not finished on the answer", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: { ...ANSWER, why: [] }, sources: [], final: false } },
+    ]);
+    expect(document.querySelector("[data-testid=answer-unfinished]")!.textContent).toContain("Not finished");
   });
 });

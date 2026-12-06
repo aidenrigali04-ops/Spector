@@ -15,20 +15,33 @@ import type { ChatAsk } from "./composer-state";
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
-/** `POST /api/chats/<id>/messages`: JSON for text, a form upload when the document is a file. */
-export function postTurn(chatId: string, ask: ChatAsk, signal?: AbortSignal, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<Response> {
+/**
+ * `POST /api/chats/<id>/messages`: JSON for text, a form upload when the document is a file. `retry`: the
+ * same question asked again after a failure, so the server keeps it once.
+ */
+export function postTurn(
+  chatId: string,
+  ask: ChatAsk,
+  signal?: AbortSignal,
+  fetchImpl: FetchLike = (u, i) => fetch(u, i),
+  { retry = false }: { retry?: boolean } = {},
+): Promise<Response> {
   const url = `/api/chats/${encodeURIComponent(chatId)}/messages`;
   const doc = ask.document;
   if (doc && "file" in doc) {
     const form = new FormData();
     form.set("text", ask.text);
     form.set("mode", ask.mode);
+    if (retry) form.set("retry", "true");
     form.set("file", doc.file, doc.name);
     return fetchImpl(url, { method: "POST", body: form, signal });
   }
-  const body = { text: ask.text, mode: ask.mode, ...(doc ? { document: { name: doc.name, text: doc.text } } : {}) };
+  const body = { text: ask.text, mode: ask.mode, ...(doc ? { document: { name: doc.name, text: doc.text } } : {}), ...(retry ? { retry: true } : {}) };
   return fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
 }
+
+/** A turn stopped while the page is still open (a dropped or cancelled request). */
+export const STOPPED_COPY = "This answer stopped before it finished. Please try again.";
 
 export const START_CHAT_FAILED_COPY = "Spector couldn't start a chat. Please try again.";
 
@@ -60,6 +73,11 @@ export function handOff(chatId: string, h: HandOff): void {
   handOffs.set(chatId, h);
 }
 
+/** The hand-off for a chat, left in place (to render with); `takeHandOff` uses it up. */
+export function peekHandOff(chatId: string): HandOff | null {
+  return handOffs.get(chatId) ?? null;
+}
+
 /** The hand-off for a chat, once; null after that (or when there was none). */
 export function takeHandOff(chatId: string): HandOff | null {
   const h = handOffs.get(chatId) ?? null;
@@ -85,18 +103,29 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
   const live = useRef<AbortController | null>(null);
   const asks = useRef(new Map<string, ChatAsk>());
 
-  // Leaving the page (or the chat) stops the answer: the server stops its checks too.
-  useEffect(() => () => live.current?.abort(), []);
+  const mounted = useRef(false);
+
+  // Leaving the page (or the chat) stops the answer: the server stops its checks too. Under StrictMode the
+  // cleanup also runs on the simulated remount; a turn stopped that way while the page stays gets a notice.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      live.current?.abort();
+    };
+  }, []);
 
   const stream = useCallback(
-    async (turnId: string, ask: ChatAsk, controller: AbortController) => {
+    async (turnId: string, ask: ChatAsk, controller: AbortController, retry: boolean) => {
       const update = (e: ChatEvent) => setTurns((ts) => ts.map((t) => (t.id === turnId ? applyChatEvent(t, e) : t)));
       try {
-        const res = await postTurn(chatId, ask, controller.signal);
+        const res = await postTurn(chatId, ask, controller.signal, undefined, { retry });
         await readChatStream(res, update, controller.signal);
       } catch {
         if (!controller.signal.aborted) update({ type: "error", message: STREAM_ERROR_COPY });
       } finally {
+        // Never a question left with no answer and no notice while the page is open.
+        if (controller.signal.aborted && mounted.current) update({ type: "error", message: STOPPED_COPY });
         if (live.current === controller) {
           live.current = null;
           setBusy(false);
@@ -108,7 +137,8 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
 
   const start = useCallback(
     (ask: ChatAsk, replace?: string): boolean => {
-      if (live.current) return false;
+      // A turn whose request was stopped no longer holds the chat.
+      if (live.current && !live.current.signal.aborted) return false;
       const turnId = `turn-${++nextLocal}`;
       asks.current.set(turnId, ask);
       const turn = newTurn(turnId, { text: ask.text, mode: ask.mode, document: ask.document?.name ?? null });
@@ -116,7 +146,7 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
       const controller = new AbortController();
       live.current = controller;
       setBusy(true);
-      void stream(turnId, ask, controller);
+      void stream(turnId, ask, controller, replace !== undefined);
       return true;
     },
     [stream],

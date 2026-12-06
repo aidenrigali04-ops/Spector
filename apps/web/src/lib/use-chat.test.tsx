@@ -3,7 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { STREAM_ERROR_COPY } from "./chat-stream-client";
-import { handOff, postTurn, takeHandOff, useChat, type UseChat } from "./use-chat";
+import { handOff, postTurn, STOPPED_COPY, takeHandOff, useChat, type UseChat } from "./use-chat";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,6 +21,7 @@ function feed() {
     response: new Response(body, { headers: { "content-type": "application/x-ndjson" } }),
     push: (e: unknown) => controller.enqueue(enc.encode(line(e))),
     end: () => controller.close(),
+    error: (e: unknown) => controller.error(e),
   };
 }
 
@@ -113,6 +114,46 @@ describe("useChat", () => {
     expect(second).toBe(false);
     expect(chat.turns).toHaveLength(1);
   });
+});
+
+describe("useChat, fix round 1", () => {
+  it("a send after a stopped turn is not refused, and the stopped turn shows the notice", async () => {
+    const first = feed();
+    const second = feed();
+    const fetchMock = vi.fn().mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: null })));
+    const init = fetchMock.mock.calls[0]![1] as RequestInit;
+    // Something outside the hook stopped the request (a dropped connection reads the same way).
+    await act(async () => {
+      first.error(new DOMException("aborted", "AbortError"));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(init.signal).toBeDefined();
+    expect(chat.turns[0]!.error).toBe(STREAM_ERROR_COPY);
+    expect(chat.busy).toBe(false);
+    let ok = false;
+    await act(async () => void (ok = await chat.send({ text: "Again?", mode: "quick", document: null, matterId: null })));
+    expect(ok).toBe(true);
+  });
+
+  it("Retry tells the server it is the same question, so it is stored once", async () => {
+    const first = feed();
+    const second = feed();
+    const fetchMock = vi.fn().mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: null })));
+    first.end();
+    await flush();
+    await act(async () => chat.retry(chat.turns[0]!.id));
+    const body = (n: number) => JSON.parse((fetchMock.mock.calls[n]![1] as RequestInit).body as string);
+    expect(body(0).retry).toBeUndefined();
+    expect(body(1).retry).toBe(true);
+  });
+
+  void STOPPED_COPY;
 });
 
 describe("postTurn", () => {

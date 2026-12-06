@@ -9,6 +9,7 @@ import {
   runTurn,
   SIGN_IN_TO_ASK_COPY,
   turnContext,
+  withDocument,
 } from "@/lib/chat-server";
 import { citeCheckDeps, verifyClientFromEnv } from "@/lib/checks-deps";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
@@ -35,12 +36,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const db = await localDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
 
+  // The member and the chat first: a file is never read for a chat they can't use.
+  const readable = await turnContext(db, member, id);
+  if (!readable) return error(404, CHAT_NOT_FOUND_COPY);
+
   const parsed = await parseTurnRequest(request, (file, name) => verifyClientFromEnv(process.env).documentText(file, name));
   if (!parsed.ok) return error(parsed.status, parsed.message);
   const { turn } = parsed;
-
-  const context = await turnContext(db, member, id, turn);
-  if (!context) return error(404, CHAT_NOT_FOUND_COPY);
+  const context = withDocument(readable, turn);
 
   let check: CiteCheckDeps;
   try {

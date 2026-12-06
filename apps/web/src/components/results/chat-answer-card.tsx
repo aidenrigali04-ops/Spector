@@ -7,6 +7,7 @@ import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import {
+  MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
   TEXT_NOT_CHECKED_COPY,
@@ -70,6 +71,8 @@ export function ChatAnswerCard({
   final,
   mentions = [],
   textUnchecked = false,
+  interrupted = false,
+  onOpenQuote,
 }: {
   answer: Answer;
   /** Each checked source's result, keyed `sourceKey(item, index)`; absent until its event arrives. */
@@ -78,9 +81,15 @@ export function ChatAnswerCard({
   final: boolean;
   mentions?: Mention[];
   textUnchecked?: boolean;
+  /** Stored before its checks finished: the answer itself says "Not finished". */
+  interrupted?: boolean;
+  /** Opens the Document tab at a quoted passage. Without it, the tab opens. */
+  onOpenQuote?: (quote: string) => void;
 }) {
+  // Three reasons at most (core's `normalizeAnswer` caps them; a stored or streamed answer is held to it here too).
+  const why = answer.why.slice(0, MAX_ANSWER_ITEMS);
   const items = [
-    ...answer.why.map((w, i) => ({ item: "why" as const, index: i, source: w.source })),
+    ...why.map((w, i) => ({ item: "why" as const, index: i, source: w.source })),
     ...answer.missing.map((m, i) => ({ item: "missing" as const, index: i, source: m.source })),
   ].filter((x) => checkable(x.source));
   const results = items.filter((x) => sources[sourceKey(x.item, x.index)]).length;
@@ -98,13 +107,13 @@ export function ChatAnswerCard({
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
 
-      {answer.why.length > 0 ? (
+      {why.length > 0 ? (
         <Section title="Why">
           <ul data-testid="why" className="flex flex-col gap-4">
-            {answer.why.map((w, i) => (
+            {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
                 <p className="text-body">{mark("why", i, w.point)}</p>
-                <SourceLine source={w.source} state={sources[sourceKey("why", i)]} final={final} />
+                <SourceLine source={w.source} state={sources[sourceKey("why", i)]} final={final} onOpenQuote={onOpenQuote} />
               </li>
             ))}
           </ul>
@@ -116,7 +125,7 @@ export function ChatAnswerCard({
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
               <p className="text-body">{mark("missing", i, m.flag)}</p>
-              {m.source.kind !== "none" ? <SourceLine source={m.source} state={sources[sourceKey("missing", i)]} final={final} /> : null}
+              {m.source.kind !== "none" ? <SourceLine source={m.source} state={sources[sourceKey("missing", i)]} final={final} onOpenQuote={onOpenQuote} /> : null}
             </li>
           ))}
         />
@@ -126,6 +135,13 @@ export function ChatAnswerCard({
         <Section title="Next step">
           <p className="text-body">{mark("nextStep", null, answer.nextStep)}</p>
         </Section>
+      ) : null}
+
+      {interrupted ? (
+        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted-foreground">
+          <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
+          <span>Spector stopped before every check on this answer ran.</span>
+        </div>
       ) : null}
 
       {items.length > 0 || textUnchecked || caseChecked ? (
@@ -188,7 +204,17 @@ const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document">, strin
 };
 
 /** Where a point comes from. A case or a quote shows its status and opens the Sources or Document tab. */
-function SourceLine({ source, state, final }: { source: SourceRef; state: SourceState | undefined; final: boolean }) {
+function SourceLine({
+  source,
+  state,
+  final,
+  onOpenQuote,
+}: {
+  source: SourceRef;
+  state: SourceState | undefined;
+  final: boolean;
+  onOpenQuote?: (quote: string) => void;
+}) {
   const preview = usePreview();
   if (source.kind !== "case" && source.kind !== "document") {
     return (
@@ -229,7 +255,7 @@ function SourceLine({ source, state, final }: { source: SourceRef; state: Source
       {badge}
       <button
         type="button"
-        onClick={() => preview.show("document", { user: true })}
+        onClick={() => (onOpenQuote ? onOpenQuote(source.quote) : preview.show("document", { user: true }))}
         className={cn("tap-target cursor-pointer text-left underline decoration-current/40 underline-offset-4", FOCUS_RING)}
       >
         From the document

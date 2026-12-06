@@ -105,4 +105,15 @@ describe("turnsFromMessages", () => {
     const turns = turnsFromMessages([user("u1", "Q?"), { id: "a1", role: "assistant", content: { kind: "error", message: "Nope." } }]);
     expect(turns[0]!.error).toBe("Nope.");
   });
+
+  it("an answer stored after an error on the same question (a retry) replaces the error", () => {
+    const turns = turnsFromMessages([
+      user("u1", "Q?"),
+      { id: "a0", role: "assistant", content: { kind: "error", message: "Nope." } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.error).toBeNull();
+    expect(turns[0]!.reply.kind).toBe("answer");
+  });
 });

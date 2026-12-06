@@ -9,7 +9,7 @@ import {
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
-import { addMessage, buildChatContext, settleAnswer, type Actor, type ConversationContext, type SpectorDb } from "@spector/db";
+import { addMessage, buildChatContext, getConversation, settleAnswer, type Actor, type ConversationContext, type SpectorDb } from "@spector/db";
 import { z } from "zod";
 import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
@@ -60,6 +60,8 @@ const TurnBody = z
     mode: RunMode,
     slash: z.enum(["cite-check", "remember"]).nullable().optional(),
     document: DocumentBody.optional(),
+    /** The same question asked again after a failure: kept once (see `runTurn`). */
+    retry: z.boolean().optional(),
   })
   .strict();
 
@@ -68,6 +70,7 @@ export interface Turn {
   mode: RunMode;
   slash: "cite-check" | "remember" | null;
   document: { name: string; text: string } | null;
+  retry: boolean;
 }
 
 export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
@@ -80,10 +83,10 @@ function turnFrom(body: unknown): ParsedTurn {
   if (!parsed.success) {
     return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
   }
-  const { text, mode, slash, document } = parsed.data;
+  const { text, mode, slash, document, retry } = parsed.data;
   // Up to 4 MB, as checks: the question and the document together.
   if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
-  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null } };
+  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null, retry: retry === true } };
 }
 
 /**
@@ -106,7 +109,12 @@ export async function parseTurnRequest(
       return fail(400, BAD_REQUEST_COPY);
     }
     const file = form.get("file");
-    const fields = { text: form.get("text"), mode: form.get("mode"), ...(form.get("slash") ? { slash: form.get("slash") } : {}) };
+    const fields = {
+      text: form.get("text"),
+      mode: form.get("mode"),
+      ...(form.get("slash") ? { slash: form.get("slash") } : {}),
+      ...(form.get("retry") === "true" ? { retry: true } : {}),
+    };
     if (!(file instanceof Blob)) return turnFrom(fields);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
     const name = (file instanceof File ? file.name : "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Uploaded document";
@@ -171,9 +179,25 @@ export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: Abort
   return new Response(body, { headers: NDJSON_HEADERS });
 }
 
-/** The context a turn may read, or null when the member can't read the chat (the route answers 404). */
-export function turnContext(db: SpectorDb, m: Actor, conversationId: string, turn: Turn): Promise<ConversationContext | null> {
-  return buildChatContext(db, m, conversationId, turn.document ? [turn.document] : []);
+/**
+ * The context a chat's next turn may read, or null when the member can't read the chat (the route answers
+ * 404). Called before the request body is read, so a file is never sent to be read for a chat the member
+ * can't use; the turn's document is added with `withDocument`.
+ */
+export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Promise<ConversationContext | null> {
+  return buildChatContext(db, m, conversationId, []);
+}
+
+/** The context with the turn's document (Choice 5: sent with each turn, never stored). */
+export function withDocument(ctx: ConversationContext, turn: Turn): ConversationContext {
+  return { ...ctx, documents: turn.document ? [turn.document] : [] };
+}
+
+/** A retry whose question is already the chat's last question is not stored again. */
+async function alreadyAsked(db: SpectorDb, m: Actor, conversationId: string, text: string): Promise<boolean> {
+  const chat = await getConversation(db, m, conversationId);
+  const lastQuestion = chat?.messages.filter((x) => x.role === "user").at(-1);
+  return lastQuestion?.role === "user" && lastQuestion.content.text === text;
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -202,7 +226,7 @@ export async function* runTurn(opts: {
   let replyId: string | null = null;
   const checked: CheckResult[] = [];
   try {
-    await addMessage(db, member, conversationId, "user", {
+    if (!(turn.retry && (await alreadyAsked(db, member, conversationId, turn.text)))) await addMessage(db, member, conversationId, "user", {
       text: turn.text,
       slash: turn.slash,
       mode: turn.mode,

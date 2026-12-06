@@ -649,23 +649,32 @@ describe("with chat on (C4)", () => {
     expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ document: current }));
   });
 
-  it("shows what the answer reads under the chips, and a fixed matter chip with no remove button", () => {
-    const { chat } = chatProps({ matter: { id: "m1", name: "Bellhaven contract dispute", locked: true }, initialDocument: { name: "brief.pdf", text: "The brief." }, filedChecks: 1 });
+  it("in a chat, says what the answer reads in the status line under the composer (nothing inside the form), with a fixed matter chip", () => {
+    const { chat } = chatProps({ matter: { id: "m1", name: "Bellhaven contract dispute", locked: true }, initialDocument: { name: "brief.pdf", text: "The brief." }, filedChecks: 1, reads: true });
     mount({ chat });
-    expect(document.querySelector('[data-testid="context-line"]')!.textContent).toBe("Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check");
+    expect(status()).toBe("Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check · Quick");
+    expect(document.querySelector("form")!.textContent).not.toContain("Reads");
+    expect(document.querySelectorAll('[data-testid="composer-status"]')).toHaveLength(1);
     expect(button("Remove Bellhaven contract dispute")).toBeUndefined();
     expect(button("Remove brief.pdf")).toBeDefined();
   });
 
-  it("reads only this chat when nothing is attached", () => {
+  it("in a chat with nothing attached, the status line reads only this chat", () => {
+    const { chat } = chatProps({ reads: true });
+    mount({ chat });
+    expect(status()).toBe("Reads only this chat · Quick");
+  });
+
+  it("on the first screen (chat on, not in a chat) the form gains nothing and the status line is as before", () => {
     const { chat } = chatProps();
     mount({ chat });
-    expect(document.querySelector('[data-testid="context-line"]')!.textContent).toBe("Reads only this chat.");
+    expect(document.querySelector("form")!.textContent).not.toContain("Reads");
+    expect(status()).toBe("Nothing in context · Quick");
   });
 
   it("with chat off there is no context line and a question still gets the not-open copy", async () => {
     mount();
-    expect(document.querySelector('[data-testid="context-line"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("Reads");
     type("What is a tort?");
     press("Enter");
     await flush();

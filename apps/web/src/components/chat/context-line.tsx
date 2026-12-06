@@ -1,5 +1,5 @@
 /**
- * What the next answer may read, under the composer's chips: "Reads brief.pdf · Bellhaven contract dispute
+ * What the next answer may read, said in a chat's status line under the composer: "Reads brief.pdf · Bellhaven contract dispute
  * fact sheet · 1 filed check", or "Reads only this chat." when nothing is attached.
  */
 export interface ChatReads {
@@ -20,12 +20,4 @@ export function contextLineText({ document, matter, filedChecks }: ChatReads): s
     filedChecks > 0 ? `${filedChecks} filed ${filedChecks === 1 ? "check" : "checks"}` : null,
   ].filter((p): p is string => Boolean(p));
   return parts.length ? `Reads ${parts.join(" · ")}` : READS_NOTHING_COPY;
-}
-
-export function ContextLine(props: ChatReads) {
-  return (
-    <p data-testid="context-line" className="truncate px-1 text-caption text-muted-foreground">
-      {contextLineText(props)}
-    </p>
-  );
 }
