@@ -2324,6 +2324,678 @@
   ]
  },
  {
+  "leadIn": "Petitioner in",
+  "text": "The rule is clear. Petitioner in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Respondent in",
+  "text": "The rule is clear. Respondent in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Petitioners in",
+  "text": "The rule is clear. Petitioners in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 34,
+     "end": 66
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Respondents in",
+  "text": "The rule is clear. Respondents in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 47,
+     "end": 59
+    },
+    "fullSpan": {
+     "start": 34,
+     "end": 66
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Appellant in",
+  "text": "The rule is clear. Appellant in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Appellee in",
+  "text": "The rule is clear. Appellee in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Board in",
+  "text": "The rule is clear. The Board in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Commission in",
+  "text": "The rule is clear. The Commission in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 50,
+     "end": 62
+    },
+    "fullSpan": {
+     "start": 37,
+     "end": 69
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "The Agency in",
+  "text": "The rule is clear. The Agency in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Cited in",
+  "text": "The rule is clear. Cited in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 28,
+     "end": 60
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Followed in",
+  "text": "The rule is clear. Followed in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Vacated in",
+  "text": "The rule is clear. Vacated in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Rev'd in",
+  "text": "The rule is clear. Rev'd in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 41,
+     "end": 53
+    },
+    "fullSpan": {
+     "start": 28,
+     "end": 60
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Overruled in",
+  "text": "The rule is clear. Overruled in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Distinguished in",
+  "text": "The rule is clear. Distinguished in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 49,
+     "end": 61
+    },
+    "fullSpan": {
+     "start": 36,
+     "end": 68
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Quoted in",
+  "text": "The rule is clear. Quoted in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 42,
+     "end": 54
+    },
+    "fullSpan": {
+     "start": 29,
+     "end": 61
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Discussed in",
+  "text": "The rule is clear. Discussed in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Approved in",
+  "text": "The rule is clear. Approved in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 44,
+     "end": 56
+    },
+    "fullSpan": {
+     "start": 31,
+     "end": 63
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Adopted in",
+  "text": "The rule is clear. Adopted in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Reaffirmed in",
+  "text": "The rule is clear. Reaffirmed in Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 46,
+     "end": 58
+    },
+    "fullSpan": {
+     "start": 33,
+     "end": 65
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Noting",
+  "text": "The rule is clear. Noting Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 39,
+     "end": 51
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 58
+    },
+    "fullText": "Noting Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Noting Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Similar to",
+  "text": "The rule is clear. Similar to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 43,
+     "end": 55
+    },
+    "fullSpan": {
+     "start": 30,
+     "end": 62
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Analogous to",
+  "text": "The rule is clear. Analogous to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 45,
+     "end": 57
+    },
+    "fullSpan": {
+     "start": 32,
+     "end": 64
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "Akin to",
+  "text": "The rule is clear. Akin to Roe v. Wade, 410 U.S. 113 (1973), supports this.",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 40,
+     "end": 52
+    },
+    "fullSpan": {
+     "start": 27,
+     "end": 59
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
   "leadIn": "(multi)",
   "text": "The rule is clear. Following Smith v. Jones, 250 F.3d 100 (2d Cir. 2001), and Roe v. Wade, 410 U.S. 113 (1973), supports this.",
   "citations": [
@@ -2598,6 +3270,620 @@
     "court": "ca2",
     "plaintiff": "Mr. Gatti', Inc.",
     "defendant": "Smith"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Roe v. Wade, 410 U.S. 113 (1973), and Doe v. Bolton, 410 U.S. 179 (1973).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "410 U.S. 113",
+    "normalized": "410 U.S. 113",
+    "span": {
+     "start": 32,
+     "end": 44
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 51
+    },
+    "fullText": "Roe v. Wade, 410 U.S. 113 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "113",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "Roe",
+    "defendant": "Wade"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "410 U.S. 179",
+    "normalized": "410 U.S. 179",
+    "span": {
+     "start": 72,
+     "end": 84
+    },
+    "fullSpan": {
+     "start": 26,
+     "end": 91
+    },
+    "fullText": "Wade, 410 U.S. 113 (1973), and Doe v. Bolton, 410 U.S. 179 (1973)",
+    "volume": "410",
+    "reporter": "U.S.",
+    "page": "179",
+    "year": "1973",
+    "court": "scotus",
+    "plaintiff": "",
+    "defendant": "Wade"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Brown v. Board of Education, 347 U.S. 483 (1954), and Plessy v. Ferguson, 163 U.S. 537 (1896).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "347 U.S. 483",
+    "normalized": "347 U.S. 483",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 67
+    },
+    "fullText": "Brown v. Board of Education, 347 U.S. 483 (1954)",
+    "volume": "347",
+    "reporter": "U.S.",
+    "page": "483",
+    "year": "1954",
+    "court": "scotus",
+    "plaintiff": "Brown",
+    "defendant": "Board of Education"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "163 U.S. 537",
+    "normalized": "163 U.S. 537",
+    "span": {
+     "start": 93,
+     "end": 105
+    },
+    "fullSpan": {
+     "start": 28,
+     "end": 112
+    },
+    "fullText": "Board of Education, 347 U.S. 483 (1954), and Plessy v. Ferguson, 163 U.S. 537 (1896)",
+    "volume": "163",
+    "reporter": "U.S.",
+    "page": "537",
+    "year": "1954",
+    "court": "scotus",
+    "plaintiff": "",
+    "defendant": "Board of Education"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Brown v. Board of Education, 347 U.S. 483 (1954), overruling Plessy v. Ferguson, 163 U.S. 537 (1896).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "347 U.S. 483",
+    "normalized": "347 U.S. 483",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 67
+    },
+    "fullText": "Brown v. Board of Education, 347 U.S. 483 (1954)",
+    "volume": "347",
+    "reporter": "U.S.",
+    "page": "483",
+    "year": "1954",
+    "court": "scotus",
+    "plaintiff": "Brown",
+    "defendant": "Board of Education"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "163 U.S. 537",
+    "normalized": "163 U.S. 537",
+    "span": {
+     "start": 100,
+     "end": 112
+    },
+    "fullSpan": {
+     "start": 80,
+     "end": 119
+    },
+    "fullText": "Plessy v. Ferguson, 163 U.S. 537 (1896)",
+    "volume": "163",
+    "reporter": "U.S.",
+    "page": "537",
+    "year": "1896",
+    "court": "scotus",
+    "plaintiff": "Plessy",
+    "defendant": "Ferguson"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 5 F. Supp. 100 (D. Minn. 1998) (quoting Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "5 F. Supp. 100",
+    "normalized": "5 F. Supp. 100",
+    "span": {
+     "start": 31,
+     "end": 45
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 103
+    },
+    "fullText": "Doe v. Roe, 5 F. Supp. 100 (D. Minn. 1998) (quoting Smith v. Jones, 5 U.S. 1 (1803))",
+    "volume": "5",
+    "reporter": "F. Supp.",
+    "page": "100",
+    "year": "1998",
+    "court": "mnd",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "quoting Smith v. Jones, 5 U.S. 1 (1803)"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 87,
+     "end": 95
+    },
+    "fullSpan": {
+     "start": 71,
+     "end": 102
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 5 F. Supp. 100 (D. Minn. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "5 F. Supp. 100",
+    "normalized": "5 F. Supp. 100",
+    "span": {
+     "start": 31,
+     "end": 45
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 102
+    },
+    "fullText": "Doe v. Roe, 5 F. Supp. 100 (D. Minn. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803))",
+    "volume": "5",
+    "reporter": "F. Supp.",
+    "page": "100",
+    "year": "1998",
+    "court": "mnd",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "citing Smith v. Jones, 5 U.S. 1 (1803)"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 86,
+     "end": 94
+    },
+    "fullSpan": {
+     "start": 70,
+     "end": 101
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (D.C. Cir. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 101
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (D.C. Cir. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803))",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "cadc",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "citing Smith v. Jones, 5 U.S. 1 (1803)"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 85,
+     "end": 93
+    },
+    "fullSpan": {
+     "start": 69,
+     "end": 100
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (Fed. Cir. 1998) (quoting Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 102
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (Fed. Cir. 1998) (quoting Smith v. Jones, 5 U.S. 1 (1803))",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "cafc",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "quoting Smith v. Jones, 5 U.S. 1 (1803)"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 86,
+     "end": 94
+    },
+    "fullSpan": {
+     "start": 70,
+     "end": 101
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (5th Cir. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 100
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (5th Cir. 1998) (citing Smith v. Jones, 5 U.S. 1 (1803))",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "ca5",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "citing Smith v. Jones, 5 U.S. 1 (1803)"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 84,
+     "end": 92
+    },
+    "fullSpan": {
+     "start": 68,
+     "end": 99
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Smith v. Jones, 1 U.S. 1, and Doe v. Roe, 2 U.S. 2 (1991).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "1 U.S. 1",
+    "normalized": "1 U.S. 1",
+    "span": {
+     "start": 35,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 76
+    },
+    "fullText": "Smith v. Jones, 1 U.S. 1, and Doe v. Roe, 2 U.S. 2 (1991)",
+    "volume": "1",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1991",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "2 U.S. 2",
+    "normalized": "2 U.S. 2",
+    "span": {
+     "start": 61,
+     "end": 69
+    },
+    "fullSpan": {
+     "start": 28,
+     "end": 76
+    },
+    "fullText": "Jones, 1 U.S. 1, and Doe v. Roe, 2 U.S. 2 (1991)",
+    "volume": "2",
+    "reporter": "U.S.",
+    "page": "2",
+    "year": "1991",
+    "court": "scotus",
+    "plaintiff": "",
+    "defendant": "Jones"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Brown v. Board of Education, 347 U.S. 483, 74 S. Ct. 686 (1954).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "347 U.S. 483",
+    "normalized": "347 U.S. 483",
+    "span": {
+     "start": 48,
+     "end": 60
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 82
+    },
+    "fullText": "Brown v. Board of Education, 347 U.S. 483, 74 S. Ct. 686 (1954)",
+    "volume": "347",
+    "reporter": "U.S.",
+    "page": "483",
+    "year": "1954",
+    "court": "scotus",
+    "plaintiff": "Brown",
+    "defendant": "Board of Education"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "74 S. Ct. 686",
+    "normalized": "74 S. Ct. 686",
+    "span": {
+     "start": 62,
+     "end": 75
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 82
+    },
+    "fullText": "Brown v. Board of Education, 347 U.S. 483, 74 S. Ct. 686 (1954)",
+    "volume": "74",
+    "reporter": "S. Ct.",
+    "page": "686",
+    "year": "1954",
+    "court": "scotus",
+    "plaintiff": "Brown",
+    "defendant": "Board of Education"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (en banc).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 69
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (en banc)",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "ca9",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "en banc"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (per curiam).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 72
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (per curiam)",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "ca9",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "per curiam"
+   }
+  ]
+ },
+ {
+  "leadIn": "(paren)",
+  "text": "The rule is clear. Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (en banc) (quoting Smith v. Jones, 5 U.S. 1 (1803)).",
+  "citations": [
+   {
+    "id": "c0",
+    "type": "case",
+    "rawText": "100 F.3d 100",
+    "normalized": "100 F.3d 100",
+    "span": {
+     "start": 31,
+     "end": 43
+    },
+    "fullSpan": {
+     "start": 19,
+     "end": 69
+    },
+    "fullText": "Doe v. Roe, 100 F.3d 100 (9th Cir. 1998) (en banc)",
+    "volume": "100",
+    "reporter": "F.3d",
+    "page": "100",
+    "year": "1998",
+    "court": "ca9",
+    "plaintiff": "Doe",
+    "defendant": "Roe",
+    "parenthetical": "en banc"
+   },
+   {
+    "id": "c1",
+    "type": "case",
+    "rawText": "5 U.S. 1",
+    "normalized": "5 U.S. 1",
+    "span": {
+     "start": 95,
+     "end": 103
+    },
+    "fullSpan": {
+     "start": 79,
+     "end": 110
+    },
+    "fullText": "Smith v. Jones, 5 U.S. 1 (1803)",
+    "volume": "5",
+    "reporter": "U.S.",
+    "page": "1",
+    "year": "1803",
+    "court": "scotus",
+    "plaintiff": "Smith",
+    "defendant": "Jones"
    }
   ]
  },

@@ -1,8 +1,8 @@
 # Cite-check gate report
 
-Generated 2026-12-06T16:21:30.914Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-06T16:46:33.557Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
-Cases: 765 (647 count toward gates, 100 provisional, 18 not counted).
+Cases: 779 (661 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
 Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
@@ -12,11 +12,11 @@ Positive control (treatment responses recorded, so green is reachable): **10 of 
 |---|---|---|---|---|---|
 | Fabricated citations shown green | = 0 | 0 | 0 / 218 | 0 | Passed |
 | Fabricated citations caught (red) | ≥ 99.5% | 99.5% | 217 / 218 | 99.5% | Passed |
-| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 228 | 0.0% | Passed |
+| Real citations wrongly shown red | ≤ 2% | 0.0% | 0 / 239 | 0.0% | Passed |
 | Misquotes caught with a correct diff | ≥ 99% | 100.0% | 100 / 100 | 100.0% | Passed |
 | Unsupported propositions caught | ≥ 90% | 98.0% | 98 / 100 | 100.0% | Awaiting live run |
 | Overruled decisions flagged by the treatment check | reported, not gated | 100.0% | 51 / 51 | 100.0% | Reported |
-| Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 50 / 50 | 100.0% | Reported |
+| Wrong year or court flagged by the metadata check | reported, not gated | 100.0% | 53 / 53 | 100.0% | Reported |
 
 Fixture mode: sources are recorded responses and model verdicts come from each case's construction, so gates that depend on a model's judgment read "Awaiting live run".
 
@@ -29,9 +29,9 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 11 | 17 | 0 | 205 | 0 | 0 |
+| real | 11 | 17 | 0 | 216 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
-| wrong_metadata | 0 | 0 | 50 | 0 | 0 | 0 |
+| wrong_metadata | 0 | 0 | 53 | 0 | 0 | 0 |
 
 ## Datasets
 
@@ -40,9 +40,9 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 225 | 218 | 0 | court_record 17, constructed 208 |
 | misquote | 101 | 100 | 0 | constructed 101 |
 | negative_treatment | 55 | 51 | 0 | official_table 54, court_record 1 |
-| real | 233 | 228 | 0 | source_record 233 |
+| real | 244 | 239 | 0 | source_record 244 |
 | unsupported_proposition | 101 | 0 | 100 | constructed 101 |
-| wrong_metadata | 50 | 50 | 0 | constructed 50 |
+| wrong_metadata | 53 | 53 | 0 | constructed 53 |
 
 ## Sources
 
@@ -55,12 +55,12 @@ Requests with no recording, answered as "unavailable" (never as "not found"): 11
 - `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 8
 - `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 20
 - `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 74
-- `GET https://static.case.law/us/N/CasesMetadata.json`: 8
 - `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
+- `GET https://static.case.law/us/N/CasesMetadata.json`: 8
 
 ## Real citations, treatment aside
 
-216 of 228 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
+227 of 239 counted real citations passed existence, metadata, quote, pin cite and support (quote and pin cite pass or don't apply). Their badge then turns on treatment alone.
 
 ## Cases that differ from the expected badge
 
@@ -68,8 +68,8 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 
 | Category → badge: first reason | Cases | Examples |
 |---|---|---|
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 76 | real-us-309-157, real-us-309-590, real-us-252-286 |
-| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 19 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: CourtListener isn't available right now | 83 | real-us-309-157, real-us-309-590, real-us-252-286 |
+| real → out_of_coverage: treatment: out_of_coverage: Treatment couldn't be checked: this case isn't in CourtListener's citation index | 22 | real-us-101-37, real-f2d-971-999, real-f2d-971-26 |
 | real → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 12 | real-pa-459-201, real-wash-2d-112-19, regress-lead-in-the-court-in-f2d-474-887 |
 | real → caution: existence: uncertain: The Caselaw Access Project could not be read. | 5 | real-palsgraf, real-miranda, real-intl-shoe |
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
@@ -122,6 +122,7 @@ For a human to check against the source whenever someone is available; the gates
 | misquote-wis-3-367 | misquote | Geisse v. Beall, 3 Wis. 367 (1854) | Constructed: one word of a sentence of this opinion changed ("their" → "cannot"). Caselaw Access Project: https://static.case.law/wis/3/CasesMetadata.json (case 11639998, "Geisse v. Beall", decided 1854-06) |
 | misquote-ohio-st-13-66 | misquote | Central Ohio Railroad v. Lawrence, 13 Ohio St. 66 (1861) | Constructed: one word of a sentence of this opinion changed ("right" → "avoided"). Caselaw Access Project: https://static.case.law/ohio-st/13/CasesMetadata.json (case 8841767, "Central Ohio Railroad v. Lawrence", decided 1861-12) |
 | real-pa-591-436 | real | Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007) | Caselaw Access Project: https://static.case.law/pa/591/CasesMetadata.json (case 3016558, "Alliance Home of Carlisle, PA v. Board of Assessment Appeals", decided 2007-04-17) |
+| fab-page-shift-pa-459-204 | fabricated | In re the Estate of Rosenblum, 459 Pa. 204 (1974) | Constructed from In re the Estate of Rosenblum, 459 Pa. 201 (1974): page moved within the case's own pages, to 459 Pa. 204. No case starts at that page in https://static.case.law/pa/459/CasesMetadata.json, and CourtListener's citation lookup answered 404 for it. |
 
 ## Hand spot-checks
 

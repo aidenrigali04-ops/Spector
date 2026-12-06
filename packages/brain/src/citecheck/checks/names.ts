@@ -112,7 +112,7 @@ const DROPPED = new Set(["the", "of", "and", "for", "al"]);
 const MIN_ACRONYM = 3;
 const MAX_ACRONYM = 6;
 
-interface Word {
+export interface Word {
   /** Canonical lowercase token, abbreviation expanded. */
   token: string;
   /** The word as written, lowercase and unexpanded ("ins" for "INS"). What an acronym is compared as. */
@@ -126,7 +126,7 @@ interface Word {
 }
 
 /** Splits a party name into canonical words, remembering which were written as capitalised acronyms. */
-function words(name: string): Word[] {
+export function words(name: string): Word[] {
   const plain = name
     .normalize("NFD")
     // "AT&T" is one acronym, not "AT" and "T". Only a joined pair of short capitalised runs: a spaced
@@ -179,7 +179,7 @@ export function splitParties(name: string): string[] {
  * Plural-insensitive form of a word for comparison. Only the words in `FOLDABLE_PLURALS` are folded
  * ("services" -> "service", "industries" -> "industry"); every other word is compared as written.
  */
-function fold(token: string): string {
+export function fold(token: string): string {
   if (!FOLDABLE_PLURALS.has(token)) return token;
   if (token.endsWith("ies")) return `${token.slice(0, -3)}y`;
   return token.endsWith("s") ? token.slice(0, -1) : token;
@@ -196,21 +196,93 @@ const initials = (tokens: string[]) =>
     .join("");
 
 /** A party is comparable only when it has at least one word that says which party it is. */
-const comparable = (party: Word[]) => party.some((w) => !GENERIC.has(w.token));
+export const comparable = (party: Word[]) => party.some((w) => !GENERIC.has(w.token));
 
 /**
- * True when every word of `brief` is in `source`, plurals of known nouns aside. A capitalised acronym
- * (3 to 6 letters) also counts when it equals the initials of the whole other party's words
- * ("NLRB" = National Labor Relations Board), in either direction: it is never matched against part of a
- * name.
+ * Words that say what kind of party it is without being a personal name: a party made of two or three words
+ * is a person ("John Smith") only when none of them is one of these.
  */
-function partyCovered(brief: Word[], source: Word[]): boolean {
+const ENTITY_WORDS: ReadonlySet<string> = new Set([
+  ...GENERIC,
+  ...Object.values(ABBREVIATIONS).flatMap((v) => v.split(" ")),
+  ...[...FOLDABLE_PLURALS].map((w) => fold(w)),
+  "board", "bank", "banks", "school", "schools", "county", "city", "state", "states", "united", "university",
+  "college", "department", "commission", "commissioners", "association", "committee", "council", "union",
+  "trust", "estate", "hospital", "church", "railroad", "railway", "authority", "agency", "society", "club",
+  "foundation", "fund", "insurance", "airlines", "airline", "motors", "steel", "oil", "gas", "electric",
+  "power", "water", "mining", "coal", "land", "realty", "store", "stores", "district", "office", "bureau",
+  "service", "services", "industry", "industries", "group", "holdings", "partners", "associates",
+]);
+
+/**
+ * Words that open a party's name without saying which party it is: "State of Ohio", "City of Yonkers",
+ * "In re Gault", "Estate of Rosenblum". Sequences of tokens ("of" and "the" are already dropped); a sequence
+ * counts only when more words follow it.
+ */
+const PREFIXES: ReadonlyArray<readonly string[]> = [
+  ["people", "state"],
+  ["in", "matter"],
+  ["in", "re"],
+  ["ex", "parte"],
+  ["matter"],
+  ["state"],
+  ["city"],
+  ["county"],
+  ["commonwealth"],
+  ["town"],
+  ["village"],
+  ["township"],
+  ["borough"],
+  ["estate"],
+  ["people"],
+];
+
+/**
+ * The words one of which a brief must have used to be taken for a source party (the anchor): the first
+ * distinctive word of the party, after any governmental or "In re" prefix, and that prefix's own words (so
+ * "State v. Smith" is "State of Ohio v. Smith"). For a personal name (two or three words, none of them an
+ * entity word or generic) the surname counts too.
+ */
+function anchorOf(source: Word[]): ReadonlySet<string> {
+  const tokens = source.map((w) => w.token);
+  const out = new Set<string>();
+  let at = 0;
+  for (let again = true; again; ) {
+    again = false;
+    for (const prefix of PREFIXES) {
+      if (at + prefix.length < tokens.length && prefix.every((t, i) => tokens[at + i] === t)) {
+        for (const t of prefix) out.add(fold(t));
+        at += prefix.length;
+        again = true;
+        break;
+      }
+    }
+  }
+  const core = tokens.slice(at);
+  const first = core.find((t) => !GENERIC.has(t));
+  if (first !== undefined) out.add(fold(first));
+  if (core.length >= 2 && core.length <= 3 && core.every((t) => !ENTITY_WORDS.has(fold(t)) && !ENTITY_WORDS.has(t))) {
+    out.add(fold(core[core.length - 1]!));
+  }
+  return out;
+}
+
+/**
+ * True when every word of `brief` is in `source`, plurals of known nouns aside, AND the brief used the
+ * source party's anchor (see `anchorOf`), so a brief party cannot match on a common word alone ("Industries"
+ * is not "Other Industries"). A capitalised acronym (3 to 6 letters) also counts when it equals the initials
+ * of the whole other party's words ("NLRB" = National Labor Relations Board), in either direction: it is
+ * never matched against part of a name, and it satisfies the anchor.
+ */
+export function partyCovered(brief: Word[], source: Word[]): boolean {
   const sourceTokens = source.map((w) => w.token);
   const have = new Set(sourceTokens.map(fold));
 
   const sourceInitials = initials(sourceTokens);
-  if (brief.every((w) => have.has(fold(w.token)) || (w.acronym && w.raw === sourceInitials))) {
-    return true;
+  const viaAcronym = (w: Word) => w.acronym && w.raw === sourceInitials;
+  if (brief.every((w) => have.has(fold(w.token)) || viaAcronym(w))) {
+    const anchor = anchorOf(source);
+    return brief.some((w) => viaAcronym(w) || anchor.has(fold(w.token)));
   }
   // A source party that is just an acronym (generic words aside) covers a brief party spelled out to the
   // same initials.

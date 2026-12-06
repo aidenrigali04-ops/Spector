@@ -378,7 +378,7 @@ const VERSUS_ONLY = /\s(?:v|vs)\.?\s+/gi;
 const CLOSERS = /["”’')\]]+$/;
 
 /** An abbreviation that ends in a period without ending a sentence: "Co.", "Bros.", "U.S.A.", "Comm'n.". */
-function isAbbreviation(token: string): boolean {
+export function isAbbreviation(token: string): boolean {
   const bare = token.replace(CLOSERS, "").replace(/^[("'“‘\[]+/, "");
   if (isProtected(bare)) return true;
   const key = bare.replace(/[.'’]/g, "").toLowerCase();

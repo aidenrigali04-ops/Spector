@@ -1,9 +1,13 @@
 import type { AuthorityKind } from "@spector/core";
+import { bluebookCourtKey, courtIdFor } from "./checks/court";
 import { CONTEXT_WINDOW, caseNameBefore, citationContext, isLeadInRun } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 
 /** A proposition shorter than this is a fragment, not a claim a reviewer could check support for. */
 const MIN_PROPOSITION_WORDS = 4;
+
+/** How far back from a citation its name is read. */
+const NAME_LOOKBACK = 600;
 
 const RECORD_CITE = /^\s*(?:R\.\s*(?:at|\d)|ECF\s+No\b)/i;
 
@@ -85,45 +89,98 @@ function readerExtends(raw: FoundCitationRaw, reader: string, sentenceInitial: b
   return false;
 }
 
-/**
- * The extractor reads two citations joined by ", and" or ", with" as one when the first has a year in
- * parentheses and the second follows: the first then gets the second's year and court, and a span that runs to
- * the second's end ("Chisholm, 298 Mich. 25 (1941), and 21st Century ..., 747 F.3d 331 (5th Cir. 2014)" gives
- * the first 2014 and ca5). A case citation whose span holds another citation is cut back to its own
- * parenthetical: its year is the one written there, its court is kept only when that parenthetical names a
- * numbered circuit, and otherwise unknown (never a mismatch).
- */
-function unmergeParentheticals(text: string, raws: FoundCitationRaw[]): FoundCitationRaw[] {
-  return raws.map((raw) => {
-    if (raw.type !== "case") return raw;
-    const merged = raws.some((o) => o !== raw && o.span.start > raw.span.end && o.span.start < raw.fullSpan.end);
-    if (!merged) return raw;
-    const own = /^[^()]*?\(([^()]*)\)/.exec(text.slice(raw.span.end, raw.fullSpan.end));
-    const { year: _year, court: _court, ...rest } = raw;
-    if (!own) return rest;
-    const end = raw.span.end + own[0].length;
-    const year = /\b(1[6-9]\d\d|20\d\d)\b/.exec(own[1]!)?.[1];
-    const court = circuitCourt(own[0], { ...raw, span: { start: 0, end: 0 }, fullSpan: { start: 0, end: own[0].length } });
-    return {
-      ...rest,
-      fullSpan: { start: raw.fullSpan.start, end },
-      fullText: text.slice(raw.fullSpan.start, end),
-      ...(year ? { year } : {}),
-      ...(court ? { court } : {}),
-    };
-  });
+const YEAR = /\b(1[6-9]\d\d|20\d\d)\b/;
+
+interface Own {
+  /** The parenthetical's text, without the brackets. */
+  body: string;
+  /** Offset in the document just after its closing bracket. */
+  end: number;
 }
 
 /**
- * The court of a federal circuit written the Bluebook way, "(3d Cir. 2014)". The extractor reads "2d Cir." and
- * "3rd Cir." but not "3d Cir.", so such a citation would have no court and the court would never be compared.
- * Only the numbered circuits are read here; any other form stays as the extractor left it.
+ * A citation's own parenthetical (ruling R44): the first "( ... )" after its reporter cite and pin and before
+ * the next citation's start that holds a year or a court a brief can write ("(en banc)", "(per curiam)" and an
+ * explanatory "(holding ...)" are not it). A nested "(quoting X, 5 U.S. 1 (1803))" belongs to the outer
+ * citation's trailing text, and X has its own parenthetical.
  */
-function circuitCourt(text: string, raw: FoundCitationRaw): string | undefined {
-  const tail = text.slice(raw.span.end, raw.fullSpan.end);
-  const m = /\((?:[^()]*?\s)?(\d{1,2})(?:st|nd|rd|d|th)\s+Cir\.(?:\s+\d{4})?\)/.exec(tail);
-  const n = m ? Number(m[1]) : 0;
-  return n >= 1 && n <= 11 ? `ca${n}` : undefined;
+function ownParenthetical(text: string, raw: FoundCitationRaw, nextStart: number): Own | null {
+  const region = text.slice(raw.span.end, nextStart);
+  for (const m of region.matchAll(/\(([^()]*)\)/g)) {
+    const body = m[1]!;
+    if (YEAR.test(body) || bluebookCourtKey(body)) {
+      return { body, end: raw.span.end + m.index! + m[0].length };
+    }
+  }
+  return null;
+}
+
+/**
+ * Year and court from each citation's own parenthetical (ruling R44), not from where the extractor happened
+ * to look. The extractor reads "A (1941), and B (5th Cir. 2014)" as one and gives A the year 2014 and a span
+ * that runs to the end of B, and gives the second of a pair the first's name.
+ *
+ * - With a parenthetical of its own: the year is the one written there. The extractor's court is kept only when
+ *   the extractor's year is that same year; otherwise the court is read from the parenthetical (a numbered
+ *   circuit, the D.C. or Federal Circuit, the Supreme Court as an id; a district as the text written, for
+ *   the metadata check to read), and where it cannot be read it is unknown, never a mismatch.
+ * - With none: the extractor's year and court stand only when no other citation lies inside its span;
+ *   otherwise both are unknown. A parallel cite ("347 U.S. 483, 74 S. Ct. 686 (1954)") shares the parenthetical
+ *   of the cite that follows it: only punctuation and a pin lie between them.
+ */
+function repairParentheticals(
+  text: string,
+  raws: FoundCitationRaw[],
+): { raws: FoundCitationRaw[]; courtText: Map<string, string> } {
+  const courtText = new Map<string, string>();
+  const nextStartOf = (raw: FoundCitationRaw) => {
+    const starts = raws.filter((o) => o !== raw && o.span.start >= raw.span.end).map((o) => o.span.start);
+    return starts.length > 0 ? Math.min(...starts) : text.length;
+  };
+  const ownOf = new Map<string, Own | null>();
+  for (const raw of raws) if (raw.type === "case") ownOf.set(raw.id, ownParenthetical(text, raw, nextStartOf(raw)));
+
+  // A parallel cite takes the parenthetical of the case citation that follows it directly.
+  const parallelOwn = (raw: FoundCitationRaw): Own | null => {
+    for (let hop = 0, cur = raw; hop < 4; hop++) {
+      const next = raws
+        .filter((o) => o !== cur && o.span.start >= cur.span.end)
+        .sort((a, b) => a.span.start - b.span.start)[0];
+      if (!next || next.type !== "case" || !/^[\s,;\d\-–—.]*$/.test(text.slice(cur.span.end, next.span.start))) return null;
+      const own = ownOf.get(next.id);
+      if (own) return own;
+      cur = next;
+    }
+    return null;
+  };
+
+  const out = raws.map((raw): FoundCitationRaw => {
+    if (raw.type !== "case") return raw;
+    const inside = raws.some((o) => o !== raw && o.span.start > raw.span.end && o.span.start < raw.fullSpan.end);
+    const own = ownOf.get(raw.id) ?? parallelOwn(raw);
+    const { year: extYear, court: extCourt, ...rest } = raw;
+    if (!own) return inside ? rest : raw;
+
+    const year = YEAR.exec(own.body)?.[1];
+    const key = bluebookCourtKey(own.body);
+    let court: string | undefined;
+    if (extYear !== undefined && extYear === year && extCourt !== undefined) court = extCourt;
+    else if (key) {
+      court = courtIdFor(key);
+      if (court === undefined) courtText.set(raw.id, own.body.replace(YEAR, "").replace(/\s+/g, " ").trim());
+    }
+    // A merged citation is cut back to its own parenthetical.
+    const mine = ownOf.get(raw.id);
+    const span = inside && mine ? { start: raw.fullSpan.start, end: mine.end } : raw.fullSpan;
+    return {
+      ...rest,
+      fullSpan: span,
+      fullText: inside && mine ? text.slice(span.start, span.end) : raw.fullText,
+      ...(year ? { year } : {}),
+      ...(court !== undefined ? { court } : {}),
+    };
+  });
+  return { raws: out, courtText };
 }
 
 /**
@@ -162,7 +219,8 @@ function textBefore(
  * authority's kind instead, and one with no full citation stays a case that cannot be looked up.
  */
 export async function findCitations(text: string, verify: VerifyClient): Promise<FoundCitation[]> {
-  const raws = unmergeParentheticals(text, await verify.extract(text));
+  const repaired = repairParentheticals(text, await verify.extract(text));
+  const raws = repaired.raws;
   const byId = new Map(raws.map((r) => [r.id, r]));
 
   /** The full citation a short form ultimately refers to, or null when the chain breaks. */
@@ -200,6 +258,15 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
 
   const spans = raws.map(fullSpanOf).sort((a, b) => a.start - b.start);
 
+  /** Where the citation before this one ends: its own parenthetical's end, or its core when its span runs past this one. */
+  const previousEnd = (raw: FoundCitationRaw): number =>
+    Math.max(
+      0,
+      ...raws
+        .filter((o) => o !== raw)
+        .map((o) => (o.fullSpan.end <= raw.span.start ? o.fullSpan.end : o.span.end <= raw.span.start ? o.span.end : 0)),
+    );
+
   return raws.map((rawCitation): FoundCitation => {
     const own = named.get(rawCitation.id);
     const raw: FoundCitationRaw = own
@@ -226,7 +293,13 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
     const unresolved = short && root === null;
     const source = inherits ? root : raw;
     const kind: AuthorityKind = short ? (root ? kindOf(root) : "case") : kindOf(raw);
-    const court = raw.court ?? source.court ?? (raw.type === "case" ? circuitCourt(text, raw) : undefined);
+    const court = raw.court ?? source.court;
+    const courtText = repaired.courtText.get(raw.id) ?? repaired.courtText.get(source.id);
+    // What the metadata check reads the brief's case name from: the text since the previous citation, and
+    // the extractor's own name for a citation with no "v." before it.
+    const nameContext =
+      raw.type === "case" ? text.slice(Math.max(previousEnd(raw), raw.span.start - NAME_LOOKBACK), raw.span.start) : undefined;
+    const extractorName = raw.type === "case" ? caseName(rawCitation) : undefined;
     const name = (source ? (named.get(source.id)?.name ?? caseName(source)) : undefined) ?? caseName(raw);
 
     return {
@@ -244,6 +317,9 @@ export async function findCitations(text: string, verify: VerifyClient): Promise
       ...(name !== undefined ? { caseName: name } : {}),
       ...((raw.year ?? source.year) !== undefined ? { year: (raw.year ?? source.year)! } : {}),
       ...(court !== undefined ? { court } : {}),
+      ...(courtText !== undefined && court === undefined ? { courtText } : {}),
+      ...(nameContext !== undefined ? { nameContext } : {}),
+      ...(extractorName !== undefined ? { extractorName } : {}),
       proposition: hasClaim ? context.proposition : null,
       quotedText: hasClaim ? context.quotedText : null,
     };

@@ -351,8 +351,10 @@ describe("metadataCheck", () => {
     expect(withName("Mr. Smith v. Jones", "Smith v. Jones")).toEqual(PASS_ALL);
     expect(withName("Smith v. Jones", "Mr. Smith v. Jones")).toEqual(PASS_ALL);
     expect(withName("Mr. Jones v. Smith", "Smith v. Brown")).toEqual(nameFail("Smith v. Brown"));
-    // Only a leading Mr. is dropped: another honorific is a word of the name.
-    expect(withName("Dr. Smith v. Jones", "Smith v. Jones")).toEqual(nameFail("Smith v. Jones"));
+    // Source-anchored (R43): words before the plaintiff's own are not compared, so "Dr. Smith" is read as the
+    // suffix "Smith", exactly as "Petitioner in Roe" is read as "Roe". The words that name the party still must.
+    expect(withName("Dr. Smith v. Jones", "Smith v. Jones")).toEqual(PASS_ALL);
+    expect(withName("Dr. Smith v. Jones", "Jones v. Brown")).toEqual(nameFail("Jones v. Brown"));
   });
 
   it("R23: compares courts only by known court id", () => {
@@ -380,6 +382,75 @@ describe("metadataCheck", () => {
     expect(
       metadataCheck(cite({ court: "ca9" }), { ...BROWN, courtId: "", courtName: "" }).outcome,
     ).toBe("pass");
+  });
+
+  describe("R43: the name check is anchored to the source", () => {
+    it("fails when no suffix of the plaintiff both matches and holds the source party's first distinctive word", () => {
+      const other = "Other Industries v. Board of Education";
+      expect(withName("Pickering Industries v. Board of Education", other)).toEqual(nameFail(other));
+      const over = "Over Armour, Inc. v. Battle Fashion, Inc.";
+      expect(withName("Under Armour, Inc. v. Battle Fashion, Inc.", over)).toEqual(nameFail(over));
+      expect(withName("Roe v. Wade", "Doe v. Wade")).toEqual(nameFail("Doe v. Wade"));
+      // A common word alone, a generic word alone and a defendant alone are not the plaintiff.
+      expect(withName("Industries v. Board of Education", other)).toEqual(nameFail(other));
+      expect(withName("Smith v. Board of Education", "Jones v. Board of Education")).toEqual(
+        nameFail("Jones v. Board of Education"),
+      );
+    });
+
+    it("passes the abbreviated, shortened and personal-name forms", () => {
+      expect(withName("Yonkers v. Downey", "City of Yonkers v. Downey")).toEqual(PASS_ALL);
+      expect(withName("Ohio v. Smith", "State of Ohio v. Smith")).toEqual(PASS_ALL);
+      expect(withName("State v. Smith", "State of Ohio v. Smith")).toEqual(PASS_ALL);
+      expect(withName("Brown v. Bd. of Educ.", "Brown v. Board of Education of Topeka")).toEqual(PASS_ALL);
+      expect(withName("Smith v. Jones", "John Smith v. Mary Jones")).toEqual(PASS_ALL);
+      expect(withName("NLRB v. Jones & Laughlin Steel Corp.", "National Labor Relations Board v. Jones & Laughlin Steel Corporation")).toEqual(PASS_ALL);
+      expect(withName("INS v. Chadha", "Immigration and Naturalization Service v. Chadha")).toEqual(PASS_ALL);
+      expect(withName("People v. Smith", "People of the State of New York v. Smith")).toEqual(PASS_ALL);
+      expect(withName("Gault", "In re Gault")).toEqual(PASS_ALL);
+      expect(withName("Rosenblum", "In re the Estate of Rosenblum")).toEqual(PASS_ALL);
+    });
+
+    it("a personal name's surname is an anchor, but an entity's last word is not", () => {
+      expect(withName("Smith v. Jones", "Will Smith v. Jones")).toEqual(PASS_ALL);
+      // "Armour, Inc." is two words and a generic one: an entity, so its first word is the anchor.
+      expect(withName("Armour, Inc. v. Smith", "Over Armour, Inc. v. Smith")).toEqual(nameFail("Over Armour, Inc. v. Smith"));
+    });
+
+    const before = (text: string, source: string, extractor?: string) =>
+      metadataCheck(cite({ nameContext: text, ...(extractor ? { extractorName: extractor } : {}), caseName: undefined, year: undefined, court: undefined }), { ...BROWN, name: source });
+
+    it("reads the plaintiff as the suffix that matches, whatever stands before it", () => {
+      expect(before("Petitioner in Roe v. Wade, ", "Roe v. Wade").outcome).toBe("pass");
+      expect(before("The rule is clear. Cited in Roe v. Wade, ", "Roe v. Wade").outcome).toBe("pass");
+      expect(before("The rule is clear. Cited in Roe v. Wade, ", "Doe v. Wade").outcome).toBe("fail");
+      expect(before("The rule is clear. Cited in Roe v. Wade, ", "Roe v. Bolton").outcome).toBe("fail");
+    });
+
+    it("cuts the defendant at a clause break, and at the sentence start", () => {
+      expect(before("Brown v. Board of Education, the court held that ", "Brown v. Board of Education of Topeka").outcome).toBe("pass");
+      expect(before("In Roe v. Wade, the court held that X applies. ", "Doe v. Bolton").outcome).toBe("uncertain");
+      expect(before("By the Naturalization Act. United States v. Schwimmer, ", "United States v. Schwimmer").outcome).toBe("pass");
+      // The earlier sentence's case is not this citation's.
+      expect(before("In Roe v. Wade, the court held it. Doe v. Bolton, ", "Doe v. Bolton").outcome).toBe("pass");
+    });
+
+    it("In re and Ex parte: a v. name earlier in the sentence is not theirs; the extractor's name stands", () => {
+      expect(before("The court in Smith v. Jones also relied on In re Gault, ", "In re Gault", "Gault").outcome).toBe("pass");
+      expect(before("The court in Smith v. Jones also relied on In re Gault, ", "In re Other", "Gault").outcome).toBe("fail");
+    });
+
+    it("a name the extractor cut short is read written out from the words before the citation", () => {
+      const ethics = "In re Advisory Committee on Professional Ethics Opinion 705";
+      expect(before("The rule is clear. In re Advisory Committee on Professional Ethics Opinion 705, ", ethics, "Professional Ethics Opinion 705").outcome).toBe("pass");
+      // Written out wrongly, or not at all, it is not rescued.
+      expect(before("The rule is clear. Professional Ethics Opinion 705, ", ethics, "Professional Ethics Opinion 705").outcome).toBe("fail");
+      expect(before("The rule is clear. In re Other Committee on Professional Ethics Opinion 705, ", ethics, "Professional Ethics Opinion 705").outcome).toBe("fail");
+    });
+
+    it("a citation with no name before it has no name to compare", () => {
+      expect(before("", "Roe v. Wade").outcome).toBe("uncertain");
+    });
   });
 
   describe("fix 1: the cited first page must be the case's first page", () => {

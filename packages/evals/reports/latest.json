@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T16:21:30.914Z",
+  "generatedAt": "2026-12-06T16:46:33.557Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -32,7 +32,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 228,
+      "cases": 239,
       "badgeValue": 0,
       "badgeHits": 0
     },
@@ -73,10 +73,10 @@
       "id": "wrongMetadataRecall",
       "label": "Wrong year or court flagged by the metadata check",
       "value": 1,
-      "hits": 50,
-      "cases": 50,
+      "hits": 53,
+      "cases": 53,
       "badgeValue": 1,
-      "badgeHits": 50
+      "badgeHits": 53
     }
   ],
   "fabricatedShownGreen": [],
@@ -111,7 +111,7 @@
       "verified": 11,
       "caution": 17,
       "unverified": 0,
-      "out_of_coverage": 205,
+      "out_of_coverage": 216,
       "not_extracted": 0,
       "error": 0
     },
@@ -126,15 +126,15 @@
     "wrong_metadata": {
       "verified": 0,
       "caution": 0,
-      "unverified": 50,
+      "unverified": 53,
       "out_of_coverage": 0,
       "not_extracted": 0,
       "error": 0
     }
   },
   "totals": {
-    "cases": 765,
-    "counted": 647,
+    "cases": 779,
+    "counted": 661,
     "provisional": 100,
     "notCounted": 18
   },

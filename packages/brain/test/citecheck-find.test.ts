@@ -277,24 +277,36 @@ describe("findCitations", () => {
     });
 
     it("reads a Bluebook circuit the extractor does not (3d Cir.), and nothing else", async () => {
-      const read = async (paren: string, court?: string) => {
+      const read = async (paren: string, extractor: { court?: string; year?: string } = {}) => {
         const doc = `The rule is old and settled. United States v. Montgomery, 747 F.3d 303, 305 ${paren}.`;
         const full = `United States v. Montgomery, 747 F.3d 303, 305 ${paren}`;
         const found = await findCitations(
           doc,
-          stubClient([raw(doc, "c0", full, { core: "747 F.3d 303", ...(court ? { court } : {}) })]),
+          stubClient([raw(doc, "c0", full, { core: "747 F.3d 303", ...extractor })]),
         );
-        return found[0]?.court;
+        return found[0]!;
       };
-      expect(await read("(3d Cir. 2014)")).toBe("ca3");
-      expect(await read("(5th Cir. 2014)")).toBe("ca5");
-      expect(await read("(11th Cir. 2014)")).toBe("ca11");
-      expect(await read("(3d Cir.)")).toBe("ca3");
-      // What the extractor read wins, and a parenthetical that is not a circuit is not read as one.
-      expect(await read("(3d Cir. 2014)", "ca9")).toBe("ca9");
-      expect(await read("(S.D.N.Y. 2014)")).toBeUndefined();
-      expect(await read("(13th Cir. 2014)")).toBeUndefined();
-      expect(await read("(2014)")).toBeUndefined();
+      expect((await read("(3d Cir. 2014)")).court).toBe("ca3");
+      expect((await read("(5th Cir. 2014)")).court).toBe("ca5");
+      expect((await read("(11th Cir. 2014)")).court).toBe("ca11");
+      expect((await read("(3d Cir.)")).court).toBe("ca3");
+      expect((await read("(D.C. Cir. 2014)")).court).toBe("cadc");
+      expect((await read("(Fed. Cir. 2014)")).court).toBe("cafc");
+      // R44: the extractor's court stands when its year is the parenthetical's, and the parenthetical wins when not.
+      expect((await read("(3d Cir. 2014)", { court: "ca9", year: "2014" })).court).toBe("ca9");
+      expect((await read("(3d Cir. 2014)", { court: "ca9", year: "2013" })).court).toBe("ca3");
+      // The extractor read the year but gave no court (it does not read "3d Cir."): the parenthetical's is used.
+      expect((await read("(3d Cir. 2014)", { year: "2014" })).court).toBe("ca3");
+      // A district is kept as written for the metadata check to read; a court that cannot be read is unknown.
+      const district = await read("(S.D.N.Y. 2014)");
+      expect(district.court).toBeUndefined();
+      expect(district.courtText).toBe("S.D.N.Y.");
+      expect((await read("(13th Cir. 2014)")).court).toBeUndefined();
+      expect((await read("(2014)")).court).toBeUndefined();
+      expect((await read("(2014)")).year).toBe("2014");
+      // (en banc) and (per curiam) leave the extractor's year and court alone.
+      const banc = await read("(en banc)", { court: "ca9", year: "2014" });
+      expect([banc.court, banc.year]).toEqual(["ca9", "2014"]);
     });
 
     describe("R41: the reader's name replaces the extractor's only when it extends it", () => {

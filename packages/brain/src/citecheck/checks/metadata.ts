@@ -2,8 +2,9 @@ import type { CheckResult } from "@spector/core";
 import { courtInfo } from "@spector/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
-import { courtKey, sameCourt } from "./court";
-import { caseNamesMatch, normalizeCaseName } from "./names";
+import { bluebookCourtKey, courtKey, sameCourt } from "./court";
+import { anchoredNameMatch } from "./name-anchor";
+import { normalizeCaseName } from "./names";
 
 const result = (outcome: CheckResult["outcome"], reason: string): CheckResult => ({
   kind: "metadata",
@@ -23,9 +24,17 @@ const result = (outcome: CheckResult["outcome"], reason: string): CheckResult =>
  * is a match only on exact normalized equality with the source's court name and is otherwise not comparable,
  * never a mismatch: "Supreme Court" is also the name of 50 state courts. Null means not comparable.
  */
-function courtMatches(briefCourt: string, rc: ResolvedCase): boolean | null {
-  const brief = briefCourt.trim();
-  if (!brief || !(rc.courtId || rc.courtName)) return null;
+function courtMatches(c: FoundCitation, rc: ResolvedCase): boolean | null {
+  const brief = (c.court ?? "").trim();
+  if (!(rc.courtId || rc.courtName)) return null;
+  if (!brief) {
+    // No court id, but the citation's parenthetical names a court we can read.
+    const written = c.courtText ? bluebookCourtKey(c.courtText) : null;
+    if (!written) return null;
+    const theirs = courtKey(rc.courtName);
+    if (theirs) return sameCourt(written, theirs);
+    return rc.federal === false ? false : null;
+  }
   const id = brief.toLowerCase();
   const info = courtInfo(id);
   if (info.federal) {
@@ -49,8 +58,10 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
   const problems: string[] = [];
   const matched: string[] = [];
 
-  if (c.caseName) {
-    const same = caseNamesMatch(c.caseName, rc.name);
+  if (c.caseName || c.nameContext) {
+    // The text before the citation is read against the source's own name (`anchoredNameMatch`); a citation
+    // that carries only a name (no text) is read as "<name>,".
+    const same = anchoredNameMatch(c.nameContext ?? `${c.caseName},`, c.extractorName ?? c.caseName, rc.name);
     if (same === true) matched.push("case name");
     else if (same === false) problems.push(`The source names this case ${rc.name}`);
   }
@@ -60,12 +71,12 @@ export function metadataCheck(c: FoundCitation, rc: ResolvedCase): CheckResult {
     else problems.push(`The brief gives the year as ${c.year}. The source says ${rc.year}`);
   }
 
-  if (c.court && (rc.courtId || rc.courtName)) {
-    const same = courtMatches(c.court, rc);
+  if ((c.court || c.courtText) && (rc.courtId || rc.courtName)) {
+    const same = courtMatches(c, rc);
     if (same === true) matched.push("court");
     else if (same === false) {
       problems.push(
-        `The brief gives the court as ${c.court}. The source says ${rc.courtName || rc.courtId}`,
+        `The brief gives the court as ${c.court || c.courtText}. The source says ${rc.courtName || rc.courtId}`,
       );
     }
   }

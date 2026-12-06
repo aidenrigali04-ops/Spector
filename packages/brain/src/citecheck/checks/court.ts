@@ -82,3 +82,53 @@ export function sameCourt(a: CourtKey, b: CourtKey): boolean {
   }
   return true;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The court as a brief writes it, inside a citation's own parenthetical: "(D. Minn. 1998)".
+
+/** Bluebook state abbreviations (letters only, lowercase) to the state's name as the courts' own names write it. */
+const STATES: Readonly<Record<string, string>> = {
+  ala: "alabama", alaska: "alaska", ariz: "arizona", ark: "arkansas", cal: "california", colo: "colorado",
+  conn: "connecticut", del: "delaware", dc: "district of columbia", fla: "florida", ga: "georgia",
+  haw: "hawaii", idaho: "idaho", ill: "illinois", ind: "indiana", iowa: "iowa", kan: "kansas",
+  ky: "kentucky", la: "louisiana", me: "maine", md: "maryland", mass: "massachusetts", mich: "michigan",
+  minn: "minnesota", miss: "mississippi", mo: "missouri", mont: "montana", neb: "nebraska", nev: "nevada",
+  nh: "new hampshire", nj: "new jersey", nm: "new mexico", ny: "new york", nc: "north carolina",
+  nd: "north dakota", ohio: "ohio", okla: "oklahoma", or: "oregon", pa: "pennsylvania", ri: "rhode island",
+  sc: "south carolina", sd: "south dakota", tenn: "tennessee", tex: "texas", utah: "utah", vt: "vermont",
+  va: "virginia", wash: "washington", wva: "west virginia", wis: "wisconsin", wyo: "wyoming",
+  pr: "puerto rico", vi: "virgin islands",
+};
+
+/**
+ * Reads the court a brief writes in a citation's parenthetical ("5th Cir.", "D.C. Cir.", "S.D.N.Y.",
+ * "D. Minn.", "U.S.") into the same key the sources' court names are read into. A year, "en banc" and "per
+ * curiam" are ignored. A court this cannot read with certainty is null: never compared, never a mismatch.
+ */
+export function bluebookCourtKey(parenthetical: string): CourtKey | null {
+  const t = parenthetical
+    .replace(/\b(?:1[6-9]|20)\d\d\b/g, " ")
+    .replace(/\b(?:en banc|per curiam|mem\.?|unpublished)\b/gi, " ")
+    .replace(/[(),]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/^U\.?\s?S\.?$/i.test(t)) return { kind: "supreme" };
+  const circuit = /^(\d{1,2})(?:st|nd|rd|d|th)\s+Cir\.?$/i.exec(t);
+  if (circuit) return Number(circuit[1]) >= 1 && Number(circuit[1]) <= 11 ? { kind: "appeals", circuit: circuit[1]! } : null;
+  if (/^D\.?\s?C\.?\s+Cir\.?$/i.test(t)) return { kind: "appeals", circuit: "dc" };
+  if (/^Fed\.?\s+Cir\.?$/i.test(t)) return { kind: "appeals", circuit: "fed" };
+  const district = /^(?:([SNEWMC])\.\s?D\.|D\.)\s*(\S.*)$/i.exec(t);
+  if (district) {
+    const state = STATES[district[2]!.toLowerCase().replace(/[^a-z]/g, "")];
+    if (!state) return null;
+    return { kind: "district", direction: district[1]?.toLowerCase() ?? "", place: state.replace(/^district of /, "").replace(/^the /, "") };
+  }
+  return null;
+}
+
+/** The court id the sources know for a numbered circuit, the D.C. or Federal Circuit or the Supreme Court. */
+export function courtIdFor(key: CourtKey): string | undefined {
+  if (key.kind === "supreme") return "scotus";
+  if (key.kind === "appeals") return key.circuit === "dc" ? "cadc" : key.circuit === "fed" ? "cafc" : `ca${key.circuit}`;
+  return undefined;
+}
