@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
+import { localWorldEnv } from "./src/lib/local-world";
+
+// Run data lives in .spector-data/workflow, not withWorkflow's default .next/workflow-data, which
+// `next build` wipes. Assigned before withWorkflow reads it; a deployment or a chosen world is left alone.
+Object.assign(process.env, localWorldEnv(process.env, process.cwd()));
 
 const nextConfig: NextConfig = {
   /* config options here */

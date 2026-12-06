@@ -1,0 +1,183 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, expect, it } from "vitest";
+import type { StatusCounts } from "@spector/core";
+import { countsLine, parseCheckRecord } from "@/lib/check-record";
+import { localWorldEnv } from "@/lib/local-world";
+import { checkStoreFromEnv, type CheckStore, type NewCheck, type Settlement } from "./index";
+import { memoryCheckStore } from "./memory";
+import { sqliteCheckStore } from "./sqlite";
+
+const tmp = mkdtempSync(join(tmpdir(), "spector-check-store-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+let n = 0;
+const freshFile = () => join(tmp, `run-${(n += 1)}`, "checks.db");
+
+const counts = (over: Partial<StatusCounts> = {}): StatusCounts => ({
+  Verified: 0,
+  "Needs review": 0,
+  "Not found": 0,
+  Mismatch: 0,
+  Unchecked: 0,
+  "Not finished": 0,
+  ...over,
+});
+
+const check = (id: string, startedAt: string): NewCheck => ({
+  id,
+  documentName: `${id}.pdf`,
+  pasted: false,
+  mode: "quick",
+  startedAt,
+});
+
+const settlement: Settlement = {
+  state: "finished",
+  finishedAt: "2026-12-06T10:05:00.000Z",
+  counts: counts({ Verified: 2 }),
+  summary: "2 citations: 2 verified · checked Dec 6, 2026",
+};
+
+const impls: Array<[string, () => CheckStore]> = [
+  ["memory", () => memoryCheckStore()],
+  ["sqlite", () => sqliteCheckStore(freshFile())],
+];
+
+describe.each(impls)("%s check store", (_name, make) => {
+  it("adds then gets a running record", async () => {
+    const store = make();
+    await store.add(check("wrun_a", "2026-12-06T10:00:00.000Z"));
+    expect(await store.get("wrun_a")).toEqual({
+      id: "wrun_a",
+      documentName: "wrun_a.pdf",
+      pasted: false,
+      mode: "quick",
+      state: "running",
+      startedAt: "2026-12-06T10:00:00.000Z",
+      finishedAt: null,
+      counts: null,
+      summary: null,
+    });
+  });
+
+  it("answers null for an unknown id", async () => {
+    expect(await make().get("wrun_nope")).toBeNull();
+  });
+
+  it("lists newest first and honours limit", async () => {
+    const store = make();
+    await store.add(check("wrun_1", "2026-12-06T10:00:00.000Z"));
+    await store.add(check("wrun_3", "2026-12-06T12:00:00.000Z"));
+    await store.add(check("wrun_2", "2026-12-06T11:00:00.000Z"));
+    expect((await store.list()).map((c) => c.id)).toEqual(["wrun_3", "wrun_2", "wrun_1"]);
+    expect((await store.list({ limit: 2 })).map((c) => c.id)).toEqual(["wrun_3", "wrun_2"]);
+  });
+
+  it("settles once and ignores a second settle", async () => {
+    const store = make();
+    await store.add(check("wrun_s", "2026-12-06T10:00:00.000Z"));
+    await store.settle("wrun_s", settlement);
+    await store.settle("wrun_s", { ...settlement, state: "stopped", summary: "other" });
+    expect(await store.get("wrun_s")).toMatchObject({
+      state: "finished",
+      finishedAt: settlement.finishedAt,
+      counts: settlement.counts,
+      summary: settlement.summary,
+    });
+  });
+});
+
+describe("sqlite check store on disk", () => {
+  it("keeps its rows for a new store on the same file (a restart)", async () => {
+    const file = freshFile();
+    const first = sqliteCheckStore(file);
+    await first.add(check("wrun_r", "2026-12-06T10:00:00.000Z"));
+    await first.settle("wrun_r", settlement);
+    const again = sqliteCheckStore(file);
+    expect(await again.get("wrun_r")).toMatchObject({ id: "wrun_r", state: "finished", counts: settlement.counts });
+  });
+
+  it("has exactly the nine index columns and none for a brief's text", async () => {
+    const file = freshFile();
+    await sqliteCheckStore(file).add(check("wrun_c", "2026-12-06T10:00:00.000Z"));
+    const db = new DatabaseSync(file);
+    const columns = (db.prepare("pragma table_info(checks)").all() as Array<{ name: string }>).map((c) => c.name);
+    db.close();
+    expect(columns).toEqual([
+      "id",
+      "document_name",
+      "pasted",
+      "mode",
+      "state",
+      "started_at",
+      "finished_at",
+      "counts_json",
+      "summary",
+    ]);
+  });
+});
+
+describe("checkStoreFromEnv", () => {
+  it("is null in a production deployment and on Vercel", () => {
+    expect(checkStoreFromEnv({ NODE_ENV: "production", SPECTOR_ENV: "production" }, tmp)).toBeNull();
+    expect(checkStoreFromEnv({ VERCEL: "1" }, tmp)).toBeNull();
+  });
+
+  it("is one cached sqlite store under SPECTOR_DATA_DIR", async () => {
+    const env = { SPECTOR_DATA_DIR: join(tmp, "data-dir") };
+    const store = checkStoreFromEnv(env, tmp);
+    expect(store).not.toBeNull();
+    expect(checkStoreFromEnv(env, tmp)).toBe(store);
+    await store!.add(check("wrun_e", "2026-12-06T10:00:00.000Z"));
+    expect(await sqliteCheckStore(join(tmp, "data-dir", "checks.db")).get("wrun_e")).not.toBeNull();
+  });
+});
+
+describe("localWorldEnv", () => {
+  it("points the local world at .spector-data/workflow when nothing is set", () => {
+    expect(localWorldEnv({}, "/app")).toEqual({
+      WORKFLOW_TARGET_WORLD: "local",
+      WORKFLOW_LOCAL_DATA_DIR: join("/app", ".spector-data", "workflow"),
+    });
+  });
+
+  it("leaves a deployment or a chosen world alone", () => {
+    expect(localWorldEnv({ VERCEL_DEPLOYMENT_ID: "dpl_1" }, "/app")).toEqual({});
+    expect(localWorldEnv({ WORKFLOW_TARGET_WORLD: "postgres" }, "/app")).toEqual({});
+  });
+});
+
+describe("countsLine", () => {
+  it("lists the counts worst first and leaves zero parts out", () => {
+    expect(countsLine(counts({ "Not found": 2, Mismatch: 1, Verified: 11 }))).toBe("14 citations: 2 not found, 1 mismatch, 11 verified");
+    expect(
+      countsLine(counts({ Verified: 1, "Needs review": 2, Unchecked: 1, "Not finished": 3, Mismatch: 2, "Not found": 1 })),
+    ).toBe("10 citations: 1 not found, 2 mismatches, 2 need review, 1 unchecked, 3 not finished, 1 verified");
+    expect(countsLine(counts({ "Needs review": 1 }))).toBe("1 citation: 1 needs review");
+  });
+
+  it("says when there were no case citations", () => {
+    expect(countsLine(counts())).toBe("No case citations found");
+  });
+});
+
+describe("parseCheckRecord", () => {
+  it("accepts a record and refuses anything else", () => {
+    const record = {
+      id: "wrun_p",
+      documentName: "Pasted text",
+      pasted: true,
+      mode: "thorough",
+      state: "stopped",
+      startedAt: "2026-12-06T10:00:00.000Z",
+      finishedAt: "2026-12-06T10:01:00.000Z",
+      counts: counts({ Verified: 1, "Not finished": 1 }),
+      summary: "2 citations: 1 not finished, 1 verified",
+    };
+    expect(parseCheckRecord(record)).toEqual(record);
+    expect(parseCheckRecord({ ...record, state: "done" })).toBeNull();
+    expect(parseCheckRecord(null)).toBeNull();
+  });
+});
