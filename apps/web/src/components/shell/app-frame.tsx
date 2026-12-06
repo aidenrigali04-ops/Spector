@@ -176,9 +176,9 @@ export function AppFrame({ preview, sidebar, title, previewContent, children, an
           )}
 
           <main id="content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-hidden">
-            {/* The header's content shares the chat column's width and side padding, so their left edges line up. */}
-            <header className="flex h-12 shrink-0 items-center justify-center border-b border-border px-4 md:px-6">
-              <div className="flex w-full max-w-[760px] min-w-0 items-center gap-2">
+            {/* Full width (owner, 2026-12-06): the title sits at the left edge beside the sidebar and the panel button at the right edge. */}
+            <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
+              <div className="flex w-full min-w-0 items-center gap-2">
                 {/* In the server HTML at every width; CSS hides it from 1024px, where the rail is shown. */}
                 <Button
                   ref={menuRef}
