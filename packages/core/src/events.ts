@@ -39,7 +39,7 @@ export const RunEvent = z.discriminatedUnion("type", [
     spectorModel: z.string(),
     /** Name of the uploaded document, when the run checks one. */
     documentName: z.string().optional(),
-    /** How many citations this run will check before marking the rest not checked. */
+    /** How many citations this run will check before marking the rest unchecked. */
     citationLimit: z.number().int().positive().optional(),
   }),
   z.object({ ...base, type: z.literal("step_started"), step: PipelineStep }),

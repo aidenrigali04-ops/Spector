@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { LiveState } from "@/lib/run-ui";
 import { runProblem } from "@/lib/run-ui";
 import { DocumentCard } from "./document-card";
+import { LivePanel, PANEL_TITLE_ID } from "./live-panel";
 import { RunPanel } from "./run-panel";
 import { RunSummary } from "./run-summary";
 
@@ -107,10 +108,10 @@ describe("RunPanel", () => {
     expect(out).toContain("Verified</span> · as of Dec 4, 2026");
   });
 
-  it("statutes read 'Not checked' with their reason, not in the problem color", () => {
+  it("statutes read 'Unchecked' with their reason, not in the problem color (R49)", () => {
     const out = html(<RunPanel events={RUNNING} source="live" live={OPEN} />);
     const row = out.slice(out.indexOf('id="citation-row-statute"'), out.indexOf('id="citation-row-smith"'));
-    expect(row).toContain("Not checked");
+    expect(row).toContain("Unchecked");
     expect(row).toContain("Statutes and record cites aren&#x27;t checked yet");
     expect(row).not.toContain("text-trust-unverified");
   });
@@ -167,7 +168,7 @@ describe("RunSummary", () => {
     const out = html(
       <RunSummary view={view} checkedAt="2026-12-04T10:01:00.000Z" incomplete={false} problem={null} onOpenCitation={noop} onProblemAction={noop} />,
     );
-    expect(out).toContain("3 citations: 1 problem, 2 verified · 1 other citation not covered · checked Dec 4, 2026");
+    expect(out).toContain("3 citations: 1 problem, 2 verified · 1 other citation unchecked · checked Dec 4, 2026");
     expect(out).toContain("Fed. Ins. Co. v. Safenet");
     expect(out).toContain("One word differs from the opinion");
     expect(out).toContain("Open in the verification panel");
@@ -190,7 +191,8 @@ describe("RunSummary", () => {
     expect(out).toContain("This check stopped before it finished.");
     expect(out).toContain("Retry");
     expect(out).toContain("Incomplete");
-    expect(out).toContain("1 not checked");
+    expect(out).toContain("1 not finished");
+    expect(out).not.toContain("checked Dec");
   });
 });
 
@@ -198,7 +200,7 @@ describe("DocumentCard", () => {
   const noop = () => undefined;
 
   it("shows the name, size and how many citations were found", () => {
-    const out = html(<DocumentCard name="brief.pdf" size="120 KB" pasted={false} view={reduceRun(RUNNING)} settled={false} onOpen={noop} />);
+    const out = html(<DocumentCard name="brief.pdf" size="120 KB" pasted={false} view={reduceRun(RUNNING)} phase="checking" onOpen={noop} />);
     expect(out).toContain("brief.pdf");
     expect(out).toContain("120 KB");
     expect(out).toContain("4 citations found");
@@ -206,11 +208,90 @@ describe("DocumentCard", () => {
   });
 
   it("before anything is found it says it is looking; a stopped run's unfinished rows read 'not finished'", () => {
-    expect(html(<DocumentCard name="Pasted text" size="2 KB" pasted view={reduceRun(log([START]))} settled={false} onOpen={noop} />)).toContain(
+    expect(html(<DocumentCard name="Pasted text" size="2 KB" pasted view={reduceRun(log([START]))} phase="checking" onOpen={noop} />)).toContain(
       "Finding citations…",
     );
-    expect(html(<DocumentCard name="Pasted text" size="2 KB" pasted view={reduceRun(FAILED)} settled onOpen={noop} />)).toContain(
+    expect(html(<DocumentCard name="Pasted text" size="2 KB" pasted view={reduceRun(FAILED)} phase="incomplete" onOpen={noop} />)).toContain(
       "1 not finished",
     );
+  });
+});
+
+describe("fix round 1", () => {
+  const noop = () => undefined;
+
+  it("never says 'Not covered' or 'Not checked' anywhere in a run (R49)", () => {
+    for (const out of [
+      html(<RunPanel events={DONE} source="live" live={FINISHED} />),
+      html(<RunPanel events={FAILED} source="live" live={FINISHED} focus={{ id: "smith", nonce: 1 }} />),
+      html(<DocumentCard name="b" size="1 KB" pasted view={reduceRun(DONE)} phase="done" onOpen={noop} />),
+      html(
+        <RunSummary view={reduceRun(DONE)} checkedAt="2026-12-04T10:01:00.000Z" incomplete={false} problem={null} onOpenCitation={noop} onProblemAction={noop} />,
+      ),
+    ]) {
+      expect(out).not.toMatch(/not covered|not checked/i);
+    }
+  });
+
+  it("an unfinished row's checks read 'Not finished', not 'Checking…', once the run stopped", () => {
+    const out = html(<RunPanel events={FAILED} source="live" live={FINISHED} focus={{ id: "smith", nonce: 1 }} />);
+    const row = out.slice(out.indexOf('id="citation-row-smith"'));
+    expect(row).toContain("Not finished");
+    expect(row).not.toContain("Checking…");
+  });
+
+  it("the polite live region announces the phase, not the progress count", () => {
+    const region = (markup: string) => /aria-live="polite">([^<]*)</.exec(markup)?.[1];
+    const early = html(<RunPanel events={RUNNING.slice(0, 3)} source="live" live={OPEN} />);
+    const later = html(<RunPanel events={RUNNING} source="live" live={OPEN} />);
+    expect(region(early)).toBe("Checking citations");
+    expect(region(later)).toBe("Checking citations");
+    // A failed run leaves the announcement to the column's alert, and the panel's banner isn't a live region.
+    const failed = html(<RunPanel events={FAILED} source="live" live={FINISHED} onProblemAction={noop} />);
+    expect(region(failed)).toBe("");
+    expect(failed).not.toMatch(/role="(status|alert)"/);
+  });
+
+  it("while reconnecting, nothing shimmers as if the run were healthy", () => {
+    const card = html(<DocumentCard name="b" size="1 KB" pasted view={reduceRun(RUNNING)} phase="reconnecting" onOpen={noop} />);
+    expect(card).not.toContain("thinking-shimmer");
+    expect(card).toContain("Reconnecting…");
+    const empty = html(<DocumentCard name="b" size="1 KB" pasted view={reduceRun(log([START]))} phase="reconnecting" onOpen={noop} />);
+    expect(empty).not.toContain("thinking-shimmer");
+    const panel = html(<RunPanel events={log([START])} source="live" live={{ connection: "error", ended: null }} />);
+    expect(panel).not.toContain("thinking-shimmer");
+  });
+
+  it("an incomplete run whose stream just ended prints its counts, 'not finished', and no checked date", () => {
+    const view = reduceRun(RUNNING);
+    const out = html(
+      <RunSummary
+        view={view}
+        checkedAt="2026-12-04T10:01:00.000Z"
+        incomplete
+        problem={runProblem(view, { connection: "closed", ended: "ended" })}
+        onOpenCitation={noop}
+        onProblemAction={noop}
+      />,
+    );
+    expect(out).toContain("1 not finished");
+    expect(out).not.toContain("checked Dec");
+  });
+
+  it("aria-controls only points at a panel that exists", () => {
+    const out = html(<RunPanel events={DONE} source="live" live={FINISHED} />);
+    for (const [, id] of out.matchAll(/aria-controls="([^"]+)"/g)) expect(out).toContain(`id="${id}"`);
+    expect(out).toContain('aria-expanded="false"');
+  });
+
+  it("the panel heading can take focus, so starting a check never leaves focus on <body>", () => {
+    const out = html(
+      <LivePanel open title="Pasted text" onClose={noop} width={0} onWidthChange={noop}>
+        <p>x</p>
+      </LivePanel>,
+    );
+    expect(out).toMatch(new RegExp(`<h2 id="${PANEL_TITLE_ID}" tabindex="-1"`));
+    const card = html(<DocumentCard name="b" size="1 KB" pasted view={reduceRun(RUNNING)} phase="checking" onOpen={noop} />);
+    expect(card).toMatch(/<article id="document-card" tabindex="-1"/);
   });
 });

@@ -11,6 +11,7 @@ import { clsx } from "clsx";
 import { ArrowUp, FileText, FileUp, Library, ClipboardPaste, Plus, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fileProblem } from "@/lib/run-ui";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { JurisdictionChip, ModelChip } from "./pill-menus";
 
@@ -33,7 +34,6 @@ const CHIPS: Record<Persona, ActionId[]> = {
 };
 
 const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
-const MAX_BYTES = 25 * 1024 * 1024;
 
 interface Attachment {
   id: string;
@@ -53,10 +53,6 @@ export interface PromptSubmission {
   files: File[];
   pasted: string[];
   jurisdiction: JurisdictionId;
-}
-
-function isAccepted(file: File): boolean {
-  return /\.(pdf|docx?|txt)$/i.test(file.name) || file.type.startsWith("image/");
 }
 
 function formatSize(bytes: number): string {
@@ -155,8 +151,9 @@ export function PromptPill({
   });
 
   function addFiles(files: File[]) {
-    const rejected = files.filter((f) => !isAccepted(f) || f.size > MAX_BYTES);
-    const accepted = files.filter((f) => !rejected.includes(f));
+    // Checked here, before anything is sent: the server refuses files over 4 MB with the same words.
+    const problems = files.map((f) => fileProblem(f));
+    const accepted = files.filter((_, i) => problems[i] === null);
     if (accepted.length > 0) {
       setAttachments((a) => [
         ...a,
@@ -169,13 +166,7 @@ export function PromptPill({
       ]);
       setAction((current) => current ?? "check");
     }
-    setProblem(
-      rejected.length === 0
-        ? null
-        : rejected.some((f) => f.size > MAX_BYTES)
-          ? `${rejected[0]!.name} is over 25 MB. Split it or compress it, then add it again.`
-          : `${rejected[0]!.name} can't be read here. Add a PDF, Word file, text file or photo.`,
-    );
+    setProblem(problems.find((p) => p !== null) ?? null);
     textarea.current?.focus();
   }
 
@@ -207,6 +198,9 @@ export function PromptPill({
   function submit(forcedAction?: ActionId) {
     if (!canSend) return;
     setOffer(null);
+    // The offer's button goes away and Send is disabled while a check starts: keep focus in the pill
+    // rather than letting it fall to <body>.
+    textarea.current?.focus();
     onSubmit({
       text: value,
       action: forcedAction ?? action,
@@ -374,7 +368,7 @@ export function PromptPill({
                     <FileUp aria-hidden className="size-4 text-muted" />
                     <span>
                       Upload a file
-                      <span className="block text-xs text-muted">PDF, Word, text or a photo, up to 25 MB</span>
+                      <span className="block text-xs text-muted">PDF, Word, text or a photo, up to 4 MB</span>
                     </span>
                   </DropdownMenu.Item>
                   <DropdownMenu.Item
@@ -469,7 +463,7 @@ export function PromptPill({
           <div className="text-center">
             <FileUp className="mx-auto mb-3 size-8 text-accent" />
             <p className="text-lg font-medium">Drop to check citations</p>
-            <p className="text-sm text-muted">PDF, Word, text or a photo, up to 25 MB</p>
+            <p className="text-sm text-muted">PDF, Word, text or a photo, up to 4 MB</p>
           </div>
         </div>
       ) : null}

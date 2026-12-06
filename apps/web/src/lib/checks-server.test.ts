@@ -9,6 +9,7 @@ import {
   fixtureModeEnabled,
   memoryDailyRunCounter,
   parseCheckRequest,
+  PING_FRAME,
   resumeFrom,
   sseFrame,
   sseFrames,
@@ -416,5 +417,26 @@ describe("streamResponse", () => {
       status = "failed";
     }, 20);
     expect(seqsOf((await res.text()).split("\n\n").filter(Boolean))).toEqual([0, 1]);
+  });
+
+  it("a running run that goes quiet sends a named ping, so the client can tell a stall from a quiet run", async () => {
+    const res = await streamResponse({
+      from: 0,
+      pingMs: 10,
+      status: async () => "running",
+      open: () => stream([batch(ev(0))], { open: true, later: [batch(ev(1, "run_completed"))], laterMs: 60 }),
+    });
+    const frames = (await res.text()).split("\n\n").filter(Boolean);
+    const pings = frames.filter((f) => f === PING_FRAME.trim());
+    expect(pings.length).toBeGreaterThan(0);
+    // Pings carry no id, so they never move Last-Event-ID, and the events are unchanged.
+    expect(PING_FRAME).not.toMatch(/^id:/m);
+    expect(PING_FRAME).toMatch(/^event: ping$/m);
+    expect(seqsOf(frames.filter((f) => f !== PING_FRAME.trim()))).toEqual([0, 1]);
+  });
+
+  it("a finished run's answer has no pings", async () => {
+    const res = await streamResponse({ from: 0, pingMs: 1, status: async () => "completed", open: () => stream([done]) });
+    expect(await res.text()).not.toContain("event: ping");
   });
 });

@@ -14,7 +14,6 @@ import { clsx } from "clsx";
 import {
   ChevronDown,
   CircleDashed,
-  CircleMinus,
   PlayCircle,
   Radio,
   RefreshCw,
@@ -24,15 +23,17 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
-  isIncomplete,
   pinCites,
   rowKind,
   ROW_LABELS,
+  runAnnouncement,
+  runPhase,
   runProblem,
   runStatusText,
   verifiedAsOf,
   type LiveState,
   type RowKind,
+  type RunPhase,
   type RunProblem,
   type RunSource,
 } from "@/lib/run-ui";
@@ -61,7 +62,6 @@ export const ROW_UI: Record<RowKind, { Icon: LucideIcon; label: string; text: st
     text: BADGE_UI.out_of_coverage.text,
   },
   partly_verified: { Icon: BADGE_UI.out_of_coverage.Icon, label: ROW_LABELS.partly_verified, text: "text-trust-grey" },
-  not_checked: { Icon: CircleMinus, label: ROW_LABELS.not_checked, text: "text-muted" },
   pending: { Icon: CircleDashed, label: ROW_LABELS.pending, text: "text-muted", spin: true },
   unfinished: { Icon: CircleDashed, label: ROW_LABELS.unfinished, text: "text-muted" },
 };
@@ -130,7 +130,8 @@ export function RunPanel({
   }, [focus]);
 
   const liveState: LiveState = live ?? { connection: "open", ended: null };
-  const settled = isLive && replay.following && isIncomplete(full, liveState);
+  const phase = isLive ? runPhase(full, liveState) : null;
+  const settled = isLive && replay.following && phase === "incomplete";
   const problem = isLive ? runProblem(full, liveState) : null;
 
   const rows = displayCitations(view).filter((c) => filter === "all" || c.badge === filter);
@@ -138,9 +139,7 @@ export function RunPanel({
   const isExpanded = (c: CitationView) => toggled[c.id] ?? c.id === firstProblem;
 
   const status = runStatusText(full, source, liveState);
-  const checked = view.citations.length - view.counts.pending;
   const current = view.ticks.at(-1);
-  const running = isLive && full.status !== "done" && full.status !== "failed" && liveState.connection !== "closed";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -157,15 +156,16 @@ export function RunPanel({
         ) : !replay.following ? (
           <span className="text-muted">Replay</span>
         ) : (
-          <StatusLine text={status} running={running} reconnecting={liveState.connection === "error"} problem={settled} />
+          <StatusLine text={status} phase={phase!} />
         )}
+        {/* Phases only (never a progress tick); problems are announced by the column's one alert. */}
         <p className="sr-only" aria-live="polite">
-          {isLive ? status : view.citations.length > 0 ? `${checked} of ${view.citations.length} citations checked` : ""}
+          {runAnnouncement(full, source, liveState)}
         </p>
       </div>
 
       {problem ? (
-        <div role="status" className="mx-5 mb-3 rounded-[12px] border border-border bg-surface-2 px-4 py-3 text-sm">
+        <div className="mx-5 mb-3 rounded-[12px] border border-border bg-surface-2 px-4 py-3 text-sm">
           <p className="font-medium">{problem.title}</p>
           <p className="mt-0.5 text-muted">{problem.detail}</p>
           {onProblemAction && !(problem.action === "restart" && retryUnavailable) ? (
@@ -205,6 +205,8 @@ export function RunPanel({
           <li className="px-5 py-6 text-sm text-muted">
             {settled ? (
               "No citations were found before the check stopped."
+            ) : phase === "reconnecting" ? (
+              "Reconnecting…"
             ) : (
               <span className="thinking-shimmer font-medium">
                 {view.currentStep ? STEP_LABELS[view.currentStep] : "Starting"}…
@@ -217,6 +219,7 @@ export function RunPanel({
             key={c.id}
             citation={c}
             kind={rowKind(c, settled)}
+            settled={settled}
             pinCite={pins.get(c.id)}
             expanded={isExpanded(c)}
             onToggle={() => setToggled((t) => ({ ...t, [c.id]: !isExpanded(c) }))}
@@ -235,18 +238,8 @@ export function RunPanel({
   );
 }
 
-function StatusLine({
-  text,
-  running,
-  reconnecting,
-  problem,
-}: {
-  text: string;
-  running: boolean;
-  reconnecting: boolean;
-  problem: boolean;
-}) {
-  if (reconnecting) {
+function StatusLine({ text, phase }: { text: string; phase: RunPhase }) {
+  if (phase === "reconnecting") {
     return (
       <span className="inline-flex items-center gap-1.5 text-muted">
         <RefreshCw aria-hidden className="size-3.5 motion-safe:animate-spin [animation-duration:2s]" />
@@ -254,7 +247,7 @@ function StatusLine({
       </span>
     );
   }
-  if (problem) {
+  if (phase === "incomplete") {
     return (
       <span className="inline-flex items-center gap-1.5 text-trust-caution">
         <TriangleAlert aria-hidden className="size-3.5" />
@@ -262,7 +255,7 @@ function StatusLine({
       </span>
     );
   }
-  if (running) {
+  if (phase === "checking") {
     return (
       <span className="inline-flex items-center gap-1.5 text-accent">
         <Radio aria-hidden className="size-3.5 motion-safe:animate-pulse" />
@@ -292,12 +285,14 @@ function FilterPill({ active, onClick, children }: { active: boolean; onClick: (
 function CitationRow({
   citation,
   kind,
+  settled,
   pinCite,
   expanded,
   onToggle,
 }: {
   citation: CitationView;
   kind: RowKind;
+  settled: boolean;
   pinCite?: string;
   expanded: boolean;
   onToggle: () => void;
@@ -313,7 +308,7 @@ function CitationRow({
         id={`citation-row-${citation.id}`}
         type="button"
         aria-expanded={expanded}
-        aria-controls={panelId}
+        aria-controls={expanded ? panelId : undefined}
         onClick={onToggle}
         className="flex min-h-11 w-full items-start gap-3 px-5 py-3 text-left hover:bg-surface-2/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
@@ -341,7 +336,7 @@ function CitationRow({
       {expanded ? (
         <div id={panelId} className="px-5 pt-1 pb-4 pl-12">
           <CitationContext citation={citation} pinCite={pinCite} />
-          <CheckList citation={citation} />
+          <CheckList citation={citation} settled={settled} />
         </div>
       ) : null}
     </li>

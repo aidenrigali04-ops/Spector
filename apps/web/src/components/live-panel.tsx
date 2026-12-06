@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 export const PANEL_MIN = 360;
+export const PANEL_TITLE_ID = "live-panel-title";
 export const PANEL_DEFAULT_SHARE = 0.45;
 const PANEL_MAX_SHARE = 0.6;
 
@@ -94,7 +95,14 @@ export function LivePanel({
         <span aria-hidden className="h-1 w-10 rounded-full bg-border" />
       </button>
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 pr-3 pl-5">
-        <h2 className="truncate text-[15px] font-semibold">{title}</h2>
+        {/* Focusable so focus can land here when a check starts (never left on <body>). */}
+        <h2
+          id={PANEL_TITLE_ID}
+          tabIndex={-1}
+          className="truncate rounded-[6px] text-[15px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {title}
+        </h2>
         <button
           type="button"
           onClick={onClose}

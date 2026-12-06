@@ -27,7 +27,7 @@ const AT = "2026-12-04T15:30:00.000Z";
 describe("runSummary", () => {
   it("summarises the 30-citation example", () => {
     const view = runWith([...rep("unverified", 2), ...rep("caution", 3), ...rep("out_of_coverage", 1), ...rep("verified", 24)]);
-    expect(runSummary(view, AT)).toBe("30 citations: 2 problems, 3 need review, 1 not covered, 24 verified · checked Dec 4, 2026");
+    expect(runSummary(view, AT)).toBe("30 citations: 2 problems, 3 need review, 1 unchecked, 24 verified · checked Dec 4, 2026");
   });
 
   it("omits zero-count parts", () => {
@@ -41,18 +41,18 @@ describe("runSummary", () => {
     expect(runSummary(runWith([]), AT)).toBe("No case citations found");
   });
 
-  it("counts only case citations and appends the rest as not covered", () => {
+  it("counts only case citations and appends the rest as unchecked", () => {
     const view = runWith([...rep("verified", 2), "caution", { badge: "out_of_coverage", kind: "statute" }, { kind: "record" }]);
-    expect(runSummary(view, AT)).toBe("3 citations: 1 needs review, 2 verified · 2 other citations not covered · checked Dec 4, 2026");
+    expect(runSummary(view, AT)).toBe("3 citations: 1 needs review, 2 verified · 2 other citations unchecked · checked Dec 4, 2026");
     const one = runWith(["verified", { badge: "out_of_coverage", kind: "statute" }]);
-    expect(runSummary(one, AT)).toBe("1 citation: 1 verified · 1 other citation not covered · checked Dec 4, 2026");
+    expect(runSummary(one, AT)).toBe("1 citation: 1 verified · 1 other citation unchecked · checked Dec 4, 2026");
   });
 
   it("treats a statutes-only run as having no case citations", () => {
     const view = runWith([{ badge: "out_of_coverage", kind: "statute" }, { badge: "out_of_coverage", kind: "statute" }]);
-    expect(runSummary(view, AT)).toBe("No case citations found · 2 other citations not covered");
+    expect(runSummary(view, AT)).toBe("No case citations found · 2 other citations unchecked");
     expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }]), AT)).toBe(
-      "No case citations found · 1 other citation not covered",
+      "No case citations found · 1 other citation unchecked",
     );
   });
 
@@ -61,13 +61,23 @@ describe("runSummary", () => {
     expect(runSummary(reduceRun([]), AT)).toBe("");
   });
 
-  it("keeps the counts of a failed run but never claims there were no case citations", () => {
-    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 problem, 1 verified · checked Dec 4, 2026");
+  it("keeps the counts of a failed run, with no checked date, and never claims there were no case citations", () => {
+    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 problem, 1 verified");
+    expect(runSummary(runWith(["verified", {}], "failed"), AT)).toBe("2 citations: 1 not finished, 1 verified");
     expect(runSummary(runWith([], "failed"), AT)).toBe("");
-    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }], "failed"), AT)).toBe("1 other citation not covered");
+    expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }], "failed"), AT)).toBe("1 other citation unchecked");
   });
 
-  it("says 'not checked' for citations a finished run never badged", () => {
-    expect(runSummary(runWith([{}, {}, "verified"]), AT)).toBe("3 citations: 2 not checked, 1 verified · checked Dec 4, 2026");
+  it("says 'not finished' for citations a finished run never badged", () => {
+    expect(runSummary(runWith([{}, {}, "verified"]), AT)).toBe("3 citations: 2 not finished, 1 verified · checked Dec 4, 2026");
+  });
+
+  it("uses one word for what Spector didn't check and another for what didn't finish (R49)", () => {
+    const lines = [
+      runSummary(runWith([...rep("out_of_coverage", 2), { kind: "statute", badge: "out_of_coverage" }, {}]), AT),
+      runSummary(runWith([{}, { kind: "statute", badge: "out_of_coverage" }], "failed"), AT),
+    ];
+    for (const line of lines) expect(line).not.toMatch(/not covered|not checked/i);
+    expect(lines[0]).toBe("3 citations: 2 unchecked, 1 not finished · 1 other citation unchecked · checked Dec 4, 2026");
   });
 });

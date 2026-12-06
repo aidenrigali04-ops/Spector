@@ -9,7 +9,13 @@ import {
   problemCitations,
   rowKind,
   ROW_LABELS,
+  fileProblem,
+  retryUnavailableCopy,
+  runAnnouncement,
+  runPhase,
   runProblem,
+  TOO_LARGE_COPY,
+  UPLOAD_LIMIT_BYTES,
   runStatusText,
   START_FAILED_COPY,
   startErrorCopy,
@@ -111,6 +117,9 @@ describe("isIncomplete and runProblem", () => {
 
   it("a run that ended without a final event, or can't be found, is restarted", () => {
     expect(runProblem(reduceRun(RUNNING), { connection: "closed", ended: "ended" })?.action).toBe("restart");
+    expect(runStatusText(reduceRun([]), "live", { connection: "closed", ended: "missing" })).toBe(
+      "This check couldn't be found",
+    );
     expect(runProblem(reduceRun([]), { connection: "closed", ended: "missing" })).toMatchObject({
       title: "This check couldn't be found.",
       action: "restart",
@@ -132,7 +141,7 @@ describe("isIncomplete and runProblem", () => {
 });
 
 describe("rowKind", () => {
-  it("statutes and over-limit citations are 'Not checked', not a failure", () => {
+  it("statutes and over-limit citations are 'Unchecked', not a failure (R49)", () => {
     const view = reduceRun(
       log([
         START,
@@ -144,8 +153,8 @@ describe("rowKind", () => {
         { type: "badge_assigned", citationId: "c9", badge: "out_of_coverage" },
       ]),
     );
-    expect(view.citations.map((c) => rowKind(c, false))).toEqual(["not_checked", "not_checked"]);
-    expect(ROW_LABELS.not_checked).toBe("Not checked");
+    expect(view.citations.map((c) => rowKind(c, false))).toEqual(["out_of_coverage", "out_of_coverage"]);
+    expect(Object.values(ROW_LABELS).join(" ")).not.toMatch(/not covered|not checked/i);
   });
 
   it("grey citations that passed what Spector could check are 'Partly verified'", () => {
@@ -236,6 +245,11 @@ describe("startErrorCopy", () => {
     expect(startErrorCopy(null, undefined)).toEqual({ kind: "error", message: NETWORK_ERROR_COPY, retry: true });
   });
 
+  it("a 413 with no body still says the limit, with no retry: the same file can't succeed", () => {
+    expect(startErrorCopy(413, undefined)).toEqual({ kind: "error", message: TOO_LARGE_COPY, retry: false });
+    expect(TOO_LARGE_COPY).toBe("Files up to 4 MB for now");
+  });
+
   it("falls back to the generic message when a shown status has no message", () => {
     expect(startErrorCopy(422, "")).toEqual({ kind: "error", message: START_FAILED_COPY, retry: true });
   });
@@ -262,5 +276,58 @@ describe("small helpers", () => {
   it("pinCites reads each citation's pin cite from the log", () => {
     expect(pinCites(RUNNING).get("c1")).toBe("495");
     expect(pinCites(RUNNING).has("c2")).toBe(false);
+  });
+});
+
+describe("fileProblem", () => {
+  it("refuses a file over the server's 4 MB limit before it is sent, in the server's words", () => {
+    expect(fileProblem({ name: "big.pdf", size: UPLOAD_LIMIT_BYTES + 1, type: "application/pdf" })).toBe("Files up to 4 MB for now");
+    expect(fileProblem({ name: "ok.pdf", size: UPLOAD_LIMIT_BYTES, type: "application/pdf" })).toBeNull();
+  });
+
+  it("refuses a file it can't read", () => {
+    expect(fileProblem({ name: "song.mp3", size: 10, type: "audio/mpeg" })).toBe(
+      "song.mp3 can't be read here. Add a PDF, Word file, text file or photo.",
+    );
+  });
+});
+
+describe("runPhase", () => {
+  const view = reduceRun(RUNNING);
+  it("names the phase the card, strip and panel show", () => {
+    expect(runPhase(view, OPEN)).toBe("checking");
+    expect(runPhase(view, { connection: "connecting", ended: null })).toBe("checking");
+    expect(runPhase(view, { connection: "error", ended: null })).toBe("reconnecting");
+    expect(runPhase(view, { connection: "closed", ended: "ended" })).toBe("incomplete");
+    const done = reduceRun([...RUNNING, { ...log([{ type: "run_completed", durationMs: 1 }])[0]!, seq: 99 }]);
+    expect(runPhase(done, { connection: "closed", ended: "finished" })).toBe("done");
+  });
+});
+
+describe("runAnnouncement", () => {
+  it("announces phases, never progress ticks", () => {
+    const a = runAnnouncement(reduceRun(RUNNING), "live", OPEN);
+    const b = runAnnouncement(reduceRun(RUNNING.slice(0, 5)), "live", OPEN);
+    expect(a).toBe("Checking citations");
+    expect(b).toBe(a);
+    expect(runAnnouncement(reduceRun(RUNNING), "live", { connection: "error", ended: null })).toBe("Reconnecting…");
+    const done = reduceRun([...RUNNING, { ...log([{ type: "run_completed", durationMs: 1 }])[0]!, seq: 99 }]);
+    expect(runAnnouncement(done, "live", { connection: "closed", ended: "finished" })).toBe("Check finished");
+  });
+
+  it("leaves problem states to the one alert in the column", () => {
+    expect(runAnnouncement(reduceRun(RUNNING), "live", { connection: "closed", ended: "ended" })).toBe("");
+  });
+
+  it("a sample announces only that it is a sample, and when it ends", () => {
+    expect(runAnnouncement(reduceRun(RUNNING), "sample")).toBe("Playing a sample check");
+    expect(runAnnouncement(reduceRun(RUNNING.slice(0, 5)), "sample")).toBe("Playing a sample check");
+  });
+});
+
+describe("retryUnavailableCopy", () => {
+  it("asks for the document again, in the words that fit how it came in", () => {
+    expect(retryUnavailableCopy(true)).toBe("To check it again, paste the text again.");
+    expect(retryUnavailableCopy(false)).toBe("To check it again, add the file again.");
   });
 });

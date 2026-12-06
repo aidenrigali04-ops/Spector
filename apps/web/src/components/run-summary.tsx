@@ -28,7 +28,9 @@ export function RunSummary({
 }) {
   if (view.status !== "done" && !incomplete) return null;
 
-  const summary = checkedAt ? runSummary(view, checkedAt) : "";
+  // An incomplete run reads as stopped, so the summary counts "not finished" and prints no checked date,
+  // even when its stream ended without a final event.
+  const summary = checkedAt ? runSummary(incomplete ? { ...view, status: "failed" } : view, checkedAt) : "";
   const problems = problemCitations(view);
 
   return (

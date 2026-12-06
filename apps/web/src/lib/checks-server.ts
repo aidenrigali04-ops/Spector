@@ -2,6 +2,7 @@ import "server-only";
 import { VerifyRejectedError } from "@spector/brain";
 import { DEFAULT_SPECTOR_MODEL, RunEvent, SpectorModelId } from "@spector/core";
 import { flagOn } from "./env";
+import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
 
 /**
  * The cite-check routes' request handling, kept pure so it can be tested without a server: the feature
@@ -10,12 +11,15 @@ import { flagOn } from "./env";
 
 type Env = Record<string, string | undefined>;
 
-/** Uploads and pasted text, at most. Vercel limits function bodies to 4.5 MB, so this stays below it. */
-export const UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024;
+/**
+ * Uploads and pasted text, at most (Vercel limits function bodies to 4.5 MB, so this stays below it), and
+ * the 413 wording. Shared with the client, which refuses larger files before sending them.
+ */
+export { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES };
+
 /** Room for the multipart envelope around a file at the limit. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
-export const TOO_LARGE_COPY = "Files up to 4 MB for now";
 export const DAILY_CAP_COPY = "Today's check limit has been reached. Try again tomorrow.";
 export const NOT_FOUND_COPY = "Not found";
 export const PASTED_TEXT_NAME = "Pasted text";
@@ -324,6 +328,14 @@ export async function* runChunks(
 }
 
 /**
+ * Sent every `pingMs` (15 s) while a running run has nothing new. A named event, not an SSE comment:
+ * EventSource never surfaces comments, but it does dispatch named events, so the client can tell a quiet
+ * run from a stalled connection. It has no `id`, so it never moves the client's Last-Event-ID.
+ */
+export const PING_FRAME = "event: ping\ndata: {}\n\n";
+export const PING_MS = 15_000;
+
+/**
  * The stream route's answer for a run that exists.
  * - A finished run: every event from `from` on, then the response ends. With nothing left to send (the
  *   reader has everything, or the run failed before it could write `run_failed`), 204 No Content, which
@@ -337,6 +349,7 @@ export async function streamResponse(opts: {
   open: () => RunStream;
   signal?: AbortSignal;
   pollMs?: number;
+  pingMs?: number;
 }): Promise<Response> {
   const pollMs = opts.pollMs;
   if (FINISHED_STATUSES.has(await opts.status())) {
@@ -352,14 +365,30 @@ export async function streamResponse(opts: {
   opts.signal?.addEventListener("abort", () => {
     void frames.return(undefined);
   });
+  const pingMs = opts.pingMs ?? PING_MS;
+  const PING = Symbol("ping");
+  // The next frame, kept across pulls when a ping goes out first.
+  let pending: Promise<IteratorResult<string>> | null = null;
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const next = await frames.next();
+        pending ??= frames.next();
+        const ping = new Promise<typeof PING>((resolve) => {
+          timer = setTimeout(() => resolve(PING), pingMs);
+        });
+        const next = await Promise.race([pending, ping]);
+        if (next === PING) {
+          controller.enqueue(encoder.encode(PING_FRAME));
+          return;
+        }
+        pending = null;
         if (next.done) controller.close();
         else controller.enqueue(encoder.encode(next.value));
       } catch {
         controller.close();
+      } finally {
+        clearTimeout(timer);
       }
     },
     async cancel() {

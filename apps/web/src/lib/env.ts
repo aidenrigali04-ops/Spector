@@ -29,7 +29,7 @@ const count = (min: number, max: number, fallback: number) =>
  */
 export const ChecksEnv = z.object({
   SPECTOR_CHECKS_ENABLED: flag,
-  /** Case citations checked per run (the rest are shown as not checked). At most 150. */
+  /** Case citations checked per run (the rest are shown as unchecked). At most 150. */
   SPECTOR_MAX_CITATIONS_PER_RUN: count(1, 150, 150),
   /** Runs started per day. Until accounts exist (Task 15) this counts per server instance. */
   SPECTOR_DAILY_RUN_CAP: count(0, 1_000_000, 50),

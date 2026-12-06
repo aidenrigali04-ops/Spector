@@ -47,41 +47,19 @@ export async function startCheck(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The current run's source, for Retry. A file stays in memory only; text is also kept for the tab's
-// session, so Retry still works after a refresh when storage allows it.
+// The current run's source, for Retry. Kept in memory only, never in storage: a pasted brief may be
+// privileged. After a refresh, Retry asks for the document again (`retryUnavailableCopy`).
 
-const SOURCE_KEY = "spector:run-text";
 let remembered: { runId: string; source: CheckSource } | null = null;
 
 export function rememberSource(runId: string, source: CheckSource): void {
   remembered = { runId, source };
-  try {
-    if (source.kind === "text") window.sessionStorage.setItem(SOURCE_KEY, JSON.stringify({ runId, ...source }));
-    else window.sessionStorage.removeItem(SOURCE_KEY);
-  } catch {
-    // Too large or blocked: Retry works until the page is refreshed.
-  }
 }
 
 export function recallSource(runId: string): CheckSource | null {
-  if (remembered?.runId === runId) return remembered.source;
-  try {
-    const raw = window.sessionStorage.getItem(SOURCE_KEY);
-    const saved = raw ? (JSON.parse(raw) as { runId?: string; text?: unknown; name?: unknown }) : null;
-    if (saved?.runId === runId && typeof saved.text === "string" && typeof saved.name === "string") {
-      return { kind: "text", text: saved.text, name: saved.name };
-    }
-  } catch {
-    // Nothing usable saved.
-  }
-  return null;
+  return remembered?.runId === runId ? remembered.source : null;
 }
 
 export function forgetSource(): void {
   remembered = null;
-  try {
-    window.sessionStorage.removeItem(SOURCE_KEY);
-  } catch {
-    // Nothing to remove.
-  }
 }

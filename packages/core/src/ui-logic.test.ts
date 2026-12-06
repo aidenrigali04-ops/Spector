@@ -24,6 +24,17 @@ const EVENTS = log([
 ]);
 
 describe("reduceRun", () => {
+  it("a timeline tick for an out-of-coverage check says 'unchecked' (R49)", () => {
+    const v = reduceRun(
+      log([
+        { type: "run_started", task: "Check citations", spectorModel: "auto" },
+        { type: "citation_extracted", citationId: "s1", rawText: "42 U.S.C. § 1983" },
+        { type: "check_completed", citationId: "s1", kind: "existence", outcome: "out_of_coverage", reason: "Statutes and record cites aren't checked yet" },
+      ]),
+    );
+    expect(v.ticks.at(-1)?.label).toBe("42 U.S.C. § 1983: case exists unchecked");
+  });
+
   it("folds a full run into citations, counts and ticks", () => {
     const v = reduceRun(EVENTS);
     expect(v.status).toBe("done");

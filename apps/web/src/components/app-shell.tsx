@@ -3,8 +3,17 @@
 import { countCitations, DEFAULT_SPECTOR_MODEL, reduceRun, SpectorModelId, type Mode } from "@spector/core";
 import { clsx } from "clsx";
 import { PlayCircle, RotateCcw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { checkedAt, isIncomplete, runProblem, type LiveState, type RunProblem } from "@/lib/run-ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { focusFirst } from "@/lib/focus";
+import {
+  checkedAt,
+  isIncomplete,
+  retryUnavailableCopy,
+  runPhase,
+  runProblem,
+  type LiveState,
+  type RunProblem,
+} from "@/lib/run-ui";
 import { sampleRunEvents } from "@/lib/sample-run";
 import {
   describeSource,
@@ -45,7 +54,6 @@ const CHECKS_OFF_COPY = "Citation checking isn't open yet. Watch a sample check 
 const ANSWERS_COPY = "Answers aren't open yet. When they are, each one opens with its verification, like the sample.";
 const ONE_FILE_COPY = "Check one file at a time for now. Remove the others, then send again.";
 const NOTHING_TO_CHECK_COPY = "Paste a brief or add a file to check its citations.";
-const FILE_GONE_COPY = "To check it again, add the file again.";
 const PASTED_NAME = "Pasted text";
 
 const RUN_KEY = "spector:run";
@@ -94,15 +102,26 @@ export function AppShell({ persona = "student" }: { persona?: Persona }) {
   const [chatKey, setChatKey] = useState(0);
   const [starting, setStarting] = useState(false);
   const [focus, setFocus] = useState<PanelFocus | null>(null);
+  /** Bumped by New chat, so a start still in flight is dropped when it answers. */
+  const generation = useRef(0);
+  /** Set when a check has started: focus moves off the reset pill to the panel heading. */
+  const [startedRun, setStartedRun] = useState<string | null>(null);
 
   const sample = useMemo(() => sampleRunEvents(), []);
   const stream = useRunStream(run?.runId ?? null);
   const view = useMemo(() => reduceRun(stream.events), [stream.events]);
   const live: LiveState = { connection: stream.connection, ended: stream.ended };
   const incomplete = run !== null && isIncomplete(view, live);
+  const phase = runPhase(view, live);
   const problem = run ? runProblem(view, live) : null;
   const retryUnavailable =
-    run && problem?.action === "restart" && !recallSource(run.runId) ? FILE_GONE_COPY : undefined;
+    run && problem?.action === "restart" && !recallSource(run.runId) ? retryUnavailableCopy(run.pasted) : undefined;
+
+  useEffect(() => {
+    if (!startedRun) return;
+    const frame = requestAnimationFrame(() => focusFirst(document));
+    return () => cancelAnimationFrame(frame);
+  }, [startedRun]);
 
   // A run kept from before a refresh: open the panel on it once.
   const [restored, setRestored] = useState<string | null>(null);
@@ -117,6 +136,8 @@ export function AppShell({ persona = "student" }: { persona?: Persona }) {
   }, []);
 
   const newChat = useCallback(() => {
+    generation.current += 1;
+    setStarting(false);
     setDraft("");
     setNotice(null);
     setStoredRun("");
@@ -152,9 +173,12 @@ export function AppShell({ persona = "student" }: { persona?: Persona }) {
 
   async function runCheck(source: CheckSource) {
     if (starting) return;
+    const gen = generation.current;
     setStarting(true);
     setNotice(null);
     const result = await startCheck(source, model);
+    // New chat while this was starting: the person moved on, so the late run never appears.
+    if (gen !== generation.current) return;
     setStarting(false);
     if (!result.ok) {
       setNotice(
@@ -171,6 +195,7 @@ export function AppShell({ persona = "student" }: { persona?: Persona }) {
     setDraft("");
     setChatKey((k) => k + 1);
     setPanel({ kind: "live" });
+    setStartedRun(result.runId);
   }
 
   function onSubmit(sub: PromptSubmission) {
@@ -275,7 +300,7 @@ export function AppShell({ persona = "student" }: { persona?: Persona }) {
                   size={run.size}
                   pasted={run.pasted}
                   view={view}
-                  settled={incomplete}
+                  phase={phase}
                   onOpen={() => setPanel({ kind: "live" })}
                 />
                 <RunSummary

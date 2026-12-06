@@ -94,7 +94,7 @@ const OUTCOME_WORD: Record<CheckOutcome, string> = {
   warn: "needs a look",
   uncertain: "uncertain",
   fail: "failed",
-  out_of_coverage: "not covered",
+  out_of_coverage: "unchecked",
 };
 
 export function emptyRunView(): RunView {
@@ -201,7 +201,7 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
   return view;
 }
 
-/** Display order: problems first, then what needs a look, then not covered, then verified. */
+/** Display order: problems first, then what needs a look, then unchecked, then verified. */
 const ORDER: Record<Badge | "pending", number> = {
   unverified: 0,
   caution: 1,

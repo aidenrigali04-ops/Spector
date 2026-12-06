@@ -1,5 +1,4 @@
 import {
-  CHECK_KINDS,
   isPartlyVerified,
   sortCitationsForReview,
   type Badge,
@@ -51,10 +50,41 @@ export function runStatusText(view: RunView, source: RunSource, live?: LiveState
   if (view.status === "done") return `Done in ${((view.durationMs ?? 0) / 1000).toFixed(1)}s`;
   if (view.status === "failed") return "Stopped · results incomplete";
   if (live?.connection === "closed") {
+    if (live.ended === "missing") return "This check couldn't be found";
     return live.ended === "unreachable" ? "Connection lost · results incomplete" : "Ended early · results incomplete";
   }
   if (live?.connection === "error") return withProgress("Reconnecting…", view);
   return withProgress("Checking", view);
+}
+
+/**
+ * One phase for everything that shows a live run (card, strip, panel): going, reconnecting, done, or over
+ * without finishing. While reconnecting nothing may look healthy (no shimmer).
+ */
+export type RunPhase = "checking" | "reconnecting" | "done" | "incomplete";
+
+export function runPhase(view: RunView, live: LiveState): RunPhase {
+  if (view.status === "done") return "done";
+  if (isIncomplete(view, live)) return "incomplete";
+  return live.connection === "error" ? "reconnecting" : "checking";
+}
+
+/**
+ * What the panel's polite live region says: phases only, so it never re-announces on a progress tick.
+ * Problem states say nothing here: the column's one alert announces them.
+ */
+export function runAnnouncement(view: RunView, source: RunSource, live?: LiveState): string {
+  if (source === "sample") return view.status === "done" ? "Sample check finished" : "Playing a sample check";
+  switch (runPhase(view, live ?? { connection: "open", ended: null })) {
+    case "checking":
+      return "Checking citations";
+    case "reconnecting":
+      return "Reconnecting…";
+    case "done":
+      return "Check finished";
+    default:
+      return "";
+  }
 }
 
 /** The run is over but didn't finish: it failed, or its stream closed for good before `run_completed`. */
@@ -100,28 +130,21 @@ export function runProblem(view: RunView, live: LiveState): RunProblem | null {
 // ---------------------------------------------------------------------------------------------
 // Rows
 
-export type RowKind = Badge | "partly_verified" | "not_checked" | "pending" | "unfinished";
+export type RowKind = Badge | "partly_verified" | "pending" | "unfinished";
 
-/** Labels for the row kinds that aren't a badge. Badges use the trust badge's own label. */
+/**
+ * Labels for the row kinds that aren't a badge. Badges use the trust badge's own label; the grey badge
+ * reads "Unchecked" (R49), whether the citation is a statute, past the run's limit or outside coverage.
+ */
 export const ROW_LABELS = {
   partly_verified: "Partly verified",
-  not_checked: "Not checked",
   pending: "Checking",
   unfinished: "Not finished",
 } as const satisfies Partial<Record<RowKind, string>>;
 
-/**
- * Every check out of coverage: a statute or record cite, or a case past the run's limit. Spector didn't
- * check it at all, which is not a finding against it.
- */
-export function isNotChecked(c: CitationView): boolean {
-  return c.badge === "out_of_coverage" && CHECK_KINDS.every((k) => c.checks[k]?.outcome === "out_of_coverage");
-}
-
 /** How a row reads. `settled`: the run is over, so a row with no badge will not get one. */
 export function rowKind(c: CitationView, settled: boolean): RowKind {
   if (c.badge === undefined) return settled ? "unfinished" : "pending";
-  if (isNotChecked(c)) return "not_checked";
   if (isPartlyVerified(c)) return "partly_verified";
   return c.badge;
 }
@@ -159,6 +182,26 @@ export function checkedAt(events: readonly RunEvent[]): string | null {
 // ---------------------------------------------------------------------------------------------
 // Starting a check
 
+/** The server's upload limit (the start route answers 413 above it) and its wording. */
+export const UPLOAD_LIMIT_BYTES = 4 * 1024 * 1024;
+export const TOO_LARGE_COPY = "Files up to 4 MB for now";
+
+const READABLE = /\.(pdf|docx?|txt)$/i;
+
+/** Why a chosen file can't be checked, before it is sent; null when it can be. */
+export function fileProblem(file: { name: string; size: number; type: string }): string | null {
+  if (!READABLE.test(file.name) && !file.type.startsWith("image/")) {
+    return `${file.name} can't be read here. Add a PDF, Word file, text file or photo.`;
+  }
+  if (file.size > UPLOAD_LIMIT_BYTES) return TOO_LARGE_COPY;
+  return null;
+}
+
+/** Retry after a refresh: the document was kept in memory only, so it has to be given again. */
+export function retryUnavailableCopy(pasted: boolean): string {
+  return pasted ? "To check it again, paste the text again." : "To check it again, add the file again.";
+}
+
 export const START_FAILED_COPY = "Spector couldn't start the check. Please try again.";
 export const NETWORK_ERROR_COPY = "Spector couldn't be reached. Check your connection, then try again.";
 
@@ -174,6 +217,8 @@ export type StartError = { kind: "disabled" } | { kind: "error"; message: string
 export function startErrorCopy(status: number | null, message: string | undefined): StartError {
   if (status === null) return { kind: "error", message: NETWORK_ERROR_COPY, retry: true };
   if (status === 404) return { kind: "disabled" };
+  // Retrying the same file can't succeed, so even a bare 413 gets the limit and no Retry.
+  if (status === 413) return { kind: "error", message: message?.trim() || TOO_LARGE_COPY, retry: false };
   if (SHOWN.has(status) && message?.trim()) return { kind: "error", message: message.trim(), retry: false };
   return { kind: "error", message: START_FAILED_COPY, retry: true };
 }

@@ -35,12 +35,12 @@ export const BADGE_UI: Record<
     description: "Could not be verified, or a check failed (fake case, misquote, or unsupported claim).",
   },
   out_of_coverage: {
-    label: "Not covered",
+    label: "Unchecked",
     Icon: ShieldQuestionMark,
     className: "bg-trust-grey-bg text-trust-grey",
     text: "text-trust-grey",
     dot: "bg-trust-grey",
-    description: "Outside Spector's verified coverage. This is not a finding that the authority is wrong.",
+    description: "Spector couldn't check this one yet. This is not a finding that the authority is wrong.",
   },
 };
 

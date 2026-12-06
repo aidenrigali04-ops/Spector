@@ -8,11 +8,22 @@ const OUTCOME_UI: Record<CheckOutcome, { Icon: LucideIcon; tone: string; word: s
   warn: { Icon: TriangleAlert, tone: "text-trust-caution", word: "Needs a look" },
   uncertain: { Icon: CircleHelp, tone: "text-trust-caution", word: "Uncertain" },
   fail: { Icon: X, tone: "text-trust-unverified", word: "Failed" },
-  out_of_coverage: { Icon: CircleHelp, tone: "text-trust-grey", word: "Not covered" },
+  out_of_coverage: { Icon: CircleHelp, tone: "text-trust-grey", word: "Unchecked" },
 };
 
-/** The six checks for one citation, each with its plain-language reason (UI-PLAN.md §6–7). */
-export function CheckList({ citation, dense = false }: { citation: CitationView; dense?: boolean }) {
+/**
+ * The six checks for one citation, each with its plain-language reason (UI-PLAN.md §6–7). `settled`: the
+ * run stopped before finishing, so a check with no result reads "Not finished", not "Checking…".
+ */
+export function CheckList({
+  citation,
+  dense = false,
+  settled = false,
+}: {
+  citation: CitationView;
+  dense?: boolean;
+  settled?: boolean;
+}) {
   const ran = CHECK_KINDS.filter((k) => citation.checks[k]);
   const stopped = citation.badge !== undefined && ran.length < CHECK_KINDS.length;
 
@@ -29,9 +40,9 @@ export function CheckList({ citation, dense = false }: { citation: CitationView;
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">
                 {CHECK_LABELS[kind]}
-                <span className="sr-only">: {ui?.word ?? "Checking"}</span>
+                <span className="sr-only">: {ui?.word ?? (settled ? "Not finished" : "Checking")}</span>
               </p>
-              <p className="text-sm text-muted">{check?.reason ?? "Checking…"}</p>
+              <p className="text-sm text-muted">{check?.reason ?? (settled ? "Not finished" : "Checking…")}</p>
               {check?.quotedText && check.evidenceText && check.outcome !== "pass" ? (
                 <QuoteDiff source={check.evidenceText} quoted={check.quotedText} />
               ) : null}

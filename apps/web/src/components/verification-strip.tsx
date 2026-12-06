@@ -1,4 +1,5 @@
 import type { Badge, RunView } from "@spector/core";
+import type { RunPhase } from "@/lib/run-ui";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { BADGE_UI } from "./trust-badge";
@@ -7,17 +8,18 @@ const ORDER: Badge[] = ["unverified", "caution", "out_of_coverage", "verified"];
 
 /**
  * First line of every answer (UI-PLAN.md §6): what was checked and how it came out, before the prose.
- * Problems are listed first. Opens the live panel. `settled`: the run stopped before finishing, so
- * citations still without a badge read "not finished", not "checking".
+ * Problems are listed first. Opens the live panel. `phase` (a live run's): citations still without a
+ * badge read "checking" only while the run is healthy; "Reconnecting…" while the connection is down, and
+ * "not finished" once the run stopped without finishing.
  */
 export function VerificationStrip({
   run,
   onOpen,
-  settled = false,
+  phase = "checking",
 }: {
   run: RunView;
   onOpen?: () => void;
-  settled?: boolean;
+  phase?: RunPhase;
 }) {
   const total = run.citations.length;
 
@@ -40,8 +42,10 @@ export function VerificationStrip({
         );
       })}
       {run.counts.pending > 0 ? (
-        settled ? (
+        phase === "incomplete" ? (
           <span className="text-muted">{run.counts.pending} not finished</span>
+        ) : phase === "reconnecting" ? (
+          <span className="text-muted">Reconnecting…</span>
         ) : (
           <span className="thinking-shimmer">{run.counts.pending} checking</span>
         )

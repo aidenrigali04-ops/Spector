@@ -1,5 +1,6 @@
 import type { RunView } from "@spector/core";
 import { ClipboardPaste, FileText } from "lucide-react";
+import type { RunPhase } from "@/lib/run-ui";
 import { VerificationStrip } from "./verification-strip";
 
 /**
@@ -11,22 +12,25 @@ export function DocumentCard({
   size,
   pasted,
   view,
-  settled,
+  phase,
   onOpen,
 }: {
   name: string;
   size: string;
   pasted: boolean;
   view: RunView;
-  /** The run is over without finishing. */
-  settled: boolean;
+  phase: RunPhase;
   onOpen: () => void;
 }) {
   const found = view.citations.length;
-  const running = view.status !== "done" && view.status !== "failed" && !settled;
   const Icon = pasted ? ClipboardPaste : FileText;
   return (
-    <article aria-label={name} className="w-full rounded-[20px] border border-border bg-surface p-4">
+    <article
+      id="document-card"
+      tabIndex={-1}
+      aria-label={name}
+      className="w-full rounded-[20px] border border-border bg-surface p-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+    >
       <div className="flex items-start gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-[12px] bg-surface-2">
           <Icon aria-hidden className="size-5 text-muted" />
@@ -38,9 +42,11 @@ export function DocumentCard({
             {" · "}
             {found > 0 ? (
               `${found} ${found === 1 ? "citation" : "citations"} found`
-            ) : running ? (
+            ) : phase === "checking" ? (
               <span className="thinking-shimmer">Finding citations…</span>
-            ) : view.status === "done" ? (
+            ) : phase === "reconnecting" ? (
+              "Reconnecting…"
+            ) : phase === "done" ? (
               "No citations found"
             ) : (
               "No citations found before the check stopped"
@@ -50,7 +56,7 @@ export function DocumentCard({
       </div>
       {found > 0 ? (
         <div className="mt-3 border-t border-border pt-2">
-          <VerificationStrip run={view} onOpen={onOpen} settled={settled} />
+          <VerificationStrip run={view} onOpen={onOpen} phase={phase} />
         </div>
       ) : null}
     </article>
