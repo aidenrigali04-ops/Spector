@@ -12,14 +12,18 @@ import {
   canSend,
   checkCitationsLabel,
   composerReducer,
-  INITIAL_COMPOSER,
+  initComposer,
   isLongPaste,
   NOTHING_TO_SEND_COPY,
   slashMatches,
   statusLine,
   STOP_DESCRIPTION,
+  STOP_LABEL,
+  STOP_RECENT_COPY,
   STOP_TITLE,
   submission,
+  TYPED_TEXT_NOT_SENT_COPY,
+  typedTextNotSent,
   type SlashCommand,
   type Submission,
 } from "@/lib/composer-state";
@@ -63,8 +67,9 @@ export interface ComposerProps {
  * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
  */
 export function Composer({ onStart, starting, running, onStop, firstRun = false }: ComposerProps) {
-  const [state, dispatch] = useReducer(composerReducer, INITIAL_COMPOSER);
   const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
+  // Start in the remembered mode (the default while hydrating, then the effect below catches up).
+  const [state, dispatch] = useReducer(composerReducer, storedMode, initComposer);
   const [confirmStop, setConfirmStop] = useState(false);
   const [dragging, setDragging] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -75,7 +80,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
   const reasonId = `${id}-reason`;
   const statusId = `${id}-status`;
 
-  // The remembered mode arrives after hydration (the server renders the default).
+  // During hydration the stored mode arrives one render late (the server renders the default).
   useEffect(() => {
     const parsed = RunMode.safeParse(storedMode);
     if (parsed.success) dispatch({ type: "mode", mode: parsed.data });
@@ -166,6 +171,8 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
   // Esc anywhere in the composer, while a check runs, offers to stop following it.
   function onComposerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "Escape" || e.defaultPrevented || !running) return;
+    // Esc in a menu (portalled, but still bubbling through React) closes that menu only.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     e.preventDefault();
     setConfirmStop(true);
   }
@@ -222,6 +229,8 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
               "flex flex-col gap-2 rounded-composer border border-border bg-card p-3 shadow-float transition-[border-color,box-shadow]",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
+              // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
+              "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
             )}
           >
             <ContextChips chips={state.chips} onRemove={(chipId) => dispatch({ type: "remove", id: chipId })} focusInput={focusInput} />
@@ -286,13 +295,17 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
               {running ? (
                 <Button variant="outline" size="sm" className="h-9 rounded-full text-small" onClick={() => setConfirmStop(true)}>
                   <Square aria-hidden className="size-3.5" />
-                  Stop
+                  {STOP_LABEL}
                 </Button>
               ) : null}
               <Button
                 type="submit"
                 size="icon"
-                className="size-9 rounded-full"
+                className={cn(
+                  "size-9 rounded-full",
+                  // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
+                  !sendable && "bg-muted text-muted-foreground hover:bg-muted aria-disabled:opacity-100",
+                )}
                 aria-label={starting ? "Starting the check" : "Send"}
                 aria-disabled={!sendable || undefined}
                 aria-describedby={!canSend(state) ? reasonId : undefined}
@@ -310,14 +323,14 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
           {statusLine(state)}
         </p>
 
-        <div aria-live="polite" className="max-w-prose px-3 text-small empty:hidden">
-          {state.message?.tone === "error" ? (
-            <p role="alert" className="text-destructive-subtle-foreground">
-              {state.message.text}
-            </p>
-          ) : state.message ? (
-            <p>{state.message.text}</p>
-          ) : null}
+        {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
+        <div role="alert" className="max-w-prose px-3 text-small text-destructive-subtle-foreground empty:hidden">
+          {state.message?.tone === "error" ? state.message.text : null}
+        </div>
+        <div aria-live="polite" className="flex max-w-prose flex-col gap-2 px-3 text-small empty:hidden">
+          {state.message?.tone === "hint" ? <p>{state.message.text}</p> : null}
+          {typedTextNotSent(state) ? <p className="text-muted-foreground">{TYPED_TEXT_NOT_SENT_COPY}</p> : null}
+          {state.announcement ? <p className="sr-only">{state.announcement}</p> : null}
         </div>
 
         <div aria-live="polite" className="empty:hidden">
@@ -385,7 +398,11 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
         >
           <DialogHeader>
             <DialogTitle>{STOP_TITLE}</DialogTitle>
-            <DialogDescription>{STOP_DESCRIPTION}</DialogDescription>
+            <DialogDescription>
+              {STOP_DESCRIPTION}
+              <br />
+              {STOP_RECENT_COPY}
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>
@@ -397,7 +414,7 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false 
                 onStop();
               }}
             >
-              Stop following
+              {STOP_LABEL}
             </Button>
           </DialogFooter>
         </DialogContent>

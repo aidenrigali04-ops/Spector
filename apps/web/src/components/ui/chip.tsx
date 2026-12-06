@@ -34,8 +34,8 @@ export function Chip({ label, detail, icon, onRemove, removeLabel, removeRef, cl
   return (
     <span
       className={cn(
-        "inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border border-border bg-secondary pl-2.5 text-small text-secondary-foreground",
-        onRemove ? "pr-0.5" : "pr-2.5",
+        "inline-flex h-7 max-w-full items-center gap-1 rounded-full border border-border bg-secondary pl-3 text-small text-secondary-foreground",
+        onRemove ? "pr-1" : "pr-3",
         className,
       )}
       {...props}

@@ -5,6 +5,7 @@ import {
   canSend,
   checkCitationsLabel,
   INITIAL_COMPOSER,
+  initComposer,
   isLongPaste,
   LONG_PASTE_CHARS,
   NEED_DOCUMENT_COPY,
@@ -13,6 +14,8 @@ import {
   slashMatches,
   statusLine,
   submission,
+  TYPED_TEXT_NOT_SENT_COPY,
+  typedTextNotSent,
   type ComposerAction,
   type ComposerState,
 } from "./composer-state";
@@ -177,16 +180,32 @@ describe("what Send does", () => {
     expect(s.lastSent).toBe("Is 410 U.S. 113 still good law?");
   });
 
-  it("clears the input, chips, reply and message once sent, remembering only typed text", () => {
-    const s = reduce([
-      { type: "input", value: "typed" },
-      { type: "paste", text: longText(500) },
-      { type: "sent" },
-    ]);
+  it("clears the input once typed text is sent on its own, remembering it for Up", () => {
+    const s = reduce([{ type: "input", value: "See 410 U.S. 113 and 505 U.S. 833." }, { type: "sent" }]);
     expect(s.input).toBe("");
-    expect(s.chips).toHaveLength(0);
-    expect(s.reply).toBeNull();
-    expect(s.lastSent).toBe("typed");
+    expect(s.lastSent).toBe("See 410 U.S. 113 and 505 U.S. 833.");
+  });
+
+  it("keeps text typed beside a document in the input after sending, and says it isn't sent", () => {
+    for (const attach of [
+      { type: "addFiles", files: [file("brief.pdf", 1)] } as ComposerAction,
+      { type: "paste", text: longText(500) } as ComposerAction,
+    ]) {
+      let s = reduce([attach, { type: "input", value: "Focus on the Fourth Circuit cases" }]);
+      expect(typedTextNotSent(s)).toBe(true);
+      expect(TYPED_TEXT_NOT_SENT_COPY).toBe("Typed text isn't sent with a document yet. Spector checks the document's citations.");
+      expect(statusLine(s)).toMatch(/^In context: (1 file|pasted text) · typed text not sent · Quick$/);
+      s = reduce([{ type: "sent" }], s);
+      expect(s.chips).toHaveLength(0);
+      expect(s.input).toBe("Focus on the Fourth Circuit cases");
+      expect(s.reply).toBeNull();
+      expect(typedTextNotSent(s)).toBe(false);
+    }
+  });
+
+  it("doesn't warn about a slash command typed beside a document", () => {
+    const s = reduce([{ type: "addFiles", files: [file("brief.pdf", 1)] }, { type: "input", value: "/cite" }]);
+    expect(typedTextNotSent(s)).toBe(false);
   });
 
   it("restores the last typed message with Up only when the input is empty", () => {
@@ -214,6 +233,39 @@ describe("the mode and the status line", () => {
   it("never names a model or provider", () => {
     const all = JSON.stringify([statusLine(INITIAL_COMPOSER), SLASH_COMMANDS, ANSWERS_NOT_OPEN_COPY, NEED_DOCUMENT_COPY]);
     expect(all).not.toMatch(/claude|anthropic|openai|gpt|lyxe|fyse|sylis|anton/i);
+  });
+});
+
+describe("the remembered mode", () => {
+  it("starts in the stored mode, and in Quick for anything else", () => {
+    expect(initComposer("thorough").mode).toBe("thorough");
+    expect(initComposer("quick").mode).toBe("quick");
+    expect(initComposer("anton-3").mode).toBe("quick");
+    expect(initComposer("").mode).toBe("quick");
+  });
+});
+
+describe("announcements", () => {
+  it("announces an attached document once, and a refusal only through the error", () => {
+    let s = reduce([{ type: "addFiles", files: [file("brief.pdf", 1)] }]);
+    expect(s.announcement).toBe("brief.pdf added");
+    s = reduce([{ type: "input", value: "x" }], s);
+    expect(s.announcement).toBeNull();
+    const refused = reduce([{ type: "addFiles", files: [sized("big.pdf", 5 * 1024 * 1024)] }]);
+    expect(refused.announcement).toBeNull();
+    expect(refused.message?.tone).toBe("error");
+    expect(reduce([{ type: "paste", text: longText(500) }]).announcement).toBe("Pasted text added");
+  });
+
+  it("takes a paste, a removal, then the same paste again", () => {
+    const text = longText(500);
+    let s = reduce([{ type: "paste", text }]);
+    s = reduce([{ type: "remove", id: s.chips[0]!.id }], s);
+    expect(s.chips).toHaveLength(0);
+    s = reduce([{ type: "paste", text }], s);
+    expect(s.chips).toHaveLength(1);
+    expect(s.message).toBeNull();
+    expect(s.chips[0]!.label).toBe("Pasted text · 500 words");
   });
 });
 

@@ -83,7 +83,8 @@ export function MenuLabel({ className, ...props }: ComponentProps<typeof MenuPri
 }
 
 export function MenuSeparator({ className, ...props }: ComponentProps<typeof MenuPrimitive.Separator>) {
-  return <MenuPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />;
+  // Full bleed across the surface: the inset matches MenuContent's 6px padding (p-1.5).
+  return <MenuPrimitive.Separator className={cn("-mx-1.5 my-1.5 h-px bg-border", className)} {...props} />;
 }
 
 type RichContent = {
@@ -95,11 +96,12 @@ type RichContent = {
   icon?: ReactNode;
 };
 
-function RichText({ title, description }: RichContent) {
+function RichText({ title, description, extra }: RichContent & { extra?: ReactNode }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
       <span className="text-small font-medium">{title}</span>
       {description ? <span className="text-caption text-muted-foreground">{description}</span> : null}
+      {extra}
     </span>
   );
 }
@@ -126,13 +128,17 @@ export function MenuRichItem({
   );
 }
 
-/** A rich radio item: a check mark column (shown on the selected one), a title and a one-line description. */
+/**
+ * A rich radio item: a check mark column (shown on the selected one), a title, a one-line description
+ * and, optionally, more under it (`extra`, e.g. meters).
+ */
 export function MenuRichRadioItem({
   title,
   description,
+  extra,
   className,
   ...props
-}: Omit<ComponentProps<typeof MenuPrimitive.RadioItem>, "children" | "title"> & Omit<RichContent, "icon">) {
+}: Omit<ComponentProps<typeof MenuPrimitive.RadioItem>, "children" | "title"> & Omit<RichContent, "icon"> & { extra?: ReactNode }) {
   return (
     <MenuPrimitive.RadioItem className={cn(RICH_ITEM, className)} {...props}>
       <span aria-hidden className="flex size-4 shrink-0">
@@ -140,7 +146,7 @@ export function MenuRichRadioItem({
           <Check className="text-primary" />
         </MenuPrimitive.ItemIndicator>
       </span>
-      <RichText title={title} description={description} />
+      <RichText title={title} description={description} extra={extra} />
     </MenuPrimitive.RadioItem>
   );
 }

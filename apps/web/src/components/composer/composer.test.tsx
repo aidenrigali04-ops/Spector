@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { CheckInput } from "@/lib/check-session";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { usePersistentState } from "@/lib/use-persistent-state";
+import { useLayoutEffect } from "react";
 import { Composer, MODE_KEY, type ComposerProps } from "./composer";
 
 beforeAll(() => {
@@ -349,9 +350,15 @@ describe("the mode and the status line", () => {
     expect(group.getAttribute("aria-label")).toBe("Mode");
     const items = [...group.querySelectorAll('[role="menuitemradio"]')];
     expect(items.map((i) => i.textContent)).toEqual([
-      "QuickChecks every citation",
-      "ThoroughAdds a second opinion on every citation",
+      "QuickChecks every citationSpeed4 of 4Depth2 of 4",
+      "ThoroughAdds a second opinion on every citationSpeed2 of 4Depth4 of 4",
     ]);
+    const menu = document.querySelector('[role="menu"]')!;
+    expect(menu.className).toContain("w-[340px]");
+    expect(menu.textContent).toContain(
+      "Every mode runs the same citation checks. Modes differ in speed and depth, never in safety.",
+    );
+    expect(menu.querySelector('[role="separator"]')).not.toBeNull();
     expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(document.body.textContent).not.toMatch(/claude|anthropic|lyxe|fyse|sylis|anton/i);
   });
@@ -413,8 +420,10 @@ describe("stopping", () => {
     const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!;
     expect(dialog.textContent).toContain("Stop following this check?");
     expect(dialog.textContent).toContain("It will finish in the background.");
+    expect(dialog.textContent).toContain("You'll find it under Recent.");
     expect(dialog.textContent).not.toMatch(/cancel/i);
-    act(() => button("Stop following")!.click());
+    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Stop following")!;
+    act(() => confirm.click());
     await flush();
     expect(onStop).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(field());
@@ -450,6 +459,152 @@ describe("the scales", () => {
       for (const [, step] of src.matchAll(/\b(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|gap-x|gap-y)-(\d+(?:\.\d)?)\b/g)) {
         expect(["0", "1", "1.5", "2", "3", "4", "6", "8", "12", "16"], `${f}: ${step}`).toContain(step);
       }
+    }
+  });
+});
+
+describe("fix round 1", () => {
+  it("names the bar's stop button for what it does", () => {
+    mount({ running: true });
+    const stop = [...document.querySelectorAll("#root-none, button")].find((b) => b.textContent?.trim() === "Stop following");
+    expect(stop).toBeDefined();
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Stop")).toBe(false);
+  });
+
+  it("warns that typed text beside a document isn't sent, and keeps it after sending", async () => {
+    const { onStart } = mount();
+    const f = sized("brief.pdf", 2048);
+    choose([f]);
+    type("Focus on the Fourth Circuit cases");
+    expect(document.body.textContent).toContain(
+      "Typed text isn't sent with a document yet. Spector checks the document's citations.",
+    );
+    expect(status()).toBe("In context: 1 file · typed text not sent · Quick");
+    press("Enter");
+    await flush();
+    expect(onStart).toHaveBeenCalledWith({ file: f, mode: "quick" });
+    expect(field().value).toBe("Focus on the Fourth Circuit cases");
+    expect(document.body.textContent).not.toContain("Typed text isn't sent");
+  });
+
+  it("shows a disabled Send as a solid muted fill, not faded", () => {
+    mount();
+    const send = button("Send")!;
+    expect(send.className).toContain("bg-muted");
+    expect(send.className).toContain("aria-disabled:opacity-100");
+    type("hello");
+    expect(send.className).not.toContain("bg-muted");
+  });
+
+  it("marks focus within the bar with an outline forced colours can paint", () => {
+    mount();
+    const form = document.querySelector("form")!;
+    expect(form.className).toContain("focus-within:outline-transparent");
+    expect(form.className).toContain("forced-colors:focus-within:outline-[Highlight]");
+  });
+
+  it("renders a stored Thorough on its very first commit, before any effect", () => {
+    // Store Thorough, then unmount the setter at once: left mounted, it would fight beforeEach's reset.
+    function SetThorough() {
+      const [, set] = usePersistentState(MODE_KEY, "quick");
+      set("thorough");
+      return null;
+    }
+    const setter = createRoot(document.createElement("div"));
+    act(() => setter.render(<SetThorough />));
+    act(() => setter.unmount());
+    const seen: string[] = [];
+    function Probe() {
+      useLayoutEffect(() => {
+        seen.push(document.querySelector('[aria-label^="Mode: "]')?.getAttribute("aria-label") ?? "none");
+      }, []);
+      return null;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() =>
+      root!.render(
+        <TooltipProvider>
+          <Composer onStart={async () => true} onStop={() => {}} starting={false} running={false} />
+          <Probe />
+        </TooltipProvider>,
+      ),
+    );
+    expect(seen).toEqual(["Mode: Thorough"]);
+  });
+
+  it("announces a successful attach politely, and a refusal only once", () => {
+    mount();
+    choose([sized("brief.pdf", 2048)]);
+    const polite = [...document.querySelectorAll('[aria-live="polite"]')];
+    expect(polite.some((r) => r.textContent?.includes("brief.pdf added"))).toBe(true);
+    act(() => button("Remove brief.pdf")!.click());
+    choose([sized("big.pdf", 5 * 1024 * 1024)]);
+    const alert = document.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toBe("Files up to 4 MB for now");
+    expect(alert.closest("[aria-live]")).toBeNull();
+    expect(polite.some((r) => r.textContent?.includes("Files up to 4 MB"))).toBe(false);
+  });
+
+  it("takes a paste, a removal, then the same paste again", () => {
+    mount();
+    const text = longBrief();
+    paste(text);
+    act(() => button("Remove pasted text")!.click());
+    expect(document.activeElement).toBe(field());
+    const again = paste(text);
+    expect(again.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toContain("Pasted text · 450 words");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("");
+  });
+
+  it("Esc with the slash list open while a check runs closes the list only", async () => {
+    mount({ running: true });
+    type("/");
+    expect(field().getAttribute("aria-expanded")).toBe("true");
+    press("Escape");
+    await flush();
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    press("Escape");
+    await flush();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Stop following this check?");
+  });
+
+  it("Esc with the mode menu open while a check runs closes the menu only", async () => {
+    mount({ running: true });
+    const trigger = button("Mode: Quick")!;
+    act(() => trigger.focus());
+    press("Enter", {}, trigger);
+    await flush();
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
+    press("Escape", {}, document.activeElement!);
+    await flush();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("writes only the mode key to localStorage, and nothing to sessionStorage", async () => {
+    const local = vi.spyOn(Storage.prototype, "setItem");
+    try {
+      const { onStart } = mount();
+      paste(longBrief());
+      type("a typed note");
+      choose([sized("brief.pdf", 2048)]);
+      await pickMode("Thorough");
+      act(() => button("Send")!.click());
+      await flush();
+      expect(onStart).toHaveBeenCalled();
+      type("What is a tort?");
+      press("Enter");
+      await flush();
+      const keys = local.mock.calls.map(([k]) => k);
+      expect(keys.length).toBeGreaterThan(0);
+      expect(new Set(keys)).toEqual(new Set([MODE_KEY]));
+      expect(local.mock.contexts.every((c) => c === localStorage)).toBe(true);
+    } finally {
+      local.mockRestore();
     }
   });
 });

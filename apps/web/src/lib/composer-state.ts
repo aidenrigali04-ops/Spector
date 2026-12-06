@@ -1,4 +1,4 @@
-import { briefPasteOffer, countCitations, DEFAULT_RUN_MODE, MODE_LABELS, type RunMode } from "@spector/core";
+import { briefPasteOffer, countCitations, DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import type { CheckInput } from "./check-session";
 import { PASTED_NAME } from "./check-session";
 import { fileProblem, formatBytes } from "./run-ui";
@@ -19,6 +19,10 @@ export const NEED_DOCUMENT_COPY = "Add a file or paste a brief to check.";
 export const NOTHING_TO_SEND_COPY = "Type a message, paste a brief or add a file to send.";
 export const STOP_TITLE = "Stop following this check?";
 export const STOP_DESCRIPTION = "It will finish in the background.";
+export const STOP_RECENT_COPY = "You'll find it under Recent.";
+export const STOP_LABEL = "Stop following";
+/** Shown while a document is attached and the input has text: only the document is checked. */
+export const TYPED_TEXT_NOT_SENT_COPY = "Typed text isn't sent with a document yet. Spector checks the document's citations.";
 
 export const oneDocumentCopy = (name: string) => `One document per check for now. Remove ${name} to add another.`;
 export const checkCitationsLabel = (n: number) => `Check ${n} ${n === 1 ? "citation" : "citations"}`;
@@ -92,6 +96,8 @@ export interface ComposerState {
   reply: { text: string; citations: number } | null;
   /** The last typed message, for Up in an empty input. Typed text only, never a pasted brief. */
   lastSent: string | null;
+  /** Said once, politely, to screen readers: "brief.pdf added". Never shown. */
+  announcement: string | null;
   /** For chip ids. */
   nextId: number;
 }
@@ -104,8 +110,19 @@ export const INITIAL_COMPOSER: ComposerState = {
   message: null,
   reply: null,
   lastSent: null,
+  announcement: null,
   nextId: 1,
 };
+
+/**
+ * The first state, with the remembered mode, so a stored Thorough never renders as Quick and a fast Send
+ * can't run the wrong mode. Pass the value `usePersistentState` gives on this render: the default during
+ * hydration (server-safe), the stored one on a later mount.
+ */
+export function initComposer(storedMode: string): ComposerState {
+  const parsed = RunMode.safeParse(storedMode);
+  return parsed.success ? { ...INITIAL_COMPOSER, mode: parsed.data } : INITIAL_COMPOSER;
+}
 
 export type ComposerAction =
   | { type: "input"; value: string }
@@ -125,7 +142,7 @@ export type ComposerAction =
 function withInput(state: ComposerState, value: string): ComposerState {
   const dismissed = state.menu.dismissed === value ? value : null;
   const open = dismissed === null && slashMatches(value).length > 0;
-  return { ...state, input: value, menu: { open, active: 0, dismissed }, message: null };
+  return { ...state, input: value, menu: { open, active: 0, dismissed }, message: null, announcement: null };
 }
 
 /** Adds a chip unless a document is already attached. */
@@ -136,7 +153,15 @@ function addChip(state: ComposerState, make: (id: string) => ComposerChip): Comp
     return { ...state, message: { text: oneDocumentCopy(name), tone: "error" } };
   }
   const id = `chip-${state.nextId}`;
-  return { ...state, chips: [...state.chips, make(id)], nextId: state.nextId + 1, message: null, reply: null };
+  const chip = make(id);
+  return {
+    ...state,
+    chips: [...state.chips, chip],
+    nextId: state.nextId + 1,
+    message: null,
+    reply: null,
+    announcement: `${chip.name} added`,
+  };
 }
 
 const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
@@ -171,7 +196,12 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
         if (added.chips.length === next.chips.length) refusal ??= added.message?.text ?? null;
         next = added;
       }
-      return { ...next, message: refusal ? { text: refusal, tone: "error" } : null };
+      return {
+        ...next,
+        message: refusal ? { text: refusal, tone: "error" } : null,
+        // A refusal is announced by the alert alone, never twice.
+        announcement: next.chips.length > state.chips.length ? next.announcement : null,
+      };
     }
     case "remove":
       return { ...state, chips: state.chips.filter((c) => c.id !== action.id), message: null };
@@ -197,16 +227,20 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
         reply: { text: action.text, citations: action.citations },
         lastSent: action.text,
       };
-    case "sent":
+    case "sent": {
+      // Text typed beside a document wasn't sent with it: keep it in the input rather than lose it.
+      const keepInput = state.chips.length > 0;
       return {
         ...state,
-        input: "",
+        input: keepInput ? state.input : "",
         chips: [],
         menu: INITIAL_COMPOSER.menu,
         message: null,
         reply: null,
-        lastSent: state.input.trim() ? state.input : state.lastSent,
+        announcement: null,
+        lastSent: !keepInput && state.input.trim() ? state.input : state.lastSent,
       };
+    }
     case "restore":
       return state.input === "" && state.lastSent ? withInput(state, state.lastSent) : state;
     case "dismissMessage":
@@ -215,6 +249,11 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
 }
 
 // ---------------------------------------------------------------------------------------------
+
+/** A document is attached and the input holds text that isn't a slash command: that text won't be sent. */
+export function typedTextNotSent(state: ComposerState): boolean {
+  return state.chips.length > 0 && state.input.trim().length > 0 && slashMatches(state.input).length === 0;
+}
 
 export function canSend(state: ComposerState): boolean {
   return state.chips.length > 0 || state.input.trim().length > 0;
@@ -245,5 +284,6 @@ export function statusLine(state: ComposerState): string {
   const pasted = state.chips.some((c) => c.kind === "paste");
   const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null].filter(Boolean);
   const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
-  return `${context} · ${MODE_LABELS[state.mode]}`;
+  const note = typedTextNotSent(state) ? " · typed text not sent" : "";
+  return `${context}${note} · ${MODE_LABELS[state.mode]}`;
 }
