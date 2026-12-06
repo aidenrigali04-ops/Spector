@@ -1,9 +1,9 @@
 "use client";
 
 import { cn } from "@/lib/cn";
-import { MODE_HINTS, MODE_LABELS, RunMode } from "@spector/core";
-import { ChevronDown, ShieldCheck } from "lucide-react";
-import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { MODE_LABELS, RunMode } from "@spector/core";
+import { ChevronDown } from "lucide-react";
+import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuTrigger } from "@/components/ui/menu";
 import { Meter } from "@/components/ui/meter";
 import { FOCUS_RING } from "@/components/ui/scope";
 
@@ -18,7 +18,11 @@ export const MODE_METERS: Readonly<Record<RunMode, { speed: number; depth: numbe
   thorough: { speed: 2, depth: 4 },
 };
 
-export const MODE_FOOTER = "Every mode runs the same citation checks. Modes differ in speed and depth, never in safety.";
+/** What each mode is for, in two or three words, like the old picker's taglines (owner, 2026-12-06: no long explanations). */
+export const MODE_USES: Readonly<Record<RunMode, string>> = {
+  quick: "Fast checks",
+  thorough: "Deepest review",
+};
 
 /** The quiet chip inside the composer bar: transparent until hovered or open, then a soft tint. */
 export const BAR_CHIP = cn(
@@ -28,8 +32,8 @@ export const BAR_CHIP = cn(
 );
 
 /**
- * "Mode": a quiet chip ("Quick ▾") that opens a menu upward in the old model picker's form: one row per
- * mode with a check on the selected one, its hint and Speed and Depth meters, then a footer line. A Radix
+ * "Mode": a quiet chip ("Quick ▾") that opens a menu downward (it flips up only when there is no room
+ * below): one row per mode with a check on the selected one, its short use and Speed and Depth meters. A Radix
  * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
  * focus to the chip. It names depth, never a model; nothing is locked or gated.
  */
@@ -40,15 +44,14 @@ export function ModeSelect({ value, onChange }: { value: RunMode; onChange: (mod
         {MODE_LABELS[value]}
         <ChevronDown aria-hidden className="size-3.5" />
       </MenuTrigger>
-      {/* 340px like the old picker; never wider than the screen less 16px a side. */}
-      <MenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className="w-[340px] max-w-[calc(100vw-2rem)]">
+      <MenuContent side="bottom" align="start" sideOffset={8} collisionPadding={16} className="w-[280px] max-w-[calc(100vw-2rem)]">
         <MenuRadioGroup aria-label="Mode" value={value} onValueChange={(v) => onChange(RunMode.parse(v))}>
           {MODES.map((mode) => (
             <MenuRichRadioItem
               key={mode}
               value={mode}
               title={MODE_LABELS[mode]}
-              description={MODE_HINTS[mode]}
+              description={MODE_USES[mode]}
               extra={
                 <span className="mt-1 flex gap-3">
                   <Meter label="Speed" value={MODE_METERS[mode].speed} />
@@ -58,11 +61,6 @@ export function ModeSelect({ value, onChange }: { value: RunMode; onChange: (mod
             />
           ))}
         </MenuRadioGroup>
-        <MenuSeparator />
-        <p className="flex gap-2 px-3 py-2 text-caption text-muted-foreground">
-          <ShieldCheck aria-hidden className="size-4 shrink-0 text-primary" />
-          {MODE_FOOTER}
-        </p>
       </MenuContent>
     </Menu>
   );

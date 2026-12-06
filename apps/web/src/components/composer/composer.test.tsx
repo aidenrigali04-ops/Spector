@@ -350,15 +350,14 @@ describe("the mode and the status line", () => {
     expect(group.getAttribute("aria-label")).toBe("Mode");
     const items = [...group.querySelectorAll('[role="menuitemradio"]')];
     expect(items.map((i) => i.textContent)).toEqual([
-      "QuickChecks every citationSpeed4 of 4Depth2 of 4",
-      "ThoroughAdds a second opinion on every citationSpeed2 of 4Depth4 of 4",
+      "QuickFast checksSpeed4 of 4Depth2 of 4",
+      "ThoroughDeepest reviewSpeed2 of 4Depth4 of 4",
     ]);
+    // Owner, 2026-12-06: names, a short use and the bars only; no footer explanation; opens downward.
     const menu = document.querySelector('[role="menu"]')!;
-    expect(menu.className).toContain("w-[340px]");
-    expect(menu.textContent).toContain(
-      "Every mode runs the same citation checks. Modes differ in speed and depth, never in safety.",
-    );
-    expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+    expect(menu.textContent).not.toMatch(/never in safety|every citation/i);
+    expect(menu.querySelector('[role="separator"]')).toBeNull();
+    expect(menu.getAttribute("data-side")).not.toBe("top");
     expect(items.map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     expect(document.body.textContent).not.toMatch(/claude|anthropic|lyxe|fyse|sylis|anton/i);
   });

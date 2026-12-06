@@ -467,7 +467,7 @@ export default function DesignPage() {
                       <MenuRichRadioItem
                         value="quick"
                         title="Quick"
-                        description="Checks every citation"
+                        description="Fast checks"
                         extra={
                           <span className="mt-1 flex gap-3">
                             <Meter label="Speed" value={4} />
@@ -478,7 +478,7 @@ export default function DesignPage() {
                       <MenuRichRadioItem
                         value="thorough"
                         title="Thorough"
-                        description="Adds a second opinion on every citation"
+                        description="Deepest review"
                         extra={
                           <span className="mt-1 flex gap-3">
                             <Meter label="Speed" value={2} />
