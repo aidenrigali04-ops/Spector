@@ -83,7 +83,12 @@ export async function startStep(
   "use step";
   return runStage(ctx, seq, async (emitter) => {
     const startedAt = Date.now();
-    await stageStart(emitter, { documentName, spectorModel: ctx.spectorModel, citationLimit: ctx.maxCitations });
+    await stageStart(emitter, {
+      documentName,
+      spectorModel: ctx.spectorModel,
+      ...(ctx.mode !== undefined ? { mode: ctx.mode } : {}),
+      citationLimit: ctx.maxCitations,
+    });
     return { startedAt };
   });
 }

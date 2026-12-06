@@ -110,3 +110,27 @@ export function decideBadge(results: readonly CheckResult[]): BadgeDecision {
 function label(kind: CheckKind): string {
   return kind.replace(/_/g, " ");
 }
+
+/**
+ * The five words a citation's status is shown as, the same on every surface (never by colour alone).
+ * A run that did not finish says "Not finished"; that is a run state, not a citation status.
+ */
+export const STATUS_WORDS = ["Verified", "Needs review", "Not found", "Mismatch", "Unchecked"] as const;
+export type StatusWord = (typeof STATUS_WORDS)[number];
+
+/**
+ * verified → Verified; caution → Needs review; out_of_coverage → Unchecked.
+ * unverified → Not found when the existence check is among the deciding checks, else Mismatch.
+ */
+export function statusWord(badge: Badge, decidingChecks: readonly CheckKind[]): StatusWord {
+  switch (badge) {
+    case "verified":
+      return "Verified";
+    case "caution":
+      return "Needs review";
+    case "out_of_coverage":
+      return "Unchecked";
+    case "unverified":
+      return decidingChecks.includes("existence") ? "Not found" : "Mismatch";
+  }
+}

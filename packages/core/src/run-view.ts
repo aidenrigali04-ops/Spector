@@ -1,7 +1,8 @@
-import type { Badge } from "./badge";
+import { statusWord, type Badge, type StatusWord } from "./badge";
 import { CHECK_KINDS, type CheckKind, type CheckOutcome } from "./checks";
 import type { PipelineStep, RunEvent } from "./events";
 import type { AuthorityKind } from "./legal";
+import type { RunMode } from "./modes";
 
 /**
  * Folds a run's RunEvents into what the live panel shows (UI-PLAN.md §7).
@@ -70,6 +71,8 @@ export type RunStatus = "idle" | "running" | "done" | "failed";
 export interface RunView {
   status: RunStatus;
   task?: string;
+  /** The depth this run was started with, when its log says (older logs do not). */
+  mode?: RunMode;
   currentStep?: PipelineStep;
   durationMs?: number;
   error?: string;
@@ -116,6 +119,7 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
       case "run_started":
         view.status = "running";
         view.task = e.task;
+        if (e.mode !== undefined) view.mode = e.mode;
         view.ticks.push({ seq: e.seq, label: "Started", tone: "neutral" });
         break;
       case "step_started":
@@ -263,4 +267,11 @@ export function decidingReason(c: CitationView): string | null {
     return why ? `${verified} ${why}` : verified;
   }
   return worst?.reason ?? null;
+}
+
+/** The status word of one citation: its badge, split by whether the existence check failed. Null until it has a badge. */
+export function citationStatusWord(c: CitationView): StatusWord | null {
+  if (c.badge === undefined) return null;
+  const failed = CHECK_KINDS.filter((kind) => c.checks[kind]?.outcome === "fail");
+  return statusWord(c.badge, failed);
 }

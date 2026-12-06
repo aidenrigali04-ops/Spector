@@ -6,6 +6,10 @@ import { z } from "zod";
  * This file must never mention an underlying provider or provider model.
  * The mapping from a Spector model to provider models lives server-side in @spector/brain.
  * A test enforces this.
+ *
+ * LEGACY for the UI: the app shows run modes ("Quick", "Thorough"; see modes.ts), not these names. The ids stay
+ * as internal identifiers (brain profiles, evals) and the descriptors serve the old picker until it is removed.
+ * Nothing here is UI-facing in the new copy.
  */
 export const SPECTOR_MODEL_IDS = ["auto", "lyxe", "fyse", "sylis", "anton-3"] as const;
 export const SpectorModelId = z.enum(SPECTOR_MODEL_IDS);

@@ -1,5 +1,5 @@
 import type { CitationWork, FoundCitation, PendingTreatment } from "@spector/brain";
-import type { RunEvent, SpectorModelId } from "@spector/core";
+import type { RunEvent, RunMode, SpectorModelId } from "@spector/core";
 import { mergeCarried, planTreatmentRetry, type CarriedTreatment } from "./plan";
 
 /**
@@ -16,6 +16,9 @@ import { mergeCarried, planTreatmentRetry, type CarriedTreatment } from "./plan"
 /** What every step of one run knows about it. Plain JSON: it crosses workflow steps. */
 export interface RunContext {
   runId: string;
+  /** The depth the user chose; recorded on `run_started`. Optional so a run started by an older deploy replays. */
+  mode?: RunMode;
+  /** The internal profile that mode runs (`profileForMode`). */
   spectorModel: SpectorModelId;
   maxCitations: number;
   treatmentWaitCapSeconds: number;
@@ -27,6 +30,7 @@ export interface RunContext {
 export interface CiteCheckInput {
   documentName: string;
   text: string;
+  mode?: RunMode;
   spectorModel: SpectorModelId;
   /** SPECTOR_MAX_CITATIONS_PER_RUN, read when the run starts. */
   maxCitations: number;
@@ -90,6 +94,7 @@ export async function runCiteCheckSteps(
 ): Promise<CiteCheckOutcome> {
   const ctx: RunContext = {
     runId,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
     spectorModel: input.spectorModel,
     maxCitations: input.maxCitations,
     treatmentWaitCapSeconds: input.treatmentWaitCapSeconds,

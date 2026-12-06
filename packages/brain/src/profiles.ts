@@ -1,4 +1,4 @@
-import type { SpectorModelId } from "@spector/core";
+import type { RunMode, SpectorModelId } from "@spector/core";
 
 /**
  * SERVER-ONLY mapping from Spector models to provider models (PLAN.md §3.3, §3.8).
@@ -111,4 +111,18 @@ export function resolveProfile(model: SpectorModelId, complexity: Complexity = "
   if (complexity === "simple") return BRAIN_PROFILES.lyxe;
   if (complexity === "complex") return BRAIN_PROFILES.sylis;
   return BRAIN_PROFILES.fyse;
+}
+
+/**
+ * The profile each run mode runs. Quick is what the app ran by default before modes existed: "auto" with no
+ * complexity signal, which is Fyse. Thorough is the profile that runs the tie-breaker on every disputed claim
+ * (`tiebreakEveryDisputedClaim`), the second opinion on every citation: Anton 3. No binding changes here.
+ */
+const MODE_PROFILES: Readonly<Record<RunMode, BrainProfile["id"]>> = {
+  quick: resolveProfile("auto").id,
+  thorough: "anton-3",
+};
+
+export function profileForMode(mode: RunMode): BrainProfile["id"] {
+  return MODE_PROFILES[mode];
 }

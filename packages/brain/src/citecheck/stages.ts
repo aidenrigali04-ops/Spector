@@ -4,6 +4,7 @@ import {
   type CheckKind,
   type CheckResult,
   type RunEventInput,
+  type RunMode,
   type SpectorModelId,
 } from "@spector/core";
 import { getCapOpinion, getClOpinionText, type OpinionText, type SourceDeps } from "@spector/sources";
@@ -34,6 +35,8 @@ export interface CiteCheckDeps {
   verify: VerifyClient;
   model: StructuredModel;
   spectorModel: SpectorModelId;
+  /** The depth the user chose, recorded on `run_started`. `spectorModel` is the profile it runs. */
+  mode?: RunMode;
   /** Case citations checked per run; the rest are shown as unchecked. */
   maxCitations: number;
   /** The date treatment results are stated "as of" (YYYY-MM-DD). */
@@ -330,12 +333,13 @@ const badgeEvent = (citationId: string, results: CheckResult[]): RunEventInput =
 
 export async function stageStart(
   emitter: RunEmitter,
-  input: { documentName: string; spectorModel: SpectorModelId; citationLimit: number },
+  input: { documentName: string; spectorModel: SpectorModelId; mode?: RunMode; citationLimit: number },
 ): Promise<void> {
   await emitter.emit({
     type: "run_started",
     task: "Check citations",
     spectorModel: input.spectorModel,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
     documentName: input.documentName,
     citationLimit: input.citationLimit,
   });

@@ -106,6 +106,21 @@ async function read(stream: string[], from = 0): Promise<RunEvent[]> {
   return out;
 }
 
+describe("the run's mode", () => {
+  it("reaches every step's context with the profile it runs, and is left out when the input has none", async () => {
+    const seen: Array<{ mode?: string; spectorModel: string }> = [];
+    const h = harness({
+      start: async (ctx, seq) => {
+        seen.push({ mode: ctx.mode, spectorModel: ctx.spectorModel });
+        return ok(seq, events(seq, 1, 2), { startedAt: 0 });
+      },
+    });
+    await runCiteCheckSteps({ ...INPUT, mode: "thorough", spectorModel: "anton-3" }, "wrun_1", h.steps);
+    await runCiteCheckSteps(INPUT, "wrun_1", harness({ start: h.steps.start }).steps);
+    expect(seen).toEqual([{ mode: "thorough", spectorModel: "anton-3" }, { mode: undefined, spectorModel: "fyse" }]);
+  });
+});
+
 describe("R32: replay-safe emission", () => {
   it("a retried stage whose attempts differ never mixes attempts or overlaps seqs", async () => {
     const h = harness({}, { emitWritesTwice: true });

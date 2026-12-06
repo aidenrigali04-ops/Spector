@@ -115,21 +115,47 @@ describe("parseCheckRequest", () => {
   });
 
   it("accepts pasted JSON text as 'Pasted text'", async () => {
-    const r = await parseCheckRequest(json({ text: "  See 347 U.S. 483.  ", spectorModel: "fyse" }), {
+    const r = await parseCheckRequest(json({ text: "  See 347 U.S. 483.  ", mode: "thorough" }), {
       env: ON,
       extractText: noExtract,
     });
-    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Pasted text", spectorModel: "fyse" });
+    expect(r).toEqual({
+      ok: true,
+      text: "See 347 U.S. 483.",
+      documentName: "Pasted text",
+      mode: "thorough",
+      spectorModel: "anton-3",
+    });
   });
 
-  it("uses the default Spector model when none is given", async () => {
+  it("runs quick, on the profile the app has always defaulted to, when no mode is given", async () => {
     const r = await parseCheckRequest(json({ text: "See 347 U.S. 483." }), { env: ON, extractText: noExtract });
-    expect(r.ok && r.spectorModel).toBe("auto");
+    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
   });
 
-  it("rejects an unknown Spector model", async () => {
-    const r = await parseCheckRequest(json({ text: "x", spectorModel: "gpt" }), { env: ON, extractText: noExtract });
-    expect(r).toMatchObject({ ok: false, status: 400 });
+  it("accepts the old spectorModel for one release: anton-3 is thorough, everything else quick", async () => {
+    for (const [spectorModel, mode] of [
+      ["anton-3", "thorough"],
+      ["auto", "quick"],
+      ["lyxe", "quick"],
+      ["fyse", "quick"],
+      ["sylis", "quick"],
+    ] as const) {
+      const r = await parseCheckRequest(json({ text: "x", spectorModel }), { env: ON, extractText: noExtract });
+      expect(r).toMatchObject({ ok: true, mode });
+    }
+  });
+
+  it("lets mode win when a request carries both", async () => {
+    const r = await parseCheckRequest(json({ text: "x", mode: "quick", spectorModel: "anton-3" }), { env: ON, extractText: noExtract });
+    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
+  });
+
+  it("rejects an unknown mode or Spector model", async () => {
+    for (const body of [{ text: "x", mode: "deep" }, { text: "x", mode: 3 }, { text: "x", spectorModel: "gpt" }]) {
+      const r = await parseCheckRequest(json(body), { env: ON, extractText: noExtract });
+      expect(r).toMatchObject({ ok: false, status: 400 });
+    }
   });
 
   it("answers 400 on empty text", async () => {
@@ -182,7 +208,17 @@ describe("parseCheckRequest", () => {
       },
     });
     expect(seen).toEqual(["Opening Brief.pdf"]);
-    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Opening Brief.pdf", spectorModel: "lyxe" });
+    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Opening Brief.pdf", mode: "quick", spectorModel: "fyse" });
+  });
+
+  it("reads the mode from a form upload, and rejects an unknown one", async () => {
+    const extractText = async () => ({ text: "See 347 U.S. 483." });
+    const thorough = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { mode: "thorough" }), { env: ON, extractText });
+    expect(thorough).toMatchObject({ ok: true, mode: "thorough", spectorModel: "anton-3" });
+    const old = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { spectorModel: "anton-3" }), { env: ON, extractText });
+    expect(old).toMatchObject({ ok: true, mode: "thorough" });
+    const bad = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { mode: "deep" }), { env: ON, extractText });
+    expect(bad).toMatchObject({ ok: false, status: 400 });
   });
 
   it("passes the verify service's rejection through (422)", async () => {

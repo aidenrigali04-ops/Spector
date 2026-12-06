@@ -1,19 +1,23 @@
 import { describe, expect, it } from "vitest";
 import type { Badge } from "./badge";
+import type { CheckKind } from "./checks";
 import { RunEvent, type RunEventInput } from "./events";
 import { reduceRun } from "./run-view";
 import { runSummary } from "./run-summary";
 
 interface Spec {
   badge?: Badge;
+  /** A check that failed, recorded before the badge. */
+  failed?: CheckKind;
   kind?: "case" | "statute" | "record" | "other";
 }
 
 function runWith(specs: Array<Badge | Spec>, finish: "done" | "failed" | "running" = "done") {
   const inputs: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto" }];
   specs.forEach((spec, i) => {
-    const { badge, kind } = typeof spec === "string" ? { badge: spec, kind: undefined } : spec;
+    const { badge, kind, failed } = typeof spec === "string" ? { badge: spec, kind: undefined, failed: undefined } : spec;
     inputs.push({ type: "citation_extracted", citationId: `c${i}`, rawText: `${i} U.S. 1`, ...(kind ? { authorityKind: kind } : {}) });
+    if (failed) inputs.push({ type: "check_completed", citationId: `c${i}`, kind: failed, outcome: "fail", reason: "x" });
     if (badge) inputs.push({ type: "badge_assigned", citationId: `c${i}`, badge });
   });
   if (finish === "done") inputs.push({ type: "run_completed", durationMs: 1 });
@@ -25,15 +29,29 @@ const rep = (badge: Badge, n: number): Badge[] => Array.from({ length: n }, () =
 const AT = "2026-12-04T15:30:00.000Z";
 
 describe("runSummary", () => {
-  it("summarises the 30-citation example", () => {
-    const view = runWith([...rep("unverified", 2), ...rep("caution", 3), ...rep("out_of_coverage", 1), ...rep("verified", 24)]);
-    expect(runSummary(view, AT)).toBe("30 citations: 2 problems, 3 need review, 1 unchecked, 24 verified · checked Dec 4, 2026");
+  it("summarises the 30-citation example in the status words, red ones first", () => {
+    const red: Spec[] = [
+      { badge: "unverified", failed: "existence" },
+      { badge: "unverified", failed: "quote_fidelity" },
+    ];
+    const view = runWith([...red, ...rep("caution", 3), ...rep("out_of_coverage", 1), ...rep("verified", 24)]);
+    expect(runSummary(view, AT)).toBe("30 citations: 1 not found, 1 mismatch, 3 need review, 1 unchecked, 24 verified · checked Dec 4, 2026");
+  });
+
+  it("pluralises mismatches and calls an unverified citation with no failed check a mismatch", () => {
+    expect(runSummary(runWith(rep("unverified", 2)), AT)).toBe("2 citations: 2 mismatches · checked Dec 4, 2026");
+    expect(runSummary(runWith([{ badge: "unverified", failed: "existence" }]), AT)).toBe("1 citation: 1 not found · checked Dec 4, 2026");
+  });
+
+  it("uses no words outside the status vocabulary", () => {
+    const view = runWith([{ badge: "unverified", failed: "existence" }, "unverified", "caution", "out_of_coverage", {}, "verified"]);
+    expect(runSummary(view, AT)).not.toMatch(/problem|not covered|not checked|citator/i);
   });
 
   it("omits zero-count parts", () => {
     expect(runSummary(runWith(rep("verified", 5)), AT)).toBe("5 citations: 5 verified · checked Dec 4, 2026");
     expect(runSummary(runWith([...rep("unverified", 1), ...rep("verified", 1)]), AT)).toBe(
-      "2 citations: 1 problem, 1 verified · checked Dec 4, 2026",
+      "2 citations: 1 mismatch, 1 verified · checked Dec 4, 2026",
     );
   });
 
@@ -62,7 +80,7 @@ describe("runSummary", () => {
   });
 
   it("keeps the counts of a failed run, with no checked date, and never claims there were no case citations", () => {
-    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 problem, 1 verified");
+    expect(runSummary(runWith(["verified", "unverified"], "failed"), AT)).toBe("2 citations: 1 mismatch, 1 verified");
     expect(runSummary(runWith(["verified", {}], "failed"), AT)).toBe("2 citations: 1 not finished, 1 verified");
     expect(runSummary(runWith([], "failed"), AT)).toBe("");
     expect(runSummary(runWith([{ badge: "out_of_coverage", kind: "statute" }], "failed"), AT)).toBe("1 other citation unchecked");

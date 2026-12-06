@@ -30,7 +30,7 @@ function dailyRuns(cap: number): DailyRunCounter {
 }
 
 /**
- * Starts a cite check. JSON `{ text, spectorModel? }` or a form upload `{ file, spectorModel? }` (up to
+ * Starts a cite check. JSON `{ text, mode? }` or a form upload `{ file, mode? }` (`mode`: "quick" or "thorough"; the old `spectorModel` is still read) (up to
  * 4 MB; the file's text is extracted here, and only text enters the workflow). Answers `{ runId }`; read
  * the run's events from `/api/checks/<runId>/stream`. 404 while checks are off (`checksEnabled`: the
  * flag, and in production a durable run counter).
@@ -64,6 +64,7 @@ export async function POST(request: Request) {
       {
         documentName: parsed.documentName,
         text: parsed.text,
+        mode: parsed.mode,
         spectorModel: parsed.spectorModel,
         maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
         treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,

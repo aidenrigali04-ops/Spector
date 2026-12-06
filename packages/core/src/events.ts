@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Badge } from "./badge";
 import { CheckKind, CheckOutcome } from "./checks";
 import { AuthorityKind } from "./legal";
+import { RunMode } from "./modes";
 
 /**
  * RunEvents: the typed, append-only log every Brain run emits (PLAN.md §3.2).
@@ -37,6 +38,8 @@ export const RunEvent = z.discriminatedUnion("type", [
     type: z.literal("run_started"),
     task: z.string(),
     spectorModel: z.string(),
+    /** The depth the user chose. Optional so runs recorded before modes existed still parse. */
+    mode: RunMode.optional(),
     /** Name of the uploaded document, when the run checks one. */
     documentName: z.string().optional(),
     /** How many citations this run will check before marking the rest unchecked. */

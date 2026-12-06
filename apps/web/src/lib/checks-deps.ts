@@ -82,6 +82,7 @@ export async function citeCheckDeps(ctx: RunContext, env: Env = process.env): Pr
   const base = {
     verify: verifyClientFromEnv(env),
     spectorModel: ctx.spectorModel,
+    ...(ctx.mode !== undefined ? { mode: ctx.mode } : {}),
     maxCitations: ctx.maxCitations,
     treatmentWaitCapSeconds: ctx.treatmentWaitCapSeconds,
   };

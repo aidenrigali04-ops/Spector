@@ -1,6 +1,6 @@
 import "server-only";
-import { VerifyRejectedError } from "@spector/brain";
-import { DEFAULT_SPECTOR_MODEL, RunEvent, SpectorModelId } from "@spector/core";
+import { profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
+import { DEFAULT_RUN_MODE, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
 import { flagOn } from "./env";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
 
@@ -29,6 +29,7 @@ const EMPTY_FILE_COPY = "This file has no text to check.";
 const NO_FILE_COPY = "Choose a file to check.";
 const BAD_JSON_COPY = "The request couldn't be read.";
 const BAD_MODEL_COPY = "That Spector model isn't available.";
+const BAD_MODE_COPY = "That mode isn't available.";
 const UNSUPPORTED_BODY_COPY = "Send pasted text as JSON or a file as a form upload.";
 const VERIFY_DOWN_COPY = "Spector couldn't read the file right now. Please try again.";
 
@@ -68,7 +69,7 @@ export function fixtureModeEnabled(env: Env): boolean {
 // Start request
 
 export type ParsedCheckRequest =
-  | { ok: true; text: string; documentName: string; spectorModel: SpectorModelId }
+  | { ok: true; text: string; documentName: string; mode: RunMode; spectorModel: BrainProfile["id"] }
   | { ok: false; status: number; message: string };
 
 export interface ParseCheckRequestOptions {
@@ -79,10 +80,22 @@ export interface ParseCheckRequestOptions {
 
 const fail = (status: number, message: string): ParsedCheckRequest => ({ ok: false, status, message });
 
-function spectorModelFrom(value: unknown): SpectorModelId | null {
-  if (value === undefined || value === null || value === "") return DEFAULT_SPECTOR_MODEL;
-  const parsed = SpectorModelId.safeParse(value);
-  return parsed.success ? parsed.data : null;
+const absent = (value: unknown) => value === undefined || value === null || value === "";
+
+/**
+ * The run mode a request asks for: `mode`, else (for one release, so an older client keeps working) the old
+ * `spectorModel` mapped to a mode, else the default. `mode` wins when both are sent. Null when it is invalid.
+ */
+function modeFrom(mode: unknown, spectorModel: unknown): { mode: RunMode } | { error: string } {
+  if (!absent(mode)) {
+    const parsed = RunMode.safeParse(mode);
+    return parsed.success ? { mode: parsed.data } : { error: BAD_MODE_COPY };
+  }
+  if (!absent(spectorModel)) {
+    const parsed = SpectorModelId.safeParse(spectorModel);
+    return parsed.success ? { mode: modeFromSpectorModel(parsed.data) } : { error: BAD_MODEL_COPY };
+  }
+  return { mode: DEFAULT_RUN_MODE };
 }
 
 function documentNameFrom(name: string): string {
@@ -96,7 +109,8 @@ const declaredLength = (req: Request) => {
 };
 
 /**
- * Reads a start request: JSON `{ text, spectorModel? }` or a multipart form `{ file, spectorModel? }`.
+ * Reads a start request: JSON `{ text, mode? }` or a multipart form `{ file, mode? }`. `mode` is "quick" (the
+ * default) or "thorough"; `spectorModel` is still read for one release (anton-3 is thorough, any other id is quick).
  * Only text comes out: a file's text is extracted here, before any run starts. 404 when checks are off,
  * 413 over 4 MB, 400 when there is no text, the verify service's own message for a file it refuses.
  */
@@ -115,12 +129,12 @@ export async function parseCheckRequest(req: Request, opts: ParseCheckRequestOpt
     } catch {
       return fail(400, BAD_JSON_COPY);
     }
-    const { text, spectorModel } = (body ?? {}) as { text?: unknown; spectorModel?: unknown };
-    const model = spectorModelFrom(spectorModel);
-    if (!model) return fail(400, BAD_MODEL_COPY);
+    const { text, mode, spectorModel } = (body ?? {}) as { text?: unknown; mode?: unknown; spectorModel?: unknown };
+    const chosen = modeFrom(mode, spectorModel);
+    if ("error" in chosen) return fail(400, chosen.error);
     if (typeof text !== "string" || !text.trim()) return fail(400, EMPTY_TEXT_COPY);
     if (new TextEncoder().encode(text).byteLength > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
-    return { ok: true, text: text.trim(), documentName: PASTED_TEXT_NAME, spectorModel: model };
+    return { ok: true, text: text.trim(), documentName: PASTED_TEXT_NAME, mode: chosen.mode, spectorModel: profileForMode(chosen.mode) };
   }
 
   if (type.startsWith("multipart/form-data")) {
@@ -130,8 +144,8 @@ export async function parseCheckRequest(req: Request, opts: ParseCheckRequestOpt
     } catch {
       return fail(400, BAD_JSON_COPY);
     }
-    const model = spectorModelFrom(form.get("spectorModel"));
-    if (!model) return fail(400, BAD_MODEL_COPY);
+    const chosen = modeFrom(form.get("mode"), form.get("spectorModel"));
+    if ("error" in chosen) return fail(400, chosen.error);
     const file = form.get("file");
     if (!(file instanceof Blob)) return fail(400, NO_FILE_COPY);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
@@ -145,7 +159,7 @@ export async function parseCheckRequest(req: Request, opts: ParseCheckRequestOpt
     }
     if (!text.trim()) return fail(400, EMPTY_FILE_COPY);
     if (new TextEncoder().encode(text).byteLength > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
-    return { ok: true, text: text.trim(), documentName: name, spectorModel: model };
+    return { ok: true, text: text.trim(), documentName: name, mode: chosen.mode, spectorModel: profileForMode(chosen.mode) };
   }
 
   return fail(415, UNSUPPORTED_BODY_COPY);

@@ -266,6 +266,7 @@ function makeDeps(
     auditor?: () => unknown;
     maxCitations?: number;
     spectorModel?: CiteCheckDeps["spectorModel"];
+    mode?: CiteCheckDeps["mode"];
     treatmentWaitCapSeconds?: number;
   } = {},
 ) {
@@ -277,6 +278,7 @@ function makeDeps(
     verify,
     model,
     spectorModel: options.spectorModel ?? "fyse",
+    ...(options.mode !== undefined ? { mode: options.mode } : {}),
     maxCitations: options.maxCitations ?? 150,
     today: "2026-12-04",
     ...(options.treatmentWaitCapSeconds !== undefined
@@ -335,7 +337,7 @@ describe("runCiteCheck: a 3-citation brief", () => {
     const view = reduceRun(events);
     expect(view.status).toBe("done");
     expect(view.citations.map((c) => c.id)).toEqual(["c0", "c1", "c2"]);
-    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("3 citations: 2 problems, 1 verified · checked Dec 4, 2026");
+    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("3 citations: 1 not found, 1 mismatch, 1 verified · checked Dec 4, 2026");
 
     // Every case citation gets all six checks.
     for (const id of ["c0", "c1", "c2"]) expect(Object.keys(checks(events, id)).sort()).toEqual([...SIX].sort());
@@ -368,6 +370,7 @@ describe("runCiteCheck: a 3-citation brief", () => {
     // Steps in order.
     expect(ofType(events, "step_started").map((e) => e.step)).toEqual(["read_document", "find_citations", "look_up"]);
     expect(events[0]!.type).toBe("run_started");
+    expect(events[0]).not.toHaveProperty("mode");
     expect(events.at(-1)!.type).toBe("run_completed");
     // Found cases name their source.
     expect(ofType(events, "source_opened").map((e) => e.citationId)).toEqual(["c0", "c2"]);
@@ -757,6 +760,12 @@ describe("fix round 1", () => {
     const events = await run(deps);
     expect(events.at(-1)).toMatchObject({ type: "run_failed", error: "Spector is not fully configured yet." });
     expect(JSON.stringify(events)).not.toMatch(/claude|opus/i);
+  });
+
+  it("records the mode on run_started when the run has one", async () => {
+    const { deps } = makeDeps(BRIEF, { mode: "thorough", spectorModel: "anton-3" });
+    const events = await run(deps);
+    expect(ofType(events, "run_started")).toEqual([expect.objectContaining({ mode: "thorough", spectorModel: "anton-3" })]);
   });
 
   it("validates the run's limits before run_started", async () => {

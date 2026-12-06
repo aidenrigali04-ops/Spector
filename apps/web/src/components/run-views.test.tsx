@@ -168,7 +168,7 @@ describe("RunSummary", () => {
     const out = html(
       <RunSummary view={view} checkedAt="2026-12-04T10:01:00.000Z" incomplete={false} problem={null} onOpenCitation={noop} onProblemAction={noop} />,
     );
-    expect(out).toContain("3 citations: 1 problem, 2 verified · 1 other citation unchecked · checked Dec 4, 2026");
+    expect(out).toContain("3 citations: 1 mismatch, 2 verified · 1 other citation unchecked · checked Dec 4, 2026");
     expect(out).toContain("Fed. Ins. Co. v. Safenet");
     expect(out).toContain("One word differs from the opinion");
     expect(out).toContain("Open in the verification panel");

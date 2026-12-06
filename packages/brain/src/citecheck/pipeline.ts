@@ -115,6 +115,7 @@ export async function runCiteCheck(
       stageStart(e, {
         documentName: input.documentName,
         spectorModel: deps.spectorModel,
+        ...(deps.mode !== undefined ? { mode: deps.mode } : {}),
         citationLimit: deps.maxCitations,
       }),
     );
