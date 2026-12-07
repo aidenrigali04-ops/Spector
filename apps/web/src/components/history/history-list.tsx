@@ -182,7 +182,7 @@ export function CheckRows({
                 ) : null}
               </Link>
               {/* A running check must be stopped first, and only the person who ran a check may delete it: the server would refuse either. */}
-              {check.state !== "running" && check.mine !== false && onDeleted ? (
+              {check.state !== "running" && check.mine === true && onDeleted ? (
                 <div className="flex items-center pr-2 sm:pr-4">
                   <DeleteCheck checkId={check.id} name={check.documentName} onDeleted={onDeleted} />
                 </div>

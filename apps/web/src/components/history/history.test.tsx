@@ -125,7 +125,8 @@ describe("deleting a check from History", () => {
         const [status, body] = deleteAnswers[Math.min(n++, deleteAnswers.length - 1)]!;
         return status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body ?? {}), { status });
       }
-      return new Response(JSON.stringify({ checks }), { status: 200 });
+      // The server always says whose each check is; these are the viewer's.
+      return new Response(JSON.stringify({ checks: checks.map((c) => ({ mine: true, ...c })) }), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
     return calls;
@@ -237,7 +238,7 @@ describe("deleting a check from History", () => {
         await gate;
         return new Response(null, { status: 204 });
       }
-      return new Response(JSON.stringify({ checks: [record("a")] }), { status: 200 });
+      return new Response(JSON.stringify({ checks: [record("a", { mine: true })] }), { status: 200 });
     });
     vi.stubGlobal("fetch", fetchMock);
     mount(<HistoryScreen checksOn />);
@@ -366,6 +367,11 @@ describe("History rows and matters (F6 screens)", () => {
     const [mine, theirs] = rows();
     expect(mine!.querySelector('button[aria-label="Delete mine.pdf"]')).not.toBeNull();
     expect(theirs!.querySelector("button")).toBeNull();
+  });
+
+  it("offers no Delete when the server didn't say the check is the viewer's (fails closed, as the check page does)", () => {
+    mount(<HistoryList checksOn onDeleted={() => {}} checks={[record("unsaid")]} />);
+    expect(rows()[0]!.querySelector("button")).toBeNull();
   });
 
   it("CheckRows lists a matter's checks with the same row, without repeating the matter", async () => {
