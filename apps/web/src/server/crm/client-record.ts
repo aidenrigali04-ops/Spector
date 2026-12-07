@@ -3,6 +3,7 @@ import { cache } from "react";
 import { createSupabase } from "@/server/supabase";
 import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
+import { firmMembers, type Member } from "./members";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
 
 export type { TimelineItem, TimelineKind } from "./timeline";
@@ -190,6 +191,27 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   };
 });
 
+/**
+ * What logging a note, call or meeting offers for a client: every matter (for About), everyone at
+ * the client (for Person and With), and the firm's members to @mention.
+ */
+export interface LogChoices {
+  matters: { id: string; number: string; name: string }[];
+  people: { id: string; name: string; phone: string | null }[];
+  members: { id: string; name: string }[];
+  /** The person logging: mentions list everyone else. */
+  viewerId: string;
+}
+
+export function toLogChoices(record: Pick<ClientRecord, "matters" | "people">, members: Member[], viewerId: string): LogChoices {
+  return {
+    matters: record.matters.map((m) => ({ id: m.id, number: m.number, name: m.name })),
+    people: record.people.map((p) => ({ id: p.id, name: p.name, phone: p.phone })),
+    members: members.map((m) => ({ id: m.id, name: m.name })),
+    viewerId,
+  };
+}
+
 /** How many matters, people and open tasks the preview lists; the record has the rest. */
 const SUMMARY_LIMIT = 5;
 /** The latest activity the preview shows, after the pinned note. */
@@ -209,11 +231,13 @@ export interface ClientSummary {
   /** When it was read, and the firm's time zone: "Due today" and every time are read against these. */
   asOf: string;
   timeZone: string;
+  /** For Note and Log call in the preview. */
+  choices: LogChoices;
 }
 
 /** The preview's summary of a client, or null when the person can't see them (as getClientRecord). */
 export async function getClientSummary(id: string): Promise<ClientSummary | null> {
-  const [record, viewer] = await Promise.all([getClientRecord(id), getViewer()]);
+  const [record, viewer, members] = await Promise.all([getClientRecord(id), getViewer(), firmMembers()]);
   if (!record) return null;
   const latest = record.timeline.filter((i) => !(i.kind === "note" && i.pinned)).slice(0, RECENT_LIMIT);
   return {
@@ -227,5 +251,6 @@ export async function getClientSummary(id: string): Promise<ClientSummary | null
     recent: record.pinned ? [record.pinned, ...latest] : latest,
     asOf: new Date().toISOString(),
     timeZone: viewer.firm.timezone,
+    choices: toLogChoices(record, members, viewer.id),
   };
 }

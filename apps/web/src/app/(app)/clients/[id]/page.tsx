@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ClientRecordLoadError, ClientRecordSkeleton, ClientRecordView } from "@/components/crm/client-record";
-import { getClientRecord, type ClientRecord } from "@/server/crm/client-record";
+import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/client-record";
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
@@ -52,6 +52,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
       record={record}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: facets.practices }}
+      logChoices={toLogChoices(record, members, viewer.id)}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
     />

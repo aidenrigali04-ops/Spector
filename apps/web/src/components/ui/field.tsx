@@ -99,6 +99,7 @@ export function Select({
   id,
   invalid,
   disabled,
+  autoFocus,
   className,
   "aria-describedby": describedBy,
   "aria-label": ariaLabel,
@@ -110,6 +111,7 @@ export function Select({
   id?: string;
   invalid?: boolean;
   disabled?: boolean;
+  autoFocus?: boolean;
   className?: string;
   "aria-describedby"?: string;
   "aria-label"?: string;
@@ -118,6 +120,7 @@ export function Select({
     <RadixSelect.Root value={value} onValueChange={onValueChange} disabled={disabled}>
       <RadixSelect.Trigger
         id={id}
+        autoFocus={autoFocus}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
         aria-label={ariaLabel}

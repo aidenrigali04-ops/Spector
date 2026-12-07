@@ -446,7 +446,7 @@ describe("timeline", () => {
     expect(email.data).toEqual({ messages: 2, last_from: "Lena Ruiz", last_inbound: true });
     const call = rows.find((r) => r.kind === "call")!;
     expect(call).toMatchObject({ title: "Licensing terms", by_name: "Marcus Ortiz", matter_number: "1077.002" });
-    expect(call.data).toEqual({ direction: "outbound", outcome: "connected", duration_minutes: 20 });
+    expect(call.data).toEqual({ direction: "outbound", outcome: "connected", duration_minutes: 20, mentions: [] });
     expect(rows.find((r) => r.kind === "task")).toMatchObject({ title: "Send the term sheet", by_name: "Rachel Lee" });
 
     // A person's timeline is what's about them.
@@ -651,5 +651,104 @@ describe("editing a property", () => {
     // A person's property on a client, or a client's on a person, isn't theirs.
     await refused("client", acme, "first_name", null, "Acme");
     await refused("person", jordan, "status", null, "client");
+  });
+});
+
+describe("mentions", () => {
+  const nobody = "00000000-0000-4000-8000-00000000dead";
+  const mention = (tx: Transaction, mentions: string[]) =>
+    id("insert into public.activities (workspace_id, kind, client_id, body, mentions) values ($1, 'note', $2, 'x', $3) returning id", [firm, acme, mentions], tx);
+  const remention = (tx: Transaction, activity: string, mentions: string[]) =>
+    tx.query("update public.activities set body = 'edited', mentions = $2 where id = $1", [activity, mentions]);
+
+  const mentionsOf = async (on: PGlite | Transaction, activity: string) =>
+    (await one<{ mentions: string[] }>("select mentions from public.activities where id = $1", [activity], on)).mentions;
+
+  it("mentions must be members of the firm", async () => {
+    const saved = await asUser(db, RACHEL, async (tx) => mentionsOf(tx, await mention(tx, [MARCUS, PRIYA])));
+    expect(saved).toEqual([MARCUS, PRIYA]);
+
+    // Someone of another firm is refused exactly as no one at all is: nothing says they exist.
+    const refusal = (mentions: string[]) =>
+      asUser(db, RACHEL, (tx) => mention(tx, mentions)).then(
+        () => null,
+        (e: { code?: string; message?: string }) => ({ code: e.code, message: e.message }),
+      );
+    const theirs = await refusal([MARCUS, OUTSIDER]);
+    expect(theirs).toMatchObject({ code: "23503" });
+    expect(theirs).toEqual(await refusal([nobody]));
+
+    // Nor can an edit add one.
+    await expect(asUser(db, RACHEL, async (tx) => remention(tx, await mention(tx, [MARCUS]), [MARCUS, OUTSIDER]))).rejects.toMatchObject({
+      code: "23503",
+    });
+  });
+
+  it("a colleague who has left stays mentioned in what was written before, and the note can still be edited", async () => {
+    const LEFT = "00000000-0000-4000-8000-0000000000b4";
+    await createUser(db, LEFT, "lee.left@haleortiz.example");
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, LEFT]);
+    const before = await id(
+      "insert into public.activities (workspace_id, kind, client_id, body, mentions, created_by) values ($1, 'note', $2, 'x', $3, $4) returning id",
+      [firm, await newClient("Northwind Studio"), [LEFT], RACHEL],
+    );
+    await db.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, LEFT]);
+
+    const after = await asUser(db, RACHEL, async (tx) => {
+      await remention(tx, before, [LEFT, MARCUS]);
+      return mentionsOf(tx, before);
+    });
+    expect(after).toEqual([LEFT, MARCUS]);
+    // A new note can't mention them.
+    await expect(asUser(db, RACHEL, (tx) => mention(tx, [LEFT]))).rejects.toMatchObject({ code: "23503" });
+  });
+
+  it("calls and meetings carry their mentions to the timeline, as notes do", async () => {
+    const rows = await asUser(db, RACHEL, async (tx) => {
+      await tx.query(
+        "insert into public.activities (workspace_id, kind, client_id, body, mentions, direction) values ($1, 'call', $2, 'Ask @Marcus Ortiz', $3, 'outbound')",
+        [firm, bluefin, [MARCUS]],
+      );
+      await tx.query("insert into public.activities (workspace_id, kind, client_id, title, body, mentions) values ($1, 'meeting', $2, 'Kickoff', 'With @Marcus Ortiz', $3)", [
+        firm,
+        bluefin,
+        [MARCUS],
+      ]);
+      return (await tx.query<{ kind: string; data: { mentions?: string[] } }>("select kind, data from public.timeline('client', $1)", [bluefin])).rows;
+    });
+    expect(rows.map((r) => [r.kind, r.data.mentions])).toEqual(
+      expect.arrayContaining([
+        ["call", [MARCUS]],
+        ["meeting", [MARCUS]],
+      ]),
+    );
+  });
+});
+
+describe("who can change an activity", () => {
+  it("only the colleague who logged an activity can change or delete it, and anyone in the firm can pin it", async () => {
+    const client = await newClient("Ashgrove Dental");
+    const byRachel = await id("insert into public.activities (workspace_id, kind, client_id, body, created_by) values ($1, 'note', $2, 'Prefers calls', $3) returning id", [
+      firm,
+      client,
+      RACHEL,
+    ]);
+    const asMarcus = (sql: string, params: unknown[] = []) => asUser(db, MARCUS, (tx) => tx.query(sql, [byRachel, ...params]));
+    await expect(asMarcus("update public.activities set body = 'Prefers email' where id = $1")).rejects.toMatchObject({ code: "42501" });
+    await expect(asMarcus("update public.activities set deleted_at = now() where id = $1")).rejects.toMatchObject({ code: "42501" });
+    await expect(asMarcus("update public.activities set mentions = '{}', occurred_at = now() where id = $1")).rejects.toMatchObject({ code: "42501" });
+    await expect(asMarcus("delete from public.activities where id = $1")).rejects.toMatchObject({ code: "42501" });
+
+    const pinned = await asUser(db, MARCUS, async (tx) => {
+      await tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, 'client', $2, $3)", [firm, client, byRachel]);
+      return (await tx.query("select 1 from public.record_pins where object = 'client' and record_id = $1", [client])).rows.length;
+    });
+    expect(pinned).toBe(1);
+
+    const edited = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("update public.activities set body = 'Prefers email', deleted_at = now() where id = $1", [byRachel]);
+      return one<{ body: string }>("select body from public.activities where id = $1", [byRachel], tx);
+    });
+    expect(edited.body).toBe("Prefers email");
   });
 });

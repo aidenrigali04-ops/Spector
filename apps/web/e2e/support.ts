@@ -100,15 +100,65 @@ async function firmId(): Promise<string> {
 }
 
 /** A client of the seeded firm, made for one test (remove it with deleteClientsNamed). */
-export async function createTestClient(name: string, values: { status?: "lead" | "client" | "former"; practice_area?: string } = {}): Promise<string> {
+export async function createTestClient(
+  name: string,
+  values: { status?: "lead" | "client" | "former"; practice_area?: string; phone?: string } = {},
+): Promise<string> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   const rows = must(
     await admin()
       .from("clients")
-      .insert({ workspace_id, kind: "organization", name, status: values.status ?? "client", practice_area: values.practice_area ?? null, created_by: rachel, responsible_id: rachel })
+      .insert({
+        workspace_id,
+        kind: "organization",
+        name,
+        status: values.status ?? "client",
+        practice_area: values.practice_area ?? null,
+        phone: values.phone ?? null,
+        created_by: rachel,
+        responsible_id: rachel,
+      })
       .select("id"),
   );
   return rows[0]!.id;
+}
+
+/** Someone at a test client (deleteClientsNamed removes them with it). */
+export async function addPerson(clientId: string, firstName: string, lastName: string): Promise<string> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  const rows = must(
+    await admin().from("people").insert({ workspace_id, client_id: clientId, first_name: firstName, last_name: lastName, created_by: rachel }).select("id"),
+  );
+  return rows[0]!.id;
+}
+
+/** An open matter for a test client, led by Rachel Lee (deleteClientsNamed removes it with the client). */
+export async function addMatter(clientId: string, number: string, name: string): Promise<string> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  const rows = must(
+    await admin()
+      .from("matters")
+      .insert({ workspace_id, client_id: clientId, number, name, status: "open", lead_id: rachel, created_by: rachel })
+      .select("id"),
+  );
+  return rows[0]!.id;
+}
+
+/** Everything logged on a client, oldest first, deleted ones included: to check what a test saved. */
+export async function activitiesOn(clientId: string) {
+  return must(
+    await admin()
+      .from("activities")
+      .select("kind, title, body, mentions, matter_id, person_id, direction, outcome, duration_minutes, occurred_at, deleted_at, created_by")
+      .eq("client_id", clientId)
+      .order("created_at"),
+  );
+}
+
+/** The note pinned on a client, or null. */
+export async function pinnedOn(clientId: string): Promise<string | null> {
+  const rows = must(await admin().from("record_pins").select("activity_id").eq("object", "client").eq("record_id", clientId));
+  return rows[0]?.activity_id ?? null;
 }
 
 /** A client's stored values, past the walls: to check what a test saved. */

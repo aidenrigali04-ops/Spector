@@ -2,11 +2,11 @@
 
 import { clsx } from "clsx";
 import type { PropertyValue } from "@specter/core";
-import { ChevronDown, Mail, MessageSquarePlus, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronDown, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
-import type { ClientDetail, ClientRecord, MatterSummary, PersonSummary } from "@/server/crm/client-record";
+import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSummary } from "@/server/crm/client-record";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import { tabTitle } from "@/lib/title";
@@ -18,6 +18,7 @@ import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
+import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
 import {
   EditableProperty,
   ON_HOVER,
@@ -46,6 +47,7 @@ export function ClientRecordView({
   record,
   members,
   choices,
+  logChoices,
   now,
   timeZone,
 }: {
@@ -53,6 +55,8 @@ export function ClientRecordView({
   members: Member[];
   /** Who can be picked as an attorney, and the firm's practice areas. */
   choices: Omit<PropertyChoices, "names">;
+  /** What Note, Call and Meeting offer: the client's matters and people, and who can be mentioned. */
+  logChoices: LogChoices;
   now: string;
   timeZone: string;
 }) {
@@ -73,6 +77,13 @@ export function ClientRecordView({
 
   return (
     <RecordAnnouncer>
+    <ActivityProvider
+      target={{ object: "client", id: client.id }}
+      subject={{ name: client.name, phone: client.phone }}
+      choices={logChoices}
+      timeZone={timeZone}
+      onChanged={reread}
+    >
     <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="scroll-quiet shrink-0 border-line lg:w-[300px] lg:overflow-y-auto lg:border-r">
         <Identity client={client} choices={known} timeZone={timeZone} onSaved={reread} />
@@ -113,6 +124,7 @@ export function ClientRecordView({
 
       <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
     </div>
+    </ActivityProvider>
     </RecordAnnouncer>
   );
 }
@@ -122,7 +134,7 @@ export function ClientRecordView({
 function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail; choices: PropertyChoices; timeZone: string; onSaved: () => void }) {
   const listHref = useClientListHref();
   const { startChat } = useShell();
-  const tel = client.phone?.replace(/[^\d+]/g, "");
+  const log = useActivityActions()?.log;
   const trigger = useRef<HTMLButtonElement>(null);
   const nameDef = propertyDef("client", "name");
   const rename = useInlineSave({ object: "client", id: client.id, property: "name", value: client.name, trigger, onSaved });
@@ -192,26 +204,42 @@ function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail
 
       <ContactLines client={client} className="mt-3" />
 
-      {/* What can be done from here today. Note, Task, Log call and Meeting join them with Slice 2. */}
-      <div className="mt-4 flex gap-1">
+      {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
+          from the sheet; Email stays a mail link until Messages can write one. */}
+      <div className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
+        <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
         <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
-        <QuickAction Icon={Phone} label="Call" href={tel ? `tel:${tel}` : undefined} unavailable="No phone number on file" />
+        <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+        <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
         <QuickAction Icon={MessageSquarePlus} label="New chat" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])} />
       </div>
     </header>
   );
 }
 
-function QuickAction({ Icon, label, href, onClick, unavailable }: { Icon: LucideIcon; label: string; href?: string; onClick?: () => void; unavailable?: string }) {
+function QuickAction({
+  Icon,
+  label,
+  href,
+  onClick,
+  unavailable,
+}: {
+  Icon: LucideIcon;
+  label: string;
+  href?: string;
+  /** Given the button, so a sheet it opens can hand the keyboard back to it. */
+  onClick?: (button: HTMLButtonElement) => void;
+  unavailable?: string;
+}) {
   const body = (
     <>
       <span className="flex size-9 items-center justify-center rounded-md border border-line bg-paper text-ink-2 shadow-xs transition-colors group-hover:border-line-strong group-hover:bg-surface group-hover:text-ink [&>svg]:size-4">
         <Icon aria-hidden />
       </span>
-      <span className="text-xs text-ink-2">{label}</span>
+      <span className="text-[11px] leading-4 whitespace-nowrap text-ink-2">{label}</span>
     </>
   );
-  const shape = "group flex w-16 flex-col items-center gap-1 rounded-md py-1";
+  const shape = "group flex min-w-0 flex-col items-center gap-1 rounded-md py-1";
   if (href) {
     return (
       <a href={href} className={shape}>
@@ -221,7 +249,7 @@ function QuickAction({ Icon, label, href, onClick, unavailable }: { Icon: Lucide
   }
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={shape}>
+      <button type="button" onClick={(e) => onClick(e.currentTarget)} className={shape}>
         {body}
       </button>
     );
@@ -334,9 +362,10 @@ function SubHeading({ children, action }: { children: React.ReactNode; action?: 
 function Overview({ record, now, timeZone, onAllActivity }: { record: ClientRecord; now: string; timeZone: string; onAllActivity: () => void }) {
   const at = new Date(now);
   const { client, upcoming, timeline, pinned } = record;
+  const hidden = useActivityActions()?.hidden;
   const overdue = upcoming.filter((t) => t.dueAt && new Date(t.dueAt) < at).length;
-  const recent = timeline.filter((i) => !isPinned(i)).slice(0, 3);
-  const shown = pinned ? [pinned, ...recent] : recent;
+  const recent = timeline.filter((i) => !isPinned(i) && !hidden?.has(itemKey(i))).slice(0, 3);
+  const shown = pinned && !hidden?.has(itemKey(pinned)) ? [pinned, ...recent] : recent;
 
   return (
     <div className="flex flex-col gap-8">
@@ -382,15 +411,13 @@ function Overview({ record, now, timeZone, onAllActivity }: { record: ClientReco
         >
           Recent activity
         </SubHeading>
-        {shown.length ? (
-          <div className="flex flex-col gap-2">
-            {shown.map((item) => (
-              <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />
-            ))}
-          </div>
-        ) : (
-          <p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">Nothing has happened with this client yet.</p>
-        )}
+        <div data-timeline-root tabIndex={-1} className="flex flex-col gap-2 outline-none">
+          {shown.length ? (
+            shown.map((item) => <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />)
+          ) : (
+            <p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">Nothing has happened with this client yet.</p>
+          )}
+        </div>
       </div>
     </div>
   );

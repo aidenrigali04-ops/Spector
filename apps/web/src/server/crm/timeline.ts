@@ -2,6 +2,7 @@ import "server-only";
 import type { Database } from "@specter/db";
 import { createSupabase } from "@/server/supabase";
 import { getViewer } from "@/server/viewer";
+import { firmMembers } from "./members";
 
 /*
  * What happened with a client or a person, as one list, newest first, a page at a time: notes,
@@ -22,23 +23,41 @@ interface Happened {
   id: string;
   /** When it happened: a note's time, a call's, the last message in a thread, a task's completion. */
   at: string;
+  matterId: string | null;
   matterNumber: string | null;
+  /** The person it was about or with, when it names one. */
+  personId: string | null;
   /** Who logged it (for an email, whose mailbox it's in); the Colleague filter matches on this. */
   byId: string | null;
 }
 
+/** A colleague @mentioned in what was written, as the firm knows them now. */
+export interface Mentioned {
+  id: string;
+  name: string;
+}
+
+/** What a person writes: a note, or a call's or a meeting's notes. */
+interface Written {
+  by: string | null;
+  body: string;
+  /** The colleagues it @mentions who are still in the firm. */
+  mentions: Mentioned[];
+}
+
+export type CallOutcome = "connected" | "left_voicemail" | "no_answer" | "busy" | "wrong_number";
+
 export type TimelineItem =
-  | (Happened & { kind: "note"; by: string | null; body: string; pinned: boolean })
-  | (Happened & {
-      kind: "call";
-      by: string | null;
-      title: string | null;
-      body: string;
-      direction: "inbound" | "outbound" | null;
-      outcome: string | null;
-      durationMinutes: number | null;
-    })
-  | (Happened & { kind: "meeting"; by: string | null; title: string | null; body: string; durationMinutes: number | null })
+  | (Happened & Written & { kind: "note"; pinned: boolean })
+  | (Happened &
+      Written & {
+        kind: "call";
+        title: string | null;
+        direction: "inbound" | "outbound" | null;
+        outcome: CallOutcome | null;
+        durationMinutes: number | null;
+      })
+  | (Happened & Written & { kind: "meeting"; title: string | null; durationMinutes: number | null })
   | (Happened & { kind: "email"; subject: string; messages: number; lastFrom: string; lastInbound: boolean; lastBody: string })
   | (Happened & { kind: "task"; by: string | null; title: string });
 
@@ -87,25 +106,32 @@ export function decodeCursor(value: string): Cursor | null {
   }
 }
 
-function toItem(row: Row): TimelineItem {
+function toItem(row: Row, names: ReadonlyMap<string, string>): TimelineItem {
   const data = (row.data ?? {}) as Record<string, unknown>;
-  const base = { id: row.id, at: row.at, matterNumber: row.matter_number, byId: row.by_id };
+  const base = { id: row.id, at: row.at, matterId: row.matter_id, matterNumber: row.matter_number, personId: row.person_id, byId: row.by_id };
+  const written = () => ({
+    by: row.by_name,
+    body: row.body,
+    mentions: ((data.mentions as string[] | undefined) ?? []).flatMap((id) => {
+      const name = names.get(id);
+      return name ? [{ id, name }] : [];
+    }),
+  });
   switch (row.kind) {
     case "note":
-      return { ...base, kind: "note", by: row.by_name, body: row.body, pinned: row.pinned };
+      return { ...base, ...written(), kind: "note", pinned: row.pinned };
     case "call":
       return {
         ...base,
+        ...written(),
         kind: "call",
-        by: row.by_name,
         title: row.title,
-        body: row.body,
         direction: (data.direction as "inbound" | "outbound" | null) ?? null,
-        outcome: (data.outcome as string | null) ?? null,
+        outcome: (data.outcome as CallOutcome | null) ?? null,
         durationMinutes: (data.duration_minutes as number | null) ?? null,
       };
     case "meeting":
-      return { ...base, kind: "meeting", by: row.by_name, title: row.title, body: row.body, durationMinutes: (data.duration_minutes as number | null) ?? null };
+      return { ...base, ...written(), kind: "meeting", title: row.title, durationMinutes: (data.duration_minutes as number | null) ?? null };
     case "email":
       return {
         ...base,
@@ -121,6 +147,11 @@ function toItem(row: Row): TimelineItem {
   }
 }
 
+/** The firm's members by id, to name the colleagues an item mentions. */
+async function memberNames(): Promise<Map<string, string>> {
+  return new Map((await firmMembers()).map((m) => [m.id, m.name]));
+}
+
 /**
  * One page of a record's timeline, newest first: the first page, or the one after `before` (a
  * cursor from the page before it). A record the person can't see has an empty timeline; callers
@@ -129,7 +160,7 @@ function toItem(row: Row): TimelineItem {
 export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}, before?: string | null): Promise<TimelinePage> {
   const cursor = before ? decodeCursor(before) : null;
   if (before && !cursor) return { items: [], next: null };
-  const supabase = await createSupabase();
+  const [supabase, names] = await Promise.all([createSupabase(), memberNames()]);
   const { data, error } = await supabase.rpc("timeline", {
     target_object: target.object,
     target_id: target.id,
@@ -144,16 +175,16 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
   const rows = data ?? [];
   const page = rows.slice(0, TIMELINE_PAGE);
   const last = page.at(-1);
-  return { items: page.map(toItem), next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null };
+  return { items: page.map((row) => toItem(row, names)), next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null };
 }
 
 /** The record's pinned note, however old, or null. */
 export async function getPinned(target: RecordRef): Promise<TimelineItem | null> {
-  const supabase = await createSupabase();
+  const [supabase, names] = await Promise.all([createSupabase(), memberNames()]);
   const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, pinned_only: true, size: 1 });
   if (error) throw error;
   const row = data?.[0];
-  return row ? toItem(row) : null;
+  return row ? toItem(row, names) : null;
 }
 
 /** Whether the signed-in person's firm has this record (deleted ones included): the route's 404 check. */

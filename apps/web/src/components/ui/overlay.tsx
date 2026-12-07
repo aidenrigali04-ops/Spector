@@ -131,6 +131,8 @@ export function Sheet({
   children,
   footer,
   width = 440,
+  onEscapeKeyDown,
+  onCloseAutoFocus,
 }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -140,6 +142,10 @@ export function Sheet({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   width?: number;
+  /** Esc closes the sheet unless this prevents it (a list open inside it closes first). */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  /** Where focus goes when it closes; by default, back to the trigger. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
@@ -149,6 +155,8 @@ export function Sheet({
         <RadixDialog.Content
           style={{ width: `min(${width}px, calc(100vw - 16px))` }}
           className="fixed inset-y-2 right-2 z-[var(--z-modal)] flex flex-col rounded-lg bg-paper text-ink shadow-modal outline-none animate-sheet"
+          onEscapeKeyDown={onEscapeKeyDown}
+          onCloseAutoFocus={onCloseAutoFocus}
           {...(description ? {} : { "aria-describedby": undefined })}
         >
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">

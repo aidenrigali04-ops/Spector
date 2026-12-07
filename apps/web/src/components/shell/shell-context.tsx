@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 import type { Chat, ContextRef } from "@/lib/sample-data";
+import type { Toast, Undo } from "./toasts";
 
 export type PreviewTab = "document" | "sources" | "steps" | "record" | "send";
 
@@ -16,6 +17,11 @@ export interface PreviewState {
   record?: ContextRef;
   /** Changes on every request, so asking for the same passage twice still scrolls and flashes. */
   nonce: number;
+}
+
+export interface NotifyOptions {
+  tone?: Toast["tone"];
+  undo?: Undo;
 }
 
 export interface Seed {
@@ -43,7 +49,8 @@ export interface ShellApi {
   seed: Seed;
   startChat: (text?: string, refs?: ContextRef[]) => void;
 
-  notify: (text: string) => void;
+  /** A toast. With `undo`, it offers Undo (and Z) for 5 seconds, then says `undo.done` once undone. */
+  notify: (text: string, options?: NotifyOptions) => void;
 
   /** Client context: passages a lawyer chose to save, used in every chat about that client. */
   clientContext: Record<string, string[]>;

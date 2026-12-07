@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarDate, dueLabel, exactTime, monthHeading, relativeTime } from "./time";
+import { calendarDate, dueLabel, exactTime, monthHeading, relativeTime, zonedParts, zonedTime } from "./time";
 
 const NY = "America/New_York";
 /** 10:00 AM on Monday, December 7, 2026, in New York. */
@@ -92,5 +92,25 @@ describe("dueLabel", () => {
     // 9:00 am today, an hour ago.
     expect(dueLabel(at("2026-12-07T14:00:00Z"), now, NY)).toEqual({ text: "Overdue, due today", overdue: true });
     expect(dueLabel(at("2025-11-03T22:00:00Z"), now, NY)).toEqual({ text: "Overdue, due Nov 3, 2025", overdue: true });
+  });
+});
+
+describe("zonedTime and zonedParts", () => {
+  it("a date and time in the firm's zone is that moment, in winter and in summer", () => {
+    expect(zonedTime("2026-12-07", "14:30", NY)).toBe("2026-12-07T19:30:00.000Z");
+    expect(zonedTime("2026-07-07", "14:30", NY)).toBe("2026-07-07T18:30:00.000Z");
+    expect(zonedTime("2026-12-07", "14:30", "America/Los_Angeles")).toBe("2026-12-07T22:30:00.000Z");
+  });
+
+  it("a time the clocks skip moves forward, and a time they repeat is the first", () => {
+    // March 8, 2026: 2:00 AM becomes 3:00 AM in New York, so 2:30 is read as 3:30.
+    expect(zonedTime("2026-03-08", "02:30", NY)).toBe("2026-03-08T07:30:00.000Z");
+    // November 1, 2026: 1:30 AM happens twice; the first is daylight time.
+    expect(zonedTime("2026-11-01", "01:30", NY)).toBe("2026-11-01T05:30:00.000Z");
+  });
+
+  it("zonedParts reads a moment as the firm's date and time", () => {
+    expect(zonedParts(new Date("2026-12-08T03:15:00Z"), NY)).toEqual({ date: "2026-12-07", time: "22:15" });
+    expect(zonedParts(new Date(zonedTime("2026-07-04", "09:05", NY)), NY)).toEqual({ date: "2026-07-04", time: "09:05" });
   });
 });

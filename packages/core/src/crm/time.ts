@@ -42,6 +42,31 @@ export function startOfDayBefore(now: Date, days: number, timeZone: string): Dat
   return new Date(at);
 }
 
+/**
+ * The moment a date and time read on the firm's clocks name: "2026-12-07" and "14:30" in New York is
+ * 7:30 PM UTC. A time the clocks skip (2:30 AM as summer time starts) moves forward by the gap, and a
+ * time they repeat (1:30 AM as it ends) is the first of the two, as Temporal's "compatible" reads them.
+ */
+export function zonedTime(date: string, time: string, timeZone: string): string {
+  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
+  const [hour, minute] = time.split(":").map(Number) as [number, number];
+  const wall = Date.UTC(year, month - 1, day, hour, minute);
+  const offsetAt = (at: number) => wallClock(new Date(at), timeZone) - at;
+  const before = offsetAt(wall);
+  const first = wall - before;
+  const after = offsetAt(first);
+  if (after === before) return new Date(first).toISOString();
+  const second = wall - after;
+  // The second guess reads back as the same wall time unless the time falls in the gap.
+  return new Date(offsetAt(second) === after ? second : first).toISOString();
+}
+
+/** The date and time a moment shows on the firm's clocks, as a form's date and time fields hold them. */
+export function zonedParts(at: Date, timeZone: string): { date: string; time: string } {
+  const p = parts(at, timeZone, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+}
+
 export function relativeTime(at: Date, now: Date, timeZone: string): string {
   const ago = now.getTime() - at.getTime();
   if (Math.abs(ago) < MINUTE) return "Just now";

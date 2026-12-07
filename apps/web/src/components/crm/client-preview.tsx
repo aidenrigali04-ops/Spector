@@ -1,12 +1,13 @@
 "use client";
 
-import { MessageSquarePlus } from "lucide-react";
+import { MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useSyncExternalStore } from "react";
 import type { ClientSummary } from "@/server/crm/client-record";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Badge, Button, buttonClass, Monogram, Skeleton } from "../ui";
 import { EmptyCell, TimeCell } from "./cells";
+import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
 import { Consent, ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
 import { TimelineCard } from "./timeline";
 
@@ -27,6 +28,8 @@ type Loaded =
 const loaded = new Map<string, Loaded>();
 const KEEP = 50;
 const reading = new Set<string>();
+/** Asked for again while a read was on its way: that read may predate a change. */
+const again = new Set<string>();
 const listeners = new Set<() => void>();
 
 function subscribe(listener: () => void) {
@@ -65,9 +68,15 @@ function read(id: string) {
   void fetchSummary(id).then((next) => {
     reading.delete(id);
     // A refresh that fails keeps the summary already on screen.
-    if (next.state === "failed" && loaded.get(id)?.state === "found") return;
-    settle(id, next);
+    if (!(next.state === "failed" && loaded.get(id)?.state === "found")) settle(id, next);
+    if (again.delete(id)) read(id);
   });
+}
+
+/** Reads a summary again after something changed on the client. */
+function reread(id: string) {
+  if (reading.has(id)) again.add(id);
+  else read(id);
 }
 
 /** The client's summary: undefined while the first read is on its way. Each new `nonce` refreshes it. */
@@ -122,10 +131,28 @@ function Notice({ children, action }: { children: React.ReactNode; action?: Reac
 }
 
 function Summary({ summary }: { summary: ClientSummary }) {
+  const { client } = summary;
+  return (
+    <ActivityProvider
+      target={{ object: "client", id: client.id }}
+      subject={{ name: client.name, phone: client.phone }}
+      choices={summary.choices}
+      timeZone={summary.timeZone}
+      // The list beside it keeps its rows where they are; the preview reads itself again.
+      onChanged={() => reread(client.id)}
+    >
+      <SummaryBody summary={summary} />
+    </ActivityProvider>
+  );
+}
+
+function SummaryBody({ summary }: { summary: ClientSummary }) {
   const { startChat } = useShell();
+  const actions = useActivityActions();
   const { client, timeZone } = summary;
   const now = new Date(summary.asOf);
   const record = `/clients/${client.id}`;
+  const recent = summary.recent.filter((i) => !actions?.hidden.has(itemKey(i)));
 
   return (
     <div className="flex flex-col gap-5 p-4 md:p-5">
@@ -148,6 +175,14 @@ function Summary({ summary }: { summary: ClientSummary }) {
           <Link href={record} className={buttonClass("primary", "sm")}>
             Open record
           </Link>
+          <Button size="sm" onClick={(e) => actions?.log("note", e.currentTarget)}>
+            <NotebookPen aria-hidden />
+            Note
+          </Button>
+          <Button size="sm" onClick={(e) => actions?.log("call", e.currentTarget)}>
+            <Phone aria-hidden />
+            Log call
+          </Button>
           <Button size="sm" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])}>
             <MessageSquarePlus aria-hidden />
             New chat
@@ -230,15 +265,13 @@ function Summary({ summary }: { summary: ClientSummary }) {
       </Block>
 
       <Block title="Recent activity">
-        {summary.recent.length ? (
-          <div className="flex flex-col gap-2">
-            {summary.recent.map((item) => (
-              <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />
-            ))}
-          </div>
-        ) : (
-          <Empty>Nothing has happened with this client yet.</Empty>
-        )}
+        <div data-timeline-root tabIndex={-1} className="flex flex-col gap-2 outline-none">
+          {recent.length ? (
+            recent.map((item) => <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />)
+          ) : (
+            <Empty>Nothing has happened with this client yet.</Empty>
+          )}
+        </div>
       </Block>
     </div>
   );

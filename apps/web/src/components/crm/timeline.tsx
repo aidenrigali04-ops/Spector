@@ -1,11 +1,12 @@
 "use client";
 
-import { exactTime, monthHeading } from "@specter/core";
+import { exactTime, findMentions, monthHeading } from "@specter/core";
 import { clsx } from "clsx";
 import { CalendarDays, CircleCheck, Mail, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
-import type { TimelineItem, TimelineKind } from "@/server/crm/timeline";
+import type { Mentioned, TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
+import { ActivityMenu, itemKey, useActivityActions } from "./log-sheets";
 
 /*
  * What happened with a client, as HubSpot's activity timeline: one card per note, call, meeting,
@@ -69,15 +70,34 @@ function describe(item: TimelineItem): Described {
   }
 }
 
+/** A body with its @mentions in blue, as HubSpot shows them. */
+function WithMentions({ text, mentions }: { text: string; mentions: Mentioned[] }) {
+  if (!mentions.length) return text;
+  const parts: React.ReactNode[] = [];
+  let from = 0;
+  for (const m of findMentions(text, mentions)) {
+    if (m.start > from) parts.push(text.slice(from, m.start));
+    parts.push(
+      <span key={m.start} data-mention={m.id} className="font-medium text-cta-ink">
+        {text.slice(m.start, m.end)}
+      </span>,
+    );
+    from = m.end;
+  }
+  parts.push(text.slice(from));
+  return parts;
+}
+
 export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone: string }) {
   const id = useId();
   const [unfolded, setUnfolded] = useState(false);
   const d = describe(item);
   const pinned = item.kind === "note" && item.pinned;
   const long = d.body.length > LONG;
+  const mentions = item.kind === "note" || item.kind === "call" || item.kind === "meeting" ? item.mentions : [];
 
   return (
-    <article aria-labelledby={d.title ? `${id}-what ${id}-title` : `${id}-what`} className="rounded-md border border-line bg-paper px-4 py-3 shadow-xs">
+    <article aria-labelledby={d.title ? `${id}-what ${id}-title` : `${id}-what`} className="group/card rounded-md border border-line bg-paper px-4 py-3 shadow-xs">
       <header className="flex items-start gap-2.5">
         <span className="mt-px flex size-6 shrink-0 items-center justify-center rounded-sm bg-surface text-icon [&>svg]:size-3.5">
           <d.Icon aria-hidden />
@@ -96,6 +116,7 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
         <time dateTime={item.at} className="shrink-0 pt-0.5 text-xs text-muted tabular-nums">
           {exactTime(new Date(item.at), timeZone)}
         </time>
+        <ActivityMenu item={item} />
       </header>
       <div className="pl-8.5">
         {d.title ? (
@@ -104,7 +125,11 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
           </p>
         ) : null}
         {d.detail ? <p className="mt-0.5 text-xs text-muted">{d.detail}</p> : null}
-        {d.body ? <p className={clsx("mt-1 text-sm whitespace-pre-line text-ink-2", long && !unfolded && "line-clamp-3")}>{d.body}</p> : null}
+        {d.body ? (
+          <p className={clsx("mt-1 text-sm whitespace-pre-line text-ink-2", long && !unfolded && "line-clamp-3")}>
+            <WithMentions text={d.body} mentions={mentions} />
+          </p>
+        ) : null}
         {long ? (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className="mt-1 rounded-sm text-xs font-medium text-cta-ink hover:underline">
             {unfolded ? "Show less" : "Show more"}
@@ -143,9 +168,10 @@ export function Timeline({
   timeZone: string;
   empty: React.ReactNode;
 }) {
-  const rest = pinned ? items.filter((i) => !(i.kind === pinned.kind && i.id === pinned.id)) : items;
-  if (!pinned && rest.length === 0) return <p className="rounded-md border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{empty}</p>;
-
+  const hidden = useActivityActions()?.hidden;
+  const shown = (i: TimelineItem) => !hidden?.has(itemKey(i));
+  const top = pinned && shown(pinned) ? pinned : null;
+  const rest = items.filter((i) => shown(i) && !(pinned && i.kind === pinned.kind && i.id === pinned.id));
   const months: { heading: string; items: TimelineItem[] }[] = [];
   for (const item of rest) {
     const heading = monthHeading(new Date(item.at), timeZone);
@@ -155,8 +181,10 @@ export function Timeline({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      {pinned ? <Group heading="Pinned" items={[pinned]} timeZone={timeZone} /> : null}
+    // A deleted card's list keeps the keyboard (see ActivityProvider's remove), even once it's empty.
+    <div data-timeline-root tabIndex={-1} className="flex flex-col gap-6 outline-none">
+      {!top && rest.length === 0 ? <p className="rounded-md border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{empty}</p> : null}
+      {top ? <Group heading="Pinned" items={[top]} timeZone={timeZone} /> : null}
       {months.map((m) => (
         <Group key={m.heading} heading={m.heading} items={m.items} timeZone={timeZone} />
       ))}

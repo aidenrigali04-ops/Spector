@@ -3,3 +3,4 @@ export * from "./search";
 export * from "./time";
 export * from "./changed";
 export * from "./properties";
+export * from "./mentions";

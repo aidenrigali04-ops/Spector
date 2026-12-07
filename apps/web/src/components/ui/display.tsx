@@ -222,14 +222,19 @@ export function ToastCard({
   tone = "ok",
   children,
   action,
+  className,
+  ...rest
 }: {
   tone?: "ok" | "info" | "danger";
   children: React.ReactNode;
   action?: React.ReactNode;
-}) {
+} & Omit<React.ComponentProps<"div">, "children">) {
   const Icon = tone === "ok" ? CircleCheck : tone === "danger" ? CircleAlert : Info;
   return (
-    <div className="pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-card py-2.5 pr-2.5 pl-3 text-sm text-ink shadow-float animate-rise">
+    <div
+      {...rest}
+      className={clsx("pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-card py-2.5 pr-2.5 pl-3 text-sm text-ink shadow-float animate-rise", className)}
+    >
       <Icon aria-hidden className={clsx("size-4 shrink-0", tone === "ok" ? "text-ok-mark" : tone === "danger" ? "text-danger-mark" : "text-cta")} />
       <span className="min-w-0 flex-1">{children}</span>
       {action ? <span className="shrink-0 pl-1 text-sm font-medium text-cta-ink">{action}</span> : null}

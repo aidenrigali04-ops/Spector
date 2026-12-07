@@ -8,7 +8,7 @@ import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
 import { PreviewPanel } from "./preview-panel";
 import { Rail } from "./rail";
-import { ShellContext, type PreviewState, type PreviewTab, type Seed, type ShellApi } from "./shell-context";
+import { ShellContext, type NotifyOptions, type PreviewState, type PreviewTab, type Seed, type ShellApi } from "./shell-context";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 
@@ -44,10 +44,25 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
   }, [contextJson]);
 
-  const notify = useCallback((text: string) => {
+  // Each toast times itself out (see Toasts); one that can be undone waits while it's pointed at.
+  const notify = useCallback((text: string, options?: NotifyOptions) => {
     const id = Date.now() + Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+    setToasts((t) => [...t.slice(-2), { id, text, tone: options?.tone, undo: options?.undo }]);
+  }, []);
+  const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const undoToast = useCallback(async (toast: Toast) => {
+    const undo = toast.undo;
+    if (!undo || toast.undoing) return;
+    const set = (next: Partial<Toast>) => setToasts((all) => all.map((t) => (t.id === toast.id ? { ...t, ...next } : t)));
+    set({ undoing: true });
+    let undone = false;
+    try {
+      undone = await undo.run();
+    } catch {
+      undone = false;
+    }
+    // Undone, it says so and can't be undone again; if not, Undo stays to try again.
+    set(undone ? { text: undo.done, tone: "ok", undo: undefined, undoing: false } : { text: "Couldn't undo. Try again.", tone: "danger", undoing: false });
   }, []);
 
   const setChat = useCallback((next: Chat | undefined) => {
@@ -197,7 +212,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <OnNavigate run={closeDrawer} />
         </Suspense>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
-        <Toasts toasts={toasts} />
+        <Toasts toasts={toasts} onDismiss={dismissToast} onUndo={undoToast} />
       </TooltipProvider>
     </ShellContext.Provider>
   );

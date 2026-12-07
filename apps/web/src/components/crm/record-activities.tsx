@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Member } from "@/server/crm/members";
 import type { RecordRef, TimelineItem, TimelineKind, TimelinePage } from "@/server/crm/timeline";
 import { Button, Segmented, Spinner } from "../ui";
@@ -50,8 +50,10 @@ export function RecordActivities({
   const [more, setMore] = useState<Load>("ready");
   const request = useRef<AbortController | null>(null);
 
-  // A fresh first page from the server (after something was logged) replaces the unfiltered list.
+  // A fresh first page from the server (after something was logged, changed or deleted) replaces
+  // the unfiltered list; a filtered one is read again, so it never shows what's gone.
   const [shownFirst, setShownFirst] = useState(first);
+  const [stale, setStale] = useState(0);
   if (shownFirst !== first) {
     setShownFirst(first);
     if (kind === "all" && by === null) {
@@ -59,6 +61,8 @@ export function RecordActivities({
       setOlder([]);
       setNext(first.next);
       setPaged(false);
+    } else {
+      setStale((n) => n + 1);
     }
   }
 
@@ -68,6 +72,24 @@ export function RecordActivities({
     request.current = controller;
     return controller;
   };
+
+  useEffect(() => {
+    if (!stale) return;
+    const controller = begin();
+    readPage(target, kind, by, null, controller.signal).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        setPage(result);
+        setOlder([]);
+        setNext(result.next);
+        setPaged(false);
+      },
+      // The list on screen stays; the next change or filter reads it again.
+      () => {},
+    );
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a fresh first page reads the filter again
+  }, [stale]);
 
   const choose = async (nextKind: Kind, nextBy: string | null) => {
     setKind(nextKind);
