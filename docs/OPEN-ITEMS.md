@@ -373,6 +373,24 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
 
+### From merging the shell into the backend (2026-12-07)
+
+The shell's screens (Clients, Matters, the pipeline board, settings, the record pages) now run on the backend's database layer and its walls. Left open:
+
+- Two root layouts and two design systems: the chat and check screens (`app/(classic)`, `ui-classic`) and the shell (`app/(paper)`, `ui`). Moving chat into the shell's frame touches the Phase A locks (composer and the rest), so it waits for the owner.
+- "Start a chat about this record" crosses root layouts with a full page load. The text and the record's context are not carried into the chat yet.
+- Duplicate modules from the two sides: Docs and Documents, Invoices and Invoicing, Messages and Email.
+- The backend's matter file (facts, team, access, checks) lives at `/matters/[id]/file` in the chat frame. The shell's matter record doesn't link to it or fold it in yet.
+- The backend's own client and matter screens and forms (`client-screens`, `client-form`, `client-list`, `matter-form`, `matter-list`) are no longer routed. Delete or reuse them.
+- Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
+- A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
+- The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
+- The command palette and several module screens still show sample data.
+- The shell's local seed (`packages/db/seed/seed.ts`) used supabase-js and was removed. Port it to the database package's postgres client.
+- The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
+- The shell's Playwright specs (`apps/web/e2e`) rely on the removed seed and the shell's old sign-in. They are not in the gate and have not been run since the merge.
+- Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (best of three, about 0.4s alone, up to 2.3s under that load) and the web test "signs a seeded person in and goes home" (60s timeout).
+
 ## Not started
 
 Left from the plans in progress:
@@ -393,6 +411,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ## Owed by the owner
 
+- Apply the merge's new migrations to the hosted database (`supabase db push`): `20261209000000` through `20261209001800`, nineteen files.
+- Set the hosted Supabase Magic Link and Invite email templates to show the 8-digit code only, with no link.
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
 - A Gemini key with paid quota in `.env.local`: the current one is refused (HTTP 429) on every auditor call, so no live run can score a case.
