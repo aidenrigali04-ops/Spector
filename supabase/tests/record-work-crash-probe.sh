@@ -31,7 +31,7 @@ probe() {
 
 docker exec "$c" psql -U postgres -X -A -t -c "select extname || ' ' || extversion from pg_extension order by 1" 2>&1 | tr '\n' ' '
 echo
-for g in plpgsql_check.mode plpgsql_check.profiler pgaudit.log auto_explain.log_min_duration plan_filter.statement_cost_limit; do
+for g in shared_preload_libraries session_preload_libraries plpgsql_check.mode plpgsql_check.profiler pgaudit.log auto_explain.log_min_duration plan_filter.statement_cost_limit; do
   printf '%s = ' "$g"; docker exec "$c" psql -U postgres -X -A -t -c "show $g" 2>&1 | head -n 1
 done
 
@@ -44,4 +44,15 @@ probe "C  errors inside record_work as the server, then the member's call" "$SER
 probe "D  server errors, refused insert, then the call, extended (the CI order)" "$SERVER_ERRORS $AS_MEMBER $INSERT rollback; $AS_MEMBER
 $CALL \\bind \\g
 rollback;"
+# Since 20261207500000 members may execute record_work and it refuses them itself, so A-D should stay alive.
+# E-G ask whether ANY call refused for a missing EXECUTE grant crashes the image (public.rls_auto_enable, which
+# hosted projects expose over /rest/v1/rpc with EXECUTE revoked, is that shape).
+printf '%s\n' "create or replace function public.probe_denied_sql() returns int language sql as 'select 1';
+create or replace function public.probe_denied_plpgsql() returns int language plpgsql security definer set search_path = '' as 'begin return 1; end';
+revoke all on function public.probe_denied_sql() from public, anon, authenticated;
+revoke all on function public.probe_denied_plpgsql() from public, anon, authenticated;" | sql >/dev/null
+probe "E  member calls a denied plain sql function" "$AS_MEMBER select public.probe_denied_sql(); rollback;"
+probe "F  member calls a denied plpgsql security definer function" "$AS_MEMBER select public.probe_denied_plpgsql(); rollback;"
+probe "G  anon calls a denied plpgsql security definer function" "begin; set local role anon; select public.probe_denied_plpgsql(); rollback;"
+printf '%s\n' "drop function public.probe_denied_sql(); drop function public.probe_denied_plpgsql();" | sql >/dev/null
 exit 0

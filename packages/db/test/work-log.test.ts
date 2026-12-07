@@ -13,7 +13,7 @@ import {
   type SpectorDb,
   type WorkRecord,
 } from "../src";
-import { asUser, createTestDb, createUser, MIGRATIONS_DIR, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { asAnon, asUser, createTestDb, createUser, MIGRATIONS_DIR, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The AI work log (`ai_work_log`): one row per model call, append-only, firm-scoped. A member reads their own
@@ -139,6 +139,22 @@ describe("recording", () => {
       tx.query("select private.record_work(null, null, null, 'compose', 'top', 1, 1, 0, 9.99, 1, false, 'ok', now())"),
     );
     expect(await refused(viaFn)).toBe("42501");
+  });
+
+  it("the function itself refuses a member, even one who names their own firm, and an anonymous caller", async () => {
+    const call = "select private.record_work(null, null, null, 'compose', 'top', 1, 1, 0, 9.99, 1, false, 'ok', now())";
+    const ownFirm = asUser(pg, sam, async (tx) => {
+      await tx.query("select set_config('spector.firm_id', $1, true)", [firmId]);
+      return tx.query(call);
+    });
+    expect(await refused(ownFirm)).toBe("42501");
+    expect(await refused(asAnon(pg, (tx) => tx.query(call)))).toBe("42501");
+    // Refused in the body, not by a missing grant: a missing grant is the call that crashed the Supabase image.
+    const grants = await pg.query<{ member: boolean; anon: boolean }>(
+      `select has_function_privilege('authenticated', p.oid, 'execute') as member, has_function_privilege('anon', p.oid, 'execute') as anon
+       from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'private' and p.proname = 'record_work'`,
+    );
+    expect(grants.rows).toEqual([{ member: true, anon: true }]);
   });
 
   it("the server path writes only for a member of the firm, on a matter, chat or check they can use", async () => {
