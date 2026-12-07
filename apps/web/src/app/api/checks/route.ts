@@ -13,7 +13,6 @@ import {
   checksEnabled,
   DAILY_CAP_COPY,
   durableRunCounter,
-  memoryDailyRunCounter,
   NOT_FOUND_COPY,
   parseCheckRequest,
   PASTED_TEXT_NAME,
@@ -21,21 +20,23 @@ import {
   type DailyRunCounter,
 } from "@/lib/checks-server";
 import { ChecksEnv } from "@/lib/env";
+import { appRunCounter } from "@/lib/shared-stores";
 import { startVisitor } from "@/lib/visitor";
 import { citeCheckWorkflow } from "@/workflows/cite-check";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * The daily run cap: the durable counter when one is configured (Task 15, Supabase, per user), else an
- * in-memory count per server instance. The in-memory count is never relied on in production:
- * `checksEnabled` keeps checks off there until the durable counter exists.
+ * The daily run cap: the durable counter when one is configured (Task 15, Supabase, per user), else
+ * `appRunCounter`: the local firm database's count when it is on, otherwise an in-memory count per server
+ * instance. The in-memory count is never relied on in production: `checksEnabled` keeps checks off there
+ * until the durable counter exists.
  */
 let counter: { cap: number; counter: DailyRunCounter } | undefined;
 function dailyRuns(cap: number): DailyRunCounter {
   const durable = durableRunCounter(process.env);
   if (durable) return durable;
-  if (!counter || counter.cap !== cap) counter = { cap, counter: memoryDailyRunCounter(cap) };
+  if (!counter || counter.cap !== cap) counter = { cap, counter: appRunCounter(cap) };
   return counter.counter;
 }
 

@@ -15,6 +15,7 @@ import { fixtureModeEnabled } from "./checks-server";
 import { runWorkLog } from "./work-log";
 import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
+import { pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable, useAppSpendStore } from "./shared-stores";
 
 type Env = Record<string, string | undefined>;
 
@@ -102,15 +103,24 @@ export function createLiveSourceCache(env: Env = process.env): SourceCache {
 /** The process-wide live cache (one per cache directory, so in practice one). */
 const liveCaches = new Map<string, SourceCache>();
 
-/** The live cache for every step; the first use also prunes expired disk entries, in the background. */
+/**
+ * The live cache for every step; the first use also prunes expired entries, in the background. With
+ * SPECTOR_SOURCE_CACHE=database and the firm database on, memory in front of the database cache instead.
+ */
 function liveSourceCache(env: Env): SourceCache {
-  const dir = sourceCacheDir(env);
-  const id = dir ?? "memory";
+  const shared = sourceCacheQueryable(env);
+  const dir = shared ? null : sourceCacheDir(env);
+  const id = shared ? "database" : (dir ?? "memory");
   let cache = liveCaches.get(id);
   if (!cache) {
-    cache = createLiveSourceCache(env);
+    cache = sourceCacheFor(
+      shared,
+      () => new MemoryCache({ maxEntries: MEMORY_CACHE_ENTRIES, maxBytes: MEMORY_CACHE_BYTES }),
+      () => createLiveSourceCache(env),
+    );
     liveCaches.set(id, cache);
-    if (dir) new DiskCache(dir).prune().catch(() => undefined);
+    if (shared) pruneSharedSourceCache(shared);
+    else if (dir) new DiskCache(dir).prune().catch(() => undefined);
   }
   return cache;
 }
@@ -196,6 +206,8 @@ export async function citeCheckDeps(
     };
   }
   const token = env.COURTLISTENER_API_TOKEN?.trim();
+  // Live model calls reserve in the spend ledger SPECTOR_SPEND_STORE chooses (the file ledger by default).
+  useAppSpendStore(env);
   return {
     ...base,
     today: ctx.today,
