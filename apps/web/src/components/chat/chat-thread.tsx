@@ -14,11 +14,12 @@ import { Button } from "@/components/ui/button";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";
+import { HIDE_SUMMARY_COPY, SHOW_SUMMARY_COPY, SUMMARIZED_NOTICE } from "@/lib/answer-settings-copy";
 import { peekHandOff, takeHandOff, useChat } from "@/lib/use-chat";
 import { emptyRunView, type CitationView, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
@@ -34,6 +35,10 @@ export interface ChatThreadProps {
   matter: { id: string; name: string } | null;
   /** Filed checks on the matter this member may read. */
   filedChecks: number;
+  /** What Spector reads in place of the older messages (C6); null when the chat isn't summarized. */
+  summary?: string | null;
+  /** The last summarized message's time (ISO). The summarized messages are the oldest, so the notice sits at the top. */
+  summaryThrough?: string | null;
   nav: NavFeatures;
 }
 
@@ -54,7 +59,7 @@ function threadView(turns: Turn[]): RunView {
  * every checked citation; the Document tab shows the document sent with the questions, while this page
  * holds it (Choice 5: its text is never stored).
  */
-export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }: ChatThreadProps) {
+export function ChatThread({ chatId, title, messages, matter, filedChecks, summary = null, summaryThrough = null, nav }: ChatThreadProps) {
   const initial = useMemo(() => turnsFromMessages(messages), [messages]);
   const chat = useChat(chatId, initial);
   const preview = usePreviewState("sources", null);
@@ -151,11 +156,14 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
               initialDocument: handed?.document ?? (handed?.ask?.document && "text" in handed.ask.document ? handed.ask.document : null),
               filedChecks,
               reads: true,
+              // Only a member reaches a chat.
+              remember: true,
             }}
           />
         }
         notice={notice}
       >
+        {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
         {chat.turns.map((turn) => (
           <ChatTurn
             key={turn.id}
@@ -171,6 +179,27 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
         ))}
       </ChatColumn>
     </AppFrame>
+  );
+}
+
+/** Above the older messages of a summarized chat: the notice, and the summary behind a toggle. */
+function SummaryNotice({ summary, through }: { summary: string; through: string | null }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="flex flex-col items-start gap-2" data-summary-through={through ?? undefined}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="text-small text-muted-foreground">{SUMMARIZED_NOTICE}</p>
+        <Button variant="ghost" size="sm" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+          {open ? HIDE_SUMMARY_COPY : SHOW_SUMMARY_COPY}
+        </Button>
+      </div>
+      {open ? (
+        <p id={id} className="max-w-prose rounded-control bg-muted px-4 py-3 text-small whitespace-pre-wrap">
+          {summary}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -101,6 +101,25 @@ describe("the slash menu", () => {
     expect(slashMatches("/rem")).toEqual([]);
   });
 
+  it("offers /remember only where it is allowed (a member's chat, C6)", () => {
+    expect(slashMatches("/", { remember: true }).map((c) => c.name)).toEqual(["/cite-check", "/remember"]);
+    expect(slashMatches("/rem", { remember: true }).map((c) => c.id)).toEqual(["remember"]);
+    expect(slashMatches("/rem", { remember: false })).toEqual([]);
+    // Once text follows the command it is a message, not a menu query.
+    expect(slashMatches("/remember the client prefers email", { remember: true })).toEqual([]);
+    const allowed = reduce([{ type: "input", value: "/rem" }], { ...INITIAL_COMPOSER, remember: true });
+    expect(allowed.menu.open).toBe(true);
+    expect(reduce([{ type: "input", value: "/rem" }]).menu.open).toBe(false);
+  });
+
+  it("sends '/remember <text>' as typed, as a chat message", () => {
+    const s = reduce([{ type: "input", value: "/remember the client prefers email" }], { ...INITIAL_COMPOSER, remember: true });
+    expect(submission(s, { chatOn: true })).toEqual({
+      kind: "ask",
+      ask: { text: "/remember the client prefers email", mode: "quick", document: null, matterId: null },
+    });
+  });
+
   it("opens on '/', filters as you type, and closes when nothing matches", () => {
     let s = reduce([{ type: "input", value: "/" }]);
     expect(s.menu.open).toBe(true);

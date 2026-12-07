@@ -47,17 +47,25 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { id: "remember", name: "/remember", description: "Remember this for later answers" },
 ];
 
-/** Commands that do something yet; the menu offers only these ("only what works is shown"). /remember is wired in C6. */
+/** Commands that do something yet; the menu offers only these ("only what works is shown"). */
 const WIRED_COMMANDS: ReadonlySet<string> = new Set(["cite-check"]);
+/** Offered only where it works: a signed-in member's chat (C6). */
+const MEMBER_CHAT_COMMANDS: ReadonlySet<string> = new Set(["remember"]);
 
 const SLASH_QUERY = /^\/(\S*)$/;
 
+export interface SlashOptions {
+  /** `/remember` works here (a member's chat). Default false. */
+  remember?: boolean;
+}
+
 /** The commands matching the input, when the input is a slash command being typed; else none. */
-export function slashMatches(input: string): SlashCommand[] {
+export function slashMatches(input: string, opts: SlashOptions = {}): SlashCommand[] {
   const query = SLASH_QUERY.exec(input)?.[1];
   if (query === undefined) return [];
   const q = query.toLowerCase();
-  return SLASH_COMMANDS.filter((c) => WIRED_COMMANDS.has(c.id)).filter(
+  const offered = (c: SlashCommand) => WIRED_COMMANDS.has(c.id) || (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id));
+  return SLASH_COMMANDS.filter(offered).filter(
     (c) => c.id.startsWith(q) || c.description.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)),
   );
 }
@@ -127,6 +135,8 @@ export interface ComposerState {
   announcement: string | null;
   /** For chip ids. */
   nextId: number;
+  /** The slash menu offers `/remember` (a member's chat). */
+  remember: boolean;
 }
 
 export const INITIAL_COMPOSER: ComposerState = {
@@ -139,6 +149,7 @@ export const INITIAL_COMPOSER: ComposerState = {
   lastSent: null,
   announcement: null,
   nextId: 1,
+  remember: false,
 };
 
 /**
@@ -171,7 +182,7 @@ export type ComposerAction =
 
 function withInput(state: ComposerState, value: string): ComposerState {
   const dismissed = state.menu.dismissed === value ? value : null;
-  const open = dismissed === null && slashMatches(value).length > 0;
+  const open = dismissed === null && slashMatches(value, state).length > 0;
   return { ...state, input: value, menu: { open, active: 0, dismissed }, message: null, announcement: null };
 }
 
@@ -262,7 +273,7 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
     case "mode":
       return state.mode === action.mode ? state : { ...state, mode: action.mode };
     case "menuMove": {
-      const n = slashMatches(state.input).length;
+      const n = slashMatches(state.input, state).length;
       if (!state.menu.open || n === 0) return state;
       return { ...state, menu: { ...state.menu, active: (((state.menu.active + action.delta) % n) + n) % n } };
     }
@@ -311,7 +322,7 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
  */
 export function typedTextNotSent(state: ComposerState, chatOn = false): boolean {
   if (chatOn) return false;
-  return state.chips.some(isDocumentChip) && state.input.trim().length > 0 && slashMatches(state.input).length === 0;
+  return state.chips.some(isDocumentChip) && state.input.trim().length > 0 && slashMatches(state.input, state).length === 0;
 }
 
 export function canSend(state: ComposerState): boolean {
@@ -339,7 +350,7 @@ export interface ChatSubmitOptions {
 export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): Submission {
   const chip = documentChip(state);
   const text = state.input;
-  const asking = opts.chatOn === true && text.trim().length > 0 && slashMatches(text).length === 0;
+  const asking = opts.chatOn === true && text.trim().length > 0 && slashMatches(text, state).length === 0;
   if (asking && (chip || !briefPasteOffer(text))) {
     const document: ChatDocument | null = chip
       ? chip.kind === "file"

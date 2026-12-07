@@ -1,5 +1,6 @@
 "use client";
 
+import { LEGEND } from "@/components/firm/form-bits";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MODE_KEY } from "@/components/composer/composer";
@@ -12,7 +13,7 @@ import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import { Check } from "lucide-react";
 import { useId, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
-interface Option<T extends string> {
+export interface Option<T extends string> {
   value: T;
   label: string;
   /** A few words under the name. */
@@ -24,16 +25,19 @@ interface Option<T extends string> {
  * arrows that move and choose, wrapping at the ends. Each option is at least 44px tall; the chosen one is
  * told by a check and a blue border as well as its tint.
  */
-function RadioOptions<T extends string>({
+export function RadioOptions<T extends string>({
   legend,
   options,
   value,
   onChange,
+  showLegend = false,
 }: {
   legend: string;
   options: readonly Option<T>[];
   value: T;
   onChange: (next: T) => void;
+  /** Show the legend, for a group that shares its section with other fields. Default: read to screen readers only. */
+  showLegend?: boolean;
 }) {
   const id = useId();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -49,7 +53,7 @@ function RadioOptions<T extends string>({
 
   return (
     <fieldset role="radiogroup" className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-      <legend className="sr-only">{legend}</legend>
+      <legend className={showLegend ? LEGEND : "sr-only"}>{legend}</legend>
       {options.map((option, index) => {
         const selected = option.value === value;
         return (
@@ -88,7 +92,7 @@ function RadioOptions<T extends string>({
 }
 
 /** A settings section: a panel with its title (an h2 under the frame's h1) and what it is for. */
-function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+export function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <Card>
       <CardHeader>
@@ -141,14 +145,18 @@ const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
   { id: "mode", Section: ModeSection },
 ];
 
-/** Settings: this browser's choices. It needs no account and has no save button. */
-export function SettingsForm() {
+/**
+ * Settings: this browser's choices first (no account, no save button, they take effect as you make them),
+ * then `children`: the account's sections, which save with their own button (C6).
+ */
+export function SettingsForm({ children }: { children?: ReactNode }) {
   return (
     <PageBody>
       <PageIntro description="Your choices are kept in this browser and take effect as you make them." />
       {SECTIONS.map(({ id, Section }) => (
         <Section key={id} />
       ))}
+      {children}
     </PageBody>
   );
 }

@@ -32,6 +32,13 @@ export const MEMORY_FAILED_COPY = "This item couldn't be deleted. Please try aga
 /** A summarized chat, above the older messages. */
 export const SUMMARIZED_NOTICE = "Earlier messages are summarized for Spector.";
 export const SHOW_SUMMARY_COPY = "Show summary";
+export const HIDE_SUMMARY_COPY = "Hide summary";
+
+/** Announced (screen readers) after a save or a delete on Settings. */
+export const PREFERENCES_SAVED_COPY = "Answer settings saved.";
+export const MEMORY_DELETED_COPY = "Deleted from Remembered.";
+/** Settings couldn't read the member's answer settings or remembered items. */
+export const ANSWER_SETTINGS_LOAD_FAILED = "Couldn't load your answer settings.";
 
 /** Where a remembered item applies, as its row shows it. */
 export function memoryScope(item: { matterName: string | null }): string {

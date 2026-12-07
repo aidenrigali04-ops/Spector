@@ -50,7 +50,10 @@ afterEach(() => {
   push.mockReset();
 });
 
-function mount(messages: StoredMessage[], over: { matter?: { id: string; name: string } | null; chatId?: string; strict?: boolean } = {}) {
+function mount(
+  messages: StoredMessage[],
+  over: { matter?: { id: string; name: string } | null; chatId?: string; strict?: boolean; summary?: string | null; summaryThrough?: string | null } = {},
+) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -65,6 +68,8 @@ function mount(messages: StoredMessage[], over: { matter?: { id: string; name: s
           messages={messages}
           matter={over.matter ?? null}
           filedChecks={1}
+          summary={over.summary ?? null}
+          summaryThrough={over.summaryThrough ?? null}
           nav={{ checksOn: true, history: true, chatOn: true }}
         />
       </TooltipProvider>
@@ -262,5 +267,54 @@ describe("ChatThread, fact proposals (C5 screens)", () => {
     const turn = document.querySelector("[data-testid=chat-turn]")!;
     expect(turn.textContent).toContain("Add to the fact sheet?");
     expect(turn.textContent).toContain("Lease ends: 31 March 2027");
+  });
+});
+
+describe("ChatThread, a summarized chat (C6 screens)", () => {
+  const Q = (id: string, text: string): StoredMessage => ({ id, role: "user", content: { text, slash: null, mode: "quick", document: null } });
+  const A = (id: string): StoredMessage => ({ id, role: "assistant", content: { kind: "clarify", question: "Which court?" } });
+  const button = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+
+  it("says nothing about a summary when the chat has none", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1")]);
+    expect(document.body.textContent).not.toContain("Earlier messages are summarized for Spector.");
+    expect(button("Show summary")).toBeUndefined();
+  });
+
+  it("shows the notice above the older messages, and Show summary reveals and hides the summary", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1"), Q("u2", "Second?"), A("a2")], {
+      summary: "The member asked about the lease term.",
+      summaryThrough: "2026-12-06T10:00:00.000000Z",
+    });
+    const notice = [...document.querySelectorAll("p")].find((p) => p.textContent === "Earlier messages are summarized for Spector.")!;
+    expect(notice).toBeDefined();
+    const firstTurn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(notice.compareDocumentPosition(firstTurn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.body.textContent).not.toContain("The member asked about the lease term.");
+    const show = button("Show summary")!;
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    act(() => show.click());
+    expect(document.body.textContent).toContain("The member asked about the lease term.");
+    const hide = button("Hide summary")!;
+    expect(hide).toBe(show);
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(hide.getAttribute("aria-controls")!)!.textContent).toBe("The member asked about the lease term.");
+    act(() => hide.click());
+    expect(document.body.textContent).not.toContain("The member asked about the lease term.");
+    expect(button("Show summary")).toBeDefined();
+  });
+
+  it("offers /remember in the chat's slash menu", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1")]);
+    const el = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => {
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "/rem");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["/rememberRemember this for later answers"]);
   });
 });

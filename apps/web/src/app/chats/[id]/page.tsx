@@ -51,6 +51,8 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         messages={chat.messages.map((m) => (m.role === "user" ? { id: m.id, role: m.role, content: m.content } : { id: m.id, role: m.role, content: m.content }))}
         matter={chat.matterId && chat.matterName ? { id: chat.matterId, name: chat.matterName } : null}
         filedChecks={context?.checks.length ?? 0}
+        summary={chat.summary}
+        summaryThrough={chat.summaryThrough}
         nav={navFeatures(env)}
       />
     </MemberProvider>

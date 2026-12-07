@@ -269,6 +269,39 @@ describe("the slash menu", () => {
   });
 });
 
+describe("/remember (C6)", () => {
+  const options = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((o) => o.textContent);
+
+  it("isn't offered outside a member's chat: on the first screen, or with chat on but /remember off", () => {
+    mount();
+    type("/");
+    expect(options()).toEqual(["/cite-checkCheck the citations in this draft"]);
+    act(() => root!.unmount());
+    root = undefined;
+    document.body.innerHTML = "";
+    mount({ chat: { onAsk: vi.fn(async () => true) } });
+    type("/rem");
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("in a member's chat it is offered; picking it leaves '/remember ' to finish, and Enter sends it as typed", async () => {
+    const onAsk = vi.fn(async () => true);
+    mount({ chat: { onAsk, remember: true, reads: true } });
+    type("/");
+    expect(options()).toEqual(["/cite-checkCheck the citations in this draft", "/rememberRemember this for later answers"]);
+    type("/rem");
+    expect(options()).toEqual(["/rememberRemember this for later answers"]);
+    press("Enter");
+    expect(field().value).toBe("/remember ");
+    expect(field().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(field());
+    type("/remember the client prefers email");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith({ text: "/remember the client prefers email", mode: "quick", document: null, matterId: null });
+  });
+});
+
 describe("sending", () => {
   it("Enter sends and Shift+Enter doesn't", async () => {
     const { onStart } = mount();

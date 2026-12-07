@@ -18,15 +18,22 @@ export function SignInPrompt({ area, nav }: { area: string; nav?: NavFeatures })
     <PageFrame title={area} nav={nav}>
       <PageBody className="items-start">
         <p className="text-body">{signInToUse(area)}</p>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="lg" className="px-4 text-small">
-            <Link href="/sign-in">Sign in</Link>
-          </Button>
-          <Button asChild variant="outline" size="lg" className="px-4 text-small">
-            <Link href="/sign-up">Create account</Link>
-          </Button>
-        </div>
+        <SignInActions />
       </PageBody>
     </PageFrame>
+  );
+}
+
+/** The ways in: Sign in (the page's primary action) and Create account. */
+export function SignInActions() {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button asChild size="lg" className="px-4 text-small">
+        <Link href="/sign-in">Sign in</Link>
+      </Button>
+      <Button asChild variant="outline" size="lg" className="px-4 text-small">
+        <Link href="/sign-up">Create account</Link>
+      </Button>
+    </div>
   );
 }

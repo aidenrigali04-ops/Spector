@@ -87,11 +87,14 @@ export interface ComposerChat {
    * Quick") instead of "In context: …". Left out on the first screen. Nothing is added inside the form.
    */
   reads?: boolean;
+  /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
+  remember?: boolean;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
 function initWithChat(storedMode: string, chat: ComposerChat | undefined): ComposerState {
   let state = initComposer(storedMode);
+  if (chat?.remember) state = { ...state, remember: true };
   if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
   if (chat?.initialDocument) state = { ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }), announcement: null };
   return state;
@@ -122,7 +125,7 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
     if (parsed.success) dispatch({ type: "mode", mode: parsed.data });
   }, [storedMode]);
 
-  const matches = slashMatches(state.input);
+  const matches = slashMatches(state.input, state);
   const menuOpen = state.menu.open && matches.length > 0;
   const active = matches[Math.min(state.menu.active, matches.length - 1)];
   const sendable = canSend(state) && !starting;
@@ -167,6 +170,10 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
       case "cite-check":
         if (state.chips.length > 0) void run(submission({ ...state, input: "" }));
         else dispatch({ type: "needDocument" });
+        break;
+      case "remember":
+        // What to remember is typed after the command; the menu stays closed once a space follows it.
+        dispatch({ type: "input", value: `${command.name} ` });
         break;
     }
   }
