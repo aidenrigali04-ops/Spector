@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { authCookieOptions } from "./auth-cookies";
 import { hostedDbAsked } from "./env";
 
@@ -31,6 +32,9 @@ export async function supabaseForRequest(env: Env = process.env): Promise<Supaba
   const keys = supabaseAuthOn(env) ? supabaseAuthKeys(env) : null;
   if (!keys) return null;
   const jar = await cookies();
+  // Request-time only: Supabase's client reads the clock as it loads the session, which cacheComponents refuses
+  // while prerendering (production: "Route /matters ... unstable value Date.now()", 2026-12-07).
+  await connection();
   return createServerClient(keys.url, keys.key, {
     cookieOptions: authCookieOptions(env),
     cookies: {
