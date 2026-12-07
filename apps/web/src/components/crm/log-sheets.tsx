@@ -568,7 +568,7 @@ function LogForm({
 }
 
 /** Under When: what's wrong, or, when this browser keeps other time, whose clock it is. */
-function WhenNote({ id, error, timeZone }: { id: string; error?: string; timeZone: string }) {
+export function WhenNote({ id, error, timeZone }: { id: string; error?: string; timeZone: string }) {
   if (error) {
     return (
       <p id={id} className="mt-1.5 text-xs text-danger">
@@ -584,7 +584,7 @@ function WhenNote({ id, error, timeZone }: { id: string; error?: string; timeZon
 /* ───────────────────────────── a card's menu ───────────────────────────── */
 
 /** Shown on a card's hover and focus, and always where there's no hover. */
-const ON_CARD_HOVER =
+export const ON_CARD_HOVER =
   "opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100";
 
 /** A timeline card's ⋯: Pin to top or Unpin, Edit and Delete, as the person may. */

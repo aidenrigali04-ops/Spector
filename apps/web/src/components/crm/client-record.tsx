@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import type { PropertyValue } from "@specter/core";
-import { CalendarDays, ChevronDown, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronDown, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -30,8 +30,9 @@ import {
   useAnnounceSaved,
   type PropertyChoices,
 } from "./properties";
-import { ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
+import { ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { RecordActivities } from "./record-activities";
+import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineCard } from "./timeline";
 
 /*
@@ -75,6 +76,9 @@ export function ClientRecordView({
     },
   };
 
+  // What a task made here is on, and the matters its About offers.
+  const taskContext: TaskContext = { target: { object: "client", id: client.id }, subject: client.name, matters: logChoices.matters };
+
   return (
     <RecordAnnouncer>
     <ActivityProvider
@@ -84,9 +88,10 @@ export function ClientRecordView({
       timeZone={timeZone}
       onChanged={reread}
     >
+    <TaskProvider members={logChoices.members} viewerId={logChoices.viewerId} timeZone={timeZone} onChanged={reread}>
     <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="scroll-quiet shrink-0 border-line lg:w-[300px] lg:overflow-y-auto lg:border-r">
-        <Identity client={client} choices={known} timeZone={timeZone} onSaved={reread} />
+        <Identity client={client} choices={known} timeZone={timeZone} taskContext={taskContext} onSaved={reread} />
         <Section title="About this client">
           <About client={client} choices={known} timeZone={timeZone} onSaved={reread} />
         </Section>
@@ -105,7 +110,7 @@ export function ClientRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
-            <Overview record={record} now={now} timeZone={timeZone} onAllActivity={() => setTab("activities")} />
+            <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
           </TabPanel>
           <TabPanel value="activities" className="pt-5">
             <RecordActivities
@@ -124,6 +129,7 @@ export function ClientRecordView({
 
       <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
     </div>
+    </TaskProvider>
     </ActivityProvider>
     </RecordAnnouncer>
   );
@@ -131,10 +137,23 @@ export function ClientRecordView({
 
 /* ───────────────────────────── left: who the client is ───────────────────────────── */
 
-function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail; choices: PropertyChoices; timeZone: string; onSaved: () => void }) {
+function Identity({
+  client,
+  choices,
+  timeZone,
+  taskContext,
+  onSaved,
+}: {
+  client: ClientDetail;
+  choices: PropertyChoices;
+  timeZone: string;
+  taskContext: TaskContext;
+  onSaved: () => void;
+}) {
   const listHref = useClientListHref();
   const { startChat } = useShell();
   const log = useActivityActions()?.log;
+  const tasks = useTaskActions();
   const trigger = useRef<HTMLButtonElement>(null);
   const nameDef = propertyDef("client", "name");
   const rename = useInlineSave({ object: "client", id: client.id, property: "name", value: client.name, trigger, onSaved });
@@ -205,13 +224,15 @@ function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail
       <ContactLines client={client} className="mt-3" />
 
       {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
-          from the sheet; Email stays a mail link until Messages can write one. */}
-      <div className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
+          from the sheet; Email stays a mail link until Messages can write one. Six share 268px, so
+          each label is one short word: "New chat" beside "Meeting" read as "MeetingNew chat". */}
+      <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
         <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
         <QuickAction Icon={Mail} label="Email" href={client.email ? `mailto:${client.email}` : undefined} unavailable="No email on file" />
         <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+        <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
         <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-        <QuickAction Icon={MessageSquarePlus} label="New chat" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])} />
+        <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])} />
       </div>
     </header>
   );
@@ -350,16 +371,31 @@ function Highlight({ label, children }: { label: string; children: React.ReactNo
   );
 }
 
-function SubHeading({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+function SubHeading({ id, children, action }: { id?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-2 flex items-center justify-between gap-3">
-      <h2 className="text-sm font-semibold text-ink">{children}</h2>
+      <h2 id={id} className="text-sm font-semibold text-ink">
+        {children}
+      </h2>
       {action}
     </div>
   );
 }
 
-function Overview({ record, now, timeZone, onAllActivity }: { record: ClientRecord; now: string; timeZone: string; onAllActivity: () => void }) {
+function Overview({
+  record,
+  now,
+  timeZone,
+  taskContext,
+  onAllActivity,
+}: {
+  record: ClientRecord;
+  now: string;
+  timeZone: string;
+  taskContext: TaskContext;
+  onAllActivity: () => void;
+}) {
+  const upcomingId = useId();
   const at = new Date(now);
   const { client, upcoming, timeline, pinned } = record;
   const hidden = useActivityActions()?.hidden;
@@ -386,18 +422,16 @@ function Overview({ record, now, timeZone, onAllActivity }: { record: ClientReco
         </Highlight>
       </dl>
 
-      <div>
-        <SubHeading>Upcoming</SubHeading>
-        {upcoming.length ? (
-          <ul className="divide-y divide-line rounded-md border border-line">
-            {upcoming.map((t) => (
-              <UpcomingTask key={t.id} task={t} now={at} timeZone={timeZone} />
-            ))}
-          </ul>
-        ) : (
-          <p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">No open tasks for this client.</p>
-        )}
-      </div>
+      <section aria-labelledby={upcomingId}>
+        <SubHeading id={upcomingId}>Upcoming</SubHeading>
+        <UpcomingTasks
+          tasks={upcoming}
+          now={at}
+          timeZone={timeZone}
+          context={taskContext}
+          empty={<p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">No open tasks for this client.</p>}
+        />
+      </section>
 
       <div>
         <SubHeading

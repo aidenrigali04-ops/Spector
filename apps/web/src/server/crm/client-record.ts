@@ -56,8 +56,12 @@ export interface PersonSummary {
 export interface TaskItem {
   id: string;
   title: string;
+  notes: string | null;
   dueAt: string | null;
+  remindAt: string | null;
+  assigneeId: string;
   assigneeName: string | null;
+  matterId: string | null;
   matterNumber: string | null;
 }
 
@@ -110,7 +114,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     // Open tasks: the finished ones are on the timeline.
     supabase
       .from("tasks")
-      .select("id, title, due_at, assignee_id, matter_id")
+      .select("id, title, notes, due_at, remind_at, assignee_id, matter_id")
       .eq("workspace_id", firm)
       .eq("client_id", id)
       .is("deleted_at", null)
@@ -184,7 +188,17 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       .sort((x, y) => contactRank(x.roles) - contactRank(y.roles)),
     upcoming: (tasks.data ?? [])
       .sort((x, y) => (x.due_at ?? "9999").localeCompare(y.due_at ?? "9999"))
-      .map((t) => ({ id: t.id, title: t.title, dueAt: t.due_at, assigneeName: nameOf(t.assignee_id), matterNumber: matterNumber(t.matter_id) })),
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        notes: t.notes,
+        dueAt: t.due_at,
+        remindAt: t.remind_at,
+        assigneeId: t.assignee_id,
+        assigneeName: nameOf(t.assignee_id),
+        matterId: t.matter_id,
+        matterNumber: matterNumber(t.matter_id),
+      })),
     timeline: firstPage.items,
     timelineNext: firstPage.next,
     pinned,

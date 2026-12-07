@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
+import { ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useSyncExternalStore } from "react";
 import type { ClientSummary } from "@/server/crm/client-record";
@@ -8,7 +8,8 @@ import { useShell } from "../shell/shell-context";
 import { Avatar, Badge, Button, buttonClass, Monogram, Skeleton } from "../ui";
 import { EmptyCell, TimeCell } from "./cells";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
-import { Consent, ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
+import { Consent, ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
+import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineCard } from "./timeline";
 
 /*
@@ -141,7 +142,9 @@ function Summary({ summary }: { summary: ClientSummary }) {
       // The list beside it keeps its rows where they are; the preview reads itself again.
       onChanged={() => reread(client.id)}
     >
-      <SummaryBody summary={summary} />
+      <TaskProvider members={summary.choices.members} viewerId={summary.choices.viewerId} timeZone={summary.timeZone} onChanged={() => reread(client.id)}>
+        <SummaryBody summary={summary} />
+      </TaskProvider>
     </ActivityProvider>
   );
 }
@@ -149,7 +152,9 @@ function Summary({ summary }: { summary: ClientSummary }) {
 function SummaryBody({ summary }: { summary: ClientSummary }) {
   const { startChat } = useShell();
   const actions = useActivityActions();
+  const tasks = useTaskActions();
   const { client, timeZone } = summary;
+  const taskContext: TaskContext = { target: { object: "client", id: client.id }, subject: client.name, matters: summary.choices.matters };
   const now = new Date(summary.asOf);
   const record = `/clients/${client.id}`;
   const recent = summary.recent.filter((i) => !actions?.hidden.has(itemKey(i)));
@@ -183,6 +188,10 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
             <Phone aria-hidden />
             Log call
           </Button>
+          <Button size="sm" onClick={(e) => tasks?.create(taskContext, e.currentTarget)}>
+            <ListTodo aria-hidden />
+            Task
+          </Button>
           <Button size="sm" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])}>
             <MessageSquarePlus aria-hidden />
             New chat
@@ -205,15 +214,7 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
       </dl>
 
       <Block title="Upcoming" count={summary.upcomingCount} more={more(summary.upcomingCount, summary.upcoming.length, "open tasks", record)}>
-        {summary.upcoming.length ? (
-          <ul className="divide-y divide-line rounded-md border border-line">
-            {summary.upcoming.map((t) => (
-              <UpcomingTask key={t.id} task={t} now={now} timeZone={timeZone} />
-            ))}
-          </ul>
-        ) : (
-          <Empty>No open tasks.</Empty>
-        )}
+        <UpcomingTasks tasks={summary.upcoming} now={now} timeZone={timeZone} context={taskContext} empty={<Empty>No open tasks.</Empty>} />
       </Block>
 
       <Block title="Matters" count={summary.matterCount} more={more(summary.matterCount, summary.matters.length, "matters", record)}>

@@ -2,11 +2,12 @@
 
 import { calendarDate, dueLabel, type ClientStatus } from "@specter/core";
 import { clsx } from "clsx";
-import { Check, Circle, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ClientDetail, ContactRole, MatterStatus, TaskItem, TimelineItem } from "@/server/crm/client-record";
 import { Avatar, Badge, Tip } from "../ui";
 import { EmptyCell } from "./cells";
+import { TaskCheck, TaskMenu, useTaskActions, useTaskChecks, type TaskContext } from "./task-sheet";
 
 /*
  * What a client's record and its preview beside the list say the same way: the words for kinds,
@@ -63,21 +64,93 @@ export function Consent({ value }: { value: boolean | null }) {
   );
 }
 
-/** An open task: what, for which matter, when it's due (in the firm's days) and whose it is. */
-export function UpcomingTask({ task, now, timeZone }: { task: TaskItem; now: Date; timeZone: string }) {
-  const due = task.dueAt ? dueLabel(new Date(task.dueAt), now, timeZone) : null;
+/** Soonest due first; no due date last, as the record reads them. */
+const byDue = (x: TaskItem, y: TaskItem) => (x.dueAt ?? "9999").localeCompare(y.dueAt ?? "9999");
+
+/** A record's open tasks, soonest due first; one checked off here stays, struck through (useTaskChecks). */
+export function UpcomingTasks({
+  tasks,
+  now,
+  timeZone,
+  context,
+  empty,
+}: {
+  tasks: TaskItem[];
+  now: Date;
+  timeZone: string;
+  context: TaskContext;
+  empty: React.ReactNode;
+}) {
+  const checks = useTaskChecks(tasks, false);
+  const shown = checks.rows.sort(byDue);
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
-      <Circle aria-hidden className="size-4 shrink-0 text-icon" />
-      <span className="min-w-0 flex-1 text-ink">{task.title}</span>
-      {task.matterNumber ? <Badge tone="outline">{task.matterNumber}</Badge> : null}
-      <span className={clsx("shrink-0 text-xs whitespace-nowrap", due?.overdue ? "font-medium text-warn" : "text-muted")}>{due ? due.text : "No due date"}</span>
-      {task.assigneeName ? (
-        <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted">
-          <Avatar name={task.assigneeName} size="xs" />
-          {task.assigneeName}
-        </span>
-      ) : null}
+    // A deleted task's list keeps the keyboard (see TaskProvider's remove), even once it's empty.
+    <div data-tasks-root tabIndex={-1} className="outline-none">
+      {shown.length ? (
+        <ul className="divide-y divide-line rounded-md border border-line">
+          {shown.map((t) => (
+            <UpcomingTask key={t.id} task={t} now={now} timeZone={timeZone} context={context} done={checks.isDone(t)} onToggle={(checked) => void checks.toggle(t, checked)} />
+          ))}
+        </ul>
+      ) : (
+        empty
+      )}
+    </div>
+  );
+}
+
+/** An open task: its check, what (opens it), for which matter, when it's due (the firm's days) and whose it is. */
+export function UpcomingTask({
+  task,
+  now,
+  timeZone,
+  context,
+  done,
+  onToggle,
+}: {
+  task: TaskItem;
+  now: Date;
+  timeZone: string;
+  context: TaskContext;
+  done: boolean;
+  onToggle: (checked: boolean) => void;
+}) {
+  const actions = useTaskActions();
+  const due = task.dueAt ? dueLabel(new Date(task.dueAt), now, timeZone) : null;
+  // The title has a line of its own and wraps there; when, matter and who sit beneath it, so a long
+  // title never squeezes them, and every row reads the same way at any width.
+  return (
+    <li className="group/card flex items-start gap-3 px-3 py-2.5 text-sm">
+      <TaskCheck checked={done} label={`Complete ${task.title}`} onCheckedChange={onToggle} disabled={!actions} className="mt-px" />
+      <div className="min-w-0 flex-1">
+        {actions ? (
+          <button
+            type="button"
+            onClick={(e) => actions.edit(task, context, e.currentTarget)}
+            className={clsx(
+              "max-w-full rounded-sm text-left break-words transition-colors duration-[var(--dur-fast)] hover:text-cta-ink hover:underline hover:underline-offset-2",
+              done ? "text-muted line-through" : "text-ink",
+            )}
+          >
+            {task.title}
+          </button>
+        ) : (
+          <p className="break-words text-ink">{task.title}</p>
+        )}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+          <span className={clsx("whitespace-nowrap", !done && due?.overdue && "font-medium text-warn")}>
+            {done ? "Completed" : due ? due.text : "No due date"}
+          </span>
+          {task.matterNumber ? <Badge tone="outline">{task.matterNumber}</Badge> : null}
+          {task.assigneeName ? (
+            <span className="flex items-center gap-1.5">
+              <Avatar name={task.assigneeName} size="xs" />
+              {task.assigneeName}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <TaskMenu task={task} context={context} />
     </li>
   );
 }

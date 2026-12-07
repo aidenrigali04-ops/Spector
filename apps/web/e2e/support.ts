@@ -92,19 +92,30 @@ export async function memberId(email: string): Promise<string> {
   return rows[0].id;
 }
 
-/** Hale & Ortiz LLP, the seeded firm. */
-async function firmId(): Promise<string> {
-  const rows = must(await admin().from("workspaces").select("id").eq("name", "Hale & Ortiz LLP"));
-  if (!rows[0]) throw new Error("Hale & Ortiz LLP isn't in the local database. Run pnpm db:seed.");
+/** The seeded firms, each with the member who makes a test's records there. */
+const FIRMS = {
+  "Hale & Ortiz LLP": "rachel.lee@haleortiz.example",
+  "Northgate Law PLLC": "avery.chen@northgatelaw.example",
+} as const;
+export type TestFirm = keyof typeof FIRMS;
+
+/** A seeded firm: Hale & Ortiz LLP (150 clients) unless another is named. */
+async function firmId(firm: TestFirm = "Hale & Ortiz LLP"): Promise<string> {
+  const rows = must(await admin().from("workspaces").select("id").eq("name", firm));
+  if (!rows[0]) throw new Error(`${firm} isn't in the local database. Run pnpm db:seed.`);
   return rows[0].id;
 }
 
-/** A client of the seeded firm, made for one test (remove it with deleteClientsNamed). */
+/**
+ * A client made for one test (remove it with deleteClientsNamed), at Hale & Ortiz unless another
+ * seeded firm is named. That firm's test member made it and is responsible for it.
+ */
 export async function createTestClient(
   name: string,
-  values: { status?: "lead" | "client" | "former"; practice_area?: string; phone?: string } = {},
+  values: { status?: "lead" | "client" | "former"; practice_area?: string; phone?: string; firm?: TestFirm } = {},
 ): Promise<string> {
-  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  const firm = values.firm ?? "Hale & Ortiz LLP";
+  const [workspace_id, owner] = await Promise.all([firmId(firm), memberId(FIRMS[firm])]);
   const rows = must(
     await admin()
       .from("clients")
@@ -115,8 +126,8 @@ export async function createTestClient(
         status: values.status ?? "client",
         practice_area: values.practice_area ?? null,
         phone: values.phone ?? null,
-        created_by: rachel,
-        responsible_id: rachel,
+        created_by: owner,
+        responsible_id: owner,
       })
       .select("id"),
   );
@@ -153,6 +164,44 @@ export async function activitiesOn(clientId: string) {
       .eq("client_id", clientId)
       .order("created_at"),
   );
+}
+
+/**
+ * An open task on a test client (deleteClientsNamed removes it with the client), assigned to the
+ * member with that email, or else to whoever made the client.
+ */
+export async function addTask(clientId: string, task: { title: string; dueAt: string | null; assignee?: string; matterId?: string }): Promise<string> {
+  const client = must(await admin().from("clients").select("workspace_id, created_by").eq("id", clientId))[0];
+  if (!client) throw new Error(`No client ${clientId}.`);
+  const assignee = task.assignee ? await memberId(task.assignee) : client.created_by;
+  const rows = must(
+    await admin()
+      .from("tasks")
+      .insert({
+        workspace_id: client.workspace_id,
+        title: task.title,
+        due_at: task.dueAt,
+        assignee_id: assignee,
+        client_id: clientId,
+        matter_id: task.matterId ?? null,
+        created_by: assignee,
+      })
+      .select("id"),
+  );
+  return rows[0]!.id;
+}
+
+/** A client's tasks, oldest first, deleted ones included; times as ISO strings, to compare. */
+export async function tasksOn(clientId: string) {
+  const rows = must(
+    await admin()
+      .from("tasks")
+      .select("title, notes, due_at, remind_at, assignee_id, matter_id, completed_at, completed_by, deleted_at")
+      .eq("client_id", clientId)
+      .order("created_at"),
+  );
+  const iso = (at: string | null) => (at ? new Date(at).toISOString() : null);
+  return rows.map((r) => ({ ...r, due_at: iso(r.due_at), remind_at: iso(r.remind_at), completed_at: iso(r.completed_at), deleted_at: iso(r.deleted_at) }));
 }
 
 /** The note pinned on a client, or null. */
