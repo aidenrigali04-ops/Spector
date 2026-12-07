@@ -1,12 +1,29 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { PROVIDER_MODELS } from "../profiles";
+import { estimateInputTokens, meteredCall, type AttemptUsage } from "../spend/meter";
+import type { SpendLedger } from "../spend/ledger";
 import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
 /** Models that accept server-side refusal fallbacks. Haiku 5.5 has none. */
 const FALLBACK_MODELS: ReadonlySet<string> = new Set([PROVIDER_MODELS.opus, PROVIDER_MODELS.sonnet]);
 
 type ParseFn = Anthropic["beta"]["messages"]["parse"];
+type ParsedResponse = Awaited<ReturnType<ParseFn>>;
+
+/** Billed usage: each attempt when the response lists them (a server-side fallback), else the totals. */
+function anthropicUsage(response: ParsedResponse): AttemptUsage[] {
+  const u = response.usage;
+  const tokens = (x: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) => ({
+    inputTokens: x.input_tokens,
+    outputTokens: x.output_tokens,
+    cacheReadTokens: x.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: x.cache_creation_input_tokens ?? 0,
+  });
+  const iterations = (u.iterations ?? []) as unknown as Array<Parameters<typeof tokens>[0] & { model?: string | null }>;
+  if (iterations.length === 0) return [tokens(u)];
+  return iterations.map((i) => ({ ...tokens(i), model: i.model ?? null }));
+}
 
 /**
  * Claude, called directly through the Anthropic SDK (PLAN.md §2): structured outputs, adaptive
@@ -15,10 +32,15 @@ type ParseFn = Anthropic["beta"]["messages"]["parse"];
  */
 export class AnthropicModel implements StructuredModel {
   readonly #parse: ParseFn;
+  readonly #spend: SpendLedger | undefined;
 
-  /** Pass a client in tests; production reads credentials from the environment. */
-  constructor(client: Pick<Anthropic, "beta"> = new Anthropic()) {
+  /**
+   * Pass a client in tests; production reads credentials from the environment. Every request goes through
+   * the spend ledger (`spend`, else the process ledger from SPECTOR_SPEND_CAP_USD): there is no way around it.
+   */
+  constructor(client: Pick<Anthropic, "beta"> = new Anthropic(), spend?: SpendLedger) {
     this.#parse = client.beta.messages.parse.bind(client.beta.messages) as ParseFn;
+    this.#spend = spend;
   }
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
@@ -27,25 +49,42 @@ export class AnthropicModel implements StructuredModel {
 
     const useFallbacks = FALLBACK_MODELS.has(binding.model);
 
+    const maxTokens = req.maxTokens ?? 16000;
     let response;
     try {
-      response = await this.#parse(
+      response = await meteredCall(
+        this.#spend,
         {
           model: binding.model,
-          max_tokens: req.maxTokens ?? 16000,
-          system: req.system.map((layer) => ({
-            type: "text" as const,
-            text: layer.text,
-            ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
-          })),
-          messages: [{ role: "user", content: req.user }],
-          thinking: { type: "adaptive" },
-          output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
-          ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+          estimate: {
+            inputTokens: estimateInputTokens(req),
+            outputTokens: maxTokens,
+            cacheWrite: req.system.some((l) => l.cache),
+            fallbackAttempts: useFallbacks ? 1 : 0,
+          },
+          ...(req.signal ? { signal: req.signal } : {}),
         },
-        { signal: req.signal },
+        () =>
+          this.#parse(
+            {
+              model: binding.model,
+              max_tokens: maxTokens,
+              system: req.system.map((layer) => ({
+                type: "text" as const,
+                text: layer.text,
+                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+              })),
+              messages: [{ role: "user", content: req.user }],
+              thinking: { type: "adaptive" },
+              output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
+              ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            },
+            { signal: req.signal },
+          ),
+        anthropicUsage,
       );
     } catch (err) {
+      if (err instanceof BrainError) throw err;
       throw new BrainError("Model request failed", "provider", { cause: err });
     }
 

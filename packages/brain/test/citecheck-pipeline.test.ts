@@ -21,7 +21,8 @@ import type { ClaimAudit } from "../src/contracts";
 import { MemorySink, RunEmitter } from "../src/events";
 import { findIdentityLeaks } from "../src/identity";
 import { FIXED_ROLES } from "../src/profiles";
-import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import { BrainError, publicErrorMessage, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import { SpendCapReached } from "../src/spend/errors";
 
 // ---------------------------------------------------------------------------------------------
 // Fixture sources: the recorded CAP and CourtListener answers for Brown v. Board of Education.
@@ -484,6 +485,20 @@ describe("runCiteCheck: failures stay with their citation", () => {
     // Other citations carry on.
     expect(badgeOf(events, "c1")).toBe("unverified");
     expect(checks(events, "c2").quote_fidelity!.outcome).toBe("fail");
+  });
+
+  it("a spend stop fails the whole run with a plain message, never one uncertain check", async () => {
+    const { deps } = makeDeps(BRIEF, {
+      auditor: () => {
+        throw new SpendCapReached("cap_reached", "The spend cap of $30.00 would be passed");
+      },
+    });
+    const events = await run(deps);
+    const last = events.at(-1)!;
+    expect(last.type).toBe("run_failed");
+    expect(last).toMatchObject({ error: publicErrorMessage(new SpendCapReached("cap_reached", "x")) });
+    expect(JSON.stringify(last)).not.toMatch(/\$30|cap of|claude|gemini|anthropic|google|opus|sonnet|haiku/i);
+    expect(events.some((e) => e.type === "run_completed")).toBe(false);
   });
 
   it("R30: a model check that throws a non-Brain error is uncertain", async () => {

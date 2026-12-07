@@ -1,4 +1,5 @@
 import type { CheckResult } from "@spector/core";
+import { SpendRefusal } from "../../spend/errors";
 import {
   findNegativeTreatment,
   OVERRULED_CURRENT_THROUGH,
@@ -210,7 +211,8 @@ async function classify(
     });
     return { treatment: data.treatment, reason: scrubIdentityLeaks(data.reason, "auto"), failed: false };
   } catch (err) {
-    if (err instanceof BrainError) {
+    // A spend stop is never one check's problem: it fails the run (pipeline.ts).
+    if (err instanceof BrainError && !(err instanceof SpendRefusal)) {
       return { treatment: "unclear", reason: "The excerpt couldn't be classified.", failed: true };
     }
     throw err;

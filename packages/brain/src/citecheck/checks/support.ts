@@ -1,4 +1,5 @@
 import type { CheckResult } from "@spector/core";
+import { SpendRefusal } from "../../spend/errors";
 import type { OpinionText } from "@spector/sources";
 import { propositionSupportCheck } from "../../calibrate";
 import { ClaimAudit } from "../../contracts";
@@ -87,7 +88,8 @@ export async function supportCheck(
       tiebreak = clean((await model.generate({ ...request, binding: FIXED_ROLES.tiebreaker })).data);
     }
   } catch (err) {
-    if (err instanceof BrainError) {
+    // A spend stop is never one check's problem: it fails the run (pipeline.ts).
+    if (err instanceof BrainError && !(err instanceof SpendRefusal)) {
       return uncertain(COULD_NOT_FINISH, audit ? "tiebreaker_model" : "auditor_model");
     }
     throw err;

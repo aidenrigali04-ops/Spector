@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { z } from "zod";
@@ -63,4 +64,10 @@ export function loadAll() {
     [...citeCheck, ...behavior].find((r) => r.file === file)?.errors.push(error);
   }
   return { citeCheck, behavior };
+}
+
+/** The fixed sample `--sample N` takes: the first N cases ordered by the SHA-256 of their id. */
+export function fixedSample<T extends { id: string }>(cases: readonly T[], n: number): T[] {
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  return [...cases].sort((a, b) => hash(a.id).localeCompare(hash(b.id))).slice(0, n);
 }

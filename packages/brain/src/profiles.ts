@@ -24,6 +24,57 @@ export const PROVIDER_MODELS = {
   geminiAuditor: "env:GEMINI_AUDITOR_MODEL",
 } as const;
 
+/** Price of one model in US dollars per million tokens. */
+export interface ModelPrice {
+  /** What the spend ledger records for this model: a tier name, never a provider model id. */
+  ledgerKey: "top" | "mid" | "small" | "auditor";
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+
+/**
+ * Prices beside the models they belong to, keyed like PROVIDER_MODELS, so a model added there without a price
+ * fails to typecheck. Owner-supplied (2026-12-06). Thinking is billed as output on both providers.
+ */
+export const MODEL_PRICES = {
+  opus: { ledgerKey: "top", inputPerMTok: 4, outputPerMTok: 20 },
+  sonnet: { ledgerKey: "mid", inputPerMTok: 2, outputPerMTok: 10 },
+  haiku: { ledgerKey: "small", inputPerMTok: 0.1, outputPerMTok: 0.5 },
+  geminiAuditor: { ledgerKey: "auditor", inputPerMTok: 3, outputPerMTok: 15 },
+} as const satisfies Record<keyof typeof PROVIDER_MODELS, ModelPrice>;
+
+/** Cache reads at 10% of the input price, cache writes (5-minute ephemeral cache) at 125%. */
+export const CACHE_READ_PRICE_FACTOR = 0.1;
+export const CACHE_WRITE_PRICE_FACTOR = 1.25;
+
+/** The price of a binding's model (a PROVIDER_MODELS value), or null: a model with no price must never run. */
+export function priceForModel(model: string): ModelPrice | null {
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => PROVIDER_MODELS[k] === model);
+  return key ? MODEL_PRICES[key] : null;
+}
+
+/**
+ * The price of a model a provider reports having served (a canonical id, possibly dated), or null. Used for
+ * server-side fallback attempts, whose model the request did not name.
+ */
+export function priceForServedModel(served: string): ModelPrice | null {
+  const exact = priceForModel(served);
+  if (exact) return exact;
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => {
+    const id: string = PROVIDER_MODELS[k];
+    return !id.startsWith("env:") && served.startsWith(`${id}-`);
+  });
+  return key ? MODEL_PRICES[key] : null;
+}
+
+/** The most expensive listed price: what an unknown served model is charged at, so it can't count as cheap. */
+export function highestModelPrice(): ModelPrice {
+  return Object.values(MODEL_PRICES).reduce<ModelPrice>(
+    (a, b) => (b.inputPerMTok + b.outputPerMTok > a.inputPerMTok + a.outputPerMTok ? b : a),
+    MODEL_PRICES.haiku,
+  );
+}
+
 /** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
   router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
