@@ -20,3 +20,17 @@ export function Meter({ label, value, max = 4, className }: { label: string; val
     </span>
   );
 }
+
+/**
+ * One thin bar in equal segments, e.g. one per citation in document order, each in its own colour class
+ * (`tone`); a segment with no tone shows the track. Read as one image: `label` says what the bar shows.
+ */
+export function SegmentedBar({ segments, label, className }: { segments: readonly { key: string; tone?: string }[]; label: string; className?: string }) {
+  return (
+    <div role="img" aria-label={label} className={cn("flex h-1.5 w-full overflow-hidden rounded-full", segments.length > 40 ? "gap-px" : "gap-0.5", className)}>
+      {segments.map((s) => (
+        <span key={s.key} className={cn("h-full min-w-0 flex-1 transition-colors motion-reduce:transition-none", s.tone ?? "bg-border")} />
+      ))}
+    </div>
+  );
+}

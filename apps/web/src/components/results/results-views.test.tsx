@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { NOT_A_CITATOR, reduceRun, type RunView } from "@spector/core";
+import { NOT_A_CITATOR, reduceRun, type RunEvent, type RunView } from "@spector/core";
 import { act, useEffect, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -57,8 +57,14 @@ const MIX: CiteSpec[] = [
   cite("g", "unchecked"),
 ];
 
+/** Each view's events, so the card gets the log its view came from. */
+const LOGS = new WeakMap<RunView, RunEvent[]>();
+
 function viewOf(specs: CiteSpec[], opts?: { failed?: boolean; running?: boolean }): RunView {
-  return reduceRun(runEvents(specs, opts));
+  const events = runEvents(specs, opts);
+  const view = reduceRun(events);
+  LOGS.set(view, events);
+  return view;
 }
 
 /** The results inside the real frame, as the home page has them. */
@@ -82,8 +88,8 @@ function Results({
   const card = (
     <AnswerCard
       view={view}
-      phase={view.status === "done" ? "done" : view.status === "failed" ? "incomplete" : "checking"}
-      statusText={view.status === "running" ? "Checking · 1 of 2 checked" : ""}
+      events={LOGS.get(view) ?? []}
+      phase={view.status === "done" ? "done" : view.status === "failed" ? "incomplete" : live ? "checking" : "reconnecting"}
     />
   );
   return (
@@ -169,7 +175,7 @@ describe("answer card", () => {
 
   it("shows progress while running, and no report button yet", () => {
     mount(<Results view={viewOf([cite("a", "verified"), cite("b", "pending")], { running: true })} />);
-    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe("Checking · 1 of 2 checked");
+    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe("Checking citations");
     expect(byText("Open the report")).toBeUndefined();
     expect(document.querySelector("#content")!.textContent).not.toContain(NOT_A_CITATOR);
   });

@@ -21,6 +21,7 @@
 import {
   AnthropicModel,
   GeminiModel,
+  auditorStandInEnabled,
   ModelRouter,
   parseSpendCap,
   runCiteCheck,
@@ -154,7 +155,12 @@ if (mode === "live") {
   if (savedRun) {
     run = savedRun;
     // One process per run, and the same cases it began with: otherwise a case could be paid for twice, or change.
-    const changed = run.changedSince(cases, allCases);
+    const standInNow = auditorStandInEnabled();
+    const changed =
+      run.changedSince(cases, allCases) ??
+      ((run.meta.auditorStandIn ?? false) !== standInNow
+        ? `the run began ${run.meta.auditorStandIn ? "with" : "without"} the auditor stand-in (SPECTOR_AUDITOR_STAND_IN) and this resume is ${standInNow ? "with" : "without"} it`
+        : null);
     if (changed) {
       console.error(`\nRefusing to resume run ${run.meta.runId}: ${changed}.`);
       process.exit(1);
@@ -214,11 +220,15 @@ if (mode === "live") {
       today: new Date().toISOString().slice(0, 10),
       sampleHash: casesHash(cases),
       datasetHash: casesHash(allCases),
+      ...(auditorStandInEnabled() ? { auditorStandIn: true } : {}),
     });
     run.lock();
     process.on("exit", () => run?.unlock());
   }
   console.log(`Run folder: ${run.dir}`);
+  if (run.meta.auditorStandIn) {
+    console.log("Test configuration: the auditor stand-in is on. The support auditor runs on the same model family as the tie-breaker; results are not the product's accuracy.");
+  }
   recorder = new SourceRecorder(run.sourcesDir, fetch);
   const token = process.env.COURTLISTENER_API_TOKEN?.trim();
   live = {
@@ -255,6 +265,7 @@ function writeLiveReport(stoppedReason: string | null): void {
     records: [...run.finished(), ...run.notScored()],
     sample: cases,
     stoppedReason,
+    auditorStandIn: run.meta.auditorStandIn ?? false,
     extraSpend: { earlierAttemptsUsd: run.earlierAttemptsUsd(), partlyDoneUsd: run.unfinishedUsd(), partlyDoneIds: run.unfinishedIds() },
   });
   run.writeReport(report, renderLiveMarkdown(report));
@@ -292,7 +303,7 @@ async function replay(saved: RunFolder, sample: CiteCheckCase[]): Promise<never>
     await server.stop();
   }
   const same = records.filter((r) => done.get(r.caseId)?.actualBadge === r.actualBadge).length;
-  const report = liveReport({ runId: `${saved.meta.runId} (replay)`, records, sample: replayed });
+  const report = liveReport({ runId: `${saved.meta.runId} (replay)`, records, sample: replayed, auditorStandIn: saved.meta.auditorStandIn ?? false });
   saved.writeReport(report, renderLiveMarkdown(report), "replay");
   const unanswered = [...models.values()].reduce((n, m) => n + m.misses, 0);
   console.log(`\nReplayed ${records.length} saved cases free: ${same} of ${records.length} got the badge the live run got.`);

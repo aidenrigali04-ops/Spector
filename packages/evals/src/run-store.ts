@@ -46,6 +46,8 @@ export interface RunMeta {
   /** Hashes of the sample's cases and of every cite-check case when the run began: a resume refuses a change. */
   sampleHash?: string;
   datasetHash?: string;
+  /** The run began with the auditor on the test stand-in; a resume must match, or one run would mix both. */
+  auditorStandIn?: boolean;
 }
 
 /** A stable hash of cases' full content, in order. */
@@ -260,6 +262,19 @@ export class RunFolder {
 
 const issueScope = new AsyncLocalStorage<Issue[]>();
 
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "unknown host";
+  }
+};
+
+const httpStatusOf = (err: unknown): number | null => {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" ? status : null;
+};
+
 /** Notes a failure against the case running in this async context (nothing outside one). */
 export function noteIssue(text: string, transient = true): void {
   const list = issueScope.getStore();
@@ -300,14 +315,50 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
  * gzipped body, citation lookups as per-citation hits. Credentials travel in headers and are never recorded.
  * `flush` writes the manifest and the lookup map; call it after each case.
  */
+/** How many times one request waits out a rate limit before the limit is noted against its case. */
+export const MAX_RATE_LIMIT_WAITS = 3;
+const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
+/** The timeout of a request sent after waiting out a limit (the caller's own has expired by then). */
+const AFTER_WAIT_TIMEOUT_MS = 30_000;
+const MAX_RATE_LIMIT_WAIT_MS = 120_000;
+
+/**
+ * How long a 429 asks the run to wait: a `wait_until` time in a JSON body (CourtListener; its docs spell it
+ * `wait_util`), else a Retry-After header, else a minute. One second is added, and the wait is capped.
+ */
+async function rateLimitWaitMs(res: Response): Promise<number> {
+  let until = Number.NaN;
+  try {
+    const body = (await res.clone().json()) as Record<string, unknown> | null;
+    const raw = body?.wait_until ?? body?.wait_util;
+    if (typeof raw === "string") until = Date.parse(raw);
+  } catch {
+    // Not JSON: fall through to the header.
+  }
+  if (!Number.isFinite(until)) {
+    const header = res.headers.get("retry-after");
+    const seconds = header === null ? Number.NaN : Number(header);
+    if (Number.isFinite(seconds)) until = Date.now() + seconds * 1000;
+    else if (header) until = Date.parse(header);
+  }
+  const ms = Number.isFinite(until) ? until - Date.now() + 1000 : DEFAULT_RATE_LIMIT_WAIT_MS;
+  return Math.min(Math.max(ms, 1000), MAX_RATE_LIMIT_WAIT_MS);
+}
+
 export class SourceRecorder {
   readonly #responses: FixtureManifest["responses"];
   readonly #lookup: Record<string, RawLookupHit>;
 
+  /** Per host: the time before which a rate-limited source asked not to be called again. */
+  readonly #blockedUntil = new Map<string, number>();
+  readonly #sleep: (ms: number) => Promise<void>;
+
   constructor(
     private readonly dir: string,
     private readonly inner: typeof fetch,
+    opts: { sleep?: (ms: number) => Promise<void> } = {},
   ) {
+    this.#sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     mkdirSync(join(dir, "bodies"), { recursive: true });
     const manifest = existsSync(`${dir}manifest.json`)
       ? (JSON.parse(readFileSync(`${dir}manifest.json`, "utf8")) as FixtureManifest)
@@ -319,16 +370,38 @@ export class SourceRecorder {
   }
 
   readonly fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    let res: Response;
-    try {
-      res = await this.inner(input, init);
-    } catch (err) {
-      noteIssue("a source did not answer");
-      throw err;
-    }
-    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429)`);
-    else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const host = hostOf(url);
+    // A source's rate limit is a wait, not an answer: a paid case must not be thrown away (or scored on a
+    // degraded look-up) because the run asked too fast. Every request to a limited host waits for the time the
+    // source names, then asks again; only a limit that outlasts the waits is noted against the case.
+    let res: Response;
+    let waited = false;
+    for (let waits = 0; ; waits++) {
+      const blocked = (this.#blockedUntil.get(host) ?? 0) - Date.now();
+      if (blocked > 0) {
+        await this.#sleep(blocked);
+        waited = true;
+      }
+      try {
+        // The caller's timeout was set before the wait and has run out by now: a request that waited gets a
+        // fresh one, or it would be aborted the moment it is sent.
+        res = await this.inner(
+          input instanceof Request ? input.clone() : input,
+          waited ? { ...init, signal: AbortSignal.timeout(AFTER_WAIT_TIMEOUT_MS) } : init,
+        );
+      } catch (err) {
+        noteIssue("a source did not answer");
+        throw err;
+      }
+      if (res.status !== 429 || waits >= MAX_RATE_LIMIT_WAITS) break;
+      const waitMs = await rateLimitWaitMs(res);
+      this.#blockedUntil.set(host, Math.max(this.#blockedUntil.get(host) ?? 0, Date.now() + waitMs));
+      console.log(`  ${host} is limiting requests: waiting ${Math.ceil(waitMs / 1000)}s, then asking again.`);
+    }
+    // The host says which source to wait for; it is a public legal source, never a secret.
+    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429, ${host})`);
+    else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const method = (init?.method ?? "GET").toUpperCase();
     try {
       if (CARRIES_SECRET.test(url)) return res;
@@ -419,7 +492,10 @@ export function meteredModel(caseId: string, inner: StructuredModel): MeteredMod
           // Only a provider failure (transport, overload) may pass next time; a refusal or bad output recurs.
           if (!(err instanceof SpendRefusal)) {
             const code = err instanceof BrainError ? err.code : "error";
-            noteIssue(`the ${stage} failed (${code})`, code === "provider" || code === "error");
+            // The HTTP status tells a quota or billing stop (429) from a rejected request (400) or a missing
+            // model (404). It names no key, provider or model.
+            const status = httpStatusOf(err instanceof BrainError ? err.cause : err);
+            noteIssue(`the ${stage} failed (${code}${status ? `, HTTP ${status}` : ""})`, code === "provider" || code === "error");
           }
           throw err;
         });

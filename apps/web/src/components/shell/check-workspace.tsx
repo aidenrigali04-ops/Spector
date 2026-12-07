@@ -15,7 +15,6 @@ import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
 import type { ChatAsk } from "@/lib/composer-state";
 import { handOff, startChat, type HandOff } from "@/lib/use-chat";
 import { reportText } from "@/lib/report";
-import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
@@ -193,7 +192,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             <AnswerCard
               view={session.view}
               phase={session.phase ?? "checking"}
-              statusText={runStatusText(session.view, "live", session.live)}
+              events={session.events}
               problem={
                 session.problem ? (
                   <div className="flex flex-col gap-2">

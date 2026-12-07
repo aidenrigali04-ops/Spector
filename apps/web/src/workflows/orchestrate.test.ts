@@ -158,6 +158,47 @@ describe("R32: replay-safe emission", () => {
   });
 });
 
+describe("a wait on a source's request limit", () => {
+  const T0 = Date.parse("2026-12-06T10:00:00.000Z");
+  const waiting = (retryAt: string, sleeps: Date[]) => {
+    let batches = 0;
+    let clock = T0;
+    return harness({
+      now: () => clock,
+      sleep: async (until) => {
+        sleeps.push(until);
+        clock = until.getTime();
+      },
+      checkBatch: async (_ctx, seq) => {
+        batches += 1;
+        const pendingTreatment = (batches === 1 ? [{ id: "c1", retryAt }] : []) as unknown as PendingTreatment[];
+        return ok(seq, events(seq, 1, 1), { pendingTreatment, settled: {} });
+      },
+      treatment: async (_ctx, seq) => ok(seq, events(seq, 1, 1), { pendingTreatment: [], settled: {} }),
+    });
+  };
+
+  it("says it is waiting, and until when, before it sleeps", async () => {
+    const sleeps: Date[] = [];
+    const h = waiting("2026-12-06T10:01:00.000Z", sleeps);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    const all = await read(h.stream);
+    const wait = all.find((e) => e.type === "source_waiting");
+    expect(wait).toMatchObject({ until: "2026-12-06T10:01:00.000Z", citations: 1, at: "2026-12-06T10:00:00.000Z" });
+    expect(sleeps.map((d) => d.toISOString())).toEqual(["2026-12-06T10:01:00.000Z"]);
+    // The seq stays monotonic around the extra event.
+    expect(all.map((e) => e.seq)).toEqual(all.map((_, i) => i));
+  });
+
+  it("does not hold the run when the source is limiting past the cap: no wait, no waiting event", async () => {
+    const sleeps: Date[] = [];
+    const h = waiting("2026-12-06T11:00:00.000Z", sleeps);
+    expect(await runCiteCheckSteps(INPUT, "wrun_1", h.steps)).toEqual({ status: "completed" });
+    expect(sleeps).toEqual([]);
+    expect((await read(h.stream)).some((e) => e.type === "source_waiting")).toBe(false);
+  });
+});
+
 describe("the terminal event is never dropped", () => {
   it("a stage that reports a failure ends the run with run_failed after everything written", async () => {
     const h = harness({ find: async () => ({ ok: false, error: "Spector is not fully configured yet." }) });

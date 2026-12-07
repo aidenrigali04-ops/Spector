@@ -190,6 +190,8 @@ export interface LiveReport {
   partial: boolean;
   total: number;
   stoppedReason: string | null;
+  /** The auditor ran on the test stand-in (same family as the tie-breaker): not the product's configuration. */
+  auditorStandIn: boolean;
   summary: {
     /** Counted (non-provisional) cases only: right of scored, and how many were not scored. */
     categories: Array<{ category: string; correct: number; scored: number; notScored: number }>;
@@ -223,6 +225,7 @@ export function liveReport(input: {
   /** The whole sample, finished or not. */
   sample: readonly CiteCheckCase[];
   stoppedReason?: string | null;
+  auditorStandIn?: boolean;
   generatedAt?: string;
   /** Spend not in `records`: earlier attempts of retried cases, and cases stopped part-way. */
   extraSpend?: { earlierAttemptsUsd?: number; partlyDoneUsd?: number; partlyDoneIds?: readonly string[] };
@@ -264,6 +267,7 @@ export function liveReport(input: {
     partial: input.sample.some((c) => !done.has(c.id)),
     total: input.sample.length,
     stoppedReason: input.stoppedReason ?? null,
+    auditorStandIn: input.auditorStandIn ?? false,
     summary: {
       categories: [...byCategory.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([category, c]) => ({ category, ...c })),
       scored: counted.filter((r) => r.scored).length,
@@ -305,6 +309,12 @@ export function renderLiveMarkdown(report: LiveReport): string {
   const s = report.summary;
   const lines: string[] = [`# Live eval run ${report.runId}`, "", `Generated ${report.generatedAt}.`, ""];
   const counts = `${s.notScored} not scored, ${s.provisional} provisional, ${s.notRun} not run`;
+  if (report.auditorStandIn) {
+    lines.push(
+      "**Test configuration: auditor stand-in.** The support auditor ran on a model from the same family as the tie-breaker, not on the second model family the product uses. These results show whether the pipeline works end to end and what a case costs. They are not the product's accuracy and must not be published or compared with a run on the product's configuration.",
+      "",
+    );
+  }
   if (report.partial) {
     lines.push(
       `**PARTIAL: ${s.scored} of ${report.total} cases scored** (${counts}). ${report.stoppedReason ? `The run ${report.stoppedReason}.` : ""} Resume it with \`--resume ${report.runId}\`: cases not run and cases not scored run again.`,

@@ -293,6 +293,18 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
 - The conversation prompts (version 2026-12-06.2) have not been run against a live model.
 
+### From the first live sample attempt (2026-12-06)
+
+- Two live sample runs scored 0 of 20 and spent $0.00. The auditor key answered HTTP 429 on every call, and CourtListener's limit of 60 look-ups a minute stopped the run two seconds in.
+- The preflight passes a key that can list models but has no quota to generate. It makes no billed call, so it cannot see this; a first-call check that costs under a cent would.
+- A live run now waits out a source's rate limit (up to three waits per request). The app itself does not wait on a look-up limit: a check started during one shows "CourtListener is limiting requests right now" and stays "Needs review".
+- CourtListener limited the run after about four look-ups. Why so few is not known; the run is slower for it.
+- A test-only switch, `SPECTOR_AUDITOR_STAND_IN=same-family`, runs the auditor on a model from the tie-breaker's family so a live test needs one key. It is refused in production. A run under it is marked at the top of its report: it shows the pipeline works and what a case costs, and is not the product's accuracy. The app's own copy still describes a second model family while the switch is on.
+- First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
+- CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
+- The product's real configuration (second-family auditor) has still never run live.
+- These fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
+
 ## Not started
 
 Left from the plans in progress:
@@ -315,6 +327,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
+- A Gemini key with paid quota in `.env.local`: the current one is refused (HTTP 429) on every auditor call, so no live run can score a case.
 - First customers, practice areas and launch states.
 - One licensed attorney to review templates, test labels and site pages.
 - A trademark search on the name.

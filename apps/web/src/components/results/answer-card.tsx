@@ -5,57 +5,93 @@ import { Card } from "@/components/ui/card";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
+import { buildTimeline, clockText, durationText, runStartedAt, runTotalMs, stepsSummary, type TimelineStep } from "@/lib/run-timeline";
 import type { RunPhase } from "@/lib/run-ui";
-import { NOT_A_CITATOR, type CitationView, type RunView } from "@spector/core";
+import { NOT_A_CITATOR, type CitationView, type RunEvent, type RunView } from "@spector/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { useId, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { ResultBadge } from "./result-badge";
 import { ATTENTION_SHOWN, attentionCitations, bottomLine, citationReason, resultStatus, shortCite } from "./results";
+import { ResultBar, ResultStripLine, RunTimeline, useNow, WorkingIcon } from "./run-timeline";
 
 /**
  * The answer to a check, in the chat column, in the plan's order:
- * 1. the bottom line (the card's most prominent element);
+ * 1. the bottom line (the card's most prominent element), then the count per result and the bar;
  * 2. what needs attention: up to three problems, most serious first, each opening its citation in the
  *    Sources tab, the rest under "More";
- * 3. one primary action, "Open the report" (the Document tab, with Sources and Steps beside it);
- * 4. the citator statement, muted.
- * While the run is going it shows its progress instead, and the Steps tab is the live view.
+ * 3. the steps, folded;
+ * 4. one primary action, "Open the report" (the Document tab, with Sources and Steps beside it);
+ * 5. the citator statement, muted.
+ * While the run is going the bottom line is "Checking citations" with the time so far, a line says what is
+ * happening now, and problems are listed as they arrive. The Steps tab is the full live view.
  */
 export function AnswerCard({
   view,
+  events,
   phase,
-  statusText,
   problem,
 }: {
   view: RunView;
+  /** The run's events so far, for its steps, its time and a wait on a source. */
+  events: readonly RunEvent[];
   phase: RunPhase;
-  /** The live status while the run goes, e.g. "Checking · 6 of 14 checked" (`runStatusText`). */
-  statusText: string;
   /** What went wrong and the way to retry, when the run stopped (the workspace builds it). */
   problem?: ReactNode;
 }) {
   const preview = usePreview();
   const over = phase === "done" || phase === "incomplete";
-  const problems = over ? attentionCitations(view) : [];
+  const problems = attentionCitations(view);
+  const timeline = useMemo(() => buildTimeline(events, view, phase), [events, view, phase]);
+  const now = useNow(!over);
+  const startedAt = runStartedAt(events);
+  const elapsed = over ? runTotalMs(events, view) : startedAt === null ? null : now - startedAt;
+  const placeholder = over ? null : timeline.steps.some((s) => s.id === "find_citations" && s.state !== "not_started") ? "Finding citations" : "Reading the document";
 
   return (
     <Card aria-label="Check results" role="region" className="gap-6 p-5">
-      <div className="flex flex-col gap-2">
-        <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
-          {over ? bottomLine(view, true) : statusText}
-        </p>
-        {!over ? (
-          <div>
-            <Button variant="link" size="sm" className="px-0" onClick={() => preview.show("steps", { user: true })}>
-              See the steps
-            </Button>
+      <div className="flex flex-col gap-3">
+        {over ? (
+          <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
+            {bottomLine(view, true)}
+          </p>
+        ) : (
+          <div className="flex items-center gap-3">
+            <p data-testid="bottom-line" className="flex min-w-0 flex-1 items-center gap-2 text-title font-medium tracking-headline">
+              <WorkingIcon moving={phase === "checking"} />
+              {phase === "reconnecting" ? "Reconnecting…" : "Checking citations"}
+            </p>
+            {elapsed !== null ? (
+              <span className="shrink-0 text-small text-muted-foreground tabular-nums" aria-label="Time so far" suppressHydrationWarning>
+                {clockText(elapsed)}
+              </span>
+            ) : null}
           </div>
+        )}
+        {over && view.citations.length === 0 ? null : (
+          <>
+            <ResultStripLine view={view} phase={phase} placeholder={placeholder} />
+            <ResultBar view={view} phase={phase} />
+          </>
+        )}
+        {timeline.activity && timeline.activity !== placeholder ? (
+          <p data-testid="activity" className="text-body text-muted-foreground">
+            {timeline.activity}
+          </p>
         ) : null}
       </div>
 
       {problem}
 
       {problems.length > 0 ? <Attention problems={problems} onOpen={preview.openCitation} /> : null}
+
+      {timeline.steps.length > 0 ? (
+        <StepsDisclosure
+          steps={timeline.steps}
+          moving={phase === "checking"}
+          summary={over ? (elapsed !== null ? `Finished in ${durationText(elapsed)}` : "") : stepsSummary(timeline.steps)}
+          onOpenFull={() => preview.show("steps", { user: true })}
+        />
+      ) : null}
 
       {over ? (
         <div className="flex flex-col items-start gap-3">
@@ -64,6 +100,50 @@ export function AnswerCard({
         </div>
       ) : null}
     </Card>
+  );
+}
+
+/** "Steps" folded inside the card: a summary beside it, the compact timeline under it, and the way to the full view. */
+function StepsDisclosure({
+  steps,
+  moving,
+  summary,
+  onOpenFull,
+}: {
+  steps: readonly TimelineStep[];
+  moving: boolean;
+  summary: string;
+  onOpenFull: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  return (
+    <section className="flex flex-col gap-3">
+      {/* The row bleeds 12px into the card's padding so its text lines up with the bottom line. */}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((o) => !o)}
+        className={cn(
+          "-mx-3 flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 text-left text-small transition-colors hover:bg-accent",
+          FOCUS_RING,
+          "focus-visible:outline-offset-[-2px]",
+        )}
+      >
+        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+        <span className="font-medium">Steps</span>
+        {summary ? <span className="ml-auto text-muted-foreground tabular-nums">{summary}</span> : null}
+      </button>
+      <div id={panelId} hidden={!open} className="flex flex-col gap-3">
+        <RunTimeline steps={steps} moving={moving} compact />
+        <div>
+          <Button variant="link" size="sm" className="px-0" onClick={onOpenFull}>
+            Open the full view
+          </Button>
+        </div>
+      </div>
+    </section>
   );
 }
 

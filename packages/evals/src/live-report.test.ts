@@ -89,6 +89,14 @@ describe("liveReport", () => {
   const sample = [...records.map((r) => kase(r.caseId, r.category, r.expectedBadge)), kase("m1", "misquote", "unverified")];
   const report = liveReport({ runId: "run-1", records, sample, stoppedReason: "stopped at the spend cap (x)" });
 
+  it("says so at the top when the auditor ran on the test stand-in, and says nothing otherwise", () => {
+    const standIn = renderLiveMarkdown(liveReport({ runId: "run-1", records, sample, auditorStandIn: true }));
+    expect(standIn).toContain("**Test configuration: auditor stand-in.**");
+    expect(standIn).toContain("must not be published");
+    expect(renderLiveMarkdown(report)).not.toContain("stand-in");
+    expect(report.auditorStandIn).toBe(false);
+  });
+
   it("is marked partial when the run stopped early", () => {
     expect(report).toMatchObject({ partial: true, total: 6, stoppedReason: "stopped at the spend cap (x)" });
     expect(renderLiveMarkdown(report)).toContain("PARTIAL: 4 of 6 cases scored");

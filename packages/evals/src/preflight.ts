@@ -1,4 +1,4 @@
-import { checkAnthropicAccess, checkGeminiAccess, defaultSpendLedger, type AccessCheck, type SpendStatus } from "@spector/brain";
+import { auditorStandInEnabled, checkAnthropicAccess, checkGeminiAccess, defaultSpendLedger, type AccessCheck, type SpendStatus } from "@spector/brain";
 import { findCapCase, lookupCitations, MemoryCache, type SourceDeps } from "@spector/sources";
 import { estimateLiveCost } from "./cost";
 import { MAX_ATTEMPTS } from "./live-report";
@@ -55,7 +55,12 @@ export async function preflight(cases: readonly CiteCheckCase[], deps: Preflight
 
   const lines = [
     await guarded("Anthropic credentials", deps.anthropic),
-    await guarded("Gemini credentials", deps.gemini),
+    // Under the test stand-in the second family's key is never used, so its check would only mislead.
+    await guarded("Gemini credentials", async () =>
+      auditorStandInEnabled(deps.env)
+        ? { ok: true, detail: "not used: the auditor stand-in is on (SPECTOR_AUDITOR_STAND_IN), a test configuration" }
+        : deps.gemini(),
+    ),
     await guarded("CourtListener", async () => {
       if (!token) return { ok: false, detail: "the API token is not set (COURTLISTENER_API_TOKEN)" };
       const r = await lookupCitations(KNOWN.cite, sources);

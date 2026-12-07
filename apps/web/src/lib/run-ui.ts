@@ -24,11 +24,11 @@ export interface LiveState {
 // ---------------------------------------------------------------------------------------------
 // Status
 
-/** "12 of 30 checked": a citation counts once it has a badge. Empty before any citation is found. */
+/** "12 of 30 citations checked": a citation counts once it has a badge. Empty before any citation is found. */
 export function progressText(view: RunView): string {
   const total = view.citations.length;
   if (total === 0) return "";
-  return `${total - view.counts.pending} of ${total} checked`;
+  return `${total - view.counts.pending} of ${total} ${total === 1 ? "citation" : "citations"} checked`;
 }
 
 const withProgress = (lead: string, view: RunView) => [lead, progressText(view)].filter(Boolean).join(" · ");

@@ -110,6 +110,29 @@ export const FIXED_ROLES = {
   treatmentClassifier: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
 } as const satisfies Record<string, ModelBinding>;
 
+/**
+ * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of the
+ * second model family, so a live test can run without the second family's key. It is a different model from the
+ * tie-breaker, but the same family: it loses "different training, different mistakes", so results under it
+ * describe a test configuration, never the product. Refused in production.
+ */
+export const AUDITOR_STAND_IN = { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "high" } as const satisfies ModelBinding;
+
+export function auditorStandInEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const value = env.SPECTOR_AUDITOR_STAND_IN?.trim();
+  if (!value) return false;
+  if (value !== "same-family") throw new Error('SPECTOR_AUDITOR_STAND_IN accepts only "same-family".');
+  if (env.NODE_ENV === "production" || env.VERCEL) {
+    throw new Error("SPECTOR_AUDITOR_STAND_IN is for test runs only and is refused in production.");
+  }
+  return true;
+}
+
+/** The binding the auditor role's calls are sent on: the second family, or the test stand-in. */
+export function auditorBinding(env: Record<string, string | undefined> = process.env): ModelBinding {
+  return auditorStandInEnabled(env) ? AUDITOR_STAND_IN : FIXED_ROLES.auditor;
+}
+
 export type Depth = "quick" | "standard" | "deep" | "deep_plus";
 
 export interface BrainProfile {

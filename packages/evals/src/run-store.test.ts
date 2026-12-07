@@ -5,7 +5,7 @@ import { AnthropicModel, FIXED_ROLES, SpendLedger } from "@spector/brain";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { FixtureFetch, loadFixtureStore } from "./fixture-fetch";
-import { casesHash, collectIssues, meteredModel, observedVerify, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, writeAtomic, type RecordedCall } from "./run-store";
+import { casesHash, collectIssues, MAX_RATE_LIMIT_WAITS, meteredModel, observedVerify, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, writeAtomic, type RecordedCall } from "./run-store";
 import { existsSync, readdirSync } from "node:fs";
 import type { CaseRecord } from "./live-report";
 
@@ -152,7 +152,8 @@ describe("outage notes", () => {
       if (url.endsWith("/gone")) throw new TypeError("fetch failed");
       return Response.json({});
     }) as typeof fetch;
-    const rec = new SourceRecorder(dir, live);
+    const slept: number[] = [];
+    const rec = new SourceRecorder(dir, live, { sleep: async (ms) => void slept.push(ms) });
     const { issues } = await collectIssues(async () => {
       await rec.fetch("https://x/ok");
       await rec.fetch("https://x/down");
@@ -161,10 +162,39 @@ describe("outage notes", () => {
     });
     expect(issues).toEqual([
       { text: "a source was unavailable (HTTP 503)", transient: true },
-      { text: "a source rate-limited the run (HTTP 429)", transient: true },
+      { text: "a source rate-limited the run (HTTP 429, x)", transient: true },
       { text: "a source did not answer", transient: true },
     ]);
     expect((await collectIssues(async () => rec.fetch("https://x/ok"))).issues).toEqual([]);
+    // The limit that was noted outlasted every wait.
+    expect(slept.length).toBeGreaterThanOrEqual(MAX_RATE_LIMIT_WAITS);
+  });
+
+  it("waits out a source's rate limit and asks again: a limit that clears is not held against the case", async () => {
+    const dir = `${mkdtempSync(join(tmpdir(), "spector-wait-"))}/`;
+    let calls = 0;
+    const expired = AbortSignal.abort();
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const live = (async (_url: unknown, init?: RequestInit) => {
+      calls += 1;
+      signals.push(init?.signal);
+      if (calls === 1) return Response.json({ error_message: "Too many requests", wait_until: new Date(Date.now() + 30_000).toISOString() }, { status: 429 });
+      return Response.json({ ok: true });
+    }) as typeof fetch;
+    const slept: number[] = [];
+    const rec = new SourceRecorder(dir, live, { sleep: async (ms) => void slept.push(ms) });
+    const { value, issues } = await collectIssues(async () => rec.fetch("https://y/lookup", { signal: expired }));
+    expect(value.status).toBe(200);
+    expect(issues).toEqual([]);
+    expect(calls).toBe(2);
+    // It waited for the time the source named (30s plus a second), not a guess.
+    expect(slept).toHaveLength(1);
+    expect(slept[0]).toBeGreaterThan(29_000);
+    expect(slept[0]).toBeLessThanOrEqual(31_000);
+    // The caller's timeout ran out during the wait: the second ask goes out on a fresh one, not the dead one.
+    expect(signals[0]).toBe(expired);
+    expect(signals[1]).not.toBe(expired);
+    expect(signals[1]?.aborted).toBe(false);
   });
 
   it("notes a model or reader failure, but not a spend refusal (a cap stop is handled apart)", async () => {
@@ -172,14 +202,17 @@ describe("outage notes", () => {
     const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
     const failing = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider"); } });
     const capped = meteredModel("c", { generate: async () => { throw new SpendCapReached("cap_reached", "x"); } });
+    const overQuota = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider", { cause: Object.assign(new Error("quota"), { status: 429 }) }); } });
     const verify = observedVerify({ extract: async () => { throw new Error("down"); }, documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => [] } as never);
     const { issues } = await collectIssues(async () => {
       await failing.generate(req).catch(() => undefined);
       await capped.generate(req).catch(() => undefined);
+      await overQuota.generate(req).catch(() => undefined);
       await verify.extract("t").catch(() => undefined);
     });
     expect(issues).toEqual([
       { text: "the treatment classifier failed (provider)", transient: true },
+      { text: "the treatment classifier failed (provider, HTTP 429)", transient: true },
       { text: "the reader service failed", transient: true },
     ]);
     // A refusal or a reader rejection would fail the same way again: noted, but not worth a retry.

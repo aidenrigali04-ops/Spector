@@ -138,7 +138,22 @@ export async function runCiteCheckSteps(
         capSeconds: ctx.treatmentWaitCapSeconds,
         attempt,
       });
-      if (plan.sleepUntil > now()) await sleep(new Date(plan.sleepUntil));
+      const waitFrom = now();
+      if (plan.sleepUntil > waitFrom) {
+        // Say why the run has gone quiet: a wait with no word reads as a stall.
+        await emit([
+          {
+            runId,
+            seq,
+            at: new Date(waitFrom).toISOString(),
+            type: "source_waiting",
+            until: new Date(plan.sleepUntil).toISOString(),
+            citations: pending.length,
+          },
+        ]);
+        seq += 1;
+        await sleep(new Date(plan.sleepUntil));
+      }
       const due = new Set(plan.due);
       const retried = await take(
         await treatment(ctx, seq, pending.filter((p) => due.has(p.id)), plan.finalAttempt, carried),

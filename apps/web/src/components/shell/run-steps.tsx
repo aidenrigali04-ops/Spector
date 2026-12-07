@@ -1,51 +1,49 @@
-import { stepsFromEvents } from "@/lib/check-session";
-import { progressText, runPhase, runStatusText, type LiveState } from "@/lib/run-ui";
+"use client";
+
+import { RunTimeline, useNow } from "@/components/results/run-timeline";
+import { buildTimeline, clockText, durationText, runStartedAt, runTotalMs } from "@/lib/run-timeline";
+import { runPhase, type LiveState } from "@/lib/run-ui";
 import type { RunEvent, RunView } from "@spector/core";
-import { Check, Clock3, LoaderCircle } from "lucide-react";
+import { useContext, useMemo } from "react";
+import { PreviewContext } from "./preview-state";
 
 /**
- * A plain list of the run's stages for the Steps tab, with "N of M checked" and the run's status in words.
+ * The Steps tab: the run's full timeline, with the status and the time so far (or in all) at the top, and
+ * under "Checking citations" one line per citation, each opening its source in the Sources tab.
  */
 export function RunSteps({ events, view, live }: { events: readonly RunEvent[]; view: RunView; live: LiveState }) {
-  const steps = stepsFromEvents(events);
-  const settled = view.status === "done" || view.status === "failed" || live.connection === "closed";
-  const progress = progressText(view);
-  // Only live checking turns. While reconnecting a running stage holds still, as the badges do.
-  const reconnecting = runPhase(view, live) === "reconnecting";
+  const preview = useContext(PreviewContext);
+  const phase = runPhase(view, live);
+  const over = phase === "done" || phase === "incomplete";
+  const timeline = useMemo(() => buildTimeline(events, view, phase), [events, view, phase]);
+  const now = useNow(!over);
+  const startedAt = runStartedAt(events);
+  const elapsed = over ? runTotalMs(events, view) : startedAt === null ? null : now - startedAt;
+  const status = phase === "done" ? "Finished" : phase === "incomplete" ? "Not finished" : phase === "reconnecting" ? "Reconnecting…" : "Checking citations";
+
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-body font-medium">{runStatusText(view, "live", live)}</p>
-      {steps.length === 0 ? (
+      <div className="flex items-center gap-3">
+        {/* The running step's icon is the one that turns here. */}
+        <p className="min-w-0 flex-1 text-body font-medium">{status}</p>
+        {elapsed !== null ? (
+          <span className="shrink-0 text-small text-muted-foreground tabular-nums" suppressHydrationWarning>
+            {over ? `In ${durationText(elapsed)}` : clockText(elapsed)}
+          </span>
+        ) : null}
+      </div>
+      {timeline.activity ? <p className="text-small text-muted-foreground">{timeline.activity}</p> : null}
+      {timeline.steps.length === 0 ? (
         <p className="text-small text-muted-foreground">Waiting for the first step.</p>
       ) : (
-        <ol className="flex flex-col border-t border-border">
-          {steps.map((s) => {
-            // A stage still marked running after the run is over didn't finish.
-            const word = s.state === "done" ? "Done" : settled ? "Not finished" : "Running";
-            return (
-              <li key={s.step} className="flex items-baseline gap-2 border-b border-border py-3 text-small">
-                {s.state === "done" ? (
-                  <Check aria-hidden className="size-4 shrink-0 self-center text-success" />
-                ) : reconnecting ? (
-                  <Clock3 aria-hidden className="size-4 shrink-0 self-center text-muted-foreground" />
-                ) : (
-                  <LoaderCircle
-                    aria-hidden
-                    className={
-                      settled
-                        ? "size-4 shrink-0 self-center text-muted-foreground"
-                        : "size-4 shrink-0 animate-spin self-center text-primary motion-reduce:animate-none"
-                    }
-                  />
-                )}
-                <span className="min-w-0 flex-1">{s.label}</span>
-                <span className="text-small text-muted-foreground">{word}</span>
-              </li>
-            );
-          })}
-        </ol>
+        <RunTimeline
+          steps={timeline.steps}
+          moving={phase === "checking"}
+          citations={view.citations}
+          settled={over}
+          onOpenCitation={preview?.openCitation}
+        />
       )}
-      {progress ? <p className="text-small text-muted-foreground">{progress}</p> : null}
     </div>
   );
 }
