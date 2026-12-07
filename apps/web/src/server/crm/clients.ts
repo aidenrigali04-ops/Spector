@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_rethrow } from "next/navigation";
 import { activityBounds, searchFilter, type ClientQuery, type ClientSortKey, type ClientStatus } from "@specter/core";
 import { cache } from "react";
 import { createSupabase } from "@/server/supabase";
@@ -171,3 +172,25 @@ export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; pract
   const practices = [...new Set(clients.data.flatMap((c) => (c.practice_area ? [c.practice_area] : [])))].sort((a, b) => a.localeCompare(b));
   return { attorneys, practices };
 });
+
+/** What Create client offers: the firm's attorneys (you first), its practice areas, and who you are. */
+export interface CreateClientOptions {
+  attorneys: Option[];
+  practices: string[];
+  viewerId: string;
+}
+
+/**
+ * Create client's choices. Started by the page without waiting, so the sheet opens with them ready;
+ * if they can't be read, the sheet still works, with Unassigned and a blank practice area.
+ */
+export async function createClientOptions(): Promise<CreateClientOptions> {
+  try {
+    const [{ attorneys, practices }, viewer] = await Promise.all([clientFacets(), getViewer()]);
+    return { attorneys, practices, viewerId: viewer.id };
+  } catch (err) {
+    unstable_rethrow(err);
+    console.error("[specter] Couldn't read Create client's choices", err);
+    return { attorneys: [], practices: [], viewerId: "" };
+  }
+}

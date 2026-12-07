@@ -37,7 +37,8 @@ export function Field({
     <div className={clsx("flex flex-col gap-1.5", className)}>
       <label htmlFor={id} className="text-sm font-medium text-ink">
         {label}
-        {optional ? <span className="ml-1.5 font-normal text-muted">Optional</span> : null}
+        {/* The space keeps it two words for a screen reader: "Email Optional", not "EmailOptional". */}
+        {optional ? <span className="ml-0.5 font-normal text-muted"> Optional</span> : null}
       </label>
       {children({ id, describedBy: note ? noteId : undefined, invalid: Boolean(error) })}
       {note ? (

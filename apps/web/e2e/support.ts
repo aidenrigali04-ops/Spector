@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac } from "node:crypto";
 
@@ -41,6 +41,26 @@ export async function clientIdByName(name: string): Promise<string> {
   if (error) throw error;
   if (data.length !== 1) throw new Error(`Expected one client named ${name}, found ${data.length}. Run pnpm db:seed.`);
   return data[0]!.id;
+}
+
+/** The firm's live clients with this name, past the walls: to count what a test created. */
+export async function clientsNamed(name: string): Promise<{ id: string; status: string }[]> {
+  const { data, error } = await admin().from("clients").select("id, status").eq("name", name).is("deleted_at", null);
+  if (error) throw error;
+  return data;
+}
+
+/** Removes the clients a test created, so the seeded firm stays at its 150. Only for names no seed uses. */
+export async function deleteClientsNamed(name: string): Promise<void> {
+  const { error } = await admin().from("clients").delete().eq("name", name);
+  if (error) throw error;
+}
+
+/** A record's audit trail, oldest first. */
+export async function auditEventsFor(targetId: string): Promise<{ action: string; details: unknown }[]> {
+  const { data, error } = await admin().from("audit_events").select("action, details").eq("target_id", targetId).order("id");
+  if (error) throw error;
+  return data;
 }
 
 interface MailSummary {
@@ -131,6 +151,19 @@ export async function signIn(page: Page, email: string): Promise<void> {
   if (!secret) throw new Error("The sign-in page didn't show an authenticator key.");
   await page.getByLabel("Code from the app").fill(await authenticatorCode(secret));
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+}
+
+/**
+ * Waits until React has hydrated an element. Under next dev the page shows well before its parts
+ * hydrate, one Suspense boundary at a time; a modal opened before then marks the server's HTML
+ * aria-hidden under React, which reports it as a hydration mismatch.
+ */
+export async function expectHydrated(element: Locator): Promise<void> {
+  await expect
+    .poll(() => element.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactFiber$"))), {
+      message: "React hydrated the element",
+    })
+    .toBe(true);
 }
 
 /** No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. */

@@ -485,9 +485,9 @@ describe("people, activities and tasks", () => {
 
 describe("conflict search", () => {
   type Hit = { kind: string; name: string; matter_number: string | null; role: string | null; status: string | null };
-  const search = (q: string) =>
+  const search = (q: string, ws = firm) =>
     asUser(db, PRIYA, (tx) =>
-      tx.query<Hit>("select kind, name, matter_number, role, status from public.conflict_search($1)", [q]),
+      tx.query<Hit>("select kind, name, matter_number, role, status from public.conflict_search($1, $2)", [q, ws]),
     ).then((r) => r.rows);
 
   it("conflict_search finds clients, former clients, people with the matter and role they matched, and party organizations, and nothing from another firm", async () => {
@@ -512,5 +512,81 @@ describe("conflict search", () => {
     expect(await search("j")).toEqual([]);
     expect(await search("%%")).toEqual([]);
     expect(await search("_o")).toEqual([]);
+  });
+
+  it("matches word by word, best matches first, and leaves filler words out", async () => {
+    // The whole name typed still finds the party it shares a word with.
+    expect(await search("Jones Bakery")).toContainEqual({
+      kind: "person",
+      name: "Robert Jones",
+      matter_number: "1018.003",
+      role: "adverse_party",
+      status: null,
+    });
+    expect((await search("Helen Greer"))[0]).toEqual(expect.objectContaining({ kind: "client", name: "Helen Greer" }));
+    expect((await search("Dental Group")).map((h) => h.name)).toContain("Smith Dental Group PLLC");
+    expect(await search("Bluefin Group")).toEqual([]);
+  });
+
+  it("looks in one firm, even for someone who belongs to two", async () => {
+    await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [otherFirm, PRIYA]);
+    try {
+      expect((await search("jones")).map((h) => h.name)).not.toContain("Jones Family Trust");
+      expect((await search("jones", otherFirm)).map((h) => h.name)).toEqual(["Jones Family Trust"]);
+    } finally {
+      await db.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [otherFirm, PRIYA]);
+    }
+  });
+});
+
+describe("create_client", () => {
+  const KEY = "00000000-0000-4000-8000-00000000c001";
+  type Event = { action: string; actor_id: string; details: { conflict_check?: { query: string; hits: Array<Record<string, unknown>> } } };
+  const create = (tx: Transaction, name: string, status = "lead") =>
+    tx.query<{ id: string }>("select public.create_client(p_id => $1, p_firm => $2, p_kind => 'organization', p_name => $3, p_status => $4::public.client_status) as id", [
+      KEY,
+      firm,
+      name,
+      status,
+    ]);
+
+  it("saves the client once however often it's sent, and its audit event carries the conflict search on its name", async () => {
+    const result = await asUser(db, PRIYA, async (tx) => {
+      const first = await create(tx, "  Jones Bakery  ");
+      const second = await create(tx, "Jones Bakery");
+      const clients = await tx.query("select name, status, created_by from public.clients where id = $1", [KEY]);
+      const events = await tx.query<Event>("select action, actor_id, details from public.audit_events where target_id = $1", [KEY]);
+      return { ids: [first.rows[0]!.id, second.rows[0]!.id], clients: clients.rows, events: events.rows };
+    });
+    expect(result.ids).toEqual([KEY, KEY]);
+    expect(result.clients).toEqual([{ name: "Jones Bakery", status: "lead", created_by: PRIYA }]);
+    expect(result.events).toHaveLength(1);
+    const [event] = result.events;
+    expect(event).toEqual(expect.objectContaining({ action: "client.created", actor_id: PRIYA }));
+    expect(event!.details.conflict_check?.query).toBe("Jones Bakery");
+    expect(event!.details.conflict_check?.hits).toContainEqual(
+      expect.objectContaining({ kind: "person", name: "Robert Jones", matter_number: "1018.003", role: "adverse_party" }),
+    );
+  });
+
+  it("a client added any other way has no conflict search in its audit event", async () => {
+    const details = await asUser(db, PRIYA, async (tx) => {
+      const added = await tx.query<{ id: string }>(
+        "insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'person', 'Dana Whitfield', $2) returning id",
+        [firm, PRIYA],
+      );
+      const events = await tx.query<Event>("select details from public.audit_events where target_id = $1", [added.rows[0]!.id]);
+      return events.rows[0]!.details;
+    });
+    expect(details).toEqual({});
+  });
+
+  it("refuses a former client, and a firm the person isn't in", async () => {
+    await expect(asUser(db, PRIYA, (tx) => create(tx, "Bluefin Cafe", "former"))).rejects.toThrow(/lead or a client/);
+    await expect(
+      asUser(db, OUTSIDER, (tx) =>
+        tx.query("select public.create_client(p_id => $1, p_firm => $2, p_kind => 'organization', p_name => 'Bluefin Cafe')", [KEY, firm]),
+      ),
+    ).rejects.toThrow(/row-level security/);
   });
 });

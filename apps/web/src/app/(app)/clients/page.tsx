@@ -12,8 +12,9 @@ import {
   ClientToolbar,
   ClientViewTabs,
 } from "@/components/crm/clients-index";
+import { CreateClientProvider } from "@/components/crm/create-client-dialog";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
-import { clientCounts, clientFacets, listClients } from "@/server/crm/clients";
+import { clientCounts, clientFacets, createClientOptions, listClients } from "@/server/crm/clients";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Clients" };
@@ -24,21 +25,24 @@ export const metadata: Metadata = { title: "Clients" };
  * own shape. The address is the whole state: a reload or a shared link shows the same list.
  */
 export default function ClientsPage({ searchParams }: PageProps<"/clients">) {
+  // Create client's choices start loading now, unawaited, so its sheet opens with them ready.
   return (
-    <RecordIndex
-      logo={<ProductLogo product="clients" size={28} />}
-      title="Clients"
-      count={
-        <Suspense fallback={null}>
-          <ClientTotal />
+    <CreateClientProvider options={createClientOptions()}>
+      <RecordIndex
+        logo={<ProductLogo product="clients" size={28} />}
+        title="Clients"
+        count={
+          <Suspense fallback={null}>
+            <ClientTotal />
+          </Suspense>
+        }
+        actions={<ClientActions />}
+      >
+        <Suspense fallback={<ClientsIndexFallback />}>
+          <ClientsIndex searchParams={searchParams} />
         </Suspense>
-      }
-      actions={<ClientActions />}
-    >
-      <Suspense fallback={<ClientsIndexFallback />}>
-        <ClientsIndex searchParams={searchParams} />
-      </Suspense>
-    </RecordIndex>
+      </RecordIndex>
+    </CreateClientProvider>
   );
 }
 
@@ -52,12 +56,17 @@ type SearchParams = Awaited<PageProps<"/clients">["searchParams"]>;
 function toSearchParams(raw: SearchParams): URLSearchParams {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(raw)) {
-    for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, v);
+    for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value])
+      params.append(key, v);
   }
   return params;
 }
 
-async function ClientsIndex({ searchParams }: { searchParams: PageProps<"/clients">["searchParams"] }) {
+async function ClientsIndex({
+  searchParams,
+}: {
+  searchParams: PageProps<"/clients">["searchParams"];
+}) {
   const query = parseClientQuery(toSearchParams(await searchParams));
   const [counts, facets] = await Promise.all([clientCounts(), clientFacets()]);
   return (
@@ -81,5 +90,15 @@ async function ClientResults({ query, firmIsEmpty }: { query: ClientQuery; firmI
     return <ClientsLoadError />;
   }
   const [{ rows, total, page }, viewer] = loaded;
-  return <ClientsTable rows={rows} total={total} page={page} pageSize={query.pageSize} now={new Date().toISOString()} timeZone={viewer.firm.timezone} firmIsEmpty={firmIsEmpty} />;
+  return (
+    <ClientsTable
+      rows={rows}
+      total={total}
+      page={page}
+      pageSize={query.pageSize}
+      now={new Date().toISOString()}
+      timeZone={viewer.firm.timezone}
+      firmIsEmpty={firmIsEmpty}
+    />
+  );
 }

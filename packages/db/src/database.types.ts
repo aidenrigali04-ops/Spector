@@ -1543,7 +1543,7 @@ export type Database = {
     }
     Functions: {
       conflict_search: {
-        Args: { q: string }
+        Args: { q: string; ws: string }
         Returns: {
           kind: string
           matter_id: string
@@ -1554,6 +1554,20 @@ export type Database = {
           role: string
           status: string
         }[]
+      }
+      create_client: {
+        Args: {
+          p_email?: string
+          p_firm: string
+          p_id: string
+          p_kind: Database["public"]["Enums"]["client_kind"]
+          p_name: string
+          p_phone?: string
+          p_practice_area?: string
+          p_responsible?: string
+          p_status?: Database["public"]["Enums"]["client_status"]
+        }
+        Returns: string
       }
     }
     Enums: {

@@ -16,13 +16,24 @@ import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Dialog, DialogClose, EmptyState, Monogram } from "../ui";
-import { AttentionCell, CopyCell, DateCell, EmptyCell, MattersCell, PersonCell, STATUS_LABELS, StatusCell, TimeCell } from "./cells";
+import {
+  AttentionCell,
+  CopyCell,
+  DateCell,
+  EmptyCell,
+  MattersCell,
+  PersonCell,
+  STATUS_LABELS,
+  StatusCell,
+  TimeCell,
+} from "./cells";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { PageSizeMenu, Pagination } from "./pagination";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
 import { IndexToolbar, useIndexState } from "./record-index";
 import { ViewTabs } from "./view-tabs";
+import { CreateClientButton } from "./create-client-dialog";
 
 /*
  * Clients on the shared record index: the views, the quick filters and the table's columns.
@@ -53,11 +64,21 @@ const viewQuery = (view: ClientView, from: ClientQuery): ClientQuery => ({
   pageSize: from.pageSize,
 });
 
-const CLEARED = { q: "", attorney: [], status: [], practice: [], activity: null } satisfies Partial<ClientQuery>;
+const CLEARED = {
+  q: "",
+  attorney: [],
+  status: [],
+  practice: [],
+  activity: null,
+} satisfies Partial<ClientQuery>;
 
-const isFiltered = (q: ClientQuery) => Boolean(q.q || q.attorney.length || q.status.length || q.practice.length || q.activity);
+const isFiltered = (q: ClientQuery) =>
+  Boolean(q.q || q.attorney.length || q.status.length || q.practice.length || q.activity);
 
-const STATUS_OPTIONS = (["lead", "client", "former"] as const).map((value) => ({ value, label: STATUS_LABELS[value] }));
+const STATUS_OPTIONS = (["lead", "client", "former"] as const).map((value) => ({
+  value,
+  label: STATUS_LABELS[value],
+}));
 
 const ACTIVITY_OPTIONS: { value: ActivityWindow; label: string }[] = [
   { value: "7d", label: "Last 7 days" },
@@ -73,7 +94,12 @@ export function ClientViewTabs({ attention }: { attention: number }) {
     <ViewTabs
       label="Views"
       current={query.view}
-      tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: hrefOf(viewQuery(v.key, query)), count: v.key === "attention" ? attention : undefined }))}
+      tabs={VIEWS.map((v) => ({
+        key: v.key,
+        label: v.label,
+        href: hrefOf(viewQuery(v.key, query)),
+        count: v.key === "attention" ? attention : undefined,
+      }))}
       onSelect={(key) => {
         const next = viewQuery(key as ClientView, query);
         navigate(next, clientQueryToParams(next), "push");
@@ -82,7 +108,13 @@ export function ClientViewTabs({ attention }: { attention: number }) {
   );
 }
 
-export function ClientToolbar({ attorneys, practices }: { attorneys: Option[]; practices: string[] }) {
+export function ClientToolbar({
+  attorneys,
+  practices,
+}: {
+  attorneys: Option[];
+  practices: string[];
+}) {
   const { query, navigate } = useIndexState<ClientQuery>();
   const update = (patch: Partial<ClientQuery>) => {
     const next: ClientQuery = { ...query, ...patch, page: 1 };
@@ -90,10 +122,30 @@ export function ClientToolbar({ attorneys, practices }: { attorneys: Option[]; p
   };
   return (
     <IndexToolbar>
-      <div role="search" aria-label="Filter clients" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-        <SearchBox label="Search clients" placeholder="Name, email, phone or matter number" value={query.q} onSearch={(q) => update({ q })} />
-        <FilterMenu label="Attorney" options={attorneys} selected={query.attorney} onChange={(attorney) => update({ attorney })} emptyText="No attorneys yet" />
-        <FilterMenu label="Status" options={STATUS_OPTIONS} selected={query.status} onChange={(status) => update({ status: status as ClientStatus[] })} />
+      <div
+        role="search"
+        aria-label="Filter clients"
+        className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
+      >
+        <SearchBox
+          label="Search clients"
+          placeholder="Name, email, phone or matter number"
+          value={query.q}
+          onSearch={(q) => update({ q })}
+        />
+        <FilterMenu
+          label="Attorney"
+          options={attorneys}
+          selected={query.attorney}
+          onChange={(attorney) => update({ attorney })}
+          emptyText="No attorneys yet"
+        />
+        <FilterMenu
+          label="Status"
+          options={STATUS_OPTIONS}
+          selected={query.status}
+          onChange={(status) => update({ status: status as ClientStatus[] })}
+        />
         <FilterMenu
           label="Practice area"
           options={practices.map((p) => ({ value: p, label: p }))}
@@ -106,7 +158,9 @@ export function ClientToolbar({ attorneys, practices }: { attorneys: Option[]; p
           single
           options={ACTIVITY_OPTIONS}
           selected={query.activity ? [query.activity] : []}
-          onChange={([activity]) => update({ activity: (activity as ActivityWindow | undefined) ?? null })}
+          onChange={([activity]) =>
+            update({ activity: (activity as ActivityWindow | undefined) ?? null })
+          }
         />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
@@ -164,18 +218,47 @@ export function ClientsTable({
   const columns = useMemo<IndexColumn<ClientRow>[]>(() => {
     const at = new Date(now);
     const list: IndexColumn<ClientRow>[] = [
-      { ...shape("status"), sort: { key: "status", first: "asc" }, render: (r) => <StatusCell status={r.status} /> },
-      { ...shape("attorney"), sort: { key: "attorney", first: "asc" }, render: (r) => <PersonCell name={r.responsibleName} /> },
+      {
+        ...shape("status"),
+        sort: { key: "status", first: "asc" },
+        render: (r) => <StatusCell status={r.status} />,
+      },
+      {
+        ...shape("attorney"),
+        sort: { key: "attorney", first: "asc" },
+        render: (r) => <PersonCell name={r.responsibleName} />,
+      },
       { ...shape("practice"), render: (r) => r.practiceArea ?? <EmptyCell /> },
-      { ...shape("matters"), sort: { key: "matters", first: "desc" }, render: (r) => <MattersCell open={r.openMatters} intake={r.intakeMatters} /> },
-      { ...shape("last_activity"), sort: { key: "last_activity", first: "desc" }, render: (r) => <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" /> },
+      {
+        ...shape("matters"),
+        sort: { key: "matters", first: "desc" },
+        render: (r) => <MattersCell open={r.openMatters} intake={r.intakeMatters} />,
+      },
+      {
+        ...shape("last_activity"),
+        sort: { key: "last_activity", first: "desc" },
+        render: (r) => (
+          <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />
+        ),
+      },
       { ...shape("email"), render: (r) => <CopyCell value={r.email} what="email" /> },
       { ...shape("phone"), render: (r) => <CopyCell value={r.phone} what="phone" /> },
-      { ...shape("created"), sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
+      {
+        ...shape("created"),
+        sort: { key: "created", first: "desc" },
+        render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} />,
+      },
     ];
     // Needs attention says why, beside the status.
     if (query.view === "attention") {
-      list.splice(1, 0, { key: "attention", header: "Why", width: 232, render: (r) => <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} /> });
+      list.splice(1, 0, {
+        key: "attention",
+        header: "Why",
+        width: 232,
+        render: (r) => (
+          <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} />
+        ),
+      });
     }
     return list;
   }, [now, timeZone, query.view]);
@@ -183,7 +266,10 @@ export function ClientsTable({
   // The record's "Clients" link comes back to this list as it is now.
   useEffect(() => rememberClientList(hrefOf(query)), [query]);
 
-  const openId = preview.open && preview.tab === "record" && preview.record?.kind === "client" ? preview.record.id : undefined;
+  const openId =
+    preview.open && preview.tab === "record" && preview.record?.kind === "client"
+      ? preview.record.id
+      : undefined;
   const previewRow = (r: ClientRow) => openRecord({ kind: "client", id: r.id, label: r.name });
 
   const go = (patch: Partial<ClientQuery>, history: "replace" | "push" = "replace") => {
@@ -206,7 +292,11 @@ export function ClientsTable({
           href: (r) => `/clients/${r.id}`,
           render: (r) => (
             <span className="flex min-w-0 items-center gap-2.5">
-              {r.kind === "person" ? <Avatar name={r.name} size="xs" className="size-5! text-[8px]!" /> : <Monogram name={r.name} />}
+              {r.kind === "person" ? (
+                <Avatar name={r.name} size="xs" className="size-5! text-[8px]!" />
+              ) : (
+                <Monogram name={r.name} />
+              )}
               <span className="truncate font-medium text-ink" title={r.name}>
                 {r.name}
               </span>
@@ -221,12 +311,19 @@ export function ClientsTable({
         openId={openId}
         onPreview={previewRow}
         pending={pending}
-        empty={<ClientsEmpty firmIsEmpty={firmIsEmpty} query={query} onClear={() => go({ ...CLEARED, page: 1 })} />}
+        empty={
+          <ClientsEmpty
+            firmIsEmpty={firmIsEmpty}
+            query={query}
+            onClear={() => go({ ...CLEARED, page: 1 })}
+          />
+        }
       />
       {total > 0 ? (
         <footer className="flex h-11 shrink-0 items-center gap-3 border-t border-line px-4 md:px-6">
           <p aria-live="polite" className="text-sm text-muted tabular-nums">
-            {from.toLocaleString("en-US")}–{to.toLocaleString("en-US")} of {total.toLocaleString("en-US")}
+            {from.toLocaleString("en-US")}–{to.toLocaleString("en-US")} of{" "}
+            {total.toLocaleString("en-US")}
           </p>
           {selected.size ? (
             <p className="flex items-center gap-2 text-sm text-ink">
@@ -237,8 +334,17 @@ export function ClientsTable({
             </p>
           ) : null}
           <div className="ml-auto flex items-center gap-3">
-            <Pagination page={page} pageCount={pageCount} hrefFor={(p) => hrefOf({ ...query, page: p })} onPage={(p) => go({ page: p }, "push")} />
-            <PageSizeMenu value={query.pageSize} sizes={PAGE_SIZES} onChange={(pageSize) => go({ pageSize, page: 1 })} />
+            <Pagination
+              page={page}
+              pageCount={pageCount}
+              hrefFor={(p) => hrefOf({ ...query, page: p })}
+              onPage={(p) => go({ page: p }, "push")}
+            />
+            <PageSizeMenu
+              value={query.pageSize}
+              sizes={PAGE_SIZES}
+              onChange={(pageSize) => go({ pageSize, page: 1 })}
+            />
           </div>
         </footer>
       ) : null}
@@ -246,7 +352,15 @@ export function ClientsTable({
   );
 }
 
-function ClientsEmpty({ firmIsEmpty, query, onClear }: { firmIsEmpty: boolean; query: ClientQuery; onClear: () => void }) {
+function ClientsEmpty({
+  firmIsEmpty,
+  query,
+  onClear,
+}: {
+  firmIsEmpty: boolean;
+  query: ClientQuery;
+  onClear: () => void;
+}) {
   if (firmIsEmpty) {
     return (
       <EmptyState
@@ -265,22 +379,34 @@ function ClientsEmpty({ firmIsEmpty, query, onClear }: { firmIsEmpty: boolean; q
   }
   if (isFiltered(query)) {
     return (
-      <EmptyState title="No clients match" action={<Button onClick={onClear}>Clear filters</Button>}>
+      <EmptyState
+        title="No clients match"
+        action={<Button onClick={onClear}>Clear filters</Button>}
+      >
         Try other words, or fewer filters.
       </EmptyState>
     );
   }
-  if (query.view === "mine") return <EmptyState title="None of the firm's clients are yours yet">Clients you&apos;re the responsible attorney for show up here.</EmptyState>;
-  if (query.view === "leads") return <EmptyState title="No leads right now">People and companies who might hire the firm show up here until they become clients.</EmptyState>;
+  if (query.view === "mine")
+    return (
+      <EmptyState title="None of the firm's clients are yours yet">
+        Clients you&apos;re the responsible attorney for show up here.
+      </EmptyState>
+    );
+  if (query.view === "leads")
+    return (
+      <EmptyState title="No leads right now">
+        People and companies who might hire the firm show up here until they become clients.
+      </EmptyState>
+    );
   if (query.view === "attention") {
-    return <EmptyState title="Nothing needs attention">Clients with an overdue task, or an email waiting two days for a reply, show up here.</EmptyState>;
+    return (
+      <EmptyState title="Nothing needs attention">
+        Clients with an overdue task, or an email waiting two days for a reply, show up here.
+      </EmptyState>
+    );
   }
   return <EmptyState title="No clients" />;
-}
-
-/** Create client. Its dialog, with the conflict search, opens from here. */
-export function CreateClientButton() {
-  return <Button variant="primary">Create client</Button>;
 }
 
 /** Import. Until importing from a spreadsheet is built, it says so and points to Create client. */
@@ -296,8 +422,9 @@ export function ImportButton() {
       }
     >
       <p className="text-sm text-ink-2">
-        Importing a client list from a CSV or Excel file, with column matching and a check for duplicates, isn&apos;t available yet. Until it is, add
-        clients one at a time with Create client.
+        Importing a client list from a CSV or Excel file, with column matching and a check for
+        duplicates, isn&apos;t available yet. Until it is, add clients one at a time with Create
+        client.
       </p>
     </Dialog>
   );
@@ -316,12 +443,33 @@ export function ClientActions() {
 export function ClientsIndexFallback() {
   return (
     <>
-      <ViewTabs label="Views" current="" tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: v.key === "all" ? "/clients" : `/clients?view=${v.key}` }))} />
+      <ViewTabs
+        label="Views"
+        current=""
+        tabs={VIEWS.map((v) => ({
+          key: v.key,
+          label: v.label,
+          href: v.key === "all" ? "/clients" : `/clients?view=${v.key}`,
+        }))}
+      />
       <IndexToolbar>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <SearchBox label="Search clients" placeholder="Name, email, phone or matter number" value="" onSearch={() => {}} disabled />
+          <SearchBox
+            label="Search clients"
+            placeholder="Name, email, phone or matter number"
+            value=""
+            onSearch={() => {}}
+            disabled
+          />
           {["Attorney", "Status", "Practice area", "Last activity"].map((label) => (
-            <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />
+            <FilterMenu
+              key={label}
+              label={label}
+              options={[]}
+              selected={[]}
+              onChange={() => {}}
+              disabled
+            />
           ))}
         </div>
       </IndexToolbar>
@@ -344,7 +492,10 @@ export function ClientsLoadError() {
   const router = useRouter();
   return (
     <div className="flex min-h-0 flex-1 flex-col border-t border-line">
-      <EmptyState title="Couldn't load clients" action={<Button onClick={() => router.refresh()}>Try again</Button>}>
+      <EmptyState
+        title="Couldn't load clients"
+        action={<Button onClick={() => router.refresh()}>Try again</Button>}
+      >
         The client list didn&apos;t load. Try again in a moment.
       </EmptyState>
     </div>
