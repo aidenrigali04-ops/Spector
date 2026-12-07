@@ -259,7 +259,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 ### Fact sheet, filing and chat screens (2026-12-06)
 - A quote of one or two words counts as "found", and a suggested fact's value is not checked against its quote.
 - A suggestion with a quote over 4,000 characters is refused with the wrong message.
-- The fact-suggestion call is not cancelled when the reader leaves; fix before chat runs on live models.
 - No cap on how many facts go into a chat's context (each fact's length is capped).
 - A repeat Delete, Save or Add on the fact sheet is not announced again to screen readers.
 - On a colleague's running check the composer looks idle (the result card still says "Checking").
@@ -280,6 +279,19 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 ### Light and dark switch
 - On a device set to dark, the switch can show the moon icon for one frame on load.
 - Touch-target sizes were checked by layout only, not on a touch device.
+
+### From the whole-branch review (2026-12-06)
+- The cost estimate is not a ceiling: at worst one citation can cost about $5.50, so a 20-case sample could reach about $94 and an 8-citation check about $44. The spend ledger's cap is what limits spend; a run stops partway if it is reached.
+- The second model family's effort setting is never sent, and an answer cut off at the length limit is reported as a refusal.
+- A run killed mid-case loses that case's records, and a resume pays for it again (at most two cases).
+- The new client, new matter, access and team forms need JavaScript to submit.
+- Sign out and the local sign-in action can land on the error page if they fail (local only).
+- The team panel keeps an old "Remove" error on screen after a successful add.
+- The prompt escape does not catch tag names spelled in full-width letters; an instruction written as a place name is held back only by wording.
+- A failed write of a new check's record answers a plain 500.
+- Small duplicates left in place: the data-folder path, the run-id pattern and the not-found copy are each written in more than one file.
+- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
+- The conversation prompts (version 2026-12-06.2) have not been run against a live model.
 
 ## Not started
 
