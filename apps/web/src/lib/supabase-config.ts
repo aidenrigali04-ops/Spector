@@ -13,9 +13,25 @@ export function supabaseConfig(): { url: string; publishableKey: string } {
   return { url, publishableKey };
 }
 
-/** A path inside the app to return to after signing in. Anything else (another site, `//host`) is dropped. */
+/** Stands in for this site while a path is read: `.invalid` is never anyone's host. */
+const HERE = "http://specter.invalid";
+
+/**
+ * A path inside the app to return to after signing in; anything else is dropped for home. Read as
+ * a browser reads it, which drops tabs and newlines and takes a backslash for "/": `/\t/host`, like
+ * `//host`, is another site. The path comes back as the browser would send it.
+ */
 export function safeNext(value: unknown): string {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
-  if (value.startsWith("/sign-in") || value.startsWith("/auth/")) return "/";
-  return value;
+  if (typeof value !== "string" || !value.startsWith("/")) return "/";
+  let url: URL;
+  try {
+    url = new URL(value, HERE);
+  } catch {
+    return "/";
+  }
+  const path = `${url.pathname}${url.search}${url.hash}`;
+  // "/..//host" reads as the path "//host" here, which elsewhere is another site.
+  if (url.origin !== HERE || path.startsWith("//")) return "/";
+  if (path.startsWith("/sign-in") || path.startsWith("/auth/")) return "/";
+  return path;
 }

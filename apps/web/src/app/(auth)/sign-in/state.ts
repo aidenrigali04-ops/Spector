@@ -9,4 +9,6 @@ export type SignInState = { n?: number } & (
   | { step: "setup"; error?: string }
   | { step: "enroll"; factorId: string; qr: string; secret: string; error?: string }
   | { step: "totp"; factorId: string; error?: string }
+  /** Signed in: the page loads `next`, a path inside the app, afresh. */
+  | { step: "done"; next: string }
 );

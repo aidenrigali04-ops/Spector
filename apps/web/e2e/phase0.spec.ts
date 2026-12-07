@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { authenticatorCode, clearInbox, emailedCode, expectAccessible, resetAuthenticator } from "./support";
+import { AUTH_STATE, authenticatorCode, clearInbox, emailedCode, expectAccessible, resetAuthenticator } from "./support";
 
 /*
  * Phase 0's acceptance, end to end: sign in at a fictional firm, see the app shell, run one AI
@@ -37,11 +37,15 @@ test("an admin signs in with two steps, runs a test call, and finds it in both l
   await expectAccessible(page);
   const secret = await page.getByTestId("totp-secret").getAttribute("data-secret");
   expect(secret).toBeTruthy();
+  // Signing in loads the app afresh, so nothing kept in memory from before (another person's
+  // previews on a shared computer, say) carries into the new session.
+  await page.evaluate(() => Object.assign(window, { beforeSignIn: true }));
   await page.getByLabel("Code from the app").fill(await authenticatorCode(secret!));
 
   // Signed in, back where they were going, inside the app shell.
   await expect(page).toHaveURL(/\/settings\/ai$/);
   await expect(page.getByRole("heading", { name: "AI work log" })).toBeVisible();
+  expect(await page.evaluate(() => "beforeSignIn" in window)).toBe(false);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Account: Marcus Ortiz" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Workspace: Hale & Ortiz LLP" })).toBeVisible();
@@ -94,4 +98,18 @@ test("an address without an account gets the same answer as one with an account"
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await expect(page.getByText("If nobody@elsewhere.example has a Specter account")).toBeVisible();
+});
+
+test.describe("signed in, as Rachel Lee", () => {
+  test.use({ storageState: AUTH_STATE.rachel });
+
+  test("sign-in's next never leads off Specter, however it's spelled", async ({ page, baseURL }) => {
+    // Browsers drop tabs and newlines from an address and read a backslash as "/": each of these is another site.
+    const offSite = ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\t\\evil.example", "/..//evil.example"];
+    for (const next of offSite) {
+      const res = await page.request.get(`/sign-in?next=${encodeURIComponent(next)}`, { maxRedirects: 0 });
+      expect(res.status(), JSON.stringify(next)).toBe(307);
+      expect(new URL(res.headers().location!, baseURL).origin, JSON.stringify(next)).toBe(new URL(baseURL!).origin);
+    }
+  });
 });

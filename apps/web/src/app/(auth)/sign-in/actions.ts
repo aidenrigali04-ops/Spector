@@ -2,7 +2,6 @@
 
 import type { Database } from "@specter/db";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { safeNext } from "@/lib/supabase-config";
 import { actorFor, auditForActor } from "@/server/audit";
@@ -52,7 +51,7 @@ async function startEnrollment(supabase: Supabase): Promise<SignInState> {
   return { step: "enroll", factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret };
 }
 
-async function finishSignIn(supabase: Supabase, enrolled: boolean, next: string): Promise<never> {
+async function finishSignIn(supabase: Supabase, enrolled: boolean, next: string): Promise<SignInState> {
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
   if (claims) {
@@ -73,7 +72,8 @@ async function finishSignIn(supabase: Supabase, enrolled: boolean, next: string)
       console.error("[specter] Could not audit a sign-in", err);
     }
   }
-  redirect(safeNext(next));
+  // The page loads it afresh rather than the router moving there: see the "done" step.
+  return { step: "done", next: safeNext(next) };
 }
 
 /** One step of signing in. The form says which step it is in its `intent` field. */

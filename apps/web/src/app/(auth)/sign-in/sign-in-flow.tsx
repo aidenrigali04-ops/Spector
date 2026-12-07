@@ -1,8 +1,8 @@
 "use client";
 
 import { Check, Copy } from "lucide-react";
-import { useActionState, useRef, useState } from "react";
-import { Button, Callout, Field, Input, OtpField } from "@/components/ui";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { Button, Callout, Field, Input, OtpField, Spinner } from "@/components/ui";
 import { advance } from "./actions";
 import type { SignInState } from "./state";
 
@@ -39,6 +39,8 @@ export function SignInFlow({
         <SetupStep key={key} state={state} action={action} pending={pending} />
       ) : state.step === "enroll" ? (
         <EnrollStep key={key} state={state} action={action} pending={pending} next={next} />
+      ) : state.step === "done" ? (
+        <OpeningStep key={key} next={state.next} />
       ) : (
         <TotpStep key={key} state={state} action={action} pending={pending} next={next} />
       )}
@@ -57,6 +59,25 @@ function Heading({ title, children }: { title: string; children?: React.ReactNod
 
 function Hidden({ fields }: { fields: Record<string, string> }) {
   return Object.entries(fields).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />);
+}
+
+/**
+ * Signed in: the app loads afresh, not through the router, so nothing held in memory from before
+ * (on a shared computer, the previews another person opened) carries into the new session.
+ */
+function OpeningStep({ next }: { next: string }) {
+  useEffect(() => {
+    window.location.replace(next);
+  }, [next]);
+  return (
+    <>
+      <Heading title="Signed in" />
+      <p role="status" className="flex items-center gap-2.5 text-sm text-muted">
+        <Spinner className="size-4 text-icon" />
+        Opening Specter…
+      </p>
+    </>
+  );
 }
 
 /** A quiet way back to the start: signs out of a half-finished sign-in. */
