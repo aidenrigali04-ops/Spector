@@ -345,3 +345,36 @@ describe("History in the nav", () => {
     expect(items[0]).toMatchObject({ href: "/checks", label: "History", place: "main", group: "main", built: true });
   });
 });
+
+describe("History rows and matters (F6 screens)", () => {
+  it("shows Filed to <matter> under the counts line; nothing for an unfiled check", () => {
+    mount(
+      <HistoryList
+        checksOn
+        checks={[record("filed", { matter: { id: "m1", name: "Bellhaven contract dispute" } }), record("loose", { startedAt: "2026-12-05T09:00:00.000Z", matter: null })]}
+      />,
+    );
+    const [filed, loose] = rows();
+    const lines = [...filed!.querySelector("a")!.children].map((c) => c.textContent);
+    expect(lines.at(-1)).toBe("Filed to Bellhaven contract dispute");
+    expect(lines.at(-2)).toContain("2 citations: 2 verified");
+    expect(loose!.textContent).not.toContain("Filed to");
+  });
+
+  it("offers Delete only on the viewer's own checks", () => {
+    mount(<HistoryList checksOn onDeleted={() => {}} checks={[record("mine", { mine: true }), record("theirs", { mine: false, startedAt: "2026-12-05T09:00:00.000Z" })]} />);
+    const [mine, theirs] = rows();
+    expect(mine!.querySelector('button[aria-label="Delete mine.pdf"]')).not.toBeNull();
+    expect(theirs!.querySelector("button")).toBeNull();
+  });
+
+  it("CheckRows lists a matter's checks with the same row, without repeating the matter", async () => {
+    const { CheckRows } = await import("./history-list");
+    mount(<CheckRows checks={[record("filed", { matter: { id: "m1", name: "Bellhaven contract dispute" }, mine: false })]} showMatter={false} />);
+    const row = rows()[0]!;
+    expect(row.querySelector("a")!.getAttribute("href")).toBe("/checks/filed");
+    expect(row.textContent).toContain("2 citations: 2 verified");
+    expect(row.textContent).not.toContain("Filed to");
+    expect(row.querySelector("button")).toBeNull();
+  });
+});

@@ -8,6 +8,7 @@ import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
+import { FileToMatter } from "@/components/firm/file-to-matter";
 import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
 import type { CheckInput } from "@/lib/check-session";
@@ -46,6 +47,10 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   const member = useMember();
   const chatOn = nav?.chatOn === true && member !== null;
   // The check on screen's document, while this page holds its text (Choice 5: never stored).
+  // The record the page opened with, while it is the check on screen; a check started in this tab has none.
+  const record = initial && run && initial.id === run.id ? initial : null;
+  // Only the person who ran a check may stop, delete or file it; a colleague's check is for reading (F6).
+  const mine = record?.mine !== false;
   const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
 
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
@@ -128,7 +133,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             key={composerKey}
             onStart={start}
             starting={session.starting}
-            running={session.phase === "checking" || session.phase === "reconnecting"}
+            running={mine && (session.phase === "checking" || session.phase === "reconnecting")}
             stopping={session.stopping}
             // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
             onStop={session.stop}
@@ -179,8 +184,12 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                 })}
               >
                 {/* Delete is for a check that is done or stopped. A lost or ended-early stream may still be running on the server, and nothing here could stop it. */}
-                {nav?.checksOn === true && (session.phase === "done" || session.view.status === "stopped") ? (
+                {nav?.checksOn === true && mine && (session.phase === "done" || session.view.status === "stopped") ? (
                   <DeleteCheck checkId={run.id} onDeleted={() => router.push(nav.history ? "/checks" : "/")} />
+                ) : null}
+                {/* Filing is for a signed-in member with the firm database; a visitor has no matters. */}
+                {nav?.foundation === true && member !== null ? (
+                  <FileToMatter key={run.id} checkId={run.id} matter={record?.matter ?? null} canFile={mine} />
                 ) : null}
               </ReportRow>
             ) : null}

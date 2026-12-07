@@ -259,6 +259,31 @@ describe("Matter page", () => {
   });
 });
 
+describe("Matter page, filed checks (F6 screens)", () => {
+  it("lists the matter's filed checks with History's row; a colleague's check has no Delete", async () => {
+    const { addCheckRun, fileCheck, settleCheckRun } = await import("@spector/db");
+    const { localDbFromEnv } = await import("@/lib/local-db");
+    const db = (await localDbFromEnv(process.env))!;
+    const matter = SEED.matters.contractDispute;
+    await addCheckRun(db, SAM, { runRef: "run_filed_sam", documentName: "Reply brief.docx", mode: "quick", pasted: false, startedAt: "2026-12-06T10:00:00.000Z" });
+    await settleCheckRun(db, SAM, "run_filed_sam", {
+      state: "finished",
+      finishedAt: "2026-12-06T10:01:00.000Z",
+      counts: { Verified: 2, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 },
+      summary: "2 citations: 2 verified",
+    });
+    expect(await fileCheck(db, SAM, "run_filed_sam", matter)).toBe("ok");
+    me = DANA;
+    const html = renderToString(await MatterScreen({ id: matter }));
+    expect(html).not.toContain("No checks filed yet.");
+    expect(html).toContain('href="/checks/run_filed_sam"');
+    expect(html).toContain("Reply brief.docx");
+    expect(html).not.toContain('aria-label="Delete Reply brief.docx"');
+    // The matter's own page doesn't repeat which matter each check is on.
+    expect(html).not.toContain("Filed to Bellhaven contract dispute");
+  });
+});
+
 describe("team and access actions", () => {
   it("removing the last lead is refused with its copy", async () => {
     expect(await removeFromTeamAction(undefined, form({ matterId: SEED.matters.contractDispute, userId: SEED.people.dana }))).toEqual({

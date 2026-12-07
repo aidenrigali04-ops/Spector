@@ -9,12 +9,13 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { countsLine, type CheckRecord } from "@/lib/check-record";
+import { filedToLine } from "@/lib/check-filing";
 import { fetchChecks, LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 import { CHECKS_OFF_COPY } from "@/lib/check-session";
 import { CHECK_STATE_WORDS, MODE_LABELS, type CheckState } from "@spector/core";
 import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, RotateCcw, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type Ref } from "react";
 
 export const HISTORY_LIMIT = 50;
 export const DEFAULT_RETENTION_DAYS = 30;
@@ -116,53 +117,81 @@ export function HistoryList({
         <>
           <PageIntro description={historyLine(retentionDays)} action={<NewCheckLink />} />
           {/* The same card and row padding as the tables on the other pages (16px, 24px from 640px; 12px tall). */}
-          <Card className="overflow-hidden">
-            <ul ref={list} className="flex flex-col">
-              {sorted.map((check) => {
-                const Icon = STATE_ICONS[check.state];
-                const counts = rowCounts(check);
-                return (
-                  <li key={check.id} className="flex items-stretch border-b border-border last:border-b-0">
-                    <Link
-                      href={`/checks/${encodeURIComponent(check.id)}`}
-                      className={cn(
-                        "flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
-                        FOCUS_RING,
-                        "focus-visible:outline-offset-[-2px]",
-                      )}
-                    >
-                      <span className="min-w-0 text-small font-medium break-words">{check.documentName}</span>
-                      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 text-foreground">
-                          <Icon aria-hidden className="size-3.5 shrink-0" />
-                          {CHECK_STATE_WORDS[check.state]}
-                        </span>
-                        <span aria-hidden>·</span>
-                        <span>{MODE_LABELS[check.mode]}</span>
-                        <span aria-hidden>·</span>
-                        <span>{historyTime(check.startedAt)}</span>
-                        {counts ? (
-                          <>
-                            <span aria-hidden>·</span>
-                            <span className="min-w-0 break-words">{counts}</span>
-                          </>
-                        ) : null}
-                      </span>
-                    </Link>
-                    {/* A running check must be stopped first: the server would refuse, so no Delete is offered. */}
-                    {check.state !== "running" && onDeleted ? (
-                      <div className="flex items-center pr-2 sm:pr-4">
-                        <DeleteCheck checkId={check.id} name={check.documentName} onDeleted={deleted} />
-                      </div>
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
+          <CheckRows checks={sorted} listRef={list} onDeleted={onDeleted ? deleted : undefined} />
         </>
       )}
     </PageBody>
+  );
+}
+
+/**
+ * Checks as rows in a card, in the order given: each row a link to its check (its name; its state, mode,
+ * time and counts; and, filed, "Filed to <matter>"), with a quiet Delete on the viewer's own settled checks
+ * when `onDeleted` is given. History and a matter's "Checks" section share it. Rows wrap rather than scroll
+ * sideways on a phone.
+ */
+export function CheckRows({
+  checks,
+  onDeleted,
+  showMatter = true,
+  listRef,
+}: {
+  checks: CheckRecord[];
+  /** A check was deleted: the owner drops its row. Without it, no Delete is offered. */
+  onDeleted?: (id: string) => void;
+  /** Say which matter each filed check is on. Off on a matter's own page. Default true. */
+  showMatter?: boolean;
+  listRef?: Ref<HTMLUListElement>;
+}) {
+  return (
+    // The same card and row padding as the tables on the other pages (16px, 24px from 640px; 12px tall).
+    <Card className="overflow-hidden">
+      <ul ref={listRef} className="flex flex-col">
+        {checks.map((check) => {
+          const Icon = STATE_ICONS[check.state];
+          const counts = rowCounts(check);
+          return (
+            <li key={check.id} className="flex items-stretch border-b border-border last:border-b-0">
+              <Link
+                href={`/checks/${encodeURIComponent(check.id)}`}
+                className={cn(
+                  "flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
+                  FOCUS_RING,
+                  "focus-visible:outline-offset-[-2px]",
+                )}
+              >
+                <span className="min-w-0 text-small font-medium break-words">{check.documentName}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+                  <span className="inline-flex items-center gap-1 text-foreground">
+                    <Icon aria-hidden className="size-3.5 shrink-0" />
+                    {CHECK_STATE_WORDS[check.state]}
+                  </span>
+                  <span aria-hidden>·</span>
+                  <span>{MODE_LABELS[check.mode]}</span>
+                  <span aria-hidden>·</span>
+                  <span>{historyTime(check.startedAt)}</span>
+                  {counts ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="min-w-0 break-words">{counts}</span>
+                    </>
+                  ) : null}
+                </span>
+                {showMatter && check.matter ? (
+                  <span className="min-w-0 text-caption break-words text-muted-foreground">{filedToLine(check.matter.name)}</span>
+                ) : null}
+              </Link>
+              {/* A running check must be stopped first, and only the person who ran a check may delete it: the server would refuse either. */}
+              {check.state !== "running" && check.mine !== false && onDeleted ? (
+                <div className="flex items-center pr-2 sm:pr-4">
+                  <DeleteCheck checkId={check.id} name={check.documentName} onDeleted={onDeleted} />
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }
 

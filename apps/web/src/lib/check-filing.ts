@@ -12,3 +12,6 @@ export interface FilingTarget {
   name: string;
   clientName: string;
 }
+
+/** "Filed to Bellhaven contract dispute": the check's action row, its announcement and History's row. */
+export const filedToLine = (name: string) => `Filed to ${name}`;
