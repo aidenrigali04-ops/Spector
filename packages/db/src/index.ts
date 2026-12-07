@@ -99,3 +99,4 @@ export {
   type NewCheckRun,
 } from "./repo/checks";
 export { listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
+export * from "./stores";
