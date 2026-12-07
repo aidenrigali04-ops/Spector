@@ -161,10 +161,15 @@ describe("checkAnswer", () => {
 
   it("calls every citation Unchecked, never blank, when the check fails after finding them", async () => {
     const deps = fixtureCheckDeps();
-    const down = async () => {
-      throw new Error("source cache down");
-    };
-    deps.sources = { ...deps.sources, cache: { get: down, set: down } as unknown as typeof deps.sources.cache };
+    // A source answer that cannot even be read: the look-up throws instead of answering "unavailable". (A
+    // broken cache no longer does this: it is a miss, and the check carries on.)
+    const broken = async () =>
+      ({
+        get ok(): boolean {
+          throw new Error("source answer unreadable");
+        },
+      }) as Response;
+    deps.sources = { ...deps.sources, fetch: broken as typeof fetch };
     const { sources, mentions } = await run({ ...ANSWER, bottomLine: `Yes, under ${CLIFFORD}.`, nextStep: `Pull ${FAKE}.` }, deps);
     const cases = sources.filter((e) => e.citation !== null);
     expect(cases).toHaveLength(2);
