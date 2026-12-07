@@ -6,6 +6,7 @@ import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { FactProposals } from "./fact-proposals";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
@@ -165,6 +166,7 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
             onRetry={() => chat.retry(turn.id)}
             onCheck={startCheck}
             onOpenQuote={document ? openQuote : undefined}
+            matterId={matter?.id ?? null}
           />
         ))}
       </ChatColumn>
@@ -180,8 +182,11 @@ function ChatTurn({
   document,
   onRetry,
   onCheck,
+  matterId,
 }: {
   anchor?: Ref<HTMLDivElement>;
+  /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
+  matterId: string | null;
   onOpenQuote?: (quote: string) => void;
   turn: Turn;
   busy: boolean;
@@ -220,6 +225,7 @@ function ChatTurn({
           {ANSWERING_COPY}
         </p>
       ) : null}
+      {matterId && reply.kind === "answer" && turn.factProposals?.length ? <FactProposals matterId={matterId} proposals={turn.factProposals} /> : null}
       {turn.error ? (
         <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
           <p>{turn.error}</p>

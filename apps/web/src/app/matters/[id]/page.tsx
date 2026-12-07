@@ -6,7 +6,7 @@ import { SignedIn } from "@/components/shell/signed-in";
 // Never the matter's name: a title is sent before the read decides whether the member may see it.
 export const metadata: Metadata = { title: "Matter" };
 
-/** One matter: checks, team, access and activity. Unknown, unreadable or walled: the same not-found. */
+/** One matter: fact sheet, checks, team, access and activity. Unknown, unreadable or walled: the same not-found. */
 export default function MatterPage({ params }: { params: Promise<{ id: string }> }) {
   return (
     <>

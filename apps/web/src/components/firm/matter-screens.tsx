@@ -1,5 +1,5 @@
 import "server-only";
-import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFirmPeople, listMatters } from "@spector/db";
+import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFacts, listFirmPeople, listMatters } from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
@@ -13,6 +13,7 @@ import { CheckRows } from "@/components/history/history-list";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
+import { FactSheet } from "./fact-sheet";
 import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { MatterForm } from "./matter-form";
 import { MatterList } from "./matter-list";
@@ -69,17 +70,18 @@ export async function MatterScreen({ id }: { id: string }) {
   const loaded = await tryLoad(async () => {
     const matter = await getMatter(db, member, id);
     if (!matter) return null;
-    const [activity, people, checks] = await Promise.all([
+    const [activity, people, facts, checks] = await Promise.all([
       listActivity(db, member, matter.id, 50),
       matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
+      listFacts(db, member, matter.id),
       matterChecks(db, member, matter.id),
     ]);
-    return { matter, activity, people, checks };
+    return { matter, activity, people, facts, checks };
   });
   if (!loaded.ok) return <MatterLoadError />;
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
-  const { matter, activity, people, checks } = loaded.value;
+  const { matter, activity, people, facts, checks } = loaded.value;
   const onTeam = new Set(matter.team.map((t) => t.userId));
   const team: TeamRow[] = matter.team.map((t) => ({
     ...(matter.canManage ? { id: t.userId } : {}),
@@ -101,6 +103,10 @@ export async function MatterScreen({ id }: { id: string }) {
               <AccessLabel access={matter.access} />
             </span>
           }
+        />
+        <FactSheet
+          matterId={matter.id}
+          facts={facts.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.value, sourceQuote: f.sourceQuote }))}
         />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>

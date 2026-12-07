@@ -178,3 +178,27 @@ describe("hand-off between pages", () => {
     expect(takeHandOff("c9")).toBeNull();
   });
 });
+
+describe("useChat, fact proposals (C5 screens)", () => {
+  const PROPOSAL = { kind: "jurisdiction", label: "Court", value: "S.D.N.Y.", quote: "in the Southern District of New York" };
+
+  it("is no longer busy at final, while the stream stays open for the facts; they still arrive", async () => {
+    const first = feed();
+    const second = feed();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response));
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: "m-1" })));
+    first.push({ type: "answer", messageId: "m1", answer: ANSWER });
+    first.push({ type: "final", messageId: "m1" });
+    await flush();
+    expect(chat.busy).toBe(false);
+    first.push({ type: "facts", proposals: [PROPOSAL] });
+    await flush();
+    expect(chat.turns[0]!.factProposals).toEqual([PROPOSAL]);
+    expect(chat.turns[0]!.error ?? null).toBeNull();
+    let ok = false;
+    await act(async () => void (ok = await chat.send({ text: "Again?", mode: "quick", document: null, matterId: "m-1" })));
+    expect(ok).toBe(true);
+    expect(chat.busy).toBe(true);
+  });
+});
