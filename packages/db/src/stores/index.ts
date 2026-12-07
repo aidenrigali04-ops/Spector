@@ -2,6 +2,8 @@ export { serverQueryable } from "./server-queryable";
 export {
   PostgresSpendLedger,
   RESERVE_SQL,
+  RESET_SQL,
+  SETTLE_SQL,
   SPEND_STALE_RESERVATION_MS,
   type PostgresSpendLedgerOptions,
   type SpendHistoryRecord,

@@ -91,7 +91,7 @@ returning id`;
  * The actual cost replaces the reservation (or the stale charge it became); an entry no longer there (a reset,
  * a release) is charged anew; an entry already settled is left alone. Nothing is written without the ledger row.
  */
-const SETTLE_SQL = `with from_reserved as (
+export const SETTLE_SQL = `with from_reserved as (
   update public.spend_entries
      set state = 'settled', key = $3, usd = $4::numeric, settled_at = $5::timestamptz,
          input_tokens = $6, output_tokens = $7, cache_read_tokens = $8, cache_write_tokens = $9
@@ -149,6 +149,24 @@ const STATUS_SQL = `select l.cap_usd, l.spent_usd, l.reserved_usd, l.history,
   (select count(*) from public.spend_entries e where e.scope = l.scope and e.state = 'reserved' and e.reserved_at_ms < $2::bigint)::int as stale_calls,
   ${STALE_USD} as stale_usd
 from public.spend_ledgers l where l.scope = $1`;
+
+/**
+ * Empties a ledger (the confirmed reset). The reserved total drops by exactly what was deleted, read from the
+ * row as it stands when its lock is taken: a reservation that committed while the reset waited for that lock
+ * (its entry is newer than this statement's snapshot, so not deleted) stays counted, and its settle or release
+ * still balances. Spent goes to zero.
+ */
+export const RESET_SQL = `with cleared as (
+  delete from public.spend_entries where scope = $1 returning state, worst_usd
+)
+update public.spend_ledgers l
+   set spent_usd = 0,
+       reserved_usd = l.reserved_usd - coalesce((select sum(worst_usd) from cleared where state = 'reserved'), 0),
+       cap_usd = coalesce($2::numeric, l.cap_usd), updated_at = now(),
+       history = l.history || jsonb_build_array(jsonb_build_object(
+         'at', $3::text, 'event', 'reset', 'capUsd', coalesce($2::numeric, l.cap_usd),
+         'spentUsd', l.spent_usd + ${STALE_USD.replace("$2", "$4")}))
+ where l.scope = $1`;
 
 interface StatusRow {
   cap_usd: string | number;
@@ -309,17 +327,7 @@ export class PostgresSpendLedger {
       );
       return;
     }
-    await this.#run(
-      "could not be written",
-      `with cleared as (delete from public.spend_entries where scope = $1 returning 1)
-       update public.spend_ledgers l
-          set spent_usd = 0, reserved_usd = 0, cap_usd = coalesce($2::numeric, l.cap_usd), updated_at = now(),
-              history = l.history || jsonb_build_array(jsonb_build_object(
-                'at', $3::text, 'event', 'reset', 'capUsd', coalesce($2::numeric, l.cap_usd),
-                'spentUsd', l.spent_usd + ${STALE_USD.replace("$2", "$4")}))
-        where l.scope = $1`,
-      [this.scope, opts.capUsd ?? null, at, this.#cutoff()],
-    );
+    await this.#run("could not be written", RESET_SQL, [this.scope, opts.capUsd ?? null, at, this.#cutoff()]);
   }
 
   /** Changes the stored cap. Only with SPEND_CAP_CONFIRMED=yes; leaves a dated history line. */

@@ -6,7 +6,10 @@ import {
   PostgresDailyRunCounter,
   PostgresSourceCache,
   PostgresSpendLedger,
+  RESERVE_SQL,
+  RESET_SQL,
   serverQueryable,
+  SETTLE_SQL,
   SOURCE_CACHE_MAX_VALUE_BYTES,
   type Queryable,
   type SpendRefusalReason,
@@ -371,6 +374,54 @@ describe("PostgresSpendLedger: confirmed owner commands", () => {
       ["created", 0],
       ["reset", 0.5],
     ]);
+  });
+});
+
+describe("PostgresSpendLedger: a reset during a call", () => {
+  const RACE_SCRIPT = join(MIGRATIONS_DIR, "..", "tests", "spend-reset-race.sh");
+
+  it("a call reserved before the reset still settles and is charged; one reserved after it too", async () => {
+    const l = await ledger(10);
+    const before = await l.reserve("top", 2);
+    await l.reset(RESET);
+    const after = await l.reserve("top", 3);
+    let s = await l.status();
+    expect(s.reservedUsd).toBeCloseTo(3, 12);
+    await l.settle(before, { ...tokens, key: "top", usd: 0.5 });
+    await l.settle(after, { ...tokens, key: "top", usd: 0.25 });
+    s = await l.status();
+    expect(s.reservedUsd).toBe(0);
+    expect(s.spentUsd).toBeCloseTo(0.75, 12);
+  });
+
+  it("the reset takes off the reserved total only what it deleted, as the row stands when its lock is taken", () => {
+    // The two-connection race (supabase/tests/spend-reset-race.sh, CI) needs this form: a reservation that
+    // commits while the reset waits is not in the reset's snapshot, so it must stay in the total.
+    expect(RESET_SQL).toMatch(/reserved_usd = l\.reserved_usd - coalesce\(\(select sum\(worst_usd\) from cleared where state = 'reserved'\), 0\)/);
+    expect(RESET_SQL).not.toMatch(/reserved_usd = 0/);
+  });
+
+  it("the CI race script runs the store's own statements, and they prepare and run here in that order", async () => {
+    const script = readFileSync(RACE_SCRIPT, "utf8");
+    for (const [name, sql] of [["RESERVE_SQL", RESERVE_SQL], ["RESET_SQL", RESET_SQL], ["SETTLE_SQL", SETTLE_SQL]] as const) {
+      expect(script, name).toContain(`read -r -d '' ${name} <<'SQL' || true\n${sql}\nSQL\n`);
+    }
+    const scope = newScope();
+    const entry = "00000000-0000-4000-8000-0000000000ee";
+    await pg.query("insert into public.spend_ledgers (scope, cap_usd) values ($1, 100)", [scope]);
+    await pg.exec(`
+      prepare race_reserve(text, text, numeric, numeric, uuid, bigint, int) as ${RESERVE_SQL};
+      execute race_reserve('${scope}', 'top', 1, 100, '${entry}', 1000, 1);
+      prepare race_reset(text, numeric, text, bigint) as ${RESET_SQL};
+      execute race_reset('${scope}', null, '2026-12-07T00:00:00Z', 0);
+      prepare race_settle(uuid, text, text, numeric, text, bigint, bigint, bigint, bigint, bigint, int) as ${SETTLE_SQL};
+      execute race_settle('${entry}', '${scope}', 'top', 0.25, '2026-12-07T00:00:01Z', 1, 1, 0, 0, 1000, 1);
+      deallocate race_reserve; deallocate race_reset; deallocate race_settle;`);
+    const { rows } = await pg.query<{ ok: boolean }>(
+      "select reserved_usd = 0 and spent_usd = 0.25 as ok from public.spend_ledgers where scope = $1",
+      [scope],
+    );
+    expect(rows).toEqual([{ ok: true }]);
   });
 });
 
