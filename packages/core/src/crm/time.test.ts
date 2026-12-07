@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest";
+import { exactTime, relativeTime } from "./time";
+
+const NY = "America/New_York";
+/** 10:00 AM on Monday, December 7, 2026, in New York. */
+const now = new Date("2026-12-07T15:00:00Z");
+const ago = (ms: number) => new Date(now.getTime() - ms);
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+describe("relativeTime", () => {
+  it("says Just now for the last minute", () => {
+    expect(relativeTime(ago(20_000), now, NY)).toBe("Just now");
+    expect(relativeTime(new Date(now.getTime() + 20_000), now, NY)).toBe("Just now");
+  });
+
+  it("counts minutes, then hours while it's still the same day there", () => {
+    expect(relativeTime(ago(MINUTE), now, NY)).toBe("1 minute ago");
+    expect(relativeTime(ago(5 * MINUTE), now, NY)).toBe("5 minutes ago");
+    expect(relativeTime(ago(59 * MINUTE), now, NY)).toBe("59 minutes ago");
+    expect(relativeTime(ago(HOUR), now, NY)).toBe("1 hour ago");
+    expect(relativeTime(ago(2 * HOUR + 40 * MINUTE), now, NY)).toBe("2 hours ago");
+    expect(relativeTime(ago(9 * HOUR), now, NY)).toBe("9 hours ago");
+  });
+
+  it("says Yesterday for the day before, in the firm's time zone", () => {
+    expect(relativeTime(ago(11 * HOUR), now, NY)).toBe("Yesterday");
+    expect(relativeTime(ago(30 * HOUR), now, NY)).toBe("Yesterday");
+  });
+
+  it("dates anything older by the firm's calendar: a call at 2026-12-05T04:30Z was on December 4 in New York", () => {
+    const call = new Date("2026-12-05T04:30:00Z");
+    expect(relativeTime(call, now, NY)).toBe("Dec 4");
+    expect(relativeTime(call, now, "UTC")).toBe("Dec 5");
+    expect(relativeTime(new Date("2024-03-12T15:00:00Z"), now, NY)).toBe("Mar 2024");
+  });
+
+  it("keeps the day for recent dates across New Year, and for anything earlier this year", () => {
+    const january = new Date("2027-01-04T15:00:00Z");
+    expect(relativeTime(new Date("2026-12-30T17:00:00Z"), january, NY)).toBe("Dec 30");
+    expect(relativeTime(new Date("2026-06-15T16:00:00Z"), january, NY)).toBe("Jun 2026");
+    expect(relativeTime(new Date("2026-02-10T16:00:00Z"), now, NY)).toBe("Feb 10");
+  });
+
+  it("shows a time still to come as its date", () => {
+    expect(relativeTime(new Date("2026-12-09T22:00:00Z"), now, NY)).toBe("Dec 9");
+  });
+});
+
+describe("exactTime", () => {
+  it("is the full date and time in the firm's time zone, with plain spaces", () => {
+    expect(exactTime(new Date("2026-12-05T04:30:00Z"), NY)).toBe("Dec 4, 2026, 11:30 PM");
+    expect(exactTime(new Date("2026-07-01T13:05:00Z"), NY)).toBe("Jul 1, 2026, 9:05 AM");
+  });
+});
