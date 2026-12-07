@@ -1,4 +1,5 @@
 import {
+  auditorBinding,
   FIXED_ROLES,
   highestModelPrice,
   listedPriceForModel,
@@ -93,7 +94,7 @@ function line(role: string, binding: ModelBinding, calls: number, inTok: number,
 function checkLines(citations: number, tiebreaks: number, scenario: Scenario): CostLine[] {
   const A = SCENARIOS[scenario];
   return [
-    line("support auditor", FIXED_ROLES.auditor, citations, A.supportInput, A.auditorOutput, A.auditorAtListedPrice),
+    line("support auditor", auditorBinding(), citations, A.supportInput, A.auditorOutput, A.auditorAtListedPrice),
     line("support tie-breaker", FIXED_ROLES.tiebreaker, tiebreaks, A.supportInput, A.tiebreakOutput),
     line("treatment classifier", FIXED_ROLES.treatmentClassifier, citations * A.snippetsPerCase, A.treatmentInput, A.treatmentOutput),
   ];

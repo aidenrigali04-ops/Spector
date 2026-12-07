@@ -299,7 +299,9 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The preflight passes a key that can list models but has no quota to generate. It makes no billed call, so it cannot see this; a first-call check that costs under a cent would.
 - A live run now waits out a source's rate limit (up to three waits per request). The app itself does not wait on a look-up limit: a check started during one shows "CourtListener is limiting requests right now" and stays "Needs review".
 - CourtListener limited the run after about four look-ups. Why so few is not known; the run is slower for it.
-- These two fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
+- A test-only switch, `SPECTOR_AUDITOR_STAND_IN=same-family`, runs the auditor on a model from the tie-breaker's family so a live test needs one key. It is refused in production. A run under it is marked at the top of its report: it shows the pipeline works and what a case costs, and is not the product's accuracy. The app's own copy still describes a second model family while the switch is on.
+- The product's real configuration (second-family auditor) has still never run live.
+- These fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
 
 ## Not started
 

@@ -1,4 +1,4 @@
-import type { ModelBinding } from "../profiles";
+import { AUDITOR_STAND_IN, auditorStandInEnabled, FIXED_ROLES, type ModelBinding } from "../profiles";
 import { AnthropicModel } from "./anthropic";
 import { GeminiModel } from "./gemini";
 import type { StructuredModel, StructuredRequest, StructuredResult } from "./types";
@@ -18,7 +18,10 @@ export class ModelRouter implements StructuredModel {
   }
 
   generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
-    return this.#for(req.binding).generate(req);
+    // Test runs only (profiles.ts): the auditor's call goes to the stand-in. Callers still name the auditor role,
+    // so stage names, cost lines and fixtures above this point are unchanged.
+    const binding = req.binding === FIXED_ROLES.auditor && auditorStandInEnabled() ? AUDITOR_STAND_IN : req.binding;
+    return this.#for(binding).generate(binding === req.binding ? req : { ...req, binding });
   }
 
   #for(binding: ModelBinding): StructuredModel {

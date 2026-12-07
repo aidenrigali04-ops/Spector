@@ -46,6 +46,8 @@ export interface RunMeta {
   /** Hashes of the sample's cases and of every cite-check case when the run began: a resume refuses a change. */
   sampleHash?: string;
   datasetHash?: string;
+  /** The run began with the auditor on the test stand-in; a resume must match, or one run would mix both. */
+  auditorStandIn?: boolean;
 }
 
 /** A stable hash of cases' full content, in order. */

@@ -125,6 +125,14 @@ describe("preflight", () => {
     }
   });
 
+  it("does not ask the second family's key anything under the auditor stand-in, and says it is a test configuration", async () => {
+    let asked = 0;
+    const d = deps({ gemini: async () => { asked += 1; return { ok: false, detail: "refused" }; } });
+    const r = await preflight(cases, { ...d, env: { ...d.env, SPECTOR_AUDITOR_STAND_IN: "same-family" } });
+    expect(r.lines.find((l) => l.name === "Gemini credentials")).toMatchObject({ ok: true, detail: expect.stringContaining("test configuration") });
+    expect(asked).toBe(0);
+  });
+
   it("fails a check that throws instead of crashing, and reports the reader and credentials as given", async () => {
     const r = await preflight(cases, deps({ verifyHealthy: async () => false, gemini: async () => { throw new Error("boom"); } }));
     expect(r.lines.find((l) => l.name === "Reader service")!.ok).toBe(false);
