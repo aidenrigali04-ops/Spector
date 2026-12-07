@@ -1,9 +1,13 @@
 import { gzipSync } from "node:zlib";
-import { ClaimAudit, FIXED_ROLES } from "@spector/brain";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ClaimAudit, FIXED_ROLES, publicErrorMessage, SpendCapReached, SpendLedger } from "@spector/brain";
 import { z } from "zod";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { callCost, estimateLiveCost, liveRunAllowed, MeteredModel, SpendMeter } from "./cost";
+import { estimateLiveCost, liveRunAllowed, spendStopBefore } from "./cost";
+import { buildReport, exitDecision, renderMarkdown } from "./report";
 import { FixtureFetch, type FixtureStore } from "./fixture-fetch";
 import { FixtureModel } from "./fixture-model";
 import { outcomeFor, runCases } from "./runner";
@@ -192,57 +196,105 @@ describe("live spend cap", () => {
       throw new Error();
     },
   };
+  const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
+  const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() };
 
-  it("meters actual usage at the published prices", () => {
-    const meter = new SpendMeter(1);
-    meter.record(FIXED_ROLES.auditor, { inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0 });
-    expect(meter.usd).toBeCloseTo(3 + 1.5, 6);
-    expect(callCost(FIXED_ROLES.auditor, { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 1_000_000 })).toBeCloseTo(0.15, 6);
-  });
-
-  it("records every call made through the metered model", async () => {
-    const meter = new SpendMeter(10);
-    const inner = {
-      generate: async () => ({ data: {} as never, usage: { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0 }, servedByFallback: false }),
+  it("stops cleanly at the spend cap: earlier cases kept, the stopped case unscored, a partial report", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "spend-"));
+    const ledger = new SpendLedger({ file: join(tmp, "spend.json"), capUsd: 1 });
+    // The live model reserves $0.40 a call through the real ledger: the third call would pass the $1 cap.
+    const model = {
+      generate: async () => {
+        const r = await ledger.reserve("small", 0.4);
+        await ledger.settle(r, { key: "small", usd: 0.4, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });
+        return { data: {} as never, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+      },
     };
-    await new MeteredModel(inner, meter).generate({ binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() });
-    expect(meter.calls).toBe(1);
-    expect(meter.usd).toBeCloseTo((1000 * 0.1 + 1000 * 0.5) / 1e6, 9);
-  });
-
-  it("stops the run early once spend would exceed the budget, and says why", async () => {
-    const meter = new SpendMeter(1);
     const stopped: string[] = [];
     const cases = Array.from({ length: 5 }, (_, i) => kase({ id: `c${i}` }));
     const outcomes = await runCases(cases, "live", {
       verify,
-      live: { model: { generate: async () => { throw new Error(); } }, sources: { fetch, cache: { get: async () => undefined, set: async () => undefined } } },
+      live: { model, sources },
       concurrency: 1,
-      stopBefore: () => meter.stopReason(0.3),
+      stopped,
+      // The real pipeline turns the refusal into run_failed; this stand-in does the same.
+      run: async (_input, deps) => {
+        try {
+          await deps.model.generate(req);
+        } catch (err) {
+          return [ev({ type: "run_failed", error: publicErrorMessage(err) })];
+        }
+        return [extracted("c0"), badge("c0", "verified")];
+      },
+    });
+    expect(outcomes.map((o) => o.caseId)).toEqual(["c0", "c1"]);
+    expect(outcomes.every((o) => o.error === undefined)).toBe(true);
+    expect(stopped[0]).toMatch(/^stopped at the spend cap/);
+    expect((await ledger.status()).spentUsd).toBeCloseTo(0.8, 9);
+
+    const report = buildReport({
+      outcomes,
+      mode: "live",
+      generatedAt: "x",
+      stoppedEarly: `${stopped[0]}; ${cases.length - outcomes.length} case(s) not run`,
+    });
+    expect(report.stoppedEarly).toMatch(/stopped at the spend cap.*3 case\(s\) not run/);
+    expect(renderMarkdown(report, { sections: [] })).toContain("**Stopped early:** stopped at the spend cap");
+    expect(exitDecision(report, null, { enforceGates: true }).code).toBe(1);
+  });
+
+  it("stops when the pipeline itself throws a spend refusal", async () => {
+    const stopped: string[] = [];
+    const outcomes = await runCases([kase({ id: "a" }), kase({ id: "b" })], "live", {
+      verify,
+      live: { model: { generate: async () => { throw new Error(); } }, sources },
+      concurrency: 1,
       stopped,
       run: async () => {
-        meter.usd += 0.3; // each case "spends" 30 cents
+        throw new SpendCapReached("no_cap", "unset");
+      },
+    });
+    expect(outcomes).toEqual([]);
+    expect(stopped).toEqual(["stopped at the spend cap (no cap is set)"]);
+  });
+
+  it("stops between cases when less than one more case remains under the cap", async () => {
+    let remainingUsd = 1;
+    const stopped: string[] = [];
+    const cases = Array.from({ length: 5 }, (_, i) => kase({ id: `c${i}` }));
+    const outcomes = await runCases(cases, "live", {
+      verify,
+      live: { model: { generate: async () => { throw new Error(); } }, sources },
+      concurrency: 1,
+      stopBefore: spendStopBefore(() => ({ remainingUsd }), 0.3),
+      stopped,
+      run: async () => {
+        remainingUsd -= 0.3; // each case "spends" 30 cents
         return [extracted("c0"), badge("c0", "verified")];
       },
     });
     expect(outcomes.map((o) => o.caseId)).toEqual(["c0", "c1", "c2"]);
-    expect(stopped[0]).toMatch(/would exceed the \$1\.00 budget/);
+    expect(stopped[0]).toMatch(/^stopped at the spend cap: \$0\.10 remains/);
   });
 });
 
 describe("live run guard", () => {
   const cases = Array.from({ length: 10 }, (_, i) => kase({ id: `c${i}` }));
+  const room = { capUsd: 30, remainingUsd: 30 };
 
-  it("estimates cost from token estimates and published prices", () => {
+  it("estimates cost from token estimates and the listed prices, naming tiers, never models", () => {
     const est = estimateLiveCost(cases);
     expect(est.usd).toBeGreaterThan(0);
-    expect(est.breakdown.length).toBeGreaterThan(0);
+    expect(est.breakdown.map((l) => l.tier)).toEqual(["auditor", "top", "small"]);
+    expect(JSON.stringify(est)).not.toMatch(/claude|gemini|opus|sonnet|haiku/i);
   });
 
-  it("refuses without the owner's confirmation, or over budget", () => {
-    expect(liveRunAllowed(cases, {}).ok).toBe(false);
-    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }).ok).toBe(true);
-    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes", EVALS_LIVE_BUDGET_USD: "0.0001" }).ok).toBe(false);
-    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "true" }).ok).toBe(false);
+  it("refuses without the owner's confirmation, without a cap, or over what remains", () => {
+    expect(liveRunAllowed(cases, {}, room).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, room).ok).toBe(true);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { capUsd: null, remainingUsd: 0 }).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { capUsd: 30, remainingUsd: 0.0001 }).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes", EVALS_LIVE_BUDGET_USD: "0.0001" }, room).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "true" }, room).ok).toBe(false);
   });
 });

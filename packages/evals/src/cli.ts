@@ -4,15 +4,15 @@
  * Exit rules (spec §7) are in report.ts.
  *
  * `pnpm evals:live`: the same against real sources and models. It refuses to start unless the owner has
- * approved the run in chat (EVALS_LIVE_CONFIRMED=yes) and the estimate is within EVALS_LIVE_BUDGET_USD.
+ * approved the run in chat (EVALS_LIVE_CONFIRMED=yes), SPECTOR_SPEND_CAP_USD is set and the estimate fits under it
+ * (docs/runbooks/paid-runs.md). Every model call goes through the spend ledger; at the cap the run stops with a partial report.
  * Options: `--sample N` (a fixed sample of N cases), `--category <name>`.
  */
-import { createHash } from "node:crypto";
-import { ModelRouter } from "@spector/brain";
+import { defaultSpendLedger, ModelRouter, type SpendLedger } from "@spector/brain";
 import { MemoryCache } from "@spector/sources";
-import { loadAll } from "./datasets";
+import { fixedSample, loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
-import { liveRunAllowed, MeteredModel, perCaseEstimate, SpendMeter } from "./cost";
+import { liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
 import type { RunMode } from "./metrics";
 import { DATASETS_DIR } from "./datasets";
 import {
@@ -53,12 +53,11 @@ for (const d of [...citeCheck, ...behavior]) {
 }
 if (datasetErrors.length > 0) console.error(`\n${datasetErrors.length} dataset error(s):\n${datasetErrors.join("\n")}`);
 
-const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 let cases: CiteCheckCase[] = citeCheck.flatMap((d) => d.cases);
 const category = option("--category");
 if (category) cases = cases.filter((c) => c.category === category);
 const sample = option("--sample");
-if (sample) cases = [...cases].sort((a, b) => hash(a.id).localeCompare(hash(b.id))).slice(0, Number(sample));
+if (sample) cases = fixedSample(cases, Number(sample));
 /** A filtered run never replaces `latest.*` and isn't compared against it. */
 const filtered = category !== undefined || sample !== undefined;
 
@@ -66,24 +65,26 @@ const controlLoaded = loadControlIds(`${DATASETS_DIR}positive-control.json`);
 const control: ControlIds | null = controlLoaded.ids;
 
 let live: Parameters<typeof runCases>[2]["live"];
-let meter: SpendMeter | null = null;
+let ledger: SpendLedger | null = null;
 if (mode === "live") {
-  const allowed = liveRunAllowed(cases, process.env);
-  console.log(`\nLive run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} (budget $${allowed.budgetUsd.toFixed(2)}).`);
+  // Every live model call reserves its worst case in the shared spend ledger first (SPECTOR_SPEND_CAP_USD).
+  ledger = defaultSpendLedger();
+  const spend = await ledger.status();
+  const allowed = liveRunAllowed(cases, process.env, spend);
+  const cap = spend.capUsd === null ? "not set" : `$${spend.capUsd.toFixed(2)}`;
+  console.log(`\nSpend cap ${cap}: $${spend.spentUsd.toFixed(2)} spent, $${spend.reservedUsd.toFixed(2)} reserved, $${spend.remainingUsd.toFixed(2)} remaining.`);
+  console.log(`Live run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} (room for this run $${allowed.budgetUsd.toFixed(2)}).`);
   console.log(`Estimated CourtListener requests: ${allowed.estimate.courtListenerRequests}.`);
-  // Internal console output only: the breakdown names models; reports never do.
   for (const l of allowed.estimate.breakdown) {
-    console.log(`  ${l.role} (${l.model}): ${l.calls} calls, ~${l.inputTokens} in / ~${l.outputTokens} out tokens, $${l.usd.toFixed(2)}${l.note ? ` [${l.note}]` : ""}`);
+    console.log(`  ${l.role} (${l.tier} tier): ${l.calls} calls, ~${l.inputTokens} in / ~${l.outputTokens} out tokens, $${l.usd.toFixed(2)}${l.note ? ` [${l.note}]` : ""}`);
   }
   if (!allowed.ok) {
     console.error(`\nRefusing to start the live run:\n- ${allowed.reasons.join("\n- ")}`);
     process.exit(1);
   }
   const token = process.env.COURTLISTENER_API_TOKEN?.trim();
-  // Spec section 2: the run stops early, with a report, once spend would exceed the budget.
-  meter = new SpendMeter(allowed.budgetUsd);
   live = {
-    model: new MeteredModel(new ModelRouter(), meter),
+    model: new ModelRouter(),
     sources: { fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
   };
 }
@@ -100,8 +101,13 @@ try {
     ...(mode === "fixtures" ? { fixtures: loadFixtureStore() } : { live, concurrency: 2 }),
     misses,
     stopped,
-    ...(meter ? { stopBefore: () => meter!.stopReason(nextCaseUsd) } : {}),
+    ...(ledger ? { stopBefore: spendStopBefore(() => ledger!.statusSync(), nextCaseUsd) } : {}),
     onProgress: (done, total) => {
+      if (ledger) {
+        const s = ledger.statusSync();
+        console.log(`  ${done}/${total} cases · spent $${s.spentUsd.toFixed(2)} of $${(s.capUsd ?? 0).toFixed(2)} ($${s.remainingUsd.toFixed(2)} left)`);
+        return;
+      }
       if (done % 100 === 0 || done === total) console.log(`  ${done}/${total} cases`);
     },
   });
@@ -109,7 +115,10 @@ try {
   await verifyServer.stop();
 }
 console.log(`Ran ${outcomes.length} of ${cases.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
-if (meter) console.log(`Live spend: $${meter.usd.toFixed(2)} over ${meter.calls} model calls.`);
+if (ledger) {
+  const s = await ledger.status();
+  console.log(`Spend ledger: $${s.spentUsd.toFixed(2)} spent over ${s.calls} model calls in total, $${s.remainingUsd.toFixed(2)} left under the cap.`);
+}
 
 const report = buildReport({
   outcomes,
@@ -158,6 +167,12 @@ if (misses.length > 0) console.log(`  ${new Set(misses).size} request(s) had no 
 if (report.positiveControl) {
   const c = report.positiveControl;
   console.log(`  Positive control: ${c.real.verified}/${c.real.cases} real green (need ${c.real.required}), ${c.fabricated.verified}/${c.fabricated.cases} fabricated green (must be 0)`);
+}
+if (report.stoppedEarly) {
+  // A stop (the spend cap) is neither a pass nor a failed case: the partial report goes to its own folder.
+  writeReport(report, markdown, `${dir}stopped/`);
+  console.error(`\nThe run ${report.stoppedEarly}.\nPartial report written to ${dir}stopped/latest.md`);
+  process.exit(2);
 }
 if (decision.code === 0) {
   if (sameResults(report, stored.report)) {

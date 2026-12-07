@@ -1,4 +1,14 @@
-import { createVerifyClient, runCiteCheck, type CiteCheckDeps, type StructuredModel, type VerifyClient } from "@spector/brain";
+import {
+  createVerifyClient,
+  runCiteCheck,
+  SpendCapReached,
+  SpendRefusal,
+  type CiteCheckDeps,
+  type StructuredModel,
+  type StructuredRequest,
+  type StructuredResult,
+  type VerifyClient,
+} from "@spector/brain";
 import type { Badge, RunEvent, SpectorModelId } from "@spector/core";
 import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { FixtureFetch, type FixtureStore } from "./fixture-fetch";
@@ -102,7 +112,44 @@ export function outcomeFor(c: CiteCheckCase, events: RunEvent[]): CiteCheckOutco
   return { ...base, actualBadge, checks, ...(diff !== undefined ? { diffCorrect: diff } : {}), ...(reasons.length ? { reasons } : {}) };
 }
 
-function depsFor(c: CiteCheckCase, mode: RunMode, opts: RunCasesOptions, fixtureFetch: FixtureFetch | null): CiteCheckDeps {
+/** How a run that met a spend refusal is reported: a stop, never a failed case and never a pass. */
+export const SPEND_CAP_STOP = "stopped at the spend cap";
+
+export function spendStopText(refusal: SpendRefusal): string {
+  if (!(refusal instanceof SpendCapReached)) return `stopped: ${refusal.message}`;
+  const why =
+    refusal.reason === "no_cap"
+      ? "no cap is set"
+      : refusal.reason === "ledger_unavailable"
+        ? "the spend ledger could not be used"
+        : "the next model call could pass it";
+  return `${SPEND_CAP_STOP} (${why})`;
+}
+
+/**
+ * The live model for one case, noting a spend refusal. The pipeline turns a refusal into `run_failed` (as it
+ * must in the app); here the case is then dropped and the run stops instead of scoring it as an error.
+ */
+class SpendWatch implements StructuredModel {
+  refusal: SpendRefusal | null = null;
+  constructor(private readonly inner: StructuredModel) {}
+  async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
+    try {
+      return await this.inner.generate(req);
+    } catch (err) {
+      if (err instanceof SpendRefusal) this.refusal ??= err;
+      throw err;
+    }
+  }
+}
+
+function depsFor(
+  c: CiteCheckCase,
+  mode: RunMode,
+  opts: RunCasesOptions,
+  fixtureFetch: FixtureFetch | null,
+  watch: SpendWatch | null,
+): CiteCheckDeps {
   const common = {
     verify: opts.verify,
     spectorModel: opts.spectorModel ?? ("fyse" as const),
@@ -120,7 +167,7 @@ function depsFor(c: CiteCheckCase, mode: RunMode, opts: RunCasesOptions, fixture
     };
   }
   if (!opts.live) throw new Error("Live mode needs real sources and a model.");
-  return { ...common, model: opts.live.model, sources: opts.live.sources };
+  return { ...common, model: watch ?? opts.live.model, sources: opts.live.sources };
 }
 
 /**
@@ -143,11 +190,14 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
         halted = stop;
         break;
       }
+      const watch = mode === "live" && opts.live ? new SpendWatch(opts.live.model) : null;
+      let outcome: CiteCheckOutcome;
       try {
-        const events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch));
-        outcomes[i] = outcomeFor(c, events);
+        const events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch, watch));
+        outcome = outcomeFor(c, events);
       } catch (err) {
-        outcomes[i] = {
+        if (err instanceof SpendRefusal && watch) watch.refusal ??= err;
+        outcome = {
           caseId: c.id,
           category: c.category,
           expectedBadge: c.expectedBadge,
@@ -157,6 +207,12 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
           error: err instanceof Error ? err.message : String(err),
         };
       }
+      // A case that met the spend cap is not scored: it left no outcome, and no new case starts.
+      if (watch?.refusal) {
+        halted ??= spendStopText(watch.refusal);
+        break;
+      }
+      outcomes[i] = outcome;
       opts.onProgress?.(++done, cases.length);
     }
   };

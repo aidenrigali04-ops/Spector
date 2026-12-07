@@ -27,7 +27,7 @@ export interface StructuredModel {
 export class BrainError extends Error {
   constructor(
     message: string,
-    readonly code: "refusal" | "truncated" | "unparseable" | "config" | "provider",
+    readonly code: "refusal" | "truncated" | "unparseable" | "config" | "provider" | "spend_cap",
     options?: { cause?: unknown },
   ) {
     super(message, options);
@@ -45,6 +45,8 @@ export function publicErrorMessage(err: unknown): string {
         return "The answer was too long to finish. Try narrowing the question.";
       case "config":
         return "Spector is not fully configured yet.";
+      case "spend_cap":
+        return "This run stopped because Spector reached its spending limit. Nothing more was checked.";
       default:
         return "Spector hit a problem generating this answer. Please try again.";
     }
