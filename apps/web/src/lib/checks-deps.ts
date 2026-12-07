@@ -11,6 +11,7 @@ import type { CiteCheckCase } from "@spector/evals";
 import { MemoryCache } from "@spector/sources";
 import type { RunContext } from "@/workflows/orchestrate";
 import { fixtureModeEnabled } from "./checks-server";
+import { ChecksEnv } from "./env";
 
 type Env = Record<string, string | undefined>;
 
@@ -73,6 +74,16 @@ function loadFixtures() {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * How long fixture mode waits before each step's dependencies are ready (`SPECTOR_FIXTURE_DELAY_MS`, 0 to
+ * 5000, default 0), so a run lasts long enough to press Stop in a browser. Read only in fixture mode: outside
+ * it the value is ignored and this is 0.
+ */
+export function fixtureDelayMs(env: Env = process.env): number {
+  if (!fixtureModeEnabled(env)) return 0;
+  return ChecksEnv.parse(env).SPECTOR_FIXTURE_DELAY_MS;
+}
+
+/**
  * The run's dependencies, built fresh for each workflow step. Live: the verify service, the model router and
  * live sources. Fixture mode (development only): the eval fixtures, the fixture model and the fixed fixture
  * date, so nothing is paid for and no live source is asked.
@@ -87,6 +98,8 @@ export async function citeCheckDeps(ctx: RunContext, env: Env = process.env): Pr
     treatmentWaitCapSeconds: ctx.treatmentWaitCapSeconds,
   };
   if (fixtureModeEnabled(env)) {
+    const delay = fixtureDelayMs(env);
+    if (delay > 0) await new Promise((done) => setTimeout(done, delay));
     const { mod, store } = await loadFixtures();
     return {
       ...base,

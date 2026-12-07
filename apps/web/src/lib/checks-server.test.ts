@@ -55,6 +55,7 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: "lots",
       SPECTOR_DAILY_RUN_CAP: "-3",
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: "",
+      SPECTOR_FIXTURE_DELAY_MS: "9000",
     });
     expect(parsed).toEqual({
       SPECTOR_CHECKS_ENABLED: "false",
@@ -62,6 +63,7 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: 150,
       SPECTOR_DAILY_RUN_CAP: 50,
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: 600,
+      SPECTOR_FIXTURE_DELAY_MS: 0,
     });
     expect(ChecksEnv.parse({ SPECTOR_CHECKS_ENABLED: " TRUE " }).SPECTOR_CHECKS_ENABLED).toBe("true");
   });
@@ -513,5 +515,102 @@ describe("retired model names never reach the browser", () => {
     expect(sseFrame(started({ spectorModel: "lyxe", mode: "quick" }))).not.toMatch(/lyxe|spectorModel/i);
     const e = ev(3);
     expect(sseFrame(e)).toBe(`id: 3\ndata: ${JSON.stringify(e)}\n\n`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Stop a check (N7)
+
+describe("a cancelled run's stream", () => {
+  const AT = "2026-12-06T10:05:00.000Z";
+  const open = (items: string[], tail = items.length - 1) =>
+    Object.assign(
+      new ReadableStream<string>({
+        start(c) {
+          for (const i of items) c.enqueue(i);
+          c.close();
+        },
+      }),
+      { getTailIndex: async () => tail },
+    );
+  const base = { status: async () => "cancelled", completedAt: async () => new Date(AT), runId: "wrun_1" };
+  const frames = async (res: Response) => (await res.text()).split("\n\n").filter(Boolean);
+  const dataOf = (frame: string) => JSON.parse(/^data: (.*)$/m.exec(frame)![1]!);
+
+  it("ends with exactly one run_stopped at the next seq, dated by the run's completedAt", async () => {
+    const res = await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1), ev(2))]) });
+    expect(res.status).toBe(200);
+    const out = await frames(res);
+    expect(seqsOf(out)).toEqual([0, 1, 2, 3]);
+    expect(dataOf(out[3]!)).toEqual({ runId: "wrun_1", seq: 3, at: AT, type: "run_stopped" });
+    expect(out.filter((f) => f.includes("run_stopped"))).toHaveLength(1);
+  });
+
+  it("counts events before the resume point: the stop's seq is the highest seq read plus one", async () => {
+    const out = await frames(await streamResponse({ ...base, from: 3, open: () => open([batch(ev(0), ev(1), ev(2))]) }));
+    expect(seqsOf(out)).toEqual([3]);
+    expect(out[0]).toContain('"type":"run_stopped"');
+  });
+
+  it("a retried step's repeated seqs do not move the stop's seq", async () => {
+    const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1)), batch(ev(1), ev(0))]) }));
+    expect(seqsOf(out)).toEqual([0, 1, 2]);
+  });
+
+  it("a run cancelled before it wrote anything stops at seq 0", async () => {
+    const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([], -1) }));
+    expect(seqsOf(out)).toEqual([0]);
+  });
+
+  it("a resume past the stop's seq gets 204, so EventSource stops retrying", async () => {
+    const res = await streamResponse({ ...base, from: 4, open: () => open([batch(ev(0), ev(1), ev(2))]) });
+    expect(res.status).toBe(204);
+  });
+
+  it("dates the stop by the last event, then now, when the run has no completedAt", async () => {
+    const out = await frames(await streamResponse({ ...base, completedAt: async () => undefined, from: 0, open: () => open([batch(ev(0))]) }));
+    expect(dataOf(out[1]!).at).toBe("2026-12-06T10:00:00.000Z");
+  });
+
+  it("a run that already wrote its own terminal event gets no run_stopped after it", async () => {
+    const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1, "run_completed"))]) }));
+    expect(seqsOf(out)).toEqual([0, 1]);
+    expect(out.join("")).not.toContain("run_stopped");
+  });
+
+  it("a chunk written after the cancel was seen is not sent after run_stopped, and none is waited for", async () => {
+    let status = "running";
+    let tail = 0;
+    let controller!: ReadableStreamDefaultController<string>;
+    const s = Object.assign(
+      new ReadableStream<string>({
+        start(c) {
+          controller = c;
+          c.enqueue(batch(ev(0)));
+        },
+      }),
+      { getTailIndex: async () => tail },
+    );
+    const res = await streamResponse({ ...base, from: 0, pollMs: 5, status: async () => status, open: () => s });
+    setTimeout(() => {
+      status = "cancelled";
+    }, 15);
+    // The step that was in flight writes its batch after the cancel was seen.
+    setTimeout(() => {
+      tail = 1;
+      try {
+        controller.enqueue(batch(ev(1)));
+      } catch {
+        // The reader has already stopped reading: the chunk is never read, which is the point.
+      }
+    }, 80);
+    const out = await frames(res);
+    expect(seqsOf(out)).toEqual([0, 1]);
+    expect(dataOf(out[1]!).type).toBe("run_stopped");
+  });
+
+  it("sends nothing of any provider or model", async () => {
+    const res = await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0))]) });
+    expect(await res.text()).not.toMatch(/anthropic|claude|gemini|openai|gpt/i);
   });
 });
