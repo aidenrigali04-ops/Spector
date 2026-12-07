@@ -36,6 +36,8 @@ export const ChecksEnv = z.object({
   /** How long a run waits, in total, for a rate-limited treatment check. */
   SPECTOR_TREATMENT_WAIT_CAP_SECONDS: count(0, 86_400, 600),
   SPECTOR_FIXTURE_MODE: flag,
+  /** Fixture mode only: how long each step of a run waits, in ms, so Stop can be tried in a browser. Ignored elsewhere. */
+  SPECTOR_FIXTURE_DELAY_MS: count(0, 5000, 0),
 });
 
 export type ChecksEnv = z.infer<typeof ChecksEnv>;

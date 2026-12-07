@@ -30,9 +30,10 @@ export async function readRunEvents(runId: string): Promise<RunEvent[] | null> {
  * How a check ended, from the world's run status and the run's events; null while it is still going.
  * - `completed` with `run_completed` → finished; `completed` without it, or `failed` → not_finished.
  * - `cancelled` → stopped: counted as if a `run_stopped` came after the last event.
- * `finishedAt` is the last event's time, else `now`. Counts and summary cover what the events show.
+ * `finishedAt` is `endedAt` when given (a stopped run's completion time, the one `run_stopped` carries), else
+ * the last event's time, else `now`. Counts and summary cover what the events show.
  */
-export function settlementFrom(status: string, events: readonly RunEvent[], now: Date): Settlement | null {
+export function settlementFrom(status: string, events: readonly RunEvent[], now: Date, endedAt?: string): Settlement | null {
   let state: Settlement["state"];
   if (status === "completed") state = events.some((e) => e.type === "run_completed") ? "finished" : "not_finished";
   else if (status === "failed") state = "not_finished";
@@ -41,7 +42,7 @@ export function settlementFrom(status: string, events: readonly RunEvent[], now:
 
   const sorted = [...events].sort((a, b) => a.seq - b.seq);
   const last = sorted.at(-1);
-  const finishedAt = last?.at ?? now.toISOString();
+  const finishedAt = endedAt ?? last?.at ?? now.toISOString();
   const log = [...sorted];
   if (state === "stopped" && !log.some((e) => e.type === "run_stopped")) {
     log.push({ runId: last?.runId ?? "unknown", seq: (last?.seq ?? -1) + 1, at: finishedAt, type: "run_stopped" });

@@ -3,6 +3,7 @@ import { reconcile, workflowRuns } from "@/lib/check-history";
 import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
 import { publicRecord } from "@/lib/check-record";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
+import { deleteCheck, workflowCheckRuns } from "@/lib/check-retention";
 import { checksEnabled, NOT_FOUND_COPY } from "@/lib/checks-server";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -37,5 +38,35 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[run
     return Response.json({ check: publicRecord(await reconcile(store, record, workflowRuns)) });
   } catch {
     return error(503, "This check couldn't be read. Please try again.");
+  }
+}
+
+/**
+ * Deletes one check: its run's saved data (which holds the brief's text), then its history row. 204 when
+ * deleted; 404 when there is no such check, or it isn't the reader's (the same answer and body, and
+ * nothing is removed); 409 while it is still running; 503 when its data couldn't be removed (the row stays).
+ * Refused while checks are off or there is no store, like the other check routes.
+ */
+export async function DELETE(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
+  await connection();
+  if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
+  const viewer = storeViewer(await checkAccess(process.env));
+  let store: CheckStore | null;
+  try {
+    store = checkStoreFromEnv(process.env);
+  } catch {
+    store = null;
+  }
+  if (!store) return error(404, NOT_FOUND_COPY);
+
+  const { runId } = await ctx.params;
+  if (!RUN_ID.test(runId) || viewer === null) return error(404, UNKNOWN_COPY);
+  try {
+    const outcome = await deleteCheck(runId, { store, runs: workflowCheckRuns, viewer });
+    if (outcome === "not_found") return error(404, UNKNOWN_COPY);
+    if (outcome === "running") return error(409, "This check is still running. Delete it once it has finished.");
+    return new Response(null, { status: 204 });
+  } catch {
+    return error(503, "This check couldn't be deleted. Please try again.");
   }
 }

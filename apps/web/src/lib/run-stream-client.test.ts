@@ -97,6 +97,17 @@ describe("RunStreamClient", () => {
     expect(seqs(now())).toEqual([0, 1, 2]);
   });
 
+  it("run_stopped is a terminal event: it closes the source and ends 'finished'", () => {
+    const { now } = setup();
+    last().open();
+    last().send(ev(0), ev(1), ev(2, { type: "run_stopped" }));
+    expect(last().closed).toBe(true);
+    expect(now()).toMatchObject({ connection: "closed", ended: "finished", nextSeq: 3 });
+    expect(seqs(now())).toEqual([0, 1, 2]);
+    // Nothing more is asked for after it.
+    expect(FakeSource.instances).toHaveLength(1);
+  });
+
   it("batches events into one update per flush", async () => {
     const { snapshots, now } = setup();
     last().open();

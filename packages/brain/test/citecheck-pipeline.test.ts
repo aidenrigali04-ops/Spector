@@ -15,13 +15,14 @@ import {
   stageCheckBatch,
   stageFind,
   stageLookUp,
+  stageTreatment,
 } from "../src/citecheck/stages";
 import type { FoundCitationRaw, QuoteMatchResult, VerifyClient } from "../src/citecheck/types";
 import type { ClaimAudit } from "../src/contracts";
 import { MemorySink, RunEmitter } from "../src/events";
 import { findIdentityLeaks } from "../src/identity";
 import { FIXED_ROLES } from "../src/profiles";
-import { BrainError, publicErrorMessage, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import { BrainError, publicErrorMessage, RunStoppedError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
 import { SpendCapReached } from "../src/spend/errors";
 
 // ---------------------------------------------------------------------------------------------
@@ -670,6 +671,69 @@ describe("stageCheckBatch", () => {
     expect(pendingTreatment[0]!.retryAt).toBe("2026-12-04T12:01:00.000Z");
     expect(badgeOf(sink.events, "c0")).toBeUndefined();
     expect(badgeOf(sink.events, "c1")).toBe("unverified");
+  });
+});
+
+describe("a stopped run starts no new work (N7 fix round 1)", () => {
+  async function prepare(deps: CiteCheckDeps) {
+    const sink = new MemorySink();
+    const emitter = new RunEmitter("r", [sink]);
+    const found = await stageFind(emitter, BRIEF, deps);
+    const lookups = await stageLookUp(emitter, BRIEF, found, deps);
+    return { sink, emitter, work: citationWork(found, lookups, deps.maxCitations) };
+  }
+
+  it("stopped before the batch: no model call, no source call, RunStoppedError, no event for any citation", async () => {
+    const { deps, sources, modelCalls } = makeDeps(BRIEF);
+    const { sink, emitter, work } = await prepare(deps);
+    const sourceCalls = sources.calls.length;
+    const before = sink.events.length;
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped: () => true })).rejects.toBeInstanceOf(RunStoppedError);
+    expect(modelCalls.length).toBe(0);
+    expect(sources.calls.length).toBe(sourceCalls);
+    expect(sink.events.length).toBe(before);
+  });
+
+  it("stopped while the batch runs: no model call starts after it, and nothing reads as uncertain", async () => {
+    const { deps, verify, modelCalls } = makeDeps(BRIEF);
+    const { sink, emitter, work } = await prepare(deps);
+    // Stop is pressed once the first quote check has run, before any citation reaches its model calls.
+    const stopped = () => verify.quoteCalls.length > 0;
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(RunStoppedError);
+    expect(verify.quoteCalls.length).toBeGreaterThan(0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(modelCalls.length).toBe(0);
+    expect(ofType(sink.events, "check_completed").some((e) => e.outcome === "uncertain")).toBe(false);
+  });
+
+  it("stageTreatment starts nothing once stopped", async () => {
+    const { deps, modelCalls } = makeDeps(BRIEF, {
+      fetch: (url) =>
+        url.startsWith(`${SEARCH_URL}?`)
+          ? new Response(JSON.stringify({ wait_until: "2026-12-04T12:01:00Z" }), { status: 429 })
+          : undefined,
+    });
+    const { emitter, work } = await prepare(deps);
+    const { pendingTreatment } = await stageCheckBatch(emitter, work, deps);
+    expect(pendingTreatment.length).toBeGreaterThan(0);
+    const calls = modelCalls.length;
+    await expect(stageTreatment(emitter, pendingTreatment, { ...deps, stopped: async () => true }, false)).rejects.toBeInstanceOf(
+      RunStoppedError,
+    );
+    expect(modelCalls.length).toBe(calls);
+  });
+
+  it("a stop is public as a stop, never as a failure or a provider", () => {
+    const msg = publicErrorMessage(new RunStoppedError());
+    expect(msg).toBe("This check was stopped.");
+    expect(msg).not.toMatch(/anthropic|claude|gemini|openai|gpt|failed/i);
+  });
+
+  it("a run that is not stopped is unchanged", async () => {
+    const { deps } = makeDeps(BRIEF);
+    const { sink, emitter, work } = await prepare(deps);
+    await stageCheckBatch(emitter, work, { ...deps, stopped: () => false });
+    expect(ofType(sink.events, "badge_assigned").length).toBeGreaterThan(0);
   });
 });
 

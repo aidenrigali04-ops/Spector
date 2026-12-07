@@ -282,19 +282,42 @@ export function eventsInChunk(chunk: unknown): RunEvent[] {
 }
 
 /**
+ * What reading a run's events has seen so far: the highest seq read (sent, skipped before the resume point or
+ * dropped as a repeat; -1 for none), the last event's runId and time, and whether a terminal event was sent.
+ */
+export interface FrameProgress {
+  highest: number;
+  runId?: string;
+  at?: string;
+  terminal: boolean;
+}
+
+/**
  * SSE messages for a run's stream, from seq `from` on. Seqs only move forward: an event at or below one
  * already sent (a retried step re-writing its batch from the same seq) is dropped, so the first attempt
  * that reached the stream is the one read, whole. Ends after `run_completed`, `run_failed` or `run_stopped`, or when the
- * stream ends.
+ * stream ends. `progress`, when given, is filled in as events are read.
  */
-export async function* sseFrames(chunks: AsyncIterable<unknown>, from: number): AsyncGenerator<string> {
+export async function* sseFrames(
+  chunks: AsyncIterable<unknown>,
+  from: number,
+  progress: FrameProgress = { highest: -1, terminal: false },
+): AsyncGenerator<string> {
   let next = from;
   for await (const chunk of chunks) {
     for (const event of eventsInChunk(chunk)) {
+      if (event.seq > progress.highest) {
+        progress.highest = event.seq;
+        progress.runId = event.runId;
+        progress.at = event.at;
+      }
       if (event.seq < next) continue;
       next = event.seq + 1;
       yield sseFrame(event);
-      if (isTerminalEvent(event)) return;
+      if (isTerminalEvent(event)) {
+        progress.terminal = true;
+        return;
+      }
     }
   }
 }
@@ -377,6 +400,21 @@ export async function* runChunks(
 export const PING_FRAME = "event: ping\ndata: {}\n\n";
 export const PING_MS = 15_000;
 
+/** The run's events as SSE frames, and for a cancelled run one `run_stopped` frame after them (see `streamResponse`). */
+async function* withStopFrame(
+  chunks: AsyncIterable<unknown>,
+  opts: Pick<Parameters<typeof streamResponse>[0], "from" | "status" | "completedAt" | "runId">,
+): AsyncGenerator<string> {
+  const progress: FrameProgress = { highest: -1, terminal: false };
+  yield* sseFrames(chunks, opts.from, progress);
+  if (progress.terminal || (await opts.status()) !== "cancelled") return;
+  const seq = progress.highest + 1;
+  if (seq < opts.from) return;
+  const completed = await opts.completedAt?.().catch(() => undefined);
+  const at = completed ? new Date(completed).toISOString() : (progress.at ?? new Date().toISOString());
+  yield sseFrame({ runId: opts.runId ?? progress.runId ?? "unknown", seq, at, type: "run_stopped" });
+}
+
 /**
  * The stream route's answer for a run that exists.
  * - A finished run: every event from `from` on, then the response ends. With nothing left to send (the
@@ -384,11 +422,18 @@ export const PING_MS = 15_000;
  *   tells EventSource to stop reconnecting.
  * - A running run: events as they arrive, ending after `run_completed` / `run_failed`, or once the run has
  *   finished and its last chunk is read; a reconnect after that gets the rule above.
+ * - A cancelled run (stopped by the owner): after its last chunk, one `run_stopped` frame at the highest seq
+ *   read (sent or skipped) plus one, dated by the run's `completedAt`, then the response ends. A chunk written
+ *   after the cancel was seen is not read, so nothing follows it. A reader whose resume point is past that seq
+ *   gets 204. A run that wrote its own terminal event gets no `run_stopped` after it.
  */
 export async function streamResponse(opts: {
   from: number;
   status: () => Promise<string>;
   open: () => RunStream;
+  /** When the run finished (the stop frame's time); falls back to the last event's time, then now. */
+  completedAt?: () => Promise<Date | string | undefined>;
+  runId?: string;
   signal?: AbortSignal;
   pollMs?: number;
   pingMs?: number;
@@ -397,13 +442,13 @@ export async function streamResponse(opts: {
   if (FINISHED_STATUSES.has(await opts.status())) {
     let body = "";
     const chunks = runChunks(opts.open(), opts.status, { finished: true, ...(pollMs ? { pollMs } : {}) });
-    for await (const frame of sseFrames(chunks, opts.from)) body += frame;
+    for await (const frame of withStopFrame(chunks, opts)) body += frame;
     if (!body) return new Response(null, { status: 204 });
     return new Response(body, { headers: SSE_HEADERS });
   }
 
   const encoder = new TextEncoder();
-  const frames = sseFrames(runChunks(opts.open(), opts.status, pollMs ? { pollMs } : {}), opts.from);
+  const frames = withStopFrame(runChunks(opts.open(), opts.status, pollMs ? { pollMs } : {}), opts);
   opts.signal?.addEventListener("abort", () => {
     void frames.return(undefined);
   });
@@ -439,3 +484,11 @@ export async function streamResponse(opts: {
   });
   return new Response(body, { headers: SSE_HEADERS });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Stop a check (N7): the copy; the cancel and settle logic is `stopCheck` in check-stop.ts
+
+/** Recorded on the cancelled run, so the Workflow's own run view says why it ended. */
+export const STOP_REASON = "Stopped in Spector";
+export const ALREADY_FINISHED_COPY = "This check has already finished.";
+export const STOP_FAILED_COPY = "Spector couldn't stop the check. Please try again.";

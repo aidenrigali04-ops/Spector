@@ -10,7 +10,7 @@ import {
 import { getCapOpinion, getClOpinionText, type OpinionText, type SourceDeps } from "@spector/sources";
 import type { RunEmitter } from "../events";
 import { resolveProfile } from "../profiles";
-import { BrainError, type StructuredModel } from "../providers/types";
+import { BrainError, RunStoppedError, type StructuredModel } from "../providers/types";
 import { existenceCheck } from "./checks/existence";
 import { metadataCheck } from "./checks/metadata";
 import { pageBounds, pinCiteCheck, pinCiteUnavailable } from "./checks/pin-cite";
@@ -43,6 +43,17 @@ export interface CiteCheckDeps {
   today: string;
   /** How long `runCiteCheck` waits for a rate-limited treatment check. Default: SPECTOR_TREATMENT_WAIT_CAP_SECONDS, else 600. */
   treatmentWaitCapSeconds?: number;
+  /**
+   * True once the owner has stopped the run. Asked before each citation's checks start, before its source and
+   * model calls, and before each retried treatment: once true, nothing new starts and the stage throws
+   * `RunStoppedError` (a call already in flight finishes). Absent: never stopped.
+   */
+  stopped?: () => boolean | Promise<boolean>;
+}
+
+/** Throws `RunStoppedError` when the run has been stopped, so no new paid or source call starts. */
+async function assertNotStopped(deps: Pick<CiteCheckDeps, "stopped">): Promise<void> {
+  if (deps.stopped && (await deps.stopped())) throw new RunStoppedError();
 }
 
 export interface CitationWork {
@@ -409,6 +420,7 @@ async function checkCitation(
   memo: RunMemo,
   treatmentInFlight: Map<string, Promise<TreatmentOutcome>>,
 ): Promise<CitationChecked> {
+  await assertNotStopped(deps);
   const c = work.citation;
   const lookup = work.lookup;
   const events: RunEventInput[] = [];
@@ -428,6 +440,7 @@ async function checkCitation(
   }
 
   const rc = lookup.case;
+  await assertNotStopped(deps);
   const opinion = await opinionFor(rc, deps, memo);
 
   // A short form's name, court and year are its full citation's: never compare a short-form name alone.
@@ -476,6 +489,7 @@ async function checkCitation(
     ...(c.reporter !== undefined ? { reporter: c.reporter } : {}),
     ...(c.page !== undefined ? { page: c.page } : {}),
   };
+  await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
   const [support, treatment] = await Promise.all([
     guard("proposition_support", () => supportCheck(c, opinion, deps.model, { tiebreakAlways })),
@@ -539,7 +553,10 @@ export async function stageTreatment(
   // One new attempt per case in this call, shared by its short forms.
   const inFlight = new Map<string, Promise<TreatmentOutcome>>();
   const still: PendingTreatment[] = [];
-  const settled = pool(pending, CHECK_BATCH_SIZE, (p) => treatmentFor(p.case, p.cite, deps, memo.treatment, inFlight));
+  const settled = pool(pending, CHECK_BATCH_SIZE, async (p) => {
+    await assertNotStopped(deps);
+    return treatmentFor(p.case, p.cite, deps, memo.treatment, inFlight);
+  });
   for (const [i, s] of settled.entries()) {
     const r = await s;
     if (!r.ok) throw r.error;

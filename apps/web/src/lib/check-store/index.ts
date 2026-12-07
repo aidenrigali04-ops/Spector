@@ -79,6 +79,21 @@ export interface CheckStore {
    * Answers how many moved.
    */
   reown(from: string, to: string): Promise<number>;
+  /**
+   * Removes one check's index row. Not viewer-scoped: the caller has already checked who may delete it.
+   * True when a row was removed.
+   */
+  delete(id: string): Promise<boolean>;
+  /**
+   * The ids of every check that has ended (finished, stopped or not finished, never a running one) and
+   * ended before `iso` (a gone check, with no finish time, by its start). Server-wide: any owner's.
+   */
+  listFinishedBefore(iso: string): Promise<string[]>;
+  /**
+   * The ids of every check still marked running that started before `iso`: most are checks nobody opened
+   * again after they ended, which only a read of their run settles. Server-wide: any owner's.
+   */
+  listRunningBefore(iso: string): Promise<string[]>;
 }
 
 type Env = Record<string, string | undefined>;

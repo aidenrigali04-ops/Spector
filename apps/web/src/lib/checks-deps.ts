@@ -1,5 +1,6 @@
 import "server-only";
 import { resolve, sep } from "node:path";
+import { getRun } from "workflow/api";
 import {
   BrainError,
   createVerifyClient,
@@ -11,6 +12,7 @@ import type { CiteCheckCase } from "@spector/evals";
 import { MemoryCache } from "@spector/sources";
 import type { RunContext } from "@/workflows/orchestrate";
 import { fixtureModeEnabled } from "./checks-server";
+import { ChecksEnv } from "./env";
 
 type Env = Record<string, string | undefined>;
 
@@ -73,6 +75,31 @@ function loadFixtures() {
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * How long fixture mode waits before each step's dependencies are ready (`SPECTOR_FIXTURE_DELAY_MS`, 0 to
+ * 5000, default 0), so a run lasts long enough to press Stop in a browser. Read only in fixture mode: outside
+ * it the value is ignored and this is 0.
+ */
+export function fixtureDelayMs(env: Env = process.env): number {
+  if (!fixtureModeEnabled(env)) return 0;
+  return ChecksEnv.parse(env).SPECTOR_FIXTURE_DELAY_MS;
+}
+
+/**
+ * Whether the owner has stopped this run: its status is `cancelled`. Asked by the cite-check stages before each
+ * citation and model call, so a stopped check starts nothing new (a call in flight finishes). A run that can't
+ * be read is not stopped: a read error never ends a check.
+ */
+export function runStopped(runId: string): () => Promise<boolean> {
+  return async () => {
+    try {
+      return (await getRun(runId).status) === "cancelled";
+    } catch {
+      return false;
+    }
+  };
+}
+
+/**
  * The run's dependencies, built fresh for each workflow step. Live: the verify service, the model router and
  * live sources. Fixture mode (development only): the eval fixtures, the fixture model and the fixed fixture
  * date, so nothing is paid for and no live source is asked.
@@ -85,8 +112,11 @@ export async function citeCheckDeps(ctx: RunContext, env: Env = process.env): Pr
     ...(ctx.mode !== undefined ? { mode: ctx.mode } : {}),
     maxCitations: ctx.maxCitations,
     treatmentWaitCapSeconds: ctx.treatmentWaitCapSeconds,
+    stopped: runStopped(ctx.runId),
   };
   if (fixtureModeEnabled(env)) {
+    const delay = fixtureDelayMs(env);
+    if (delay > 0) await new Promise((done) => setTimeout(done, delay));
     const { mod, store } = await loadFixtures();
     return {
       ...base,
