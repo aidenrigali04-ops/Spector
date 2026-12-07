@@ -106,8 +106,17 @@ function limiterFor(env: Env): PostgresAttemptLimiter {
 }
 
 const ipBucket = (env: Env, step: string, ip: string) => `${step}:ip:${authHash(env, `ip:${addressKey(ip)}`)}`;
-const emailBucket = (env: Env, step: string, email: string) => `${step}:email:${authHash(env, `email:${email}`)}`;
-const emailIpBucket = (env: Env, step: string, email: string, ip: string) => `${step}:email_ip:${authHash(env, `email_ip:${email}|${addressKey(ip)}`)}`;
+/**
+ * The one form of an email for every limit and every Supabase call (trimmed, lower case), so case variants of an
+ * email share its buckets. The sign-in actions normalise with this too, including emails carried in client state.
+ */
+export function normalEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+const emailBucket = (env: Env, step: string, email: string) => `${step}:email:${authHash(env, `email:${normalEmail(email)}`)}`;
+const emailIpBucket = (env: Env, step: string, email: string, ip: string) =>
+  `${step}:email_ip:${authHash(env, `email_ip:${normalEmail(email)}|${addressKey(ip)}`)}`;
 
 /** Counts in each bucket in turn; "limited" at the first that is full (later ones aren't counted). */
 async function countAll(env: Env, buckets: [string, AttemptLimit][]): Promise<AttemptAnswer> {
@@ -136,7 +145,11 @@ export function countSend(env: Env, flow: "signin" | "reset", ip: string, email:
   ]);
 }
 
-/** A new code replaces the last one, so the reset page's wrong codes "since the last code" start again. */
+/**
+ * A send Spector accepted: the reset page's wrong codes "since the last code" start again, whatever Supabase then
+ * answers (sent, no such account, or its own cooldown), so the count says nothing about accounts. The daily cap
+ * still bounds guesses at a code Supabase didn't replace.
+ */
 export async function codeSent(env: Env, email: string): Promise<void> {
   await limiterFor(env)
     .clear(emailBucket(env, "reset_code", email))

@@ -5,7 +5,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { authCookieOptions } from "@/lib/auth-cookies";
-import { atLeast, AUTH_TIMING, authHash, clientIp, codeSent, countPasswordAttempt, countSend, startCodeAttempt, type AttemptAnswer, type CodeLimit } from "@/lib/auth-limits";
+import { atLeast, AUTH_TIMING, authHash, clientIp, codeSent, countPasswordAttempt, countSend, normalEmail, startCodeAttempt, type AttemptAnswer, type CodeLimit } from "@/lib/auth-limits";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDataDir } from "@/lib/local-db";
 import { openToken, sessionSecret, signToken } from "@/lib/session";
@@ -63,10 +63,17 @@ const CODE = /^\d{6,10}$/;
 const PASSED_COOKIE = "spector_password_ok";
 const PASSED_SECONDS = 10 * 60;
 
-const emailOf = (form: FormData) =>
-  String(form.get("email") ?? "")
-    .trim()
-    .toLowerCase();
+const emailOf = (form: FormData) => normalEmail(String(form.get("email") ?? ""));
+/**
+ * A code step from client state, its email in the same normal form as a typed one (so case variants share the
+ * limits); not found if it isn't a code step with an email.
+ */
+function codeStepOf<S extends SignInState | PasswordState>(prev: S): Extract<S, { step: "code" }> {
+  if (prev.step !== "code") notFound();
+  const email = normalEmail(String(prev.email ?? ""));
+  if (!EMAIL.test(email)) notFound();
+  return { ...(prev as Extract<S, { step: "code" }>), email };
+}
 const codeOf = (form: FormData) => String(form.get("code") ?? "").replace(/[\s-]+/g, "");
 
 /** Supabase for one call from this visitor, and their address (for the limits). Not found with real sign-in off. */
@@ -96,13 +103,13 @@ async function passwordCheck(supabase: SupabaseClient, email: string, password: 
 }
 
 /**
- * Asks Supabase to email a code to an account (never making one). A new code replaces the last, so the reset page's
- * wrong codes "since the last code" start again. That is done for every request Supabase accepts, and for no
- * account the same as for one (Supabase's 422 is counted like a send), so it says nothing about accounts.
+ * Asks Supabase to email a code to an account (never making one), after Spector's own send limits accepted it. A new
+ * code replaces the last, so the reset page's wrong codes "since the last code" start again, before Supabase is
+ * asked and whatever it answers: its answer differs for an account in its cooldown and for no account at all.
  */
 async function emailCode(env: Env, supabase: SupabaseClient, email: string): Promise<"sent" | "refused"> {
+  await codeSent(env, email);
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-  if (!error || error.status === 422) await codeSent(env, email);
   return error ? "refused" : "sent";
 }
 
@@ -208,27 +215,29 @@ export async function checkPassword(_prev: SignInState, form: FormData): Promise
 /** The code step's "Send a new code", for the email whose password was just checked. */
 export async function resendSignInCode(prev: SignInState): Promise<SignInState> {
   const env = process.env;
-  if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
+  const step = codeStepOf(prev);
+  const email = step.email;
   const { supabase, ip } = await callFor(env);
-  if (!(await passedFor(env, prev.email))) return { step: "password", email: prev.email, error: SIGN_IN_EXPIRED_COPY };
-  const allowed = await countSend(env, "signin", ip, prev.email);
-  if (allowed !== "ok") return { ...prev, notice: undefined, error: limitCopy(allowed, TOO_MANY_SENDS_COPY) };
-  const sent = await emailCode(env, supabase, prev.email).catch(() => "refused" as const);
-  if (sent !== "sent") return { ...prev, notice: undefined, error: SEND_FAILED_COPY };
-  return { step: "code", email: prev.email, sent: prev.sent + 1, notice: NEW_CODE_COPY };
+  if (!(await passedFor(env, email))) return { step: "password", email, error: SIGN_IN_EXPIRED_COPY };
+  const allowed = await countSend(env, "signin", ip, email);
+  if (allowed !== "ok") return { ...step, notice: undefined, error: limitCopy(allowed, TOO_MANY_SENDS_COPY) };
+  const sent = await emailCode(env, supabase, email).catch(() => "refused" as const);
+  if (sent !== "sent") return { ...step, notice: undefined, error: SEND_FAILED_COPY };
+  return { step: "code", email, sent: step.sent + 1, notice: NEW_CODE_COPY };
 }
 
 /** The code step: only for the email whose password this browser just passed; then signed in. */
 export async function verifySignInCode(prev: SignInState, form: FormData): Promise<SignInState> {
   const env = process.env;
-  if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
+  const step = codeStepOf(prev);
+  const email = step.email;
   const { supabase, ip } = await callFor(env);
-  if (!(await passedFor(env, prev.email))) return { step: "password", email: prev.email, error: SIGN_IN_EXPIRED_COPY };
-  const checked = await verifyCode(env, "signin", supabase, ip, prev.email, codeOf(form));
-  if ("error" in checked) return { ...prev, notice: undefined, error: checked.error };
+  if (!(await passedFor(env, email))) return { step: "password", email, error: SIGN_IN_EXPIRED_COPY };
+  const checked = await verifyCode(env, "signin", supabase, ip, email, codeOf(form));
+  if ("error" in checked) return { ...step, notice: undefined, error: checked.error };
   (await cookies()).delete(PASSED_COOKIE);
   return signInWith(env, supabase, checked.session).catch((e: unknown) => {
-    if (e instanceof Error && e.message === UNAVAILABLE_COPY) return { ...prev, notice: undefined, error: UNAVAILABLE_COPY };
+    if (e instanceof Error && e.message === UNAVAILABLE_COPY) return { ...step, notice: undefined, error: UNAVAILABLE_COPY };
     throw e;
   });
 }
@@ -261,10 +270,11 @@ export async function sendPasswordCode(_prev: PasswordState, form: FormData): Pr
 
 export async function resendPasswordCode(prev: PasswordState): Promise<PasswordState> {
   const env = process.env;
-  if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
-  const sent = await sendPasswordCodeTo(env, prev.email);
-  if (sent !== "ok") return { ...prev, notice: undefined, error: limitCopy(sent, TOO_MANY_SENDS_COPY) };
-  return { step: "code", email: prev.email, sent: prev.sent + 1, notice: RESET_NEW_CODE_COPY };
+  const step = codeStepOf(prev);
+  const email = step.email;
+  const sent = await sendPasswordCodeTo(env, email);
+  if (sent !== "ok") return { ...step, notice: undefined, error: limitCopy(sent, TOO_MANY_SENDS_COPY) };
+  return { step: "code", email, sent: step.sent + 1, notice: RESET_NEW_CODE_COPY };
 }
 
 /**
@@ -274,13 +284,14 @@ export async function resendPasswordCode(prev: PasswordState): Promise<PasswordS
  */
 export async function setPasswordWithCode(prev: PasswordState, form: FormData): Promise<PasswordState> {
   const env = process.env;
-  if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
+  const step = codeStepOf(prev);
+  const email = step.email;
   const { supabase, ip } = await callFor(env);
   const password = String(form.get("password") ?? "");
-  const error = (message: string): PasswordState => ({ ...prev, notice: undefined, error: message });
+  const error = (message: string): PasswordState => ({ ...step, notice: undefined, error: message });
   if (password.length < PASSWORD_MIN) return error(PASSWORD_SHORT_COPY);
   if (password.length > PASSWORD_MAX) return error(PASSWORD_LONG_COPY);
-  const checked = await verifyCode(env, "reset", supabase, ip, prev.email, codeOf(form));
+  const checked = await verifyCode(env, "reset", supabase, ip, email, codeOf(form));
   if ("error" in checked) return error(checked.error);
   const updated = await supabase.auth.updateUser({ password }).catch(() => ({ error: { code: "failed", status: 500 } }));
   // The same password again is still the person's password: nothing to change.

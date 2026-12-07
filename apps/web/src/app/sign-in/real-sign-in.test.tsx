@@ -394,6 +394,36 @@ describe("guessing a code through the reset page (review I2)", () => {
     expect(call.verifyOtp).toHaveBeenCalled();
   });
 
+  it("case variants of an email carried in the form's state share one set of limits (review F1)", async () => {
+    await send();
+    const variants = ["Sam@Example.com", " SAM@EXAMPLE.COM ", "sam@EXAMPLE.com", "sAm@example.com", "SAM@example.COM"];
+    for (const v of variants) expect(await guess(v)).toMatchObject({ error: copy.BAD_CODE_COPY });
+    call.verifyOtp.mockClear();
+    expect(await guess("Sam@example.com")).toMatchObject({ error: copy.CODES_SINCE_SEND_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+    // Supabase is asked with the one form of the email, and a resend from a variant counts as Sam's send.
+    call.signInWithOtp.mockClear();
+    await actions.resendPasswordCode(codeStep("SAM@Example.com"));
+    expect(call.signInWithOtp).toHaveBeenCalledWith(expect.objectContaining({ email: "sam@example.com" }));
+    expect(await guess("Sam@Example.com")).toMatchObject({ error: copy.BAD_CODE_COPY });
+    expect(call.verifyOtp).toHaveBeenCalledWith(expect.objectContaining({ email: "sam@example.com" }));
+  });
+
+  it("a send Spector accepts starts the count again whatever Supabase answers, so an account in its cooldown reads like no account (review F2)", async () => {
+    for (const email of ["sam@example.com", "unknown@example.com"]) {
+      await send(email);
+      for (let i = 0; i < AUTH_LIMITS.resetCodeSinceSend.max; i++) await guess(email);
+      expect(await guess(email)).toMatchObject({ error: copy.CODES_SINCE_SEND_COPY });
+    }
+    // Sam's account is in Supabase's cooldown (429); the unknown email has no account (422).
+    call.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { status: 429, code: "over_email_send_rate_limit" } });
+    expect(await send("sam@example.com")).toEqual(codeStep("sam@example.com"));
+    call.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { status: 422, code: "otp_disabled" } });
+    expect(await send("unknown@example.com")).toEqual(codeStep("unknown@example.com"));
+    expect(await guess("sam@example.com")).toMatchObject({ error: copy.BAD_CODE_COPY });
+    expect(await guess("unknown@example.com")).toMatchObject({ error: copy.BAD_CODE_COPY });
+  });
+
   it("caps wrong codes per email per day, whatever new codes are sent", async () => {
     let wrong = 0;
     while (wrong < AUTH_LIMITS.resetCodeDay.max) {
