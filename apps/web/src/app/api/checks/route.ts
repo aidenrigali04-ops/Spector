@@ -72,7 +72,12 @@ export async function POST(request: Request) {
   });
   if (!parsed.ok) return error(parsed.status, parsed.message);
 
-  if (!(await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP).tryStart())) return error(429, DAILY_CAP_COPY);
+  // A run counter that can't be reached refuses the run, with the same answer as any other store failure.
+  const started = await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP)
+    .tryStart()
+    .catch(() => null);
+  if (started === null) return error(503, CHECKS_UNAVAILABLE_COPY);
+  if (!started) return error(429, DAILY_CAP_COPY);
 
   try {
     // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
