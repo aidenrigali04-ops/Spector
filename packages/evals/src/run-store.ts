@@ -260,6 +260,19 @@ export class RunFolder {
 
 const issueScope = new AsyncLocalStorage<Issue[]>();
 
+const hostOf = (url: string): string => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "unknown host";
+  }
+};
+
+const httpStatusOf = (err: unknown): number | null => {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" ? status : null;
+};
+
 /** Notes a failure against the case running in this async context (nothing outside one). */
 export function noteIssue(text: string, transient = true): void {
   const list = issueScope.getStore();
@@ -326,9 +339,10 @@ export class SourceRecorder {
       noteIssue("a source did not answer");
       throw err;
     }
-    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429)`);
-    else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    // The host says which source to wait for; it is a public legal source, never a secret.
+    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429, ${hostOf(url)})`);
+    else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const method = (init?.method ?? "GET").toUpperCase();
     try {
       if (CARRIES_SECRET.test(url)) return res;
@@ -419,7 +433,10 @@ export function meteredModel(caseId: string, inner: StructuredModel): MeteredMod
           // Only a provider failure (transport, overload) may pass next time; a refusal or bad output recurs.
           if (!(err instanceof SpendRefusal)) {
             const code = err instanceof BrainError ? err.code : "error";
-            noteIssue(`the ${stage} failed (${code})`, code === "provider" || code === "error");
+            // The HTTP status tells a quota or billing stop (429) from a rejected request (400) or a missing
+            // model (404). It names no key, provider or model.
+            const status = httpStatusOf(err instanceof BrainError ? err.cause : err);
+            noteIssue(`the ${stage} failed (${code}${status ? `, HTTP ${status}` : ""})`, code === "provider" || code === "error");
           }
           throw err;
         });

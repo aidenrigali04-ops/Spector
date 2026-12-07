@@ -161,7 +161,7 @@ describe("outage notes", () => {
     });
     expect(issues).toEqual([
       { text: "a source was unavailable (HTTP 503)", transient: true },
-      { text: "a source rate-limited the run (HTTP 429)", transient: true },
+      { text: "a source rate-limited the run (HTTP 429, x)", transient: true },
       { text: "a source did not answer", transient: true },
     ]);
     expect((await collectIssues(async () => rec.fetch("https://x/ok"))).issues).toEqual([]);
@@ -172,14 +172,17 @@ describe("outage notes", () => {
     const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
     const failing = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider"); } });
     const capped = meteredModel("c", { generate: async () => { throw new SpendCapReached("cap_reached", "x"); } });
+    const overQuota = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider", { cause: Object.assign(new Error("quota"), { status: 429 }) }); } });
     const verify = observedVerify({ extract: async () => { throw new Error("down"); }, documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => [] } as never);
     const { issues } = await collectIssues(async () => {
       await failing.generate(req).catch(() => undefined);
       await capped.generate(req).catch(() => undefined);
+      await overQuota.generate(req).catch(() => undefined);
       await verify.extract("t").catch(() => undefined);
     });
     expect(issues).toEqual([
       { text: "the treatment classifier failed (provider)", transient: true },
+      { text: "the treatment classifier failed (provider, HTTP 429)", transient: true },
       { text: "the reader service failed", transient: true },
     ]);
     // A refusal or a reader rejection would fail the same way again: noted, but not worth a retry.
