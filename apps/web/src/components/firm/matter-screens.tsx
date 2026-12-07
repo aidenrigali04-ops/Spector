@@ -17,7 +17,8 @@ import { FactSheet } from "./fact-sheet";
 import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { MatterForm } from "./matter-form";
 import { MatterList } from "./matter-list";
-import { personName, TeamPanel, type TeamRow } from "./team-panel";
+import { personName } from "./person-name";
+import { TeamPanel, type TeamRow } from "./team-panel";
 
 /**
  * The Matters screens, for the pages under app/matters. Each reads as the signed-in member; a matter the

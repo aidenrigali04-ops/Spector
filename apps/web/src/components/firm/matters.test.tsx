@@ -58,7 +58,8 @@ beforeAll(async () => {
 const { MatterList } = await import("./matter-list");
 const { MatterForm } = await import("./matter-form");
 const { ActivityList } = await import("./activity-list");
-const { personName, TeamPanel } = await import("./team-panel");
+const { TeamPanel } = await import("./team-panel");
+const { personName } = await import("./person-name");
 const { MattersScreen, MatterScreen, NewMatterScreen, MattersLoading, MatterLoading, MatterNotFound } = await import("./matter-screens");
 const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/matters/actions");
 

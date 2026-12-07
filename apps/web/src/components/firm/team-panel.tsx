@@ -8,10 +8,6 @@ import { cn } from "@/lib/cn";
 import { ROW, ROW_ITEM, RowCard } from "./firm-body";
 import { FieldError, LABEL } from "./form-bits";
 
-/** A person's name as the team shows it; a member with no profile name is "Unnamed member". */
-export function personName(name: string | null | undefined): string {
-  return name?.trim() || "Unnamed member";
-}
 
 /** A team row as the browser gets it: the id only when the member can manage the team. */
 export interface TeamRow {
