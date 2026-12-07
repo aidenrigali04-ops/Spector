@@ -9,6 +9,105 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      activities: {
+        Row: {
+          body: string
+          client_id: string | null
+          created_at: string
+          created_by: string
+          deleted_at: string | null
+          direction: string | null
+          duration_minutes: number | null
+          id: string
+          kind: Database["public"]["Enums"]["activity_kind"]
+          matter_id: string | null
+          mentions: string[]
+          occurred_at: string
+          outcome: string | null
+          person_id: string | null
+          pinned: boolean
+          title: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          body?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          direction?: string | null
+          duration_minutes?: number | null
+          id?: string
+          kind: Database["public"]["Enums"]["activity_kind"]
+          matter_id?: string | null
+          mentions?: string[]
+          occurred_at?: string
+          outcome?: string | null
+          person_id?: string | null
+          pinned?: boolean
+          title?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          body?: string
+          client_id?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          direction?: string | null
+          duration_minutes?: number | null
+          id?: string
+          kind?: Database["public"]["Enums"]["activity_kind"]
+          matter_id?: string | null
+          mentions?: string[]
+          occurred_at?: string
+          outcome?: string | null
+          person_id?: string | null
+          pinned?: boolean
+          title?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activities_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "activities_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "activities_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "activities_person_id_workspace_id_fkey"
+            columns: ["person_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "people"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "activities_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_runs: {
         Row: {
           attempts: Json
@@ -318,39 +417,98 @@ export type Database = {
       }
       clients: {
         Row: {
+          address: string | null
+          ai_consent: boolean | null
+          client_since: string | null
           created_at: string
           created_by: string | null
+          deleted_at: string | null
+          deleted_by: string | null
+          domain: string | null
           email: string | null
           id: string
+          industry: string | null
           kind: Database["public"]["Enums"]["client_kind"]
+          last_activity_at: string | null
           name: string
+          originating_id: string | null
           phone: string | null
+          practice_area: string | null
+          properties: Json
+          responsible_id: string | null
+          search_text: string | null
+          source: string | null
+          status: Database["public"]["Enums"]["client_status"]
           updated_at: string
           workspace_id: string
         }
         Insert: {
+          address?: string | null
+          ai_consent?: boolean | null
+          client_since?: string | null
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          domain?: string | null
           email?: string | null
           id?: string
+          industry?: string | null
           kind: Database["public"]["Enums"]["client_kind"]
+          last_activity_at?: string | null
           name: string
+          originating_id?: string | null
           phone?: string | null
+          practice_area?: string | null
+          properties?: Json
+          responsible_id?: string | null
+          search_text?: string | null
+          source?: string | null
+          status?: Database["public"]["Enums"]["client_status"]
           updated_at?: string
           workspace_id: string
         }
         Update: {
+          address?: string | null
+          ai_consent?: boolean | null
+          client_since?: string | null
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          domain?: string | null
           email?: string | null
           id?: string
+          industry?: string | null
           kind?: Database["public"]["Enums"]["client_kind"]
+          last_activity_at?: string | null
           name?: string
+          originating_id?: string | null
           phone?: string | null
+          practice_area?: string | null
+          properties?: Json
+          responsible_id?: string | null
+          search_text?: string | null
+          source?: string | null
+          status?: Database["public"]["Enums"]["client_status"]
           updated_at?: string
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "clients_originating_member"
+            columns: ["workspace_id", "originating_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "clients_responsible_member"
+            columns: ["workspace_id", "responsible_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
           {
             foreignKeyName: "clients_workspace_id_fkey"
             columns: ["workspace_id"]
@@ -497,6 +655,13 @@ export type Database = {
             foreignKeyName: "mail_threads_client_id_workspace_id_fkey"
             columns: ["client_id", "workspace_id"]
             isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "mail_threads_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
             referencedRelation: "clients"
             referencedColumns: ["id", "workspace_id"]
           },
@@ -551,6 +716,81 @@ export type Database = {
           },
         ]
       }
+      matter_parties: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          matter_id: string
+          note: string | null
+          organization: string | null
+          person_id: string | null
+          role: Database["public"]["Enums"]["party_role"]
+          workspace_id: string
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          matter_id: string
+          note?: string | null
+          organization?: string | null
+          person_id?: string | null
+          role: Database["public"]["Enums"]["party_role"]
+          workspace_id: string
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          matter_id?: string
+          note?: string | null
+          organization?: string | null
+          person_id?: string | null
+          role?: Database["public"]["Enums"]["party_role"]
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matter_parties_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matter_parties_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matter_parties_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matter_parties_person_id_workspace_id_fkey"
+            columns: ["person_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "people"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matter_parties_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       matters: {
         Row: {
           client_id: string
@@ -601,6 +841,13 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "matters_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
           {
             foreignKeyName: "matters_client_id_workspace_id_fkey"
             columns: ["client_id", "workspace_id"]
@@ -720,6 +967,91 @@ export type Database = {
           },
         ]
       }
+      people: {
+        Row: {
+          client_id: string | null
+          client_roles: string[]
+          company: string | null
+          created_at: string
+          created_by: string | null
+          deleted_at: string | null
+          deleted_by: string | null
+          email: string | null
+          first_name: string
+          id: string
+          last_activity_at: string | null
+          last_name: string | null
+          phone: string | null
+          properties: Json
+          search_text: string | null
+          title: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          client_id?: string | null
+          client_roles?: string[]
+          company?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          email?: string | null
+          first_name: string
+          id?: string
+          last_activity_at?: string | null
+          last_name?: string | null
+          phone?: string | null
+          properties?: Json
+          search_text?: string | null
+          title?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          client_id?: string | null
+          client_roles?: string[]
+          company?: string | null
+          created_at?: string
+          created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
+          email?: string | null
+          first_name?: string
+          id?: string
+          last_activity_at?: string | null
+          last_name?: string | null
+          phone?: string | null
+          properties?: Json
+          search_text?: string | null
+          title?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "people_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "people_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "people_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -752,6 +1084,56 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      property_changes: {
+        Row: {
+          changed_at: string
+          changed_by: string | null
+          changed_by_name: string | null
+          id: number
+          new_value: Json | null
+          object: string
+          old_value: Json | null
+          property: string
+          record_id: string
+          source: string
+          workspace_id: string
+        }
+        Insert: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          id?: never
+          new_value?: Json | null
+          object: string
+          old_value?: Json | null
+          property: string
+          record_id: string
+          source?: string
+          workspace_id: string
+        }
+        Update: {
+          changed_at?: string
+          changed_by?: string | null
+          changed_by_name?: string | null
+          id?: never
+          new_value?: Json | null
+          object?: string
+          old_value?: Json | null
+          property?: string
+          record_id?: string
+          source?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "property_changes_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       run_events: {
         Row: {
@@ -887,6 +1269,106 @@ export type Database = {
           },
         ]
       }
+      tasks: {
+        Row: {
+          assignee_id: string
+          client_id: string | null
+          completed_at: string | null
+          completed_by: string | null
+          created_at: string
+          created_by: string
+          deleted_at: string | null
+          due_at: string | null
+          id: string
+          matter_id: string | null
+          notes: string | null
+          person_id: string | null
+          remind_at: string | null
+          title: string
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          assignee_id?: string
+          client_id?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          id?: string
+          matter_id?: string | null
+          notes?: string | null
+          person_id?: string | null
+          remind_at?: string | null
+          title: string
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          assignee_id?: string
+          client_id?: string | null
+          completed_at?: string | null
+          completed_by?: string | null
+          created_at?: string
+          created_by?: string
+          deleted_at?: string | null
+          due_at?: string | null
+          id?: string
+          matter_id?: string | null
+          notes?: string | null
+          person_id?: string | null
+          remind_at?: string | null
+          title?: string
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "tasks_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "tasks_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "tasks_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "tasks_person_id_workspace_id_fkey"
+            columns: ["person_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "people"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "tasks_workspace_id_assignee_id_fkey"
+            columns: ["workspace_id", "assignee_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "tasks_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       verification_runs: {
         Row: {
           completed_at: string | null
@@ -1002,12 +1484,80 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      client_index: {
+        Row: {
+          address: string | null
+          ai_consent: boolean | null
+          client_since: string | null
+          created_at: string | null
+          domain: string | null
+          email: string | null
+          id: string | null
+          industry: string | null
+          intake_matters: number | null
+          kind: Database["public"]["Enums"]["client_kind"] | null
+          last_activity_at: string | null
+          matter_numbers: string | null
+          name: string | null
+          open_matters: number | null
+          originating_id: string | null
+          originating_name: string | null
+          overdue_tasks: number | null
+          phone: string | null
+          practice_area: string | null
+          properties: Json | null
+          responsible_id: string | null
+          responsible_name: string | null
+          search_text: string | null
+          sort_name: string | null
+          source: string | null
+          status: Database["public"]["Enums"]["client_status"] | null
+          unanswered_emails: number | null
+          updated_at: string | null
+          workspace_id: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clients_originating_member"
+            columns: ["workspace_id", "originating_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "clients_responsible_member"
+            columns: ["workspace_id", "responsible_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "clients_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
-      [_ in never]: never
+      conflict_search: {
+        Args: { q: string }
+        Returns: {
+          kind: string
+          matter_id: string
+          matter_name: string
+          matter_number: string
+          name: string
+          record_id: string
+          role: string
+          status: string
+        }[]
+      }
     }
     Enums: {
+      activity_kind: "note" | "call" | "meeting"
       ai_run_source: "live" | "replay" | "sample"
       ai_run_status: "succeeded" | "refused" | "failed"
       badge: "verified" | "caution" | "unverified" | "out_of_coverage"
@@ -1031,6 +1581,7 @@ export type Database = {
         | "tiebreaker_model"
         | "treatment_graph"
       client_kind: "person" | "organization"
+      client_status: "lead" | "client" | "former"
       matter_status: "intake" | "open" | "closed"
       member_role:
         | "owner"
@@ -1040,6 +1591,16 @@ export type Database = {
         | "staff"
         | "billing"
       message_role: "user" | "assistant" | "system"
+      party_role:
+        | "billing_contact"
+        | "decision_maker"
+        | "adverse_party"
+        | "opposing_counsel"
+        | "co_counsel"
+        | "related_party"
+        | "witness"
+        | "expert"
+        | "referral_source"
       persona: "student" | "lawyer"
       run_status: "queued" | "running" | "completed" | "failed"
       source_kind:
@@ -1179,6 +1740,7 @@ export type CompositeTypes<
 export const Constants = {
   public: {
     Enums: {
+      activity_kind: ["note", "call", "meeting"],
       ai_run_source: ["live", "replay", "sample"],
       ai_run_status: ["succeeded", "refused", "failed"],
       badge: ["verified", "caution", "unverified", "out_of_coverage"],
@@ -1205,6 +1767,7 @@ export const Constants = {
         "treatment_graph",
       ],
       client_kind: ["person", "organization"],
+      client_status: ["lead", "client", "former"],
       matter_status: ["intake", "open", "closed"],
       member_role: [
         "owner",
@@ -1215,6 +1778,17 @@ export const Constants = {
         "billing",
       ],
       message_role: ["user", "assistant", "system"],
+      party_role: [
+        "billing_contact",
+        "decision_maker",
+        "adverse_party",
+        "opposing_counsel",
+        "co_counsel",
+        "related_party",
+        "witness",
+        "expert",
+        "referral_source",
+      ],
       persona: ["student", "lawyer"],
       run_status: ["queued", "running", "completed", "failed"],
       source_kind: [

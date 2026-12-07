@@ -1,0 +1,491 @@
+import type { PGlite, Transaction } from "@electric-sql/pglite";
+import { beforeAll, describe, expect, it } from "vitest";
+import { asUser, createTestDb, createUser } from "./harness";
+
+/*
+ * M1 Clients and matters, slice 1: client properties, people, matter parties, activities, tasks,
+ * property history, the client index and the conflict search. Hale & Ortiz LLP is synthetic; every
+ * name and address is invented.
+ */
+const RACHEL = "00000000-0000-4000-8000-0000000000a1"; // owner
+const MARCUS = "00000000-0000-4000-8000-0000000000a2"; // admin
+const PRIYA = "00000000-0000-4000-8000-0000000000a3"; // attorney
+const OUTSIDER = "00000000-0000-4000-8000-0000000000ff"; // owner of another firm
+
+let db: PGlite;
+let firm: string;
+let otherFirm: string;
+let acme: string;
+let greer: string;
+let lopez: string;
+let jose: string;
+let pemberton: string;
+let gone: string;
+let smith: string;
+let smithVJones: string;
+let robertJones: string;
+let jordan: string;
+let mailbox: string;
+
+async function one<T>(sql: string, params: unknown[] = []): Promise<T> {
+  const r = await db.query<T>(sql, params);
+  return r.rows[0]!;
+}
+
+const id = async (sql: string, params: unknown[]) => (await one<{ id: string }>(sql, params)).id;
+
+async function client(ws: string, kind: string, name: string, status: string): Promise<string> {
+  return id(
+    "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, $2, $3, $4, $5) returning id",
+    [ws, kind, name, status, ws === firm ? RACHEL : OUTSIDER],
+  );
+}
+
+beforeAll(async () => {
+  db = await createTestDb();
+  await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
+  await createUser(db, MARCUS, "marcus.ortiz@haleortiz.example");
+  await createUser(db, PRIYA, "priya.shah@haleortiz.example");
+  await createUser(db, OUTSIDER, "sam@otherfirm.example");
+  await db.query("update public.profiles set display_name = 'Rachel Lee' where id = $1", [RACHEL]);
+  await db.query("update public.profiles set display_name = 'Marcus Ortiz' where id = $1", [MARCUS]);
+
+  // As the server: two firms, their people, clients, matters, parties and Rachel's mailbox.
+  firm = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Hale & Ortiz LLP', $1) returning id", [
+    RACHEL,
+  ]);
+  await db.query(
+    "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'attorney')",
+    [firm, MARCUS, PRIYA],
+  );
+  otherFirm = await id(
+    "insert into public.workspaces (kind, name, created_by) values ('org', 'Other Firm PLLC', $1) returning id",
+    [OUTSIDER],
+  );
+
+  acme = await client(firm, "organization", "Acme Corp", "client");
+  await db.query(
+    `update public.clients set responsible_id = $2, originating_id = $3, practice_area = 'Commercial',
+       domain = 'acme.example', email = 'jordan.park@acme.example', phone = '(212) 555-0142'
+     where id = $1`,
+    [acme, RACHEL, MARCUS],
+  );
+  greer = await client(firm, "person", "Helen Greer", "client");
+  lopez = await client(firm, "person", "Maria Lopez", "lead");
+  jose = await client(firm, "person", "José Álvarez", "client");
+  pemberton = await client(firm, "organization", "Pemberton Supply Co.", "former");
+  gone = await client(firm, "organization", "Removed Holdings LLC", "client");
+  await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [gone, RACHEL]);
+  smith = await client(firm, "organization", "Smith Dental Group PLLC", "client");
+  await client(otherFirm, "organization", "Jones Family Trust", "client");
+
+  const matter = (clientId: string, number: string, name: string, status: string) =>
+    id(
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
+       values ($1, $2, $3, $4, $5, $6, $6) returning id`,
+      [firm, clientId, number, name, status, RACHEL],
+    );
+  await matter(acme, "1001.009", "Office lease renewal", "open");
+  await matter(acme, "1001.014", "Vendor NDA", "open");
+  await matter(lopez, "1042.001", "Employment claim", "intake");
+  smithVJones = await matter(smith, "1018.003", "Smith v. Jones", "open");
+
+  jordan = await id(
+    `insert into public.people (workspace_id, first_name, last_name, title, client_id, client_roles, created_by)
+     values ($1, 'Jordan', 'Park', 'General counsel', $2, '{billing_contact}', $3) returning id`,
+    [firm, acme, RACHEL],
+  );
+  robertJones = await id(
+    "insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Robert', 'Jones', $2) returning id",
+    [firm, RACHEL],
+  );
+  await db.query(
+    `insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by)
+     values ($1, $2, 'adverse_party', $3, $4)`,
+    [firm, smithVJones, robertJones, RACHEL],
+  );
+  await db.query(
+    `insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by)
+     values ($1, $2, 'related_party', 'Jones Holdings LLC', $3)`,
+    [firm, smithVJones, RACHEL],
+  );
+
+  // An overdue task, a done one and a future one on Acme.
+  await db.query(
+    `insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, created_by, completed_at)
+     values ($1, 'Send the signed NDA', now() - interval '1 day', $2, $3, $2, null),
+            ($1, 'Book the kickoff room', now() - interval '3 days', $2, $3, $2, now()),
+            ($1, 'Review the lease counter', now() + interval '5 days', $2, $3, $2, null)`,
+    [firm, RACHEL, acme],
+  );
+
+  // Rachel's mailbox: a client email filed to Greer, unanswered for three days.
+  mailbox = await id(
+    "insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, 'rachel.lee@haleortiz.example') returning id",
+    [firm, RACHEL],
+  );
+  const thread = await id(
+    `insert into public.mail_threads (mailbox_id, workspace_id, subject, client_id, last_message_at)
+     values ($1, $2, 'Signing on the 18th', $3, now() - interval '3 days') returning id`,
+    [mailbox, firm, greer],
+  );
+  await db.query(
+    `insert into public.mail_messages (thread_id, workspace_id, direction, from_address, sent_at, body_text)
+     values ($1, $2, 'inbound', 'hgreer@mail.example', now() - interval '3 days', 'Can we move the signing?')`,
+    [thread, firm],
+  );
+}, 60_000);
+
+describe("client properties", () => {
+  it("a member reads the firm's clients with their new properties, and another firm sees none", async () => {
+    const seen = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ status: string; responsible_id: string; originating_id: string; practice_area: string; domain: string }>(
+        "select status, responsible_id, originating_id, practice_area, domain from public.clients where id = $1",
+        [acme],
+      ),
+    );
+    expect(seen.rows[0]).toEqual({
+      status: "client",
+      responsible_id: RACHEL,
+      originating_id: MARCUS,
+      practice_area: "Commercial",
+      domain: "acme.example",
+    });
+
+    const outsider = await asUser(db, OUTSIDER, (tx) =>
+      tx.query<{ n: number }>(
+        "select (select count(*) from public.clients where workspace_id = $1)::int + (select count(*) from public.client_index where workspace_id = $1)::int as n",
+        [firm],
+      ),
+    );
+    expect(outsider.rows[0]!.n).toBe(0);
+  });
+
+  it("a new client starts as a lead", async () => {
+    const r = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ status: string }>(
+        "insert into public.clients (workspace_id, kind, name) values ($1, 'organization', 'Bluefin Cafe') returning status",
+        [firm],
+      ),
+    );
+    expect(r.rows[0]!.status).toBe("lead");
+  });
+
+  it("a lead that becomes a client is a client since the firm's today; a returning former client gets no invented date", async () => {
+    // Kiritimati and Pago Pago are 25 hours apart, so their dates always differ: a date taken from
+    // any one clock, the server's included, fails one of them.
+    for (const timezone of ["Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+      await db.query("update public.workspaces set timezone = $2 where id = $1", [otherFirm, timezone]);
+      const lead = await client(otherFirm, "organization", `Tidewater Supply (${timezone})`, "lead");
+      const r = await one<{ since: string; today: string }>(
+        `update public.clients set status = 'client' where id = $1
+         returning client_since::text as since, (now() at time zone $2)::date::text as today`,
+        [lead, timezone],
+      );
+      expect(r.since).toBe(r.today);
+    }
+
+    // Imported as a former client without a date: coming back doesn't make them a client since today.
+    const returning = await client(firm, "organization", "Northwind Traders", "former");
+    const back = await one<{ since: string | null }>(
+      "update public.clients set status = 'client' where id = $1 returning client_since::text as since",
+      [returning],
+    );
+    expect(back.since).toBeNull();
+  });
+
+  it("the responsible attorney must be a member of the firm", async () => {
+    await expect(
+      asUser(db, RACHEL, (tx) => tx.query("update public.clients set responsible_id = $2 where id = $1", [acme, OUTSIDER])),
+    ).rejects.toThrow(/foreign key/);
+  });
+});
+
+describe("the client index", () => {
+  it("client_index counts open and intake matters and overdue tasks, and leaves out deleted clients", async () => {
+    const rows = await asUser(db, MARCUS, (tx) =>
+      tx.query<{
+        id: string;
+        responsible_name: string | null;
+        open_matters: number;
+        intake_matters: number;
+        overdue_tasks: number;
+        matter_numbers: string;
+      }>(
+        `select id, responsible_name, open_matters::int, intake_matters::int, overdue_tasks::int, matter_numbers
+         from public.client_index where workspace_id = $1`,
+        [firm],
+      ),
+    );
+    const byId = new Map(rows.rows.map((r) => [r.id, r]));
+    expect(byId.get(acme)).toMatchObject({ responsible_name: "Rachel Lee", open_matters: 2, intake_matters: 0, overdue_tasks: 1 });
+    expect(byId.get(acme)!.matter_numbers).toContain("1001.009");
+    expect(byId.get(lopez)).toMatchObject({ open_matters: 0, intake_matters: 1 });
+    expect(byId.has(gone)).toBe(false);
+  });
+
+  it("an email from a client unanswered for two days needs the mailbox owner's attention, and only theirs", async () => {
+    const count = (user: string) =>
+      asUser(db, user, (tx) =>
+        tx.query<{ n: number }>("select unanswered_emails::int as n from public.client_index where id = $1", [greer]),
+      );
+    expect((await count(RACHEL)).rows[0]!.n).toBe(1);
+    expect((await count(MARCUS)).rows[0]!.n).toBe(0);
+  });
+
+  it("search_text folds case and accents: 'jose' matches José Álvarez", async () => {
+    const found = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ name: string }>("select name from public.client_index where search_text like '%jose alvarez%'"),
+    );
+    expect(found.rows.map((r) => r.name)).toEqual(["José Álvarez"]);
+
+    const phone = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ name: string }>("select name from public.client_index where search_text like '%5550142%'"),
+    );
+    expect(phone.rows.map((r) => r.name)).toEqual(["Acme Corp"]);
+  });
+
+  it("private.fold agrees with the app's folding on accented Latin letters", async () => {
+    const cases: [string, string][] = [
+      ["José ÁLVAREZ", "jose alvarez"],
+      ["Zoë Brontë", "zoe bronte"],
+      ["Nguyễn Thị Ánh", "nguyen thi anh"],
+      ["Šimić-Çelik", "simic-celik"],
+      ["Øyvind Æsir", "øyvind æsir"],
+    ];
+    for (const [input, folded] of cases) {
+      expect((await one<{ f: string }>("select private.fold($1) as f", [input])).f).toBe(folded);
+    }
+  });
+});
+
+describe("last activity", () => {
+  it("logging a call, filing an email thread and completing a task each move the client's last activity", async () => {
+    await db.query("update public.clients set last_activity_at = '2026-11-01T12:00:00Z' where id = $1", [smith]);
+    const last = (tx: Transaction) =>
+      tx
+        .query<{ at: string }>("select last_activity_at::text as at from public.clients where id = $1", [smith])
+        .then((r) => r.rows[0]!.at);
+
+    await asUser(db, RACHEL, async (tx) => {
+      await tx.query(
+        `insert into public.activities (workspace_id, kind, matter_id, occurred_at, title)
+         values ($1, 'call', $2, '2026-12-01T15:00:00Z', 'Call with opposing counsel')`,
+        [firm, smithVJones],
+      );
+      expect(await last(tx)).toMatch(/^2026-12-01 15:00:00/);
+
+      // An older call doesn't move it back.
+      await tx.query(
+        "insert into public.activities (workspace_id, kind, client_id, occurred_at) values ($1, 'note', $2, '2026-11-15T12:00:00Z')",
+        [firm, smith],
+      );
+      expect(await last(tx)).toMatch(/^2026-12-01 15:00:00/);
+    });
+
+    await db.query("update public.clients set last_activity_at = '2026-11-01T12:00:00Z' where id = $1", [smith]);
+    const unfiled = await id(
+      `insert into public.mail_threads (mailbox_id, workspace_id, subject, last_message_at)
+       values ($1, $2, 'Opposition brief', '2026-12-03T14:00:00Z') returning id`,
+      [mailbox, firm],
+    );
+    await asUser(db, RACHEL, async (tx) => {
+      await tx.query("update public.mail_threads set client_id = $2 where id = $1", [unfiled, smith]);
+      expect(await last(tx)).toMatch(/^2026-12-03 14:00:00/);
+    });
+
+    await asUser(db, RACHEL, async (tx) => {
+      const task = await tx.query<{ id: string }>(
+        "insert into public.tasks (workspace_id, title, client_id) values ($1, 'File the reply', $2) returning id",
+        [firm, smith],
+      );
+      await tx.query("update public.tasks set completed_at = now() where id = $1", [task.rows[0]!.id]);
+      const done = await tx.query<{ completed_by: string }>("select completed_by from public.tasks where id = $1", [
+        task.rows[0]!.id,
+      ]);
+      expect(done.rows[0]!.completed_by).toBe(RACHEL);
+      const fresh = await tx.query<{ recent: boolean }>(
+        "select last_activity_at > now() - interval '1 minute' as recent from public.clients where id = $1",
+        [smith],
+      );
+      expect(fresh.rows[0]!.recent).toBe(true);
+    });
+  });
+
+  it("logging activity doesn't count as someone editing the client", async () => {
+    const before = await one<{ at: string }>("select updated_at::text as at from public.clients where id = $1", [greer]);
+    await db.query(
+      "insert into public.activities (workspace_id, kind, client_id, created_by) values ($1, 'note', $2, $3)",
+      [firm, greer, RACHEL],
+    );
+    const after = await one<{ at: string }>("select updated_at::text as at from public.clients where id = $1", [greer]);
+    expect(after.at).toBe(before.at);
+  });
+});
+
+describe("property history", () => {
+  it("changing a client's status records who changed it and both values; history can't be edited or deleted, the server included", async () => {
+    const history = await asUser(db, MARCUS, async (tx) => {
+      await tx.query("update public.clients set status = 'former' where id = $1", [pemberton]);
+      await tx.query(`update public.clients set properties = properties || '{"referral": "Bar association"}' where id = $1`, [
+        pemberton,
+      ]);
+      return tx.query<{ property: string; old_value: unknown; new_value: unknown; changed_by: string; source: string }>(
+        `select property, old_value, new_value, changed_by, source from public.property_changes
+         where record_id = $1 order by id`,
+        [pemberton],
+      );
+    });
+    // status was already 'former': no change, no row. The new property is one row.
+    expect(history.rows).toEqual([
+      { property: "properties.referral", old_value: null, new_value: "Bar association", changed_by: MARCUS, source: "app" },
+    ]);
+
+    const status = await asUser(db, MARCUS, async (tx) => {
+      await tx.query("update public.clients set status = 'client' where id = $1", [pemberton]);
+      return tx.query<{ property: string; old_value: unknown; new_value: unknown; changed_by: string }>(
+        "select property, old_value, new_value, changed_by from public.property_changes where record_id = $1 and object = 'client'",
+        [pemberton],
+      );
+    });
+    expect(status.rows).toEqual([{ property: "status", old_value: "former", new_value: "client", changed_by: MARCUS }]);
+
+    await db.query("update public.clients set name = 'Pemberton Supply Company' where id = $1", [pemberton]);
+    await expect(db.query("update public.property_changes set new_value = '\"tampered\"'")).rejects.toThrow(/append-only/);
+    await expect(db.query("delete from public.property_changes")).rejects.toThrow(/append-only/);
+    await expect(
+      asUser(db, MARCUS, (tx) => tx.query("delete from public.property_changes where record_id = $1", [pemberton])),
+    ).rejects.toThrow();
+  });
+
+  it("an import marks its changes as the import's", async () => {
+    const r = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("select set_config('specter.change_source', 'import', true)");
+      await tx.query("update public.clients set industry = 'Dental' where id = $1", [smith]);
+      return tx.query<{ source: string }>(
+        "select source from public.property_changes where record_id = $1 and property = 'industry'",
+        [smith],
+      );
+    });
+    expect(r.rows).toEqual([{ source: "import" }]);
+  });
+});
+
+describe("people, activities and tasks", () => {
+  it("people, activities and tasks belong to members only, and are created as the caller", async () => {
+    const outsider = await asUser(db, OUTSIDER, (tx) =>
+      tx.query<{ n: number }>(
+        `select (select count(*) from public.people where workspace_id = $1)
+              + (select count(*) from public.activities where workspace_id = $1)
+              + (select count(*) from public.tasks where workspace_id = $1)
+              + (select count(*) from public.matter_parties where workspace_id = $1) as n`,
+        [firm],
+      ),
+    );
+    expect(Number(outsider.rows[0]!.n)).toBe(0);
+
+    await expect(
+      asUser(db, OUTSIDER, (tx) =>
+        tx.query("insert into public.people (workspace_id, first_name) values ($1, 'Mallory')", [firm]),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      asUser(db, PRIYA, (tx) =>
+        tx.query("insert into public.activities (workspace_id, kind, client_id, created_by) values ($1, 'note', $2, $3)", [
+          firm,
+          acme,
+          RACHEL,
+        ]),
+      ),
+    ).rejects.toThrow(/row-level security/);
+
+    const mine = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ created_by: string; assignee_id: string }>(
+        "insert into public.tasks (workspace_id, title, client_id) values ($1, 'Call Jordan back', $2) returning created_by, assignee_id",
+        [firm, acme],
+      ),
+    );
+    expect(mine.rows[0]).toEqual({ created_by: PRIYA, assignee_id: PRIYA });
+  });
+
+  it("a note about a person or a matter lands on their client", async () => {
+    const r = await asUser(db, PRIYA, async (tx) => {
+      await tx.query("insert into public.activities (workspace_id, kind, person_id, body) values ($1, 'note', $2, 'Prefers email')", [
+        firm,
+        jordan,
+      ]);
+      return tx.query<{ client_id: string }>("select client_id from public.activities where person_id = $1", [jordan]);
+    });
+    expect(r.rows[0]!.client_id).toBe(acme);
+  });
+
+  it("a task's assignee must be a member of the firm", async () => {
+    await expect(
+      asUser(db, RACHEL, (tx) =>
+        tx.query("insert into public.tasks (workspace_id, title, assignee_id, client_id) values ($1, 'x', $2, $3)", [
+          firm,
+          OUTSIDER,
+          acme,
+        ]),
+      ),
+    ).rejects.toThrow(/foreign key/);
+  });
+
+  it("only one note per client is pinned", async () => {
+    await asUser(db, RACHEL, async (tx) => {
+      const first = await tx.query<{ id: string }>(
+        "insert into public.activities (workspace_id, kind, client_id, body, pinned) values ($1, 'note', $2, 'Calls before 10', true) returning id",
+        [firm, greer],
+      );
+      await expect(
+        tx.query("insert into public.activities (workspace_id, kind, client_id, body, pinned) values ($1, 'note', $2, 'Second', true)", [
+          firm,
+          greer,
+        ]),
+      ).rejects.toThrow(/duplicate key/);
+      void first;
+    });
+  });
+
+  it("a party is exactly one of a person, a client or an organization", async () => {
+    await expect(
+      db.query(
+        `insert into public.matter_parties (workspace_id, matter_id, role, person_id, organization, created_by)
+         values ($1, $2, 'witness', $3, 'Both Inc.', $4)`,
+        [firm, smithVJones, jordan, RACHEL],
+      ),
+    ).rejects.toThrow(/check/);
+  });
+});
+
+describe("conflict search", () => {
+  type Hit = { kind: string; name: string; matter_number: string | null; role: string | null; status: string | null };
+  const search = (q: string) =>
+    asUser(db, PRIYA, (tx) =>
+      tx.query<Hit>("select kind, name, matter_number, role, status from public.conflict_search($1)", [q]),
+    ).then((r) => r.rows);
+
+  it("conflict_search finds clients, former clients, people with the matter and role they matched, and party organizations, and nothing from another firm", async () => {
+    const jones = await search("jones");
+    expect(jones).toContainEqual({ kind: "person", name: "Robert Jones", matter_number: "1018.003", role: "adverse_party", status: null });
+    expect(jones).toContainEqual({
+      kind: "organization",
+      name: "Jones Holdings LLC",
+      matter_number: "1018.003",
+      role: "related_party",
+      status: null,
+    });
+    expect(jones.map((h) => h.name)).not.toContain("Jones Family Trust");
+
+    expect(await search("PEMBERTON")).toContainEqual(expect.objectContaining({ kind: "client", status: "former" }));
+    expect(await search("greer")).toContainEqual(expect.objectContaining({ kind: "client", name: "Helen Greer", status: "client" }));
+    expect(await search("alvarez")).toContainEqual(expect.objectContaining({ name: "José Álvarez" }));
+    expect(await search("removed")).toEqual([]);
+  });
+
+  it("needs two characters, and treats % and _ as text", async () => {
+    expect(await search("j")).toEqual([]);
+    expect(await search("%%")).toEqual([]);
+    expect(await search("_o")).toEqual([]);
+  });
+});
