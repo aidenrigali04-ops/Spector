@@ -10,12 +10,16 @@ import {
   type ClientView,
   type PageSize,
 } from "@specter/core";
+import { clsx } from "clsx";
+import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DropdownMenu } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
 import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Button, Dialog, DialogClose, EmptyState, Monogram } from "../ui";
+import { Avatar, Button, Dialog, DialogClose, EmptyState, floating, menuItem, Monogram } from "../ui";
 import { AttentionCell, CopyCellButton, DateCell, MattersCell, STATUS_LABELS, TimeCell } from "./cells";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { PageSizeMenu, Pagination } from "./pagination";
@@ -437,9 +441,31 @@ export function ImportButton() {
   );
 }
 
+/** The index's Actions, as HubSpot's: what's about the list rather than one client. */
+function ClientIndexMenu() {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <Button className="gap-1 data-[state=open]:bg-surface">
+          Actions
+          <ChevronDown aria-hidden className="size-3.5" />
+        </Button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-44")}>
+          <DropdownMenu.Item asChild className={menuItem}>
+            <Link href="/clients/deleted">Recently deleted</Link>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 export function ClientActions() {
   return (
     <>
+      <ClientIndexMenu />
       <ImportButton />
       <CreateClientButton />
     </>

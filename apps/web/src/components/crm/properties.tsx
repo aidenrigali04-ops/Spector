@@ -459,6 +459,18 @@ export function EditableProperty({
   );
 }
 
+/** A property as it is, on a record that can't be changed now: a deleted client's, until it's restored. */
+export function ReadOnlyProperty({ def, value, choices }: { def: PropertyDef; value: PropertyValue; choices: PropertyChoices }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-muted">{def.label}</dt>
+      <dd className="mt-0.5 flex min-h-6 min-w-0 items-center py-0.5 text-sm text-ink [overflow-wrap:anywhere]">
+        <PropertyDisplay def={def} value={value} choices={choices} />
+      </dd>
+    </div>
+  );
+}
+
 /* ───────────────────────────── in the index ───────────────────────────── */
 
 /**

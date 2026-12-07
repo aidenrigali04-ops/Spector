@@ -80,6 +80,8 @@ export function Dialog({
   children,
   footer,
   width = 480,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
 }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -89,6 +91,10 @@ export function Dialog({
   children?: React.ReactNode;
   footer?: React.ReactNode;
   width?: number;
+  /** Where the keyboard starts, when it isn't the first control: the main action, say. */
+  onOpenAutoFocus?: (event: Event) => void;
+  /** Where the keyboard goes when it closes, for a dialog opened from a menu that's gone. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
@@ -98,6 +104,8 @@ export function Dialog({
           <RadixDialog.Content
             style={{ width: `min(${width}px, 100%)` }}
             className="relative rounded-lg bg-paper text-ink shadow-modal outline-none animate-pop"
+            onOpenAutoFocus={onOpenAutoFocus}
+            onCloseAutoFocus={onCloseAutoFocus}
             {...(description ? {} : { "aria-describedby": undefined })}
           >
             <div className="px-5 pt-5 pb-4">

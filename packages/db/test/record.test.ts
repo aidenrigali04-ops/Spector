@@ -752,3 +752,78 @@ describe("who can change an activity", () => {
     expect(edited.body).toBe("Prefers email");
   });
 });
+
+describe("follows and recently deleted", () => {
+  it("a member follows and unfollows a client, and sees only their own follows", async () => {
+    // Marcus follows Acme, recorded by the server.
+    await db.query("insert into public.follows (workspace_id, user_id, object, record_id) values ($1, $2, 'client', $3)", [firm, MARCUS, acme]);
+    const seen = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("insert into public.follows (workspace_id, object, record_id) values ($1, 'client', $2)", [firm, acme]);
+      const following = (await tx.query<{ user_id: string; record_id: string }>("select user_id, record_id from public.follows")).rows;
+      // Marcus's follow isn't Rachel's to remove.
+      const removedTheirs = (await tx.query("delete from public.follows where user_id = $1", [MARCUS])).affectedRows;
+      await tx.query("delete from public.follows where object = 'client' and record_id = $1", [acme]);
+      const left = (await tx.query("select 1 from public.follows")).rows.length;
+      return { following, removedTheirs, left };
+    });
+    expect(seen).toEqual({ following: [{ user_id: RACHEL, record_id: acme }], removedTheirs: 0, left: 0 });
+    expect((await db.query("select 1 from public.follows where user_id = $1", [MARCUS])).rows).toHaveLength(1);
+
+    const follow = (workspace: string, object: string, record: string, user?: string) =>
+      asUser(db, RACHEL, (tx) =>
+        user
+          ? tx.query("insert into public.follows (workspace_id, user_id, object, record_id) values ($1, $4, $2, $3)", [workspace, object, record, user])
+          : tx.query("insert into public.follows (workspace_id, object, record_id) values ($1, $2, $3)", [workspace, object, record]),
+      );
+    // Not for someone else. A record from another firm is refused as one that doesn't exist, whichever firm is named.
+    await expect(follow(firm, "client", bluefin, MARCUS)).rejects.toMatchObject({ code: "42501" });
+    await expect(follow(otherFirm, "client", otherClient)).rejects.toMatchObject({ code: "23503" });
+    await expect(follow(firm, "client", otherClient)).rejects.toMatchObject({ code: "23503" });
+    await expect(follow(firm, "matter", otherMatter)).rejects.toMatchObject({ code: "23503" });
+    await expect(follow(firm, "person", otherPerson)).rejects.toMatchObject({ code: "23503" });
+    // A person and a matter of the firm's can be followed.
+    await expect(follow(firm, "person", jordan)).resolves.toBeDefined();
+    await expect(follow(firm, "matter", acmeMatter)).resolves.toBeDefined();
+  });
+
+  it("deleted_records lists the firm's clients and people deleted in the last 90 days", async () => {
+    const recent = await newClient("Larkspur Florist");
+    const expired = await newClient("Quarry Hill Partners");
+    const live = await newClient("Pinecrest Optics");
+    const person = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Ines', 'Moreau', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    const elsewhere = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Bramble & Co', 'lead', $2) returning id",
+      [otherFirm, OUTSIDER],
+    );
+    await db.query("update public.clients set deleted_at = now() - interval '3 days', deleted_by = $2 where id = $1", [recent, MARCUS]);
+    await db.query("update public.clients set deleted_at = now() - interval '91 days', deleted_by = $2 where id = $1", [expired, RACHEL]);
+    await db.query("update public.people set deleted_at = now() - interval '1 day', deleted_by = $2 where id = $1", [person, RACHEL]);
+    await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [elsewhere, OUTSIDER]);
+    const ours = [recent, expired, live, person, elsewhere];
+
+    type Row = { object: string; id: string; name: string; deleted_by_name: string | null; purge_on_time: boolean };
+    const list = (tx: Transaction) =>
+      tx.query<Row>(
+        `select object, id, name, deleted_by_name, purge_after = deleted_at + interval '90 days' as purge_on_time
+         from public.deleted_records where id = any($1) order by deleted_at desc`,
+        [ours],
+      );
+    const rows = await asUser(db, RACHEL, async (tx) => (await list(tx)).rows);
+    expect(rows).toEqual([
+      { object: "person", id: person, name: "Ines Moreau", deleted_by_name: "Rachel Lee", purge_on_time: true },
+      { object: "client", id: recent, name: "Larkspur Florist", deleted_by_name: "Marcus Ortiz", purge_on_time: true },
+    ]);
+
+    // Restored, it leaves the list; a client's record reads it while it's in the list, and not after.
+    const after = await asUser(db, RACHEL, async (tx) => {
+      const readable = (await tx.query<{ id: string }>("select id from public.client_records where id = any($1) order by name", [ours])).rows.map((r) => r.id);
+      const indexed = (await tx.query("select 1 from public.client_index where id = any($1) and id <> $2", [ours, live])).rows.length;
+      await tx.query("update public.people set deleted_at = null where id = $1", [person]);
+      return { readable, indexed, listed: (await list(tx)).rows.map((r) => r.id) };
+    });
+    expect(after).toEqual({ readable: [recent, live], indexed: 0, listed: [recent] });
+  });
+});

@@ -56,11 +56,12 @@ export function Consent({ value }: { value: boolean | null }) {
       : value === false
         ? ["Declined", "text-warn", "Specter won't read this client's files."]
         : ["Not on file", "text-warn", "Specter won't read this client's files until consent is on file."];
+  // One block, so a row that lays its value out in a line can't set the word beside its meaning.
   return (
-    <>
+    <span className="block min-w-0">
       <span className={clsx("font-medium", tone)}>{word}</span>
       <span className="mt-0.5 block text-xs text-muted">{meaning}</span>
-    </>
+    </span>
   );
 }
 

@@ -25,7 +25,20 @@ export interface ClientDetail extends ClientRow {
   aiConsent: boolean | null;
   originatingId: string | null;
   originatingName: string | null;
+  /** Set while a deleted client can still be restored: the record is read-only until it is. */
+  deleted: DeletedState | null;
 }
+
+export interface DeletedState {
+  at: string;
+  /** Who deleted it; null when that can't be shown (someone who has since left the firm). */
+  byName: string | null;
+  /** When it's removed for good: 90 days after it was deleted. */
+  restoreBy: string;
+}
+
+/** How long a deleted record can be restored, as the database's check_deletion allows. */
+const RESTORE_DAYS = 90;
 
 export type MatterStatus = "intake" | "open" | "closed";
 
@@ -76,9 +89,11 @@ export interface ClientRecord {
   timelineNext: string | null;
   /** The client's pinned note, however old. */
   pinned: TimelineItem | null;
+  /** Whether the person reading follows the client. */
+  following: boolean;
 }
 
-const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, domain, industry, source, address, client_since, ai_consent, originating_id, originating_name`;
+const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, domain, industry, source, address, client_since, ai_consent, originating_id, originating_name, deleted_at, deleted_by_name`;
 
 const STATUS_ORDER: Record<MatterStatus, number> = { open: 0, intake: 1, closed: 2 };
 
@@ -88,7 +103,8 @@ const contactRank = (roles: ContactRole[]) => (roles.includes("primary_contact")
 
 /**
  * The client's record, or null when there's no such client for this person: a malformed id, one
- * that never existed, a deleted client, or another firm's (the database's walls decide).
+ * that never existed, another firm's (the database's walls decide), or one deleted more than 90
+ * days ago. A client deleted since then is returned with `client.deleted` set.
  */
 export const getClientRecord = cache(async (id: string): Promise<ClientRecord | null> => {
   if (!UUID.test(id)) return null;
@@ -96,8 +112,8 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   const firm = viewer.firm.id;
 
   const target = { object: "client", id } as const;
-  const [client, matters, people, tasks, firstPage, pinned] = await Promise.all([
-    supabase.from("client_index").select(DETAIL_COLUMNS).eq("workspace_id", firm).eq("id", id).maybeSingle(),
+  const [client, matters, people, tasks, firstPage, pinned, follow] = await Promise.all([
+    supabase.from("client_records").select(DETAIL_COLUMNS).eq("workspace_id", firm).eq("id", id).maybeSingle(),
     supabase
       .from("matters")
       .select("id, number, name, status, stage, practice_area, lead_id, opened_on, closed_on")
@@ -121,8 +137,9 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       .is("completed_at", null),
     getTimeline(target),
     getPinned(target),
+    supabase.from("follows").select("record_id").eq("user_id", viewer.id).eq("object", "client").eq("record_id", id).maybeSingle(),
   ]);
-  for (const r of [client, matters, people, tasks]) if (r.error) throw r.error;
+  for (const r of [client, matters, people, tasks, follow]) if (r.error) throw r.error;
   if (!client.data) return null;
 
   // Names for the matters' leads and the tasks' assignees, in one more read.
@@ -148,6 +165,8 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     ai_consent: boolean | null;
     originating_id: string | null;
     originating_name: string | null;
+    deleted_at: string | null;
+    deleted_by_name: string | null;
   };
 
   return {
@@ -161,6 +180,13 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       aiConsent: row.ai_consent,
       originatingId: row.originating_id,
       originatingName: row.originating_name,
+      deleted: row.deleted_at
+        ? {
+            at: row.deleted_at,
+            byName: row.deleted_by_name,
+            restoreBy: new Date(Date.parse(row.deleted_at) + RESTORE_DAYS * 86_400_000).toISOString(),
+          }
+        : null,
     },
     matters: (matters.data ?? [])
       .map((m) => ({
@@ -202,6 +228,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     timeline: firstPage.items,
     timelineNext: firstPage.next,
     pinned,
+    following: follow.data !== null,
   };
 });
 
@@ -249,10 +276,10 @@ export interface ClientSummary {
   choices: LogChoices;
 }
 
-/** The preview's summary of a client, or null when the person can't see them (as getClientRecord). */
+/** The preview's summary of a client, or null when the person can't see them or it was deleted. */
 export async function getClientSummary(id: string): Promise<ClientSummary | null> {
   const [record, viewer, members] = await Promise.all([getClientRecord(id), getViewer(), firmMembers()]);
-  if (!record) return null;
+  if (!record || record.client.deleted) return null;
   const latest = record.timeline.filter((i) => !(i.kind === "note" && i.pinned)).slice(0, RECENT_LIMIT);
   return {
     client: record.client,

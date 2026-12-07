@@ -62,6 +62,17 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await expect(page.getByRole("dialog", { name: "Industry history" })).toContainText("No changes since this client was added.");
   });
 
+  test("AI use says its consent on one line, with what it means beneath", async ({ page }) => {
+    const id = await createTestClient(RECORD);
+    const about = await openRecord(page, id);
+    const word = field(about, "AI use").getByText("Not on file", { exact: true });
+    const meaning = field(about, "AI use").getByText("Specter won't read this client's files until consent is on file.");
+    const [w, m] = [await word.boundingBox(), await meaning.boundingBox()];
+    // A squeezed row set "Not on file" a word to a line, beside its meaning.
+    expect(w!.height).toBeLessThan(24);
+    expect(m!.y).toBeGreaterThanOrEqual(w!.y + w!.height - 1);
+  });
+
   test("Esc cancels an edit and leaves the value as it was", async ({ page }) => {
     const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
     const about = await openRecord(page, id);

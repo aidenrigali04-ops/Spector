@@ -68,14 +68,15 @@ export async function deleteClientsNamed(name: string): Promise<void> {
     () => db.from("activities").delete().in("client_id", ids),
     () => db.from("tasks").delete().in("client_id", ids),
     () => db.from("matter_parties").delete().in("matter_id", matters),
+    // Where the client is a party on another client's matter.
+    () => db.from("matter_parties").delete().in("client_id", ids),
     () => db.from("people").delete().in("client_id", ids),
     () => db.from("matters").delete().in("client_id", ids),
     () => db.from("clients").delete().in("id", ids),
   ];
   for (const step of steps) {
     const result = await step();
-    // A table a later task adds (follows) may not exist yet.
-    if (result.error && result.error.code !== "42P01" && result.error.code !== "PGRST205") throw result.error;
+    if (result.error) throw result.error;
   }
 }
 
@@ -418,4 +419,21 @@ export async function expectAccessible(page: Page): Promise<void> {
     .analyze();
   const found = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`));
   expect(found).toEqual([]);
+}
+
+/** Who follows a record, by user id. */
+export async function followersOf(recordId: string): Promise<string[]> {
+  return must(await admin().from("follows").select("user_id").eq("record_id", recordId)).map((f) => f.user_id);
+}
+
+/** Deletes a client as the member with this email did, at `at` (now unless given). */
+export async function markClientDeleted(clientId: string, email: string, at = new Date()): Promise<void> {
+  const by = await memberId(email);
+  must(await admin().from("clients").update({ deleted_at: at.toISOString(), deleted_by: by }).eq("id", clientId).select("id"));
+}
+
+/** Makes a client an adverse party on a matter, as Rachel Lee recorded it. */
+export async function addPartyClient(matterId: string, clientId: string): Promise<void> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  must(await admin().from("matter_parties").insert({ workspace_id, matter_id: matterId, role: "adverse_party", client_id: clientId, created_by: rachel }).select("id"));
 }

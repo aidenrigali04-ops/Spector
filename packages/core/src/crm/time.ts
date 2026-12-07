@@ -92,6 +92,15 @@ export function calendarDate(at: Date, timeZone: string): string {
   return `${p.month} ${p.day}, ${p.year}`;
 }
 
+/**
+ * "Dec 5" this year and "Mar 7, 2027" in any other, in the firm's time zone: for a date that is a
+ * deadline, where the year is never left to be guessed.
+ */
+export function yearDate(at: Date, now: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
+  return p.year === parts(now, timeZone, { year: "numeric" }).year ? `${p.month} ${p.day}` : `${p.month} ${p.day}, ${p.year}`;
+}
+
 /** "Mar 15" this year or within RECENT_DAYS of now; "Mar 15, 2028" otherwise. */
 function shortDay(at: Date, now: Date, timeZone: string): string {
   const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
