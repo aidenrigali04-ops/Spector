@@ -60,7 +60,7 @@ const { GET: ONE, DELETE: REMOVE } = await import("@/app/api/checks/[runId]/rout
 const { POST: STOP } = await import("@/app/api/checks/[runId]/stop/route");
 const { fileCheckAction, filingTargets } = await import("@/app/checks/actions");
 const { checkAccessTo } = await import("./check-access");
-const { checkStoreFor, checkStoreFromEnv } = await import("./check-store");
+const { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } = await import("./check-store");
 const { matterChecks } = await import("./matter-checks");
 const { FILE_NOT_FOUND_COPY, FILE_NOT_YOURS_COPY } = await import("./check-filing");
 
@@ -272,6 +272,16 @@ describe("the wall on every check route", () => {
     member = sam;
     expect(await checkAccessTo(process.env, "wrun_walled")).toBe("ok");
     expect((await one("wrun_walled")).status).toBe(200);
+    // `mine` is computed on the server: Sam ran it, Dana didn't; never the owner's id.
+    expect((await (await one("wrun_walled")).json()).check.mine).toBe(true);
+    expect((await matterChecks(db, sam, ridgeway)).find((r) => r.id === "wrun_walled")?.mine).toBe(true);
+    member = dana;
+    expect((await (await one("wrun_walled")).json()).check.mine).toBe(false);
+    const listed = (await (await list()).json()).checks.find((c: { id: string }) => c.id === "wrun_walled");
+    expect(listed).toMatchObject({ mine: false });
+    expect(listed.ownerId).toBeUndefined();
+    expect((await matterChecks(db, dana, ridgeway)).find((r) => r.id === "wrun_walled")?.mine).toBe(false);
+    member = sam;
     expect((await stream("wrun_walled")).status).toBe(200);
     member = dana;
     expect((await one("wrun_walled")).status).toBe(200);
@@ -308,7 +318,8 @@ describe("a visitor, with the firm database on, keeps the local store as before"
     expect((await checkStoreFromEnv(process.env)!.get("wrun_visitor"))?.ownerId).toMatch(/^visitor:/);
     const inFirm = await db.asServer((q) => q.query("select 1 from public.verification_runs where run_ref = 'wrun_visitor'"));
     expect(inFirm.rows).toHaveLength(0);
-    expect((await (await list()).json()).checks.map((c: { id: string }) => c.id)).toEqual(["wrun_visitor"]);
+    expect((await (await list()).json()).checks.map((c: { id: string; mine: boolean }) => [c.id, c.mine])).toEqual([["wrun_visitor", true]]);
+    expect((await (await one("wrun_visitor")).json()).check.mine).toBe(true);
     expect((await one("wrun_visitor")).status).toBe(200);
     expect((await stream("wrun_visitor")).status).toBe(200);
     expect(await (await stop("wrun_visitor")).json()).toEqual({ state: "stopped" });
@@ -349,5 +360,70 @@ describe("retention over the firm database", () => {
     expect(await purgeExpired({ store: server, runs: workflowCheckRuns, retentionDays: 30 })).toBeGreaterThanOrEqual(1);
     expect(removed).toContain("wrun_expired");
     expect(await priyaStore.get("wrun_expired")).toBeNull();
+  });
+});
+
+describe("claims and local deletes never cross the firm database (fix round 1)", () => {
+  const V = "visitor:33333333-3333-4333-8333-333333333333";
+  const base = { pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" };
+
+  it("each check moves on its own: one already in the firm is skipped and its local row removed, never given to another member", async () => {
+    const local = checkStoreFromEnv(process.env)!;
+    const danaStore = (await checkStoreFor(process.env, dana))!;
+    const priyaStore = (await checkStoreFor(process.env, priya))!;
+    // Dana's claim wrote wrun_twin to the firm but crashed before removing the local row.
+    await danaStore.add({ ...base, id: "wrun_twin", documentName: "t.pdf", ownerId: null });
+    await local.add({ ...base, id: "wrun_twin", documentName: "t.pdf", ownerId: V });
+    await local.add({ ...base, id: "wrun_fresh", documentName: "f.pdf", ownerId: V });
+    // Priya signs in on the same browser: she gets the fresh one only; the twin stays Dana's.
+    expect(await moveVisitorChecks(local, priyaStore, V)).toEqual({ moved: 1, failed: 0 });
+    expect(await priyaStore.get("wrun_fresh")).toMatchObject({ ownerId: priya.userId });
+    expect(await priyaStore.get("wrun_twin")).toBeNull();
+    expect((await danaStore.get("wrun_twin"))?.ownerId).toBe(dana.userId);
+    expect(await local.get("wrun_twin")).toBeNull();
+    expect(await local.get("wrun_fresh")).toBeNull();
+  });
+
+  it("a failure on one check doesn't stop the others, and the failed one stays for the next sign-in", async () => {
+    const local = checkStoreFromEnv(process.env)!;
+    const samStore = (await checkStoreFor(process.env, sam))!;
+    await local.add({ ...base, id: "wrun_bad", documentName: "b.pdf", ownerId: V });
+    await local.add({ ...base, id: "wrun_good", documentName: "g.pdf", ownerId: V });
+    const flaky = { ...samStore, add: async (c: Parameters<typeof samStore.add>[0]) => (c.id === "wrun_bad" ? Promise.reject(new Error("down")) : samStore.add(c)) };
+    expect(await moveVisitorChecks(local, flaky, V)).toEqual({ moved: 1, failed: 1 });
+    expect(await samStore.get("wrun_good")).not.toBeNull();
+    expect((await local.get("wrun_bad"))?.ownerId).toBe(V);
+    expect(await moveVisitorChecks(local, samStore, V)).toEqual({ moved: 1, failed: 0 });
+  });
+
+  it("a visitor deleting a local twin of a firm check removes only the local row, never the run's data", async () => {
+    world("completed");
+    const local = checkStoreFromEnv(process.env)!;
+    const samStore = (await checkStoreFor(process.env, sam))!;
+    await samStore.add({ ...base, id: "wrun_shared", documentName: "s.pdf", ownerId: null });
+    member = null;
+    await startAs(null, "wrun_visitor_three");
+    const visitor = (await local.get("wrun_visitor_three"))!.ownerId!;
+    await local.add({ ...base, id: "wrun_shared", documentName: "s.pdf", ownerId: visitor });
+    await local.settle("wrun_shared", { state: "finished", finishedAt: base.startedAt, counts: { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 }, summary: "" });
+    expect((await remove("wrun_shared")).status).toBe(204);
+    expect(removed).not.toContain("wrun_shared");
+    expect(await local.get("wrun_shared")).toBeNull();
+    expect(await samStore.get("wrun_shared")).not.toBeNull();
+  });
+
+  it("the local purge never removes run data for a run that has a firm row", async () => {
+    world("completed");
+    const { purgeExpiredFromEnv } = await import("./check-retention");
+    const local = checkStoreFromEnv(process.env)!;
+    const samStore = (await checkStoreFor(process.env, sam))!;
+    const old = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    await samStore.add({ ...base, id: "wrun_old_twin", documentName: "o.pdf", startedAt: new Date().toISOString(), ownerId: null });
+    await local.add({ ...base, id: "wrun_old_twin", documentName: "o.pdf", startedAt: old, ownerId: V });
+    await local.settle("wrun_old_twin", { state: "finished", finishedAt: old, counts: { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 }, summary: "" });
+    await purgeExpiredFromEnv(process.env);
+    expect(removed).not.toContain("wrun_old_twin");
+    expect(await local.get("wrun_old_twin")).toBeNull();
+    expect(await samStore.get("wrun_old_twin")).not.toBeNull();
   });
 });

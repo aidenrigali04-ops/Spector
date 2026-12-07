@@ -137,7 +137,7 @@ export async function GET(request: Request) {
   try {
     const records = await store.list({ limit, viewer });
     const checks = await Promise.all(records.map((r) => reconcile(store, r, workflowRuns)));
-    return Response.json({ checks: checks.map(publicRecord) });
+    return Response.json({ checks: checks.map((r) => publicRecord(r, viewer)) });
   } catch {
     return error(503, "History couldn't be read. Please try again.");
   }

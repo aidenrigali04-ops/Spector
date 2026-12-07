@@ -205,6 +205,15 @@ export async function listCheckRunsRunningBefore(db: SpectorDb, a: CheckActor, i
 }
 
 /**
+ * Whether any firm row holds run id `runRef`, whoever owns it: a yes or no only, read as the server. Used
+ * only so that deleting or purging a local copy of a run never removes run data a firm row now owns.
+ */
+export async function checkRunExists(db: SpectorDb, runRef: string): Promise<boolean> {
+  const r = await db.asServer((q) => q.query("select 1 from public.verification_runs where run_ref = $1", [runRef]));
+  return r.rows.length > 0;
+}
+
+/**
  * Files the member's check to a matter, or moves it to another (a database trigger writes `check_filed`, and
  * `check_unfiled` on the old matter's trail). `not_found`: no check by that id the member can read, or no
  * matter by that id they can read (a walled matter answers exactly like a missing one). `not_allowed`: a

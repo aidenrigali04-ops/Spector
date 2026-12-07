@@ -48,6 +48,7 @@ export {
 } from "./repo/chat-context";
 export {
   addCheckRun,
+  checkRunExists,
   deleteCheckRun,
   fileCheck,
   getCheckRun,

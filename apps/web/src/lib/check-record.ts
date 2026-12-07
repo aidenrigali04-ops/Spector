@@ -25,13 +25,22 @@ export interface CheckRecord {
    * a filed check only while they can read its matter, so the name is never one they couldn't see.
    */
   matter?: { id: string; name: string } | null;
+  /**
+   * Whether the person asking ran this check, computed on the server (`publicRecord`): only they may stop,
+   * delete or file it. A visitor's own checks are mine; with the firm database off, every check is.
+   */
+  mine?: boolean;
 }
 
-/** A record as the browser may see it: without `ownerId`. */
-export function publicRecord(record: CheckRecord): CheckRecord {
+/**
+ * A record as the browser may see it: without `ownerId`, with `mine` for `viewer` (the reader's owner id and
+ * whether they see ownerless checks, as `CheckViewer`). No viewer (the firm database off): every check is mine.
+ */
+export function publicRecord(record: CheckRecord, viewer: { memberId: string; seesOwnerless: boolean } | undefined): CheckRecord {
   const { ownerId, ...rest } = record;
-  void ownerId;
-  return rest;
+  const owner = ownerId ?? null;
+  const mine = !viewer ? true : owner === null ? viewer.seesOwnerless : owner === viewer.memberId;
+  return { ...rest, mine };
 }
 
 const count = z.number().int().nonnegative();
@@ -55,6 +64,7 @@ const CheckRecordSchema = z.object({
   counts: StatusCountsSchema.nullable(),
   summary: z.string().nullable(),
   matter: z.object({ id: z.string().min(1), name: z.string() }).nullable().optional(),
+  mine: z.boolean().optional(),
 });
 
 /** A CheckRecord from untrusted JSON (an API answer), or null when it isn't one. */

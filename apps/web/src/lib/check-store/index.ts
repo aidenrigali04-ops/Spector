@@ -2,7 +2,7 @@ import "server-only";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CheckState, RunMode, StatusCounts } from "@spector/core";
-import { importLocalCheckRuns, type Actor, type SpectorDb } from "@spector/db";
+import { checkRunExists, importLocalCheckRuns, SEED, type Actor, type SpectorDb } from "@spector/db";
 import { MAX_LIST_LIMIT, type CheckRecord } from "@/lib/check-record";
 import { checkStoreAllowed } from "@/lib/checks-server";
 import { localDbFromEnv } from "@/lib/local-db";
@@ -131,7 +131,8 @@ export async function checkStoreFor(env: Env, member: Actor | null, cwd: string 
   if (member) {
     const db = await localDbFromEnv(env, cwd);
     if (db) {
-      await importLocalChecks(env, db, member.firmId, cwd);
+      // The local history belongs to the one local firm (the seed's); a member of any other firm never takes it.
+      if (member.firmId === SEED.firmId) await importLocalChecks(env, db, member.firmId, cwd);
       return pgCheckStore(db, member);
     }
   }
@@ -165,27 +166,55 @@ function settlementOf(r: CheckRecord): Settlement | null {
 }
 
 /**
- * Moves every check `visitor` ran from `from` (the local store) into `to` (the member's firm store): each is
- * added and settled as it stands, unfiled, confirmed readable in `to`, and only then removed from `from`. A
- * check already in `to` is kept as it is, so a retry after a failure never duplicates one; once removed from
- * `from` it can't be claimed again. Throws on any failure (what moved stays moved). Answers how many moved.
+ * Moves every check `visitor` ran from `from` (the local store) into `to` (the member's firm store), each in
+ * its own step: if `to` already holds the run (anyone's: an earlier claim that stopped part way, perhaps by
+ * another member on this browser), it is skipped and only its local index row is removed, so it never
+ * changes hands; otherwise it is added and settled as it stands, unfiled, confirmed readable, and then its
+ * local index row is removed (`delete` removes the row only, never the run's data, which the firm row now
+ * owns). A failure on one check is counted and the others go on; the failed one stays for the next sign-in.
  */
-export async function moveVisitorChecks(from: CheckStore, to: CheckStore, visitor: string): Promise<number> {
+export async function moveVisitorChecks(from: CheckStore, to: CheckStore, visitor: string): Promise<{ moved: number; failed: number }> {
   if (!isVisitorOwnerId(visitor)) throw new Error("Only a visitor's checks can move to an account.");
   const viewer = { memberId: visitor, seesOwnerless: false };
+  const tried = new Set<string>();
   let moved = 0;
+  let failed = 0;
   for (;;) {
-    const batch = await from.list({ limit: MAX_LIST_LIMIT, viewer });
-    if (batch.length === 0) return moved;
+    const batch = (await from.list({ limit: MAX_LIST_LIMIT, viewer })).filter((r) => !tried.has(r.id));
+    if (batch.length === 0) return { moved, failed };
     for (const r of batch) {
-      await to.add({ id: r.id, documentName: r.documentName, pasted: r.pasted, mode: r.mode, startedAt: r.startedAt, ownerId: null });
-      const s = settlementOf(r);
-      if (s) await to.settle(r.id, s);
-      if (!(await to.get(r.id))) throw new Error("A visitor's check couldn't be moved to the account.");
-      await from.delete(r.id);
-      moved += 1;
+      tried.add(r.id);
+      try {
+        if (!(await to.get(r.id))) {
+          await to.add({ id: r.id, documentName: r.documentName, pasted: r.pasted, mode: r.mode, startedAt: r.startedAt, ownerId: null });
+          // Nothing readable after the add: the firm already held this run under someone else. Skip it.
+          if (await to.get(r.id)) {
+            const s = settlementOf(r);
+            if (s) await to.settle(r.id, s);
+            moved += 1;
+          }
+        }
+        await from.delete(r.id);
+      } catch {
+        failed += 1;
+      }
     }
   }
+}
+
+/**
+ * With the firm database on, whether a run id has a firm row (anyone's); undefined when it is off. Passed to
+ * the local store's delete and purge so they never remove run data a firm row owns.
+ */
+export async function firmOwnsRun(env: Env, cwd: string = process.cwd()): Promise<((id: string) => Promise<boolean>) | undefined> {
+  let db: SpectorDb | null;
+  try {
+    db = await localDbFromEnv(env, cwd);
+  } catch {
+    // Can't tell: treat every run as the firm's, so no run data is removed.
+    return async () => true;
+  }
+  return db ? (id) => checkRunExists(db, id) : undefined;
 }
 
 const IMPORT_NAME = "checks.db";
@@ -195,7 +224,8 @@ const imports = new WeakMap<SpectorDb, Promise<void>>();
  * Once per firm database: up to 200 of the newest rows the old local history (`<data dir>/checks.db`) holds
  * for members or nobody (never a visitor's) go into the firm, unfiled, under the member who ran them, or the
  * firm's owner (Dana) when they have no owner; the import is recorded in `spector_local.imports` in the same
- * transaction, and the rows it took are then removed from the local file. A failure is logged and tried
+ * transaction, and the index rows it took are then removed from the local file (never run data). Only for
+ * the seed's firm: the local history is the one local firm's. A failure is logged and tried
  * again on the next read; it never fails a request.
  */
 export function importLocalChecks(env: Env, db: SpectorDb, firmId: string, cwd: string = process.cwd()): Promise<void> {
@@ -222,7 +252,9 @@ export function importLocalChecks(env: Env, db: SpectorDb, firmId: string, cwd: 
           ownerId: r.ownerId ?? null,
         })),
       );
-      for (const id of imported) await local?.delete(id);
+      // Only the local index rows go, never run data (the firm rows own it). A row left by a failure here is
+      // a harmless copy: the local delete and purge never remove run data a firm row owns (`firmOwnsRun`).
+      for (const id of imported) await local?.delete(id).catch(() => false);
     })().catch((err: unknown) => {
       imports.delete(db);
       console.error("The local check history couldn't be imported; it will be tried again.", err);

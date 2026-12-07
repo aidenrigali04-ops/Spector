@@ -46,8 +46,10 @@ async function claimVisitorChecks(env: Env, member: { userId: string; firmId: st
     try {
       const local = checkStoreFromEnv(env);
       const firm = await checkStoreFor(env, member);
-      if (local && firm && firm !== local) await moveVisitorChecks(local, firm, visitor);
-      else await local?.reown(visitor, member.userId);
+      if (local && firm && firm !== local) {
+        // Each check moves on its own; if any failed, the cookie stays so a later sign-in tries those again.
+        if ((await moveVisitorChecks(local, firm, visitor)).failed > 0) return;
+      } else await local?.reown(visitor, member.userId);
     } catch {
       return;
     }

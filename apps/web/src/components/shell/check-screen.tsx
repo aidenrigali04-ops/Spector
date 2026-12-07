@@ -23,7 +23,7 @@ export async function CheckScreen({ params, env = process.env }: { params: Promi
   const { id } = await params;
   const record = await (await storeForAccess(env, access))?.get(id, viewer);
   if (!record) notFound();
-  const workspace = <CheckWorkspace runId={id} initial={publicRecord(record)} nav={navFeatures(env)} />;
+  const workspace = <CheckWorkspace runId={id} initial={publicRecord(record, viewer)} nav={navFeatures(env)} />;
   if (access.kind === "open") return workspace;
   const member = access.kind === "member" ? { name: access.member.name, role: access.member.role, firmName: access.member.firmName } : null;
   return <MemberProvider member={member}>{workspace}</MemberProvider>;

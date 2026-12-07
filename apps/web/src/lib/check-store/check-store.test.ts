@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StatusCounts } from "@spector/core";
 import { openLocalDb, SEED, seedLocalFirm, type LocalDb } from "@spector/db";
-import { countsLine, parseCheckRecord } from "@/lib/check-record";
+import { countsLine, parseCheckRecord, publicRecord } from "@/lib/check-record";
 import { localWorldEnv } from "@/lib/local-world";
 import { checkStoreFromEnv, type CheckStore, type NewCheck, type Settlement } from "./index";
 import { memoryCheckStore } from "./memory";
@@ -394,6 +394,19 @@ describe("parseCheckRecord", () => {
     expect(parseCheckRecord(filed)).toEqual(filed);
     expect(parseCheckRecord({ ...record, matter: null })).toEqual({ ...record, matter: null });
     expect(parseCheckRecord({ ...record, matter: { id: "m-1" } })).toBeNull();
+    // Fix round 1: whether the viewer ran it, computed on the server; optional so older shapes still parse.
+    expect(parseCheckRecord({ ...record, mine: false })).toEqual({ ...record, mine: false });
+    expect(parseCheckRecord({ ...record, mine: "yes" })).toBeNull();
+  });
+
+  it("publicRecord strips ownerId and says whether the viewer ran it", () => {
+    const r = { ...check("wrun_m", "2026-12-06T10:00:00.000Z"), state: "running" as const, finishedAt: null, counts: null, summary: null };
+    expect(publicRecord({ ...r, ownerId: "u-sam" }, { memberId: "u-sam", seesOwnerless: false })).toEqual({ ...r, mine: true, ownerId: undefined });
+    expect(publicRecord({ ...r, ownerId: "u-sam" }, { memberId: "u-dana", seesOwnerless: true }).mine).toBe(false);
+    expect(publicRecord({ ...r, ownerId: null }, { memberId: "u-dana", seesOwnerless: true }).mine).toBe(true);
+    expect("ownerId" in publicRecord({ ...r, ownerId: "u-sam" }, undefined)).toBe(false);
+    // The firm database off: no viewer, everyone may change everything, as before.
+    expect(publicRecord({ ...r, ownerId: null }, undefined).mine).toBe(true);
     expect(parseCheckRecord(null)).toBeNull();
   });
 });
