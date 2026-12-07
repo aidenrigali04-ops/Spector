@@ -32,12 +32,14 @@ const quoted = (value: string) => `"${value.replace(/[\\"]/g, (c) => `\\${c}`)}"
  * The body of a PostgREST `or` filter (supabase-js `.or()` wraps it in `or=(…)`), or null when
  * there's nothing to search for. A phone-like search also matches the digits alone, so
  * "555-0142" and "(212) 555-0142" find a client whose phone is stored as "(212) 555-0142".
+ * People have a search_text too, and no matter numbers: search them with `matterNumbers: false`.
  */
-export function searchFilter(q: string): string | null {
+export function searchFilter(q: string, { matterNumbers = true }: { matterNumbers?: boolean } = {}): string | null {
   const term = fold(q).replace(/\s+/g, " ").trim();
   if (!term.replace(/[\s*]/g, "")) return null;
 
-  const conditions = [`search_text.ilike.${quoted(contains(term))}`, `matter_numbers.ilike.${quoted(contains(term))}`];
+  const conditions = [`search_text.ilike.${quoted(contains(term))}`];
+  if (matterNumbers) conditions.push(`matter_numbers.ilike.${quoted(contains(term))}`);
   // A US number pasted with its country code ("+1 212 555 0142") still matches "(212) 555-0142".
   const all = term.replace(/\D/g, "");
   const digits = all.length === 11 && all.startsWith("1") ? all.slice(1) : all;

@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import type { PropertyValue } from "@specter/core";
-import { CalendarDays, ChevronDown, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChevronDown, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, Plus, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -11,6 +11,9 @@ import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import { tabTitle } from "@/lib/title";
 import { ProductLogo } from "../brand/logos";
+import { AddPersonSheet } from "./add-person";
+import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
+import { CreateMatterSheet } from "./create-matter-sheet";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Avatar, Badge, Button, buttonClass, EmptyState, IconButton, Monogram, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
@@ -64,9 +67,26 @@ export function ClientRecordView({
   const [tab, setTab] = useState<RecordTab>("overview");
   const router = useRouter();
   const { client, matters, people } = record;
-  const connected = <Connected matters={matters} people={people} onAllMatters={() => setTab("matters")} />;
   // A saved property can change the rest of the record (a new client gets a Client since date): read it again.
   const reread = () => router.refresh();
+  // The cards show in two places (beside the record from 1440px, under About below it), so what
+  // they open, and their contacts' changes, belong to the record.
+  const [adding, setAdding] = useState<"person" | "matter" | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const contacts = useContactChanges({ id: client.id, name: client.name }, people, reread);
+  const connected = (
+    <Connected
+      matters={matters}
+      people={people}
+      contacts={contacts}
+      clientName={client.name}
+      onAllMatters={() => setTab("matters")}
+      onAdd={(what, from) => {
+        opener.current = from;
+        setAdding(what);
+      }}
+    />
+  );
   // Attorneys no longer on the list keep their names on the record.
   const known: PropertyChoices = {
     ...choices,
@@ -128,6 +148,34 @@ export function ClientRecordView({
       </div>
 
       <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
+      <AddPersonSheet
+        client={{ id: client.id, name: client.name }}
+        open={adding === "person"}
+        onOpenChange={(open) => {
+          if (!open) setAdding(null);
+        }}
+        opener={opener}
+        onAdded={() => {
+          setAdding(null);
+          reread();
+        }}
+      />
+      <CreateMatterSheet
+        client={{ id: client.id, name: client.name, practiceArea: client.practiceArea, responsibleId: client.responsibleId }}
+        numbers={[...matters].sort((a, b) => a.openedOn.localeCompare(b.openedOn) || a.number.localeCompare(b.number)).map((m) => m.number)}
+        attorneys={choices.attorneys}
+        practices={choices.practices}
+        viewerId={logChoices.viewerId}
+        open={adding === "matter"}
+        onOpenChange={(open) => {
+          if (!open) setAdding(null);
+        }}
+        opener={opener}
+        onCreated={() => {
+          setAdding(null);
+          reread();
+        }}
+      />
     </div>
     </TaskProvider>
     </ActivityProvider>
@@ -285,25 +333,31 @@ function QuickAction({
   );
 }
 
-/** A part of a record's side column, opened or folded from its heading, as in HubSpot. */
-function Section({ title, count, children }: { title: string; count?: number; children: React.ReactNode }) {
+/** A part of a record's side column, opened or folded from its heading, as in HubSpot; `action` sits beside it (+ Add). */
+function Section({ title, count, action, children }: { title: string; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState(true);
   return (
     <section aria-labelledby={`${id}-heading`} className="border-b border-line px-4 py-3">
-      <h2 id={`${id}-heading`}>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={`${id}-body`}
-          onClick={() => setOpen(!open)}
-          className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-1.5 rounded-sm px-1.5 py-1 text-left text-sm font-semibold text-ink transition-colors hover:bg-surface"
-        >
-          <ChevronDown aria-hidden className={clsx("size-4 shrink-0 text-icon transition-transform duration-[var(--dur-fast)]", !open && "-rotate-90")} />
-          {title}
-          {count !== undefined ? <span className="text-xs font-normal text-muted tabular-nums"> {count}</span> : null}
-        </button>
-      </h2>
+      <div className="flex items-center gap-1">
+        <h2 id={`${id}-heading`} className="min-w-0 flex-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={`${id}-body`}
+            onClick={() => setOpen(!open)}
+            className={clsx(
+              "-ml-1.5 flex items-center gap-1.5 rounded-sm py-1 pr-1.5 pl-1.5 text-left text-sm font-semibold text-ink transition-colors hover:bg-surface",
+              action ? "w-[calc(100%+0.375rem)]" : "-mr-1.5 w-[calc(100%+0.75rem)]",
+            )}
+          >
+            <ChevronDown aria-hidden className={clsx("size-4 shrink-0 text-icon transition-transform duration-[var(--dur-fast)]", !open && "-rotate-90")} />
+            {title}
+            {count !== undefined ? <span className="text-xs font-normal text-muted tabular-nums"> {count}</span> : null}
+          </button>
+        </h2>
+        {action}
+      </div>
       <div id={`${id}-body`} hidden={!open} className="pt-2">
         {children}
       </div>
@@ -491,10 +545,25 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
 
 const CARD_LIMIT = 5;
 
-function Connected({ matters, people, onAllMatters }: { matters: MatterSummary[]; people: PersonSummary[]; onAllMatters: () => void }) {
+function Connected({
+  matters,
+  people,
+  contacts,
+  clientName,
+  onAllMatters,
+  onAdd,
+}: {
+  matters: MatterSummary[];
+  people: PersonSummary[];
+  contacts: ContactChanges;
+  clientName: string;
+  onAllMatters: () => void;
+  onAdd: (what: "person" | "matter", from: HTMLElement) => void;
+}) {
+  const shown = contacts.visible(people);
   return (
     <>
-      <Section title="Matters" count={matters.length}>
+      <Section title="Matters" count={matters.length} action={<AddButton label="Add matter" onClick={(el) => onAdd("matter", el)} />}>
         {matters.length ? (
           <ul className="flex flex-col">
             {matters.slice(0, CARD_LIMIT).map((m) => (
@@ -520,18 +589,18 @@ function Connected({ matters, people, onAllMatters }: { matters: MatterSummary[]
         ) : null}
       </Section>
 
-      <Section title="People" count={people.length}>
-        {people.length ? (
-          <ul className="flex flex-col">
-            {people.map((p) => (
-              <li key={p.id} className="flex items-start gap-2.5 py-1.5">
+      <Section title="People" count={shown.length} action={<AddButton label="Add person" onClick={(el) => onAdd("person", el)} />}>
+        {shown.length ? (
+          <ul data-people-root tabIndex={-1} className="flex flex-col outline-none">
+            {shown.map((p) => (
+              <li key={p.id} className="group/card flex items-start gap-2.5 py-1.5">
                 <Avatar name={p.name} size="sm" className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-ink">{p.name}</p>
                   {p.title ? <p className="truncate text-xs text-muted">{p.title}</p> : null}
-                  {p.roles.length ? (
+                  {contacts.roles(p).length ? (
                     <p className="mt-1 flex flex-wrap gap-1">
-                      {p.roles.map((r) => (
+                      {contacts.roles(p).map((r) => (
                         <Badge key={r}>{ROLE_LABEL[r]}</Badge>
                       ))}
                     </p>
@@ -542,6 +611,7 @@ function Connected({ matters, people, onAllMatters }: { matters: MatterSummary[]
                     </a>
                   ) : null}
                 </div>
+                <ContactMenu person={p} clientName={clientName} changes={contacts} />
               </li>
             ))}
           </ul>
@@ -550,6 +620,16 @@ function Connected({ matters, people, onAllMatters }: { matters: MatterSummary[]
         )}
       </Section>
     </>
+  );
+}
+
+/** A card's + Add, as in HubSpot: "Add" on screen, what it adds for a screen reader. */
+function AddButton({ label, onClick }: { label: string; onClick: (button: HTMLButtonElement) => void }) {
+  return (
+    <Button variant="ghost" size="xs" aria-label={label} onClick={(e) => onClick(e.currentTarget)} className="shrink-0">
+      <Plus aria-hidden />
+      Add
+    </Button>
   );
 }
 

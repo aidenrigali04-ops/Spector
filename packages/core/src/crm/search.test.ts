@@ -56,6 +56,11 @@ describe("searchFilter", () => {
     }
   });
 
+  it("can leave out the matter numbers, for people, who have none", () => {
+    expect(searchFilter("  Ilse ", { matterNumbers: false })).toBe('search_text.ilike."*ilse*"');
+    expect(searchFilter("555-0150", { matterNumbers: false })).toBe('search_text.ilike."*555-0150*",search_text.ilike."*5550150*"');
+  });
+
   it("matches % and _ as text, not as wildcards", () => {
     expect(searchFilter("50%_")).toBe('search_text.ilike."*50\\\\%\\\\_*",matter_numbers.ilike."*50\\\\%\\\\_*"');
   });

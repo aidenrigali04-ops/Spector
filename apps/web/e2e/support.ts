@@ -134,13 +134,70 @@ export async function createTestClient(
   return rows[0]!.id;
 }
 
-/** Someone at a test client (deleteClientsNamed removes them with it). */
-export async function addPerson(clientId: string, firstName: string, lastName: string): Promise<string> {
+/**
+ * Someone at a test client (deleteClientsNamed removes them with it), or in People with no client
+ * when clientId is null (remove them with deletePeopleNamed).
+ */
+export async function addPerson(
+  clientId: string | null,
+  firstName: string,
+  lastName: string,
+  extra: { email?: string; title?: string; roles?: string[] } = {},
+): Promise<string> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   const rows = must(
-    await admin().from("people").insert({ workspace_id, client_id: clientId, first_name: firstName, last_name: lastName, created_by: rachel }).select("id"),
+    await admin()
+      .from("people")
+      .insert({
+        workspace_id,
+        client_id: clientId,
+        first_name: firstName,
+        last_name: lastName,
+        email: extra.email ?? null,
+        title: extra.title ?? null,
+        client_roles: extra.roles ?? [],
+        created_by: rachel,
+      })
+      .select("id"),
   );
   return rows[0]!.id;
+}
+
+/** Removes the people with this name, wherever they are: for test people a client no longer holds. */
+export async function deletePeopleNamed(firstName: string, lastName: string): Promise<void> {
+  const db = admin();
+  const ids = must(await db.from("people").select("id").eq("first_name", firstName).eq("last_name", lastName)).map((p) => p.id);
+  if (!ids.length) return;
+  for (const step of [() => db.from("record_pins").delete().in("record_id", ids), () => db.from("follows").delete().in("record_id", ids), () => db.from("people").delete().in("id", ids)]) {
+    const result = await step();
+    if (result.error && result.error.code !== "42P01" && result.error.code !== "PGRST205") throw result.error;
+  }
+}
+
+/** Moves someone to a client behind the page's back, as a colleague would. */
+export async function setPersonClient(personId: string, clientId: string | null): Promise<void> {
+  must(await admin().from("people").update({ client_id: clientId }).eq("id", personId).select("id"));
+}
+
+/** A person as the database keeps them: to check what a test saved. */
+export async function personRow(id: string) {
+  const rows = must(await admin().from("people").select("first_name, last_name, email, phone, title, client_id, client_roles, deleted_at, created_by").eq("id", id));
+  if (!rows[0]) throw new Error(`No person ${id} in the local database.`);
+  return rows[0];
+}
+
+/** The people at a client, oldest first. */
+export async function peopleAt(clientId: string) {
+  return must(
+    await admin().from("people").select("first_name, last_name, email, phone, title, client_id, client_roles, deleted_at, created_by").eq("client_id", clientId).order("created_at"),
+  );
+}
+
+/** A client's matters, oldest first. */
+export async function mattersOn(clientId: string) {
+  return must(
+    await admin().from("matters").select("number, name, status, practice_area, lead_id, opened_on, created_by").eq("client_id", clientId).order("created_at"),
+  );
 }
 
 /** An open matter for a test client, led by Rachel Lee (deleteClientsNamed removes it with the client). */
