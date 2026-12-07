@@ -34,7 +34,7 @@ vi.mock("@/lib/member", () => ({
 }));
 
 // "What Spector checks" reads settings on the server (its retention reader pulls in the run store); here it gets fixed facts.
-vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false, history: true }) }));
+vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false, history: true, membersKept: false }) }));
 
 let wide = true;
 beforeAll(() => {

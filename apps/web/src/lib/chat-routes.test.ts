@@ -329,6 +329,9 @@ describe("who may ask", () => {
   it("with chat off (no recorded replies, or live asked for) both routes answer 404", async () => {
     vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
     vi.stubEnv("SPECTOR_CHAT_LIVE", "true");
+    // Never the live hosted path, whatever the shell exports.
+    vi.stubEnv("SPECTOR_DATABASE_URL", "");
+    vi.stubEnv("SPECTOR_SPEND_CAP_USD", "");
     expect((await create()).status).toBe(404);
     expect((await send("5eed0000-0000-4000-8000-0000000fffff", { text: TRUST, mode: "quick" })).status).toBe(404);
   });

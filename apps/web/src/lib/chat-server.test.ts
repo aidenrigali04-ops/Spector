@@ -91,6 +91,12 @@ describe("live chat on the hosted database", () => {
     }
   });
 
+  it("History in the sidebar needs a usable hosted database URL where there is no local store", () => {
+    expect(navFeatures({ ...PROD, SPECTOR_DATABASE_URL: HOSTED }).history).toBe(true);
+    expect(navFeatures({ ...PROD, SPECTOR_DATABASE_URL: "https://example.com" }).history).toBe(false);
+    expect(navFeatures(PROD).history).toBe(false);
+  });
+
   it("is off when any piece is missing, and fixture mode keeps it off", () => {
     for (const env of NOT_LIVE_ENVS) expect(chatOn(env), JSON.stringify(env)).toBe(false);
   });
@@ -107,7 +113,7 @@ describe("turnRefusal: before any model call", () => {
       if (answer instanceof Error) throw answer;
       return answer;
     });
-    return { tryStart, make: vi.fn((_cap: number) => ({ tryStart })) };
+    return { tryStart, make: vi.fn((cap: number) => (void cap, { tryStart })) };
   };
 
   it("counts the question against the member's daily limit (default 200) and lets it go", async () => {
@@ -136,6 +142,17 @@ describe("turnRefusal: before any model call", () => {
     expect(c.tryStart).not.toHaveBeenCalled();
     expect(await turnRefusal(LIVE_ENVS[1]!, member, { counter: c.make, liveRefusal: async () => null })).toBeNull();
     expect(c.tryStart).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it("a live gate that throws refuses with the same 503 copy, never a bare error", async () => {
+    const c = counter(true);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const liveRefusal = async (): Promise<string | null> => {
+      throw new Error("db.internal unreachable");
+    };
+    expect(await turnRefusal(LIVE_ENVS[1]!, member, { counter: c.make, liveRefusal })).toEqual({ status: 503, message: CHAT_UNAVAILABLE_COPY });
+    expect(c.tryStart).not.toHaveBeenCalled();
     error.mockRestore();
   });
 

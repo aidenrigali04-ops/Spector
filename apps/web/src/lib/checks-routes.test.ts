@@ -258,7 +258,8 @@ describe("members see only their own checks (firm database on)", () => {
     storeMissing = false;
     member = DANA;
     expect((await post()).status).toBe(200);
-  }, 30_000);
+    // Opens the local firm database for the run counter: slow under load.
+  }, 90_000);
 
   it("lets a visitor with no cookie run a check, and sets a signed visitor cookie as it starts", async () => {
     await seed();

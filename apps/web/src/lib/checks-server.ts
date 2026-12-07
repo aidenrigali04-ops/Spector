@@ -2,7 +2,7 @@ import "server-only";
 import { parseSpendCap, profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
 import { DEFAULT_RUN_MODE, isTerminalEvent, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
 import { flagOn, hostedDbAsked, hostedDbConfigured } from "./env";
-import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
+import { SIGN_IN_TO_CHECK_COPY, TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
 
 /**
  * The cite-check routes' request handling, kept pure so it can be tested without a server: the feature
@@ -16,13 +16,13 @@ type Env = Record<string, string | undefined>;
  * the 413 wording. Shared with the client, which refuses larger files before sending them.
  */
 export { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES };
+/** A visitor's check where only members' checks can be kept (a deployment with the hosted database). */
+export { SIGN_IN_TO_CHECK_COPY };
 
 /** Room for the multipart envelope around a file at the limit. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
 export const DAILY_CAP_COPY = "Today's check limit has been reached. Try again tomorrow.";
-/** A visitor's check where only members' checks can be kept (a deployment with the hosted database). */
-export const SIGN_IN_TO_CHECK_COPY = "Sign in to run a check.";
 export const NOT_FOUND_COPY = "Not found";
 export const PASTED_TEXT_NAME = "Pasted text";
 const UPLOADED_NAME = "Uploaded document";
@@ -60,7 +60,7 @@ export function navFeatures(env: Env): { checksOn: boolean; history: boolean; fo
   // the hosted database (a test pins them equal). History: the local store, or members' checks in the hosted database.
   return {
     checksOn: checksEnabled(env),
-    history: checkStoreAllowed(env) || hostedDbAsked(env),
+    history: checkStoreAllowed(env) || hostedDbConfigured(env),
     foundation,
     chatOn: (local && flagOn(env.SPECTOR_FIXTURE_MODE)) || chatLiveConfigured(env),
   };

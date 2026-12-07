@@ -100,7 +100,7 @@ export async function turnRefusal(
   deps: TurnGateDeps = {},
 ): Promise<{ status: number; message: string } | null> {
   if (chatLive(env)) {
-    const why = await (deps.liveRefusal ?? liveChatRefusal)(env);
+    const why = await (deps.liveRefusal ?? liveChatRefusal)(env).catch(() => "the live chat gate could not be read");
     if (why !== null) {
       // The reason names settings only, never a value.
       console.error("A live chat turn was refused:", why);

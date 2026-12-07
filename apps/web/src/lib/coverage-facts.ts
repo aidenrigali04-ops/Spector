@@ -1,5 +1,5 @@
 import "server-only";
-import { ChecksEnv } from "@/lib/env";
+import { ChecksEnv, hostedDbConfigured } from "@/lib/env";
 import { checkStoreAllowed, fixtureModeEnabled } from "@/lib/checks-server";
 import { retentionDays } from "@/lib/check-retention";
 
@@ -15,8 +15,10 @@ export interface CoverageFacts {
   days: number;
   /** Fixture mode: runs use recorded data. */
   fixture: boolean;
-  /** A check store (and so History) can exist here; false on the published site, which keeps no copy. */
+  /** A local check store (and so History) can exist here; false on a deployment, which keeps no local copy. */
   history: boolean;
+  /** Members' check records (never the text) are kept in the hosted firm database, with History for members. */
+  membersKept: boolean;
 }
 
 export function coverageFacts(env: Env): CoverageFacts {
@@ -27,5 +29,6 @@ export function coverageFacts(env: Env): CoverageFacts {
     days: retentionDays(env),
     fixture: fixtureModeEnabled(env),
     history: checkStoreAllowed(env),
+    membersKept: hostedDbConfigured(env),
   };
 }

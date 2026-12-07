@@ -4,7 +4,7 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CoverageBody, FIXTURE_LINE, FIXTURE_TEXT_LINE } from "./coverage-body";
 
-const FACTS = { max: 150, cap: 50, days: 30, fixture: false, history: true };
+const FACTS = { max: 150, cap: 50, days: 30, fixture: false, history: true, membersKept: false };
 
 function render(facts = FACTS): HTMLElement {
   const root = document.createElement("div");
@@ -64,7 +64,7 @@ describe("What Spector checks", () => {
 
   it("shows the configured limits as numbers", () => {
     for (const [max, cap, days] of [[150, 50, 30], [40, 7, 90]] as const) {
-      const text = render({ max, cap, days, fixture: false, history: true }).textContent!;
+      const text = render({ max, cap, days, fixture: false, history: true, membersKept: false }).textContent!;
       expect(text).toContain(`Up to ${max} citations per check. The rest are marked Unchecked.`);
       expect(text).toContain(`Up to ${cap} checks a day.`);
       expect(text).toContain(`or for ${days} days.`);
@@ -75,7 +75,7 @@ describe("What Spector checks", () => {
   });
 
   it("uses the singular for a limit of one", () => {
-    const text = render({ max: 1, cap: 1, days: 1, fixture: false, history: true }).textContent!;
+    const text = render({ max: 1, cap: 1, days: 1, fixture: false, history: true, membersKept: false }).textContent!;
     expect(text).toContain("Up to 1 citation per check.");
     expect(text).toContain("Up to 1 check a day.");
     expect(text).toContain("or for 1 day.");
@@ -95,6 +95,16 @@ describe("What Spector checks", () => {
     expect(text).toContain("This site keeps no copy of your text and has no History yet.");
     expect(text).not.toContain("stays on this computer");
     expect(text).toContain("public case-law database");
+  });
+
+  it("with the hosted database, says members' check records are kept for History, never the text, and nothing about this computer", () => {
+    const text = render({ ...FACTS, history: false, membersKept: true }).textContent!;
+    expect(text).toContain(
+      "When you're signed in, a record of each check (the document's name and its results, never its text) is kept for History until you delete it, or for 30 days.",
+    );
+    expect(text).not.toContain("keeps no copy");
+    expect(text).not.toContain("stays on this computer");
+    expect(render({ ...FACTS, days: 1, history: false, membersKept: true }).textContent).toContain("or for 1 day.");
   });
 
   it("in fixture mode, says so first and replaces the text section", () => {

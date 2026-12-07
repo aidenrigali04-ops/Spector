@@ -162,6 +162,12 @@ export const STOP_MISSING_COPY = "Spector couldn't find this check.";
 export const START_FAILED_COPY = "Spector couldn't start the check. Please try again.";
 export const NETWORK_ERROR_COPY = "Spector couldn't be reached. Check your connection, then try again.";
 
+/**
+ * A visitor's check where only members' checks can be kept (a deployment with the hosted database): the server's
+ * 401 copy, also shown when its body can't be read. Signing in is the way on, so there is no Retry.
+ */
+export const SIGN_IN_TO_CHECK_COPY = "Sign in to run a check.";
+
 /** Statuses whose message the server wrote for people: shown as it is. */
 const SHOWN = new Set([400, 413, 422, 429]);
 
@@ -176,6 +182,8 @@ export function startErrorCopy(status: number | null, message: string | undefine
   if (status === 404) return { kind: "disabled" };
   // Retrying the same file can't succeed, so even a bare 413 gets the limit and no Retry.
   if (status === 413) return { kind: "error", message: message?.trim() || TOO_LARGE_COPY, retry: false };
+  // Retrying signed out can't succeed either: the copy says to sign in.
+  if (status === 401) return { kind: "error", message: message?.trim() || SIGN_IN_TO_CHECK_COPY, retry: false };
   if (SHOWN.has(status) && message?.trim()) return { kind: "error", message: message.trim(), retry: false };
   return { kind: "error", message: START_FAILED_COPY, retry: true };
 }
