@@ -8,7 +8,7 @@ import {
   processSpendStore,
   SpendCapReached,
   SpendLedger,
-  useProcessSpendStore,
+  chooseProcessSpendStore,
   type SpendReservation,
   type SpendStatus,
   type SpendStore,
@@ -46,7 +46,7 @@ function recordingStore(refuse = false) {
   return { store, seen };
 }
 
-afterEach(() => useProcessSpendStore(null));
+afterEach(() => chooseProcessSpendStore(null));
 
 describe("the spend store interface", () => {
   it("the file ledger is a SpendStore", () => {
@@ -79,13 +79,13 @@ describe("the process's spend store", () => {
 
   it("a call with no ledger of its own reserves in the chosen store", async () => {
     const { store, seen } = recordingStore();
-    useProcessSpendStore(() => store);
+    chooseProcessSpendStore(() => store);
     await meteredCall(undefined, { model: MODEL, estimate }, async () => "ok", () => [usage]);
     expect(seen).toEqual(["reserve top", "settle r1"]);
   });
 
   it("a chosen store that cannot be opened refuses the call (fails closed) and nothing is sent", async () => {
-    useProcessSpendStore(async () => {
+    chooseProcessSpendStore(async () => {
       throw new Error("database down");
     });
     const send = vi.fn(async () => "ok");
@@ -98,7 +98,7 @@ describe("the process's spend store", () => {
   it("an explicit ledger still wins over the chosen store", async () => {
     const chosen = recordingStore();
     const own = recordingStore();
-    useProcessSpendStore(() => chosen.store);
+    chooseProcessSpendStore(() => chosen.store);
     await meteredCall(own.store, { model: MODEL, estimate }, async () => "ok", () => [usage]);
     expect(chosen.seen).toEqual([]);
     expect(own.seen).toEqual(["reserve top", "settle r1"]);

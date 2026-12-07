@@ -3,7 +3,7 @@ import {
   defaultSpendLedger,
   parseSpendCap,
   SpendCapReached,
-  useProcessSpendStore,
+  chooseProcessSpendStore,
   type SpendStatus,
   type SpendStore,
 } from "@spector/brain";
@@ -77,8 +77,8 @@ export function spendStoreFor(q: Queryable | null, env: Env = process.env): Spen
 }
 
 /** Makes every model call in this process that has no ledger of its own reserve in `spendStoreFor`'s choice. */
-export function useAppSpendStore(env: Env = process.env): void {
-  useProcessSpendStore(() => spendStoreFor(env.SPECTOR_SPEND_STORE?.trim() === "database" ? firmQueryable(env) : null, env));
+export function chooseAppSpendStore(env: Env = process.env): void {
+  chooseProcessSpendStore(() => spendStoreFor(env.SPECTOR_SPEND_STORE?.trim() === "database" ? firmQueryable(env) : null, env));
 }
 
 // ---------------------------------------------------------------------------------------------

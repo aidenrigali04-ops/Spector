@@ -15,7 +15,7 @@ import { fixtureModeEnabled } from "./checks-server";
 import { runWorkLog } from "./work-log";
 import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
-import { pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable, useAppSpendStore } from "./shared-stores";
+import { pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable, chooseAppSpendStore } from "./shared-stores";
 
 type Env = Record<string, string | undefined>;
 
@@ -207,7 +207,7 @@ export async function citeCheckDeps(
   }
   const token = env.COURTLISTENER_API_TOKEN?.trim();
   // Live model calls reserve in the spend ledger SPECTOR_SPEND_STORE chooses (the file ledger by default).
-  useAppSpendStore(env);
+  chooseAppSpendStore(env);
   return {
     ...base,
     today: ctx.today,

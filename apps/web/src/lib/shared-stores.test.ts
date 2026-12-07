@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { meteredCall, PROVIDER_MODELS, processSpendStore, SpendCapReached, SpendLedger, useProcessSpendStore } from "@spector/brain";
+import { meteredCall, PROVIDER_MODELS, processSpendStore, SpendCapReached, SpendLedger, chooseProcessSpendStore } from "@spector/brain";
 import { PostgresDailyRunCounter, PostgresSpendLedger, type Queryable } from "@spector/db";
 import { LayeredCache, MemoryCache } from "@spector/sources";
 import { localDbFromEnv } from "./local-db";
@@ -9,7 +9,7 @@ import {
   sourceCacheFor,
   sourceCacheQueryable,
   spendStoreFor,
-  useAppSpendStore,
+  chooseAppSpendStore,
 } from "./shared-stores";
 
 const broken: Queryable = {
@@ -22,7 +22,7 @@ const estimate = { inputTokens: 100, outputTokens: 100, cacheWrite: false, fallb
 const usage = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
 const OFF = { VERCEL: "1" }; // the firm database is off on Vercel
 
-afterEach(() => useProcessSpendStore(null));
+afterEach(() => chooseProcessSpendStore(null));
 
 describe("spendStoreFor", () => {
   it("is the file ledger by default and with SPECTOR_SPEND_STORE=file, even when a database is given", () => {
@@ -54,14 +54,14 @@ describe("spendStoreFor", () => {
   });
 });
 
-describe("useAppSpendStore", () => {
+describe("chooseAppSpendStore", () => {
   it("leaves the process on the file ledger by default", async () => {
-    useAppSpendStore({ ...FILE, ...OFF });
+    chooseAppSpendStore({ ...FILE, ...OFF });
     expect(await processSpendStore()).toBeInstanceOf(SpendLedger);
   });
 
   it("with the database chosen and no firm database (Vercel, production), every call is refused", async () => {
-    useAppSpendStore({ ...FILE, ...OFF, SPECTOR_SPEND_STORE: "database" });
+    chooseAppSpendStore({ ...FILE, ...OFF, SPECTOR_SPEND_STORE: "database" });
     const send = vi.fn(async () => "ok");
     await expect(meteredCall(undefined, { model: PROVIDER_MODELS.opus, estimate }, send, () => [usage])).rejects.toBeInstanceOf(SpendCapReached);
     expect(send).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ describe("on the local firm database", () => {
     expect([await counter.tryStart(day), await counter.tryStart(day), await counter.tryStart(day)]).toEqual([true, true, false]);
 
     const dbEnv = { ...env, SPECTOR_SPEND_STORE: "database" };
-    useAppSpendStore(dbEnv);
+    chooseAppSpendStore(dbEnv);
     const call = () => meteredCall(undefined, { model: PROVIDER_MODELS.opus, estimate }, async () => "ok", () => [usage]);
     // Not created yet: refused, with how to create it.
     const err = await call().catch((e: unknown) => e);

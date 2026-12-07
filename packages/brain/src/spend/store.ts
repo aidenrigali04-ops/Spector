@@ -27,7 +27,7 @@ let chosen: StoreSource | null = null;
  * Chooses where a call with no ledger of its own reserves (the app, before it builds its models). Null, the
  * default, is the file ledger from the environment (`defaultSpendLedger`).
  */
-export function useProcessSpendStore(source: StoreSource | null): void {
+export function chooseProcessSpendStore(source: StoreSource | null): void {
   chosen = source;
 }
 
