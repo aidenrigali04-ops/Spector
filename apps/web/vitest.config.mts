@@ -11,5 +11,7 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
+    // Every test file gets its own empty data folder: never the real `.spector-data`.
+    setupFiles: ["./src/test/isolated-data-dir.ts"],
   },
 });

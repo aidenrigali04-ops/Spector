@@ -205,7 +205,9 @@ export async function listCheckRunsRunningBefore(db: SpectorDb, a: CheckActor, i
 }
 
 /**
- * Whether any firm row holds run id `runRef`, whoever owns it: a yes or no only, read as the server. Used
+ * Whether any firm row holds run id `runRef`, whoever owns it: a yes or no only, read as the server. A
+ * server-side read that never reaches a response (Decision 6 keeps `"server"` for retention; this boolean is
+ * the one other use, and it can only make a delete keep run data, never reveal or change a row). Used
  * only so that deleting or purging a local copy of a run never removes run data a firm row now owns.
  */
 export async function checkRunExists(db: SpectorDb, runRef: string): Promise<boolean> {

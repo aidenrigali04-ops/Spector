@@ -49,9 +49,16 @@ vi.mock("@/lib/member", async (importActual) => {
   };
 });
 let db: LocalDb;
+let dbBroken = false;
 vi.mock("@/lib/local-db", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/local-db")>();
-  return { ...actual, localDbFromEnv: async (env: Record<string, string | undefined>) => (actual.localDbOn(env) ? db : null) };
+  return {
+    ...actual,
+    localDbFromEnv: async (env: Record<string, string | undefined>) => {
+      if (dbBroken) throw new Error("the firm database is locked");
+      return actual.localDbOn(env) ? db : null;
+    },
+  };
 });
 
 const { POST, GET: LIST } = await import("@/app/api/checks/route");
@@ -425,5 +432,85 @@ describe("claims and local deletes never cross the firm database (fix round 1)",
     expect(removed).not.toContain("wrun_old_twin");
     expect(await local.get("wrun_old_twin")).toBeNull();
     expect(await samStore.get("wrun_old_twin")).not.toBeNull();
+  });
+});
+
+describe("fix round 2", () => {
+  const V = "visitor:44444444-4444-4444-8444-444444444444";
+  const base = { pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" };
+  const zero = { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
+  afterEach(() => {
+    dbBroken = false;
+  });
+
+  it("with the firm database unable to open, a visitor's delete answers 503 and removes nothing", async () => {
+    world("completed");
+    await startAs(null, "wrun_v_broken");
+    const local = checkStoreFromEnv(process.env)!;
+    await local.settle("wrun_v_broken", { state: "finished", finishedAt: base.startedAt, counts: zero, summary: "" });
+    dbBroken = true;
+    expect((await remove("wrun_v_broken")).status).toBe(503);
+    expect(removed).toEqual([]);
+    expect(await local.get("wrun_v_broken")).not.toBeNull();
+  });
+
+  it("with the firm database unable to open, the local purge skips the row and removes no data", async () => {
+    world("completed");
+    const { purgeExpired, workflowCheckRuns } = await import("./check-retention");
+    const { firmOwnsRun } = await import("./check-store");
+    const local = checkStoreFromEnv(process.env)!;
+    const old = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    await local.add({ ...base, id: "wrun_v_old_broken", documentName: "o.pdf", startedAt: old, ownerId: V });
+    await local.settle("wrun_v_old_broken", { state: "finished", finishedAt: old, counts: zero, summary: "" });
+    dbBroken = true;
+    const ownedElsewhere = await firmOwnsRun(process.env);
+    expect(ownedElsewhere).toBeDefined();
+    const now = new Date(Date.now() + 2 * 3_600_000); // past the hourly throttle
+    expect(await purgeExpired({ store: local, runs: workflowCheckRuns, retentionDays: 30, ownedElsewhere: ownedElsewhere! }, now)).toBe(0);
+    expect(removed).not.toContain("wrun_v_old_broken");
+    expect(await local.get("wrun_v_old_broken")).not.toBeNull();
+  });
+
+  it("a teammate reading an ended filed check sees it ended, and the row is settled; Priya still sees nothing", async () => {
+    world("running");
+    await startAs(sam, "wrun_team_settle");
+    await import("@spector/db").then(({ fileCheck }) => fileCheck(db, sam, "wrun_team_settle", ridgeway));
+    statuses.set("wrun_team_settle", "completed");
+    member = dana;
+    // The stand-in world's run ended without a run_completed event, so it settles as not finished: what
+    // matters is that it no longer reads "Checking" for Dana, and the row itself is settled.
+    expect((await (await one("wrun_team_settle")).json()).check.state).toBe("not_finished");
+    const row = await db.asServer((q) => q.query<{ status: string }>("select status::text as status from public.verification_runs where run_ref = 'wrun_team_settle'"));
+    expect(row.rows[0]?.status).toBe("failed");
+    member = sam;
+    expect((await (await one("wrun_team_settle")).json()).check.state).toBe("not_finished");
+    member = priya;
+    const res = await one("wrun_team_settle");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual(UNKNOWN);
+  });
+
+  it("the pg store's settle by a member who can't read the check changes nothing, like a missing id", async () => {
+    const samStore = (await checkStoreFor(process.env, sam))!;
+    await samStore.add({ ...base, id: "wrun_walled_settle", documentName: "w.pdf", ownerId: null });
+    await import("@spector/db").then(({ fileCheck }) => fileCheck(db, sam, "wrun_walled_settle", ridgeway));
+    const priyaStore = (await checkStoreFor(process.env, priya))!;
+    const s = { state: "finished" as const, finishedAt: base.startedAt, counts: zero, summary: "" };
+    expect(await priyaStore.settle("wrun_walled_settle", s)).toBe(false);
+    expect(await priyaStore.settle("wrun_never_was", s)).toBe(false);
+    expect((await samStore.get("wrun_walled_settle"))?.state).toBe("running");
+  });
+
+  it("a claim retry saves the result when the firm copy is still running", async () => {
+    const V = "visitor:55555555-5555-4555-8555-555555555555";
+    const local = checkStoreFromEnv(process.env)!;
+    const samStore = (await checkStoreFor(process.env, sam))!;
+    // An earlier claim added the check but failed to save its result.
+    await samStore.add({ ...base, id: "wrun_half_claimed", documentName: "h.pdf", ownerId: null });
+    await local.add({ ...base, id: "wrun_half_claimed", documentName: "h.pdf", ownerId: V });
+    await local.settle("wrun_half_claimed", { state: "finished", finishedAt: "2026-12-06T10:05:00.000Z", counts: { ...zero, Verified: 2 }, summary: "2 citations: 2 verified" });
+    expect(await moveVisitorChecks(local, samStore, V)).toEqual({ moved: 0, failed: 0 });
+    expect(await samStore.get("wrun_half_claimed")).toMatchObject({ state: "finished", summary: "2 citations: 2 verified" });
+    expect(await local.get("wrun_half_claimed")).toBeNull();
   });
 });

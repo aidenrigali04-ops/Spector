@@ -26,8 +26,8 @@ const records = (rows: CheckRunRow[]) => rows.map(toRecord).filter((r): r is Che
 /**
  * The check store in the firm database (F6): `verification_runs` rows, read and written as `actor` with
  * row-level security, so `get` and `list` return only what `can_read_run` allows (a filed check with its
- * matter, an unfiled one to its author) and the `viewer` argument is not needed. `delete` and `settle` reach
- * only rows the member may change. `"server"` reads and writes any owner's and is for the retention purge
+ * matter, an unfiled one to its author) and the `viewer` argument is not needed. `delete` reaches only rows
+ * the member ran; `settle` also settles a check they can read (see below). `"server"` reads and writes any owner's and is for the retention purge
  * only; it never adds a check.
  *
  * Visitors' checks never live here (they stay in the browser-owned local store), so `reown` moves nothing.
@@ -46,7 +46,13 @@ export function pgCheckStore(db: SpectorDb, actor: Actor | "server"): CheckStore
       return records(await listCheckRuns(db, actor, listLimit(opts?.limit)));
     },
     async settle(id, s) {
-      return settleCheckRun(db, actor, id, s);
+      if (await settleCheckRun(db, actor, id, s)) return true;
+      // Only the author may write a check's row. A teammate who can read it (a filed check) still settles it,
+      // through the server path, so it never reads "Checking" for them after it ended. Safe: the settlement
+      // comes from the workflow run (`reconcile`, the claim), and the WHERE clause never replaces a real
+      // result. A member who can't read it gets false, exactly as for a missing id.
+      if (actor === "server" || !(await getCheckRun(db, actor, id))) return false;
+      return settleCheckRun(db, "server", id, s);
     },
     async reown(from, to) {
       assertReownable(from, to);
