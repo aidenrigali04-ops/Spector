@@ -49,7 +49,10 @@
       ],
       "nextStep": "Diary the notice date three months before the end of the term.",
       "notInRecord": false
-    }
+    },
+    "facts": [
+      { "kind": "key_date", "label": "Lease ends", "value": "31 March 2027", "quote": "The term of this lease ends on 31 March 2027." }
+    ]
   },
   {
     "key": "what does the indemnity clause require?",

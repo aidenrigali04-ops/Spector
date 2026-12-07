@@ -78,6 +78,27 @@ export type QuoteResult = "exact" | "exact_with_alterations" | "mismatch" | "not
 /** A text field of an answer. `index` is null for `bottomLine` and `nextStep`. */
 export type AnswerField = "bottomLine" | "why" | "missing" | "nextStep";
 
+/** The kinds of fact on a matter's fact sheet, in the order the "Type" select lists them. */
+export const FACT_KINDS = ["party", "court", "jurisdiction", "key_date", "position", "other"] as const;
+export const FactKind = z.enum(FACT_KINDS);
+export type FactKind = z.infer<typeof FactKind>;
+/** The "Type" select's words for each kind. */
+export const FACT_KIND_LABELS: Record<FactKind, string> = {
+  party: "Party",
+  court: "Court",
+  jurisdiction: "Jurisdiction",
+  key_date: "Key date",
+  position: "Position",
+  other: "Other",
+};
+
+/**
+ * A fact Spector proposes from a document in a matter chat: stored nowhere until a person adds it.
+ * `quote` is the document text it rests on (always found in a document of that turn).
+ */
+export const FactProposal = z.object({ kind: FactKind, label: z.string(), value: z.string(), quote: z.string() });
+export type FactProposal = z.infer<typeof FactProposal>;
+
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
   | { type: "routed"; intent: Intent }
@@ -105,6 +126,8 @@ export type ChatEvent =
    */
   | { type: "text_unchecked" }
   | { type: "final"; messageId: string }
+  /** After `final`, in a matter chat only, when Spector has facts to propose: "Add to the fact sheet?". */
+  | { type: "facts"; proposals: FactProposal[] }
   | { type: "error"; message: string };
 
 export const NOT_IN_RECORD_COPY = "Not from the record";

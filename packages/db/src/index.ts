@@ -47,6 +47,19 @@ export {
   type ConversationContext,
 } from "./repo/chat-context";
 export {
+  addFact,
+  deleteFact,
+  FACT_KINDS,
+  FACT_LABEL_MAX,
+  FACT_VALUE_MAX,
+  listFacts,
+  updateFact,
+  type FactChange,
+  type FactInput,
+  type FactKind,
+  type FactRow,
+} from "./repo/facts";
+export {
   addCheckRun,
   checkRunExists,
   deleteCheckRun,

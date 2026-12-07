@@ -12,7 +12,10 @@ export type AuditAction =
   | "matter_team_removed"
   | "matter_team_role_changed"
   | "check_filed"
-  | "check_unfiled";
+  | "check_unfiled"
+  | "matter_fact_added"
+  | "matter_fact_changed"
+  | "matter_fact_removed";
 
 export interface ActivityRow {
   id: string;

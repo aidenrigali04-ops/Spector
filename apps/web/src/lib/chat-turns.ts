@@ -1,4 +1,4 @@
-import { Answer, RunMode, type AnswerField, type ChatEvent, type CitationView, type QuoteResult } from "@spector/core";
+import { Answer, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 
 /**
@@ -48,6 +48,8 @@ export interface Turn {
   reply: Reply;
   /** Set when the turn failed: shown under what arrived, with a way to try again. */
   error: string | null;
+  /** Facts Spector proposes under the answer, in a matter chat ("Add to the fact sheet?"). Never stored. */
+  factProposals?: FactProposal[];
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
@@ -95,6 +97,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
       return { ...turn, reply: { kind: "clarify", question: e.question } };
     case "start_check":
       return { ...turn, reply: { kind: "start_check" } };
+    case "facts":
+      return { ...turn, factProposals: e.proposals };
     case "error":
       // What arrived stays; the answer's checks are over.
       return { ...turn, reply: reply.kind === "answer" ? { ...reply, final: true } : reply, error: e.message };

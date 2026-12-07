@@ -1,0 +1,31 @@
+import { FACT_KIND_LABELS, FACT_KINDS, type FactKind, type FactProposal } from "@spector/core";
+
+/** The matter fact sheet's words (C5), shared by the server actions and the screens. Browser-safe. */
+
+export { FACT_KIND_LABELS, FACT_KINDS, type FactKind, type FactProposal };
+
+export const FACT_SHEET_HEADING = "Fact sheet";
+export const FACT_SHEET_EMPTY_COPY = "No facts yet. Spector suggests facts from documents you ask about.";
+export const ADD_FACT_COPY = "Add a fact";
+export const FACT_FIELD_LABELS = { label: "Label", value: "Value", kind: "Type" } as const;
+export const EDIT_FACT_COPY = "Edit";
+export const DELETE_FACT_COPY = "Delete";
+/** The Delete button's accessible name. */
+export const deleteFactLabel = (label: string) => `Delete ${label}`;
+
+/** Under a matter chat's answer. */
+export const PROPOSALS_HEADING = "Add to the fact sheet?";
+export const proposalLine = (p: Pick<FactProposal, "label" | "value">) => `${p.label}: ${p.value}`;
+export const ADD_PROPOSAL_COPY = "Add";
+export const DISMISS_PROPOSAL_COPY = "Dismiss";
+export const PROPOSAL_ADDED_COPY = "Added to the fact sheet";
+
+/** Form and action errors. A fact or matter the member can't read and a missing one answer the same. */
+export const FACT_LABEL_REQUIRED = "Enter a label.";
+export const FACT_LABEL_TOO_LONG = "Use 120 characters or fewer.";
+export const FACT_VALUE_REQUIRED = "Enter a value.";
+export const FACT_VALUE_TOO_LONG = "Use 1,000 characters or fewer.";
+export const FACT_NOT_FOUND_COPY = "This fact or matter wasn't found.";
+export const FACT_FAILED_COPY = "The fact sheet couldn't be changed. Please try again.";
+
+export type ApproveFactResult = { ok: true } | { ok: false; error: string };

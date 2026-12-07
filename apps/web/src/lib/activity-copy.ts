@@ -38,6 +38,18 @@ export function activityLine(a: ActivityRow): string {
       const name = text(d.document_name);
       return name ? `${actor} took the check “${name}” off this matter` : `${actor} took a check off this matter`;
     }
+    case "matter_fact_added": {
+      const label = text(d.label);
+      return label ? `${actor} added “${label}” to the fact sheet` : `${actor} added a fact to the fact sheet`;
+    }
+    case "matter_fact_changed": {
+      const label = text(d.label);
+      return label ? `${actor} changed “${label}” on the fact sheet` : `${actor} changed a fact on the fact sheet`;
+    }
+    case "matter_fact_removed": {
+      const label = text(d.label);
+      return label ? `${actor} removed “${label}” from the fact sheet` : `${actor} removed a fact from the fact sheet`;
+    }
     default:
       return `${actor} made a change`;
   }

@@ -27,6 +27,13 @@ describe("activityLine", () => {
     expect(activityLine(row("check_unfiled", { document_name: "Brief.pdf" }))).toBe("Dana Okafor took the check “Brief.pdf” off this matter");
   });
 
+  it("says what happened to the fact sheet", () => {
+    expect(activityLine(row("matter_fact_added", { label: "Lease ends" }))).toBe("Dana Okafor added “Lease ends” to the fact sheet");
+    expect(activityLine(row("matter_fact_changed", { label: "Lease ends" }))).toBe("Dana Okafor changed “Lease ends” on the fact sheet");
+    expect(activityLine(row("matter_fact_removed", { label: "Lease ends" }))).toBe("Dana Okafor removed “Lease ends” from the fact sheet");
+    expect(activityLine(row("matter_fact_removed", {}))).toBe("Dana Okafor removed a fact from the fact sheet");
+  });
+
   it("never shows a name the reader can't see, nor a raw value", () => {
     expect(activityLine({ ...row("matter_team_added", {}, null), actorName: "" })).toBe("Someone added someone to the team");
     expect(activityLine(row("matter_created", { access: "bogus" }))).toBe("Dana Okafor created this matter");
