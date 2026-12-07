@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addToTeam,
@@ -13,7 +12,7 @@ import {
   type MatterAccess,
   type SpectorDb,
 } from "../src";
-import { asUser, createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
+import { asUser, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 // A second firm, built here, so owners and admins can be off a matter's team.
 const FIRM = "0000f12a-0000-4000-8000-000000000001";
@@ -31,7 +30,7 @@ const MATTERS: Record<MatterAccess, string> = {
   walled: "0000f12a-0000-4000-8000-0000000000d3",
 };
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 const as = (userId: string) => ({ userId, firmId: FIRM });
 

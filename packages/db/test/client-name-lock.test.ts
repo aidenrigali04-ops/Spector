@@ -1,7 +1,6 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
-import { asUser, createTestDb, seedTestFirm } from "./harness";
+import { asUser, createTestDb, seedTestFirm, type TestPg, type TestTx } from "./harness";
 
 /**
  * Client names: the trigger that refuses a taken name first takes a transaction-scoped advisory lock on
@@ -15,19 +14,19 @@ import { asUser, createTestDb, seedTestFirm } from "./harness";
  */
 const { dana, sam } = SEED.people;
 const NEW_CLIENT = "c11e0000-0000-4000-8000-00000000a001";
-let pg: PGlite;
+let pg: TestPg;
 
 beforeAll(async () => {
   pg = await createTestDb();
   await seedTestFirm(pg);
 }, 60_000);
 
-async function expectedKey(tx: Transaction, firm: string, name: string): Promise<string> {
+async function expectedKey(tx: TestTx, firm: string, name: string): Promise<string> {
   const { rows } = await tx.query<{ key: string }>("select hashtextextended($1::text || '/' || lower($2), 0)::text as key", [firm, name]);
   return rows[0]!.key;
 }
 
-async function heldAdvisoryKeys(tx: Transaction): Promise<string[]> {
+async function heldAdvisoryKeys(tx: TestTx): Promise<string[]> {
   const { rows } = await tx.query<{ key: string }>(`
     select ((classid::bigint << 32) | objid::bigint)::text as key
     from pg_locks

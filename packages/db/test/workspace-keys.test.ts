@@ -1,7 +1,6 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
-import { createTestDb, seedTestFirm } from "./harness";
+import { createTestDb, seedTestFirm, type TestPg } from "./harness";
 
 /**
  * Every public table's `workspace_id` is a foreign key to `workspaces`, read from the catalog so a table
@@ -9,7 +8,7 @@ import { createTestDb, seedTestFirm } from "./harness";
  * their siblings.
  */
 const MISSING_FIRM = "77a11ed0-0000-4000-8000-0000000f1a55";
-let pg: PGlite;
+let pg: TestPg;
 
 beforeAll(async () => {
   pg = await createTestDb();

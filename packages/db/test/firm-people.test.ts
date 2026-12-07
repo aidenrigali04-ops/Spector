@@ -1,14 +1,13 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
-import { asUser, createTestDb, createUser, seedTestFirm } from "./harness";
+import { asUser, createTestDb, createUser, seedTestFirm, type TestPg } from "./harness";
 
 // Matter and client rows follow their own rule (F3, walls.test.ts); this is about the rest.
 const SESSION_ROWS = "select actor_id from public.audit_events where action in ('signed_in', 'signed_out')";
 const OUTSIDER = "00000000-0000-4000-8000-0000000000aa";
 const { dana, sam, priya } = SEED.people;
 
-let db: PGlite;
+let db: TestPg;
 
 beforeAll(async () => {
   db = await createTestDb();

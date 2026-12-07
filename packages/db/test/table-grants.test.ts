@@ -1,6 +1,5 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createUser } from "./harness";
+import { asUser, createTestDb, createUser, type TestPg } from "./harness";
 
 /**
  * The signed-in and anonymous roles hold only the privileges the app uses (select, insert, update, delete;
@@ -12,7 +11,7 @@ const UNUSED: string[] = ["TRUNCATE", "REFERENCES", "TRIGGER"];
 const ROLES = ["authenticated", "anon"] as const;
 const USER = "0000aa11-0000-4000-8000-000000000001";
 
-let pg: PGlite;
+let pg: TestPg;
 
 async function publicTables(): Promise<string[]> {
   const { rows } = await pg.query<{ name: string }>(`

@@ -2,8 +2,9 @@ export type { FirmRole, Queryable, SpectorDb } from "./types";
 export { FIRM_ROLE_LABELS } from "./types";
 export { applyMigrations, supabaseShimPath } from "./migrate";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
+export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from "./hosted";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
-export { listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
 export {
   addToTeam,

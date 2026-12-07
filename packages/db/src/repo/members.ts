@@ -41,6 +41,15 @@ export async function memberOf(db: SpectorDb, userId: string, firmId: string): P
   return r.rows[0] ?? null;
 }
 
+/**
+ * The firms a signed-in person belongs to, oldest membership first (the app signs them in to the first). Server
+ * lookup by their auth user id; empty when they belong to none.
+ */
+export async function firmsOf(db: SpectorDb, userId: string): Promise<MemberRow[]> {
+  const r = await db.asServer((q) => q.query<MemberRow>(`${MEMBER_SELECT} where m.user_id = $1::uuid order by m.created_at, w.id`, [userId]));
+  return r.rows;
+}
+
 /** Writes `signed_in` or `signed_out` to the firm's audit log, as the member. */
 export async function recordSession(
   db: SpectorDb,

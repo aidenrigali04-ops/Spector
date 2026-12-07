@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addMessage,
@@ -11,7 +10,7 @@ import {
   settleAnswer,
   type SpectorDb,
 } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /** Conversations belong to one member, optionally to a matter, and are read through can_read_conversation. */
 const { dana, sam, priya } = SEED.people;
@@ -20,7 +19,7 @@ const danaM = { userId: dana, firmId };
 const samM = { userId: sam, firmId };
 const priyaM = { userId: priya, firmId };
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 let danaUnfiled: string;
 let danaOnDispute: string;

@@ -1,9 +1,8 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { listFirmPeople, listSeedMembers, memberOf, recordSession, SEED, type SpectorDb } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 beforeAll(async () => {

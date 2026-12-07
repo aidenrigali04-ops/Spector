@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addCheckRun,
@@ -15,7 +14,7 @@ import {
   settleCheckRun,
   type SpectorDb,
 } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { createTestDb, ON_REAL_POSTGRES, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * Checks as `verification_runs` rows (F6): keyed by the workflow run id (`run_ref`), filed to matters, and
@@ -40,7 +39,7 @@ const newRun = (runRef: string, startedAt = "2026-12-06T10:00:00.000Z") => ({
   startedAt,
 });
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 beforeAll(async () => {
@@ -201,7 +200,9 @@ describe("fileCheck", () => {
   });
 });
 
-describe("importLocalCheckRuns", () => {
+// Local database only: `spector_local.imports` is made by the local migrator (migrate.ts), and only the local firm
+// imports the old on-disk history. The hosted database has neither, so this does not run on real Postgres.
+describe.skipIf(ON_REAL_POSTGRES)("importLocalCheckRuns", () => {
   const settled = {
     ...newRun("wrun_imp_old", "2026-11-01T10:00:00.000Z"),
     state: "finished" as const,

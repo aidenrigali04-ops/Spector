@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addMemory,
@@ -13,7 +12,7 @@ import {
   setPreferences,
   type SpectorDb,
 } from "../src";
-import { asUser, createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * C6: answer preferences and remembered items. Each belongs to one member: nobody else reads, adds or
@@ -30,7 +29,7 @@ const dispute = SEED.matters.contractDispute;
 const lease = SEED.matters.leaseRenewal;
 const MISSING = "0badc0de-0000-4000-8000-000000000000";
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 const chatOn = async (m: { userId: string; firmId: string }, matterId: string | null): Promise<string> => {

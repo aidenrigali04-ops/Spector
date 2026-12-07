@@ -1,11 +1,10 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asAnon, asUser, createTestDb, createUser } from "./harness";
+import { asAnon, asUser, createTestDb, createUser, type TestPg } from "./harness";
 
 const ALICE = "00000000-0000-4000-8000-00000000a11c";
 const BOB = "00000000-0000-4000-8000-000000000b0b";
 
-let db: PGlite;
+let db: TestPg;
 let aliceWs: string;
 let bobWs: string;
 let aliceRun: string;

@@ -71,3 +71,16 @@ jobs:
       - run: bash supabase/tests/client-name-race.sh
       # Two real connections: the spend ledger's confirmed reset against a reservation in flight.
       - run: bash supabase/tests/spend-reset-race.sh
+      # The whole packages/db suite on this Postgres, through the hosted database (openHostedDb), one file at a time.
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Database tests on real Postgres
+        run: |
+          SPECTOR_TEST_DATABASE_URL="$(supabase status -o env | sed -n 's/^DB_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')"
+          test -n "$SPECTOR_TEST_DATABASE_URL" || { echo "supabase status gave no DB_URL" >&2; exit 1; }
+          export SPECTOR_TEST_DATABASE_URL
+          pnpm --filter @spector/db test:postgres

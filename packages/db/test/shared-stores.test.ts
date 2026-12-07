@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   PostgresDailyRunCounter,
@@ -14,7 +13,7 @@ import {
   type Queryable,
   type SpendRefusalReason,
 } from "../src";
-import { asAnon, asUser, createTestDb, createUser, MIGRATIONS_DIR, testSpectorDb } from "./harness";
+import { asAnon, asUser, createTestDb, createUser, MIGRATIONS_DIR, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The shared stores (migration 20261207300000): the spend ledger, the daily run count and the source cache in
@@ -29,7 +28,7 @@ const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|ha
 const RESET = { SPEND_RESET_CONFIRMED: "yes" };
 const tokens = { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 };
 
-let pg: PGlite;
+let pg: TestPg;
 let q: Queryable;
 
 beforeAll(async () => {

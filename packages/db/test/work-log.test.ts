@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addCheckRun,
@@ -14,7 +13,7 @@ import {
   type SpectorDb,
   type WorkRecord,
 } from "../src";
-import { asUser, createTestDb, createUser, MIGRATIONS_DIR, seedTestFirm, testSpectorDb } from "./harness";
+import { asUser, createTestDb, createUser, MIGRATIONS_DIR, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The AI work log (`ai_work_log`): one row per model call, append-only, firm-scoped. A member reads their own
@@ -36,7 +35,7 @@ const STRANGER_FIRM = "0000ad00-0000-4000-8000-00000000f177";
 const MIGRATION = "20261207200000_ai_work_log.sql";
 const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku|fable|mythos/i;
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 let n = 0;
 
