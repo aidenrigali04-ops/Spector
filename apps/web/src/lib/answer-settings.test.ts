@@ -26,7 +26,9 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
  */
 
 const afterTasks: (() => unknown)[] = [];
-vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void afterTasks.push(task) }));
+const keepTask = (task: () => unknown) => void afterTasks.push(task);
+let afterImpl: (task: () => unknown) => void = keepTask;
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => afterImpl(task) }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -59,7 +61,7 @@ vi.mock("@/lib/checks-deps", () => ({
 }));
 
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
-const { runTurn, turnContext } = await import("./chat-server");
+const { runTurn, scheduleSummary, turnContext } = await import("./chat-server");
 const { readChatStream } = await import("./chat-stream-client");
 const { deleteMemoryAction, getPreferencesAction, listMemoriesAction, savePreferencesAction } = await import("@/app/(modules)/settings/actions");
 const copy = await import("./answer-settings-copy");
@@ -92,6 +94,7 @@ beforeEach(() => {
   vi.stubEnv("VERCEL", "");
   member = dana;
   afterTasks.length = 0;
+  afterImpl = keepTask;
 });
 
 afterEach(() => {
@@ -132,7 +135,7 @@ async function turn(m: MemberRow, id: string, text: string, model: StructuredMod
     ctx,
     model,
     check: fixtureCheckDeps(),
-    background: (task) => void tasks.push(task()),
+    onDone: scheduleSummary((task) => void tasks.push(task()), db, m, id, model),
   })) {
     out.push(e);
   }
@@ -168,6 +171,30 @@ describe("/remember in a chat", () => {
     expect((await turn(sam, id, "/remember   ", model))[0]).toEqual({ type: "clarify", question: copy.REMEMBER_EMPTY_COPY });
     expect((await turn(sam, id, `/remember ${"x".repeat(501)}`, model))[0]).toEqual({ type: "clarify", question: copy.REMEMBER_TOO_LONG_COPY });
     expect(await listMemories(db, sam)).toMatchObject([{ text: "I bill in tenths of an hour.", matterId: null }]);
+  });
+
+  it("a failed save still stores and streams a reply, so the command is never left unanswered", async () => {
+    const { model, requests } = recorder();
+    const id = await chat(dana, null);
+    const ctx = (await turnContext(db, dana, id))!;
+    const out: ChatEvent[] = [];
+    for await (const e of runTurn({
+      db,
+      member: dana,
+      conversationId: id,
+      turn: { text: "/remember Never saved.", mode: "quick", slash: null, document: null, retry: false },
+      // A matter that doesn't exist: the database refuses the item.
+      ctx: { ...ctx, matterId: "0badc0de-0000-4000-8000-000000000000" },
+      model,
+      check: fixtureCheckDeps(),
+    })) {
+      out.push(e);
+    }
+    expect(out).toMatchObject([{ type: "clarify", question: copy.REMEMBER_FAILED_COPY }, { type: "final" }]);
+    expect(requests).toHaveLength(0);
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.map((x) => x.content)).toMatchObject([{ slash: "remember" }, { kind: "clarify", question: copy.REMEMBER_FAILED_COPY, slash: "remember" }]);
+    expect((await listMemories(db, dana)).map((x) => x.text)).not.toContain("Never saved.");
   });
 
   it("a matter memory never reaches another matter's chat", async () => {
@@ -273,7 +300,7 @@ describe("summarized history", () => {
     expect(summaries()).toHaveLength(1);
   }, 60_000);
 
-  it("through the route, the summary runs after the response (next/server's after)", async () => {
+  it("through the route, after() is registered inside the request and its task waits for the turn to finish", async () => {
     member = sam;
     const id = await longChat(sam);
     const res = await SEND(
@@ -284,11 +311,60 @@ describe("summarized history", () => {
       }),
       { params: Promise.resolve({ id }) } as never,
     );
-    await readChatStream(res, () => undefined);
-    expect((await getConversation(db, sam, id))!.summary).toBeNull();
+    // Registered by the handler itself, before the response came back and before any of the stream was read.
     expect(afterTasks).toHaveLength(1);
-    await afterTasks[0]!();
+    let ran = false;
+    const task = Promise.resolve(afterTasks[0]!()).then(() => (ran = true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ran).toBe(false);
+    expect((await getConversation(db, sam, id))!.summary).toBeNull();
+    await readChatStream(res, () => undefined);
+    await task;
     expect((await getConversation(db, sam, id))!.summary).toMatch(/^Earlier, the member asked/);
+  }, 60_000);
+
+  it("through the route, a reader who leaves before reading still lets the after() task end", async () => {
+    member = sam;
+    const id = await chat(sam, null);
+    const stop = new AbortController();
+    const res = await SEND(
+      new Request(`http://localhost/api/chats/${id}/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: TRUST, mode: "quick" }),
+        signal: stop.signal,
+      }),
+      { params: Promise.resolve({ id }) } as never,
+    );
+    expect(afterTasks).toHaveLength(1);
+    stop.abort();
+    await res.body?.cancel().catch(() => undefined);
+    await expect(Promise.resolve(afterTasks[0]!())).resolves.toBeUndefined();
+  }, 60_000);
+
+  it("a failure to schedule after() is logged, and the answer still streams", async () => {
+    member = sam;
+    const id = await chat(sam, null);
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    afterImpl = () => {
+      throw new Error("after() was called outside a request scope");
+    };
+    try {
+      const res = await SEND(
+        new Request(`http://localhost/api/chats/${id}/messages`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ text: TRUST, mode: "quick" }),
+        }),
+        { params: Promise.resolve({ id }) } as never,
+      );
+      const events: ChatEvent[] = [];
+      await readChatStream(res, (e) => events.push(e));
+      expect(events.some((e) => e.type === "answer")).toBe(true);
+      expect(spy).toHaveBeenCalledWith("Scheduling a chat summary failed", expect.anything());
+    } finally {
+      spy.mockRestore();
+    }
   }, 60_000);
 
   it("a summarizer failure never breaks the answer and shows nothing of the provider", async () => {

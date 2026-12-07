@@ -24,7 +24,7 @@ import {
   type SpectorDb,
 } from "@spector/db";
 import { z } from "zod";
-import { REMEMBER_EMPTY_COPY, REMEMBER_TOO_LONG_COPY, REMEMBERED_COPY } from "./answer-settings-copy";
+import { REMEMBER_EMPTY_COPY, REMEMBER_FAILED_COPY, REMEMBER_TOO_LONG_COPY, REMEMBERED_COPY } from "./answer-settings-copy";
 import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
 import { localDbOn } from "./local-db";
@@ -172,22 +172,37 @@ export const NDJSON_HEADERS = {
   "x-accel-buffering": "no",
 };
 
-/** A turn's events as an NDJSON response body; when the reader goes away the turn is stopped. */
-export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: AbortSignal): Response {
+/**
+ * A turn's events as an NDJSON response body; when the reader goes away the turn is stopped. `onClose` is
+ * called when the body ends, fails or is cancelled (a turn stopped before it started never runs its own
+ * `finally`).
+ */
+export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: AbortSignal, onClose?: () => void): Response {
   const encoder = new TextEncoder();
-  signal?.addEventListener("abort", () => void events.return(undefined), { once: true });
+  signal?.addEventListener(
+    "abort",
+    () => {
+      void events.return(undefined);
+      onClose?.();
+    },
+    { once: true },
+  );
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
         const next = await events.next();
-        if (next.done) controller.close();
-        else controller.enqueue(encoder.encode(chatLine(next.value)));
+        if (next.done) {
+          controller.close();
+          onClose?.();
+        } else controller.enqueue(encoder.encode(chatLine(next.value)));
       } catch {
         controller.close();
+        onClose?.();
       }
     },
     async cancel() {
       await events.return(undefined);
+      onClose?.();
     },
   });
   return new Response(body, { headers: NDJSON_HEADERS });
@@ -229,14 +244,15 @@ export function rememberText(turn: Pick<Turn, "text" | "slash">): string | null 
 /**
  * `/remember <text>`: stores the command, saves the item (to the chat's matter in a matter chat, else to all
  * the member's chats; Choice 9) and replies with the fixed copy. Never sent to the model; the command and
- * its reply are marked `slash: "remember"` so they never become history turns.
+ * its reply are marked `slash: "remember"` so they never become history turns. A save that fails still
+ * stores and streams a reply (REMEMBER_FAILED_COPY), so the command is never left unanswered.
  */
 async function* rememberTurn(db: SpectorDb, member: Actor, conversationId: string, turn: Turn, text: string, matterId: string | null): AsyncGenerator<ChatEvent> {
   await addMessage(db, member, conversationId, "user", { text: turn.text, slash: "remember", mode: turn.mode, document: null });
   let reply = REMEMBERED_COPY;
   if (text === "") reply = REMEMBER_EMPTY_COPY;
   else if (text.length > MEMORY_TEXT_MAX) reply = REMEMBER_TOO_LONG_COPY;
-  else if ((await addMemory(db, member, { text, matterId })) !== "ok") throw new Error("the item couldn't be saved");
+  else if ((await addMemory(db, member, { text, matterId }).catch(() => "failed" as const)) !== "ok") reply = REMEMBER_FAILED_COPY;
   const { id } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: reply, slash: "remember" });
   yield { type: "clarify", question: reply };
   yield { type: "final", messageId: id };
@@ -258,13 +274,38 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
 }
 
 /**
+ * Schedules a chat's summarizing with `schedule` (the route passes next/server's `after`), called right
+ * away, inside the request. The task waits until the returned callback is called with whether the turn
+ * finished (call it on success, error and abort alike; the first call wins), then runs `summarizeIfDue` for
+ * a finished turn. A failure to schedule is logged and the turn goes on.
+ */
+export function scheduleSummary(
+  schedule: (task: () => Promise<void>) => void,
+  db: SpectorDb,
+  member: Actor,
+  conversationId: string,
+  model: StructuredModel,
+): (finished: boolean) => void {
+  let settle: (finished: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((resolve) => (settle = resolve));
+  try {
+    schedule(async () => {
+      if (await done) await summarizeIfDue(db, member, conversationId, model);
+    });
+  } catch (err) {
+    console.error("Scheduling a chat summary failed", err instanceof Error ? err.message : "unknown");
+  }
+  return settle;
+}
+
+/**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
  * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
- * A `/remember` is handled here and never reaches the model. After a finished turn, `background` is given
- * the chat's summarizing (`summarizeIfDue`), so it never delays or breaks the answer; by default it runs
- * unawaited.
+ * A `/remember` is handled here and never reaches the model. When the turn ends (finished, failed or
+ * stopped) `onDone` is called with whether it finished (see `scheduleSummary`); without `onDone`, a finished
+ * turn's summarizing runs unawaited. Either way it never delays or breaks the answer.
  */
 export async function* runTurn(opts: {
   db: SpectorDb;
@@ -275,8 +316,8 @@ export async function* runTurn(opts: {
   model: StructuredModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
-  /** Runs work after the turn (the route passes next/server's `after`). */
-  background?: (task: () => Promise<void>) => void;
+  /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
+  onDone?: (finished: boolean) => void;
 }): AsyncGenerator<ChatEvent> {
   const { db, member, conversationId, turn, ctx } = opts;
   const remember = rememberText(turn);
@@ -285,6 +326,8 @@ export async function* runTurn(opts: {
       yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
     } catch (err) {
       if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
+    } finally {
+      opts.onDone?.(false);
     }
     return;
   }
@@ -342,10 +385,7 @@ export async function* runTurn(opts: {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
-    if (finished) {
-      const task = () => summarizeIfDue(db, member, conversationId, opts.model);
-      if (opts.background) opts.background(task);
-      else void task();
-    }
+    if (opts.onDone) opts.onDone(finished);
+    else if (finished) void summarizeIfDue(db, member, conversationId, opts.model);
   }
 }

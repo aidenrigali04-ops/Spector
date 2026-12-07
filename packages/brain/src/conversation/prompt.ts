@@ -1,11 +1,11 @@
 import { escapeAttr, escapeText } from "../citecheck/prompts/escape";
-import type { SystemLayer } from "../prompt";
+import { jurisdictionTag, type SystemLayer } from "../prompt";
 import { HISTORY_TURNS, type ConversationContext } from "./contracts";
 
 /** Bump on any change to ROUTE_PLAYBOOK or the routing turn, and add a line to VERSIONS.md. */
-export const ROUTE_PROMPT_VERSION = "2026-12-06.1";
+export const ROUTE_PROMPT_VERSION = "2026-12-06.2";
 /** Bump on any change to ANSWER_PLAYBOOK, the preferences layer or the answer turn, and add a line to VERSIONS.md. */
-export const ANSWER_PROMPT_VERSION = "2026-12-06.1";
+export const ANSWER_PROMPT_VERSION = "2026-12-06.2";
 
 /** Every tag that wraps data. Text inside any of them is escaped so it cannot open or close one. */
 export const WRAPPED_TAGS = [
@@ -112,7 +112,7 @@ export function routeUserTurn(question: string, ctx: ConversationContext): strin
     "<documents>",
     ...ctx.documents.map((d) => `<document_name>${text(d.name)}</document_name>`),
     "</documents>",
-    `<jurisdiction>${text(ctx.jurisdiction ?? "none")}</jurisdiction>`,
+    jurisdictionTag(ctx.jurisdiction, WRAPPED_TAGS),
     historyBlock(ctx.history, ROUTE_HISTORY_TURNS),
     questionBlock(question),
     "Route the question.",
