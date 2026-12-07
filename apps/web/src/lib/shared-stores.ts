@@ -10,8 +10,9 @@ import {
 import { PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
 import { isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
-import { firmDbFromEnv, firmDbOn } from "./db";
+import { firmDbFromEnv } from "./db";
 import { hostedDbAsked, hostedDbConfigured } from "./env";
+import { foundationOn } from "./member";
 
 /**
  * Which store holds the spend ledger, the daily run count and the source cache. Each `…For` function picks from
@@ -23,9 +24,9 @@ import { hostedDbAsked, hostedDbConfigured } from "./env";
 
 type Env = Record<string, string | undefined>;
 
-/** The firm database as a server `Queryable`, opened on first use; null when there is none. */
+/** The firm database as a server `Queryable`, opened on first use; null when there is none (`foundationOn`, which is `firmDbOn`). */
 function firmQueryable(env: Env): Queryable | null {
-  return firmDbOn(env) ? serverQueryable(() => firmDbFromEnv(env)) : null;
+  return foundationOn(env) ? serverQueryable(() => firmDbFromEnv(env)) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
