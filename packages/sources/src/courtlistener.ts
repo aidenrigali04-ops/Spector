@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { htmlToText, type OpinionText } from "./cap";
+import { cached } from "./cached";
 import { fetchJson, type RequestOptions, type SourceDeps } from "./http";
 import { fail, ok, type SourceResult } from "./result";
 
@@ -12,6 +13,14 @@ const PARAGRAPH_WINDOW = 2_000;
 const CLUSTER_TTL_SECONDS = 30 * 24 * 60 * 60;
 const OPINION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MAX_TREATMENT_RESULTS = 10;
+/** A case-name search: new opinions are added, but a found case rarely moves, so a week is safe. */
+const SEARCH_TTL_SECONDS = 7 * 24 * 60 * 60;
+/** An empty search may be a case CourtListener adds tomorrow, so it is asked again after a day. */
+const EMPTY_SEARCH_TTL_SECONDS = 24 * 60 * 60;
+/** A case can be overruled tomorrow, so negative treatment is never kept longer than a day. */
+const TREATMENT_TTL_SECONDS = 24 * 60 * 60;
+/** The longest a remembered 429 blocks requests, so a bad timestamp cannot lock the source out. */
+const MAX_BLOCK_MS = 60 * 60 * 1000;
 
 export interface ClCluster {
   id: number;
@@ -88,18 +97,46 @@ function auth(deps: SourceDeps): Auth {
   return { ok: true, headers: { Authorization: `Token ${token}` } };
 }
 
-function clJson(
+/**
+ * Where a 429 is remembered: CourtListener throttles citation lookup and the rest of the API separately.
+ * The value is the ISO time requests may start again.
+ */
+const blockKey = (url: string) =>
+  url === LOOKUP_URL ? "cl:blocked-until:citation-lookup" : "cl:blocked-until:api";
+
+/**
+ * A CourtListener request. A 429 is remembered (until its retry time, at most an hour) so the next request
+ * to the same endpoint group answers `rate_limited` with that time instead of spending a request to learn it.
+ */
+async function clJson(
   url: string,
   deps: SourceDeps,
   headers: Record<string, string>,
   init?: RequestInit,
-) {
-  return fetchJson(
+): Promise<SourceResult<unknown>> {
+  const key = blockKey(url);
+  const now = (deps.now ?? (() => new Date()))().getTime();
+  const blockedUntil = await Promise.resolve()
+    .then(() => deps.cache.get<string>(key))
+    .catch(() => undefined);
+  if (typeof blockedUntil === "string" && Date.parse(blockedUntil) > now) {
+    return fail("rate_limited", "CourtListener asked to wait; not asked again before then", blockedUntil);
+  }
+  const res = await fetchJson(
     url,
     deps,
     { ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } },
     REQUEST_OPTIONS,
   );
+  if (!res.ok && res.reason === "rate_limited" && res.retryAt) {
+    const until = Math.min(Date.parse(res.retryAt), now + MAX_BLOCK_MS);
+    if (until > now) {
+      await Promise.resolve()
+        .then(() => deps.cache.set(key, new Date(until).toISOString(), Math.ceil((until - now) / 1000)))
+        .catch(() => undefined);
+    }
+  }
+  return res;
 }
 
 const unexpected = (what: string) =>
@@ -229,20 +266,16 @@ export async function resolveClusterCourt(
   const a = auth(deps);
   if (!a.ok) return a.failure;
 
-  const key = `cl:docket-court:${cluster.docketId}`;
-  const cached = await deps.cache.get<string>(key);
-  if (cached) return ok({ ...cluster, courtId: cached });
-
-  const res = await clJson(
-    `${API}/dockets/${cluster.docketId}/?fields=id,court_id`,
-    deps,
-    a.headers,
-  );
-  if (!res.ok) return res;
-  const parsed = z.object({ court_id: z.string().min(1) }).safeParse(res.value);
-  if (!parsed.success) return unexpected("docket");
-  await deps.cache.set(key, parsed.data.court_id, CLUSTER_TTL_SECONDS);
-  return ok({ ...cluster, courtId: parsed.data.court_id });
+  const docketId = cluster.docketId;
+  const courtId = await cached(deps, `cl:docket-court:${docketId}`, CLUSTER_TTL_SECONDS, async () => {
+    const res = await clJson(`${API}/dockets/${docketId}/?fields=id,court_id`, deps, a.headers);
+    if (!res.ok) return res;
+    const parsed = z.object({ court_id: z.string().min(1) }).safeParse(res.value);
+    if (!parsed.success) return unexpected("docket");
+    return ok(parsed.data.court_id);
+  });
+  if (!courtId.ok) return courtId;
+  return ok({ ...cluster, courtId: courtId.value });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -283,21 +316,26 @@ export async function searchCaseByName(
   if (q.courtId) parts.push(`court_id:${q.courtId}`);
   if (q.year) parts.push(`dateFiled:[${q.year}-01-01 TO ${q.year}-12-31]`);
 
-  const res = await clJson(searchUrl({ type: "o", q: parts.join(" AND ") }), deps, a.headers);
-  if (!res.ok) return res;
-  const parsed = searchPage.safeParse(res.value);
-  if (!parsed.success) return unexpected("search response");
-  return ok(
-    parsed.data.results.map((r) => ({
-      id: r.cluster_id,
-      caseName: r.caseName ?? "",
-      dateFiled: r.dateFiled ?? "",
-      courtId: r.court_id ?? "",
-      citations: r.citation,
-      absoluteUrl: r.absolute_url ?? "",
-      ...(r.docket_id ? { docketId: r.docket_id } : {}),
-    })),
-  );
+  const key = `cl:search:${JSON.stringify([q.caseName, q.courtId ?? "", q.year ?? ""])}`;
+  const ttl = (clusters: ClCluster[]) =>
+    clusters.length === 0 ? EMPTY_SEARCH_TTL_SECONDS : SEARCH_TTL_SECONDS;
+  return cached(deps, key, ttl, async () => {
+    const res = await clJson(searchUrl({ type: "o", q: parts.join(" AND ") }), deps, a.headers);
+    if (!res.ok) return res;
+    const parsed = searchPage.safeParse(res.value);
+    if (!parsed.success) return unexpected("search response");
+    return ok(
+      parsed.data.results.map((r) => ({
+        id: r.cluster_id,
+        caseName: r.caseName ?? "",
+        dateFiled: r.dateFiled ?? "",
+        courtId: r.court_id ?? "",
+        citations: r.citation,
+        absoluteUrl: r.absolute_url ?? "",
+        ...(r.docket_id ? { docketId: r.docket_id } : {}),
+      })),
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -335,14 +373,20 @@ export async function getClOpinionText(
 ): Promise<SourceResult<OpinionText>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
-  const key = `cl:opinion:${clusterId}`;
-  const cached = await deps.cache.get<OpinionText>(key);
-  if (cached) return ok(cached);
+  return cached(deps, `cl:opinion:${clusterId}`, OPINION_TTL_SECONDS, () =>
+    loadClOpinionText(clusterId, deps, a.headers),
+  );
+}
 
+async function loadClOpinionText(
+  clusterId: number,
+  deps: SourceDeps,
+  headers: Record<string, string>,
+): Promise<SourceResult<OpinionText>> {
   const url =
     `${API}/opinions/?cluster=${clusterId}` +
     "&fields=id,html_with_citations,html,plain_text,absolute_url";
-  const res = await clJson(url, deps, a.headers);
+  const res = await clJson(url, deps, headers);
   if (!res.ok) return res;
   const parsed = opinionsPage.safeParse(res.value);
   if (!parsed.success) return unexpected("opinions response");
@@ -370,7 +414,6 @@ export async function getClOpinionText(
     pages: null,
     truncated: false,
   };
-  await deps.cache.set(key, value, OPINION_TTL_SECONDS);
   return ok(value);
 }
 
@@ -385,22 +428,19 @@ async function opinionIds(
   deps: SourceDeps,
   headers: Record<string, string>,
 ): Promise<SourceResult<number[]>> {
-  const key = `cl:cluster-opinions:${clusterId}`;
-  const cached = await deps.cache.get<number[]>(key);
-  if (cached) return ok(cached);
-
-  const res = await clJson(`${API}/clusters/${clusterId}/?fields=id,sub_opinions`, deps, headers);
-  if (!res.ok) return res;
-  const parsed = z.object({ sub_opinions: z.array(z.string()) }).safeParse(res.value);
-  if (!parsed.success) return unexpected("cluster");
-  const ids = parsed.data.sub_opinions
-    .map((u) => /\/opinions\/(\d+)\/?$/.exec(u)?.[1])
-    .filter((id): id is string => id !== undefined)
-    .map(Number);
-  if (ids.length === 0)
-    return fail("unavailable", `cluster ${clusterId} lists no opinions to check`);
-  await deps.cache.set(key, ids, CLUSTER_TTL_SECONDS);
-  return ok(ids);
+  return cached(deps, `cl:cluster-opinions:${clusterId}`, CLUSTER_TTL_SECONDS, async () => {
+    const res = await clJson(`${API}/clusters/${clusterId}/?fields=id,sub_opinions`, deps, headers);
+    if (!res.ok) return res;
+    const parsed = z.object({ sub_opinions: z.array(z.string()) }).safeParse(res.value);
+    if (!parsed.success) return unexpected("cluster");
+    const ids = parsed.data.sub_opinions
+      .map((u) => /\/opinions\/(\d+)\/?$/.exec(u)?.[1])
+      .filter((id): id is string => id !== undefined)
+      .map(Number);
+    if (ids.length === 0)
+      return fail("unavailable", `cluster ${clusterId} lists no opinions to check`);
+    return ok(ids);
+  });
 }
 
 function plainSnippet(html: string): string {
@@ -429,14 +469,24 @@ export async function findNegativeTreatment(
 ): Promise<SourceResult<TreatmentSnippet[]>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
-  const ids = await opinionIds(clusterId, deps, a.headers);
+  return cached(deps, `cl:treatment:${clusterId}`, TREATMENT_TTL_SECONDS, () =>
+    loadNegativeTreatment(clusterId, deps, a.headers),
+  );
+}
+
+async function loadNegativeTreatment(
+  clusterId: number,
+  deps: SourceDeps,
+  headers: Record<string, string>,
+): Promise<SourceResult<TreatmentSnippet[]>> {
+  const ids = await opinionIds(clusterId, deps, headers);
   if (!ids.ok) return ids;
 
   const q = `cites:(${ids.value.join(" OR ")}) AND ${NEGATIVE_TERMS}`;
   const res = await clJson(
     searchUrl({ type: "o", q, highlight: "on", order_by: "score desc" }),
     deps,
-    a.headers,
+    headers,
   );
   if (!res.ok) return res;
   const parsed = searchPage.safeParse(res.value);

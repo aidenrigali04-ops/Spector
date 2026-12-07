@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cached } from "./cached";
 import { fetchJson, fetchText, type SourceDeps } from "./http";
 import { capReporterSlug } from "./reporters";
 import { fail, ok, type SourceResult } from "./result";
@@ -87,10 +88,16 @@ export async function getCapVolume(
   const vol = volume.trim();
   if (!/^\d+$/.test(vol)) return fail("not_found", `"${volume}" is not a volume number`);
 
-  const key = `cap:vol:${slug}:${vol}`;
-  const cached = await deps.cache.get<CapCaseMeta[]>(key);
-  if (cached) return ok(cached);
+  return cached(deps, `cap:vol:${slug}:${vol}`, VOLUME_TTL_SECONDS, () =>
+    loadCapVolume(slug, vol, deps),
+  );
+}
 
+async function loadCapVolume(
+  slug: string,
+  vol: string,
+  deps: SourceDeps,
+): Promise<SourceResult<CapCaseMeta[]>> {
   const res = await fetchJson(`${CAP_BASE}/${slug}/${vol}/CasesMetadata.json`, deps);
   if (!res.ok) return res;
   const list = rawVolume.safeParse(res.value);
@@ -123,7 +130,6 @@ export async function getCapVolume(
     });
   }
 
-  await deps.cache.set(key, cases, VOLUME_TTL_SECONDS);
   return ok(cases);
 }
 
@@ -309,10 +315,12 @@ export async function getCapOpinion(
   meta: CapCaseMeta,
   deps: SourceDeps,
 ): Promise<SourceResult<OpinionText>> {
-  const key = `cap:opinion:${meta.id}`;
-  const cached = await deps.cache.get<OpinionText>(key);
-  if (cached) return ok(cached);
+  return cached(deps, `cap:opinion:${meta.id}`, OPINION_TTL_SECONDS, () =>
+    loadCapOpinion(meta, deps),
+  );
+}
 
+async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<SourceResult<OpinionText>> {
   const url = `${CAP_BASE}/${meta.htmlPath}`;
   const res = await fetchText(url, deps);
   if (!res.ok) return res;
@@ -335,6 +343,5 @@ export async function getCapOpinion(
     layout: pages.map((p) => layoutOf(p, footnotes)),
     truncated: false,
   };
-  await deps.cache.set(key, value, OPINION_TTL_SECONDS);
   return ok(value);
 }
