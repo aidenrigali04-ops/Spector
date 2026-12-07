@@ -11,7 +11,8 @@ const param = (page: Page, name: string) => new URL(page.url()).searchParams.get
 const table = (page: Page) => page.getByRole("table", { name: "Clients" });
 /** "1–25 of 150": which rows are showing, out of how many match. */
 const range = (page: Page) => page.getByText(/^\d+–\d+ of \d+$/);
-const nameButton = (page: Page, name: string) => table(page).getByRole("button", { name, exact: true });
+/** A client's name in the table, a link to their record. */
+const nameLink = (page: Page, name: string) => table(page).getByRole("link", { name, exact: true });
 /** The search box and quick filters. The column headers have buttons with the same names, to sort. */
 const filters = (page: Page) => page.getByRole("search", { name: "Filter clients" });
 /** A column header's sort button. */
@@ -59,7 +60,7 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     for (const [typed, name] of cases) {
       await search.fill(typed);
       await expect.poll(() => param(page, "q")).toBe(typed);
-      await expect(nameButton(page, name)).toBeVisible();
+      await expect(nameLink(page, name)).toBeVisible();
     }
 
     // Text that means something to PostgREST is only ever text.
@@ -168,19 +169,23 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     await expect(preview.getByRole("tab", { name: second })).toBeVisible();
     await expect(rows.nth(1)).toHaveAttribute("data-open", "true");
 
-    // Enter opens the client and moves you into it.
-    await page.keyboard.press("Enter");
-    await expect(preview.getByRole("tab", { name: second })).toBeFocused();
     await expectAccessible(page);
+
+    // Enter opens the client's record.
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/clients\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(second);
   });
 
   test("Preview opens the client beside the list", async ({ page }) => {
     await page.goto("/clients?q=acme");
-    await nameButton(page, "Acme Corp").click();
+    // As in HubSpot, the name opens the record and Preview, beside it, opens the panel.
+    await table(page).getByRole("button", { name: "Preview Acme Corp" }).click();
     const preview = page.getByRole("complementary", { name: "Preview" });
     await expect(preview.getByRole("tab", { name: "Acme Corp" })).toBeVisible();
     await expect(table(page)).toBeVisible();
-    await expect(table(page).locator("tbody tr").filter({ has: page.getByRole("button", { name: "Acme Corp", exact: true }) })).toHaveAttribute("data-open", "true");
+    await expect(table(page).locator("tbody tr").filter({ has: page.getByRole("link", { name: "Acme Corp", exact: true }) })).toHaveAttribute("data-open", "true");
+    await expect(page).toHaveURL(/\/clients\?q=acme$/);
     await expectAccessible(page);
   });
 

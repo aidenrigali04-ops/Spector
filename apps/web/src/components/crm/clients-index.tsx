@@ -11,7 +11,7 @@ import {
   type PageSize,
 } from "@specter/core";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
@@ -20,6 +20,7 @@ import { AttentionCell, CopyCell, DateCell, EmptyCell, MattersCell, PersonCell, 
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { PageSizeMenu, Pagination } from "./pagination";
 import { FilterMenu, SearchBox } from "./quick-filters";
+import { rememberClientList } from "./list-memory";
 import { IndexToolbar, useIndexState } from "./record-index";
 import { ViewTabs } from "./view-tabs";
 
@@ -179,6 +180,9 @@ export function ClientsTable({
     return list;
   }, [now, timeZone, query.view]);
 
+  // The record's "Clients" link comes back to this list as it is now.
+  useEffect(() => rememberClientList(hrefOf(query)), [query]);
+
   const openId = preview.open && preview.tab === "record" && preview.record?.kind === "client" ? preview.record.id : undefined;
   const previewRow = (r: ClientRow) => openRecord({ kind: "client", id: r.id, label: r.name });
 
@@ -199,6 +203,7 @@ export function ClientsTable({
         name={{
           ...NAME,
           text: (r) => r.name,
+          href: (r) => `/clients/${r.id}`,
           render: (r) => (
             <span className="flex min-w-0 items-center gap-2.5">
               {r.kind === "person" ? <Avatar name={r.name} size="xs" className="size-5! text-[8px]!" /> : <Monogram name={r.name} />}
@@ -215,10 +220,6 @@ export function ClientsTable({
         onSelectedChange={setSelected}
         openId={openId}
         onPreview={previewRow}
-        onOpen={(r) => {
-          previewRow(r);
-          requestAnimationFrame(() => document.getElementById("preview-tab-record")?.focus());
-        }}
         pending={pending}
         empty={<ClientsEmpty firmIsEmpty={firmIsEmpty} query={query} onClear={() => go({ ...CLEARED, page: 1 })} />}
       />

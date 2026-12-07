@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calendarDate, exactTime, relativeTime } from "./time";
+import { calendarDate, dueLabel, exactTime, monthHeading, relativeTime } from "./time";
 
 const NY = "America/New_York";
 /** 10:00 AM on Monday, December 7, 2026, in New York. */
@@ -58,5 +58,39 @@ describe("calendarDate", () => {
   it("is the day in the firm's time zone", () => {
     expect(calendarDate(new Date("2026-12-05T04:30:00Z"), NY)).toBe("Dec 4, 2026");
     expect(calendarDate(new Date("2021-03-15T14:00:00Z"), NY)).toBe("Mar 15, 2021");
+  });
+});
+
+describe("monthHeading", () => {
+  it("names the month in the firm's time zone", () => {
+    expect(monthHeading(new Date("2026-12-02T22:30:00Z"), NY)).toBe("December 2026");
+    // 11:30 pm on November 30 in New York is still November there.
+    expect(monthHeading(new Date("2026-12-01T04:30:00Z"), NY)).toBe("November 2026");
+    expect(monthHeading(new Date("2026-12-01T04:30:00Z"), "UTC")).toBe("December 2026");
+  });
+});
+
+describe("dueLabel", () => {
+  const at = (iso: string) => new Date(iso);
+
+  it("says today and tomorrow in the firm's time zone", () => {
+    // 5:00 pm today in New York.
+    expect(dueLabel(at("2026-12-07T22:00:00Z"), now, NY)).toEqual({ text: "Due today", overdue: false });
+    // 11:30 pm tonight in New York is still today there, though it is tomorrow in UTC.
+    expect(dueLabel(at("2026-12-08T04:30:00Z"), now, NY)).toEqual({ text: "Due today", overdue: false });
+    expect(dueLabel(at("2026-12-08T22:00:00Z"), now, NY)).toEqual({ text: "Due tomorrow", overdue: false });
+  });
+
+  it("gives the day for later dates, with the year when it is far off", () => {
+    expect(dueLabel(at("2026-12-09T22:00:00Z"), now, NY)).toEqual({ text: "Due Dec 9", overdue: false });
+    expect(dueLabel(at("2027-01-04T22:00:00Z"), now, NY)).toEqual({ text: "Due Jan 4", overdue: false });
+    expect(dueLabel(at("2028-03-15T22:00:00Z"), now, NY)).toEqual({ text: "Due Mar 15, 2028", overdue: false });
+  });
+
+  it("marks a task overdue once its time has passed, as the index counts it", () => {
+    expect(dueLabel(at("2026-12-04T22:00:00Z"), now, NY)).toEqual({ text: "Overdue, due Dec 4", overdue: true });
+    // 9:00 am today, an hour ago.
+    expect(dueLabel(at("2026-12-07T14:00:00Z"), now, NY)).toEqual({ text: "Overdue, due today", overdue: true });
+    expect(dueLabel(at("2025-11-03T22:00:00Z"), now, NY)).toEqual({ text: "Overdue, due Nov 3, 2025", overdue: true });
   });
 });

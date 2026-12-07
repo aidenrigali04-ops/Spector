@@ -5,10 +5,12 @@ import { Popover } from "radix-ui";
 import { clientById, matterById, ME } from "@/lib/sample-data";
 import { Avatar, Button, IconButton, Monogram, floating } from "../ui";
 import { useShell } from "./shell-context";
+import { TOP_BAR_CRUMBS } from "./top-bar-crumbs";
 
 /**
  * Only what applies to the whole page. Left: in a chat, the client (one click from its record) and
- * the chat's title; other pages carry their own heading. Right: sharing and the preview toggle.
+ * the chat's title; a record, the way back to its list (TopBarCrumbs); other pages carry their own
+ * heading. Right: sharing and the preview toggle.
  */
 export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { chat, preview, togglePreview, previewAvailable, openRecord } = useShell();
@@ -21,7 +23,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
       </IconButton>
 
       <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-        <ol className="flex min-w-0 items-center gap-1.5 text-sm">
+        <ol id={TOP_BAR_CRUMBS} className="flex min-w-0 items-center gap-1.5 text-sm">
           {chat && client ? (
             <>
               <li className="min-w-0 shrink">

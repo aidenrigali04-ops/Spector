@@ -66,3 +66,27 @@ export function calendarDate(at: Date, timeZone: string): string {
   const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
   return `${p.month} ${p.day}, ${p.year}`;
 }
+
+/** "Mar 15" this year or within RECENT_DAYS of now; "Mar 15, 2028" otherwise. */
+function shortDay(at: Date, now: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
+  const near = p.year === parts(now, timeZone, { year: "numeric" }).year || Math.abs(dayNumber(now, timeZone) - dayNumber(at, timeZone)) < RECENT_DAYS;
+  return near ? `${p.month} ${p.day}` : `${p.month} ${p.day}, ${p.year}`;
+}
+
+/** A month as a timeline heading, in the firm's time zone: "December 2026". */
+export function monthHeading(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { year: "numeric", month: "long" });
+  return `${p.month} ${p.year}`;
+}
+
+/**
+ * When a task is due, in words ("Due tomorrow", "Overdue, due Dec 4"). A task is overdue once its
+ * time has passed, as the index's Needs attention counts it; days are the firm's.
+ */
+export function dueLabel(due: Date, now: Date, timeZone: string): { text: string; overdue: boolean } {
+  const overdue = due.getTime() < now.getTime();
+  const days = dayNumber(due, timeZone) - dayNumber(now, timeZone);
+  const day = days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : shortDay(due, now, timeZone);
+  return { text: overdue ? `Overdue, due ${day}` : `Due ${day}`, overdue };
+}

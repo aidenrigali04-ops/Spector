@@ -148,23 +148,46 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 - [ ] **Step 4: Run** the e2e tests and `pnpm lint && pnpm typecheck`.
 - [ ] **Step 5: Commit** `feat(web): the clients index, modeled on HubSpot`.
 
-### Task 5: Preview a client without leaving the list
+### Task 5: Open a client's record (pulled forward from Slice 2)
+
+The user asked on 2026-12-06 that a click on a client open its profile, as in HubSpot, not a side panel. The read-only record moves here from Slice 2; editing, notes, tasks, calls and meetings stay in Slice 2.
 
 **Files:**
-- Create: `apps/web/src/app/api/crm/clients/[id]/route.ts` (GET, the summary as JSON; 404 for missing, deleted or another firm's)
-- Create: `apps/web/src/components/crm/client-preview.tsx`
-- Modify: `apps/web/src/components/shell/preview-views.tsx` (`RecordView`: a UUID id loads `ClientPreview`; sample ids keep the sample record until Phase 2)
+- Create: `apps/web/src/server/crm/client-record.ts` (`getClientRecord(id: string): Promise<ClientRecord | null>`: null for a malformed, missing, deleted or another firm's id)
+- Create: `apps/web/src/app/(app)/clients/[id]/page.tsx`, `apps/web/src/app/(app)/clients/[id]/not-found.tsx`
+- Create: `apps/web/src/components/crm/client-record.tsx` (the three columns), `apps/web/src/components/crm/timeline.tsx`
+- Modify: `apps/web/src/components/crm/index-table.tsx` (the name is a link to the record; Enter follows it), `apps/web/src/components/crm/clients-index.tsx` (remember the list's address for "Clients" at the top of the record)
+- Modify: `packages/core/src/crm/time.ts` (`monthHeading`, `dueLabel`)
+- Test: `apps/web/e2e/client-record.spec.ts`, `packages/core/src/crm/time.test.ts`
 
 **Interfaces:**
-- Produces `ClientSummary { client: ClientRow & { domain; industry; source; clientSince; aiConsent; originatingName }; matters: { id; number; name; status; stage }[]; people: { id; name; title; roles }[]; recent: TimelineItem[] }`, reused by the record page in Slice 2.
+- Produces `ClientRecord { client: ClientDetail; matters: MatterSummary[]; people: PersonSummary[]; upcoming: TaskItem[]; timeline: TimelineItem[] }`, where `ClientDetail` is `ClientRow` plus `domain`, `industry`, `source`, `address`, `clientSince`, `aiConsent` and `originatingName`, and `TimelineItem` is a note, call, meeting, email thread or completed task, each with when, who and what. The preview (Task 6) and the rest of Slice 2 reuse it.
 
-- [ ] **Step 1: Extend the e2e test** `Preview opens the client beside the list`: the panel shows Acme Corp, Organization · Client, its two open matters and Jordan Park; Esc closes it and focus returns to the row.
+The layout follows HubSpot's record: on the left, "Clients" back to the list as it was, the client's identity with email and phone to copy, quick actions that work today (Email, Call, New chat with the client attached; Note, Task, Log call and Meeting arrive with Slice 2), and About this client; in the middle, Overview (highlights, Upcoming, Recent activity), Activities (the timeline by month, filtered by type) and Matters tabs; on the right, Matters and People, each with a count. Below 1280px the right column moves under the left one.
+
+- [ ] **Step 1: Write the failing tests.** Core: `monthHeading` ("December 2026" in the firm's zone, so 11:30 pm on Nov 30 in New York is November) and `dueLabel` ("Due today", "Due tomorrow", "Due Dec 9", "Overdue, due Dec 4"). E2e: from the index, clicking Acme Corp opens `/clients/<id>` with the heading Acme Corp and "Organization · Client"; About shows Rachel Lee as responsible attorney, Marcus Ortiz as originating attorney, Commercial, and client since Mar 15, 2021; Matters lists 1001.009 Office lease renewal and 1001.014 Vendor NDA; People lists Jordan Park, General counsel; Upcoming shows "Send Jordan the Northwind NDA draft" as overdue; Activities lists the three email threads and the pinned note under December 2026 and November 2026, newest first, and filters to notes only; "Clients" returns to `/clients?q=acme`; Enter on a focused row opens the record; a malformed id, an unknown id and another firm's client (Avery opening Acme) each show "This client doesn't exist, or you don't have access to it." with a way back; axe passes and the tabs work by keyboard.
+- [ ] **Step 2: Run** them and see them fail.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them and see them pass, with the index suite.
+- [ ] **Step 5: Commit** `feat(web): open a client's record, modeled on HubSpot`.
+
+### Task 6: Preview a client without leaving the list
+
+**Files:**
+- Create: `apps/web/src/app/api/crm/clients/[id]/route.ts` (GET, the record's summary as JSON; 404 for missing, deleted or another firm's)
+- Create: `apps/web/src/components/crm/client-preview.tsx`
+- Modify: `apps/web/src/components/shell/preview-views.tsx` (`RecordView`: a UUID id loads `ClientPreview`; sample ids keep the sample record until Phase 2), `apps/web/src/components/crm/index-table.tsx` (HubSpot's Preview button beside the name, on hover and on the current row)
+
+**Interfaces:**
+- Consumes `getClientRecord` from Task 5.
+
+- [ ] **Step 1: Extend the e2e test** `Preview opens the client beside the list`: Preview beside Acme Corp opens the panel with Acme Corp, Organization · Client, its two open matters and Jordan Park, and "Open record"; Space on a focused row previews it; Esc closes the panel and focus returns to the row.
 - [ ] **Step 2: Run** it and see it fail.
 - [ ] **Step 3: Implement.** The panel shows a skeleton while loading and "This record was removed, or you no longer have access to it." on 404.
 - [ ] **Step 4: Run** it and see it pass.
 - [ ] **Step 5: Commit** `feat(web): preview a client from the index`.
 
-### Task 6: Create client, with a conflict search before saving
+### Task 7: Create client, with a conflict search before saving
 
 **Files:**
 - Create: `apps/web/src/components/crm/create-client-dialog.tsx`, `apps/web/src/app/(app)/clients/actions.ts` (`createClient(input: CreateClientInput): Promise<{ id: string } | { error: string }>`, `searchConflicts(q: string): Promise<ConflictHit[]>`)
@@ -184,7 +207,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 
 ## Slices 2 to 7 (outlined; each gets its tasks when it starts)
 
-**2. The client record.** `/clients/[id]` in three columns as the blueprint's sketch: identity, quick actions (Note, Email, Call, Task, Meeting, New chat) and About properties on the left; Overview, Activities and Matters tabs in the middle with highlights, Upcoming and Recent activity; connected records on the right, each card with a count and Add. Inline edit on the record and in index cells (Esc cancels), with optimistic save, "Couldn't save" with Retry, and "Marcus Ortiz changed Status a moment ago" when someone else saved first (compare `updated_at`). Property history per property. Notes with @mentions and one pin, tasks with due dates and My tasks, logged calls and meetings, a timeline filtered by type or person. Delete with Undo for 5 seconds and a Restore banner for 90 days. Follow. The People index and record on the same frame, through a `person_index` view that includes individual clients.
+**2. The client record.** The read-only record (Task 5) gains the rest: the Note, Task, Log call and Meeting quick actions, Add on each connected-records card, and inline edit on the record and in index cells (Esc cancels), with optimistic save, "Couldn't save" with Retry, and "Marcus Ortiz changed Status a moment ago" when someone else saved first (compare `updated_at`). Property history per property. Notes with @mentions and one pin, tasks with due dates and My tasks, logged calls and meetings, a timeline filtered by type or person. Delete with Undo for 5 seconds and a Restore banner for 90 days. Follow. The People index and record on the same frame, through a `person_index` view that includes individual clients.
 
 **3. Matters and pipelines.** Tables `pipelines` and `pipeline_stages` (intake: New lead, Consultation, Conflicts, Engagement, Open, Closed; a work pipeline per practice area), matter properties (jurisdiction, fee terms, originating attorney, conflicts status, engagement status, stage and the time it was entered). The database refuses to open a matter until conflicts are cleared and the engagement is signed; the board keeps the card in place and says why. Days in stage on stalled cards, a count per column, a keyboard way to move a card, the matters table, the matter record, roles on matter parties, and an admin stage editor with required properties per stage.
 

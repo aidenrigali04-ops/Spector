@@ -28,7 +28,7 @@ export interface Option {
   label: string;
 }
 
-const COLUMNS =
+export const CLIENT_COLUMNS =
   "id, kind, name, email, phone, status, responsible_id, responsible_name, practice_area, open_matters, intake_matters, overdue_tasks, unanswered_emails, last_activity_at, created_at";
 
 /** The view's column behind each sort. Names sort folded, so "Álvarez" sits with the A's. */
@@ -44,7 +44,7 @@ const SORT_COLUMN: Record<ClientSortKey, string> = {
 /** Overdue tasks, or a client email left unanswered for two days. */
 const NEEDS_ATTENTION = "overdue_tasks.gt.0,unanswered_emails.gt.0";
 
-type IndexRow = {
+export type IndexRow = {
   id: string | null;
   kind: "organization" | "person" | null;
   name: string | null;
@@ -62,7 +62,7 @@ type IndexRow = {
   created_at: string | null;
 };
 
-function toClientRow(r: IndexRow): ClientRow {
+export function toClientRow(r: IndexRow): ClientRow {
   return {
     id: r.id!,
     kind: r.kind ?? "organization",
@@ -92,7 +92,7 @@ export async function listClients(query: ClientQuery): Promise<{ rows: ClientRow
 
   /** The view's rows that match, counted; `head` counts without fetching them. */
   const matching = (head = false) => {
-    let q = supabase.from("client_index").select(COLUMNS, { count: "exact", head }).eq("workspace_id", viewer.firm.id);
+    let q = supabase.from("client_index").select(CLIENT_COLUMNS, { count: "exact", head }).eq("workspace_id", viewer.firm.id);
     if (query.view === "mine") q = q.eq("responsible_id", viewer.id);
     else if (query.view === "leads") q = q.eq("status", "lead");
     else if (query.view === "attention") q = q.or(NEEDS_ATTENTION);

@@ -35,6 +35,14 @@ export async function resetAuthenticator(email: string): Promise<void> {
   }
 }
 
+/** A seeded client's id, looked up past the firm's walls, to check that another firm can't open it. */
+export async function clientIdByName(name: string): Promise<string> {
+  const { data, error } = await admin().from("clients").select("id").eq("name", name).is("deleted_at", null);
+  if (error) throw error;
+  if (data.length !== 1) throw new Error(`Expected one client named ${name}, found ${data.length}. Run pnpm db:seed.`);
+  return data[0]!.id;
+}
+
 interface MailSummary {
   ID: string;
 }

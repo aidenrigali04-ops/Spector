@@ -3,6 +3,7 @@
 import { toggleSort, type SortDir } from "@specter/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
+import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Checkbox, Skeleton } from "../ui";
 
@@ -44,8 +45,9 @@ const SELECT_WIDTH = 40;
 
 /**
  * The index table. The header row and the first two columns (select, name) stay in place while
- * the rest scrolls under them. Keys: j and k (or the arrows) move, x selects, Space previews,
- * Enter opens. With the preview open, moving follows along in it.
+ * the rest scrolls under them. As in HubSpot, a name is a link to the record and Preview beside it
+ * opens the panel. Keys: j and k (or the arrows) move, x selects, Space previews, Enter opens the
+ * record. With the preview open, moving follows along in it.
  */
 export function IndexTable<R extends { id: string }>({
   label,
@@ -58,14 +60,20 @@ export function IndexTable<R extends { id: string }>({
   onSelectedChange,
   openId,
   onPreview,
-  onOpen,
   pending = false,
   empty,
 }: {
   label: string;
   rows: R[];
-  /** The name column: what it shows, and the plain name for labels. */
-  name: { header: string; width: number; sort?: { key: string; first: SortDir }; render: (row: R) => React.ReactNode; text: (row: R) => string };
+  /** The name column: what it shows, the plain name for labels, and the record it links to. */
+  name: {
+    header: string;
+    width: number;
+    sort?: { key: string; first: SortDir };
+    render: (row: R) => React.ReactNode;
+    text: (row: R) => string;
+    href: (row: R) => string;
+  };
   columns: IndexColumn<R>[];
   sort: SortSpec[];
   onSort: (next: SortSpec[]) => void;
@@ -74,7 +82,6 @@ export function IndexTable<R extends { id: string }>({
   /** The row whose record is open in the preview. */
   openId?: string;
   onPreview: (row: R) => void;
-  onOpen: (row: R) => void;
   pending?: boolean;
   /** Shown inside the table when there are no rows, so the columns still say what goes here. */
   empty?: React.ReactNode;
@@ -200,19 +207,32 @@ export function IndexTable<R extends { id: string }>({
                       data-col="name"
                       className={clsx(CELL, "sticky left-10 z-[2] py-0", EDGE)}
                     >
-                      <button
-                        type="button"
+                      <Link
+                        href={name.href(row)}
                         data-row-focus
                         tabIndex={isActive ? 0 : -1}
-                        onClick={() => onPreview(row)}
                         onKeyDown={(e) => {
-                          if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+                          // Enter follows the link; Space, which would scroll the page, previews instead.
+                          if (e.key !== " " || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
                           e.preventDefault();
-                          onOpen(row);
+                          onPreview(row);
                         }}
-                        className="flex h-10 w-full min-w-0 items-center rounded-sm text-left outline-offset-[-2px]"
+                        className="flex h-10 w-full min-w-0 items-center rounded-sm text-left outline-offset-[-2px] hover:text-cta-ink hover:underline hover:decoration-cta-line hover:underline-offset-2"
                       >
                         {name.render(row)}
+                      </Link>
+                      {/* Over the end of the name, on hover and on the keyboard's row, as in HubSpot. */}
+                      <button
+                        type="button"
+                        aria-label={`Preview ${text}`}
+                        tabIndex={isActive ? 0 : -1}
+                        onClick={() => onPreview(row)}
+                        className={clsx(
+                          "absolute top-1/2 right-2 h-6 -translate-y-1/2 rounded-sm border border-line bg-paper px-2 text-xs font-medium text-ink-2 shadow-xs transition-opacity duration-[var(--dur-fast)] hover:bg-surface hover:text-ink focus-visible:opacity-100",
+                          isOpen ? "opacity-100" : "opacity-0 group-hover/row:opacity-100",
+                        )}
+                      >
+                        Preview
                       </button>
                     </td>
                     {columns.map((c) => (
