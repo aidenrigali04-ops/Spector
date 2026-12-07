@@ -1,6 +1,8 @@
 import "server-only";
 
 export * from "./cache";
+export * from "./cached";
+export * from "./disk-cache";
 export * from "./cap";
 export * from "./courtlistener";
 export * from "./courts";
