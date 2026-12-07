@@ -173,14 +173,17 @@ describe("outage notes", () => {
   it("waits out a source's rate limit and asks again: a limit that clears is not held against the case", async () => {
     const dir = `${mkdtempSync(join(tmpdir(), "spector-wait-"))}/`;
     let calls = 0;
-    const live = (async () => {
+    const expired = AbortSignal.abort();
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const live = (async (_url: unknown, init?: RequestInit) => {
       calls += 1;
+      signals.push(init?.signal);
       if (calls === 1) return Response.json({ error_message: "Too many requests", wait_until: new Date(Date.now() + 30_000).toISOString() }, { status: 429 });
       return Response.json({ ok: true });
     }) as typeof fetch;
     const slept: number[] = [];
     const rec = new SourceRecorder(dir, live, { sleep: async (ms) => void slept.push(ms) });
-    const { value, issues } = await collectIssues(async () => rec.fetch("https://y/lookup"));
+    const { value, issues } = await collectIssues(async () => rec.fetch("https://y/lookup", { signal: expired }));
     expect(value.status).toBe(200);
     expect(issues).toEqual([]);
     expect(calls).toBe(2);
@@ -188,6 +191,10 @@ describe("outage notes", () => {
     expect(slept).toHaveLength(1);
     expect(slept[0]).toBeGreaterThan(29_000);
     expect(slept[0]).toBeLessThanOrEqual(31_000);
+    // The caller's timeout ran out during the wait: the second ask goes out on a fresh one, not the dead one.
+    expect(signals[0]).toBe(expired);
+    expect(signals[1]).not.toBe(expired);
+    expect(signals[1]?.aborted).toBe(false);
   });
 
   it("notes a model or reader failure, but not a spend refusal (a cap stop is handled apart)", async () => {

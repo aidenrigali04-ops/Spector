@@ -318,6 +318,8 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 /** How many times one request waits out a rate limit before the limit is noted against its case. */
 export const MAX_RATE_LIMIT_WAITS = 3;
 const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
+/** The timeout of a request sent after waiting out a limit (the caller's own has expired by then). */
+const AFTER_WAIT_TIMEOUT_MS = 30_000;
 const MAX_RATE_LIMIT_WAIT_MS = 120_000;
 
 /**
@@ -374,11 +376,20 @@ export class SourceRecorder {
     // degraded look-up) because the run asked too fast. Every request to a limited host waits for the time the
     // source names, then asks again; only a limit that outlasts the waits is noted against the case.
     let res: Response;
+    let waited = false;
     for (let waits = 0; ; waits++) {
       const blocked = (this.#blockedUntil.get(host) ?? 0) - Date.now();
-      if (blocked > 0) await this.#sleep(blocked);
+      if (blocked > 0) {
+        await this.#sleep(blocked);
+        waited = true;
+      }
       try {
-        res = await this.inner(input instanceof Request ? input.clone() : input, init);
+        // The caller's timeout was set before the wait and has run out by now: a request that waited gets a
+        // fresh one, or it would be aborted the moment it is sent.
+        res = await this.inner(
+          input instanceof Request ? input.clone() : input,
+          waited ? { ...init, signal: AbortSignal.timeout(AFTER_WAIT_TIMEOUT_MS) } : init,
+        );
       } catch (err) {
         noteIssue("a source did not answer");
         throw err;
