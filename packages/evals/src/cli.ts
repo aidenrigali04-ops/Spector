@@ -67,7 +67,14 @@ import {
 } from "./report";
 import { reportSections } from "./report-sections";
 import { evalVerifyClient, runCases } from "./runner";
-import { CONVERSATION_FIXTURE_NOTE, conversationGateLine, renderConversationMarkdown, runConversationEvals } from "./conversation";
+import {
+  CONVERSATION_FIXTURE_NOTE,
+  conversationGateLine,
+  conversationRunFails,
+  REGRESSION_GUARD_NOTE,
+  renderConversationMarkdown,
+  runConversationEvals,
+} from "./conversation";
 import type { ConversationGateResult, ConversationOutcome } from "./metrics";
 import type { CiteCheckCase } from "./schema";
 import { startVerifyServer } from "./verify-server";
@@ -367,10 +374,12 @@ try {
 }
 /** Conversation gates: a full fixture run only (never live, never a filtered run). */
 const conversationOutcomes: ConversationOutcome[] = [];
+/** Conversation source requests with no recording: kept apart from the cite-check report's. */
+const conversationMisses: string[] = [];
 let conversation: ConversationGateResult[] | null = null;
 if (mode === "fixtures" && !filtered) {
   try {
-    conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses });
+    conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses: conversationMisses });
   } catch (err) {
     await verifyServer.stop();
     throw err;
@@ -456,8 +465,10 @@ if (report.stoppedEarly) {
 let conversationFailed = false;
 if (conversation) {
   console.log(`\nConversation gates (${conversationOutcomes.length} cases). ${CONVERSATION_FIXTURE_NOTE}`);
+  console.log(`  ${REGRESSION_GUARD_NOTE}`);
   for (const g of conversation) console.log(`  ${conversationGateLine(g)}`);
-  conversationFailed = conversation.some((g) => g.status !== "passed");
+  if (conversationMisses.length > 0) console.log(`  ${new Set(conversationMisses).size} conversation source request(s) had no recording.`);
+  conversationFailed = conversationRunFails(conversation);
   const conversationDir = `${REPORTS_DIR}conversation/${conversationFailed ? "failed/" : ""}`;
   mkdirSync(conversationDir, { recursive: true });
   writeFileSync(`${conversationDir}latest.json`, JSON.stringify({ mode, note: CONVERSATION_FIXTURE_NOTE, gates: conversation, outcomes: conversationOutcomes }, null, 2) + "\n");

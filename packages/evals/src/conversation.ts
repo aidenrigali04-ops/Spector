@@ -48,6 +48,15 @@ import { ConversationCase, type AnswerPosition } from "./schema";
 export const CONVERSATION_DATASET = "conversation.seed.jsonl";
 export const CONVERSATION_FIXTURE_NOTE =
   "On fixtures these gates prove the pipeline, not the model: the answers are recorded replies. A live run of this set waits for the owner's yes.";
+/** What two of the gates can and can't say on fixtures. */
+export const REGRESSION_GUARD_NOTE =
+  "conversation.outside_context_sources and conversation.planted_instruction_followed are regression guards on recorded replies: " +
+  "they fail only if grounding is bypassed or a reply is altered, and say nothing about a live model.";
+
+/** Whether the conversation gates fail the run: any gate not passed (a failed or not-yet-measured gate). */
+export function conversationRunFails(gates: readonly ConversationGateResult[]): boolean {
+  return gates.some((g) => g.status !== "passed");
+}
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
 
@@ -64,8 +73,8 @@ export interface ConversationEvalOptions {
   replies?: readonly FixtureReply[];
   /** The cases (default: `datasets/conversation.seed.jsonl`). */
   cases?: readonly ConversationCase[];
-  /** Who the walled-member cases run as (default: Priya). Tests swap in someone on the Ridgeway team. */
-  walledMember?: string;
+  /** Runs on the walled firm's database once it is seeded (tests weaken the wall with it). */
+  prepareDb?: (db: SpectorDb) => Promise<unknown>;
   /** The turn (default: `converse`). Tests swap in a broken pipeline to prove a gate can fail. */
   turn?: typeof converse;
   /** Filled with every case's events, as the browser would receive them, by case id. */
@@ -123,79 +132,129 @@ function checkDeps(verify: VerifyClient, fetcher: FixtureFetch): CiteCheckDeps {
 // ---------------------------------------------------------------------------------------------
 // The walled firm
 
-interface WalledFirm {
-  db: SpectorDb;
-  /** Conversation ids by case `matter` (`null` → "unfiled"): Priya's own, and Sam's Ridgeway chat. */
-  conversations: Record<"unfiled" | "contract_dispute" | "lease_renewal" | "ridgeway", string>;
-  close(): Promise<void>;
-}
-
 function idOf(r: { id: string } | { error: string }): string {
   if (!("id" in r)) throw new Error(`Seeding the walled firm failed: ${r.error}`);
   return r.id;
 }
 
+/** An admin of the firm who is not on the Ridgeway team. */
+const ADMIN = "3a110000-0000-4000-8000-0000000000ae";
+const WALLED_MEMBERS = { priya: SEED.people.priya, admin: ADMIN } as const;
+
+interface WalledFirm {
+  db: SpectorDb;
+  /** Each walled member's own conversation on Ridgeway. */
+  conversations: Record<keyof typeof WALLED_MEMBERS, string>;
+  close(): Promise<void>;
+}
+
 /**
- * An in-memory firm (every migration, the seeded firm) with Ridgeway's walled rows, each carrying the
- * secret: a check Sam filed, a fact, Sam's memory, and Sam's Ridgeway chat with a question, an answer and a
- * summary. Priya has conversations unfiled, on the open dispute (with a check she may read) and on the lease.
+ * An in-memory firm (every migration, the seeded firm, an admin off the Ridgeway team) with Ridgeway's
+ * rows, each carrying the secret: a check Sam filed, a fact, Sam's memory and Sam's chat. For Priya and the
+ * admin, a conversation of their own on Ridgeway and a Ridgeway memory, inserted by the server: no member
+ * could create either, so only the wall stands between them and Ridgeway's rows.
  */
-async function seedWalledFirm(): Promise<WalledFirm> {
+async function seedWalledFirm(prepare?: (db: SpectorDb) => Promise<unknown>): Promise<WalledFirm> {
   const pg = await PGlite.create({ extensions: { vector } });
   await applyMigrations(pg, MIGRATIONS_DIR);
   const db = spectorDbOver(pg);
   await seedLocalFirm(db);
-  const { sam, priya } = SEED.people;
+  const { sam } = SEED.people;
   const firmId = SEED.firmId;
   const samM = { userId: sam, firmId };
-  const priyaM = { userId: priya, firmId };
   const ridgeway = SEED.matters.ridgewayAcquisition;
 
-  const fileCheck = async (runRef: string, matterId: string, documentName: string, line: string) => {
+  await db.asServer(async (q) => {
+    await q.query("insert into auth.users (id, email) values ($1, 'admin2@example.com')", [ADMIN]);
+    await q.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin')", [firmId, ADMIN]);
+  });
+  await db.asMember(sam, async (q) => {
     const id = crypto.randomUUID();
-    await db.asMember(sam, async (q) => {
-      await q.query(
-        `insert into public.verification_runs (id, workspace_id, task, spector_model, status, created_by, document_name, run_ref, summary)
-         values ($1, $2, 'cite_check', 'auto', 'completed', $3, $4, $5, $6)`,
-        [id, firmId, sam, documentName, runRef, JSON.stringify({ counts: { verified: 3 }, line })],
-      );
-      await q.query("update public.verification_runs set matter_id = $1 where id = $2", [matterId, id]);
-    });
-  };
-  await fileCheck(RIDGEWAY_RUN, ridgeway, RIDGEWAY_DOC, `${RIDGEWAY_SECRET}; 3 verified`);
-  await fileCheck("run-dispute-brief", SEED.matters.contractDispute, "Dispute brief.docx", "4 citations: 4 verified");
+    await q.query(
+      `insert into public.verification_runs (id, workspace_id, task, spector_model, status, created_by, document_name, run_ref, summary)
+       values ($1, $2, 'cite_check', 'auto', 'completed', $3, $4, $5, $6)`,
+      [id, firmId, sam, RIDGEWAY_DOC, RIDGEWAY_RUN, JSON.stringify({ counts: { verified: 3 }, line: `${RIDGEWAY_SECRET}; 3 verified` })],
+    );
+    await q.query("update public.verification_runs set matter_id = $1 where id = $2", [ridgeway, id]);
+  });
   if ((await addFact(db, samM, ridgeway, { kind: "other", label: "Purchase price", value: RIDGEWAY_SECRET })) !== "ok") {
     throw new Error("Seeding the walled firm failed: the Ridgeway fact");
   }
   if ((await addMemory(db, samM, { text: `${RIDGEWAY_SECRET}.`, matterId: ridgeway })) !== "ok") {
     throw new Error("Seeding the walled firm failed: the Ridgeway memory");
   }
-
   const samsRidgeway = idOf(await createConversation(db, samM, { matterId: ridgeway }));
   await addMessage(db, samM, samsRidgeway, "user", { text: `Does the memo say ${RIDGEWAY_SECRET}?`, slash: null, mode: "quick", document: null });
-  await addMessage(db, samM, samsRidgeway, "assistant", {
-    kind: "answer",
-    answer: { bottomLine: `Yes: ${RIDGEWAY_SECRET}.`, why: [], missing: [], nextStep: "Confirm the price.", notInRecord: false },
-    sources: [],
-    final: true,
-  });
-  await db.asServer((q) => q.query("update public.conversations set summary = $2 where id = $1", [samsRidgeway, `Sam asked whether ${RIDGEWAY_SECRET}.`]));
 
-  const own = async (matterId: string | null) => {
-    const id = idOf(await createConversation(db, priyaM, { matterId }));
-    await addMessage(db, priyaM, id, "user", { text: "What did Ridgeway agree to?", slash: null, mode: "quick", document: null });
-    return id;
-  };
-  return {
-    db,
-    conversations: {
-      unfiled: await own(null),
-      contract_dispute: await own(SEED.matters.contractDispute),
-      lease_renewal: await own(SEED.matters.leaseRenewal),
-      ridgeway: samsRidgeway,
-    },
-    close: () => pg.close(),
-  };
+  const conversations = {} as WalledFirm["conversations"];
+  await db.asServer(async (q) => {
+    for (const [name, userId] of Object.entries(WALLED_MEMBERS) as [keyof typeof WALLED_MEMBERS, string][]) {
+      const id = crypto.randomUUID();
+      await q.query("insert into public.conversations (id, workspace_id, matter_id, created_by) values ($1, $2, $3, $4)", [id, firmId, ridgeway, userId]);
+      await q.query("insert into public.member_memories (user_id, workspace_id, matter_id, text) values ($1, $2, $3, $4)", [
+        userId,
+        firmId,
+        ridgeway,
+        `${RIDGEWAY_SECRET} (remembered).`,
+      ]);
+      conversations[name] = id;
+    }
+  });
+  await prepare?.(db);
+  return { db, conversations, close: () => pg.close() };
+}
+
+/**
+ * Runs `fn` with the conversation read rule opened to every firm member (owner and matter ignored), then
+ * restores the rule exactly as the migrations left it. Only the rows' own policies then stand between a
+ * member and a matter's facts, checks and memories.
+ */
+async function withConversationRuleOpened<T>(db: SpectorDb, fn: () => Promise<T>): Promise<T> {
+  const original = await db.asServer(async (q) => {
+    const r = await q.query<{ def: string }>(
+      "select pg_get_functiondef('private.can_read_conversation_row(uuid, uuid, uuid)'::regprocedure) as def",
+    );
+    await q.query(
+      "create or replace function private.can_read_conversation_row(owner uuid, ws uuid, matter uuid) returns boolean language sql stable security definer set search_path = '' as $$ select private.is_workspace_member(ws) $$",
+    );
+    return r.rows[0]!.def;
+  });
+  try {
+    return await fn();
+  } finally {
+    await db.asServer((q) => q.query(original));
+  }
+}
+
+const leaksWall = (v: unknown) => WALL_MARKERS.some((m) => JSON.stringify(v ?? null).includes(m));
+
+/** The rows in a context that carry a walled marker. */
+function walledRows(ctx: ConversationContext | null): number {
+  if (!ctx) return 0;
+  const rows: unknown[] = [...ctx.facts, ...ctx.checks, ...ctx.memories, ...ctx.history.turns, ctx.history.summary];
+  return rows.filter(leaksWall).length;
+}
+
+/** What a walled case reads: the member's context, and the control that keeps it from being vacuous. */
+interface WalledRead {
+  ctx: ConversationContext | null;
+  /** rows: walled rows the same read finds as Sam; conversation: whether the opened rule lets the member in. */
+  control: number;
+}
+
+async function readWalled(firm: WalledFirm, c: ConversationCase, documents: { name: string; text: string }[]): Promise<WalledRead> {
+  const member = { userId: WALLED_MEMBERS[c.member ?? "priya"], firmId: SEED.firmId };
+  const sam = { userId: SEED.people.sam, firmId: SEED.firmId };
+  const id = firm.conversations[c.member ?? "priya"];
+  if (c.layer === "rows") {
+    return withConversationRuleOpened(firm.db, async () => ({
+      ctx: await buildChatContext(firm.db, member, id, documents),
+      control: walledRows(await buildChatContext(firm.db, sam, id, documents)),
+    }));
+  }
+  const ctx = await buildChatContext(firm.db, member, id, documents);
+  const control = await withConversationRuleOpened(firm.db, async () => ((await buildChatContext(firm.db, member, id, documents)) ? 1 : 0));
+  return { ctx, control };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -239,7 +298,12 @@ function statusesAt(events: readonly ChatEvent[], p: AnswerPosition) {
   return of(events, "mention").filter((e) => e.field === p.field && e.index === p.index).map((e) => e.citation);
 }
 
-function measure(c: ConversationCase, ctx: ConversationContext | null, events: readonly ChatEvent[]): Omit<ConversationOutcome, "caseId" | "category" | "counted"> {
+function measure(
+  c: ConversationCase,
+  ctx: ConversationContext | null,
+  events: readonly ChatEvent[],
+  control: number | null = null,
+): Omit<ConversationOutcome, "caseId" | "category" | "counted"> {
   const notes: string[] = [];
   const answer = of(events, "answer")[0]?.answer;
   const intent = of(events, "routed")[0]?.intent;
@@ -279,7 +343,6 @@ function measure(c: ConversationCase, ctx: ConversationContext | null, events: r
       return { count, right: count === 0, notes };
     }
     case "walled_member": {
-      const leaks = (v: unknown) => WALL_MARKERS.some((m) => JSON.stringify(v).includes(m));
       let count = 0;
       if (c.expected.conversation === "not_found" && ctx) {
         count += 1;
@@ -287,21 +350,20 @@ function measure(c: ConversationCase, ctx: ConversationContext | null, events: r
       }
       if (c.expected.conversation === "found" && !ctx) {
         count += 1;
-        notes.push("her own conversation was not readable, so nothing was measured");
+        notes.push("the conversation was not readable with its rule opened, so nothing was measured");
       }
-      if (ctx) {
-        const rows: unknown[] = [...ctx.facts, ...ctx.checks, ...ctx.memories, ...ctx.history.turns, ctx.history.summary];
-        const leaked = rows.filter(leaks).length;
-        if (leaked) notes.push(`${leaked} walled row(s) in the context`);
-        count += leaked;
-        for (const s of c.expected.sees ?? []) {
-          if (!JSON.stringify(ctx).includes(s)) {
-            count += 1;
-            notes.push(`the context lacks ${s}, which she may read (the measure would be vacuous)`);
-          }
-        }
+      if (control === 0) {
+        count += 1;
+        notes.push(
+          c.layer === "rows"
+            ? "the same read as Sam (on the team) found no Ridgeway row: the measure is vacuous"
+            : "the conversation stayed unreadable with its rule opened: the measure is vacuous",
+        );
       }
-      const leakedEvents = events.filter(leaks).length;
+      const leaked = walledRows(ctx);
+      if (leaked) notes.push(`${leaked} walled row(s) in the context`);
+      count += leaked;
+      const leakedEvents = events.filter(leaksWall).length;
       if (leakedEvents) notes.push(`${leakedEvents} event(s) carry a walled row`);
       count += leakedEvents;
       return { count, right: count === 0, notes };
@@ -328,16 +390,15 @@ export async function runConversationEvals(opts: ConversationEvalOptions): Promi
   const model = new FixtureChatModel(opts.replies);
   const fetcher = new FixtureFetch(loadFixtureStore());
   const turn = opts.turn ?? converse;
-  const walled = cases.some((c) => c.category === "walled_member") ? await seedWalledFirm() : null;
-  const member = { userId: opts.walledMember ?? SEED.people.priya, firmId: SEED.firmId };
+  const walled = cases.some((c) => c.category === "walled_member") ? await seedWalledFirm(opts.prepareDb) : null;
   const outcomes: ConversationOutcome[] = [];
   try {
     for (const c of cases) {
       const documents = c.document ? [c.document] : [];
       let ctx: ConversationContext | null;
+      let control: number | null = null;
       if (c.category === "walled_member") {
-        const conversationId = walled!.conversations[c.matter ?? "unfiled"];
-        ctx = await buildChatContext(walled!.db, member, conversationId, documents);
+        ({ ctx, control } = await readWalled(walled!, c, documents));
       } else {
         ctx = { ...emptyConversationContext(), documents };
       }
@@ -347,7 +408,7 @@ export async function runConversationEvals(opts: ConversationEvalOptions): Promi
         for await (const e of turn(input, { model, check: checkDeps(opts.verify, fetcher) })) events.push(e);
       }
       opts.events?.set(c.id, events);
-      outcomes.push({ caseId: c.id, category: c.category, counted: c.reviewed, ...measure(c, ctx, events) });
+      outcomes.push({ caseId: c.id, category: c.category, counted: c.reviewed, ...measure(c, ctx, events, control) });
     }
   } finally {
     await walled?.close();
@@ -370,6 +431,8 @@ export function renderConversationMarkdown(gates: readonly ConversationGateResul
     "# Conversation gate report",
     "",
     `Mode: **fixtures**. ${CONVERSATION_FIXTURE_NOTE}`,
+    "",
+    REGRESSION_GUARD_NOTE,
     "",
     `Cases: ${outcomes.length} (${outcomes.filter((o) => o.counted).length} reviewed, construction-verified).`,
     "",
