@@ -25,7 +25,6 @@ export type Database = {
           occurred_at: string
           outcome: string | null
           person_id: string | null
-          pinned: boolean
           title: string | null
           updated_at: string
           workspace_id: string
@@ -45,7 +44,6 @@ export type Database = {
           occurred_at?: string
           outcome?: string | null
           person_id?: string | null
-          pinned?: boolean
           title?: string | null
           updated_at?: string
           workspace_id: string
@@ -65,7 +63,6 @@ export type Database = {
           occurred_at?: string
           outcome?: string | null
           person_id?: string | null
-          pinned?: boolean
           title?: string | null
           updated_at?: string
           workspace_id?: string
@@ -1137,6 +1134,48 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "property_changes_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      record_pins: {
+        Row: {
+          activity_id: string
+          object: string
+          pinned_at: string
+          pinned_by: string
+          record_id: string
+          workspace_id: string
+        }
+        Insert: {
+          activity_id: string
+          object: string
+          pinned_at?: string
+          pinned_by?: string
+          record_id: string
+          workspace_id: string
+        }
+        Update: {
+          activity_id?: string
+          object?: string
+          pinned_at?: string
+          pinned_by?: string
+          record_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "record_pins_activity_id_workspace_id_fkey"
+            columns: ["activity_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "activities"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "record_pins_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"

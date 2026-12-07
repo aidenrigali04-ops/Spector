@@ -112,7 +112,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   const firm = viewer.firm.id;
 
-  const [client, matters, people, tasks, activities, threads] = await Promise.all([
+  const [client, matters, people, tasks, activities, threads, pin] = await Promise.all([
     supabase.from("client_index").select(DETAIL_COLUMNS).eq("workspace_id", firm).eq("id", id).maybeSingle(),
     supabase
       .from("matters")
@@ -137,7 +137,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       .limit(TIMELINE_LIMIT),
     supabase
       .from("activities")
-      .select("id, kind, occurred_at, title, body, direction, outcome, duration_minutes, pinned, created_by, matter_id")
+      .select("id, kind, occurred_at, title, body, direction, outcome, duration_minutes, created_by, matter_id")
       .eq("workspace_id", firm)
       .eq("client_id", id)
       .is("deleted_at", null)
@@ -150,8 +150,10 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       .eq("client_id", id)
       .order("last_message_at", { ascending: false })
       .limit(TIMELINE_LIMIT),
+    // The client's own pin: a note about one of its matters can be pinned there instead.
+    supabase.from("record_pins").select("activity_id").eq("workspace_id", firm).eq("object", "client").eq("record_id", id).maybeSingle(),
   ]);
-  for (const r of [client, matters, people, tasks, activities, threads]) if (r.error) throw r.error;
+  for (const r of [client, matters, people, tasks, activities, threads, pin]) if (r.error) throw r.error;
   if (!client.data) return null;
 
   // Names for everyone the record mentions, in one more read.
@@ -185,7 +187,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   const timeline: TimelineItem[] = [];
   for (const a of activities.data ?? []) {
     const base = { id: a.id, at: a.occurred_at, matterNumber: matterNumber(a.matter_id), by: nameOf(a.created_by), body: a.body };
-    if (a.kind === "note") timeline.push({ ...base, kind: "note", pinned: a.pinned });
+    if (a.kind === "note") timeline.push({ ...base, kind: "note", pinned: a.id === pin.data?.activity_id });
     else if (a.kind === "call")
       timeline.push({
         ...base,

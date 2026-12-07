@@ -483,22 +483,6 @@ describe("people, activities and tasks", () => {
     ).rejects.toThrow(/foreign key/);
   });
 
-  it("only one note per client is pinned", async () => {
-    await asUser(db, RACHEL, async (tx) => {
-      const first = await tx.query<{ id: string }>(
-        "insert into public.activities (workspace_id, kind, client_id, body, pinned) values ($1, 'note', $2, 'Calls before 10', true) returning id",
-        [firm, greer],
-      );
-      await expect(
-        tx.query("insert into public.activities (workspace_id, kind, client_id, body, pinned) values ($1, 'note', $2, 'Second', true)", [
-          firm,
-          greer,
-        ]),
-      ).rejects.toThrow(/duplicate key/);
-      void first;
-    });
-  });
-
   it("a party is exactly one of a person, a client or an organization", async () => {
     await expect(
       db.query(

@@ -791,10 +791,13 @@ async function seedActivities(
     ).map((a) => a.client_id),
   );
   const rows: TablesInsert<"activities">[] = [];
+  /** Whether each row is its client's pinned note, as the generated firm says. */
+  const pinned: boolean[] = [];
   const acme = clients.get(CLIENTS.acme.name)!;
   if (!withActivity.has(acme)) {
     const at = nyTime(ACME_PIN.at);
-    rows.push({ workspace_id: firmId, kind: "note", client_id: acme, occurred_at: at, body: ACME_PIN.body, pinned: true, created_by: people.rachel, created_at: at });
+    rows.push({ workspace_id: firmId, kind: "note", client_id: acme, occurred_at: at, body: ACME_PIN.body, created_by: people.rachel, created_at: at });
+    pinned.push(true);
   }
   for (const a of generated.activities) {
     const clientId = clients.get(a.client)!;
@@ -811,13 +814,20 @@ async function seedActivities(
       direction: a.direction,
       outcome: a.outcome,
       duration_minutes: a.durationMinutes,
-      pinned: a.pinned,
       created_by: people[a.by],
       created_at: a.occurredAt,
     });
+    pinned.push(a.pinned);
   }
-  for (const chunk of chunks(rows)) must(await db.from("activities").insert(chunk).select("id"), "add the activities");
+  // Inserted rows come back in the order they were sent, so each id lines up with its row.
+  const ids: string[] = [];
+  for (const chunk of chunks(rows)) ids.push(...must(await db.from("activities").insert(chunk).select("id"), "add the activities").map((r) => r.id));
   report(rows.length, `${rows.length} calls, meetings and notes`);
+
+  const pins: TablesInsert<"record_pins">[] = rows.flatMap((row, i) =>
+    pinned[i] ? [{ workspace_id: firmId, object: "client", record_id: row.client_id!, activity_id: ids[i]!, pinned_by: row.created_by!, pinned_at: row.occurred_at! }] : [],
+  );
+  if (pins.length) must(await db.from("record_pins").insert(pins).select("record_id"), "pin the notes");
 }
 
 /** Tasks, for each client with none yet. */
