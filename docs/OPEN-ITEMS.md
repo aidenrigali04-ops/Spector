@@ -300,6 +300,8 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - A live run now waits out a source's rate limit (up to three waits per request). The app itself does not wait on a look-up limit: a check started during one shows "CourtListener is limiting requests right now" and stays "Needs review".
 - CourtListener limited the run after about four look-ups. Why so few is not known; the run is slower for it.
 - A test-only switch, `SPECTOR_AUDITOR_STAND_IN=same-family`, runs the auditor on a model from the tie-breaker's family so a live test needs one key. It is refused in production. A run under it is marked at the top of its report: it shows the pipeline works and what a case costs, and is not the product's accuracy. The app's own copy still describes a second model family while the switch is on.
+- First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
+- CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
 - These fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
 
