@@ -5,3 +5,7 @@ packages:
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver
+
+# Build scripts allowed to run on install. The Supabase CLI downloads its binary this way.
+onlyBuiltDependencies:
+  - supabase

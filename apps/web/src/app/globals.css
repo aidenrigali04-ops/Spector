@@ -1,83 +1,178 @@
 @import "tailwindcss";
 
 /*
- * Spector design tokens: Ink & Glass (UI-PLAN.md §4).
- * Near-monochrome ink on white (the OpenAI restraint). One brand color, Spector Blue #3366EE, taken
- * from the logo and used as the accent, the way Claude's mark color is its accent. It appears only on
- * the primary action and when Spector is working (send, live, thinking). No gradients.
- * Trust colors (verified / caution / unverified / out-of-coverage) are reserved for citation status
- * and must never be used decoratively.
+ * Specter design tokens: ink and paper. Light mode only.
+ *
+ * The idea: a lawyer's desk. The work (chats, documents, records) sits on white paper; the
+ * desk around it is a quiet cool grey; ink is a deep blue-black; and one signature blue marks
+ * what to do next. Everything below follows four rules.
+ *
+ *  1. Black is for words. Ink colors text and icons. It never fills a surface or a button.
+ *  2. Blue means "do this". The action blue marks the primary action, the current selection,
+ *     links and focus. It is never decoration. The product logos are the one exception: they
+ *     are the brand, drawn in the blue family.
+ *  3. Corners are sharp: 2 to 6px. Only things that are round by nature (avatars, status dots)
+ *     are circles.
+ *  4. Flat by default. Hairlines separate things that sit on the same plane. Shadows mean
+ *     something floats above the page: a menu, a dialog, the composer.
+ *
+ * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
 :root {
-  --bg: #ffffff;
-  --surface: #ffffff;
-  --surface-2: #f3f4f7;
-  --text: #0b0f1c;
-  --muted: #5d6474;
-  --border: #e6e8ee;
-  --accent: #3366ee;
-  --accent-fg: #ffffff;
-  --ring: #3366ee33;
+  /* Surfaces, from back to front. */
+  --desk: #f3f4f7; /* The frame the work sits on: the rail and the gutters around panels. */
+  --paper: #ffffff; /* Work surfaces: the main panel, the preview, documents. */
+  --card: #ffffff; /* Raised things on paper: the composer, menus, cards. */
+  --surface: #f4f6f8; /* A quiet fill on paper: hover, your own messages, chips. */
+  --surface-strong: #eaedf1; /* Pressed and selected fills on --surface. */
+  --bg: var(--paper); /* Older name for paper. */
+  --nav: var(--desk); /* Older name for the rail. */
+  --nav-hover: rgb(14 20 34 / 0.05); /* Hover on the desk: a tint of ink, so it works on any grey. */
 
-  --trust-verified: #0c7a57;
-  --trust-verified-bg: #e3f5ee;
-  --trust-caution: #9c5800;
-  --trust-caution-bg: #fff3df;
-  --trust-unverified: #c0271b;
-  --trust-unverified-bg: #fdebe9;
-  --trust-grey: #5d6474;
-  --trust-grey-bg: #f0f1f4;
+  /* Ink: a deep blue-black, never pure black. */
+  --ink: #0e1422; /* Text. 18.4:1. */
+  --ink-2: #3d4656; /* Secondary text and body copy in dense places. 9.5:1. */
+  --muted: #646d7c; /* Metadata, labels, hints. 5.2:1 on paper, 4.8:1 on the desk. */
+  --icon: #737c8a; /* Idle icons only, never running text. 4.2:1. */
+  --faint: #8a92a0; /* Placeholders and disabled text. */
 
-  --rail-bg: #f7f8fa;
-  --rail-fg: var(--text);
-  --rail-muted: var(--muted);
-  --rail-hover: #eceef2;
-  --rail-border: var(--border);
+  /* Lines. Hairlines are a tint of ink so they sit right on paper and on the desk. */
+  --line: rgb(14 20 34 / 0.085); /* Dividers and card edges. */
+  --line-strong: #d6dae1; /* The edge of anything you type into. */
+  --line-ink: rgb(14 20 34 / 0.16); /* An edge that must be seen, such as a dashed drop zone. */
+
+  /* The signature blue. White text on it is 5.6:1. */
+  --cta: #2457f5;
+  --cta-hover: #1e4ae0;
+  --cta-press: #1a3fd1;
+  --cta-fg: #ffffff;
+  --cta-ink: #1d47d1; /* Blue text, such as links and selected labels. 6.6:1 on --cta-soft. */
+  --cta-soft: #eef3ff; /* The selected row, a highlighted chip. */
+  --cta-soft-hover: #e3ebff;
+  --cta-line: #b9cbff; /* The edge of something selected. */
+  --focus-halo: rgb(36 87 245 / 0.18); /* The soft ring around a focused field. */
+
+  /* The product-logo family: the brand's blues, deepest to palest. Logos only. */
+  --logo-deep: #1a3fd1;
+  --logo-base: #2457f5;
+  --logo-mid: #5b83ff;
+  --logo-light: #a8c0ff;
+  --logo-pale: #dbe5ff;
+
+  /* Status. Reserved for meaning: a check result, a deadline, a failure. */
+  --ok: #12763a; /* Verified, paid, signed. 5.7:1. */
+  --ok-mark: #1f9d55; /* Dots and icons only. */
+  --ok-soft: #e9f6ee;
+  --warn: #8a5300; /* Needs review, due soon. 6.3:1. */
+  --warn-mark: #e8a01c; /* Dots, icons and edges only. */
+  --warn-soft: #fff5e1;
+  --warn-line: #f3d49b;
+  --danger: #c41d3a; /* Not found, overdue, destructive. 5.9:1. */
+  --danger-mark: #e5484d;
+  --danger-soft: #fdeef1;
+
+  /* Citation trust colors, kept under the checker's names. */
+  --trust-verified: var(--ok);
+  --trust-verified-bg: var(--ok-soft);
+  --trust-caution: var(--warn);
+  --trust-caution-bg: var(--warn-soft);
+  --trust-unverified: var(--danger);
+  --trust-unverified-bg: var(--danger-soft);
+  --trust-grey: var(--muted);
+  --trust-grey-bg: var(--surface);
+
+  /* Motion: short and decelerating, so things arrive and settle. Reduced motion turns it off. */
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 260ms;
+
+  /* Layout. */
+  --rail-w: 244px;
+  --rail-w-collapsed: 52px;
+  --topbar-h: 48px;
+  --gutter: 8px; /* The desk showing around each paper panel. */
+  --thread-w: 720px; /* About 75 characters at reading size. */
+
+  /* Named layers, so nothing is stacked with a magic number. Use as z-[var(--z-modal)]. */
+  --z-raised: 1;
+  --z-sticky: 10;
+  --z-rail: 40;
+  --z-overlay: 55;
+  --z-drawer: 60;
+  --z-modal: 65;
+  --z-palette: 70;
+  --z-toast: 100;
 }
 
-/* Dark: the same ink, inverted. Neutral, not navy, so Spector Blue and the trust colors carry the meaning. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0f14;
-    --surface: #14171e;
-    --surface-2: #1b1f28;
-    --text: #eceef3;
-    --muted: #9198a8;
-    --border: #272c37;
-    --accent: #7ea2ff;
-    --accent-fg: #0b0f1c;
-    --ring: #7ea2ff40;
+@theme {
+  /*
+   * Elevation. Each shadow is layered (a contact shadow plus an ambient one) so floating things
+   * look lifted rather than smudged. Float and modal carry their own hairline ring, so menus and
+   * dialogs need no border.
+   */
+  --shadow-xs: 0 1px 2px rgb(14 20 34 / 0.05);
+  --shadow-raise: 0 1px 2px rgb(14 20 34 / 0.04), 0 4px 12px -2px rgb(14 20 34 / 0.06);
+  --shadow-float:
+    0 0 0 1px rgb(14 20 34 / 0.07), 0 2px 4px -1px rgb(14 20 34 / 0.06), 0 12px 28px -6px rgb(14 20 34 / 0.16);
+  --shadow-modal:
+    0 0 0 1px rgb(14 20 34 / 0.07), 0 8px 16px -4px rgb(14 20 34 / 0.08), 0 32px 64px -12px rgb(14 20 34 / 0.24);
+  /* Buttons: a primary button has a lit top edge; a secondary one sits on the page. */
+  --shadow-button: 0 1px 2px rgb(14 20 34 / 0.06);
+  --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(26 63 209 / 0.3);
+  /* A field with focus: the blue edge plus a soft halo. */
+  --shadow-focus: 0 0 0 1px var(--cta), 0 0 0 4px var(--focus-halo);
 
-    --trust-verified: #45d39d;
-    --trust-verified-bg: #0e2c24;
-    --trust-caution: #f3b558;
-    --trust-caution-bg: #33270f;
-    --trust-unverified: #ff7d72;
-    --trust-unverified-bg: #3b1519;
-    --trust-grey: #a3a9b8;
-    --trust-grey-bg: #1f232d;
-
-    --rail-bg: #101319;
-    --rail-hover: #1b1f28;
-    --rail-border: #20242e;
-  }
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @theme inline {
+  --color-desk: var(--desk);
+  --color-paper: var(--paper);
   --color-bg: var(--bg);
+  --color-card: var(--card);
   --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-text: var(--text);
+  --color-surface-strong: var(--surface-strong);
+  --color-nav: var(--nav);
+  --color-nav-hover: var(--nav-hover);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
   --color-muted: var(--muted);
-  --color-border: var(--border);
-  --color-accent: var(--accent);
-  --color-accent-fg: var(--accent-fg);
-  --color-ring: var(--ring);
-  --color-rail-fg: var(--rail-fg);
-  --color-rail-muted: var(--rail-muted);
-  --color-rail-hover: var(--rail-hover);
-  --color-rail-border: var(--rail-border);
+  --color-icon: var(--icon);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-ink: var(--line-ink);
+  --color-cta: var(--cta);
+  --color-cta-hover: var(--cta-hover);
+  --color-cta-press: var(--cta-press);
+  --color-cta-fg: var(--cta-fg);
+  --color-cta-ink: var(--cta-ink);
+  --color-cta-soft: var(--cta-soft);
+  --color-cta-soft-hover: var(--cta-soft-hover);
+  --color-cta-line: var(--cta-line);
+  --color-logo-deep: var(--logo-deep);
+  --color-logo-base: var(--logo-base);
+  --color-logo-mid: var(--logo-mid);
+  --color-logo-light: var(--logo-light);
+  --color-logo-pale: var(--logo-pale);
+  --color-ok: var(--ok);
+  --color-ok-mark: var(--ok-mark);
+  --color-ok-soft: var(--ok-soft);
+  --color-warn: var(--warn);
+  --color-warn-mark: var(--warn-mark);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-danger: var(--danger);
+  --color-danger-mark: var(--danger-mark);
+  --color-danger-soft: var(--danger-soft);
 
+  /* Names the citation checker components still use. */
+  --color-text: var(--ink);
+  --color-surface-2: var(--surface);
+  --color-border: var(--line-strong);
+  --color-accent: var(--cta);
+  --color-accent-fg: var(--cta-fg);
   --color-trust-verified: var(--trust-verified);
   --color-trust-verified-bg: var(--trust-verified-bg);
   --color-trust-caution: var(--trust-caution);
@@ -87,24 +182,110 @@
   --color-trust-grey: var(--trust-grey);
   --color-trust-grey-bg: var(--trust-grey-bg);
 
-  --font-sans: var(--font-inter);
-  --font-serif: var(--font-source-serif);
+  /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
 
-  --radius-pill: 28px;
-  --radius-card: 20px;
+  /*
+   * The type scale, for an app people read in all day. 13px is the interface default, 15px is
+   * the reading size for answers, 16px serif is the document size. Headings tighten as they grow.
+   */
+  --text-2xs: 0.6875rem; /* 11: counts, fine print. */
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem; /* 12: metadata, status lines, kbd. */
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem; /* 13: the interface default: rail, menus, buttons, tables. */
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.875rem; /* 14: fields and the composer. */
+  --text-base--line-height: 1.375rem;
+  --text-md: 0.9375rem; /* 15: answers, the reading size. */
+  --text-md--line-height: 1.625rem;
+  --text-doc: 1rem; /* 16: documents in serif. */
+  --text-doc--line-height: 1.75rem;
+  --text-lg: 1.0625rem; /* 17: panel and page titles. */
+  --text-lg--line-height: 1.5rem;
+  --text-lg--letter-spacing: -0.01em;
+  --text-xl: 1.3125rem; /* 21: section heads on settings and records. */
+  --text-xl--line-height: 1.75rem;
+  --text-xl--letter-spacing: -0.015em;
+  --text-2xl: 1.625rem; /* 26: the home greeting. */
+  --text-2xl--line-height: 2rem;
+  --text-2xl--letter-spacing: -0.02em;
+  --text-3xl: 2.125rem; /* 34: sign-in and empty-state display. */
+  --text-3xl--line-height: 2.5rem;
+  --text-3xl--letter-spacing: -0.025em;
+
+  /* Sharp corners. Every step of Tailwind's scale is capped at 6px. */
+  --radius-xs: 2px; /* Marks, kbd, highlights. */
+  --radius-sm: 3px; /* Chips, rail items, small buttons. */
+  --radius-md: 4px; /* Buttons, fields, menu items. */
+  --radius-lg: 6px; /* Panels, the composer, cards, menus, dialogs. */
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+  --radius-3xl: 6px;
 }
 
-html {
-  color-scheme: light dark;
+/* Base rules live in a layer, so a utility on an element can always override them. */
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+  }
+
+  /* One focus ring everywhere: blue, outside the control, and only for the keyboard. */
+  :focus-visible {
+    outline: 2px solid var(--cta);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgb(36 87 245 / 0.18);
+  }
+
+  ::placeholder {
+    color: var(--faint);
+    opacity: 1;
+  }
+
+  /* Numbers in tables, money and dates line up. */
+  table,
+  time,
+  data {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-body {
-  background: var(--bg);
-  color: var(--text);
+/* A paper panel on the desk: white, edged with a hairline, barely lifted. */
+@utility paper {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-xs);
 }
 
-/* "Thinking" shimmer: a highlight sweeping across the text, only while the Brain is working. */
-@keyframes spector-shimmer {
+/* Thin, quiet scrollbars that appear only where there is something to scroll. */
+@utility scroll-quiet {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(14 20 34 / 0.18) transparent;
+}
+
+/* Legal text: the serif at reading size, with real italics for case names. */
+@utility prose-legal {
+  font-family: var(--font-serif);
+  font-size: var(--text-doc);
+  line-height: var(--text-doc--line-height);
+  font-optical-sizing: auto;
+  color: var(--ink);
+}
+
+/* "Thinking" shimmer: a highlight sweeping across the text, only while Specter is working. */
+@keyframes specter-shimmer {
   from {
     background-position: -200% 0;
   }
@@ -114,18 +295,18 @@ body {
 }
 
 .thinking-shimmer {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--accent) 50%, var(--muted) 65%, var(--muted) 100%);
+  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--cta) 50%, var(--muted) 65%, var(--muted) 100%);
   background-size: 200% 100%;
   background-clip: text;
   color: transparent;
-  animation: spector-shimmer 2.4s linear infinite;
+  animation: specter-shimmer 2.4s linear infinite;
 }
 
-/* Popovers and menus: a short fade so the change is visible, never decorative. */
-@keyframes fade-in {
+/* Menus and popovers: a short rise, so the change is noticed but never performed. */
+@keyframes rise-in {
   from {
     opacity: 0;
-    transform: translateY(2px);
+    transform: translateY(3px);
   }
   to {
     opacity: 1;
@@ -133,12 +314,108 @@ body {
   }
 }
 
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Dialogs settle in from slightly lower and smaller, so they read as coming forward. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The caret in a code field, blinking like a text cursor. */
+@keyframes caret-blink {
+  0%,
+  70%,
+  100% {
+    opacity: 1;
+  }
+  20%,
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Sheets slide in from the right edge. */
+@keyframes sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+/* Skeletons breathe instead of sweeping: calmer on a screen full of them. */
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* A passage the user jumped to blinks once, so the eye lands on it. */
+@keyframes passage-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  30% {
+    box-shadow: 0 0 0 4px rgb(36 87 245 / 0.22);
+  }
+}
+
+@utility animate-rise {
+  animation: rise-in var(--dur) var(--ease-out);
+}
+
+@utility animate-fade {
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+@utility animate-pop {
+  animation: pop-in var(--dur) var(--ease-out);
+}
+
+@utility animate-caret {
+  animation: caret-blink 1.2s ease-out infinite;
+}
+
+@utility animate-sheet {
+  animation: sheet-in var(--dur-slow) var(--ease-sheet);
+}
+
+@utility animate-breathe {
+  animation: breathe 1.6s ease-in-out infinite;
+}
+
+@utility flash {
+  animation: passage-flash 900ms var(--ease-out);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
   .thinking-shimmer {
     animation: none;

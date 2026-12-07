@@ -16,7 +16,7 @@ export const BADGE_UI: Record<
     className: "bg-trust-verified-bg text-trust-verified",
     text: "text-trust-verified",
     dot: "bg-trust-verified",
-    description: "Every check passed. No negative treatment found in Spector's sources.",
+    description: "Every check passed. No negative treatment found in Specter's sources.",
   },
   caution: {
     label: "Check",
@@ -40,7 +40,7 @@ export const BADGE_UI: Record<
     className: "bg-trust-grey-bg text-trust-grey",
     text: "text-trust-grey",
     dot: "bg-trust-grey",
-    description: "Outside Spector's verified coverage. This is not a finding that the authority is wrong.",
+    description: "Outside Specter's verified coverage. This is not a finding that the authority is wrong.",
   },
 };
 

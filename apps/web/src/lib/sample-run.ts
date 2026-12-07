@@ -2,7 +2,7 @@ import { RunEvent, type Badge, type CheckKind, type CheckOutcome, type RunEventI
 
 /**
  * A SAMPLE verification run, shown only where the UI labels it as a sample ("Watch a sample
- * check", the internal design page). It exists so people can see what Spector does before the
+ * check", the internal design page). It exists so people can see what Specter does before the
  * real checker ships. Every authority below is real except Varghese, which is one of the invented
  * cases from the Mata v. Avianca sanctions order — the point of the demo.
  */
@@ -36,7 +36,7 @@ const CITATIONS: SampleCitation[] = [
         },
       ],
       ["proposition_support", "pass", "The opinion states this rule of duty at page 344."],
-      ["treatment", "pass", "No negative treatment found in Spector's sources."],
+      ["treatment", "pass", "No negative treatment found in Specter's sources."],
     ],
     badge: "verified",
   },
@@ -58,7 +58,7 @@ const CITATIONS: SampleCitation[] = [
         },
       ],
       ["proposition_support", "pass", "The opinion holds that segregated public schools are unconstitutional."],
-      ["treatment", "pass", "No negative treatment found in Spector's sources."],
+      ["treatment", "pass", "No negative treatment found in Specter's sources."],
     ],
     badge: "unverified",
   },
