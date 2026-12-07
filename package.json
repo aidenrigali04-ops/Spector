@@ -15,6 +15,7 @@
     "evals:live": "pnpm --filter @spector/evals run evals:live",
     "spend:status": "pnpm --filter @spector/evals run spend:status",
     "spend:reset": "pnpm --filter @spector/evals run spend:reset",
+    "spend:set-cap": "pnpm --filter @spector/evals run spend:set-cap",
     "spend:estimate": "pnpm --filter @spector/evals run spend:estimate",
     "verify:dev": "cd services/verify && uv run fastapi dev src/spector_verify/app.py --port 8787",
     "verify:test": "cd services/verify && uv run pytest",

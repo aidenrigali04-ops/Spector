@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { PROVIDER_MODELS } from "../profiles";
-import { estimateInputTokens, meteredCall, type AttemptUsage } from "../spend/meter";
+import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
 import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
@@ -9,6 +9,15 @@ import { BrainError, type StructuredModel, type StructuredRequest, type Structur
 const FALLBACK_MODELS: ReadonlySet<string> = new Set([PROVIDER_MODELS.opus, PROVIDER_MODELS.sonnet]);
 
 type ParseFn = Anthropic["beta"]["messages"]["parse"];
+
+/**
+ * The production client. `maxRetries: 0`: the SDK would otherwise retry timeouts, 408, 409, 429 and 5xx inside
+ * one metered call, and a retried request can be billed more than once. Retries belong to callers, where each
+ * attempt is its own metered call. Credentials come from the environment.
+ */
+export function createAnthropicClient(opts: { apiKey?: string } = {}): Anthropic {
+  return new Anthropic({ ...opts, maxRetries: 0 });
+}
 type ParsedResponse = Awaited<ReturnType<ParseFn>>;
 
 /** Billed usage: each attempt when the response lists them (a server-side fallback), else the totals. */
@@ -38,7 +47,7 @@ export class AnthropicModel implements StructuredModel {
    * Pass a client in tests; production reads credentials from the environment. Every request goes through
    * the spend ledger (`spend`, else the process ledger from SPECTOR_SPEND_CAP_USD): there is no way around it.
    */
-  constructor(client: Pick<Anthropic, "beta"> = new Anthropic(), spend?: SpendLedger) {
+  constructor(client: Pick<Anthropic, "beta"> = createAnthropicClient(), spend?: SpendLedger) {
     this.#parse = client.beta.messages.parse.bind(client.beta.messages) as ParseFn;
     this.#spend = spend;
   }
@@ -60,7 +69,7 @@ export class AnthropicModel implements StructuredModel {
             inputTokens: estimateInputTokens(req),
             outputTokens: maxTokens,
             cacheWrite: req.system.some((l) => l.cache),
-            fallbackAttempts: useFallbacks ? 1 : 0,
+            fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
         },

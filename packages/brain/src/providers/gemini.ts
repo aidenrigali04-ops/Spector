@@ -7,6 +7,14 @@ import { BrainError, type StructuredModel, type StructuredRequest, type Structur
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
 
 /**
+ * The production client. `@google/genai` 3.7.0 retries only when `httpOptions.retryOptions` is given (its
+ * apiCall makes one attempt otherwise), so none is given: one metered call is one request. Do not add one.
+ */
+export function createGeminiClient(opts: { apiKey?: string } = {}): GoogleGenAI {
+  return new GoogleGenAI({ apiKey: opts.apiKey ?? process.env.GEMINI_API_KEY });
+}
+
+/**
  * The SDK does not say whether thinking counts inside maxOutputTokens, so the reservation adds a thinking
  * allowance of the same size on top.
  */
@@ -22,7 +30,7 @@ export class GeminiModel implements StructuredModel {
 
   /** Every request goes through the spend ledger (`spend`, else the process ledger), as in AnthropicModel. */
   constructor(client?: Pick<GoogleGenAI, "models">, spend?: SpendLedger) {
-    const c = client ?? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const c = client ?? createGeminiClient();
     this.#generate = c.models.generateContent.bind(c.models);
     this.#spend = spend;
   }
@@ -38,6 +46,7 @@ export class GeminiModel implements StructuredModel {
         this.#spend,
         {
           model: req.binding.model,
+          resolvedModel: model,
           estimate: {
             inputTokens: estimateInputTokens(req),
             outputTokens: maxTokens * (1 + THINKING_ALLOWANCE_FACTOR),

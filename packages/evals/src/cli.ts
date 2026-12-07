@@ -12,7 +12,7 @@ import { defaultSpendLedger, ModelRouter, type SpendLedger } from "@spector/brai
 import { MemoryCache } from "@spector/sources";
 import { fixedSample, loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
-import { liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
+import { estimateLiveCost, liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
 import type { RunMode } from "./metrics";
 import { DATASETS_DIR } from "./datasets";
 import {
@@ -71,9 +71,15 @@ if (mode === "live") {
   ledger = defaultSpendLedger();
   const spend = await ledger.status();
   const allowed = liveRunAllowed(cases, process.env, spend);
-  const cap = spend.capUsd === null ? "not set" : `$${spend.capUsd.toFixed(2)}`;
-  console.log(`\nSpend cap ${cap}: $${spend.spentUsd.toFixed(2)} spent, $${spend.reservedUsd.toFixed(2)} reserved, $${spend.remainingUsd.toFixed(2)} remaining.`);
-  console.log(`Live run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} (room for this run $${allowed.budgetUsd.toFixed(2)}).`);
+  const usd = (n: number | null) => (n === null ? "not set" : `$${n.toFixed(2)}`);
+  console.log(
+    `\nSpend cap ${usd(spend.capUsd)} (stored ${usd(spend.storedCapUsd)}, SPECTOR_SPEND_CAP_USD ${usd(spend.envCapUsd)}): ` +
+      `$${spend.spentUsd.toFixed(2)} spent, $${spend.reservedUsd.toFixed(2)} reserved, $${spend.remainingUsd.toFixed(2)} remaining.`,
+  );
+  const high = estimateLiveCost(cases, "high");
+  console.log(
+    `Live run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} low, $${high.usd.toFixed(2)} high (room for this run $${allowed.budgetUsd.toFixed(2)}).`,
+  );
   console.log(`Estimated CourtListener requests: ${allowed.estimate.courtListenerRequests}.`);
   for (const l of allowed.estimate.breakdown) {
     console.log(`  ${l.role} (${l.tier} tier): ${l.calls} calls, ~${l.inputTokens} in / ~${l.outputTokens} out tokens, $${l.usd.toFixed(2)}${l.note ? ` [${l.note}]` : ""}`);

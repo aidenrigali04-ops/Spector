@@ -18,7 +18,12 @@ import {
   type SpendState,
 } from "../src/spend";
 
-const tmpFile = () => join(mkdtempSync(join(tmpdir(), "spend-")), "spend.json");
+/** A ledger file already created by the confirmed command, with a high stored cap so the env cap governs. */
+const tmpFile = (storedCapUsd = 1000) => {
+  const file = join(mkdtempSync(join(tmpdir(), "spend-")), "spend.json");
+  writeFileSync(file, JSON.stringify({ version: 2, capUsd: storedCapUsd, calls: [], reservations: [], history: [] }));
+  return file;
+};
 const ledger = (capUsd: number | null, file = tmpFile(), extra: Partial<ConstructorParameters<typeof SpendLedger>[0]> = {}) =>
   new SpendLedger({ file, capUsd, ...extra });
 
@@ -123,9 +128,9 @@ describe("SpendLedger: the hard stop", () => {
     expect(s.spentUsd).toBeGreaterThan(0);
   });
 
-  it("releases the reservation when the provider answers with an HTTP error (not billed)", async () => {
+  it("releases the reservation when the provider refuses before generating (429: not billed)", async () => {
     const l = ledger(5);
-    const parse = vi.fn().mockRejectedValue(Object.assign(new Error("overloaded"), { status: 529 }));
+    const parse = vi.fn().mockRejectedValue(Object.assign(new Error("rate limited"), { status: 429 }));
     const client = { beta: { messages: { parse } } } as unknown as ConstructorParameters<typeof AnthropicModel>[0];
     await expect(new AnthropicModel(client, l).generate(opusReq)).rejects.toMatchObject({ code: "provider" });
     expect(await l.status()).toMatchObject({ spentUsd: 0, reservedUsd: 0, calls: 0 });
@@ -231,6 +236,7 @@ describe("SpendLedger: stale reservations", () => {
     const s = await later.status();
     expect(s.reservedUsd).toBe(0);
     expect(s.spentUsd).toBeCloseTo(0.6, 9);
+    await later.reserve("small", 0.01); // the next write records the stale charge
     const state = JSON.parse(readFileSync(file, "utf8")) as SpendState;
     expect(state.calls[0]).toMatchObject({ stale: true, usd: 0.6 });
   });
@@ -274,7 +280,8 @@ describe("the auditor provider goes through the ledger too", () => {
     const l = ledger(5);
     await new GeminiModel(client, l).generate(req);
     const s = await l.status();
-    expect(s.spentUsd).toBeCloseTo((2000 * 3 + 1000 * 0.3 + 1000 * 15) / 1e6, 12);
+    // The resolved id is not in AUDITOR_PRICED_IDS, so it is charged at the highest listed price.
+    expect(s.spentUsd).toBeCloseTo((2000 * 4 + 1000 * 0.4 + 1000 * 20) / 1e6, 12);
     const state = JSON.parse(readFileSync(l.file, "utf8")) as SpendState;
     expect(state.calls[0]?.key).toBe("auditor");
   });

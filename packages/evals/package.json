@@ -16,6 +16,7 @@
     "lint": "tsc -p tsconfig.json --noEmit",
     "spend:status": "tsx --conditions=react-server scripts/spend.ts status",
     "spend:reset": "tsx --conditions=react-server scripts/spend.ts reset",
+    "spend:set-cap": "tsx --conditions=react-server scripts/spend.ts set-cap",
     "spend:estimate": "tsx --conditions=react-server scripts/spend.ts estimate"
   },
   "dependencies": {

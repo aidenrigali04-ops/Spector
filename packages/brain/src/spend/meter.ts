@@ -10,8 +10,12 @@ import type { StructuredRequest } from "../providers/types";
 import { UnpricedModelError } from "./errors";
 import { defaultSpendLedger, usageCost, type SpendLedger, type SpendTokens } from "./ledger";
 
-/** Characters per token for the input estimate: low on purpose (English runs nearer 4), so it over-counts. */
-const CHARS_PER_TOKEN = 3;
+/**
+ * Characters per token for the input estimate. English prose runs near 4; citation-dense legal text (reporters,
+ * pin cites, section signs) can fall under 3, and newer tokenizers count up to a third more. 2 over-counts all
+ * of these.
+ */
+export const CHARS_PER_TOKEN = 2;
 /** Added to every input estimate for message framing, the thinking setup and the output-format instructions. */
 const INPUT_OVERHEAD_TOKENS = 1_000;
 
@@ -31,7 +35,7 @@ export interface CallEstimate {
   fallbackAttempts: number;
 }
 
-/** An over-estimate of a request's input tokens: system, user turn and output schema at 3 characters a token. */
+/** An over-estimate of a request's input tokens: system, user turn and output schema at 2 characters a token. */
 export function estimateInputTokens(req: Pick<StructuredRequest<unknown>, "system" | "user" | "schema">): number {
   let schemaChars = 0;
   try {
@@ -43,34 +47,53 @@ export function estimateInputTokens(req: Pick<StructuredRequest<unknown>, "syste
   return Math.ceil(chars / CHARS_PER_TOKEN) + INPUT_OVERHEAD_TOKENS;
 }
 
+/**
+ * Server-side fallback attempts reserved per call with fallbacks on. "default" is a server-defined chain whose
+ * length the request does not state; two hops after the requested model is assumed. A longer chain is still
+ * charged in full after the call (its usage lists every hop).
+ */
+export const FALLBACK_HOPS = 2;
+
 function worstCase(price: ModelPrice, e: CallEstimate): number {
   const inputFactor = e.cacheWrite ? CACHE_WRITE_PRICE_FACTOR : 1;
   return (e.inputTokens * price.inputPerMTok * inputFactor + e.outputTokens * price.outputPerMTok) / 1_000_000;
 }
 
-/** An HTTP error answer from the provider: no tokens were billed. Anything else (a dropped connection, an abort) may have been. */
-const answeredWithError = (err: unknown) =>
-  typeof err === "object" && err !== null && typeof (err as { status?: unknown }).status === "number";
+/**
+ * Error answers the provider gives before any generation (bad request, auth, not found, too large, rate
+ * limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
+ * may follow billed work, so it keeps the worst-case charge.
+ */
+export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
+const certainlyNotBilled = (err: unknown) => {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" && UNBILLED_STATUSES.has(status);
+};
+
+/** The reservation for one call: the requested attempt plus every fallback attempt at the highest price. */
+export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
+  return worstCase(price, e) + e.fallbackAttempts * worstCase(highestModelPrice(), e);
+}
 
 /**
  * THE CHOKE POINT. Every live provider request goes through here and nowhere else (enforced by
  * test/spend-choke-points.test.ts): price check, worst-case reservation, the request, then the actual cost.
  *
- * `model` is the binding's model (a PROVIDER_MODELS value). Throws UnpricedModelError or SpendCapReached before
- * `send` is called. After `send`: its usage replaces the reservation; an HTTP error answer releases it; any
- * other failure is charged at the worst case (fail closed).
+ * `model` is the binding's model (a PROVIDER_MODELS value); `resolvedModel` the id an env reference resolved to.
+ * Throws UnpricedModelError or SpendCapReached before `send` is called. `send` must make exactly one attempt
+ * (SDK retries off): a retry is another meteredCall with its own reservation. After `send`: its usage replaces
+ * the reservation; an answer in UNBILLED_STATUSES releases it; any other failure is charged at the worst case.
  */
 export async function meteredCall<R>(
   ledger: SpendLedger | undefined,
-  call: { model: string; estimate: CallEstimate; signal?: AbortSignal },
+  call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal },
   send: () => Promise<R>,
   usageOf: (response: R) => AttemptUsage[],
 ): Promise<R> {
-  const price = priceForModel(call.model);
+  const price = priceForModel(call.model, call.resolvedModel);
   if (!price) throw new UnpricedModelError();
   const l = ledger ?? defaultSpendLedger();
-  const worst =
-    worstCase(price, call.estimate) + call.estimate.fallbackAttempts * worstCase(highestModelPrice(), call.estimate);
+  const worst = worstCaseUsd(price, call.estimate);
   // Already aborted: nothing will be sent, so nothing is reserved.
   if (call.signal?.aborted) throw call.signal.reason ?? new Error("The request was aborted.");
   const reservation = await l.reserve(price.ledgerKey, worst);
@@ -79,7 +102,7 @@ export async function meteredCall<R>(
   try {
     response = await send();
   } catch (err) {
-    await (answeredWithError(err)
+    await (certainlyNotBilled(err)
       ? l.release(reservation)
       : l.settle(reservation, { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
     ).catch(() => undefined); // A ledger that can't be written keeps the reservation counted.

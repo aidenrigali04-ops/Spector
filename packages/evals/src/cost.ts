@@ -1,31 +1,57 @@
-import { FIXED_ROLES, highestModelPrice, priceForModel, type ModelBinding, type SpendStatus } from "@spector/brain";
+import {
+  FIXED_ROLES,
+  highestModelPrice,
+  listedPriceForModel,
+  priceForModel,
+  type ModelBinding,
+  type SpendStatus,
+} from "@spector/brain";
 import type { CiteCheckCase } from "./schema";
+
+/**
+ * Two scenarios, neither a promise. Cache discounts are ignored in both (all input at full price); thinking
+ * counts as output.
+ * - low: the expected case. Support reads ~25,000 tokens (opinion + prompt); the auditor is priced at its
+ *   listed price; the tie-breaker runs on every unsupported proposition plus one case in five (quick check:
+ *   half the citations).
+ * - high: opinions about 4 times longer (~100,000 tokens, the 400,000-character cap), outputs near max_tokens,
+ *   the auditor priced as the ledger prices an unlisted id (the highest listed price), and the auditor calling
+ *   nothing supported, so the tie-breaker runs on every case that reaches the models.
+ */
+export const SCENARIOS = {
+  low: {
+    supportInput: 25_000,
+    auditorOutput: 6_000,
+    tiebreakOutput: 12_000,
+    treatmentInput: 1_500,
+    treatmentOutput: 500,
+    snippetsPerCase: 10,
+    tiebreakEveryCase: false,
+    auditorAtListedPrice: true,
+  },
+  high: {
+    supportInput: 100_000,
+    auditorOutput: 12_000,
+    tiebreakOutput: 16_000,
+    treatmentInput: 3_000,
+    treatmentOutput: 1_000,
+    snippetsPerCase: 10,
+    tiebreakEveryCase: true,
+    auditorAtListedPrice: false,
+  },
+} as const;
+export type Scenario = keyof typeof SCENARIOS;
 
 /**
  * Prices come from profiles.ts (MODEL_PRICES), the only place model ids and their prices live. An estimate for
  * a model with no price uses the highest listed price; the spend ledger refuses to run such a model at all.
  */
-function priceOf(model: string): { input: number; output: number; tier: string; note?: string } {
-  const p = priceForModel(model);
+function priceOf(model: string, listed: boolean): { input: number; output: number; tier: string; note?: string } {
+  const p = listed ? listedPriceForModel(model) : priceForModel(model);
   if (p) return { input: p.inputPerMTok, output: p.outputPerMTok, tier: p.ledgerKey };
   const top = highestModelPrice();
   return { input: top.inputPerMTok, output: top.outputPerMTok, tier: "unpriced", note: "no price listed, estimated at the highest" };
 }
-
-/**
- * Token estimates per call, conservative. Support reads the whole opinion (capped at 400,000 characters,
- * about 100,000 tokens; most opinions are far shorter) and may think at length. The treatment classifier
- * reads one search snippet at a time, at most ten per case. Cache discounts are ignored (all input at full price).
- */
-export const TOKEN_ASSUMPTIONS = {
-  supportInput: 25_000,
-  auditorOutput: 6_000,
-  tiebreakOutput: 12_000,
-  treatmentInput: 1_500,
-  treatmentOutput: 500,
-  snippetsPerCase: 10,
-} as const;
-const A = TOKEN_ASSUMPTIONS;
 
 export interface CostLine {
   role: string;
@@ -45,8 +71,8 @@ export interface CostEstimate {
   courtListenerRequests: number;
 }
 
-function line(role: string, binding: ModelBinding, calls: number, inTok: number, outTok: number): CostLine {
-  const price = priceOf(binding.model);
+function line(role: string, binding: ModelBinding, calls: number, inTok: number, outTok: number, listed = true): CostLine {
+  const price = priceOf(binding.model, listed);
   const inputTokens = calls * inTok;
   const outputTokens = calls * outTok;
   return {
@@ -61,43 +87,39 @@ function line(role: string, binding: ModelBinding, calls: number, inTok: number,
 }
 
 /** The model calls for `citations` case citations that reach the model checks, `tiebreaks` of them disputed. */
-function checkLines(citations: number, tiebreaks: number): CostLine[] {
+function checkLines(citations: number, tiebreaks: number, scenario: Scenario): CostLine[] {
+  const A = SCENARIOS[scenario];
   return [
-    line("support auditor", FIXED_ROLES.auditor, citations, A.supportInput, A.auditorOutput),
+    line("support auditor", FIXED_ROLES.auditor, citations, A.supportInput, A.auditorOutput, A.auditorAtListedPrice),
     line("support tie-breaker", FIXED_ROLES.tiebreaker, tiebreaks, A.supportInput, A.tiebreakOutput),
     line("treatment classifier", FIXED_ROLES.treatmentClassifier, citations * A.snippetsPerCase, A.treatmentInput, A.treatmentOutput),
   ];
 }
 
+const total = (breakdown: CostLine[]) => breakdown.reduce((sum, l) => sum + l.usd, 0);
+
 /** Cases whose case exists, so the model checks run (a fabricated citation stops at existence). */
 const reachesModels = (c: CiteCheckCase) => c.category !== "fabricated";
 
-/**
- * What a live run over `cases` would cost, from the token estimates above times the listed prices.
- * Assumes the worst plausible path: the tie-breaker runs on every case the auditor would not call
- * supported (unsupported propositions) plus one case in five; treatment classifies ten snippets for
- * every case that reaches it.
- */
-export function estimateLiveCost(cases: readonly CiteCheckCase[]): CostEstimate {
+/** What a live run over `cases` would cost under `scenario` (see SCENARIOS). */
+export function estimateLiveCost(cases: readonly CiteCheckCase[], scenario: Scenario = "low"): CostEstimate {
   const reaching = cases.filter(reachesModels);
-  const tiebreaks = reaching.filter((c) => c.category === "unsupported_proposition").length + Math.ceil(reaching.length / 5);
-  const breakdown = checkLines(reaching.length, tiebreaks);
-  return {
-    usd: breakdown.reduce((sum, l) => sum + l.usd, 0),
-    breakdown,
-    courtListenerRequests: cases.length + reaching.length * 2,
-  };
+  const tiebreaks = SCENARIOS[scenario].tiebreakEveryCase
+    ? reaching.length
+    : Math.min(reaching.length, reaching.filter((c) => c.category === "unsupported_proposition").length + Math.ceil(reaching.length / 5));
+  const breakdown = checkLines(reaching.length, tiebreaks, scenario);
+  return { usd: total(breakdown), breakdown, courtListenerRequests: cases.length + reaching.length * 2 };
 }
 
 /**
  * One live check of a document with `citations` case citations, every one found (so every one reaches the
- * model checks). Quick mode asks the tie-breaker only when the auditor does not call a claim supported; the
- * estimate assumes half do not. Thorough mode asks it on every claim.
+ * model checks). Quick mode asks the tie-breaker only when the auditor does not call a claim supported (half in
+ * the low scenario, all in the high one); thorough mode asks it on every claim.
  */
-export function estimateCheckCost(citations: number, mode: "quick" | "thorough"): CostEstimate {
-  const tiebreaks = mode === "thorough" ? citations : Math.ceil(citations / 2);
-  const breakdown = checkLines(citations, tiebreaks);
-  return { usd: breakdown.reduce((sum, l) => sum + l.usd, 0), breakdown, courtListenerRequests: citations * 3 };
+export function estimateCheckCost(citations: number, mode: "quick" | "thorough", scenario: Scenario = "low"): CostEstimate {
+  const every = mode === "thorough" || SCENARIOS[scenario].tiebreakEveryCase;
+  const breakdown = checkLines(citations, every ? citations : Math.ceil(citations / 2), scenario);
+  return { usd: total(breakdown), breakdown, courtListenerRequests: citations * 3 };
 }
 
 /** CourtListener's default allowance is 125 general-API requests a day. */
@@ -105,14 +127,14 @@ export const DEFAULT_LIVE_COURTLISTENER_BUDGET = 100;
 
 /**
  * A live run starts only when the owner has approved it in chat (EVALS_LIVE_CONFIRMED=yes, set only then), a
- * spend cap is set (SPECTOR_SPEND_CAP_USD), and the estimate fits in what remains under the cap (or under
+ * ledger exists, SPECTOR_SPEND_CAP_USD is set, and the low estimate fits in what remains under the effective cap (or under
  * EVALS_LIVE_BUDGET_USD, a lower per-run budget, when set) and in the CourtListener allowance
  * (EVALS_LIVE_COURTLISTENER_BUDGET, default 100 requests). The ledger enforces the cap call by call regardless.
  */
 export function liveRunAllowed(
   cases: readonly CiteCheckCase[],
   env: Record<string, string | undefined>,
-  spend: Pick<SpendStatus, "capUsd" | "remainingUsd">,
+  spend: Pick<SpendStatus, "initialized" | "envCapUsd" | "capUsd" | "remainingUsd">,
 ): { ok: boolean; estimate: CostEstimate; budgetUsd: number; reasons: string[] } {
   const estimate = estimateLiveCost(cases);
   const reasons: string[] = [];
@@ -123,7 +145,9 @@ export function liveRunAllowed(
   if (env.EVALS_LIVE_CONFIRMED !== "yes") {
     reasons.push('EVALS_LIVE_CONFIRMED is not "yes". A live run needs the owner\'s approval in chat first.');
   }
-  if (spend.capUsd === null) {
+  if (!spend.initialized) {
+    reasons.push("The spend ledger does not exist yet. The owner creates it: SPEND_RESET_CONFIRMED=yes pnpm spend:reset --cap <dollars>.");
+  } else if (spend.envCapUsd === null) {
     reasons.push("SPECTOR_SPEND_CAP_USD is not set to a positive number of dollars. See docs/runbooks/paid-runs.md.");
   } else if (!(runBudget > 0)) {
     reasons.push("EVALS_LIVE_BUDGET_USD must be a positive number of dollars.");

@@ -4,8 +4,8 @@ import { GeminiModel } from "./gemini";
 import type { StructuredModel, StructuredRequest, StructuredResult } from "./types";
 
 export * from "./types";
-export { AnthropicModel } from "./anthropic";
-export { GeminiModel, resolveModelId } from "./gemini";
+export { AnthropicModel, createAnthropicClient } from "./anthropic";
+export { createGeminiClient, GeminiModel, resolveModelId } from "./gemini";
 
 /** Routes each request to the right provider based on its binding. Lazily creates clients. */
 export class ModelRouter implements StructuredModel {

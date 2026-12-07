@@ -6,7 +6,7 @@ import { ClaimAudit, FIXED_ROLES, publicErrorMessage, SpendCapReached, SpendLedg
 import { z } from "zod";
 import type { RunEvent, RunEventInput } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { estimateLiveCost, liveRunAllowed, spendStopBefore } from "./cost";
+import { estimateCheckCost, estimateLiveCost, liveRunAllowed, spendStopBefore } from "./cost";
 import { buildReport, exitDecision, renderMarkdown } from "./report";
 import { FixtureFetch, type FixtureStore } from "./fixture-fetch";
 import { FixtureModel } from "./fixture-model";
@@ -201,7 +201,9 @@ describe("live spend cap", () => {
 
   it("stops cleanly at the spend cap: earlier cases kept, the stopped case unscored, a partial report", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "spend-"));
-    const ledger = new SpendLedger({ file: join(tmp, "spend.json"), capUsd: 1 });
+    const file = join(tmp, "spend.json");
+    await new SpendLedger({ file, capUsd: null }).reset({ SPEND_RESET_CONFIRMED: "yes" }, { capUsd: 30 });
+    const ledger = new SpendLedger({ file, capUsd: 1 });
     // The live model reserves $0.40 a call through the real ledger: the third call would pass the $1 cap.
     const model = {
       generate: async () => {
@@ -280,7 +282,7 @@ describe("live spend cap", () => {
 
 describe("live run guard", () => {
   const cases = Array.from({ length: 10 }, (_, i) => kase({ id: `c${i}` }));
-  const room = { capUsd: 30, remainingUsd: 30 };
+  const room = { initialized: true, envCapUsd: 30, capUsd: 30, remainingUsd: 30 };
 
   it("estimates cost from token estimates and the listed prices, naming tiers, never models", () => {
     const est = estimateLiveCost(cases);
@@ -292,9 +294,37 @@ describe("live run guard", () => {
   it("refuses without the owner's confirmation, without a cap, or over what remains", () => {
     expect(liveRunAllowed(cases, {}, room).ok).toBe(false);
     expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, room).ok).toBe(true);
-    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { capUsd: null, remainingUsd: 0 }).ok).toBe(false);
-    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { capUsd: 30, remainingUsd: 0.0001 }).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { ...room, envCapUsd: null, capUsd: null, remainingUsd: 0 }).ok).toBe(false);
+    expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { ...room, remainingUsd: 0.0001 }).ok).toBe(false);
+    const missing = liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { ...room, initialized: false, capUsd: null, remainingUsd: 0 });
+    expect(missing.ok).toBe(false);
+    expect(missing.reasons.join(" ")).toMatch(/spend:reset --cap/);
     expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes", EVALS_LIVE_BUDGET_USD: "0.0001" }, room).ok).toBe(false);
     expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "true" }, room).ok).toBe(false);
+  });
+});
+
+describe("estimate scenarios", () => {
+  const cases = [
+    ...Array.from({ length: 6 }, (_, i) => kase({ id: `r${i}` })),
+    ...Array.from({ length: 2 }, (_, i) => kase({ id: `u${i}`, category: "unsupported_proposition", labelBasis: "constructed" })),
+    ...Array.from({ length: 2 }, (_, i) => kase({ id: `f${i}`, category: "fabricated", expectedBadge: "unverified" })),
+  ];
+
+  it("high runs the tie-breaker on every case that reaches the models, with 4 times the opinion", () => {
+    const low = estimateLiveCost(cases, "low");
+    const high = estimateLiveCost(cases, "high");
+    const tiebreak = (e: typeof low) => e.breakdown.find((l) => l.role === "support tie-breaker")!;
+    expect(tiebreak(low).calls).toBe(2 + 2);
+    expect(tiebreak(high).calls).toBe(8);
+    expect(high.breakdown[0]!.inputTokens).toBe(4 * low.breakdown[0]!.inputTokens);
+    expect(high.usd).toBeGreaterThan(3 * low.usd);
+  });
+
+  it("a quick check's high figure assumes the auditor calls nothing supported", () => {
+    const calls = (e: ReturnType<typeof estimateCheckCost>) => e.breakdown.find((l) => l.role === "support tie-breaker")!.calls;
+    expect(calls(estimateCheckCost(20, "quick", "low"))).toBe(10);
+    expect(calls(estimateCheckCost(20, "quick", "high"))).toBe(20);
+    expect(calls(estimateCheckCost(20, "thorough", "low"))).toBe(20);
   });
 });
