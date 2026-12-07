@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { MatterNotFound } from "@/components/firm/matter-screens";
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { membersOnly } from "@/components/shell/signed-in";
 
 export const metadata: Metadata = { title: "Matter not found" };
@@ -9,7 +8,6 @@ export const metadata: Metadata = { title: "Matter not found" };
 export default function MatterNotFoundPage() {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       {membersOnly(<MatterNotFound />, "Matters")}
     </>
   );

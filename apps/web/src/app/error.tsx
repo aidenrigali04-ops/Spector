@@ -1,6 +1,5 @@
 "use client";
 
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { MessageScreen } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui/button";
 import { RotateCcw } from "lucide-react";
@@ -14,8 +13,6 @@ export default function ErrorScreen({ error, retry, reset }: { error: unknown; r
   const digest = error instanceof Error && "digest" in error && typeof error.digest === "string" ? error.digest : undefined;
   return (
     <>
-      {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <MessageScreen
         title="Something went wrong"
         line="This page couldn't be shown."

@@ -9,6 +9,11 @@ export const RECENT_LIMIT = 8;
 /** Said when the store's list couldn't be read: History with a Try again button, Recent as a quiet note. */
 export const LOAD_FAILED_COPY = "Couldn't load your checks.";
 
+/** Fired on `window` when a check was deleted under the page, so the Recent list drops it and refetches. */
+export const CHECKS_CHANGED_EVENT = "spector:checks-changed";
+export const announceChecksChanged = (deletedId: string) =>
+  window.dispatchEvent(new CustomEvent<{ id: string }>(CHECKS_CHANGED_EVENT, { detail: { id: deletedId } }));
+
 export interface RecentChecks {
   checks: CheckRecord[];
   ready: boolean;
@@ -36,6 +41,17 @@ export function useRecentChecks(
 ): RecentChecks {
   const pathname = usePathname();
   const [state, setState] = useState<RecentChecks>({ checks: [], ready: false, failed: false });
+  const [changed, setChanged] = useState(0);
+  useEffect(() => {
+    const bump = (e: Event) => {
+      // Gone from the list at once, so a refetch that fails can't leave a link to a check that isn't there.
+      const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+      if (id) setState((prev) => ({ ...prev, checks: prev.checks.filter((c) => c.id !== id) }));
+      setChanged((n) => n + 1);
+    };
+    window.addEventListener(CHECKS_CHANGED_EVENT, bump);
+    return () => window.removeEventListener(CHECKS_CHANGED_EVENT, bump);
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -46,7 +62,7 @@ export function useRecentChecks(
         if (!controller.signal.aborted) setState((prev) => ({ ...prev, ready: true, failed: true }));
       });
     return () => controller.abort();
-  }, [enabled, limit, pathname, refresh]);
+  }, [enabled, limit, pathname, refresh, changed]);
 
   return state;
 }

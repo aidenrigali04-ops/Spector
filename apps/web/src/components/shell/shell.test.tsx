@@ -22,6 +22,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
+// The History page reads the retention from this server-only module (it needs the Workflow SDK, not under test here).
+vi.mock("@/lib/check-retention", () => ({ retentionDays: () => 12 }));
 // The firm database and the signed-in member, for the check page (fix round 1).
 let foundation = false;
 let signedIn: { userId: string; role: string; name: string; firmName: string } | null = null;
@@ -313,7 +315,7 @@ describe("Sidebar", () => {
     // The section captions are buttons: they fold their section.
     const groupCaptions = ["Tools", "Firm", "Recent"];
     const allowed = (label: string) =>
-      label === "New check" || label === "Collapse sidebar" || label.startsWith("Pasted text") || navLabels.includes(label) || groupCaptions.includes(label);
+      label === "New check" || label === "Collapse sidebar" || label.startsWith("Switch to ") || label.startsWith("Pasted text") || navLabels.includes(label) || groupCaptions.includes(label);
     expect(labels.filter((l) => !allowed(l))).toEqual([]);
     expect(nav.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton/);
   });
@@ -576,11 +578,14 @@ describe("a check's address", () => {
     foundation = true;
     const { default: HistoryPage } = await import("@/app/checks/page");
     const { WithMember, SignedIn } = await import("./signed-in");
-    const page = HistoryPage() as { props: { children: Array<{ props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } }> } };
-    const inner = page.props.children[1]!.props.children;
+    const page = HistoryPage() as { props: { children: { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } } } };
+    const inner = page.props.children.props.children;
     const tree = (await inner.type(inner.props)) as { type: unknown };
     expect(tree.type).toBe(WithMember);
     expect(tree.type).not.toBe(SignedIn);
+    // The server page reads the retention and passes the number down; the client never imports it.
+    const screen = (tree as unknown as { props: { children: { props: { children: { props: { retentionDays: number } } } } } }).props.children.props.children;
+    expect(screen.props.retentionDays).toBe(12);
     vi.unstubAllEnvs();
   });
 

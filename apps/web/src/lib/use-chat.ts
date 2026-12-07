@@ -101,6 +101,8 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
   const [turns, setTurns] = useState<Turn[]>(initial);
   const [busy, setBusy] = useState(false);
   const live = useRef<AbortController | null>(null);
+  /** Streams past their answer's `final`, still open only to deliver the `facts` proposals. They no longer hold the chat. */
+  const tails = useRef(new Set<AbortController>());
   const asks = useRef(new Map<string, ChatAsk>());
 
   const mounted = useRef(false);
@@ -109,15 +111,25 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
   // cleanup also runs on the simulated remount; a turn stopped that way while the page stays gets a notice.
   useEffect(() => {
     mounted.current = true;
+    const open = tails.current;
     return () => {
       mounted.current = false;
       live.current?.abort();
+      for (const tail of open) tail.abort();
     };
   }, []);
 
   const stream = useCallback(
     async (turnId: string, ask: ChatAsk, controller: AbortController, retry: boolean) => {
-      const update = (e: ChatEvent) => setTurns((ts) => ts.map((t) => (t.id === turnId ? applyChatEvent(t, e) : t)));
+      const update = (e: ChatEvent) => {
+        setTurns((ts) => ts.map((t) => (t.id === turnId ? applyChatEvent(t, e) : t)));
+        // The answer is done at `final`: the composer is free again, though the stream may stay open for `facts`.
+        if (e.type === "final" && live.current === controller) {
+          live.current = null;
+          tails.current.add(controller);
+          setBusy(false);
+        }
+      };
       try {
         const res = await postTurn(chatId, ask, controller.signal, undefined, { retry });
         await readChatStream(res, update, controller.signal);
@@ -126,6 +138,7 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
       } finally {
         // Never a question left with no answer and no notice while the page is open.
         if (controller.signal.aborted && mounted.current) update({ type: "error", message: STOPPED_COPY });
+        tails.current.delete(controller);
         if (live.current === controller) {
           live.current = null;
           setBusy(false);

@@ -47,10 +47,34 @@ export const MODEL_PRICES = {
 export const CACHE_READ_PRICE_FACTOR = 0.1;
 export const CACHE_WRITE_PRICE_FACTOR = 1.25;
 
-/** The price of a binding's model (a PROVIDER_MODELS value), or null: a model with no price must never run. */
-export function priceForModel(model: string): ModelPrice | null {
+/**
+ * Resolved GEMINI_AUDITOR_MODEL ids the auditor price above was quoted for. The price is keyed on the env
+ * reference, so any other id (a pricier model, a long-context tier) is charged at the highest listed price
+ * until its id is added here. Empty until the owner confirms the deployed id.
+ */
+export const AUDITOR_PRICED_IDS: readonly string[] = [];
+
+/** The listed price of a binding's model (a PROVIDER_MODELS value), for estimates; null when it has none. */
+export function listedPriceForModel(model: string): ModelPrice | null {
   const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => PROVIDER_MODELS[k] === model);
   return key ? MODEL_PRICES[key] : null;
+}
+
+/**
+ * The price of a binding's model (a PROVIDER_MODELS value), or null: a model with no price must never run.
+ * For a model named by an env reference, `resolvedId` is the id it resolved to: unless it is in `pricedIds`,
+ * it is charged at the highest listed price (under its own ledger key; the id itself is never recorded).
+ */
+export function priceForModel(
+  model: string,
+  resolvedId?: string,
+  pricedIds: readonly string[] = AUDITOR_PRICED_IDS,
+): ModelPrice | null {
+  const price = listedPriceForModel(model);
+  if (!price) return null;
+  if (!model.startsWith("env:") || (resolvedId !== undefined && pricedIds.includes(resolvedId))) return price;
+  const top = highestModelPrice();
+  return { ledgerKey: price.ledgerKey, inputPerMTok: top.inputPerMTok, outputPerMTok: top.outputPerMTok };
 }
 
 /**
@@ -58,7 +82,7 @@ export function priceForModel(model: string): ModelPrice | null {
  * server-side fallback attempts, whose model the request did not name.
  */
 export function priceForServedModel(served: string): ModelPrice | null {
-  const exact = priceForModel(served);
+  const exact = served.startsWith("env:") ? null : listedPriceForModel(served);
   if (exact) return exact;
   const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => {
     const id: string = PROVIDER_MODELS[k];

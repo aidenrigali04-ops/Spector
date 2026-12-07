@@ -4,11 +4,20 @@ import { CalendarCheck, ChevronLeft, ChevronRight, Copy, Flag, Gavel, Link2, Plu
 import { BOOKING, CALENDAR_EVENTS, type EventKind } from "./sample-data";
 import { Facts, InertButton, ModuleScreen, PageHeader, Panel, PillGroup } from "./shared";
 
-const KIND: Record<EventKind, { label: string; icon: LucideIcon; className: string }> = {
-  court: { label: "Court date", icon: Gavel, className: "text-foreground" },
-  deadline: { label: "Deadline", icon: Flag, className: "text-status-review-fg" },
-  meeting: { label: "Meeting", icon: Users, className: "text-primary" },
-  consultation: { label: "Consultation", icon: CalendarCheck, className: "text-status-verified-fg" },
+/*
+ * Each type's colour (the event tokens, never a status hue): the icon's colour, and on an event a 2px
+ * bar and a faint tint, so the month reads like the legend. Text stays the foreground colour.
+ */
+const KIND: Record<EventKind, { label: string; icon: LucideIcon; className: string; block: string }> = {
+  court: { label: "Court date", icon: Gavel, className: "text-event-court", block: "border-event-court bg-event-court/10" },
+  deadline: { label: "Deadline", icon: Flag, className: "text-event-deadline", block: "border-event-deadline bg-event-deadline/10" },
+  meeting: { label: "Meeting", icon: Users, className: "text-event-meeting", block: "border-event-meeting bg-event-meeting/10" },
+  consultation: {
+    label: "Consultation",
+    icon: CalendarCheck,
+    className: "text-event-consultation",
+    block: "border-event-consultation bg-event-consultation/10",
+  },
 };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -149,7 +158,12 @@ function MonthGrid() {
                 {events.map((e) => {
                   const k = KIND[e.kind];
                   return (
-                    <span key={e.title} className="flex min-w-0 flex-col gap-1 rounded-sm bg-accent p-1 text-caption" title={`${e.title} · ${e.matter}`}>
+                    <span
+                      key={e.title}
+                      data-kind={e.kind}
+                      className={cn("flex min-w-0 flex-col gap-1 rounded-sm border-l-2 p-1 text-caption", k.block)}
+                      title={`${e.title} · ${e.matter}`}
+                    >
                       <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
                         <k.icon aria-hidden className={cn("size-3 shrink-0", k.className)} />
                         <span className="sr-only">{k.label}, </span>

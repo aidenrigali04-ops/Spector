@@ -48,7 +48,7 @@ export function MeetingsScreen() {
                   {n.text}
                   {n.fromTranscript ? (
                     <span className="ml-2 inline-flex items-center gap-1 text-caption text-muted-foreground">
-                      <Sparkles aria-hidden className="size-3" />
+                      <Sparkles aria-hidden className="size-3.5" />
                       From the transcript
                     </span>
                   ) : null}
@@ -70,7 +70,7 @@ export function MeetingsScreen() {
                 />
               ))}
               <ListRow
-                lead={<Flag aria-hidden className="mt-0.5 size-4 shrink-0 text-status-review-fg" />}
+                lead={<Flag aria-hidden className="mt-0.5 size-4 shrink-0 text-event-deadline" />}
                 title={m.deadline.what}
                 detail={`Deadline · ${m.deadline.when} · Added to the calendar`}
               />

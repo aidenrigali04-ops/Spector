@@ -12,6 +12,7 @@ import { mergeNav, navItems, PLACEMENTS, type NavItem } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { FOLDED_KEY, Sidebar } from "./sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import NotFound from "@/app/not-found";
 import CheckNotFound from "@/app/checks/[id]/not-found";
 import ErrorScreen from "@/app/error";
@@ -31,6 +32,9 @@ vi.mock("@/lib/member", () => ({
     throw new Error("NEXT_REDIRECT");
   },
 }));
+
+// "What Spector checks" reads settings on the server (its retention reader pulls in the run store); here it gets fixed facts.
+vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false }) }));
 
 let wide = true;
 beforeAll(() => {
@@ -213,6 +217,72 @@ describe("folding groups", () => {
     window.localStorage.removeItem(FOLDED_KEY);
   });
 
+  it("after mount, every section's aria-expanded matches the saved state", () => {
+    forgetPersistentStateForTests();
+    window.localStorage.setItem(FOLDED_KEY, "tools,recent");
+    pathname = "/";
+    mount(<Sidebar items={PLACEMENTS as NavItem[]} recent={[]} />);
+    expect(group("Tools").getAttribute("aria-expanded")).toBe("false");
+    expect(group("Recent").getAttribute("aria-expanded")).toBe("false");
+    expect(group("Firm").getAttribute("aria-expanded")).toBe("true");
+    expect(labels()).not.toContain("Templates");
+    expect(labels()).toContain("Invoicing");
+    expect(document.querySelector("nav")!.textContent).not.toContain("Checks you run appear here");
+  });
+
+  it("a missing, empty or malformed saved value means the default", () => {
+    forgetPersistentStateForTests();
+    pathname = "/";
+    for (const bad of [null, "", "garbage", "tools,bogus"]) {
+      forgetPersistentStateForTests();
+      if (bad === null) window.localStorage.removeItem(FOLDED_KEY);
+      else window.localStorage.setItem(FOLDED_KEY, bad);
+      act(() => root?.unmount());
+      mount(<Sidebar items={PLACEMENTS as NavItem[]} recent={[]} />);
+      expect(group("Firm").getAttribute("aria-expanded")).toBe("false");
+      expect(group("Tools").getAttribute("aria-expanded")).toBe("true");
+      expect(group("Recent").getAttribute("aria-expanded")).toBe("true");
+    }
+  });
+
+  it("hydrates a saved state with no warning, and the server markup lets CSS fold it before JS", async () => {
+    forgetPersistentStateForTests();
+    const { renderToString } = await import("react-dom/server");
+    const { hydrateRoot } = await import("react-dom/client");
+    window.localStorage.setItem(FOLDED_KEY, "tools,recent");
+    pathname = "/agents";
+    const ui = <Sidebar items={PLACEMENTS as NavItem[]} recent={[]} />;
+    // What the server sends: every section's links present, the sections marked for the boot CSS.
+    const html = renderToString(ui);
+    expect(html).toContain('data-nav-section="tools"');
+    expect(html).toContain('data-nav-section="firm"');
+    expect(html).toContain('data-nav-section="recent"');
+    expect(html).toContain("Invoicing");
+    expect(html).toContain("Templates");
+
+    const host = document.createElement("div");
+    host.innerHTML = html;
+    document.body.append(host);
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args) => void errors.push(args));
+    let hydrated: Root | undefined;
+    try {
+      act(() => {
+        hydrated = hydrateRoot(host, ui);
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(group("Tools").getAttribute("aria-expanded")).toBe("false");
+    expect(group("Firm").getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector("[data-nav-pre]")).toBeNull();
+    expect(labels()).not.toContain("Templates");
+    expect(labels()).toContain("Agents");
+    expect(labels()).toContain("Invoicing");
+    act(() => hydrated?.unmount());
+  });
+
   it("the icon rail ignores folding", () => {
     window.localStorage.setItem(FOLDED_KEY, "firm");
     pathname = "/";
@@ -288,8 +358,14 @@ describe("placement pages", () => {
       expect(document.querySelector("h1")?.textContent).toBe(p.label);
       expect(document.querySelector("nav")).not.toBeNull();
       expect(document.querySelector("aside")).toBeNull();
-      // A shown screen when one exists, else the placeholder.
-      if (!MODULE_SCREENS[slug]) {
+      // A built page (Settings, What Spector checks) shows its content; a shown screen when one exists; else the placeholder.
+      if (slug === "settings") {
+        expect(document.querySelector("[data-module-placeholder]")).toBeNull();
+        expect(document.querySelectorAll('[role="radiogroup"]')).toHaveLength(2);
+      } else if (slug === "coverage") {
+        expect(document.querySelector("[data-module-placeholder]")).toBeNull();
+        expect([...document.querySelectorAll("h2")].map((h) => h.textContent)).toContain("What it checks");
+      } else if (!MODULE_SCREENS[slug]) {
         expect(placeholderRegion().textContent).toContain(MODULE_LINES[p.href]);
         expect(placeholderRegion().textContent).toContain("Not built yet.");
       }
@@ -374,8 +450,8 @@ describe("who may open a page (owner, 2026-12-06)", () => {
     expect(uses(tree, WithMember) || uses(tree, SignedIn)).toBe(false);
   });
 
-  it("draws the error screen's sidebar with the boot script too", () => {
+  it("draws the error screen's sidebar with no script tag: the root layout carries the boot scripts", () => {
     mount(<ErrorScreen error={new Error("x")} reset={() => {}} />);
-    expect([...document.querySelectorAll("script")].some((s) => s.innerHTML.includes("spector:sidebar"))).toBe(true);
+    expect(document.querySelectorAll("script")).toHaveLength(0);
   });
 });

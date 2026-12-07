@@ -412,30 +412,62 @@ describe("the add menu and suggestions", () => {
 });
 
 describe("stopping", () => {
-  it("Esc while a check runs offers to stop following it, truthfully", async () => {
+  it("Esc while a check runs offers to stop it, truthfully", async () => {
     const { onStop } = mount({ running: true });
     press("Escape");
     await flush();
     const dialog = document.querySelector('[role="alertdialog"], [role="dialog"]')!;
-    expect(dialog.textContent).toContain("Stop following this check?");
-    expect(dialog.textContent).toContain("It will finish in the background.");
-    expect(dialog.textContent).toContain("You'll find it under Recent.");
+    expect(dialog.textContent).toContain("Stop this check?");
+    expect(dialog.textContent).toContain('Citations not checked yet will be marked "Not finished". The results so far are kept.');
+    expect(dialog.textContent).not.toContain("Recent");
+    expect(dialog.textContent).not.toContain("background");
     expect(dialog.textContent).not.toMatch(/cancel/i);
-    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Stop following")!;
+    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Stop check")!;
     act(() => confirm.click());
     await flush();
     expect(onStop).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(field());
   });
 
-  it("Keep following closes the offer without stopping", async () => {
+  it("Keep checking closes the offer without stopping", async () => {
     const { onStop } = mount({ running: true });
     press("Escape");
     await flush();
-    act(() => button("Keep following")!.click());
+    act(() => button("Keep checking")!.click());
     await flush();
     expect(onStop).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("the bar's Stop check button opens the same offer, and confirming calls onStop once", async () => {
+    const { onStop } = mount({ running: true });
+    expect(button("Stop following")).toBeUndefined();
+    act(() => button("Stop check")!.click());
+    await flush();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const confirm = [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Stop check")!;
+    act(() => confirm.click());
+    await flush();
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("reads Stopping… and is off while the stop is going, then Stop check again if it failed", async () => {
+    const { rerender, onStart } = mount({ running: true, stopping: true });
+    const stopping = button("Stopping…") as HTMLButtonElement;
+    expect(stopping.disabled).toBe(true);
+    expect(button("Stop check")).toBeUndefined();
+    // Esc offers nothing while it is stopping.
+    press("Escape");
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // The stop failed: the check is still running, the control is back, and the composer is usable.
+    rerender({ running: true, stopping: false });
+    const stop = button("Stop check") as HTMLButtonElement;
+    expect(stop.disabled).toBe(false);
+    expect((field() as HTMLTextAreaElement).disabled).toBe(false);
+    type("Is this right?");
+    expect(onStart).not.toHaveBeenCalled();
+    expect((field() as HTMLTextAreaElement).value).toBe("Is this right?");
   });
 
   it("Esc does nothing special when no check is running", async () => {
@@ -465,7 +497,7 @@ describe("the scales", () => {
 describe("fix round 1", () => {
   it("names the bar's stop button for what it does", () => {
     mount({ running: true });
-    const stop = [...document.querySelectorAll("#root-none, button")].find((b) => b.textContent?.trim() === "Stop following");
+    const stop = [...document.querySelectorAll("#root-none, button")].find((b) => b.textContent?.trim() === "Stop check");
     expect(stop).toBeDefined();
     expect([...document.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Stop")).toBe(false);
   });
@@ -568,7 +600,7 @@ describe("fix round 1", () => {
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     press("Escape");
     await flush();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Stop following this check?");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Stop this check?");
   });
 
   it("Esc with the mode menu open while a check runs closes the menu only", async () => {

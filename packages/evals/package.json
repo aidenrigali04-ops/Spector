@@ -12,10 +12,12 @@
     "test": "vitest run",
     "evals": "tsx --conditions=react-server src/cli.ts",
     "evals:live": "tsx --conditions=react-server src/cli.ts --live",
+    "evals:preflight": "tsx --conditions=react-server src/preflight-cli.ts",
     "datasets:build": "tsx scripts/build-datasets.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "spend:status": "tsx --conditions=react-server scripts/spend.ts status",
     "spend:reset": "tsx --conditions=react-server scripts/spend.ts reset",
+    "spend:set-cap": "tsx --conditions=react-server scripts/spend.ts set-cap",
     "spend:estimate": "tsx --conditions=react-server scripts/spend.ts estimate"
   },
   "dependencies": {

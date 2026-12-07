@@ -17,10 +17,11 @@ export const MAX_CHIPS = 1;
 export const ANSWERS_NOT_OPEN_COPY = "Answers aren't open yet. Spector can check the citations in a brief.";
 export const NEED_DOCUMENT_COPY = "Add a file or paste a brief to check.";
 export const NOTHING_TO_SEND_COPY = "Type a message, paste a brief or add a file to send.";
-export const STOP_TITLE = "Stop following this check?";
-export const STOP_DESCRIPTION = "It will finish in the background.";
-export const STOP_RECENT_COPY = "You'll find it under Recent.";
-export const STOP_LABEL = "Stop following";
+export const STOP_TITLE = "Stop this check?";
+export const STOP_DESCRIPTION = 'Citations not checked yet will be marked "Not finished". The results so far are kept.';
+export const STOP_KEEP_LABEL = "Keep checking";
+export const STOP_LABEL = "Stop check";
+export const STOP_ONGOING_LABEL = "Stopping…";
 /** Shown while a document is attached and the input has text: only the document is checked. */
 export const TYPED_TEXT_NOT_SENT_COPY = "Typed text isn't sent with a document yet. Spector checks the document's citations.";
 

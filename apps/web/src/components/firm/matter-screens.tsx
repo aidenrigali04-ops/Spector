@@ -1,5 +1,5 @@
 import "server-only";
-import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFirmPeople, listMatters } from "@spector/db";
+import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFacts, listFirmPeople, listMatters } from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
@@ -8,13 +8,17 @@ import { Button } from "@/components/ui/button";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
+import { matterChecks } from "@/lib/matter-checks";
+import { CheckRows } from "@/components/history/history-list";
 import { AccessForm } from "./access-form";
 import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
+import { FactSheet } from "./fact-sheet";
 import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
 import { MatterForm } from "./matter-form";
 import { MatterList } from "./matter-list";
-import { personName, TeamPanel, type TeamRow } from "./team-panel";
+import { personName } from "./person-name";
+import { TeamPanel, type TeamRow } from "./team-panel";
 
 /**
  * The Matters screens, for the pages under app/matters. Each reads as the signed-in member; a matter the
@@ -67,16 +71,18 @@ export async function MatterScreen({ id }: { id: string }) {
   const loaded = await tryLoad(async () => {
     const matter = await getMatter(db, member, id);
     if (!matter) return null;
-    const [activity, people] = await Promise.all([
+    const [activity, people, facts, checks] = await Promise.all([
       listActivity(db, member, matter.id, 50),
       matter.canManage ? listFirmPeople(db, member) : Promise.resolve([]),
+      listFacts(db, member, matter.id),
+      matterChecks(db, member, matter.id),
     ]);
-    return { matter, activity, people };
+    return { matter, activity, people, facts, checks };
   });
   if (!loaded.ok) return <MatterLoadError />;
   // Walled, missing or a bad id: the same not-found.
   if (!loaded.value) notFound();
-  const { matter, activity, people } = loaded.value;
+  const { matter, activity, people, facts, checks } = loaded.value;
   const onTeam = new Set(matter.team.map((t) => t.userId));
   const team: TeamRow[] = matter.team.map((t) => ({
     ...(matter.canManage ? { id: t.userId } : {}),
@@ -99,9 +105,13 @@ export async function MatterScreen({ id }: { id: string }) {
             </span>
           }
         />
+        <FactSheet
+          matterId={matter.id}
+          facts={facts.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.value, sourceQuote: f.sourceQuote }))}
+        />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>
-          <p className="text-body">No checks filed yet.</p>
+          {checks.length === 0 ? <p className="text-body">No checks filed yet.</p> : <CheckRows checks={checks} showMatter={false} />}
         </section>
         <section aria-labelledby="matter-team" className="flex flex-col gap-3">
           <SectionHeading id="matter-team">Team</SectionHeading>

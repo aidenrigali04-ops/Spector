@@ -218,6 +218,41 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - On a narrow window (about 1024px) Invoicing's Work column wraps to three lines.
 - The sidebar has no Search, Help, Language or Usage: nothing exists behind them yet.
 
+### Free dashboard and sign-in (2026-12-06)
+- Two first checks started at the same moment by one visitor can leave one row with no owner.
+- The visitor cookie is never re-issued, so a visitor's history is lost after 30 days.
+- On a shared computer, the next person to sign in claims the previous visitor's checks.
+- The sign-up page has no "Local testing" list of sample accounts.
+- Session tokens carry no type claim.
+- The daily cap on checks is counted per server, not across servers.
+
+### Settings
+- The theme radios show the default for one frame before the saved choice.
+- A second open tab keeps the old theme until it reloads.
+- The design page's theme toggle always starts at "system".
+- The 44px touch-target test checks a class name, not a measured size.
+- A stale line for `/settings` is left in the module list.
+
+### Delete, retention and stop
+- A lone check whose run data has vanished answers 503 on delete until another run exists; the same if the run-data folder is moved.
+- Stop: calls to the treatment classifier that were already sent together are not recalled.
+- Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
+- Three failed status reads in a row end a running check (fails closed).
+- Stop has not been exercised in a live browser; it needs `SPECTOR_FIXTURE_DELAY_MS` on the preview server.
+- Only the person who ran a check can stop, delete or file it; matter leads cannot yet.
+- A running check filed to a matter can read "Checking" for teammates until its author opens it.
+
+### Spend ledger
+- A microsecond window exists between reading and writing the ledger file on one machine.
+- A damaged ledger refuses every live call until the owner resets it.
+- The second model family is priced at the top rate until its id is in the price table.
+- The deployed app refuses all live calls until the ledger has a shared store.
+
+### Look
+- The sidebar is still 256px wide.
+- In sample mode, chat sources read "Needs review".
+- Invoicing keeps a red "Overdue" and an amber "Waiting for approval" label, outside the rule that status colours are for verification results.
+
 ## Not started
 
 Left from the plans in progress:
@@ -239,7 +274,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 ## Owed by the owner
 
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
-- A go-ahead right before each paid run starts (approved 2026-12-06 at a $30 total cap: live checks on real briefs and the accuracy sample; chat stays on recorded samples).
+- A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
 - First customers, practice areas and launch states.
 - One licensed attorney to review templates, test labels and site pages.
 - A trademark search on the name.

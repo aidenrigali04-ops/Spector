@@ -6,13 +6,43 @@
  * `pnpm evals:live`: the same against real sources and models. It refuses to start unless the owner has
  * approved the run in chat (EVALS_LIVE_CONFIRMED=yes), SPECTOR_SPEND_CAP_USD is set and the estimate fits under it
  * (docs/runbooks/paid-runs.md). Every model call goes through the spend ledger; at the cap the run stops with a partial report.
- * Options: `--sample N` (a fixed sample of N cases), `--category <name>`.
+ * Options: `--sample N` (a fixed sample of N cases), `--balanced` (with --sample: reviewed cases spread across
+ * categories and expected outcomes; `--seed <s>`), `--category <name>`.
+ *
+ * A live run first runs the free preflight (preflight.ts) and refuses to start if any line fails. It saves every
+ * finished case, model answer and source response to `runs/<run-id>/` (run-store.ts) as it goes, so a stop by the
+ * cap, an error or Ctrl-C loses nothing paid for; `--resume <run-id>` finishes the same sample without re-running a
+ * finished case, and `--replay <run-id>` re-runs a saved live run from its recordings, free.
  */
-import { defaultSpendLedger, ModelRouter, type SpendLedger } from "@spector/brain";
+import {
+  AnthropicModel,
+  GeminiModel,
+  ModelRouter,
+  parseSpendCap,
+  runCiteCheck,
+  spendFileFromEnv,
+  type SpendLedger,
+} from "@spector/brain";
 import { MemoryCache } from "@spector/sources";
-import { fixedSample, loadAll } from "./datasets";
+import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
-import { liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
+import { estimateLiveCost, liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
+import { caseRecord, liveReport, renderLiveMarkdown, type Issue } from "./live-report";
+import { formatPreflight, preflight, realPreflightDeps } from "./preflight";
+import {
+  casesHash,
+  collectIssues,
+  meteredModel,
+  newRunId,
+  observedVerify,
+  ObservedLedger,
+  RecordedModel,
+  RunFolder,
+  RUNS_DIR,
+  SourceRecorder,
+  type MeteredModel,
+} from "./run-store";
+import { describeSample, parseSelection, selectCases } from "./sample";
 import type { RunMode } from "./metrics";
 import { DATASETS_DIR } from "./datasets";
 import {
@@ -53,27 +83,106 @@ for (const d of [...citeCheck, ...behavior]) {
 }
 if (datasetErrors.length > 0) console.error(`\n${datasetErrors.length} dataset error(s):\n${datasetErrors.join("\n")}`);
 
-let cases: CiteCheckCase[] = citeCheck.flatMap((d) => d.cases);
-const category = option("--category");
-if (category) cases = cases.filter((c) => c.category === category);
-const sample = option("--sample");
-if (sample) cases = fixedSample(cases, Number(sample));
+const allCases: CiteCheckCase[] = citeCheck.flatMap((d) => d.cases);
+const resumeId = option("--resume");
+const replayId = option("--replay");
+let selection;
+try {
+  selection = parseSelection(args);
+} catch (err) {
+  console.error((err as Error).message);
+  process.exit(1);
+}
+/** A saved live run (resume or replay): its sample, in its order. */
+const savedRun = resumeId ?? replayId ? RunFolder.open(RUNS_DIR, (resumeId ?? replayId)!) : null;
+if (resumeId && mode !== "live") {
+  console.error("--resume continues a live run: use it with --live (pnpm evals:live --resume <run-id>).");
+  process.exit(1);
+}
+let cases: CiteCheckCase[];
+if (savedRun) {
+  const byId = new Map(allCases.map((c) => [c.id, c]));
+  const missing = savedRun.meta.caseIds.filter((id) => !byId.has(id));
+  if (missing.length > 0) {
+    console.error(`Run ${savedRun.meta.runId} names cases the datasets no longer hold: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+  cases = savedRun.meta.caseIds.map((id) => byId.get(id)!);
+} else {
+  cases = selectCases(allCases, selection);
+}
 /** A filtered run never replaces `latest.*` and isn't compared against it. */
-const filtered = category !== undefined || sample !== undefined;
+const filtered = selection.category !== undefined || selection.sample !== undefined || savedRun !== null;
+
+if (selection.balanced || mode === "live" || savedRun) {
+  // The sample, before any call.
+  console.log(`\nSample: ${cases.length} cases${selection.balanced ? ` (balanced, seed "${selection.seed}", up to ${selection.provisional} provisional)` : ""}.`);
+  console.log(describeSample(cases).join("\n"));
+}
+
+if (replayId && savedRun) await replay(savedRun, cases);
 
 const controlLoaded = loadControlIds(`${DATASETS_DIR}positive-control.json`);
 const control: ControlIds | null = controlLoaded.ids;
 
 let live: Parameters<typeof runCases>[2]["live"];
 let ledger: SpendLedger | null = null;
+let run: RunFolder | null = null;
+let recorder: SourceRecorder | null = null;
+/** The cases this invocation runs: on a resume, only the ones not finished. */
+let toRun = cases;
 if (mode === "live") {
-  // Every live model call reserves its worst case in the shared spend ledger first (SPECTOR_SPEND_CAP_USD).
-  ledger = defaultSpendLedger();
+  if (process.env.EVALS_LIVE_CONFIRMED !== "yes") {
+    console.error('\nRefusing to start the live run: EVALS_LIVE_CONFIRMED is not "yes". A live run needs the owner\'s approval in chat first.');
+    process.exit(1);
+  }
+  if (savedRun) {
+    run = savedRun;
+    // One process per run, and the same cases it began with: otherwise a case could be paid for twice, or change.
+    const changed = run.changedSince(cases, allCases);
+    if (changed) {
+      console.error(`\nRefusing to resume run ${run.meta.runId}: ${changed}.`);
+      process.exit(1);
+    }
+    try {
+      run.lock();
+    } catch (err) {
+      console.error(`\nRefusing to resume: ${(err as Error).message}`);
+      process.exit(1);
+    }
+    process.on("exit", () => run?.unlock());
+    const unreadable = run.unreadableLines();
+    if (unreadable > 0) console.error(`${unreadable} unreadable line(s) in the run's records were skipped; those cases count as unfinished.`);
+    const retryErrors = !args.includes("--no-retry-errors");
+    const left = new Set(run.remaining({ retryErrors }));
+    toRun = cases.filter((c) => left.has(c.id));
+    const retried = run.notScored().filter((r) => left.has(r.caseId)).length;
+    console.log(
+      `Resuming run ${run.meta.runId}: ${cases.length - toRun.length} of ${cases.length} cases done, ${toRun.length} to run` +
+        (retryErrors ? ` (${retried} of them not scored before; --no-retry-errors skips those).` : " (not-scored cases skipped)."),
+    );
+  }
+  // The free preflight: every line must pass before anything is paid for.
+  const checked = await preflight(toRun, realPreflightDeps());
+  console.log(`\nPreflight:\n${formatPreflight(checked.lines)}`);
+  if (!checked.ok) {
+    console.error("\nRefusing to start the live run: a preflight check failed.");
+    process.exit(1);
+  }
+  // Every live model call reserves its worst case in the shared spend ledger first (SPECTOR_SPEND_CAP_USD). The
+  // observed ledger is the same ledger; it also tells each case what its calls settled.
+  ledger = new ObservedLedger({ file: spendFileFromEnv(), capUsd: parseSpendCap(process.env.SPECTOR_SPEND_CAP_USD) });
   const spend = await ledger.status();
-  const allowed = liveRunAllowed(cases, process.env, spend);
-  const cap = spend.capUsd === null ? "not set" : `$${spend.capUsd.toFixed(2)}`;
-  console.log(`\nSpend cap ${cap}: $${spend.spentUsd.toFixed(2)} spent, $${spend.reservedUsd.toFixed(2)} reserved, $${spend.remainingUsd.toFixed(2)} remaining.`);
-  console.log(`Live run: ${cases.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} (room for this run $${allowed.budgetUsd.toFixed(2)}).`);
+  const allowed = liveRunAllowed(toRun, process.env, spend);
+  const usd = (n: number | null) => (n === null ? "not set" : `$${n.toFixed(2)}`);
+  console.log(
+    `\nSpend cap ${usd(spend.capUsd)} (stored ${usd(spend.storedCapUsd)}, SPECTOR_SPEND_CAP_USD ${usd(spend.envCapUsd)}): ` +
+      `$${spend.spentUsd.toFixed(2)} spent, $${spend.reservedUsd.toFixed(2)} reserved, $${spend.remainingUsd.toFixed(2)} remaining.`,
+  );
+  const high = estimateLiveCost(toRun, "high");
+  console.log(
+    `Live run: ${toRun.length} cases. Estimated cost $${allowed.estimate.usd.toFixed(2)} low, $${high.usd.toFixed(2)} high (room for this run $${allowed.budgetUsd.toFixed(2)}).`,
+  );
   console.log(`Estimated CourtListener requests: ${allowed.estimate.courtListenerRequests}.`);
   for (const l of allowed.estimate.breakdown) {
     console.log(`  ${l.role} (${l.tier} tier): ${l.calls} calls, ~${l.inputTokens} in / ~${l.outputTokens} out tokens, $${l.usd.toFixed(2)}${l.note ? ` [${l.note}]` : ""}`);
@@ -82,26 +191,153 @@ if (mode === "live") {
     console.error(`\nRefusing to start the live run:\n- ${allowed.reasons.join("\n- ")}`);
     process.exit(1);
   }
+  if (!run) {
+    run = RunFolder.create(RUNS_DIR, {
+      runId: newRunId(),
+      caseIds: cases.map((c) => c.id),
+      selection,
+      today: new Date().toISOString().slice(0, 10),
+      sampleHash: casesHash(cases),
+      datasetHash: casesHash(allCases),
+    });
+    run.lock();
+    process.on("exit", () => run?.unlock());
+  }
+  console.log(`Run folder: ${run.dir}`);
+  recorder = new SourceRecorder(run.sourcesDir, fetch);
   const token = process.env.COURTLISTENER_API_TOKEN?.trim();
   live = {
-    model: new ModelRouter(),
-    sources: { fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
+    model: new ModelRouter({ anthropic: new AnthropicModel(undefined, ledger), google: new GeminiModel(undefined, ledger) }),
+    sources: { fetch: recorder.fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
   };
 }
 
+/** Each live case's metered model, by case id (saved as the case finishes, or as unfinished at a stop). */
+const meters = new Map<string, MeteredModel>();
+
+/** Ctrl-C: the first stops new cases (cases in flight finish and are saved); a second exits at once. */
+let interrupted: string | null = null;
+/** The reader service of this invocation, stopped even on a second Ctrl-C. */
+let activeVerify: Awaited<ReturnType<typeof startVerifyServer>> | null = null;
+if (mode === "live") {
+  process.on("SIGINT", async () => {
+    if (interrupted) {
+      await activeVerify?.stop().catch(() => undefined);
+      saveUnfinished("stopped by Ctrl-C");
+      writeLiveReport("stopped by Ctrl-C (twice: cases in flight were not saved)");
+      process.exit(130);
+    }
+    interrupted = "stopped by Ctrl-C";
+    console.error("\nCtrl-C: no new case will start; cases in flight finish and are saved. Press Ctrl-C again to quit now.");
+  });
+}
+
+/** The live report from every finished case in the run folder (this invocation's and earlier ones'). */
+function writeLiveReport(stoppedReason: string | null): void {
+  if (!run) return;
+  const report = liveReport({
+    runId: run.meta.runId,
+    records: [...run.finished(), ...run.notScored()],
+    sample: cases,
+    stoppedReason,
+    extraSpend: { earlierAttemptsUsd: run.earlierAttemptsUsd(), partlyDoneUsd: run.unfinishedUsd(), partlyDoneIds: run.unfinishedIds() },
+  });
+  run.writeReport(report, renderLiveMarkdown(report));
+  console.log(
+    `\nLive report (${report.partial ? `PARTIAL: ${report.summary.scored} of ${report.total} cases scored` : `all ${report.total} cases`}): ${run.dir}/report.md` +
+      `\n  All spend $${report.summary.cost.allUsd.toFixed(2)}; estimate for the ${report.summary.estimate.cases} cases started $${report.summary.estimate.lowUsd.toFixed(2)} low, $${report.summary.estimate.highUsd.toFixed(2)} high (${report.summary.estimate.verdict}).`,
+  );
+}
+
+/** `--replay <run-id>`: the saved run again, from its recorded sources and model answers. Free; no ledger. */
+async function replay(saved: RunFolder, sample: CiteCheckCase[]): Promise<never> {
+  const done = new Map(saved.finished().map((r) => [r.caseId, r]));
+  const replayed = sample.filter((c) => done.has(c.id));
+  const calls = saved.modelCalls();
+  const models = new Map<string, RecordedModel>();
+  const server = await startVerifyServer();
+  const missed: string[] = [];
+  const records: ReturnType<typeof caseRecord>[] = [];
+  try {
+    await runCases(replayed, "fixtures", {
+      verify: evalVerifyClient(server.url),
+      fixtures: loadFixtureStore(saved.sourcesDir),
+      today: saved.meta.today,
+      misses: missed,
+      modelFor: (c) => {
+        const m = new RecordedModel(calls.filter((x) => x.caseId === c.id));
+        models.set(c.id, m);
+        return m;
+      },
+      onCase: ({ kase, outcome, events, startedAt, ms }) => {
+        records.push(caseRecord({ kase, outcome, events, stages: {}, startedAt, ms }));
+      },
+    });
+  } finally {
+    await server.stop();
+  }
+  const same = records.filter((r) => done.get(r.caseId)?.actualBadge === r.actualBadge).length;
+  const report = liveReport({ runId: `${saved.meta.runId} (replay)`, records, sample: replayed });
+  saved.writeReport(report, renderLiveMarkdown(report), "replay");
+  const unanswered = [...models.values()].reduce((n, m) => n + m.misses, 0);
+  console.log(`\nReplayed ${records.length} saved cases free: ${same} of ${records.length} got the badge the live run got.`);
+  if (unanswered > 0 || missed.length > 0) console.log(`  ${unanswered} model request(s) and ${new Set(missed).size} source request(s) had no recording.`);
+  console.log(`Replay report: ${saved.dir}/replay/report.md`);
+  process.exit(0);
+}
+
 const verifyServer = await startVerifyServer();
+activeVerify = verifyServer;
+/** Live: what failed while each case ran (an outage, a model or reader error), by run id. */
+const caseIssues = new Map<string, Issue[]>();
 const misses: string[] = [];
 const stopped: string[] = [];
-const nextCaseUsd = perCaseEstimate(cases);
+const nextCaseUsd = perCaseEstimate(toRun);
 const started = Date.now();
-let outcomes;
+let outcomes: Awaited<ReturnType<typeof runCases>>;
+/** Cases that made model calls but did not finish: their spend and answers are kept, the case is not scored. */
+function saveUnfinished(reason: string): void {
+  if (!run) return;
+  const finished = new Set(run.finished().map((r) => r.caseId));
+  for (const [id, m] of meters) {
+    if (finished.has(id) || m.calls.length + Object.keys(m.stages).length === 0) continue;
+    run.appendModelCalls(m.calls);
+    run.appendUnfinished({ caseId: id, reason, stages: m.stages, usd: Object.values(m.stages).reduce((n, s) => n + s.usd, 0) });
+  }
+  meters.clear();
+}
+const spendStop = ledger ? spendStopBefore(() => ledger!.statusSync(), nextCaseUsd) : null;
 try {
-  outcomes = await runCases(cases, mode, {
-    verify: evalVerifyClient(verifyServer.url),
-    ...(mode === "fixtures" ? { fixtures: loadFixtureStore() } : { live, concurrency: 2 }),
+  outcomes = await runCases(toRun, mode, {
+    verify: run ? observedVerify(evalVerifyClient(verifyServer.url)) : evalVerifyClient(verifyServer.url),
+    ...(mode === "fixtures" ? { fixtures: loadFixtureStore() } : { live, concurrency: 2, ...(run ? { today: run.meta.today } : {}) }),
     misses,
     stopped,
-    ...(ledger ? { stopBefore: spendStopBefore(() => ledger!.statusSync(), nextCaseUsd) } : {}),
+    ...(spendStop ? { stopBefore: () => interrupted ?? spendStop() } : {}),
+    ...(run
+      ? {
+          run: async (input: { runId: string; documentName: string; text: string }, deps: Parameters<typeof runCiteCheck>[1]) => {
+            const list: Issue[] = [];
+            caseIssues.set(input.runId, list);
+            return (await collectIssues(() => runCiteCheck(input, deps, []), list)).value;
+          },
+          wrapModel: (c: CiteCheckCase, inner: Parameters<typeof meteredModel>[1]) => {
+            const m = meteredModel(c.id, inner);
+            meters.set(c.id, m);
+            return m;
+          },
+          // Saved as each case finishes: its answers and sources first, then the line that marks it finished.
+          onCase: ({ kase, outcome, events, startedAt, ms }: Parameters<NonNullable<Parameters<typeof runCases>[2]["onCase"]>>[0]) => {
+            const meter = meters.get(kase.id);
+            run!.appendModelCalls(meter?.calls ?? []);
+            recorder?.flush();
+            const issues = caseIssues.get(`eval-${kase.id}`) ?? [];
+            // A case not scored (an outage, an error) goes to notscored.jsonl, and resume runs it again.
+            const attempt = run!.attempts(kase.id) + 1;
+            run!.append(caseRecord({ kase, outcome, events, stages: meter?.stages ?? {}, startedAt, ms, issues, attempt }));
+          },
+        }
+      : {}),
     onProgress: (done, total) => {
       if (ledger) {
         const s = ledger.statusSync();
@@ -111,14 +347,36 @@ try {
       if (done % 100 === 0 || done === total) console.log(`  ${done}/${total} cases`);
     },
   });
-} finally {
+} catch (err) {
+  // Everything finished so far is already saved; the report says the run is partial.
   await verifyServer.stop();
+  if (run) {
+    saveUnfinished("stopped by an error");
+    recorder?.flush();
+    writeLiveReport(`stopped by an error (${err instanceof Error ? err.name : "unknown"})`);
+  }
+  throw err;
 }
-console.log(`Ran ${outcomes.length} of ${cases.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
+await verifyServer.stop();
+console.log(`Ran ${outcomes.length} of ${toRun.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
 if (ledger) {
   const s = await ledger.status();
   console.log(`Spend ledger: $${s.spentUsd.toFixed(2)} spent over ${s.calls} model calls in total, $${s.remainingUsd.toFixed(2)} left under the cap.`);
 }
+
+if (run) {
+  saveUnfinished(stopped[0] ?? "stopped early");
+  recorder?.flush();
+  writeLiveReport(stopped[0] ?? (outcomes.length < toRun.length ? "stopped early" : null));
+  // The gate report covers every scored case of the run, earlier invocations' included.
+  outcomes = run.finished().map((r) => r.outcome);
+}
+
+/** Live: sample cases with a not-scored result and no scored one, for the gate report. */
+const notScoredList = run
+  ? run.notScored().map((r) => ({ caseId: r.caseId, reason: r.notScoredReason ?? "not scored", counted: r.counted }))
+  : [];
+const notRunCount = cases.length - outcomes.length - notScoredList.length;
 
 const report = buildReport({
   outcomes,
@@ -136,7 +394,8 @@ const report = buildReport({
         }),
       }
     : {}),
-  ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${cases.length - outcomes.length} case(s) not run` } : {}),
+  ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${notRunCount} case(s) not run, ${notScoredList.length} not scored` } : {}),
+  ...(notScoredList.length > 0 ? { notScored: notScoredList } : {}),
 });
 const dir = reportDir(mode, filtered);
 // Only a full run is compared with (and may replace) the stored report.

@@ -58,7 +58,8 @@ beforeAll(async () => {
 const { MatterList } = await import("./matter-list");
 const { MatterForm } = await import("./matter-form");
 const { ActivityList } = await import("./activity-list");
-const { personName, TeamPanel } = await import("./team-panel");
+const { TeamPanel } = await import("./team-panel");
+const { personName } = await import("./person-name");
 const { MattersScreen, MatterScreen, NewMatterScreen, MattersLoading, MatterLoading, MatterNotFound } = await import("./matter-screens");
 const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/matters/actions");
 
@@ -195,7 +196,7 @@ describe("New matter", () => {
 });
 
 describe("Matter page", () => {
-  it("shows the client, the access, and Checks, Team and Activity in that order", async () => {
+  it("shows the client, the access, and Fact sheet, Checks, Team and Activity in that order", async () => {
     const html = renderToString(await MatterScreen({ id: SEED.matters.contractDispute }));
     expect(html).toContain("Bellhaven contract dispute</h1>");
     // The shared inner-page container, with the client and access as its intro.
@@ -203,10 +204,11 @@ describe("Matter page", () => {
     expect(html.match(/data-page-intro=""/g)).toHaveLength(1);
     expect(html).toContain(`href="/clients/${SEED.clients.bellhaven}"`);
     expect(html).toContain("Open to firm");
-    const order = [">Checks<", ">Team<", ">Activity<"].map((h) => html.indexOf(h));
+    const order = [">Fact sheet<", ">Checks<", ">Team<", ">Activity<"].map((h) => html.indexOf(h));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain("No checks filed yet.");
+    expect(html).toContain("No facts yet. Spector suggests facts from documents you ask about.");
     expect(html).toContain("Dana Okafor created this matter (Open to firm)");
     expect(html).toMatch(/Dec|Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov/);
   });
@@ -256,6 +258,35 @@ describe("Matter page", () => {
       <TeamPanel matterId={SEED.matters.contractDispute} team={[]} candidates={[]} canManage initialError="A matter needs at least one lead." />,
     );
     expect(html).toContain("A matter needs at least one lead.");
+  });
+});
+
+describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
+  it("lists the matter's facts and its filed checks with History's row; a colleague's check has no Delete", async () => {
+    const { addCheckRun, addFact, fileCheck, settleCheckRun } = await import("@spector/db");
+    const { localDbFromEnv } = await import("@/lib/local-db");
+    const db = (await localDbFromEnv(process.env))!;
+    const matter = SEED.matters.contractDispute;
+    expect(await addFact(db, DANA, matter, { kind: "court", label: "Court", value: "S.D.N.Y." })).toBe("ok");
+    await addCheckRun(db, SAM, { runRef: "run_filed_sam", documentName: "Reply brief.docx", mode: "quick", pasted: false, startedAt: "2026-12-06T10:00:00.000Z" });
+    await settleCheckRun(db, SAM, "run_filed_sam", {
+      state: "finished",
+      finishedAt: "2026-12-06T10:01:00.000Z",
+      counts: { Verified: 2, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 },
+      summary: "2 citations: 2 verified",
+    });
+    expect(await fileCheck(db, SAM, "run_filed_sam", matter)).toBe("ok");
+    me = DANA;
+    const html = renderToString(await MatterScreen({ id: matter }));
+    expect(html).not.toContain("No facts yet.");
+    expect(html).toContain('aria-label="Delete Court"');
+    expect(html).toContain("S.D.N.Y.");
+    expect(html).not.toContain("No checks filed yet.");
+    expect(html).toContain('href="/checks/run_filed_sam"');
+    expect(html).toContain("Reply brief.docx");
+    expect(html).not.toContain('aria-label="Delete Reply brief.docx"');
+    // The matter's own page doesn't repeat which matter each check is on.
+    expect(html).not.toContain("Filed to Bellhaven contract dispute");
   });
 });
 

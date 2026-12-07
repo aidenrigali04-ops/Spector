@@ -1,10 +1,20 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { FIXED_ROLES } from "../profiles";
 import type { SpendLedger } from "../spend/ledger";
 import { estimateInputTokens, meteredCall } from "../spend/meter";
-import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import { BrainError, statusText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
+
+/**
+ * The production client. `@google/genai` 3.7.0 retries only when `httpOptions.retryOptions` is given (its
+ * apiCall makes one attempt otherwise), so none is given. Its automatic continuation is turned off per request
+ * (`config.automaticContinuation: false`, honored for calls without tools). One metered call is one request.
+ */
+export function createGeminiClient(opts: { apiKey?: string } = {}): GoogleGenAI {
+  return new GoogleGenAI({ apiKey: opts.apiKey ?? process.env.GEMINI_API_KEY });
+}
 
 /**
  * The SDK does not say whether thinking counts inside maxOutputTokens, so the reservation adds a thinking
@@ -22,7 +32,7 @@ export class GeminiModel implements StructuredModel {
 
   /** Every request goes through the spend ledger (`spend`, else the process ledger), as in AnthropicModel. */
   constructor(client?: Pick<GoogleGenAI, "models">, spend?: SpendLedger) {
-    const c = client ?? new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    const c = client ?? createGeminiClient();
     this.#generate = c.models.generateContent.bind(c.models);
     this.#spend = spend;
   }
@@ -38,6 +48,7 @@ export class GeminiModel implements StructuredModel {
         this.#spend,
         {
           model: req.binding.model,
+          resolvedModel: model,
           estimate: {
             inputTokens: estimateInputTokens(req),
             outputTokens: maxTokens * (1 + THINKING_ALLOWANCE_FACTOR),
@@ -55,6 +66,9 @@ export class GeminiModel implements StructuredModel {
               responseMimeType: "application/json",
               responseJsonSchema: z.toJSONSchema(req.schema),
               maxOutputTokens: maxTokens,
+              // The SDK otherwise re-sends the request while the answer carries a continuation token (one billed
+              // request per hop, unbounded). One metered call must be exactly one billed request.
+              automaticContinuation: false,
               abortSignal: req.signal,
             },
           }),
@@ -106,4 +120,34 @@ export function resolveModelId(model: string): string {
   const value = process.env[name];
   if (!value) throw new BrainError(`${name} is not set`, "config");
   return value;
+}
+
+/**
+ * The evals preflight's credential check, unbilled: `models.list` and `models.get` read model metadata and
+ * generate nothing. It checks the key is accepted and the auditor model (GEMINI_AUDITOR_MODEL) is available to
+ * it. The answer names no key and no model id.
+ */
+export async function checkGeminiAccess(
+  opts: { env?: Record<string, string | undefined>; client?: Pick<GoogleGenAI, "models"> } = {},
+): Promise<AccessCheck> {
+  const env = opts.env ?? process.env;
+  const key = env.GEMINI_API_KEY?.trim();
+  if (!opts.client && !key) return { ok: false, detail: "the API key is not set" };
+  const ref = FIXED_ROLES.auditor.model;
+  const model = ref.startsWith("env:") ? env[ref.slice(4)]?.trim() : ref;
+  if (!model) return { ok: false, detail: "the auditor model id is not set" };
+  const c = opts.client ?? createGeminiClient(key ? { apiKey: key } : {});
+  const list = c.models.list.bind(c.models);
+  const get = c.models.get.bind(c.models);
+  try {
+    await list({ config: { pageSize: 1 } });
+  } catch (err) {
+    return { ok: false, detail: `the key was not accepted (${statusText(err)})` };
+  }
+  try {
+    await get({ model });
+  } catch (err) {
+    return { ok: false, detail: `the key is accepted, but the auditor model is not available to it (${statusText(err)})` };
+  }
+  return { ok: true, detail: "the key is accepted; the auditor model is available" };
 }

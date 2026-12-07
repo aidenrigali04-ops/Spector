@@ -42,6 +42,22 @@ export interface RunCasesOptions {
    */
   stopBefore?: () => string | null;
   stopped?: string[];
+  /** Live mode: wraps the case's model (inside the spend watch), e.g. to meter and record its calls. */
+  wrapModel?: (c: CiteCheckCase, model: StructuredModel) => StructuredModel;
+  /** Fixture mode: the case's model instead of the construction's (a recorded live run replayed). */
+  modelFor?: (c: CiteCheckCase) => StructuredModel;
+  /** Called as each scored case finishes (never for a case stopped at the cap). Awaited before the next case. */
+  onCase?: (info: CaseFinished) => void | Promise<void>;
+}
+
+export interface CaseFinished {
+  kase: CiteCheckCase;
+  index: number;
+  outcome: CiteCheckOutcome;
+  /** The run's events; empty when the pipeline threw. */
+  events: RunEvent[];
+  startedAt: string;
+  ms: number;
 }
 
 /** Quote text compared as the reader sees it: curly quotes and dashes plain, whitespace collapsed, case ignored. */
@@ -162,7 +178,7 @@ function depsFor(
       ...common,
       // Nothing is waited for in fixture runs: a rate limit can't happen, and if it did it would be final.
       treatmentWaitCapSeconds: 0,
-      model: new FixtureModel(c),
+      model: opts.modelFor?.(c) ?? new FixtureModel(c),
       sources: { fetch: fixtureFetch.fetch as typeof fetch, cache: new MemoryCache(), courtListenerToken: FIXTURE_TOKEN },
     };
   }
@@ -190,10 +206,14 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
         halted = stop;
         break;
       }
-      const watch = mode === "live" && opts.live ? new SpendWatch(opts.live.model) : null;
+      const watch =
+        mode === "live" && opts.live ? new SpendWatch(opts.wrapModel ? opts.wrapModel(c, opts.live.model) : opts.live.model) : null;
       let outcome: CiteCheckOutcome;
+      let events: RunEvent[] = [];
+      const startedAt = new Date().toISOString();
+      const t0 = performance.now();
       try {
-        const events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch, watch));
+        events = await run({ runId: `eval-${c.id}`, documentName: `${c.id}.txt`, text: briefFor(c) }, depsFor(c, mode, opts, fixtureFetch, watch));
         outcome = outcomeFor(c, events);
       } catch (err) {
         if (err instanceof SpendRefusal && watch) watch.refusal ??= err;
@@ -213,6 +233,7 @@ export async function runCases(cases: readonly CiteCheckCase[], mode: RunMode, o
         break;
       }
       outcomes[i] = outcome;
+      await opts.onCase?.({ kase: c, index: i, outcome, events, startedAt, ms: Math.round(performance.now() - t0) });
       opts.onProgress?.(++done, cases.length);
     }
   };

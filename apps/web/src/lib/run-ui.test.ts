@@ -236,6 +236,32 @@ describe("runAnnouncement", () => {
   });
 });
 
+describe("a stopped run", () => {
+  const stopped = reduceRun([...RUNNING, ...log([{ type: "run_stopped" }]).map((e) => ({ ...e, seq: 99 }))]);
+  const ENDED: LiveState = { connection: "closed", ended: "finished" };
+
+  it("is over without finishing, in any connection state", () => {
+    expect(stopped.status).toBe("stopped");
+    expect(isIncomplete(stopped, OPEN)).toBe(true);
+    expect(runPhase(stopped, OPEN)).toBe("incomplete");
+    expect(runPhase(stopped, ENDED)).toBe("incomplete");
+  });
+
+  it("says plainly that the person stopped it, and offers a restart", () => {
+    expect(runProblem(stopped, ENDED)).toEqual({
+      title: "Stopped",
+      detail: 'You stopped this check. The results so far are kept, marked "Not finished".',
+      action: "restart",
+    });
+    expect(runProblem(stopped, OPEN)?.title).toBe("Stopped");
+  });
+
+  it("announces 'Check stopped' and reads 'Stopped' in the status", () => {
+    expect(runAnnouncement(stopped, "live", ENDED)).toBe("Check stopped");
+    expect(runStatusText(stopped, "live", ENDED)).toBe("Stopped · results incomplete");
+  });
+});
+
 describe("retryUnavailableCopy", () => {
   it("asks for the document again, in the words that fit how it came in", () => {
     expect(retryUnavailableCopy(true)).toBe("To check it again, paste the text again.");

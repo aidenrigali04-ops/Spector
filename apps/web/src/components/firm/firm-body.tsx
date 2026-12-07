@@ -1,3 +1,4 @@
+import type { LucideIcon } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
 import { PageBody } from "@/components/shell/page-body";
 import { Card } from "@/components/ui/card";
@@ -46,6 +47,18 @@ export const ROW = "px-4 py-3 sm:px-6";
 
 /** A row link in a firm list, as History's: a 44px target, a quiet tint on hover. */
 export const ROW_LINK = cn("flex min-h-11 min-w-0 flex-col gap-1 transition-colors hover:bg-accent", ROW, FOCUS_RING, "focus-visible:outline-offset-[-2px]");
+
+/** A row's leading mark: a neutral 32px tile with a 16px icon, as each Documents row leads with its file icon. */
+export function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
+  return (
+    <span aria-hidden data-row-icon="" className="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+      <Icon className="size-4" />
+    </span>
+  );
+}
+
+/** A row link with a leading tile: the tile, then the row's lines. */
+export const ROW_LINK_WITH_ICON = cn(ROW_LINK, "flex-row items-center gap-3");
 
 /** A list in History's card: hairlines between rows, none after the last. */
 export function RowCard({ children, label }: { children: ReactNode; label?: string }) {

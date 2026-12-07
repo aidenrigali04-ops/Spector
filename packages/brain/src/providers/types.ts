@@ -67,3 +67,15 @@ export function publicErrorMessage(err: unknown): string {
   }
   return "Something went wrong. Please try again.";
 }
+
+/** A preflight check's answer. `detail` never holds a key, a token or a model id. */
+export interface AccessCheck {
+  ok: boolean;
+  detail: string;
+}
+
+/** An error's HTTP status for a preflight line, never its message (which could echo request details). */
+export function statusText(err: unknown): string {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" ? `HTTP ${status}` : "no answer";
+}

@@ -1,5 +1,5 @@
 import { type RunMode, STEP_LABELS, type PipelineStep, type RunEvent } from "@spector/core";
-import { startErrorCopy, type RunProblem, type StartError } from "./run-ui";
+import { startErrorCopy, STOP_FAILED_COPY, STOP_FINISHED_COPY, STOP_MISSING_COPY, type RunProblem, type StartError } from "./run-ui";
 import type { CheckSource } from "./start-check";
 
 /**
@@ -55,10 +55,48 @@ export async function postCheck(
   return { ok: false, error: startErrorCopy(res.ok ? 500 : res.status, typeof body?.error === "string" ? body.error : undefined) };
 }
 
-/** A start that didn't produce a run: what to say, and whether Retry can help. */
+export type StopResult = "stopped" | "finished" | "missing" | "failed";
+
+/**
+ * `POST /api/checks/<id>/stop`: "stopped" once the server has stopped it; "finished" when it had already
+ * finished (409: nothing to stop, its own stream shows how it ended); "missing" when there is no such
+ * check (404: trying again can't help); "failed" for anything else, including no connection (the check is
+ * still running).
+ */
+export async function stopCheck(
+  runId: string,
+  { fetch: fetchImpl = (url, init) => fetch(url, init) }: { fetch?: FetchLike } = {},
+): Promise<StopResult> {
+  try {
+    const res = await fetchImpl(`/api/checks/${encodeURIComponent(runId)}/stop`, { method: "POST" });
+    if (res.ok) return "stopped";
+    if (res.status === 409) return "finished";
+    return res.status === 404 ? "missing" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Something the session says in the column, and whether Retry can help (and what it would redo). */
 export interface SessionNotice {
   message: string;
   retry: boolean;
+  /** What Retry redoes: the start (default) or the stop. */
+  action?: "stop";
+}
+
+/** What to say about a stop that didn't stop anything; "stopped" says nothing (the stream shows it). */
+export function stopNotice(result: StopResult): SessionNotice | null {
+  switch (result) {
+    case "stopped":
+      return null;
+    case "finished":
+      return { message: STOP_FINISHED_COPY, retry: false };
+    case "missing":
+      return { message: STOP_MISSING_COPY, retry: false };
+    default:
+      return { message: STOP_FAILED_COPY, retry: true, action: "stop" };
+  }
 }
 
 export function noticeFor(error: StartError): SessionNotice {
@@ -129,8 +167,8 @@ export function retryAction(s: {
   notice: SessionNotice | null;
   problem: RunProblem | null;
   canRestart: boolean;
-}): "start" | "reconnect" | "restart" | null {
-  if (s.notice) return s.notice.retry ? "start" : null;
+}): "start" | "stop" | "reconnect" | "restart" | null {
+  if (s.notice) return s.notice.retry ? (s.notice.action === "stop" ? "stop" : "start") : null;
   if (s.problem?.action === "reconnect") return "reconnect";
   if (s.problem?.action === "restart" && s.canRestart) return "restart";
   return null;

@@ -1,5 +1,4 @@
 import { Chip } from "@/components/ui/chip";
-import { cn } from "@/lib/cn";
 import { CircleCheck, CircleDashed, Clock3, FileText, GitBranch, Plus } from "lucide-react";
 import { OPEN_TEMPLATE, PRACTICE_AREAS, TEMPLATES, type TemplateStatus } from "./sample-data";
 import { EmptyState, InertButton, ListRow, ModuleScreen, PageHeader, Panel, PillGroup, SearchField, StatusTag, type Tone } from "./shared";
@@ -21,23 +20,16 @@ export function TemplatesScreen() {
       />
 
       <section aria-label="Template gallery" className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+        {/* The pills keep one row: the search sits beside them only when both fit (@5xl), else below them. */}
+        <div className="flex flex-col gap-3 @5xl:flex-row @5xl:items-center @5xl:justify-between">
           <PillGroup label="Practice area" options={PRACTICE_AREAS} selected={PRACTICE_AREAS[0]!} />
-          <SearchField label="Search templates" placeholder="Search templates" className="w-full @2xl:w-64" />
+          <SearchField label="Search templates" placeholder="Search templates" className="w-full @xl:w-64" />
         </div>
         <ul className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-3">
           {TEMPLATES.map((t) => {
             const s = STATUS[t.status];
-            const open = t.name === OPEN_TEMPLATE.name;
             return (
-              <li
-                key={t.name}
-                aria-current={open ? "true" : undefined}
-                className={cn(
-                  "flex flex-col gap-3 rounded-control border bg-card p-4",
-                  open ? "border-primary" : "border-border",
-                )}
-              >
+              <li key={t.name} className="flex flex-col gap-3 rounded-control border border-border bg-card p-4">
                 <div className="flex items-start gap-3">
                   <FileText aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                   <div className="flex min-w-0 flex-col gap-1">

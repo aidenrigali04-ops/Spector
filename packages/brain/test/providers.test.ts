@@ -6,12 +6,16 @@ import { GeminiModel, resolveModelId } from "../src/providers/gemini";
 import { BrainError } from "../src/providers/types";
 import { buildSystemLayers } from "../src/prompt";
 import { SpendLedger } from "../src/spend";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** A ledger with room to spare: these tests are about the request, not the cap (see spend-ledger.test.ts). */
-const spend = () => new SpendLedger({ file: join(mkdtempSync(join(tmpdir(), "spend-")), "spend.json"), capUsd: 100 });
+const spend = () => {
+  const file = join(mkdtempSync(join(tmpdir(), "spend-")), "spend.json");
+  writeFileSync(file, JSON.stringify({ version: 2, capUsd: 100, calls: [], reservations: [], history: [] }));
+  return new SpendLedger({ file, capUsd: 100 });
+};
 
 const schema = z.object({ answer: z.string() });
 const system = buildSystemLayers({ rolePlaybook: "# Role\nTest.", spectorModel: "fyse", mode: "work", jurisdiction: null });

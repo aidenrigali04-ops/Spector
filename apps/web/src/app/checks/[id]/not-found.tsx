@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { MessageScreen } from "@/components/shell/page-frame";
 import { withMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -10,7 +9,6 @@ export const metadata: Metadata = { title: "Check not found" };
 export default function CheckNotFound() {
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       {withMember(
         <MessageScreen title="This check wasn't found" line="Checks are kept on the computer that ran them." nav={navFeatures(process.env)} history />,
       )}

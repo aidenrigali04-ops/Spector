@@ -224,3 +224,15 @@ export function badgeTable(outcomes: readonly CiteCheckOutcome[]): Record<string
   }
   return table;
 }
+
+/**
+ * One case right or wrong, by the same definitions the gates and reported measures use (for the live report).
+ * Recall measures: right when the measure's `hit` holds (the right check flagged it). Real citations: right
+ * unless wrongly shown red. A category no measure covers: right when the badge is the expected one.
+ */
+export function scoreOutcome(o: CiteCheckOutcome): boolean {
+  if (o.category === "real") return !GATES.find((g) => g.id === "realFalseRedRate")!.hit(o);
+  const measure =
+    GATES.find((g) => g.category === o.category && g.measure === "rate") ?? REPORTED.find((r) => r.category === o.category);
+  return measure ? measure.hit(o) : o.actualBadge === o.expectedBadge;
+}

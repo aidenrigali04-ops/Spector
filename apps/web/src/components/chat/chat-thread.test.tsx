@@ -9,6 +9,7 @@ import { ChatThread } from "./chat-thread";
 import { contextLineText } from "./context-line";
 
 const push = vi.fn();
+vi.mock("@/app/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
 
 beforeAll(() => {
@@ -235,5 +236,31 @@ describe("fix round 1: layout, scrolling and the quoted passage", () => {
       { id: "a1", role: "assistant", content: { kind: "answer", answer: { ...ANSWER, why: [] }, sources: [], final: false } },
     ]);
     expect(document.querySelector("[data-testid=answer-unfinished]")!.textContent).toContain("Not finished");
+  });
+});
+
+describe("ChatThread, fact proposals (C5 screens)", () => {
+  it("a matter chat's answer offers its proposals after final, and the composer is free before they arrive", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }))),
+    );
+    handOff("c-facts", { ask: { text: "When does the lease end?", mode: "quick", document: null, matterId: "m-1" } });
+    mount([], { chatId: "c-facts", matter: { id: "m-1", name: "Harbor lease renewal" } });
+    await flush();
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "answer", messageId: "a1", answer: ANSWER });
+    line({ type: "final", messageId: "a1" });
+    await flush();
+    expect(document.body.textContent).not.toContain("Spector is answering…");
+    expect(document.body.textContent).not.toContain("Add to the fact sheet?");
+    line({ type: "facts", proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "ends on 31 March 2027" }] });
+    await flush();
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain("Add to the fact sheet?");
+    expect(turn.textContent).toContain("Lease ends: 31 March 2027");
   });
 });

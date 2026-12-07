@@ -128,6 +128,57 @@ describe("shown module screens", () => {
     for (const b of badges) expect(b.textContent).toBe("Verified");
   });
 
+  it("calendar tints each event by its type, as the legend colours it", () => {
+    const blocks = render("calendar").querySelectorAll("[data-kind]");
+    expect(blocks.length).toBeGreaterThan(0);
+    for (const b of blocks) {
+      const kind = b.getAttribute("data-kind");
+      expect(b.className).toContain("border-l-2");
+      expect(b.className).toContain(`border-event-${kind}`);
+      expect(b.className).toContain(`bg-event-${kind}/10`);
+      // Never a status hue: those mean verification results.
+      expect(b.className).not.toMatch(/status-/);
+    }
+  });
+
+  it("messages marks each unread count with a filled badge and a medium-weight channel name", () => {
+    const badges = render("messages").querySelectorAll("[data-unread]");
+    expect([...badges].map((b) => b.textContent)).toEqual(["2 unread", "3 unread", "1 unread"]);
+    for (const b of badges) {
+      expect(b.className).toContain("bg-primary");
+      expect(b.className).toContain("tabular-nums");
+      expect(b.closest("li")!.className).toContain("font-medium");
+    }
+  });
+
+  it("email marks unread mail with a dot and a semibold sender, and leaves read mail regular", () => {
+    const rows = [...render("email").querySelectorAll("section li")];
+    const unread = rows.filter((r) => r.querySelector("[data-unread]"));
+    expect(unread).toHaveLength(1);
+    expect(unread[0]!.textContent).toContain("Unread: Jordan Park");
+    expect(unread[0]!.querySelector(".font-semibold")).not.toBeNull();
+    for (const r of rows.filter((x) => !unread.includes(x))) expect(r.querySelector(".font-semibold, .font-medium")).toBeNull();
+  });
+
+  it("agreements cards don't repeat their column's status", () => {
+    const root = render("agreements");
+    for (const col of root.querySelectorAll("section[aria-label]")) {
+      expect(col.querySelectorAll("li [data-tone]"), col.getAttribute("aria-label")!).toHaveLength(0);
+    }
+  });
+
+  it("templates mark no card as selected", () => {
+    const gallery = render("templates").querySelector('section[aria-label="Template gallery"]')!;
+    expect(gallery.querySelectorAll("[aria-current]")).toHaveLength(0);
+    expect(gallery.querySelector("li.border-primary")).toBeNull();
+  });
+
+  it("review tables keep the document column in view and say the table scrolls", () => {
+    const root = render("review-tables");
+    expect(root.querySelector("[data-scroll-hint]")?.textContent).toBe("Scroll sideways to see every column.");
+    for (const row of root.querySelectorAll("tr")) expect(row.firstElementChild!.className).toContain("first:sticky");
+  });
+
   it("meetings carries the consent line", () => {
     expect(render("meetings").textContent).toContain(CONSENT_LINE);
     expect(CONSENT_LINE).toBe("Recording starts only after everyone agrees.");
