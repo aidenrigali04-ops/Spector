@@ -2,6 +2,7 @@
 
 import { clsx } from "clsx";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { normalizeSearch } from "@specter/core";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { floating, menuItem, menuLabel, menuSeparator } from "../ui";
@@ -28,12 +29,14 @@ export function SearchBox({
 }) {
   const [text, setText] = useState(value);
   // The value this box last sent, and the last one it was given: when the index's value changes
-  // to something this box didn't send (Clear filters, Back), the box shows it.
+  // to something this box didn't send (Clear filters, Back), the box shows it. The index trims
+  // what it's sent, so "smith " comes back as "smith": that's the same search, and the box keeps
+  // the space, and whatever was typed after it.
   const [sent, setSent] = useState(value);
   const [given, setGiven] = useState(value);
   if (value !== given) {
     setGiven(value);
-    if (value !== sent) {
+    if (normalizeSearch(value) !== normalizeSearch(sent)) {
       setSent(value);
       setText(value);
     }
@@ -45,7 +48,7 @@ export function SearchBox({
 
   const send = (q: string) => {
     window.clearTimeout(timer.current);
-    if (q.trim() === sent.trim()) return;
+    if (normalizeSearch(q) === normalizeSearch(sent)) return;
     setSent(q);
     onSearch(q);
   };

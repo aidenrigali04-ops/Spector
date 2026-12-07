@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AUTH_STATE, expectAccessible } from "./support";
+import { AUTH_STATE, expectAccessible, expectHydrated } from "./support";
 
 /*
  * The clients index, modeled on HubSpot's companies index: view tabs, search, quick filters,
@@ -44,6 +44,23 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     await page.getByRole("link", { name: "Next page" }).click();
     await expect(range(page)).toHaveText("51–100 of 150");
     await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("link", { name: "Page 2" })).toHaveAttribute("aria-current", "page");
+  });
+
+  test("a space typed before a pause stays, so a two-word search works at any typing speed", async ({ page }) => {
+    await page.goto("/clients");
+    const search = page.getByRole("searchbox", { name: "Search clients" });
+    await expectHydrated(search);
+
+    await search.pressSequentially("smith ", { delay: 50 });
+    await expect.poll(() => param(page, "q")).toBe("smith");
+    await expect(nameLink(page, "Smith Dental Group PLLC")).toBeVisible();
+    await expect(table(page)).not.toHaveAttribute("aria-busy", "true");
+    await expect(search).toHaveValue("smith ");
+
+    await search.pressSequentially("dental", { delay: 50 });
+    await expect.poll(() => param(page, "q")).toBe("smith dental");
+    await expect(search).toHaveValue("smith dental");
+    await expect(nameLink(page, "Smith Dental Group PLLC")).toBeVisible();
   });
 
   test("search finds a client by name, email, phone or matter number, with accents folded", async ({ page }) => {

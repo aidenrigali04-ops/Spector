@@ -62,6 +62,15 @@ export const DEFAULT_CLIENT_QUERY: ClientQuery = frozen<ClientQuery>({
 });
 
 const MAX_SEARCH = 200;
+
+/**
+ * A search as the index runs it: trimmed, and at most 200 characters. The search box compares what
+ * it sent with what comes back through this, so "smith " coming back as "smith" isn't mistaken for
+ * someone else changing the search.
+ */
+export function normalizeSearch(q: string): string {
+  return q.trim().slice(0, MAX_SEARCH).trim();
+}
 const MAX_SORT_KEYS = 2;
 const MAX_VALUES = 20;
 const MAX_PRACTICE = 100;
@@ -105,7 +114,7 @@ export function parseClientQuery(params: URLSearchParams): ClientQuery {
   const pageSize = Number(params.get("pageSize"));
   return {
     view: oneOf(CLIENT_VIEWS, params.get("view")) ?? "all",
-    q: (params.get("q") ?? "").trim().slice(0, MAX_SEARCH).trim(),
+    q: normalizeSearch(params.get("q") ?? ""),
     attorney: many(params, "attorney", (v) => (UUID.test(v.trim()) ? v.trim().toLowerCase() : null)),
     status: many(params, "status", (v) => oneOf(CLIENT_STATUSES, v)),
     practice: many(params, "practice", (v) => v.trim().slice(0, MAX_PRACTICE) || null),

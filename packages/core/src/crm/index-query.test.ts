@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { activityBounds, clientQueryToParams, DEFAULT_CLIENT_QUERY, parseClientQuery, toggleSort, type ClientQuery, type ClientSort } from "./index-query";
+import {
+  activityBounds,
+  clientQueryToParams,
+  DEFAULT_CLIENT_QUERY,
+  normalizeSearch,
+  parseClientQuery,
+  toggleSort,
+  type ClientQuery,
+  type ClientSort,
+} from "./index-query";
 
 const parse = (search: string) => parseClientQuery(new URLSearchParams(search));
 const RACHEL = "00000000-0000-4000-8000-0000000000a1";
@@ -110,5 +119,16 @@ describe("clicking a column header", () => {
     expect(toggleSort([byLast, byStatus], "name", "asc", true)).toEqual([byLast, { key: "name", dir: "asc" }]);
     expect(toggleSort([byLast, byStatus], "status", "asc", true)).toEqual([byLast, { key: "status", dir: "desc" }]);
     expect(toggleSort([byLast, byStatus], "last_activity", "desc", true)).toEqual([{ key: "last_activity", dir: "asc" }, byStatus]);
+  });
+});
+
+describe("normalizeSearch", () => {
+  it("trims and caps a search at 200 characters, as the index reads q from the address", () => {
+    expect(normalizeSearch("  smith  ")).toBe("smith");
+    expect(normalizeSearch("smith dental")).toBe("smith dental");
+    expect(normalizeSearch(`${"a".repeat(199)} b`)).toBe("a".repeat(199));
+    for (const typed of ["smith ", " O'Brien (NY) ", "x".repeat(250)]) {
+      expect(parseClientQuery(new URLSearchParams({ q: typed })).q).toBe(normalizeSearch(typed));
+    }
   });
 });
