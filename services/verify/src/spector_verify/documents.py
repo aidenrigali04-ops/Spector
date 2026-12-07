@@ -7,6 +7,7 @@ guessing with OCR.
 from __future__ import annotations
 
 import io
+import zipfile
 from typing import Literal
 
 from docx import Document
@@ -16,6 +17,24 @@ from pypdf import PdfReader
 
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 """Vercel's request body cap is 4.5 MB; leave room for multipart framing."""
+
+# Bomb guards. A real 4 MB brief clears all of these by a wide margin; a hostile file does not.
+MAX_PDF_PAGES = 1000
+"""Court briefs and opinions run to a few hundred pages; beyond this is not a brief."""
+
+MAX_PDF_CHARS = 2_000_000
+"""Matches the text the rest of the service accepts (MAX_TEXT_CHARS in app.py); more is refused."""
+
+MAX_DOCX_ENTRIES = 1000
+"""A Word file is a few dozen parts, a few hundred with many images or styles."""
+
+MAX_DOCX_ENTRY_BYTES = 50 * 1024 * 1024
+"""One part, unpacked. Text parts of a long brief are a few MB; images are already compressed."""
+
+MAX_DOCX_TOTAL_BYTES = 100 * 1024 * 1024
+"""All parts, unpacked. The upload is at most 4 MB, so this allows about 25x expansion."""
+
+_CHUNK = 64 * 1024
 
 NO_TEXT_LAYER = "This PDF has no text layer. Scanned documents aren't supported yet."
 
@@ -80,7 +99,22 @@ def _blank_pages_warning(blank: list[int]) -> str:
 def _pdf_text(data: bytes) -> DocumentText:
     try:
         reader = PdfReader(io.BytesIO(data))
-        page_texts = [(page.extract_text() or "").strip() for page in reader.pages]
+        page_texts: list[str] = []
+        total = 0
+        for n, page in enumerate(reader.pages):
+            # Checked as we go, so a hostile file stops here instead of after the last page.
+            if n >= MAX_PDF_PAGES:
+                raise UnreadableDocument(
+                    f"This PDF has more than {MAX_PDF_PAGES} pages, "
+                    "which is more than we can read."
+                )
+            text = (page.extract_text() or "").strip()
+            total += len(text)
+            if total > MAX_PDF_CHARS:
+                raise UnreadableDocument("This PDF has too much text to read.")
+            page_texts.append(text)
+    except UnreadableDocument:
+        raise
     except Exception as e:
         raise UnreadableDocument("This PDF could not be read.") from e
     text = "\n\n".join(t for t in page_texts if t)
@@ -166,7 +200,46 @@ def _notes(doc: Document, rel_suffix: str, prefix: str, tag: str) -> dict[str, s
     return notes
 
 
+def _check_actual_sizes(zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
+    """Decompress each part in chunks and stop the moment a cap is passed.
+
+    Declared sizes can lie, so the caps are enforced on the bytes actually produced.
+    """
+    total = 0
+    for info in infos:
+        entry = 0
+        with zf.open(info) as f:
+            while chunk := f.read(_CHUNK):
+                entry += len(chunk)
+                total += len(chunk)
+                if entry > MAX_DOCX_ENTRY_BYTES or total > MAX_DOCX_TOTAL_BYTES:
+                    raise UnreadableDocument(_DOCX_TOO_LARGE)
+
+
+_DOCX_TOO_LARGE = "This Word file is too large to read once unpacked."
+
+
+def _check_docx_zip(data: bytes) -> None:
+    """Refuse a zip bomb before python-docx unpacks anything."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DOCX_ENTRIES:
+                raise UnreadableDocument("This Word file has too many parts to read.")
+            if (
+                any(i.file_size > MAX_DOCX_ENTRY_BYTES for i in infos)
+                or sum(i.file_size for i in infos) > MAX_DOCX_TOTAL_BYTES
+            ):
+                raise UnreadableDocument(_DOCX_TOO_LARGE)
+            _check_actual_sizes(zf, infos)
+    except UnreadableDocument:
+        raise
+    except Exception as e:
+        raise UnreadableDocument("This Word file could not be read.") from e
+
+
 def _docx_text(data: bytes) -> DocumentText:
+    _check_docx_zip(data)
     try:
         doc = Document(io.BytesIO(data))
         notes = _notes(doc, "/footnotes", "f", "footnote") | _notes(
@@ -174,6 +247,8 @@ def _docx_text(data: bytes) -> DocumentText:
         )
         lines: list[str] = []
         _blocks(doc.element.body, notes, lines)
+    except UnreadableDocument:
+        raise
     except Exception as e:
         raise UnreadableDocument("This Word file could not be read.") from e
     text = "\n".join(lines)
@@ -190,6 +265,13 @@ def _txt_text(data: bytes) -> DocumentText:
     if not text.strip():
         raise UnreadableDocument("This document has no text.")
     return DocumentText(text=text, pages=None, kind="txt")
+
+
+def require_supported(filename: str | None, content_type: str | None) -> DocumentKind:
+    kind = detect_kind(filename, content_type)
+    if kind is None:
+        raise UnsupportedDocument("Upload a PDF, Word or text file.")
+    return kind
 
 
 def extract_document_text(
