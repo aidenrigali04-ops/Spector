@@ -28,7 +28,7 @@ function hostedDb(url: string): SpectorDb {
 }
 
 /**
- * The firm database, or null when there is none. A SPECTOR_DATABASE_URL that is not a postgres URL rejects: the
+ * The firm database, or null when there is none. A SPECTOR_DATABASE_URL that is not a usable postgres URL rejects: the
  * caller fails closed, and the local database is never used in its place.
  */
 export async function firmDbFromEnv(env: Env = process.env, cwd: string = process.cwd()): Promise<SpectorDb | null> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingProductionEnv, readServerEnv, siteUrl } from "./env";
+import { hostedDatabaseUrl, hostedDbConfigured, missingProductionEnv, readServerEnv, siteUrl } from "./env";
 
 const PRODUCTION = {
   SPECTOR_ENV: "production",
@@ -32,10 +32,37 @@ describe("the server's settings", () => {
   });
 });
 
+describe("the hosted database's URL", () => {
+  const base = "postgresql://u:p@db.example:6543/postgres";
+
+  it("a URL that moves its host, or allows plaintext off this computer, is not configured (the shaped refusal) and reads as missing", () => {
+    for (const bad of [`${base}?host=elsewhere`, `${base}?port=5432`, `${base}?sslmode=disable`, `${base}?sslmode=prefer`, `${base}?sslmode=bogus`]) {
+      expect(hostedDbConfigured({ SPECTOR_DATABASE_URL: bad }), bad).toBe(false);
+      expect(() => hostedDatabaseUrl({ SPECTOR_DATABASE_URL: bad })).toThrow(/^SPECTOR_DATABASE_URL is not usable/);
+      expect(() => hostedDatabaseUrl({ SPECTOR_DATABASE_URL: bad })).not.toThrow(/u:p/);
+      expect(missingProductionEnv(readServerEnv({ ...PRODUCTION, SPECTOR_DATABASE_URL: bad }))).toEqual(["SPECTOR_DATABASE_URL"]);
+    }
+  });
+
+  it("a blank sslmode, or verify-full, is fine", () => {
+    for (const ok of [`${base}?sslmode=`, `${base}?sslmode=verify-full&sslrootcert=system`]) {
+      expect(hostedDbConfigured({ SPECTOR_DATABASE_URL: ok }), ok).toBe(true);
+    }
+  });
+});
+
 describe("siteUrl", () => {
   it("is the https origin, or http on this computer", () => {
     expect(siteUrl({ SPECTOR_SITE_URL: " https://spector.example/ " })).toBe("https://spector.example");
     expect(siteUrl({ SPECTOR_SITE_URL: "http://localhost:3000" })).toBe("http://localhost:3000");
+  });
+
+  it("never http on a deployed server, even for localhost", () => {
+    for (const deployed of [{ NODE_ENV: "production" }, { VERCEL: "1" }, { SPECTOR_ENV: "production" }]) {
+      expect(siteUrl({ ...deployed, SPECTOR_SITE_URL: "http://localhost:3000" })).toBeNull();
+      expect(siteUrl({ ...deployed, SPECTOR_SITE_URL: "https://spector.example" })).toBe("https://spector.example");
+    }
+    expect(missingProductionEnv(readServerEnv({ ...PRODUCTION, SPECTOR_SITE_URL: "http://localhost:3000" }))).toEqual(["SPECTOR_SITE_URL"]);
   });
 
   it("is null when unset or unusable: http elsewhere, a path, a query, credentials, or not a URL", () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { databaseTarget } from "@spector/db/connection-url";
 import { z } from "zod";
 
 /** An empty value (`NAME=` copied from .env.example) means unset, so the default applies. */
@@ -46,8 +47,17 @@ export type ChecksEnv = z.infer<typeof ChecksEnv>;
 const DatabaseUrl = z
   .string()
   .trim()
-  .url()
-  .refine((v) => /^postgres(ql)?:\/\//i.test(v));
+  .refine((v) => usableDatabaseUrl(v));
+
+/** A URL postgres.js will connect to where it says: one host, no `?host=`/`?port=`, no plaintext off this computer. */
+function usableDatabaseUrl(v: string): boolean {
+  try {
+    databaseTarget(v);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** SPECTOR_DATABASE_URL is set (not blank). Set, the hosted database is the firm database and the local one is off. */
 export function hostedDbAsked(env: Record<string, string | undefined>): boolean {
@@ -55,20 +65,28 @@ export function hostedDbAsked(env: Record<string, string | undefined>): boolean 
 }
 
 /**
- * The hosted firm database's URL, or null when SPECTOR_DATABASE_URL is unset. A value that is not a postgres URL
+ * The hosted firm database's URL, or null when SPECTOR_DATABASE_URL is unset. A value that is not a usable postgres URL
  * throws (never a quiet fall back to the local database); the message never repeats the value.
  */
 export function hostedDatabaseUrl(env: Record<string, string | undefined>): string | null {
   if (!hostedDbAsked(env)) return null;
   const parsed = DatabaseUrl.safeParse(env.SPECTOR_DATABASE_URL);
-  if (!parsed.success) throw new Error("SPECTOR_DATABASE_URL is not a postgres:// URL.");
+  if (!parsed.success) {
+    // The reason, never the value (it holds a password).
+    try {
+      databaseTarget(env.SPECTOR_DATABASE_URL ?? "");
+    } catch (err) {
+      throw new Error(`SPECTOR_DATABASE_URL is not usable: ${(err as Error).message}`);
+    }
+    throw new Error("SPECTOR_DATABASE_URL is not usable.");
+  }
   return parsed.data;
 }
 
 const LOCAL_SITE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
- * This site's address (SPECTOR_SITE_URL), for the link in a sign-in email: https, or http on this computer only;
+ * This site's address (SPECTOR_SITE_URL), for the link in a sign-in email: https, or http on this computer in development;
  * its origin, without a path. Null when unset or unusable: never taken from a request's headers.
  */
 export function siteUrl(env: Record<string, string | undefined>): string | null {
@@ -80,8 +98,10 @@ export function siteUrl(env: Record<string, string | undefined>): string | null 
   } catch {
     return null;
   }
+  // http only on this computer, and never on a deployed server (where the link must be https).
+  const deployed = env.NODE_ENV === "production" || Boolean(env.VERCEL) || env.SPECTOR_ENV === "production";
   const local = LOCAL_SITE_HOSTS.has(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !deployed)) return null;
   if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return null;
   return url.origin;
 }
@@ -118,10 +138,8 @@ const ServerEnv = z.object({
   /** Signs the visitor cookie (and the local session). Required on a server: no secret file is written there. */
   SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()).catch(undefined),
   /** This site's https address, for the sign-in email's link (`siteUrl`). */
-  SPECTOR_SITE_URL: z
-    .preprocess(unsetIfBlank, z.string().optional())
-    .transform((v) => (v === undefined ? undefined : (siteUrl({ SPECTOR_SITE_URL: v }) ?? undefined)))
-    .catch(undefined),
+  // Checked with the rest of the environment in readServerEnv (`siteUrl`).
+  SPECTOR_SITE_URL: z.preprocess(unsetIfBlank, z.string().optional()).catch(undefined),
   ...ChecksEnv.shape,
 });
 
@@ -131,7 +149,7 @@ let cached: ServerEnv | undefined;
 
 /** `env` read as the server's settings; an odd value reads as unset where that is safe, so it never throws for one. */
 export function readServerEnv(env: Record<string, string | undefined>): ServerEnv {
-  return ServerEnv.parse(env);
+  return { ...ServerEnv.parse(env), SPECTOR_SITE_URL: siteUrl(env) ?? undefined };
 }
 
 export function serverEnv(): ServerEnv {
