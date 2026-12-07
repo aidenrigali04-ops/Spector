@@ -4,84 +4,102 @@ import { watchSettlements, type SettledSpend } from "../spend/meter";
 import type { WorkLogEntry, WorkLogSink, WorkOutcome } from "./entry";
 import type { CallContext } from "./purposes";
 
+/** Process-wide: whether the first lost row has been reported, and how many were lost since. */
 let warned = false;
+let lostSinceWarning = 0;
 
 /** Tests only: lets the once-per-process warning fire again. */
 export function resetWorkLogWarning(): void {
   warned = false;
+  lostSinceWarning = 0;
 }
 
-function warnOnce(runId: string | null): void {
-  if (warned) return;
+/** The first lost row is reported at once (run id only, no error detail: it could hold ids or text); later ones are counted. */
+function lost(runId: string | null): void {
+  if (warned) {
+    lostSinceWarning++;
+    return;
+  }
   warned = true;
-  // No detail from the error: it could hold ids or text. The run id only.
   console.error("Writing the AI work log failed; calls go on unlogged.", runId ? { runId } : {});
 }
 
-const outcomeOf = (err: unknown): WorkOutcome => (err instanceof BrainError ? err.code : "error");
+function reportLost(): void {
+  if (lostSinceWarning === 0) return;
+  console.error("AI work log rows lost since the first failure:", { count: lostSinceWarning });
+  lostSinceWarning = 0;
+}
 
 export interface LoggedModel extends StructuredModel {
-  /** Waits for every entry handed to the sink so far (never throws). */
+  /** Waits for every entry handed to the sink so far, then reports any rows lost since the first failure. Never throws. */
   flush(): Promise<void>;
 }
 
 /**
  * `inner`, with one work-log entry per call: timed, its outcome, tokens and the cost the spend ledger settled
- * (`watchSettlements`; 0 when no live call was made, as in fixture mode). The sink is never awaited and its
- * failures never reach the caller: the result or error is exactly `inner`'s.
+ * (`watchSettlements`; 0 when no live call was made, as in fixture mode). An aborted call is `stopped`. The
+ * sink is never awaited, and nothing about logging (building the entry, the sink) can reach the caller: the
+ * result or error is exactly `inner`'s.
  */
 export function loggedModel(inner: StructuredModel, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
   const pending = new Set<Promise<void>>();
 
-  const write = (entry: WorkLogEntry) => {
-    let p: Promise<void>;
+  const log = <T>(req: StructuredRequest<T>, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result?: StructuredResult<T>) => {
+    const c: CallContext = req.context ?? {};
     try {
-      p = Promise.resolve(sink.record(entry)).catch(() => warnOnce(entry.runId));
+      if (!started) throw new Error("no start time");
+      const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens") => settled.reduce((n, s) => n + s[k], 0);
+      const entry: WorkLogEntry = {
+        at: started.toISOString(),
+        purpose: c.purpose ?? "unspecified",
+        firmId: c.firmId ?? null,
+        memberId: c.memberId ?? null,
+        matterId: c.matterId ?? null,
+        runId: c.runId ?? null,
+        conversationId: c.conversationId ?? null,
+        tier: settled.at(-1)?.key ?? listedPriceForModel(req.binding.model)?.ledgerKey ?? null,
+        inputTokens: settled.length ? sum("inputTokens") : (result?.usage.inputTokens ?? 0),
+        outputTokens: settled.length ? sum("outputTokens") : (result?.usage.outputTokens ?? 0),
+        cacheReadTokens: settled.length ? sum("cacheReadTokens") : (result?.usage.cacheReadTokens ?? 0),
+        costUsd: sum("usd"),
+        durationMs: Math.max(0, now().getTime() - started.getTime()),
+        servedByFallback: result?.servedByFallback ?? false,
+        outcome,
+      };
+      const p = Promise.resolve(sink.record(entry)).catch(() => lost(entry.runId));
+      pending.add(p);
+      void p.finally(() => pending.delete(p));
     } catch {
-      warnOnce(entry.runId);
-      return;
+      lost(c.runId ?? null);
     }
-    pending.add(p);
-    void p.finally(() => pending.delete(p));
   };
 
   return {
     async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
-      const started = now();
+      let started: Date | null = null;
+      try {
+        started = now();
+      } catch {
+        // Logged without a start time: the entry is lost, the call goes on.
+      }
       const settled: SettledSpend[] = [];
-      const entry = (outcome: WorkOutcome, result?: StructuredResult<T>): WorkLogEntry => {
-        const c: CallContext = req.context ?? {};
-        const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens") => settled.reduce((n, s) => n + s[k], 0);
-        return {
-          at: started.toISOString(),
-          purpose: c.purpose ?? "unspecified",
-          firmId: c.firmId ?? null,
-          memberId: c.memberId ?? null,
-          matterId: c.matterId ?? null,
-          runId: c.runId ?? null,
-          conversationId: c.conversationId ?? null,
-          tier: settled.at(-1)?.key ?? listedPriceForModel(req.binding.model)?.ledgerKey ?? null,
-          inputTokens: settled.length ? sum("inputTokens") : (result?.usage.inputTokens ?? 0),
-          outputTokens: settled.length ? sum("outputTokens") : (result?.usage.outputTokens ?? 0),
-          cacheReadTokens: settled.length ? sum("cacheReadTokens") : (result?.usage.cacheReadTokens ?? 0),
-          costUsd: sum("usd"),
-          durationMs: Math.max(0, now().getTime() - started.getTime()),
-          servedByFallback: result?.servedByFallback ?? false,
-          outcome,
-        };
-      };
       let result: StructuredResult<T>;
       try {
         result = await watchSettlements((s) => settled.push(s), () => inner.generate(req));
       } catch (err) {
-        write(entry(outcomeOf(err)));
+        log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error");
         throw err;
       }
-      write(entry("ok", result));
+      log(req, started, settled, "ok", result);
       return result;
     },
     async flush() {
-      while (pending.size) await Promise.all([...pending]);
+      try {
+        while (pending.size) await Promise.all([...pending]);
+      } catch {
+        // Each pending write already handles its own failure.
+      }
+      reportLost();
     },
   };
 }

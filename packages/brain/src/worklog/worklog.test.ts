@@ -61,6 +61,28 @@ const okResponse = {
 const fakeClient = (parse: ReturnType<typeof vi.fn>) =>
   ({ beta: { messages: { parse } } }) as unknown as ConstructorParameters<typeof AnthropicModel>[0];
 
+
+/**
+ * Every `.generate(...)` call in `text` that does not name a purpose from the list. A wrapper passing on its
+ * own `req` (or `{ ...req, ... }`) is exempt: the request it passes was built, and named, by its caller.
+ */
+function unnamedModelCalls(text: string): string[] {
+  const out: string[] = [];
+  for (let i = text.indexOf(".generate("); i >= 0; i = text.indexOf(".generate(", i + 1)) {
+    let depth = 0;
+    let end = i + ".generate".length;
+    for (; end < text.length; end++) {
+      if (text[end] === "(") depth++;
+      else if (text[end] === ")" && --depth === 0) break;
+    }
+    const arg = text.slice(i + ".generate(".length, end).trim();
+    if (arg === "req" || /^\{\s*\.\.\.req\b/.test(arg)) continue;
+    const purpose = /purpose:\s*"([a-z_]+)"/.exec(arg)?.[1];
+    if (!purpose || !(WORK_PURPOSES as readonly string[]).includes(purpose)) out.push(arg.slice(0, 80));
+  }
+  return out;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   resetWorkLogWarning();
@@ -75,35 +97,29 @@ describe("1. call context: the purpose list", () => {
     }
   });
 
-  it("every model call in packages/brain/src names its purpose from the list", () => {
+  it("every model call in packages/brain/src names its purpose from the list (outside the provider files)", () => {
     const root = join(import.meta.dirname, "..");
     const files: string[] = [];
     const walk = (d: string) => {
       for (const n of readdirSync(d)) {
         const p = join(d, n);
-        if (statSync(p).isDirectory()) walk(p);
-        else if (/\.ts$/.test(n) && !/\.test\.ts$/.test(n)) files.push(p);
+        if (statSync(p).isDirectory()) {
+          if (n !== "providers") walk(p);
+        } else if (/\.ts$/.test(n) && !/\.test\.ts$/.test(n)) files.push(p);
       }
     };
     walk(root);
-    const missing: string[] = [];
-    for (const f of files) {
-      const text = readFileSync(f, "utf8");
-      // Every `.generate({ ... })` whose object sets a binding (it builds a request, not passes one on).
-      for (let i = text.indexOf(".generate({"); i >= 0; i = text.indexOf(".generate({", i + 1)) {
-        let depth = 0;
-        let end = i + ".generate(".length;
-        for (; end < text.length; end++) {
-          if (text[end] === "{") depth++;
-          else if (text[end] === "}" && --depth === 0) break;
-        }
-        const call = text.slice(i, end + 1);
-        if (!/binding:/.test(call)) continue;
-        const purpose = /purpose:\s*"([a-z_]+)"/.exec(call)?.[1];
-        if (!purpose || !(WORK_PURPOSES as readonly string[]).includes(purpose)) missing.push(`${f}: ${call.slice(0, 80)}`);
-      }
-    }
+    expect(files.length).toBeGreaterThan(20);
+    const missing = files.flatMap((f) => unnamedModelCalls(readFileSync(f, "utf8")).map((c) => `${f}: ${c}`));
     expect(missing).toEqual([]);
+  });
+
+  it("the scan catches a request built elsewhere and passed on, and passes a wrapper's own `req`", () => {
+    expect(unnamedModelCalls("const r = { binding: B, user };\nawait model.generate(r);")).toHaveLength(1);
+    expect(unnamedModelCalls("await model.generate({ ...request, binding: B })")).toHaveLength(1);
+    expect(unnamedModelCalls('await model.generate({ binding: B, context: { purpose: "nonsense" } })')).toHaveLength(1);
+    expect(unnamedModelCalls('await model.generate({ ...request, context: { purpose: "route" } })')).toEqual([]);
+    expect(unnamedModelCalls("return model.generate(req);\nmodel.generate({ ...req, signal })")).toEqual([]);
   });
 
   it("the request's context is optional: a request without one still runs", async () => {
@@ -267,7 +283,7 @@ describe("3. cost: the number the spend ledger settled", () => {
 });
 
 describe("4. logging never changes a call's result", () => {
-  it("a sink that throws: the answer still returns, one console.error per process with the run id only", async () => {
+  it("a sink that throws: the answer still returns, one console line for the first loss (run id only), a count on flush", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const sink: WorkLogSink = {
       record: () => {
@@ -278,11 +294,14 @@ describe("4. logging never changes a call's result", () => {
     const ctx = { purpose: "compose" as const, runId: "run_9", matterId: "matter-secret" };
     expect(await model.generate(req({ context: ctx }))).toBe(okResult);
     expect(await model.generate(req({ context: ctx }))).toBe(okResult);
-    await model.flush();
     expect(error).toHaveBeenCalledTimes(1);
     const line = JSON.stringify(error.mock.calls[0]);
     expect(line).toContain("run_9");
     expect(line).not.toContain("secret");
+    await model.flush();
+    // The second lost row is counted and summed up on flush.
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(error.mock.calls[1])).not.toContain("secret");
   });
 
   it("a sink that rejects: the error from the model is still the one thrown", async () => {
@@ -307,5 +326,66 @@ describe("4. logging never changes a call's result", () => {
     release();
     await f;
     expect(flushed).toBe(true);
+  });
+});
+
+describe("round 1 fixes", () => {
+  it("an aborted call is recorded as stopped, whatever the provider wrapped it in", async () => {
+    const sink = new MemoryWorkLogSink();
+    const ac = new AbortController();
+    ac.abort();
+    const err = new BrainError("wrapped abort", "provider");
+    await expect(loggedModel(failing(err), sink).generate(req({ signal: ac.signal }))).rejects.toBe(err);
+    expect(sink.entries[0]!.outcome).toBe("stopped");
+  });
+
+  it("when the ledger can't write the actual cost, the reported cost is the worst case it still holds", async () => {
+    const estimate = { inputTokens: 1000, outputTokens: 1000, cacheWrite: false, fallbackAttempts: 0 };
+    const worst = (1000 * 2 + 1000 * 10) / 1_000_000;
+    const broken = {
+      reserve: async () => ({ id: "r", key: "mid", atMs: 0, usd: worst, pid: 1 }),
+      settle: async () => {
+        throw new Error("disk full");
+      },
+      release: async () => {
+        throw new Error("disk full");
+      },
+    } as unknown as SpendLedger;
+    const seen: SettledSpend[] = [];
+    const usage = [{ inputTokens: 10, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    await watchSettlements(
+      (s) => seen.push(s),
+      async () => {
+        await meteredCall(broken, { model: PROVIDER_MODELS.sonnet, estimate }, async () => "r", () => usage);
+        await meteredCall(broken, { model: PROVIDER_MODELS.sonnet, estimate }, () => Promise.reject(Object.assign(new Error("x"), { status: 400 })), () => []).catch(
+          () => undefined,
+        );
+      },
+    );
+    expect(seen.map((s) => s.usd)).toEqual([worst, worst]);
+  });
+
+  it("if building the entry throws, the call's own result or error still wins", async () => {
+    let calls = 0;
+    const flaky = () => {
+      if (++calls % 2 === 0) throw new Error("clock broke");
+      return new Date();
+    };
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(await loggedModel(fixed(), new MemoryWorkLogSink(), flaky).generate(req())).toBe(okResult);
+    const err = new BrainError("t", "truncated");
+    await expect(loggedModel(failing(err), new MemoryWorkLogSink(), flaky).generate(req())).rejects.toBe(err);
+  });
+
+  it("after the first lost row, later ones are counted and summed up in one line on flush", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const sink: WorkLogSink = { record: () => Promise.reject(new Error("down")) };
+    const model = loggedModel(fixed(), sink);
+    for (let i = 0; i < 4; i++) await model.generate(req({ context: { purpose: "compose", runId: "run_c" } }));
+    await model.flush();
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(error.mock.calls[1])).toContain("3");
+    await model.flush();
+    expect(error).toHaveBeenCalledTimes(2);
   });
 });

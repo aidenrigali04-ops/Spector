@@ -132,8 +132,12 @@ export async function meteredCall<R>(
   } catch (err) {
     const unbilled = certainlyNotBilled(err);
     const charged = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).catch(() => undefined); // A ledger that can't be written keeps the reservation counted.
-    reportSettled(unbilled ? { ...charged, usd: 0 } : charged);
+    // A ledger that can't be written keeps the reservation counted: the worst case is what it holds.
+    const released = await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).then(
+      () => unbilled,
+      () => false,
+    );
+    reportSettled(released ? { ...charged, usd: 0 } : charged);
     throw err;
   }
 
@@ -152,7 +156,11 @@ export async function meteredCall<R>(
     actual = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   }
   // The money is spent either way: if the ledger can't be written the reservation stays counted (fail closed).
-  await l.settle(reservation, actual).catch(() => undefined);
-  reportSettled(actual);
+  const settled = await l.settle(reservation, actual).then(
+    () => true,
+    () => false,
+  );
+  // Reported: what the ledger holds for this call (the worst-case reservation when the settle write failed).
+  reportSettled(settled ? actual : { ...actual, usd: worst });
   return response;
 }
