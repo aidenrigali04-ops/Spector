@@ -57,16 +57,21 @@ Left over from the review of the sign-in change (lane I).
 
 ## Team invites (2026-12-07)
 
-Settings, Team (`/settings/members`): owners and admins invite people (Supabase Auth's Invite email; no link, the person sets a password at `/sign-in/password`), change roles, resend or cancel an invite, and remove people. Migration `20261210000000_team_invites.sql`. Left open:
+Settings, Team (`/settings/members`): owners and admins invite people, change roles, resend or cancel an invite, and remove people. An invite (`member_invites`) becomes a membership when the person next signs in, whether their account is new (Supabase Auth's Invite email, no link; they set a password at `/sign-in/password`) or already existed. Migration `20261210000000_team_invites.sql`. Fix round 1 done (mail kept on removal; one answer for new and existing accounts; removed people lose their audit rows and mail; target row locked; account deletion leaves no dangling ids). Left open:
 
 - Owner steps: apply `20261210000000` to the hosted database, and make sure `SUPABASE_SECRET_KEY` (`sb_secret_...`) is set for the web service on Vercel (production and preview). Without it the Team screen says invites aren't set up; role changes and removals still work.
-- Not yet run against a real Supabase project: re-inviting someone who hasn't joined relies on Supabase sending the Invite email again for an unconfirmed account.
-- Owners can now make, change and remove owners from the Team screen (the old roster policy forbade any owner change through the API). Admins still can't touch an owner. A firm always keeps one owner.
-- A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead and clients they are responsible for keep their name. Whether removal should hand open tasks to someone is the owner's call.
-- A removed member's places on matter teams stay. They give no access while the person is out of the firm, but they come back if the person is added again.
-- Local development can't send invites: only people already in the local database can be added. Locally everyone shows as active (the local stand-in for Supabase's `auth.users` has no sign-in time).
-- The migration replaces `private.audit_membership` (20261209000100) and turns every foreign key to `workspace_members` that refused a delete into a check on write, found in the catalog. If the 20261209 migrations change again (they are being edited in place on another branch), re-run the db tests: a new such key would block removal again, and an edit to that audit function would be overridden.
-- Adding an email that already has an account says "Added" rather than "Invited", as designed; that tells the inviter the email has a Spector account (not which firm).
+- Not yet run against a real Supabase project: joining relies on Supabase writing `auth.users.last_sign_in_at` at sign-in (the trigger `on_auth_user_signed_in`), and resending on Supabase sending the Invite email again to an unconfirmed account.
+- Someone who already has an account gets no email when invited or re-invited (Supabase can't invite an existing account); the screen still says "Invited" and "Sent the invite again", and the audit log says the invite was sent again. A Spector notice email would close this.
+- Owners can now make, change and remove owners from the Team screen (the old roster policy forbade any owner change through the API). Admins still can't touch an owner, but can make other admins. A firm always keeps one owner.
+- The last-owner race and the locked-row checks are tested in one connection only (PGlite); two real concurrent sessions are not tested.
+- A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead, clients they are responsible for and their mailbox keep their name. Whether removal should hand open tasks or the mailbox to someone is the owner's call. Deleting such an account is refused while its tasks or mailbox exist (nullable references are cleared).
+- A record can name a member at the moment they are removed (the check waits for the write, then the removal goes ahead).
+- A removed member's places on matter teams stay. They give no access while the person is out of the firm, but come back if the person joins again: for ethical walls, clear them on removal or ask on re-adding.
+- A cancelled invite deletes the account only if it never signed in and is in or invited to no firm; that can also be an account made some other way that was never used.
+- The resend limit is per firm and account; cancelling and inviting again starts a new count, and there is no per-email cap across firms. The firm's daily count is used even when the inviter's hourly limit then refuses.
+- Resending emails first and logs after: if the person joins in between, the email went out and isn't logged.
+- Local development can't send invites at all (no Supabase Auth). The migration adds `last_sign_in_at` to the local stand-in for `auth.users`; "Sign in as" doesn't set it.
+- The migration replaces `private.audit_membership` (20261209000100) and rewrites `audit_select` (20261206100200), `mailboxes_select_own`, `private.owns_mailbox` and `private.owns_thread` (20261209000100). It turns every foreign key to `workspace_members` that refused a delete, and the mailboxes' cascading one, into a check on write plus a key to the account, found in the catalog. If the 20261209 migrations change again, re-run the db tests.
 
 ## Parked: did not pass review within the limit
 

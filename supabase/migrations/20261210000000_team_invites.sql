@@ -1,21 +1,27 @@
 -- Team invites (Phase 1, firm setup and access): owners and admins invite people, change their roles, resend or
 -- cancel an invite, and remove people. Supabase Auth makes the account and sends the Invite email (the app calls
 -- its admin API); the database keeps the rules and the audit trail:
---   1. Who may change the roster. Owners and admins add, change and remove people at an org firm. Only an owner
+--   1. Who may change the roster. Owners and admins invite (§3), change and remove people at an org firm. Only an owner
 --      grants, changes or removes the owner role. Nobody changes their own role. A personal workspace's roster
 --      can't be changed through the API. These replace 20261204000000's three roster policies.
 --   2. A firm keeps at least one owner: the last owner can't be removed or demoted (a trigger, so the server's own
 --      writes keep it too). Deleting a whole firm, or an account, still takes its memberships with it.
---   3. Removing someone is never blocked by what they did. The shell merge's foreign keys from clients, matters and
---      tasks to workspace_members (responsible, originating, lead, assignee) refused the delete. They become a check
---      on write: a new or changed value must be a member, and an old value stays, naming the former member.
---   4. The app's calls: public.firm_team (the roster with each person's status) and public.add_firm_member,
---      change_member_role, remove_firm_member, cancel_member_invite, note_member_invite_resent. Each runs as its
---      definer and checks the caller itself. Every one is executable by anon and authenticated and refuses inside
---      (a call without EXECUTE crashes the Supabase PG17 image; 20261207500000).
---   5. Audit: invites, resends and cancelled invites are their own events (member.invited, member.invite_resent,
---      member.invite_cancelled); role changes and removals stay member.role_changed and member.removed.
---   6. Invite limits share the sign-in attempt table: buckets per firm and per member.
+--   3. An invite is not a membership. public.member_invites holds it, readable by the firm's owners and admins and
+--      written only by the functions below. It becomes a membership when the person next signs in (a trigger on
+--      auth.users.last_sign_in_at), whether the account is new or already existed, so the firm sees the same thing
+--      either way and nobody joins a firm without signing in to it.
+--   4. Removing someone keeps the firm's records. The foreign keys from clients, matters, tasks and mailboxes to
+--      workspace_members refused the delete (or, for mailboxes, deleted the mail with it). Each becomes a check on
+--      write (a new or changed value must be a member) plus a foreign key to the account: old values keep naming
+--      the former member; if the account itself is deleted, nullable ones are cleared and the rest refuse it.
+--   5. Removed people lose what their own id still reached: the audit rows they wrote and their mailbox.
+--   6. The app's calls: public.firm_team (people and invites), invite_firm_member, change_member_role,
+--      remove_firm_member, cancel_member_invite, note_member_invite_resent. Each runs as its definer, locks the
+--      row it changes and checks the caller itself. Every one is executable by anon and authenticated and refuses
+--      inside (a call without EXECUTE crashes the Supabase PG17 image; 20261207500000).
+--   7. Audit: member.invited, member.invite_resent, member.invite_cancelled and member.joined; role changes and
+--      removals stay member.role_changed and member.removed.
+--   8. Invite limits share the sign-in attempt table: buckets per firm and per member.
 
 -- ───────────────────────────── 1. who may change the roster ─────────────────────────────
 create or replace function private.is_workspace_owner(ws uuid)
@@ -42,8 +48,8 @@ drop policy if exists members_insert_admin on public.workspace_members;
 drop policy if exists members_update_admin on public.workspace_members;
 drop policy if exists members_delete_admin_or_self on public.workspace_members;
 
-create policy members_insert_admin on public.workspace_members for insert to authenticated
-  with check ((select private.can_manage_member(workspace_id, role)));
+-- Nobody adds a membership through the API: people join by taking up an invite (§3), and a firm's creator is made
+-- its owner by the database (private.add_workspace_owner).
 
 -- The old row decides who may touch it; the new row, what it may become. Never your own.
 create policy members_update_admin on public.workspace_members for update to authenticated
@@ -92,7 +98,67 @@ create trigger workspace_members_keep_an_owner
   before update of role or delete on public.workspace_members
   for each row execute function private.keep_an_owner();
 
--- ───────────────────────────── 3. removal is never blocked ─────────────────────────────
+
+-- ───────────────────────────── 3. invites ─────────────────────────────
+-- Supabase's auth.users has last_sign_in_at; the local stand-in (packages/db supabase-shim.sql) didn't. Added only
+-- where it is missing, so the hosted table is never altered.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'auth' and table_name = 'users' and column_name = 'last_sign_in_at'
+  ) then
+    alter table auth.users add column last_sign_in_at timestamptz;
+  end if;
+end;
+$$;
+
+create table public.member_invites (
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  role public.member_role not null,
+  invited_by uuid references auth.users (id) on delete set null,
+  invited_at timestamptz not null default now(),
+  primary key (workspace_id, user_id)
+);
+create index member_invites_user_idx on public.member_invites (user_id);
+create index member_invites_invited_by_idx on public.member_invites (invited_by);
+
+alter table public.member_invites enable row level security;
+revoke all on public.member_invites from anon;
+revoke insert, update, delete, truncate on public.member_invites from authenticated;
+
+-- Owners and admins see their firm's invites. Nobody writes them but the functions below.
+create policy member_invites_select_admin on public.member_invites for select to authenticated
+  using ((select private.is_workspace_admin(workspace_id)));
+
+-- Signing in takes up every invite waiting for the person. Supabase Auth writes last_sign_in_at on each sign-in.
+create or replace function private.join_invited_firms()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  inv record;
+begin
+  for inv in
+    delete from public.member_invites i where i.user_id = new.id and i.invited_at <= new.last_sign_in_at
+    returning i.workspace_id, i.role
+  loop
+    perform set_config('spector.member_event', 'member.joined', true);
+    insert into public.workspace_members (workspace_id, user_id, role)
+    values (inv.workspace_id, new.id, inv.role)
+    on conflict (workspace_id, user_id) do nothing;
+    perform set_config('spector.member_event', '', true);
+  end loop;
+  return null;
+end;
+$$;
+revoke all on function private.join_invited_firms() from public;
+
+create trigger on_auth_user_signed_in
+  after update of last_sign_in_at on auth.users
+  for each row when (new.last_sign_in_at is not null and new.last_sign_in_at is distinct from old.last_sign_in_at)
+  execute function private.join_invited_firms();
+
+-- ───────────────────────────── 4. removal keeps the firm's records ─────────────────────────────
 -- tg_argv[0]: the column naming a member; tg_argv[1]: the constraint this replaces (named in the error, which reads
 -- as the foreign key's did: SQLSTATE 23503).
 create or replace function private.require_firm_member()
@@ -110,7 +176,8 @@ begin
     and ws is not distinct from (to_jsonb(old) ->> 'workspace_id')::uuid then
     return new;
   end if;
-  -- Held until commit, as a foreign key would, so the member can't be removed under this write.
+  -- The key-share lock makes a removal running at the same moment wait for this write to commit; the removal then
+  -- goes ahead and this value names a former member, as older ones do.
   perform 1 from public.workspace_members m where m.workspace_id = ws and m.user_id = person for key share;
   if not found then
     raise exception 'insert or update on table "%" violates foreign key constraint "%"', tg_table_name, tg_argv[1]
@@ -121,25 +188,33 @@ end;
 $$;
 revoke all on function private.require_firm_member() from public;
 
--- Every foreign key to workspace_members that refuses a delete (no action or restrict) becomes the check above.
--- Found in the catalog, so it covers each one the earlier migrations made whatever its name.
+-- Every foreign key to workspace_members that refuses a delete (no action or restrict), and the mailboxes' one that
+-- cascades, becomes the check above and a foreign key to the account. Found in the catalog, so it covers each one
+-- the earlier migrations made whatever its name. (follows still cascades: a person's follows go with them.)
 do $$
 declare
   fk record;
   col text;
+  nullable boolean;
 begin
   for fk in
     select c.conname, c.conrelid, c.conkey
     from pg_catalog.pg_constraint c
     where c.contype = 'f'
       and c.confrelid = 'public.workspace_members'::regclass
-      and c.confdeltype in ('a', 'r')
+      and (c.confdeltype in ('a', 'r') or c.conrelid = 'public.mailboxes'::regclass)
   loop
-    select a.attname into col
+    select a.attname, not a.attnotnull into col, nullable
     from unnest(fk.conkey) as k(attnum)
     join pg_catalog.pg_attribute a on a.attrelid = fk.conrelid and a.attnum = k.attnum
     where a.attname <> 'workspace_id';
     execute format('alter table %s drop constraint %I', fk.conrelid::regclass, fk.conname);
+    execute format(
+      'alter table %s add constraint %I foreign key (%I) references auth.users (id) on delete %s',
+      fk.conrelid::regclass, left(fk.conname || '_account', 63), col, case when nullable then 'set null' else 'no action' end
+    );
+    -- An account's deletion looks these up by the column alone.
+    execute format('create index if not exists %I on %s (%I)', left(fk.conname || '_account_idx', 63), fk.conrelid::regclass, col);
     -- "zz_" so it runs after every other BEFORE trigger that might fill the column in.
     execute format(
       'create trigger %I before insert or update of %I, workspace_id on %s for each row execute function private.require_firm_member(%L, %L)',
@@ -149,9 +224,46 @@ begin
 end;
 $$;
 
--- ───────────────────────────── 5. audit ─────────────────────────────
--- 20261209000100's membership trigger, with the event the app names for this change (spector.member_event, set
--- by the functions below for one statement): an invite instead of an add, a cancelled invite instead of a removal.
+-- ───────────────────────────── 5. removed people lose what their id reached ─────────────────────────────
+-- 20261206100200's read rule, with the actor's own rows only while they are at the firm.
+drop policy audit_select on public.audit_events;
+create policy audit_select on public.audit_events for select to authenticated
+  using (
+    case
+      when matter_id is not null then (select private.can_read_matter(matter_id))
+      when client_id is not null then (select private.can_read_client(client_id))
+      else (select private.is_workspace_member(workspace_id))
+        and (actor_id = (select auth.uid()) or (select private.is_workspace_admin(workspace_id)))
+    end
+  );
+
+-- A mailbox is read and filed by its owner while they are at the firm (20261209000100's rules, plus that).
+create or replace function private.owns_mailbox(mb uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.mailboxes m
+    join public.workspace_members wm on wm.workspace_id = m.workspace_id and wm.user_id = m.owner_id
+    where m.id = mb and m.owner_id = (select auth.uid())
+  );
+$$;
+
+create or replace function private.owns_thread(th uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.mail_threads t
+    join public.mailboxes m on m.id = t.mailbox_id
+    join public.workspace_members wm on wm.workspace_id = m.workspace_id and wm.user_id = m.owner_id
+    where t.id = th and m.owner_id = (select auth.uid())
+  );
+$$;
+
+drop policy mailboxes_select_own on public.mailboxes;
+create policy mailboxes_select_own on public.mailboxes for select to authenticated
+  using (owner_id = (select auth.uid()) and (select private.is_workspace_member(workspace_id)));
+
+-- ───────────────────────────── 7. audit ─────────────────────────────
+-- 20261209000100's membership trigger, plus the person taking up an invite (spector.member_event, set by
+-- private.join_invited_firms for one statement): logged as theirs.
 create or replace function private.audit_membership()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -166,9 +278,9 @@ begin
   select coalesce(nullif(p.display_name, ''), p.email) into member_name from public.profiles p where p.id = member;
   member_name := coalesce(member_name, 'a former member');
 
-  if tg_op = 'INSERT' and named = 'member.invited' then
-    perform private.audit(ws, 'member.invited', format('Invited %s as %s', member_name, new.role),
-      'member', member::text, jsonb_build_object('role', new.role));
+  if tg_op = 'INSERT' and named = 'member.joined' then
+    perform private.audit(ws, 'member.joined', format('%s joined as %s', member_name, new.role),
+      'member', member::text, jsonb_build_object('role', new.role), member);
   elsif tg_op = 'INSERT' then
     perform private.audit(ws, 'member.added', format('Added %s as %s', member_name, new.role),
       'member', member::text, jsonb_build_object('role', new.role));
@@ -176,9 +288,6 @@ begin
     perform private.audit(ws, 'member.role_changed',
       format('Changed %s from %s to %s', member_name, old.role, new.role),
       'member', member::text, jsonb_build_object('from', old.role, 'to', new.role));
-  elsif named = 'member.invite_cancelled' then
-    perform private.audit(ws, 'member.invite_cancelled', format('Cancelled the invite for %s', member_name),
-      'member', member::text, jsonb_build_object('role', old.role));
   else
     perform private.audit(ws, 'member.removed', format('Removed %s', member_name),
       'member', member::text, jsonb_build_object('role', old.role));
@@ -187,21 +296,7 @@ begin
 end;
 $$;
 
--- ───────────────────────────── 4. the app's calls ─────────────────────────────
--- Whether an account has never signed in. Read from the row as JSON: the local stand-in for auth.users has no
--- last_sign_in_at, and there everyone counts as signed in. Security invoker: it answers only for callers that may
--- read auth.users (the functions below, as their definer); a member calling it is refused by auth.users itself.
-create or replace function private.never_signed_in(person uuid)
-returns boolean language sql stable set search_path = '' as $$
-  select coalesce((
-    select case when j ? 'last_sign_in_at' then (j ->> 'last_sign_in_at') is null else false end
-    from auth.users u cross join lateral (select to_jsonb(u) as j) x
-    where u.id = person
-  ), false);
-$$;
-revoke all on function private.never_signed_in(uuid) from public;
-grant execute on function private.never_signed_in(uuid) to anon, authenticated, service_role;
-
+-- ───────────────────────────── 6. the app's calls ─────────────────────────────
 -- The caller, refused unless signed in.
 create or replace function private.team_caller()
 returns uuid language plpgsql stable security definer set search_path = '' as $$
@@ -217,27 +312,6 @@ $$;
 revoke all on function private.team_caller() from public;
 grant execute on function private.team_caller() to anon, authenticated, service_role;
 
--- The firm's people with their status, for anyone at the firm (empty for anyone else). `invited`: they have not
--- signed in yet.
-create or replace function public.firm_team(ws uuid)
-returns table (user_id uuid, role public.member_role, name text, email text, title text, invited boolean, added_at timestamptz)
-language plpgsql stable security definer set search_path = '' as $$
-begin
-  perform private.team_caller();
-  if not private.is_workspace_member(ws) or not exists (select 1 from public.workspaces w where w.id = ws and w.kind = 'org') then
-    return;
-  end if;
-  return query
-    select m.user_id, m.role, coalesce(nullif(p.display_name, ''), p.email, ''), coalesce(p.email, ''), p.title,
-           private.never_signed_in(m.user_id), m.created_at
-    from public.workspace_members m left join public.profiles p on p.id = m.user_id
-    where m.workspace_id = ws
-    order by m.created_at, m.user_id;
-end;
-$$;
-revoke all on function public.firm_team(uuid) from public;
-grant execute on function public.firm_team(uuid) to anon, authenticated, service_role;
-
 -- The copy the app matches (packages/db repo/team.ts).
 create or replace function private.team_refuse(reason text)
 returns void language plpgsql volatile set search_path = '' as $$
@@ -248,49 +322,88 @@ $$;
 revoke all on function private.team_refuse(text) from public;
 grant execute on function private.team_refuse(text) to anon, authenticated, service_role;
 
--- The membership `person` holds at `ws`, or null.
-create or replace function private.member_role_at(ws uuid, person uuid)
-returns public.member_role language sql stable security definer set search_path = '' as $$
-  select m.role from public.workspace_members m where m.workspace_id = ws and m.user_id = person;
+-- One change at a time to a person's place in any firm: an invite, a cancelled invite's account deletion.
+create or replace function private.lock_account(person uuid)
+returns void language sql volatile set search_path = '' as $$
+  select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('account/' || person::text, 0));
 $$;
-revoke all on function private.member_role_at(uuid, uuid) from public;
-grant execute on function private.member_role_at(uuid, uuid) to anon, authenticated, service_role;
+revoke all on function private.lock_account(uuid) from public;
+grant execute on function private.lock_account(uuid) to anon, authenticated, service_role;
 
--- Adds `person` (an existing account) to the firm; `invited` marks one Supabase Auth has just invited.
-create or replace function public.add_firm_member(ws uuid, person uuid, new_role public.member_role, invited boolean default false)
-returns void language plpgsql security definer set search_path = '' as $$
+-- The firm's people, and for its owners and admins also the people invited. An invite shows only the email typed
+-- for it: nothing about an account the person may already have.
+create or replace function public.firm_team(ws uuid)
+returns table (user_id uuid, role public.member_role, name text, email text, title text, invited boolean, added_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
 begin
   perform private.team_caller();
-  if not private.can_manage_member(ws, new_role) then
-    perform private.team_refuse('Only owners and admins can add people, and only an owner can add an owner.');
+  if not private.is_workspace_member(ws) or not exists (select 1 from public.workspaces w where w.id = ws and w.kind = 'org') then
+    return;
   end if;
-  if private.member_role_at(ws, person) is not null then
-    raise exception 'They are already in the firm.' using errcode = 'unique_violation';
-  end if;
-  perform set_config('spector.member_event', case when invited then 'member.invited' else 'member.added' end, true);
-  insert into public.workspace_members (workspace_id, user_id, role) values (ws, person, new_role);
-  perform set_config('spector.member_event', '', true);
+  return query
+    select x.user_id, x.role, x.name, x.email, x.title, x.invited, x.added_at
+    from (
+      select m.user_id, m.role, coalesce(nullif(p.display_name, ''), p.email, '') as name, coalesce(p.email, '') as email,
+             p.title, false as invited, m.created_at as added_at
+      from public.workspace_members m left join public.profiles p on p.id = m.user_id
+      where m.workspace_id = ws
+      union all
+      select i.user_id, i.role, '', coalesce(u.email, ''), null, true, i.invited_at
+      from public.member_invites i join auth.users u on u.id = i.user_id
+      where i.workspace_id = ws and private.is_workspace_admin(ws)
+    ) x
+    order by x.added_at, x.user_id;
 end;
 $$;
-revoke all on function public.add_firm_member(uuid, uuid, public.member_role, boolean) from public;
-grant execute on function public.add_firm_member(uuid, uuid, public.member_role, boolean) to anon, authenticated, service_role;
+revoke all on function public.firm_team(uuid) from public;
+grant execute on function public.firm_team(uuid) to anon, authenticated, service_role;
 
+-- Invites `person` (an account: just made by Supabase Auth's invite, or one that already existed) as `new_role`.
+create or replace function public.invite_firm_member(ws uuid, person uuid, new_role public.member_role)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := private.team_caller();
+  person_email text;
+begin
+  if not private.can_manage_member(ws, new_role) then
+    perform private.team_refuse('Only owners and admins can invite people, and only an owner can invite an owner.');
+  end if;
+  perform private.lock_account(person);
+  if exists (select 1 from public.workspace_members m where m.workspace_id = ws and m.user_id = person)
+    or exists (select 1 from public.member_invites i where i.workspace_id = ws and i.user_id = person) then
+    raise exception 'They are already in the firm.' using errcode = 'unique_violation';
+  end if;
+  insert into public.member_invites (workspace_id, user_id, role, invited_by) values (ws, person, new_role, me);
+  select u.email into person_email from auth.users u where u.id = person;
+  perform private.audit(ws, 'member.invited', format('Invited %s as %s', coalesce(person_email, 'someone'), new_role),
+    'member', person::text, jsonb_build_object('role', new_role));
+end;
+$$;
+revoke all on function public.invite_firm_member(uuid, uuid, public.member_role) from public;
+grant execute on function public.invite_firm_member(uuid, uuid, public.member_role) to anon, authenticated, service_role;
+
+-- Changes a member's role. The row is locked and its role read in the same step, so a change made meanwhile (an
+-- owner promoting them) is the one checked.
 create or replace function public.change_member_role(ws uuid, person uuid, new_role public.member_role)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := private.team_caller();
-  current_role_held public.member_role := private.member_role_at(ws, person);
+  held public.member_role;
 begin
   if person = me then
     perform private.team_refuse('You can''t change your own role.');
   end if;
-  if current_role_held is null or not private.is_workspace_member(ws) then
+  if not private.is_workspace_member(ws) then
     perform private.team_refuse('They aren''t in the firm.');
   end if;
-  if not (private.can_manage_member(ws, current_role_held) and private.can_manage_member(ws, new_role)) then
+  select m.role into held from public.workspace_members m where m.workspace_id = ws and m.user_id = person for update;
+  if held is null then
+    perform private.team_refuse('They aren''t in the firm.');
+  end if;
+  if not (private.can_manage_member(ws, held) and private.can_manage_member(ws, new_role)) then
     perform private.team_refuse('Only owners and admins can change roles, and only an owner can change an owner.');
   end if;
-  if new_role = current_role_held then
+  if new_role = held then
     return;
   end if;
   update public.workspace_members set role = new_role where workspace_id = ws and user_id = person;
@@ -299,17 +412,21 @@ $$;
 revoke all on function public.change_member_role(uuid, uuid, public.member_role) from public;
 grant execute on function public.change_member_role(uuid, uuid, public.member_role) to anon, authenticated, service_role;
 
--- Removes someone who has joined. What they did stays, under their name.
+-- Removes someone who has joined (locked and checked as above). What they did stays, under their name.
 create or replace function public.remove_firm_member(ws uuid, person uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   me uuid := private.team_caller();
-  held public.member_role := private.member_role_at(ws, person);
+  held public.member_role;
 begin
   if person = me then
     perform private.team_refuse('You can''t remove yourself.');
   end if;
-  if held is null or not private.is_workspace_member(ws) then
+  if not private.is_workspace_member(ws) then
+    perform private.team_refuse('They aren''t in the firm.');
+  end if;
+  select m.role into held from public.workspace_members m where m.workspace_id = ws and m.user_id = person for update;
+  if held is null then
     perform private.team_refuse('They aren''t in the firm.');
   end if;
   if not private.can_manage_member(ws, held) then
@@ -321,33 +438,68 @@ $$;
 revoke all on function public.remove_firm_member(uuid, uuid) from public;
 grant execute on function public.remove_firm_member(uuid, uuid) to anon, authenticated, service_role;
 
--- Cancels an invite nobody has taken up: the membership goes. True when the account may be deleted as well (it
--- has never signed in and belongs to no other firm); the app then deletes it through Supabase Auth.
-create or replace function public.cancel_member_invite(ws uuid, person uuid)
-returns boolean language plpgsql security definer set search_path = '' as $$
+-- The invite `person` holds at `ws`, locked, after checking the caller may manage it; refuses otherwise.
+create or replace function private.managed_invite(ws uuid, person uuid, verb text)
+returns public.member_role language plpgsql volatile security definer set search_path = '' as $$
 declare
   held public.member_role;
 begin
   perform private.team_caller();
-  held := private.member_role_at(ws, person);
-  if held is null or not private.is_workspace_member(ws) then
+  if not private.is_workspace_member(ws) then
+    perform private.team_refuse('They aren''t in the firm.');
+  end if;
+  select i.role into held from public.member_invites i where i.workspace_id = ws and i.user_id = person for update;
+  if held is null then
+    if exists (select 1 from public.workspace_members m where m.workspace_id = ws and m.user_id = person) then
+      perform private.team_refuse('They have already joined.');
+    end if;
     perform private.team_refuse('They aren''t in the firm.');
   end if;
   if not private.can_manage_member(ws, held) then
-    perform private.team_refuse('Only owners and admins can cancel invites, and only an owner can cancel an owner''s.');
+    perform private.team_refuse(format('Only owners and admins can %s invites, and only an owner can %s an owner''s.', verb, verb));
   end if;
-  if not private.never_signed_in(person) then
-    perform private.team_refuse('They have already joined. Remove them instead.');
-  end if;
-  perform set_config('spector.member_event', 'member.invite_cancelled', true);
-  delete from public.workspace_members where workspace_id = ws and user_id = person;
-  perform set_config('spector.member_event', '', true);
-  return not exists (
-    select 1 from public.workspace_members m join public.workspaces w on w.id = m.workspace_id and w.kind = 'org'
-    where m.user_id = person
-  );
+  return held;
 end;
 $$;
+revoke all on function private.managed_invite(uuid, uuid, text) from public;
+grant execute on function private.managed_invite(uuid, uuid, text) to anon, authenticated, service_role;
+
+-- Cancels an invite. True when the account may be deleted as well: it has never signed in and is in no firm and
+-- invited to none. The app deletes it through Supabase Auth only after checking again under the account's lock
+-- (packages/db deleteUnusedAccount).
+create or replace function public.cancel_member_invite(ws uuid, person uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare
+  held public.member_role := private.managed_invite(ws, person, 'cancel');
+  person_email text;
+begin
+  delete from public.member_invites where workspace_id = ws and user_id = person;
+  select u.email into person_email from auth.users u where u.id = person;
+  perform private.audit(ws, 'member.invite_cancelled', format('Cancelled the invite for %s', coalesce(person_email, 'someone')),
+    'member', person::text, jsonb_build_object('role', held));
+  return private.unused_account(person);
+end;
+$$;
+
+-- Never signed in, in no org firm and invited to none: an account made for an invite and nothing else. Security
+-- invoker, and refuses a member or visitor calling it directly (cancel_member_invite calls it as its definer, the
+-- server as itself).
+create or replace function private.unused_account(person uuid)
+returns boolean language plpgsql stable set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the server reads sign-in times' using errcode = 'insufficient_privilege';
+  end if;
+  return coalesce((select u.last_sign_in_at is null from auth.users u where u.id = person), false)
+    and not exists (
+      select 1 from public.workspace_members m join public.workspaces w on w.id = m.workspace_id and w.kind = 'org'
+      where m.user_id = person
+    )
+    and not exists (select 1 from public.member_invites i where i.user_id = person);
+end;
+$$;
+revoke all on function private.unused_account(uuid) from public;
+grant execute on function private.unused_account(uuid) to anon, authenticated, service_role;
 revoke all on function public.cancel_member_invite(uuid, uuid) from public;
 grant execute on function public.cancel_member_invite(uuid, uuid) to anon, authenticated, service_role;
 
@@ -355,29 +507,18 @@ grant execute on function public.cancel_member_invite(uuid, uuid) to anon, authe
 create or replace function public.note_member_invite_resent(ws uuid, person uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
-  held public.member_role;
-  person_name text;
+  held public.member_role := private.managed_invite(ws, person, 'resend');
+  person_email text;
 begin
-  perform private.team_caller();
-  held := private.member_role_at(ws, person);
-  if held is null or not private.is_workspace_member(ws) then
-    perform private.team_refuse('They aren''t in the firm.');
-  end if;
-  if not private.can_manage_member(ws, held) then
-    perform private.team_refuse('Only owners and admins can resend invites, and only an owner can resend an owner''s.');
-  end if;
-  if not private.never_signed_in(person) then
-    perform private.team_refuse('They have already joined.');
-  end if;
-  select coalesce(nullif(p.display_name, ''), p.email, 'someone') into person_name from public.profiles p where p.id = person;
-  perform private.audit(ws, 'member.invite_resent', format('Sent the invite to %s again', coalesce(person_name, 'someone')),
+  select u.email into person_email from auth.users u where u.id = person;
+  perform private.audit(ws, 'member.invite_resent', format('Sent the invite to %s again', coalesce(person_email, 'someone')),
     'member', person::text, jsonb_build_object('role', held));
 end;
 $$;
 revoke all on function public.note_member_invite_resent(uuid, uuid) from public;
 grant execute on function public.note_member_invite_resent(uuid, uuid) to anon, authenticated, service_role;
 
--- ───────────────────────────── 6. invite limits ─────────────────────────────
+-- ───────────────────────────── 8. invite limits ─────────────────────────────
 -- Still only hashed buckets; "firm" and "member" key a limit to a firm or to one person in it.
 alter table public.auth_attempt_counts drop constraint auth_attempt_counts_bucket_check;
 alter table public.auth_attempt_counts

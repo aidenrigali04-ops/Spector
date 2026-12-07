@@ -44,6 +44,8 @@ let dir: string;
 const q = <T,>(sql: string, params: unknown[] = []) => db!.asServer((x) => x.query<T>(sql, params)).then((r) => r.rows);
 const roleOf = async (user: string) =>
   (await q<{ role: string }>("select role::text as role from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, user]))[0]?.role ?? null;
+const invitedAs = async (user: string) =>
+  (await q<{ role: string }>("select role::text as role from public.member_invites where workspace_id = $1 and user_id = $2", [SEED.firmId, user]))[0]?.role ?? null;
 const lastAction = async () => (await q<{ action: string }>("select action from public.audit_events where workspace_id = $1 order by id desc limit 1", [SEED.firmId]))[0]?.action;
 const idOf = async (email: string) => (await q<{ id: string }>("select id::text as id from auth.users where email = $1", [email]))[0]?.id;
 
@@ -85,24 +87,32 @@ afterAll(async () => {
 });
 
 describe("inviting", () => {
-  it("an owner invites a new email: Supabase makes the account and sends the email, and they're listed as invited", async () => {
+  it("an owner invites a new email: Supabase makes the account and sends the email; they're invited, not yet a member", async () => {
     await expect(actions.inviteMember({ email: " New.Person@Example.com ", role: "paralegal" })).resolves.toEqual({
       ok: true,
       message: COPY.invited("new.person@example.com"),
     });
     expect(sent).toEqual(["new.person@example.com"]);
     const id = (await idOf("new.person@example.com"))!;
-    expect(await roleOf(id)).toBe("paralegal");
+    expect(await invitedAs(id)).toBe("paralegal");
+    expect(await roleOf(id)).toBeNull();
     expect(await lastAction()).toBe("member.invited");
-    const status = await q<{ never: boolean }>("select private.never_signed_in($1) as never", [id]);
-    expect(status[0]?.never).toBe(true);
   });
 
-  it("someone with an account is added without an email; someone already here is said to be", async () => {
-    await expect(actions.inviteMember({ email: "outside@example.com", role: "staff" })).resolves.toEqual({ ok: true, message: COPY.added("outside@example.com") });
+  it("someone with an account gets the same answer and the same invite (no email can be sent them); they join on signing in", async () => {
+    await expect(actions.inviteMember({ email: "outside@example.com", role: "staff" })).resolves.toEqual({ ok: true, message: COPY.invited("outside@example.com") });
     expect(sent).toEqual([]);
-    expect(await lastAction()).toBe("member.added");
+    expect(await lastAction()).toBe("member.invited");
+    expect(await invitedAs(OUTSIDE)).toBe("staff");
+    expect(await roleOf(OUTSIDE)).toBeNull();
+    await expect(actions.inviteMember({ email: "Outside@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.alreadyInFirm, field: "email" });
     await expect(actions.inviteMember({ email: "SAM@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.alreadyInFirm, field: "email" });
+    // Resending to them answers as for anyone (Supabase can't invite an existing account).
+    admin.inviteUserByEmail.mockResolvedValueOnce({ data: { user: null }, error: { message: "A user with this email address has already been registered", code: "email_exists" } });
+    await expect(actions.resendInvite(OUTSIDE)).resolves.toEqual({ ok: true, message: COPY.resent("outside@example.com") });
+    await q("update auth.users set last_sign_in_at = clock_timestamp() where id = $1", [OUTSIDE]);
+    expect(await roleOf(OUTSIDE)).toBe("staff");
+    expect(await invitedAs(OUTSIDE)).toBeNull();
     await q("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, OUTSIDE]);
   });
 
@@ -124,9 +134,10 @@ describe("inviting", () => {
     expect(admin.deleteUser).toHaveBeenCalledWith(await idOf("b@example.com"));
   });
 
-  it("without Supabase Auth (local development), or without the secret key, a new email is refused plainly", async () => {
+  it("without Supabase Auth (local development), or without the secret key, any invite is refused plainly", async () => {
     authOn = false;
     await expect(actions.inviteMember({ email: "c@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.localInvite });
+    await expect(actions.inviteMember({ email: "outside@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.localInvite });
     authOn = true;
     hasSecret = false;
     await expect(actions.inviteMember({ email: "c@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.notSetUp });
@@ -134,7 +145,7 @@ describe("inviting", () => {
   });
 
   it("a Supabase refusal says nothing about the account", async () => {
-    admin.inviteUserByEmail.mockResolvedValueOnce({ data: { user: null }, error: { message: "A user with this email address has already been registered", code: "email_exists" } });
+    admin.inviteUserByEmail.mockResolvedValueOnce({ data: { user: null }, error: { message: "Error sending invite email", code: "unexpected_failure" } });
     await expect(actions.inviteMember({ email: "d@example.com", role: "staff" })).resolves.toEqual({ ok: false, error: COPY.inviteFailed });
   });
 
@@ -172,7 +183,7 @@ describe("resending and cancelling", () => {
     expect(await roleOf(id)).toBeNull();
     expect(await lastAction()).toBe("member.invite_cancelled");
     expect(admin.deleteUser).toHaveBeenCalledWith(id);
-    await expect(actions.cancelInvite(SEED.people.sam)).resolves.toEqual({ ok: false, error: "They have already joined. Remove them instead." });
+    await expect(actions.cancelInvite(SEED.people.sam)).resolves.toEqual({ ok: false, error: COPY.joined });
   });
 });
 

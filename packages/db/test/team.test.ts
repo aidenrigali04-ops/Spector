@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
-  addTeamMember,
   cancelTeamInvite,
   changeTeamRole,
+  deleteUnusedAccount,
   findAccount,
+  inviteTeamMember,
   listTeam,
   noteInviteResent,
   removeTeamMember,
@@ -26,8 +27,11 @@ let firm: string;
 let otherFirm: string;
 
 const roleOf = async (ws: string, user: string) =>
-  (await pg.query<{ role: string }>("select role::text as role from public.workspace_members where workspace_id = $1 and user_id = $2", [ws, user])).rows[0]?.role ?? null;
-
+  (await pg.query<{ role: string }>("select role::text as role from public.workspace_members where workspace_id = $1 and user_id = $2", [ws, user])).rows[0]?.role ??
+  null;
+const invitedAs = async (ws: string, user: string) =>
+  (await pg.query<{ role: string }>("select role::text as role from public.member_invites where workspace_id = $1 and user_id = $2", [ws, user])).rows[0]?.role ??
+  null;
 const lastEvent = async (ws: string) =>
   (
     await pg.query<{ action: string; actor_id: string; target_id: string; detail: Record<string, unknown>; summary: string }>(
@@ -35,17 +39,14 @@ const lastEvent = async (ws: string) =>
       [ws],
     )
   ).rows[0];
-
-const signedIn = (user: string) => pg.query("update auth.users set last_sign_in_at = now() where id = $1", [user]);
+const signIn = (user: string) => pg.query("update auth.users set last_sign_in_at = clock_timestamp() where id = $1", [user]);
+const clear = async (ws: string, user: string) => {
+  await pg.query("delete from public.member_invites where workspace_id = $1 and user_id = $2", [ws, user]);
+  await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [ws, user]);
+};
 
 beforeAll(async () => {
   pg = await createTestDb();
-  // The Supabase stand-in has no sign-in time; the real auth.users does. Add it here so status can be tested.
-  await pg.exec(`do $$ begin
-    if not exists (select 1 from information_schema.columns where table_schema = 'auth' and table_name = 'users' and column_name = 'last_sign_in_at') then
-      alter table auth.users add column last_sign_in_at timestamptz;
-    end if;
-  end $$`);
   db = testSpectorDb(pg);
   for (const [id, email] of [
     [OWNER, "owner@team.example"],
@@ -56,8 +57,9 @@ beforeAll(async () => {
   ] as const) {
     await createUser(pg, id, email);
   }
-  await pg.query("update auth.users set last_sign_in_at = now() where id <> $1", [INVITEE]);
+  await pg.query("update auth.users set last_sign_in_at = now() - interval '1 day' where id <> $1", [INVITEE]);
   await pg.query("update public.profiles set display_name = 'Olive Owner' where id = $1", [OWNER]);
+  await pg.query("update public.profiles set display_name = 'Oscar Outsider', title = 'Partner' where id = $1", [OUTSIDER]);
   firm = (await pg.query<{ id: string }>("insert into public.workspaces (kind, name, created_by) values ('org', 'Team LLP', $1) returning id", [OWNER])).rows[0]!.id;
   await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'attorney')", [firm, ADMIN, LAWYER]);
   otherFirm = (await pg.query<{ id: string }>("insert into public.workspaces (kind, name, created_by) values ('org', 'Elsewhere PLLC', $1) returning id", [OUTSIDER]))
@@ -73,25 +75,20 @@ describe("who may change the roster (row-level security)", () => {
     asUser(pg, as, (tx) => tx.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, $3::public.member_role)", [ws, user, role]));
   const update = (as: string, ws: string, user: string, role: string) =>
     asUser(pg, as, async (tx) => {
-      const r = await tx.query<{ role: string }>(
-        "update public.workspace_members set role = $3::public.member_role where workspace_id = $1 and user_id = $2 returning role::text as role",
-        [ws, user, role],
-      );
+      const r = await tx.query("update public.workspace_members set role = $3::public.member_role where workspace_id = $1 and user_id = $2 returning user_id", [ws, user, role]);
       return r.rows.length;
     });
+  const removed = (as: string, ws: string, user: string) =>
+    asUser(pg, as, async (tx) => (await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2 returning user_id", [ws, user])).rows.length);
 
-  it("owners and admins add people; nobody else does", async () => {
-    await expect(insert(OWNER, firm, INVITEE, "paralegal")).resolves.toBeDefined();
-    await expect(insert(ADMIN, firm, INVITEE, "paralegal")).resolves.toBeDefined();
-    await expect(insert(LAWYER, firm, INVITEE, "paralegal")).rejects.toThrow(/row-level security/);
-    await expect(insert(INVITEE, firm, INVITEE, "owner")).rejects.toThrow(/row-level security/);
+  it("nobody adds a membership directly, owners and admins included: people join through an invite", async () => {
+    for (const as of [OWNER, ADMIN, LAWYER, INVITEE]) await expect(insert(as, firm, INVITEE, "paralegal")).rejects.toThrow(/row-level security/);
   });
 
-  it("only an owner makes an owner", async () => {
-    await expect(insert(ADMIN, firm, INVITEE, "owner")).rejects.toThrow(/row-level security/);
-    await expect(insert(OWNER, firm, INVITEE, "owner")).resolves.toBeDefined();
+  it("only an owner makes or changes an owner", async () => {
     await expect(update(ADMIN, firm, LAWYER, "owner")).rejects.toThrow(/row-level security/);
     expect(await update(OWNER, firm, LAWYER, "owner")).toBe(1);
+    expect(await update(ADMIN, firm, OWNER, "staff")).toBe(0);
   });
 
   it("nobody changes their own role, and a member can't raise their own", async () => {
@@ -103,30 +100,41 @@ describe("who may change the roster (row-level security)", () => {
   });
 
   it("an admin removes people but not an owner; a member removes no one but may leave", async () => {
-    const removed = (as: string, user: string) =>
-      asUser(pg, as, async (tx) => (await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2 returning user_id", [firm, user])).rows.length);
-    expect(await removed(ADMIN, LAWYER)).toBe(1);
-    expect(await removed(ADMIN, OWNER)).toBe(0);
-    expect(await removed(LAWYER, ADMIN)).toBe(0);
-    expect(await removed(LAWYER, LAWYER)).toBe(1);
+    expect(await removed(ADMIN, firm, LAWYER)).toBe(1);
+    expect(await removed(ADMIN, firm, OWNER)).toBe(0);
+    expect(await removed(LAWYER, firm, ADMIN)).toBe(0);
+    expect(await removed(LAWYER, firm, LAWYER)).toBe(1);
   });
 
   it("another firm can't see or change your people", async () => {
     const seen = await asUser(pg, OUTSIDER, async (tx) => (await tx.query("select user_id from public.workspace_members where workspace_id = $1", [firm])).rows.length);
     expect(seen).toBe(0);
-    await expect(insert(OUTSIDER, firm, OUTSIDER, "staff")).rejects.toThrow(/row-level security/);
     expect(await update(OUTSIDER, firm, LAWYER, "staff")).toBe(0);
-    const removed = await asUser(pg, OUTSIDER, async (tx) => (await tx.query("delete from public.workspace_members where workspace_id = $1 returning user_id", [firm])).rows.length);
-    expect(removed).toBe(0);
+    expect(await removed(OUTSIDER, firm, LAWYER)).toBe(0);
     await expect(listTeam(db, { userId: OUTSIDER, firmId: firm })).resolves.toEqual([]);
-    await expect(changeTeamRole(db, { userId: OUTSIDER, firmId: firm }, LAWYER, "staff")).rejects.toThrow(/They aren't in the firm|Only owners/);
-    await expect(removeTeamMember(db, { userId: OUTSIDER, firmId: firm }, LAWYER)).rejects.toThrow(/They aren't in the firm|Only owners/);
+    await expect(changeTeamRole(db, { userId: OUTSIDER, firmId: firm }, LAWYER, "staff")).rejects.toThrow(TEAM_COPY.notInFirm);
+    await expect(removeTeamMember(db, { userId: OUTSIDER, firmId: firm }, LAWYER)).rejects.toThrow(TEAM_COPY.notInFirm);
+    await expect(inviteTeamMember(db, { userId: OUTSIDER, firmId: firm }, { userId: OUTSIDER, role: "owner" })).rejects.toThrow(/Only owners and admins/);
     expect(await roleOf(firm, LAWYER)).toBe("attorney");
   });
 
-  it("a personal workspace's roster can't be changed through the API", async () => {
-    const personal = (await pg.query<{ id: string }>("select id from public.workspaces where kind = 'personal' and created_by = $1", [OWNER])).rows[0]!.id;
-    await expect(insert(OWNER, personal, LAWYER, "staff")).rejects.toThrow(/row-level security/);
+  it("invites: owners and admins read their firm's; members and other firms don't; nobody writes them directly", async () => {
+    await inviteTeamMember(db, admin(), { userId: INVITEE, role: "staff" });
+    try {
+      const read = (as: string) => asUser(pg, as, async (tx) => (await tx.query("select user_id from public.member_invites where workspace_id = $1", [firm])).rows.length);
+      expect(await read(OWNER)).toBe(1);
+      expect(await read(ADMIN)).toBe(1);
+      expect(await read(LAWYER)).toBe(0);
+      expect(await read(OUTSIDER)).toBe(0);
+      expect(await read(INVITEE)).toBe(0);
+      await expect(
+        asUser(pg, OWNER, (tx) => tx.query("insert into public.member_invites (workspace_id, user_id, role) values ($1, $2, 'staff')", [firm, OUTSIDER])),
+      ).rejects.toThrow(/permission denied/);
+      await expect(asUser(pg, OWNER, (tx) => tx.query("update public.member_invites set role = 'owner' where workspace_id = $1", [firm]))).rejects.toThrow(/permission denied/);
+      await expect(asUser(pg, OWNER, (tx) => tx.query("delete from public.member_invites where workspace_id = $1", [firm]))).rejects.toThrow(/permission denied/);
+    } finally {
+      await clear(firm, INVITEE);
+    }
   });
 });
 
@@ -163,38 +171,105 @@ describe("the last owner", () => {
   });
 });
 
-describe("the app's calls", () => {
-  it("adds an invited person, lists them as invited, and logs the invite", async () => {
-    await addTeamMember(db, admin(), { userId: INVITEE, role: "paralegal", invited: true });
+describe("invites", () => {
+  it("a new account and an existing one are invited alike, and listed alike: an email, no name, Invited", async () => {
+    await inviteTeamMember(db, admin(), { userId: INVITEE, role: "paralegal" });
+    await inviteTeamMember(db, admin(), { userId: OUTSIDER, role: "staff" });
     try {
       expect(await lastEvent(firm)).toEqual(
-        expect.objectContaining({ action: "member.invited", actor_id: ADMIN, target_id: INVITEE, detail: { role: "paralegal" } }),
+        expect.objectContaining({ action: "member.invited", actor_id: ADMIN, target_id: OUTSIDER, summary: "Invited outsider@elsewhere.example as staff" }),
       );
-      const team = await listTeam(db, lawyer());
-      expect(team.map((m) => [m.userId, m.role, m.invited])).toEqual([
-        [OWNER, "owner", false],
-        [ADMIN, "admin", false],
-        [LAWYER, "attorney", false],
-        [INVITEE, "paralegal", true],
+      // Neither is a member yet.
+      expect(await roleOf(firm, INVITEE)).toBeNull();
+      expect(await roleOf(firm, OUTSIDER)).toBeNull();
+      const team = await listTeam(db, admin());
+      expect(team.filter((m) => m.invited).map(({ userId, role, name, title, email }) => ({ userId, role, name, title, email }))).toEqual([
+        { userId: INVITEE, role: "paralegal", name: "", title: null, email: "Invitee@Team.example" },
+        { userId: OUTSIDER, role: "staff", name: "", title: null, email: "outsider@elsewhere.example" },
       ]);
-      expect(team[0]).toEqual(expect.objectContaining({ name: "Olive Owner", email: "owner@team.example" }));
-      await expect(addTeamMember(db, owner(), { userId: INVITEE, role: "staff", invited: false })).rejects.toThrow(TEAM_COPY.alreadyInFirm);
+      // A member sees the people who have joined, not the invites; nor can they read an invitee's profile.
+      expect((await listTeam(db, lawyer())).map((m) => m.userId)).toEqual([OWNER, ADMIN, LAWYER]);
+      const profile = await asUser(pg, ADMIN, async (tx) => (await tx.query("select display_name from public.profiles where id = $1", [OUTSIDER])).rows.length);
+      expect(profile).toBe(0);
+
+      await expect(inviteTeamMember(db, owner(), { userId: INVITEE, role: "staff" })).rejects.toThrow(TEAM_COPY.alreadyInFirm);
+      await expect(inviteTeamMember(db, lawyer(), { userId: LAWYER, role: "staff" })).rejects.toThrow(/Only owners and admins/);
+      await expect(inviteTeamMember(db, admin(), { userId: LAWYER, role: "owner" })).rejects.toThrow(/only an owner/);
     } finally {
-      await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, INVITEE]);
+      await clear(firm, INVITEE);
+      await clear(firm, OUTSIDER);
     }
   });
 
-  it("an existing account is added, not invited; members and admins-making-owners are refused", async () => {
-    await addTeamMember(db, owner(), { userId: OUTSIDER, role: "staff", invited: false });
+  it("signing in takes up the invite: a member with the invited role, logged as theirs", async () => {
+    await inviteTeamMember(db, admin(), { userId: OUTSIDER, role: "paralegal" });
     try {
-      expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.added", target_id: OUTSIDER }));
+      await signIn(OUTSIDER);
+      expect(await roleOf(firm, OUTSIDER)).toBe("paralegal");
+      expect(await invitedAs(firm, OUTSIDER)).toBeNull();
+      expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.joined", actor_id: OUTSIDER, detail: { role: "paralegal" } }));
+      expect((await listTeam(db, admin())).find((m) => m.userId === OUTSIDER)).toEqual(expect.objectContaining({ invited: false, name: "Oscar Outsider" }));
     } finally {
-      await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, OUTSIDER]);
+      await clear(firm, OUTSIDER);
     }
-    await expect(addTeamMember(db, lawyer(), { userId: INVITEE, role: "staff", invited: true })).rejects.toThrow(/Only owners and admins/);
-    await expect(addTeamMember(db, admin(), { userId: INVITEE, role: "owner", invited: true })).rejects.toThrow(/Only owners and admins/);
   });
 
+  it("resends and cancels an invite, and logs both; not once they've joined", async () => {
+    await inviteTeamMember(db, admin(), { userId: INVITEE, role: "staff" });
+    await noteInviteResent(db, admin(), INVITEE);
+    expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.invite_resent", target_id: INVITEE, detail: { role: "staff" } }));
+    await expect(noteInviteResent(db, lawyer(), INVITEE)).rejects.toThrow(/Only owners and admins/);
+
+    expect(await cancelTeamInvite(db, admin(), INVITEE)).toEqual({ deleteAccount: true });
+    expect(await invitedAs(firm, INVITEE)).toBeNull();
+    expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.invite_cancelled", target_id: INVITEE }));
+
+    // Invited elsewhere too, or an account that has signed in: the account stays.
+    await pg.query("insert into public.member_invites (workspace_id, user_id, role) values ($1, $2, 'staff')", [otherFirm, INVITEE]);
+    await inviteTeamMember(db, admin(), { userId: INVITEE, role: "staff" });
+    expect(await cancelTeamInvite(db, admin(), INVITEE)).toEqual({ deleteAccount: false });
+    await clear(otherFirm, INVITEE);
+    await inviteTeamMember(db, admin(), { userId: OUTSIDER, role: "staff" });
+    expect(await cancelTeamInvite(db, admin(), OUTSIDER)).toEqual({ deleteAccount: false });
+
+    await expect(noteInviteResent(db, admin(), LAWYER)).rejects.toThrow(TEAM_COPY.joined);
+    await expect(cancelTeamInvite(db, admin(), LAWYER)).rejects.toThrow(TEAM_COPY.joined);
+  });
+
+  it("an unused account is deleted only when it still is, under its lock", async () => {
+    const SPARE = "00000000-0000-4000-8000-0000000007c1";
+    await createUser(pg, SPARE, "spare@team.example");
+    const removedIds: string[] = [];
+    const remove = async (id: string) => {
+      removedIds.push(id);
+      return true;
+    };
+    // Invited by another firm meanwhile: kept.
+    await pg.query("insert into public.member_invites (workspace_id, user_id, role) values ($1, $2, 'staff')", [otherFirm, SPARE]);
+    expect(await deleteUnusedAccount(db, SPARE, remove)).toBe(false);
+    await clear(otherFirm, SPARE);
+    expect(await deleteUnusedAccount(db, SPARE, remove)).toBe(true);
+    expect(await deleteUnusedAccount(db, LAWYER, remove)).toBe(false);
+    expect(removedIds).toEqual([SPARE]);
+  });
+
+  it("refuses anyone signed out, and members reading sign-in times, without crashing", async () => {
+    await expect(asAnon(pg, (tx) => tx.query("select * from public.firm_team($1)", [firm]))).rejects.toThrow(/Sign in first/);
+    await expect(asAnon(pg, (tx) => tx.query("select public.remove_firm_member($1, $2)", [firm, LAWYER]))).rejects.toThrow(/Sign in first/);
+    await expect(asUser(pg, LAWYER, (tx) => tx.query("select private.unused_account($1)", [INVITEE]))).rejects.toThrow(/only the server/);
+  });
+
+  it("finds an account by email in any case, and says whether it's already at the firm or invited", async () => {
+    expect(await findAccount(db, firm, "  invitee@TEAM.example ")).toEqual({ userId: INVITEE, inFirm: false });
+    expect(await findAccount(db, firm, "lawyer@team.example")).toEqual({ userId: LAWYER, inFirm: true });
+    expect(await findAccount(db, firm, "nobody@team.example")).toBeNull();
+    await inviteTeamMember(db, admin(), { userId: INVITEE, role: "staff" });
+    expect(await findAccount(db, firm, "invitee@team.example")).toEqual({ userId: INVITEE, inFirm: true });
+    await clear(firm, INVITEE);
+  });
+});
+
+describe("roles and removal", () => {
   it("changes a role and logs it; never your own, and only an owner touches an owner", async () => {
     await changeTeamRole(db, admin(), LAWYER, "staff");
     expect(await roleOf(firm, LAWYER)).toBe("staff");
@@ -208,7 +283,21 @@ describe("the app's calls", () => {
     await expect(changeTeamRole(db, admin(), LAWYER, "owner")).rejects.toThrow(/only an owner/);
   });
 
-  it("removes someone at once; their work keeps their name, and nobody new can be given it", async () => {
+  it("reads the role it acts on as it locks the row, so an owner made meanwhile is out of an admin's reach", async () => {
+    // The promotion lands in the same transaction just before the admin's call: the call sees it, as it would see
+    // a committed one after waiting for the row lock.
+    await expect(
+      pg.transaction(async (tx) => {
+        await tx.query("update public.workspace_members set role = 'owner' where workspace_id = $1 and user_id = $2", [firm, LAWYER]);
+        await tx.exec("set local role authenticated");
+        await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [ADMIN]);
+        await tx.query("select public.remove_firm_member($1, $2)", [firm, LAWYER]);
+      }),
+    ).rejects.toThrow(/only an owner/);
+    expect(await roleOf(firm, LAWYER)).toBe("attorney");
+  });
+
+  it("removes someone at once; their work and mail stay under their name, and nobody new can be given it", async () => {
     const LEAVER = "00000000-0000-4000-8000-0000000007b1";
     await createUser(pg, LEAVER, "leaver@team.example");
     await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, LEAVER]);
@@ -224,6 +313,26 @@ describe("the app's calls", () => {
         [firm, client, LEAVER],
       )
     ).rows[0]!.id;
+    const mailbox = (
+      await pg.query<{ id: string }>("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, 'leaver@team.example') returning id", [firm, LEAVER])
+    ).rows[0]!.id;
+    const thread = (
+      await pg.query<{ id: string }>(
+        "insert into public.mail_threads (mailbox_id, workspace_id, subject, client_id, last_message_at) values ($1, $2, 'Engagement', $3, now()) returning id",
+        [mailbox, firm, client],
+      )
+    ).rows[0]!.id;
+    await pg.query(
+      "insert into public.mail_messages (thread_id, workspace_id, direction, from_address, sent_at, body_text) values ($1, $2, 'inbound', 'client@leaver.example', now(), 'Signed.')",
+      [thread, firm],
+    );
+    await pg.query("insert into public.audit_events (workspace_id, actor_id, action) values ($1, $2, 'signed_in')", [firm, LEAVER]);
+    const run = (
+      await pg.query<{ id: string }>(
+        "insert into public.verification_runs (workspace_id, task, spector_model, status, run_ref, created_by) values ($1, 'cite_check', 'auto', 'completed', 'wrun_leaver', $2) returning id",
+        [firm, LEAVER],
+      )
+    ).rows[0]!.id;
 
     await expect(removeTeamMember(db, admin(), ADMIN)).rejects.toThrow(TEAM_COPY.self);
     await expect(removeTeamMember(db, lawyer(), LEAVER)).rejects.toThrow(/Only owners and admins/);
@@ -232,65 +341,58 @@ describe("the app's calls", () => {
     expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.removed", actor_id: ADMIN, target_id: LEAVER, detail: { role: "attorney" } }));
     expect((await pg.query("select responsible_id::text as r from public.clients where id = $1", [client])).rows).toEqual([{ r: LEAVER }]);
     expect((await pg.query("select assignee_id::text as a from public.tasks where id = $1", [task])).rows).toEqual([{ a: LEAVER }]);
+    // The mail survives: mailbox, filed thread and message.
+    expect((await pg.query("select owner_id::text as o from public.mailboxes where id = $1", [mailbox])).rows).toEqual([{ o: LEAVER }]);
+    expect((await pg.query("select client_id::text as c from public.mail_threads where id = $1", [thread])).rows).toEqual([{ c: client }]);
+    expect((await pg.query("select body_text from public.mail_messages where thread_id = $1", [thread])).rows).toEqual([{ body_text: "Signed." }]);
+
+    // With their own id they no longer reach any of it: their mail, their audit rows, their runs.
+    const reach = await asUser(pg, LEAVER, async (tx) => ({
+      mailboxes: (await tx.query("select id from public.mailboxes")).rows.length,
+      threads: (await tx.query("select id from public.mail_threads")).rows.length,
+      messages: (await tx.query("select id from public.mail_messages")).rows.length,
+      audit: (await tx.query("select id from public.audit_events where workspace_id = $1", [firm])).rows.length,
+      runsDeleted: (await tx.query("delete from public.verification_runs where id = $1 returning id", [run])).rows.length,
+    }));
+    expect(reach).toEqual({ mailboxes: 0, threads: 0, messages: 0, audit: 0, runsDeleted: 0 });
 
     // Their old task can still be edited, and given to someone at the firm; not to them again.
     await pg.query("update public.tasks set title = 'Call back soon' where id = $1", [task]);
-    await expect(pg.query("insert into public.tasks (workspace_id, title, client_id, assignee_id, created_by) values ($1, 'New', $2, $3, $4)", [firm, client, LEAVER, OWNER])).rejects.toMatchObject({
-      code: "23503",
-    });
+    await expect(
+      pg.query("insert into public.tasks (workspace_id, title, client_id, assignee_id, created_by) values ($1, 'New', $2, $3, $4)", [firm, client, LEAVER, OWNER]),
+    ).rejects.toMatchObject({ code: "23503" });
     await pg.query("update public.tasks set assignee_id = $2 where id = $1", [task, LAWYER]);
     await expect(pg.query("update public.tasks set assignee_id = $2 where id = $1", [task, LEAVER])).rejects.toThrow(/foreign key/);
     await expect(pg.query("update public.clients set responsible_id = $2 where id = $1", [client, OUTSIDER])).rejects.toThrow(/foreign key/);
+
+    // Deleting the account leaves nothing pointing at it: the client's references are cleared; the mailbox refuses it.
+    await expect(pg.query("delete from auth.users where id = $1", [LEAVER])).rejects.toThrow(/foreign key/);
+    await pg.query("delete from public.mail_messages where thread_id = $1", [thread]);
+    await pg.query("delete from public.mail_threads where id = $1", [thread]);
+    await pg.query("delete from public.mailboxes where id = $1", [mailbox]);
+    await pg.query("delete from public.verification_runs where id = $1", [run]);
   });
 
-  it("no foreign key to the roster refuses a removal any more", async () => {
-    const blocking = await pg.query<{ conname: string }>(
-      "select conname from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass and confdeltype in ('a', 'r')",
+  it("an account's deletion clears the nullable references to it", async () => {
+    const BRIEF = "00000000-0000-4000-8000-0000000007b2";
+    await createUser(pg, BRIEF, "brief@team.example");
+    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, BRIEF]);
+    const client = (
+      await pg.query<{ id: string }>(
+        "insert into public.clients (workspace_id, kind, name, created_by, responsible_id) values ($1, 'organization', 'Brief Co', $2, $3) returning id",
+        [firm, OWNER, BRIEF],
+      )
+    ).rows[0]!.id;
+    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, BRIEF]);
+    await pg.query("delete from auth.users where id = $1", [BRIEF]);
+    expect((await pg.query("select responsible_id from public.clients where id = $1", [client])).rows).toEqual([{ responsible_id: null }]);
+  });
+
+  it("no foreign key to the roster refuses or cascades a removal into the firm's records", async () => {
+    const left = await pg.query<{ tbl: string }>(
+      "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass",
     );
-    expect(blocking.rows).toEqual([]);
-  });
-
-  it("resends and cancels an invite, and logs both; not once they've joined", async () => {
-    await addTeamMember(db, admin(), { userId: INVITEE, role: "staff", invited: true });
-    await noteInviteResent(db, admin(), INVITEE);
-    expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.invite_resent", target_id: INVITEE, detail: { role: "staff" } }));
-    await expect(noteInviteResent(db, lawyer(), INVITEE)).rejects.toThrow(/Only owners and admins/);
-
-    expect(await cancelTeamInvite(db, admin(), INVITEE)).toEqual({ deleteAccount: true });
-    expect(await roleOf(firm, INVITEE)).toBeNull();
-    expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.invite_cancelled", target_id: INVITEE }));
-
-    // In another firm too: the account stays.
-    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'staff')", [otherFirm, INVITEE]);
-    await addTeamMember(db, admin(), { userId: INVITEE, role: "staff", invited: true });
-    expect(await cancelTeamInvite(db, admin(), INVITEE)).toEqual({ deleteAccount: false });
-    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [otherFirm, INVITEE]);
-
-    // Joined: nothing to resend or cancel.
-    await expect(noteInviteResent(db, admin(), LAWYER)).rejects.toThrow(TEAM_COPY.joined);
-    await expect(cancelTeamInvite(db, admin(), LAWYER)).rejects.toThrow(TEAM_COPY.joined);
-    await addTeamMember(db, admin(), { userId: INVITEE, role: "staff", invited: true });
-    await signedIn(INVITEE);
-    try {
-      expect((await listTeam(db, admin())).find((m) => m.userId === INVITEE)?.invited).toBe(false);
-      await expect(cancelTeamInvite(db, admin(), INVITEE)).rejects.toThrow(TEAM_COPY.joined);
-    } finally {
-      await pg.query("update auth.users set last_sign_in_at = null where id = $1", [INVITEE]);
-      await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, INVITEE]);
-    }
-  });
-
-  it("refuses anyone signed out, without crashing", async () => {
-    await expect(asAnon(pg, (tx) => tx.query("select * from public.firm_team($1)", [firm]))).rejects.toThrow(/Sign in first/);
-    await expect(asAnon(pg, (tx) => tx.query("select public.remove_firm_member($1, $2)", [firm, LAWYER]))).rejects.toThrow(/Sign in first/);
-    // A member can't read sign-in times through the helper.
-    await expect(asUser(pg, LAWYER, (tx) => tx.query("select private.never_signed_in($1)", [INVITEE]))).rejects.toThrow(/permission denied/);
-  });
-
-  it("finds an account by email in any case, and says whether it's already at the firm", async () => {
-    expect(await findAccount(db, firm, "  invitee@TEAM.example ")).toEqual({ userId: INVITEE, inFirm: false });
-    expect(await findAccount(db, firm, "lawyer@team.example")).toEqual({ userId: LAWYER, inFirm: true });
-    expect(await findAccount(db, firm, "nobody@team.example")).toBeNull();
+    expect(left.rows.map((r) => r.tbl)).toEqual(["follows"]);
   });
 
   it("turns the database's refusals into the sentence to show", () => {

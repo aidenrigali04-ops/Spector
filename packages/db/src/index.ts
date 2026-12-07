@@ -7,11 +7,12 @@ export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from 
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export {
-  addTeamMember,
   ASSIGNABLE_ROLES,
   cancelTeamInvite,
   changeTeamRole,
+  deleteUnusedAccount,
   findAccount,
+  inviteTeamMember,
   listTeam,
   MEMBER_ROLES,
   noteInviteResent,

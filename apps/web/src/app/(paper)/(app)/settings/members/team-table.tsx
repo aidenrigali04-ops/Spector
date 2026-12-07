@@ -77,6 +77,8 @@ export function TeamTable({
           {members.map((m) => {
             const name = m.name || m.email || "Former member";
             const mine = manages(m);
+            // An invite's role is changed by cancelling and inviting again.
+            const roleEditable = mine && !m.invited;
             // Someone keeps a role they already hold even when it isn't offered (Member, or Owner to an admin).
             const options = roles.some((r) => r.value === m.role) ? roles : [{ value: m.role, label: m.roleLabel, disabled: true }, ...roles];
             return (
@@ -97,7 +99,7 @@ export function TeamTable({
                   </span>
                 </TD>
                 <TD>
-                  {mine ? (
+                  {roleEditable ? (
                     <Select
                       aria-label={`Role for ${name}`}
                       className="w-36"
@@ -190,7 +192,7 @@ export function InviteButton({ roles }: { roles: RoleOption[] }) {
       }}
       trigger={<Button variant="primary">Invite someone</Button>}
       title="Invite someone"
-      description="They'll get an email, then set a password to sign in."
+      description="They join the firm when they sign in. Someone new gets an email to set a password."
       footer={
         <>
           <DialogClose asChild>
