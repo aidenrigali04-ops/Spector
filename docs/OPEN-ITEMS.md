@@ -263,6 +263,11 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - A damaged ledger refuses every live call until the owner resets it.
 - The second model family is priced at the top rate until its id is in the price table.
 - The deployed app refuses all live calls until the ledger has a shared store.
+- A Postgres ledger, run count and source cache exist (2026-12-06) but are not connected in production yet. Stale reservations are judged by each server's own clock, not the database's, so clock skew between instances shifts which count as stale.
+- Creating the database ledger while a reset runs can report success without writing (owner-only, low impact).
+- The source cache has a per-value cap but no total cap; rows with no expiry are never pruned, and pruning runs only on a process's first cache use. Settled spend entries and daily run counts grow without limit.
+- The hosted connection must run at READ COMMITTED, or the ledger refuses calls under contention (it still fails closed).
+- The reserve has no two-connection race test (sound by construction and by interleaved tests). The reset race test runs in CI only.
 
 ### Look
 - The sidebar is still 256px wide.
