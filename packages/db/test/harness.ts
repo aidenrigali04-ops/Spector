@@ -1,26 +1,28 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PGlite, type Transaction } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
+import { applyMigrations } from "../src/migrate";
+import { spectorDbOver } from "../src/local";
+import { seedLocalFirm } from "../src/seed";
+import type { SpectorDb } from "../src/types";
 
-const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
-const SHIM = fileURLToPath(new URL("./supabase-shim.sql", import.meta.url));
+export const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
 
 /** A fresh in-memory Postgres with the Supabase shim and every migration applied, in order. */
 export async function createTestDb(): Promise<PGlite> {
   const db = await PGlite.create({ extensions: { vector } });
-  await db.exec(readFileSync(SHIM, "utf8"));
-  const files = readdirSync(MIGRATIONS_DIR)
-    .filter((f) => f.endsWith(".sql"))
-    .sort();
-  for (const file of files) {
-    try {
-      await db.exec(readFileSync(MIGRATIONS_DIR + file, "utf8"));
-    } catch (err) {
-      throw new Error(`Migration ${file} failed: ${(err as Error).message}`, { cause: err });
-    }
-  }
+  await applyMigrations(db, MIGRATIONS_DIR);
   return db;
+}
+
+/** `SpectorDb` over a test database. Don't close it: the test owns the PGlite. */
+export function testSpectorDb(db: PGlite): SpectorDb {
+  return spectorDbOver(db);
+}
+
+/** Seeds the fictional firm (`SEED`) into a test database. */
+export async function seedTestFirm(db: PGlite): Promise<void> {
+  await seedLocalFirm(spectorDbOver(db));
 }
 
 /** Creates a user the way Supabase Auth does (fires the on_auth_user_created trigger). */

@@ -1,0 +1,322 @@
+# Open items
+
+What has been built, what was left unfixed on purpose, and what still has to be done before Spector is more than a demo.
+
+The owner's rule (2026-12-06): a task gets at most two rounds of fixes. If it still doesn't pass review, it is recorded here and work moves on. Nothing here is fixed until the owner gives the green light to optimize and finish.
+
+Keep this file current: add an entry whenever a review finding is left open, and remove one only when its fix has passed review.
+
+## What is built
+
+| Area | State |
+|---|---|
+| Reading documents (PDF, Word, text) | Built and reviewed |
+| Finding citations and their context | Built and reviewed |
+| Looking cases up (CourtListener, case.law archive) | Built and reviewed |
+| Checks: existence, case details, pin cite, quote | Built and reviewed |
+| Checks: support, overruled or questioned | Built and reviewed; never run against live models |
+| The run pipeline | Built and reviewed |
+| Test set and accuracy report | Built and reviewed; recorded data only |
+| Case-name check (Task 10b) | Built and reviewed (passed on the fourth round) |
+| Start and stream routes | Built and reviewed |
+| Live run screen (Task 12) | Built and reviewed (old look; being restyled) |
+| New look, layout, composer, modes, status words, results screens | Built and reviewed; the new look is the home page |
+| History of checks, checks at their own address, shared frame and navigation | Built and reviewed |
+| Sidebar: flat top list, folding Tools, Firm and Recent, account menu | Built; seen in the browser, covered by the whole-branch review |
+| Shown screens for ten planned modules (sample data under a Preview banner) | Built; one header, width and pill set across the inner pages |
+| Local firm database, local sign-in, roles, audit log | Built and reviewed (local only; refused in production) |
+| Clients, matters, teams, access levels (open to firm, team only, walled) | Built and reviewed, database and screens |
+| Conversation engine: routing, four-part answer, grounding, every citation checked | Built and reviewed; recorded replies only, never run against live models |
+| Stored conversations and chat context behind the wall | Built and reviewed |
+| Chat in the app | Built and reviewed; recorded replies only |
+| Free-access dashboard, sign in and create account screens | In progress |
+
+## Parked: did not pass review within the limit
+
+*(None yet.)*
+
+## Never tested live
+
+These work on recorded data only. Each needs a real run before anyone relies on it.
+
+- Real model calls for the support and treatment checks, including whether the token limits leave room for thinking.
+- The live CourtListener API under its rate limits, and a real wait-and-retry.
+- Vercel's hosted runtime: a durable sleep, a step retried after a write, more than one server instance.
+- A real browser on a slow run: refresh mid-run, a dropped connection, Safari.
+- The accuracy numbers themselves. They come from fixtures built from the same sources the engine reads. A paid live run (needs the owner's yes) gives the real baseline.
+- Whether CourtListener treats a page inside a case as that case in general; seen once, never measured.
+
+## Known weaknesses left in place
+
+### Could show a real citation as red or amber
+
+- A brief's name that is longer than the source's ("State of Ohio v. Smith" against a source named "State v. Smith") reads red.
+- "Smith v. Jones. Brown, 347 U.S. 483": a bare short name after a sentence end reads red against Brown v. Board.
+- Short forms that drop a party's first word ("Univ. of Cal. v. Bakke" for "Regents of the University of California v. Bakke") read red.
+- A Supreme Court case cited only by S. Ct. or L. Ed., with no U.S. cite found, is amber for treatment.
+- Early Supreme Court reporters (Wall., Cranch) are not recognized as federal; treatment is skipped.
+- A state case the case.law archive doesn't hold, with no court named, says "Couldn't tell which court decided this case".
+- The fabricated Mata citation to "Hyatt" shows amber, not red, because CourtListener answers "ambiguous".
+- Initials written with spaces in the source ("Chevron U. S. A.", "J. L. Fulton Co.") read red against the usual unspaced form. The reviewer's first pick to fix.
+- "R.R." or "Ry." in a brief against a source that prints "R. Co." reads red.
+- Abbreviations the rule doesn't read: "P'ship", "Emps.'", and place initials such as "L.A.", "S.F.", "V.I.".
+- A bare short name with a lead-in the extractor glued on ("Under Miranda", "Compare Chevron") reads red; so does "as in Brown" before a bare name.
+- A short form that drops a party's first word ("Wrigley" for "William Wrigley, Jr., Co.") reads red.
+- A correct name followed by a capitalised word before the citation ("Roe v. Wade, the Court held, 410 U.S. 113") is not compared, so the name result is amber rather than green.
+- The reviewer estimates all name-check false reds together at 1-2% of real citations. That is an estimate; the test set has no abbreviated-name cases to measure it.
+- Star-page, paragraph and footnote pin cites are not checked.
+- A quote that runs from the text into a footnote is amber.
+- A UTF-16 text file is read as garbage and its citations are missed silently.
+- Hyphenated line breaks in PDFs are not rejoined; a quote across one may not match.
+- Reporter abbreviations before digits or capitals ("Mich. App.", "Wash. 2d") can split a sentence and shorten the proposition.
+- A short standalone quote (under four words of proposition) is not checked.
+
+### Could let a wrong name pass (each needs the wrong case to share the cited volume and page)
+
+- A clause that names another case with a noun after it ("Smith v. Jones, as the court held in the Brown decision, 410 U.S. 113") is not compared at all; the name check is skipped and the result rests on year and court.
+- Party order is ignored on purpose ("Katz v. United States" matches "United States v. Katz"), because captions flip on appeal.
+- A bare name matches either party ("Brown, 410 U.S. 113" matches "Smith v. Brown").
+- An abbreviation matches any word with the same letters in order: "Gen. Elec." against "Generic Electric", "Bus." against "Bush", "Nat'l" against "Natural".
+- A plaintiff suffix right after an abbreviation passes: "Gen. Elec. Co. v. Smith" against "Electric Co. v. Smith".
+- Subset matching: "Johnson v. Smith" against "Johnson & Johnson v. Smith"; "New York v. United States" against "New York Times Co. v. United States".
+- Acronym collisions: "NLRB" against any party whose initials spell it.
+- A one-party name ("Roe") matches any case with that party.
+- The same surname with a different first name ("Joe Smith" against "Linda Smith").
+
+### Checks that are weaker than they look
+
+- The second reviewer's own supporting quote is not verified in code; only the first reviewer's is.
+- The model is not told when an opinion's text was cut at the length limit.
+- The treatment search reads at most 10 snippets and says nothing when more exist.
+- The overruled table stops at June 2022.
+- When the case.law archive finds a case by page, the result is not cross-checked against CourtListener's record.
+
+### New design system
+
+- Windows high-contrast mode: every control gets an outline, and the focused one differs only by colour. Not checked in a real browser.
+- The amber status dot on its own fails the 3:1 contrast bar; it must always sit next to its word.
+- Base components other than dialogs, sheets, menus and tooltips render unstyled if used outside the new design's wrapper. Nothing checks for that.
+- The new typeface is downloaded on old pages that don't use it, until the old look is removed.
+
+### New layout
+
+- A "Recent" entry isn't marked when its check is no longer available, and it keeps its finished-looking summary.
+- Files and pasted text for this session's checks stay in memory until the page closes (up to 4 MB each).
+- Starting a check switches the preview to the Steps tab even if you were reading Sources or Document.
+- The resize edge's touch area overlaps the header's panel button by a few pixels.
+- If a content security policy is added later, the small script that prevents the sidebar jump needs to be allowed by it.
+- A custom widget inside the preview panel must handle Escape itself, or Escape closes the panel.
+
+### Composer
+
+- The composer's hairline edge is about 1.3:1 against the page, under the 3:1 bar for a field's edge. This is the old bar's look, kept at the owner's direction; the shadow and focus halo carry it.
+- The input is a text area marked as a combobox for the slash menu, which some screen readers announce oddly.
+- The input grows with its text using a CSS feature some browsers lack; there it stays one fixed height and scrolls.
+- The status line repeats the mode that the mode chip already shows.
+- The greeting follows the clock only by morning, afternoon and evening; at 2am it says "Good morning".
+- "Check citations" under the bar only puts a hint in the input; it doesn't start anything.
+- Text typed beside a document isn't sent. The bar says so and keeps the text; sending it waits for chat (Phase D).
+- One document per check; a second is refused with a message.
+- On first page load the mode shows the default for one frame before the saved one.
+- In dark mode the empty pips of the Speed and Depth meters are faint.
+- Attaching the same file again right after removing it isn't announced a second time to screen readers.
+- A leftover slash command ("/cite") stays in the input after sending with a document attached.
+- The mode menu's footer note sits inside the menu, where screen readers moving by menu item skip it.
+- Not confirmed in a real browser: the focus outline in Windows high-contrast mode, and whether screen readers put a space between "Speed" and "4 of 4".
+- One composer test (nothing but the mode is saved to the browser) is slow and timed out once on a busy machine.
+
+### Results screens
+
+- The Sources heading shows the case name as the document cites it; the engine doesn't pass along the source's own name.
+- The date and source of the overruled-or-questioned check are read out of the reason's wording ("as of …"), and the citator note on a citation's card is matched by wording too. A structured field from the engine would be safer.
+- Citation chips inside the document text are smaller than 44px (allowed for inline targets).
+- "Open the report" opens the Document tab; Steps is one tab away.
+- After closing the preview with Escape, focus goes to the header's panel button, not back to the chip that opened it.
+- No green (Verified) citation has been seen in a browser: the recorded sample data only produces Not found, Mismatch and Needs review. Verified is covered by unit tests only.
+- A long opinion passage compared with a short quote could strike through most of the passage.
+- The answer card's padding (20px) and the document text's line height sit just off the shared scale.
+
+### After the cleanup
+
+- While reconnecting, a step's icon is still but its word still reads "Running".
+- `docs/PLAN.md` still mentions the old prompt pill.
+- Reduced motion was checked by reading the CSS, not in a browser with the setting on.
+- The phone and tablet passes used narrow frames inside a desktop window, not a real device.
+
+### History of checks
+
+- A check marked "Not finished" because its run data was gone cannot be corrected later if the data comes back. Local data only.
+- Each request for the list re-reads the run of every record whose run data is gone.
+- A stopped check is recorded, but the live screen does not show "Stopped" until the real stop is built.
+
+### Wording
+
+- Core's summary still prints "checked <date>" for a finished run that has unfinished citations. The web screen hides this; core itself should drop the date.
+- Quick mode's hint says "Checks every citation", which overstates it when a run hits its citation limit.
+- The test that keeps model names out of user-facing strings checks a hand-kept list of exports; a new string could slip past it.
+
+### Test-harness limits
+
+- The fixture model always answers "supported" except for constructed unsupported cases, so the support logic is not exercised offline.
+- Overruled detection is circular offline: labels and engine read the same table.
+- The fabricated set is mostly page-shifted real names; only 12 are real hallucinated names (Mata). The court-order set (V7) is not built.
+- 163 "page inside another case" fakes were dropped from the set; 16 hand-picked ones are in.
+- `--accept-baseline`: adding one case makes a recall drop acceptable; recall can slip one case per run unflagged.
+- The 34 wrong-name cases don't include an abbreviated plaintiff, a "… Cases" title or a reversed pair; those are guarded by unit tests only.
+- The report still labels the wrong-name, wrong-year and wrong-court measure "Wrong year or court".
+- No person with legal training has checked the test labels. The spot-check list is in `packages/evals/reports/latest.md`.
+
+### Web app and stream
+
+- No sign-in. Anyone who can reach the server can start a check when checks are on. Checks are refused in production until a durable run counter exists.
+- The daily run cap counts per server instance, in memory.
+- A client that disconnects is not noticed promptly; the stream function runs on until the run ends.
+- A very slow write could make a reconnect get "finished" a moment early.
+- There is no cancel. Starting a new chat mid-check hides the old run, but it keeps running on the server and counts toward the daily cap.
+- If the browser gives up on the stream and the follow-up status request hangs, two reconnects can be scheduled and one connection can be left open. Duplicates are hidden by the seq check.
+- Text kept in the composer after "Keep as text" is saved as a draft in the browser's local storage. A pasted brief may be privileged, so this needs a decision.
+- An over-limit row reads "Unchecked" and its reason also starts "Unchecked:".
+- Check reasons name the data source ("CourtListener isn't available right now").
+- The web package has no DOM test setup: focus after Send and the file-size refusal are covered by helper tests and a manual browser pass only.
+- Runs are not saved. A refresh works within the session; a server restart loses the run.
+- The engine's extraction quirks seen in the UI: a citation's text can start with the previous citation's parenthetical; "Cited for" sometimes repeats the quoted sentence.
+
+### Service and sources
+
+- The 4 MB upload limit is applied after the body is read.
+- PDF and Word parsing run on the request thread; no guard against decompression bombs.
+- CourtListener's free limit is 125 requests a day, about five briefs. The bulk-data plan (C12–C15) is not built.
+- Name searches and treatment searches are not cached across runs.
+
+### History and the check store
+
+- Every member with the owner role sees older checks that have no owner recorded. With several owners, all of them do.
+- With the firm database on, if saving a new check fails at the start, the person who started it gets "not found" on their own check.
+- A stale comment sits above `membersOnly` in `signed-in.tsx`.
+
+### Firm database
+
+- The start-up lock is read then written, so two servers starting in the same instant can both get in.
+- Client-name uniqueness is checked by a trigger, so two people creating the same name in the same instant can both succeed.
+- Deleting a matter (server only) deletes its conversations with it.
+- An owner or admin who is not on a matter's team and sets it to Walled loses access at once, with no confirmation.
+- A not-found page answers HTTP 200 once it has started streaming. A walled id and a missing id behave the same.
+- The client list's matter count may be stale right after a matter is created. Not checked.
+- Tests run on the local database only, never on hosted Postgres.
+
+### Conversation
+
+- In sample mode an answer's sources are checked against recorded data only. A case outside the recordings reads "Needs review", including an invented one that a live look-up would mark "Not found".
+- Stopping an answer cannot interrupt the wait between retries of the overruled-or-questioned check; it stops at the next request.
+- An attached document is held in the browser's memory. After a reload, later questions go without it until it is attached again.
+- No screen starts a chat on a matter yet. The matter fact sheet, memory and "Remember this" are not built.
+- The shape of the chat context is written out twice, in the database package and the engine.
+- Conversations are kept until deleted. Nothing is deleted automatically yet.
+
+### Inner pages
+
+- On a narrow window (about 1024px) Invoicing's Work column wraps to three lines.
+- The sidebar has no Search, Help, Language or Usage: nothing exists behind them yet.
+
+### Free dashboard and sign-in (2026-12-06)
+- Two first checks started at the same moment by one visitor can leave one row with no owner.
+- The visitor cookie is never re-issued, so a visitor's history is lost after 30 days.
+- On a shared computer, the next person to sign in claims the previous visitor's checks.
+- The sign-up page has no "Local testing" list of sample accounts.
+- Session tokens carry no type claim.
+- The daily cap on checks is counted per server, not across servers.
+
+### Settings
+- The theme radios show the default for one frame before the saved choice.
+- A second open tab keeps the old theme until it reloads.
+- The design page's theme toggle always starts at "system".
+- The 44px touch-target test checks a class name, not a measured size.
+- A stale line for `/settings` is left in the module list.
+
+### Delete, retention and stop
+- A lone check whose run data has vanished answers 503 on delete until another run exists; the same if the run-data folder is moved.
+- Stop: calls to the treatment classifier that were already sent together are not recalled.
+- Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
+- Three failed status reads in a row end a running check (fails closed).
+- Only the person who ran a check can stop, delete or file it; matter leads cannot yet.
+
+### Spend ledger
+- A microsecond window exists between reading and writing the ledger file on one machine.
+- A damaged ledger refuses every live call until the owner resets it.
+- The second model family is priced at the top rate until its id is in the price table.
+- The deployed app refuses all live calls until the ledger has a shared store.
+
+### Look
+- The sidebar is still 256px wide.
+- In sample mode, chat sources read "Needs review".
+- Invoicing keeps a red "Overdue" and an amber "Waiting for approval" label, outside the rule that status colours are for verification results.
+
+### Paid-run tooling
+- The cost shown per case includes attempts that were not scored.
+- For a real citation, "right" only means it was not shown red.
+- A source with no text is retried twice before the case gives up (3 tries in all).
+
+### Fact sheet, filing and chat screens (2026-12-06)
+- A quote of one or two words counts as "found", and a suggested fact's value is not checked against its quote.
+- A suggestion with a quote over 4,000 characters is refused with the wrong message.
+- No cap on how many facts go into a chat's context (each fact's length is capped).
+- A repeat Delete, Save or Add on the fact sheet is not announced again to screen readers.
+- On a colleague's running check the composer looks idle (the result card still says "Checking").
+- Opening a finished check shows "Checking" for a few seconds before the result appears.
+- Two citations joined by "and" in one sentence can give the second a garbled case name.
+- Signed-in tables keep the database's default TRUNCATE grant; not reachable through the app, needs one cleanup.
+
+### Preferences, remembered items and summaries
+- Two turns finishing together can both call the summarizer; one result is kept.
+- Messages between the summary and the last six are not seen by the model (as planned; worth a second look).
+- A document attached to `/remember` is dropped without a word.
+- In a shared matter chat, teammates can read the `/remember` command text, though the saved item is private.
+- A member walled off from a matter cannot delete their own remembered item on it.
+- A person in two firms has one set of answer preferences, which follows the firm they last saved in.
+- Summary quality has only been checked on recorded samples.
+- Focus can be lost if two remembered items are deleted at the same moment.
+
+### Light and dark switch
+- On a device set to dark, the switch can show the moon icon for one frame on load.
+- Touch-target sizes were checked by layout only, not on a touch device.
+
+### From the whole-branch review (2026-12-06)
+- The cost estimate is not a ceiling: at worst one citation can cost about $5.50, so a 20-case sample could reach about $94 and an 8-citation check about $44. The spend ledger's cap is what limits spend; a run stops partway if it is reached.
+- The second model family's effort setting is never sent, and an answer cut off at the length limit is reported as a refusal.
+- A run killed mid-case loses that case's records, and a resume pays for it again (at most two cases).
+- The new client, new matter, access and team forms need JavaScript to submit.
+- Sign out and the local sign-in action can land on the error page if they fail (local only).
+- The team panel keeps an old "Remove" error on screen after a successful add.
+- The prompt escape does not catch tag names spelled in full-width letters; an instruction written as a place name is held back only by wording.
+- A failed write of a new check's record answers a plain 500.
+- Small duplicates left in place: the data-folder path, the run-id pattern and the not-found copy are each written in more than one file.
+- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
+- The conversation prompts (version 2026-12-06.2) have not been run against a live model.
+
+## Not started
+
+Left from the plans in progress:
+
+- Usable basics (`docs/superpowers/plans/2026-12-06-phase-a2-usable-basics.md`): delete a check and 30-day retention, a real stop ("Stop check"), report and copy summary, settings, "What Spector checks" with "Where your text goes", the browser pass.
+- Foundation (`docs/superpowers/plans/2026-12-06-foundation-skeleton.md`): checks filed to matters in the firm database, the matter fact sheet, memory, conversation tests and browser pass.
+- The whole-branch review of everything since the UI pass.
+- A running cost count with a hard stop, then the first paid runs: live checks on real briefs and the accuracy sample.
+
+Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector-platform-roadmap.md`):
+
+1. Groundwork: local database stack (Docker Desktop), the single AI gateway, AI work log, real sign-in and accounts, seed data.
+2. Shared core: documents, search.
+3. Chat with Verify: verification record, sign-off and export; opposing-filing mode; work log view.
+4. CRM, client onboarding, white-label portal, own signing.
+5. Docs with live co-editing, and templates; agents and review tables; agreements, invoicing and calendar; meetings and messages; Word and Outlook add-ins; the marketing site.
+6. Go-live: hosted database and app, production AI account, security review, real providers.
+
+## Owed by the owner
+
+- Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
+- A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
+- First customers, practice areas and launch states.
+- One licensed attorney to review templates, test labels and site pages.
+- A trademark search on the name.
+- Lawyer interviews.
+- Whether to pause the idle hosted Supabase project (about $10 a month).

@@ -1,0 +1,163 @@
+import type { CitationWork, FoundCitation, PendingTreatment } from "@spector/brain";
+import type { RunEvent, RunMode, SpectorModelId } from "@spector/core";
+import { mergeCarried, planTreatmentRetry, type CarriedTreatment } from "./plan";
+
+/**
+ * The cite-check run's order of steps, as a plain function over its steps, so it can be tested with a fake
+ * step runner. The workflow function (`cite-check.ts`) calls it with the real `"use step"` functions.
+ * Imports are type-only (erased) apart from `./plan`, so it is safe in the workflow sandbox.
+ *
+ * Replay safety (R32): a stage step never writes to the stream. It returns its events in its result, and
+ * the workflow passes them to `emit`, a step that only writes them. A step's result is recorded once, so the
+ * events, `nextSeq`, pending treatment and the treatment carry all come from the same attempt, and a retried
+ * `emit` writes byte-identical events that readers drop by seq.
+ */
+
+/** What every step of one run knows about it. Plain JSON: it crosses workflow steps. */
+export interface RunContext {
+  runId: string;
+  /** The depth the user chose; recorded on `run_started`. Optional so a run started by an older deploy replays. */
+  mode?: RunMode;
+  /** The internal profile that mode runs (`profileForMode`). */
+  spectorModel: SpectorModelId;
+  maxCitations: number;
+  treatmentWaitCapSeconds: number;
+  /** The date treatment results are stated "as of" (YYYY-MM-DD), fixed when the run starts. */
+  today: string;
+}
+
+/** What the start route passes in. Only text enters the workflow: uploads are extracted first. */
+export interface CiteCheckInput {
+  documentName: string;
+  text: string;
+  mode?: RunMode;
+  spectorModel: SpectorModelId;
+  /** SPECTOR_MAX_CITATIONS_PER_RUN, read when the run starts. */
+  maxCitations: number;
+  /** SPECTOR_TREATMENT_WAIT_CAP_SECONDS, read when the run starts. */
+  treatmentWaitCapSeconds: number;
+  /** YYYY-MM-DD: treatment is stated as of this day. */
+  today: string;
+}
+
+export type CiteCheckOutcome = { status: "completed" | "failed" };
+
+/**
+ * A stage step's recorded result: its events (not yet written) and the seq after them, or a failure with
+ * its public message only. A failed attempt's events are never kept.
+ */
+export type StepResult<T> =
+  | { ok: true; nextSeq: number; events: RunEvent[]; value: T }
+  | { ok: false; error: string };
+
+export interface BatchResult {
+  pendingTreatment: PendingTreatment[];
+  /** Treatment outcomes this step settled, to carry into later steps (R33). Never a rate-limited one. */
+  settled: CarriedTreatment;
+}
+
+export interface CiteCheckSteps {
+  start(ctx: RunContext, seq: number, documentName: string): Promise<StepResult<{ startedAt: number }>>;
+  find(ctx: RunContext, seq: number, text: string): Promise<StepResult<FoundCitation[]>>;
+  lookUp(ctx: RunContext, seq: number, text: string, citations: FoundCitation[]): Promise<StepResult<CitationWork[][]>>;
+  checkBatch(ctx: RunContext, seq: number, work: CitationWork[], carried: CarriedTreatment): Promise<StepResult<BatchResult>>;
+  treatment(
+    ctx: RunContext,
+    seq: number,
+    pending: PendingTreatment[],
+    finalAttempt: boolean,
+    carried: CarriedTreatment,
+  ): Promise<StepResult<BatchResult>>;
+  finish(ctx: RunContext, seq: number, startedAt: number): Promise<StepResult<null>>;
+  /** The `run_failed` event at `seq`: `error` is a public message, or null for the generic one. */
+  fail(ctx: RunContext, seq: number, error: string | null): Promise<RunEvent[]>;
+  /** Writes recorded events to the run's stream, as one chunk. */
+  emit(events: RunEvent[]): Promise<void>;
+  sleep(until: Date): Promise<void>;
+  now(): number;
+}
+
+/** A stage that reported a failure: carries its public message. */
+class StageFailed extends Error {}
+
+/**
+ * start → find → look up → batches of four → while treatment is rate limited and the total wait is under
+ * the cap: sleep until the earliest retryAt, then the treatment step (the last attempt final) → finish.
+ *
+ * A failure ends the run with one `run_failed`. If ending it fails too (the fail step or its emit throws),
+ * that error is thrown and the run fails; the stream route then answers reconnects with 204.
+ */
+export async function runCiteCheckSteps(
+  input: CiteCheckInput,
+  runId: string,
+  steps: CiteCheckSteps,
+): Promise<CiteCheckOutcome> {
+  const ctx: RunContext = {
+    runId,
+    ...(input.mode !== undefined ? { mode: input.mode } : {}),
+    spectorModel: input.spectorModel,
+    maxCitations: input.maxCitations,
+    treatmentWaitCapSeconds: input.treatmentWaitCapSeconds,
+    today: input.today,
+  };
+  let seq = 0;
+  // Called as plain functions, never as `steps.x(...)`: the SDK serializes a step's `this` with its
+  // arguments, and this object holds functions.
+  const { start, find, lookUp, checkBatch, treatment, finish, fail, emit, sleep, now } = steps;
+
+  /** Takes a recorded result: moves the seq past its events first, then writes them. */
+  const take = async <T>(result: StepResult<T>): Promise<T> => {
+    if (!result.ok) throw new StageFailed(result.error);
+    seq = result.nextSeq;
+    await emit(result.events);
+    return result.value;
+  };
+
+  let failure: string | null;
+  try {
+    const { startedAt } = await take(await start(ctx, seq, input.documentName));
+    const found = await take(await find(ctx, seq, input.text));
+    const batches = await take(await lookUp(ctx, seq, input.text, found));
+
+    let carried: CarriedTreatment = {};
+    let pending: PendingTreatment[] = [];
+    for (const work of batches) {
+      const checked = await take(await checkBatch(ctx, seq, work, carried));
+      carried = mergeCarried(carried, checked.settled);
+      pending.push(...checked.pendingTreatment);
+    }
+
+    // Pending citations stay in document order across retries.
+    const order = new Map(pending.map((p, i) => [p.id, i]));
+    const waitStartedAt = now();
+    for (let attempt = 1; pending.length > 0; attempt++) {
+      const plan = planTreatmentRetry({
+        pending,
+        now: now(),
+        waitStartedAt,
+        capSeconds: ctx.treatmentWaitCapSeconds,
+        attempt,
+      });
+      if (plan.sleepUntil > now()) await sleep(new Date(plan.sleepUntil));
+      const due = new Set(plan.due);
+      const retried = await take(
+        await treatment(ctx, seq, pending.filter((p) => due.has(p.id)), plan.finalAttempt, carried),
+      );
+      carried = mergeCarried(carried, retried.settled);
+      pending = [...pending.filter((p) => !due.has(p.id)), ...retried.pendingTreatment].sort(
+        (a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0),
+      );
+    }
+
+    await take(await finish(ctx, seq, startedAt));
+    return { status: "completed" };
+  } catch (err) {
+    // A step that reported a failure has a public message. Anything else (a step that could not finish even
+    // after its retries) may carry upstream text, so it gets the generic message.
+    failure = err instanceof StageFailed ? err.message : null;
+  }
+
+  // Outside the try: if failing the run throws, it is not retried here; the run fails.
+  await emit(await fail(ctx, seq, failure));
+  return { status: "failed" };
+}

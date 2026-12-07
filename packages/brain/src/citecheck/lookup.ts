@@ -59,7 +59,8 @@ export type LookupOutcome =
 
 type ClState =
   | { kind: "found"; cluster: ClCluster }
-  | { kind: "ambiguous" }
+  /** Several cases (or several records of one case); `clusters` is empty when CourtListener did not list them. */
+  | { kind: "ambiguous"; clusters: ClCluster[] }
   /** CourtListener read the citation and has no such case (status 404). */
   | { kind: "absent" }
   /** CourtListener did not read the citation: no entry in its answer (an unreadable reporter), or status 400. */
@@ -69,8 +70,11 @@ type ClState =
 type CapState =
   | { kind: "found"; meta: CapCaseMeta }
   | { kind: "ambiguous" }
-  /** CAP's volume was read and no case starts on this page. */
-  | { kind: "absent" }
+  /**
+   * CAP's volume was read and no case starts on this page. `container` is the one case whose pages run
+   * across it (a page inside a case), when exactly one does.
+   */
+  | { kind: "absent"; container: CapCaseMeta | null }
   /** CAP does not hold this reporter or volume (a volume 404 included): not asked, so not an absence. */
   | { kind: "not_covered" }
   | { kind: "unavailable"; reason: string };
@@ -121,10 +125,10 @@ function clStateFor(c: FoundCitation, lookup: SourceResult<ClLookup>): ClState {
     case 404:
       return { kind: "absent" };
     case 300:
-      return { kind: "ambiguous" };
+      return { kind: "ambiguous", clusters: hit.clusters };
     case 200: {
       if (hit.clusters.length === 1) return { kind: "found", cluster: hit.clusters[0]! };
-      if (hit.clusters.length > 1) return { kind: "ambiguous" };
+      if (hit.clusters.length > 1) return { kind: "ambiguous", clusters: hit.clusters };
       return clUnavailable("CourtListener answered without naming a case.");
     }
   }
@@ -182,7 +186,10 @@ function capStateFor(
   }
   const page = Number(c.page!.trim());
   const matches = volume.value.filter((m) => m.firstPage === page);
-  if (matches.length === 0) return { kind: "absent" };
+  if (matches.length === 0) {
+    const inside = volume.value.filter((m) => m.firstPage < page && page <= m.lastPage);
+    return { kind: "absent", container: inside.length === 1 ? inside[0]! : null };
+  }
   if (matches.length > 1) return { kind: "ambiguous" };
   return { kind: "found", meta: matches[0]! };
 }
@@ -463,6 +470,12 @@ export async function lookUpAll(
   return out;
 }
 
+/** True when the cluster's own citations include the cited reporter's volume and the case's first page. */
+function clusterLists(cluster: ClCluster, c: FoundCitation, container: CapCaseMeta): boolean {
+  const key = squash(`${c.volume ?? ""}${c.reporter ?? ""}${container.firstPage}`);
+  return cluster.citations.some((cite) => squash(cite) === key);
+}
+
 async function decide(
   c: FoundCitation,
   cl: ClState,
@@ -483,7 +496,31 @@ async function decide(
     // CAP lacks the case. Spend the docket request only if the brief names a court to compare; otherwise
     // the reporter says whether the court is federal, or it stays unknown.
     const cluster = c.court ? await io.courtOf(cl.cluster) : cl.cluster;
-    return { kind: "found", via: "courtlistener", case: fromCluster(cluster, c.reporter) };
+    const resolved = fromCluster(cluster, c.reporter);
+    // CourtListener answers a page inside a case with that case (309 U.S. 333 is Helvering v. Clifford,
+    // 309 U.S. 331). When CAP's range says which case spans the cited page and the cluster lists that
+    // case's own first page, the case's first and last page are known, and the metadata check can say
+    // the brief cites a page that is not where the case starts.
+    if (cap.kind === "absent" && cap.container && clusterLists(cl.cluster, c, cap.container)) {
+      resolved.firstPage = cap.container.firstPage;
+      resolved.lastPage = cap.container.lastPage;
+    }
+    return { kind: "found", via: "courtlistener", case: resolved };
+  }
+  // CourtListener answers a page inside a case with more than one record of that case. When CAP's range
+  // names the one case that spans the cited page and every record lists that case's own first page, they
+  // are all that case, and it is found: not an ambiguity between cases.
+  if (
+    cl.kind === "ambiguous" &&
+    cap.kind === "absent" &&
+    cap.container &&
+    cl.clusters.length > 1 &&
+    cl.clusters.every((cluster) => clusterLists(cluster, c, cap.container!))
+  ) {
+    const resolved = fromCluster(cl.clusters[0]!, c.reporter);
+    resolved.firstPage = cap.container.firstPage;
+    resolved.lastPage = cap.container.lastPage;
+    return { kind: "found", via: "courtlistener", case: resolved };
   }
   if (cl.kind === "ambiguous" || cap.kind === "ambiguous") {
     return {

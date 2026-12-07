@@ -1,0 +1,491 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Menu, MenuContent, MenuRichItem, MenuTrigger } from "@/components/ui/menu";
+import { FOCUS_RING } from "@/components/ui/scope";
+import { Textarea } from "@/components/ui/textarea";
+import type { CheckInput } from "@/lib/check-session";
+import { cn } from "@/lib/cn";
+import {
+  ANSWERS_NOT_OPEN_COPY,
+  canSend,
+  checkCitationsLabel,
+  composerReducer,
+  initComposer,
+  isLongPaste,
+  NOTHING_TO_SEND_COPY,
+  slashMatches,
+  statusLine,
+  STOP_DESCRIPTION,
+  STOP_LABEL,
+  STOP_KEEP_LABEL,
+  STOP_ONGOING_LABEL,
+  STOP_TITLE,
+  submission,
+  TYPED_TEXT_NOT_SENT_COPY,
+  typedTextNotSent,
+  type ChatAsk,
+  type ComposerState,
+  type SlashCommand,
+  type Submission,
+} from "@/lib/composer-state";
+import { contextLineText } from "@/components/chat/context-line";
+import { usePersistentState } from "@/lib/use-persistent-state";
+import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
+import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useReducer,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { ContextChips } from "./context-chips";
+import { ModeSelect } from "./mode-select";
+import { optionId, SlashMenu } from "./slash-menu";
+
+const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
+export const MODE_KEY = "spector:mode";
+export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
+export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
+
+export interface ComposerProps {
+  /** Starts a check. Resolves true once the run has started; the composer then clears. */
+  onStart: (input: CheckInput) => Promise<boolean>;
+  /** A start request is in flight: Send waits. */
+  starting: boolean;
+  /** A check is running in this session: Esc offers to stop it. */
+  running: boolean;
+  /** A stop is under way: the stop control reads "Stopping…" and is off until the check ends or the stop fails. */
+  stopping?: boolean;
+  /** Stop the running check on the server (the session's `stop`); called once when the offer is confirmed. */
+  onStop: () => void | Promise<void>;
+  /** The viewer may stop the running check (they ran it). False on a colleague's check: no Stop, and Esc offers nothing. Default true. */
+  canStop?: boolean;
+  /** A new session: show the suggestion row under the composer. */
+  firstRun?: boolean;
+  /** Chat is on (C4): a typed question is answered. Left out: chat is off and nothing changes. */
+  chat?: ComposerChat;
+}
+
+export interface ComposerChat {
+  /** Sends a question. Resolves true once it is on its way; the input then clears. */
+  onAsk: (ask: ChatAsk) => Promise<boolean>;
+  /** The check on screen's document, sent with a question when nothing is attached. */
+  currentDocument?: { name: string; text: string } | null;
+  /** The chat's matter, shown as a chip; `locked` once the chat has a message. */
+  matter?: { id: string; name: string; locked: boolean } | null;
+  /** A document to start with (handed over from a check, or kept from the chat's last question). */
+  initialDocument?: { name: string; text: string } | null;
+  /** Filed checks the matter's answers read. */
+  filedChecks?: number;
+  /**
+   * Inside a chat: the status line under the composer says what the next answer reads ("Reads brief.pdf ·
+   * Quick") instead of "In context: …". Left out on the first screen. Nothing is added inside the form.
+   */
+  reads?: boolean;
+  /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
+  remember?: boolean;
+}
+
+/** The first state with the chat's matter and starting document as chips. */
+function initWithChat(storedMode: string, chat: ComposerChat | undefined): ComposerState {
+  let state = initComposer(storedMode);
+  if (chat?.remember) state = { ...state, remember: true };
+  if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
+  if (chat?.initialDocument) state = { ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }), announcement: null };
+  return state;
+}
+
+/**
+ * The composer: the one input that is the front door to everything. It holds the typed message, the
+ * context chips (one file or one pasted brief), the mode and the slash menu (`composerReducer`).
+ * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
+ */
+export function Composer({ onStart, starting, running, stopping = false, onStop, canStop = true, firstRun = false, chat }: ComposerProps) {
+  const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
+  // Start in the remembered mode (the default while hydrating, then the effect below catches up).
+  const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) => initWithChat(mode, chat));
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  const id = useId();
+  const listboxId = `${id}-actions`;
+  const reasonId = `${id}-reason`;
+  const statusId = `${id}-status`;
+
+  // During hydration the stored mode arrives one render late (the server renders the default).
+  useEffect(() => {
+    const parsed = RunMode.safeParse(storedMode);
+    if (parsed.success) dispatch({ type: "mode", mode: parsed.data });
+  }, [storedMode]);
+
+  const matches = slashMatches(state.input, state);
+  const menuOpen = state.menu.open && matches.length > 0;
+  const active = matches[Math.min(state.menu.active, matches.length - 1)];
+  const sendable = canSend(state) && !starting;
+
+  const focusInput = () => textarea.current?.focus();
+
+  async function run(sub: Submission) {
+    if (sub.kind === "none") return;
+    if (sub.kind === "question") {
+      dispatch({ type: "asked", text: sub.text, citations: sub.citations });
+      return;
+    }
+    if (starting || sending.current) return;
+    if (sub.kind === "ask") {
+      if (!chat) return;
+      sending.current = true;
+      try {
+        if (await chat.onAsk(sub.ask)) dispatch({ type: "askSent" });
+      } finally {
+        sending.current = false;
+      }
+      return;
+    }
+    sending.current = true;
+    setConfirmStop(false); // an offer left over from a check that ended must not open on the next one
+    try {
+      if (await onStart(sub.input)) dispatch({ type: "sent" });
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  function send() {
+    if (!sendable) return;
+    void run(submission(state, { chatOn: chat !== undefined, currentDocument: chat?.currentDocument ?? null }));
+  }
+
+  function pick(command: SlashCommand) {
+    dispatch({ type: "pickCommand" });
+    focusInput();
+    switch (command.id) {
+      case "cite-check":
+        if (state.chips.length > 0) void run(submission({ ...state, input: "" }));
+        else dispatch({ type: "needDocument" });
+        break;
+      case "remember":
+        // What to remember is typed after the command; the menu stays closed once a space follows it.
+        dispatch({ type: "input", value: `${command.name} ` });
+        break;
+    }
+  }
+
+  function addFiles(files: File[]) {
+    if (files.length === 0) return;
+    dispatch({ type: "addFiles", files });
+    focusInput();
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const text = e.clipboardData?.getData("text") ?? "";
+    if (!isLongPaste(text)) return;
+    e.preventDefault();
+    dispatch({ type: "paste", text });
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+    if (menuOpen) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        dispatch({ type: "menuMove", delta: e.key === "ArrowDown" ? 1 : -1 });
+        return;
+      }
+      if (enter && active) {
+        e.preventDefault();
+        pick(active);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault(); // closes the menu only, not the run or a panel
+        dispatch({ type: "menuClose" });
+        return;
+      }
+    }
+    if (e.key === "ArrowUp" && state.input === "" && state.lastSent) {
+      e.preventDefault();
+      dispatch({ type: "restore" });
+      return;
+    }
+    if (enter) {
+      e.preventDefault();
+      send();
+    }
+  }
+
+  // Esc anywhere in the composer, while a check runs (and isn't already stopping), offers to stop it.
+  function onComposerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "Escape" || e.defaultPrevented || !running || !canStop || stopping) return;
+    // Esc in a menu (portalled, but still bubbling through React) closes that menu only.
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    e.preventDefault();
+    setConfirmStop(true);
+  }
+
+  // The whole window takes dropped files.
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      dispatch({ type: "addFiles", files: Array.from(e.dataTransfer?.files ?? []) });
+      textarea.current?.focus();
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
+
+  return (
+    <>
+      <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
+        <div className="relative">
+          <SlashMenu id={listboxId} open={menuOpen} commands={matches} active={state.menu.active} onPick={pick} />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className={cn(
+              // 12px inside on every side; chips, the input text and the control row all start on that edge.
+              "flex flex-col gap-2 rounded-composer border border-border bg-card p-3 shadow-float transition-[border-color,box-shadow]",
+              // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
+              "focus-within:border-ring focus-within:shadow-halo",
+              // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
+              "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
+            )}
+          >
+            <ContextChips chips={state.chips} onRemove={(chipId) => dispatch({ type: "remove", id: chipId })} focusInput={focusInput} />
+            <label htmlFor={`${id}-input`} className="sr-only">
+              Message Spector
+            </label>
+            <Textarea
+              ref={textarea}
+              id={`${id}-input`}
+              rows={1}
+              value={state.input}
+              onChange={(e) => dispatch({ type: "input", value: e.target.value })}
+              onPaste={onPaste}
+              onKeyDown={onKeyDown}
+              placeholder={PLACEHOLDER}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-expanded={menuOpen}
+              aria-controls={listboxId}
+              aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
+              aria-describedby={statusId}
+              className={cn(
+                "min-h-12 resize-none rounded-none border-0 bg-transparent px-0 py-1 text-body [field-sizing:content] hover:border-0",
+                "max-h-[40dvh] focus-visible:outline-none",
+              )}
+            />
+            <div className="flex items-center gap-2">
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Add" className="size-9 rounded-full text-muted-foreground hover:text-foreground data-[state=open]:bg-accent">
+                    <Plus aria-hidden />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className="w-[300px] max-w-[calc(100vw-2rem)]">
+                  <MenuRichItem
+                    icon={<FileUp />}
+                    title="Upload a file"
+                    description={FILE_KINDS_COPY}
+                    onSelect={() => fileInput.current?.click()}
+                  />
+                </MenuContent>
+              </Menu>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPT}
+                hidden
+                onChange={(e) => {
+                  addFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              <ModeSelect
+                value={state.mode}
+                onChange={(mode) => {
+                  dispatch({ type: "mode", mode });
+                  setStoredMode(mode);
+                }}
+              />
+              <div className="flex-1" />
+              {running && canStop ? (
+                <Button variant="outline" size="sm" className="h-9 rounded-full text-small" disabled={stopping} onClick={() => setConfirmStop(true)}>
+                  <Square aria-hidden className="size-3.5" />
+                  {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                size="icon"
+                className={cn(
+                  "size-9 rounded-full",
+                  // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
+                  !sendable && "bg-muted text-muted-foreground hover:bg-muted aria-disabled:opacity-100",
+                )}
+                aria-label={starting ? "Starting the check" : "Send"}
+                aria-disabled={!sendable || undefined}
+                aria-describedby={!canSend(state) ? reasonId : undefined}
+              >
+                <ArrowUp aria-hidden />
+              </Button>
+              <span id={reasonId} hidden>
+                {NOTHING_TO_SEND_COPY}
+              </span>
+            </div>
+          </form>
+        </div>
+
+        <p id={statusId} data-testid="composer-status" className="px-3 text-caption text-muted-foreground">
+          {chat?.reads ? chatStatusLine(state, chat) : statusLine(state, chat !== undefined)}
+        </p>
+
+        {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
+        <div role="alert" className="max-w-prose px-3 text-small text-destructive-subtle-foreground empty:hidden">
+          {state.message?.tone === "error" ? state.message.text : null}
+        </div>
+        <div aria-live="polite" className="flex max-w-prose flex-col gap-2 px-3 text-small empty:hidden">
+          {state.message?.tone === "hint" ? <p>{state.message.text}</p> : null}
+          {typedTextNotSent(state, chat !== undefined) ? <p className="text-muted-foreground">{TYPED_TEXT_NOT_SENT_COPY}</p> : null}
+          {state.announcement ? <p className="sr-only">{state.announcement}</p> : null}
+        </div>
+
+        <div aria-live="polite" className="empty:hidden">
+          {state.reply ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-muted px-3 py-2 text-small">
+              <p>{ANSWERS_NOT_OPEN_COPY}</p>
+              {state.reply.citations > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-small"
+                  onClick={() => void run({ kind: "check", input: { text: state.reply!.text, mode: state.mode } })}
+                >
+                  {checkCitationsLabel(state.reply.citations)}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {firstRun && state.chips.length === 0 ? (
+          // 16 + the column gap of 8 = 24 between the composer group and the suggestions.
+          <ul aria-label="Suggestions" className="mt-4 flex flex-wrap gap-2">
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch({ type: "needDocument" });
+                  focusInput();
+                }}
+                className={cn(
+                  "tap-target h-9 cursor-pointer rounded-full border border-border bg-card px-4 text-small text-foreground transition-colors hover:bg-accent",
+                  FOCUS_RING,
+                )}
+              >
+                Check citations
+              </button>
+            </li>
+          </ul>
+        ) : null}
+
+        {dragging ? (
+          <div
+            aria-hidden
+            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-composer border-2 border-dashed border-primary bg-background/90"
+          >
+            <div className="text-center">
+              <FileUp className="mx-auto mb-3 size-8 text-primary" />
+              <p className="text-title font-medium tracking-headline">Drop to check citations</p>
+              <p className="text-small text-muted-foreground">{FILE_KINDS_COPY}</p>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Outside the composer's key handler: Esc inside the dialog must not reopen it. */}
+      {/* Nothing to stop once the check is over. */}
+      <Dialog open={confirmStop && running && canStop && !stopping} onOpenChange={setConfirmStop}>
+        <DialogContent
+          showClose={false}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            focusInput();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>{STOP_TITLE}</DialogTitle>
+            <DialogDescription>
+              {STOP_DESCRIPTION}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline">{STOP_KEEP_LABEL}</Button>
+            </DialogClose>
+            <Button
+              onClick={() => {
+                setConfirmStop(false);
+                void onStop();
+              }}
+            >
+              {STOP_LABEL}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/**
+ * Inside a chat, the status line: what the next answer reads, from the chips (else the check on screen's
+ * document) and the chat's matter, then the mode: "Reads brief.pdf · Bellhaven contract dispute fact sheet ·
+ * 1 filed check · Quick".
+ */
+export function chatStatusLine(state: ComposerState, chat: ComposerChat): string {
+  const doc = state.chips.find((c) => c.kind !== "matter");
+  const matter = state.chips.find((c) => c.kind === "matter");
+  const reads = contextLineText({
+    document: doc?.name ?? chat.currentDocument?.name ?? null,
+    matter: matter?.name ?? null,
+    filedChecks: matter ? (chat.filedChecks ?? 0) : 0,
+  });
+  return `${reads.replace(/\.$/, "")} · ${MODE_LABELS[state.mode]}`;
+}

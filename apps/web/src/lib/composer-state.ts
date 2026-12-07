@@ -1,0 +1,378 @@
+import { briefPasteOffer, countCitations, DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
+import type { CheckInput } from "./check-session";
+import { PASTED_NAME } from "./check-session";
+import { fileProblem, formatBytes } from "./run-ui";
+
+/**
+ * The composer's state: the typed input, the context chips (what will be read), the mode, the slash
+ * menu and the one message under the input. Pure and free of React so it can be tested. Pasted text and
+ * files live here, in memory only: nothing in this state is ever written to storage.
+ */
+
+/** A paste longer than this becomes a "Pasted text" chip instead of filling the input. */
+export const LONG_PASTE_CHARS = 2000;
+/** A check reads one document. */
+export const MAX_CHIPS = 1;
+
+export const ANSWERS_NOT_OPEN_COPY = "Answers aren't open yet. Spector can check the citations in a brief.";
+export const NEED_DOCUMENT_COPY = "Add a file or paste a brief to check.";
+export const NOTHING_TO_SEND_COPY = "Type a message, paste a brief or add a file to send.";
+export const STOP_TITLE = "Stop this check?";
+export const STOP_DESCRIPTION = 'Citations not checked yet will be marked "Not finished". The results so far are kept.';
+export const STOP_KEEP_LABEL = "Keep checking";
+export const STOP_LABEL = "Stop check";
+export const STOP_ONGOING_LABEL = "Stopping…";
+/** Shown while a document is attached and the input has text: only the document is checked. */
+export const TYPED_TEXT_NOT_SENT_COPY = "Typed text isn't sent with a document yet. Spector checks the document's citations.";
+
+export const oneDocumentCopy = (name: string) => `One document per check for now. Remove ${name} to add another.`;
+export const checkCitationsLabel = (n: number) => `Check ${n} ${n === 1 ? "citation" : "citations"}`;
+
+export function isLongPaste(text: string): boolean {
+  return text.length > LONG_PASTE_CHARS;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slash commands. Register a new one here; the menu, filtering and keys follow.
+
+export interface SlashCommand {
+  id: string;
+  /** What the person types and sees, e.g. "/cite-check". */
+  name: string;
+  description: string;
+}
+
+export const SLASH_COMMANDS: readonly SlashCommand[] = [
+  { id: "cite-check", name: "/cite-check", description: "Check the citations in this draft" },
+  { id: "remember", name: "/remember", description: "Remember this for later answers" },
+];
+
+/** Commands that do something yet; the menu offers only these ("only what works is shown"). */
+const WIRED_COMMANDS: ReadonlySet<string> = new Set(["cite-check"]);
+/** Offered only where it works: a signed-in member's chat (C6). */
+const MEMBER_CHAT_COMMANDS: ReadonlySet<string> = new Set(["remember"]);
+
+const SLASH_QUERY = /^\/(\S*)$/;
+
+export interface SlashOptions {
+  /** `/remember` works here (a member's chat). Default false. */
+  remember?: boolean;
+}
+
+/** The commands matching the input, when the input is a slash command being typed; else none. */
+export function slashMatches(input: string, opts: SlashOptions = {}): SlashCommand[] {
+  const query = SLASH_QUERY.exec(input)?.[1];
+  if (query === undefined) return [];
+  const q = query.toLowerCase();
+  const offered = (c: SlashCommand) => WIRED_COMMANDS.has(c.id) || (opts.remember === true && MEMBER_CHAT_COMMANDS.has(c.id));
+  return SLASH_COMMANDS.filter(offered).filter(
+    (c) => c.id.startsWith(q) || c.description.toLowerCase().split(/\s+/).some((w) => w.startsWith(q)),
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+
+interface ChipText {
+  /** The chip's name: the file name, or "Pasted text". Cut with an ellipsis when long. */
+  name: string;
+  /** Its size or word count, never cut. */
+  detail: string;
+  /** The whole thing, e.g. "brief.pdf · 1.5 MB". */
+  label: string;
+  removeLabel: string;
+}
+
+export type ComposerChip = (
+  | { id: string; kind: "file"; file: File }
+  | { id: string; kind: "paste"; text: string }
+  /** The chat's matter (its fact sheet and filed checks are read). `locked` once the chat has a message. */
+  | { id: string; kind: "matter"; matterId: string; locked: boolean }
+) &
+  ChipText;
+
+/** A document chip: what a check or a question reads. */
+export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" }>;
+export const isDocumentChip = (c: ComposerChip): c is DocumentChip => c.kind !== "matter";
+const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
+
+/** The document sent with a question: text in memory, or a file whose text the server extracts. */
+export type ChatDocument = { name: string; text: string } | { name: string; file: File };
+
+/** A question for the chat (C4). */
+export interface ChatAsk {
+  text: string;
+  mode: RunMode;
+  document: ChatDocument | null;
+  matterId: string | null;
+}
+
+const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
+  name,
+  detail,
+  label: `${name} · ${detail}`,
+  removeLabel,
+});
+
+export interface ComposerMessage {
+  text: string;
+  /** error: something was refused; hint: what to do next. */
+  tone: "error" | "hint";
+}
+
+export interface ComposerState {
+  input: string;
+  chips: ComposerChip[];
+  mode: RunMode;
+  /** The slash menu. `dismissed` holds the input it was closed on with Esc, so it stays closed until the text changes. */
+  menu: { open: boolean; active: number; dismissed: string | null };
+  /** Shown under the input: a refused file, or a hint. */
+  message: ComposerMessage | null;
+  /** The answer to the last typed question, with its citation count for "Check N citations". */
+  reply: { text: string; citations: number } | null;
+  /** The last typed message, for Up in an empty input. Typed text only, never a pasted brief. */
+  lastSent: string | null;
+  /** Said once, politely, to screen readers: "brief.pdf added". Never shown. */
+  announcement: string | null;
+  /** For chip ids. */
+  nextId: number;
+  /** The slash menu offers `/remember` (a member's chat). */
+  remember: boolean;
+}
+
+export const INITIAL_COMPOSER: ComposerState = {
+  input: "",
+  chips: [],
+  mode: DEFAULT_RUN_MODE,
+  menu: { open: false, active: 0, dismissed: null },
+  message: null,
+  reply: null,
+  lastSent: null,
+  announcement: null,
+  nextId: 1,
+  remember: false,
+};
+
+/**
+ * The first state, with the remembered mode, so a stored Thorough never renders as Quick and a fast Send
+ * can't run the wrong mode. Pass the value `usePersistentState` gives on this render: the default during
+ * hydration (server-safe), the stored one on a later mount.
+ */
+export function initComposer(storedMode: string): ComposerState {
+  const parsed = RunMode.safeParse(storedMode);
+  return parsed.success ? { ...INITIAL_COMPOSER, mode: parsed.data } : INITIAL_COMPOSER;
+}
+
+export type ComposerAction =
+  | { type: "input"; value: string }
+  | { type: "paste"; text: string }
+  | { type: "addFiles"; files: File[] }
+  | { type: "remove"; id: string }
+  | { type: "mode"; mode: RunMode }
+  | { type: "menuMove"; delta: number }
+  | { type: "menuClose" }
+  | { type: "pickCommand" }
+  | { type: "needDocument" }
+  | { type: "asked"; text: string; citations: number }
+  | { type: "setMatter"; matter: { id: string; name: string; locked: boolean } | null }
+  | { type: "attachDocument"; document: { name: string; text: string } }
+  | { type: "askSent" }
+  | { type: "sent" }
+  | { type: "restore" }
+  | { type: "dismissMessage" };
+
+function withInput(state: ComposerState, value: string): ComposerState {
+  const dismissed = state.menu.dismissed === value ? value : null;
+  const open = dismissed === null && slashMatches(value, state).length > 0;
+  return { ...state, input: value, menu: { open, active: 0, dismissed }, message: null, announcement: null };
+}
+
+/** Adds a chip unless a document is already attached. */
+function addChip(state: ComposerState, make: (id: string) => ComposerChip): ComposerState {
+  const held = documentChip(state);
+  if (held && state.chips.filter(isDocumentChip).length >= MAX_CHIPS) {
+    const name = held.kind === "file" ? held.file.name : held.name === PASTED_NAME ? "the pasted text" : held.name;
+    return { ...state, message: { text: oneDocumentCopy(name), tone: "error" } };
+  }
+  const id = `chip-${state.nextId}`;
+  const chip = make(id);
+  return {
+    ...state,
+    chips: [...state.chips, chip],
+    nextId: state.nextId + 1,
+    message: null,
+    reply: null,
+    announcement: `${chip.name} added`,
+  };
+}
+
+const wordCount = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
+
+export function composerReducer(state: ComposerState, action: ComposerAction): ComposerState {
+  switch (action.type) {
+    case "input":
+      return withInput(state, action.value);
+    case "paste":
+      if (!isLongPaste(action.text)) return state;
+      return addChip(state, (id) => ({
+        id,
+        kind: "paste",
+        text: action.text,
+        ...chipText(PASTED_NAME, `${wordCount(action.text).toLocaleString("en-US")} words`, "Remove pasted text"),
+      }));
+    case "addFiles": {
+      let next = state;
+      let refusal: string | null = null;
+      for (const file of action.files) {
+        const problem = fileProblem(file);
+        if (problem) {
+          refusal ??= problem;
+          continue;
+        }
+        const added = addChip(next, (id) => ({
+          id,
+          kind: "file",
+          file,
+          ...chipText(file.name, formatBytes(file.size), `Remove ${file.name}`),
+        }));
+        if (added.chips.length === next.chips.length) refusal ??= added.message?.text ?? null;
+        next = added;
+      }
+      return {
+        ...next,
+        message: refusal ? { text: refusal, tone: "error" } : null,
+        // A refusal is announced by the alert alone, never twice.
+        announcement: next.chips.length > state.chips.length ? next.announcement : null,
+      };
+    }
+    case "remove":
+      return { ...state, chips: state.chips.filter((c) => c.id !== action.id || (c.kind === "matter" && c.locked)), message: null };
+    case "setMatter": {
+      const others = state.chips.filter((c) => c.kind !== "matter");
+      if (!action.matter) return { ...state, chips: others };
+      const { id, name, locked } = action.matter;
+      const chip: ComposerChip = { id: `chip-${state.nextId}`, kind: "matter", matterId: id, locked, ...chipText(name, "Matter", `Remove ${name}`) };
+      return { ...state, chips: [chip, ...others], nextId: state.nextId + 1 };
+    }
+    case "attachDocument":
+      return addChip(state, (id) => ({
+        id,
+        kind: "paste",
+        text: action.document.text,
+        ...chipText(action.document.name, `${wordCount(action.document.text).toLocaleString("en-US")} words`, `Remove ${action.document.name}`),
+      }));
+    case "askSent":
+      return {
+        ...state,
+        input: "",
+        menu: INITIAL_COMPOSER.menu,
+        message: null,
+        reply: null,
+        announcement: null,
+        lastSent: state.input.trim() ? state.input : state.lastSent,
+      };
+    case "mode":
+      return state.mode === action.mode ? state : { ...state, mode: action.mode };
+    case "menuMove": {
+      const n = slashMatches(state.input, state).length;
+      if (!state.menu.open || n === 0) return state;
+      return { ...state, menu: { ...state.menu, active: (((state.menu.active + action.delta) % n) + n) % n } };
+    }
+    case "menuClose":
+      return { ...state, menu: { open: false, active: 0, dismissed: state.input } };
+    case "pickCommand":
+      return { ...state, input: "", menu: { open: false, active: 0, dismissed: null } };
+    case "needDocument":
+      return { ...state, message: { text: NEED_DOCUMENT_COPY, tone: "hint" } };
+    case "asked":
+      return {
+        ...state,
+        input: "",
+        menu: INITIAL_COMPOSER.menu,
+        message: null,
+        reply: { text: action.text, citations: action.citations },
+        lastSent: action.text,
+      };
+    case "sent": {
+      // Text typed beside a document wasn't sent with it: keep it in the input rather than lose it.
+      const keepInput = state.chips.some(isDocumentChip);
+      return {
+        ...state,
+        input: keepInput ? state.input : "",
+        // The matter stays: it belongs to the chat, not to one check.
+        chips: state.chips.filter((c) => c.kind === "matter"),
+        menu: INITIAL_COMPOSER.menu,
+        message: null,
+        reply: null,
+        announcement: null,
+        lastSent: !keepInput && state.input.trim() ? state.input : state.lastSent,
+      };
+    }
+    case "restore":
+      return state.input === "" && state.lastSent ? withInput(state, state.lastSent) : state;
+    case "dismissMessage":
+      return state.message ? { ...state, message: null } : state;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A document is attached and the input holds text that isn't a slash command: that text won't be sent.
+ * Never with chat on, where the text is sent as a question about the document.
+ */
+export function typedTextNotSent(state: ComposerState, chatOn = false): boolean {
+  if (chatOn) return false;
+  return state.chips.some(isDocumentChip) && state.input.trim().length > 0 && slashMatches(state.input, state).length === 0;
+}
+
+export function canSend(state: ComposerState): boolean {
+  return state.chips.some(isDocumentChip) || state.input.trim().length > 0;
+}
+
+export type Submission =
+  | { kind: "none" }
+  | { kind: "check"; input: CheckInput }
+  | { kind: "question"; text: string; citations: number }
+  | { kind: "ask"; ask: ChatAsk };
+
+export interface ChatSubmitOptions {
+  /** Chat is on (`chatOn` on the server): questions are answered. */
+  chatOn?: boolean;
+  /** The check on screen's document, sent with a question when nothing is attached. */
+  currentDocument?: { name: string; text: string } | null;
+}
+
+/**
+ * What Send does. An attached document with nothing typed is checked. Typed text that looks like a brief
+ * (two or more citations, or long with one) is checked too. Anything else is a question: with chat on, a
+ * chat turn (with the attached document, else the current check's); with chat off, it isn't answered yet.
+ */
+export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): Submission {
+  const chip = documentChip(state);
+  const text = state.input;
+  const asking = opts.chatOn === true && text.trim().length > 0 && slashMatches(text, state).length === 0;
+  if (asking && (chip || !briefPasteOffer(text))) {
+    const document: ChatDocument | null = chip
+      ? chip.kind === "file"
+        ? { name: chip.file.name, file: chip.file }
+        : { name: chip.name, text: chip.text }
+      : (opts.currentDocument ?? null);
+    const matter = state.chips.find((c) => c.kind === "matter");
+    return { kind: "ask", ask: { text: text.trim(), mode: state.mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null } };
+  }
+  if (chip?.kind === "file") return { kind: "check", input: { file: chip.file, mode: state.mode } };
+  if (chip?.kind === "paste") return { kind: "check", input: { text: chip.text, name: chip.name, mode: state.mode } };
+  if (!text.trim()) return { kind: "none" };
+  if (briefPasteOffer(text)) return { kind: "check", input: { text, mode: state.mode } };
+  return { kind: "question", text, citations: countCitations(text) };
+}
+
+/** "In context: 1 file · Quick": what will be read and the mode, from the state alone. */
+export function statusLine(state: ComposerState, chatOn = false): string {
+  const files = state.chips.filter((c) => c.kind === "file").length;
+  const pasted = state.chips.some((c) => c.kind === "paste");
+  const parts = [files ? `${files} ${files === 1 ? "file" : "files"}` : null, pasted ? "pasted text" : null].filter(Boolean);
+  const context = parts.length ? `In context: ${parts.join(", ")}` : "Nothing in context";
+  const note = typedTextNotSent(state, chatOn) ? " · typed text not sent" : "";
+  return `${context}${note} · ${MODE_LABELS[state.mode]}`;
+}

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Badge } from "./badge";
 import { CheckKind, CheckOutcome } from "./checks";
 import { AuthorityKind } from "./legal";
+import { RunMode } from "./modes";
 
 /**
  * RunEvents: the typed, append-only log every Brain run emits (PLAN.md §3.2).
@@ -36,10 +37,16 @@ export const RunEvent = z.discriminatedUnion("type", [
     ...base,
     type: z.literal("run_started"),
     task: z.string(),
-    spectorModel: z.string(),
+    /**
+     * The profile the server ran. Server-side only: the stream to the browser drops it and sends `mode`.
+     * Optional so the browser-bound event parses without it; recorded runs that carry it still parse.
+     */
+    spectorModel: z.string().optional(),
+    /** The depth the user chose. Optional so runs recorded before modes existed still parse. */
+    mode: RunMode.optional(),
     /** Name of the uploaded document, when the run checks one. */
     documentName: z.string().optional(),
-    /** How many citations this run will check before marking the rest not checked. */
+    /** How many citations this run will check before marking the rest unchecked. */
     citationLimit: z.number().int().positive().optional(),
   }),
   z.object({ ...base, type: z.literal("step_started"), step: PipelineStep }),
@@ -87,6 +94,8 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("claim_removed"), claimId: z.string(), reason: z.string() }),
   z.object({ ...base, type: z.literal("run_completed"), durationMs: z.number().nonnegative() }),
   z.object({ ...base, type: z.literal("run_failed"), error: z.string() }),
+  /** The user stopped the run. The step in flight finishes; nothing after it runs. */
+  z.object({ ...base, type: z.literal("run_stopped") }),
 ]);
 export type RunEvent = z.infer<typeof RunEvent>;
 export type RunEventType = RunEvent["type"];
@@ -94,3 +103,8 @@ export type RunEventType = RunEvent["type"];
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** What callers pass to an emitter; runId/seq/at are filled in by the emitter. */
 export type RunEventInput = DistributiveOmit<RunEvent, "runId" | "seq" | "at">;
+
+/** The events that end a run: nothing comes after them. */
+export function isTerminalEvent(e: RunEvent): boolean {
+  return e.type === "run_completed" || e.type === "run_failed" || e.type === "run_stopped";
+}

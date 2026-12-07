@@ -5,6 +5,17 @@ import { AnthropicModel } from "../src/providers/anthropic";
 import { GeminiModel, resolveModelId } from "../src/providers/gemini";
 import { BrainError } from "../src/providers/types";
 import { buildSystemLayers } from "../src/prompt";
+import { SpendLedger } from "../src/spend";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** A ledger with room to spare: these tests are about the request, not the cap (see spend-ledger.test.ts). */
+const spend = () => {
+  const file = join(mkdtempSync(join(tmpdir(), "spend-")), "spend.json");
+  writeFileSync(file, JSON.stringify({ version: 2, capUsd: 100, calls: [], reservations: [], history: [] }));
+  return new SpendLedger({ file, capUsd: 100 });
+};
 
 const schema = z.object({ answer: z.string() });
 const system = buildSystemLayers({ rolePlaybook: "# Role\nTest.", spectorModel: "fyse", mode: "work", jurisdiction: null });
@@ -24,7 +35,7 @@ const okResponse = {
 describe("AnthropicModel", () => {
   it("sends adaptive thinking, explicit effort, structured output, caching and fallbacks for Opus", async () => {
     const { client, parse } = fakeAnthropic(okResponse);
-    const r = await new AnthropicModel(client).generate({ binding: BRAIN_PROFILES.sylis.composer, system, user: "q", schema });
+    const r = await new AnthropicModel(client, spend()).generate({ binding: BRAIN_PROFILES.sylis.composer, system, user: "q", schema });
 
     expect(r.data).toEqual({ answer: "ok" });
     expect(r.usage.cacheReadTokens).toBe(8);
@@ -40,7 +51,7 @@ describe("AnthropicModel", () => {
 
   it("does not request fallbacks for models that do not support them", async () => {
     const { client, parse } = fakeAnthropic(okResponse);
-    await new AnthropicModel(client).generate({ binding: FIXED_ROLES.router, system, user: "q", schema });
+    await new AnthropicModel(client, spend()).generate({ binding: FIXED_ROLES.router, system, user: "q", schema });
     expect(parse.mock.calls[0]?.[0].fallbacks).toBeUndefined();
   });
 
@@ -51,12 +62,12 @@ describe("AnthropicModel", () => {
     ] as const) {
       const { client } = fakeAnthropic({ ...okResponse, stop_reason });
       await expect(
-        new AnthropicModel(client).generate({ binding: BRAIN_PROFILES.fyse.composer, system, user: "q", schema }),
+        new AnthropicModel(client, spend()).generate({ binding: BRAIN_PROFILES.fyse.composer, system, user: "q", schema }),
       ).rejects.toMatchObject({ code });
     }
     const { client } = fakeAnthropic({ ...okResponse, parsed_output: null });
     await expect(
-      new AnthropicModel(client).generate({ binding: BRAIN_PROFILES.fyse.composer, system, user: "q", schema }),
+      new AnthropicModel(client, spend()).generate({ binding: BRAIN_PROFILES.fyse.composer, system, user: "q", schema }),
     ).rejects.toBeInstanceOf(BrainError);
   });
 });
@@ -67,7 +78,7 @@ describe("GeminiModel", () => {
     const generateContent = vi.fn().mockResolvedValue({ text: '{"answer":"ok"}', usageMetadata: { promptTokenCount: 3 } });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
 
-    const r = await new GeminiModel(client).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema });
+    const r = await new GeminiModel(client, spend()).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema });
     expect(r.data).toEqual({ answer: "ok" });
     const params = generateContent.mock.calls[0]?.[0];
     expect(params.model).toBe("gemini-test-model");
@@ -80,7 +91,7 @@ describe("GeminiModel", () => {
     const generateContent = vi.fn().mockResolvedValue({ text: '{"wrong":1}' });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
     await expect(
-      new GeminiModel(client).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema }),
+      new GeminiModel(client, spend()).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema }),
     ).rejects.toMatchObject({ code: "unparseable" });
   });
 

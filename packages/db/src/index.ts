@@ -1,0 +1,100 @@
+export type { FirmRole, Queryable, SpectorDb } from "./types";
+export { FIRM_ROLE_LABELS } from "./types";
+export { applyMigrations, supabaseShimPath } from "./migrate";
+export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
+export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
+export { listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
+export {
+  addToTeam,
+  createMatter,
+  getMatter,
+  listMatters,
+  removeFromTeam,
+  setMatterAccess,
+  type MatterAccess,
+  type MatterDetail,
+  type MatterRow,
+  type MatterTeamMember,
+  type MatterTeamRole,
+  type TeamChange,
+} from "./repo/matters";
+export { listActivity, type ActivityRow, type AuditAction } from "./repo/activity";
+export { LAST_LEAD_COPY, type Actor } from "./repo/errors";
+export {
+  addMessage,
+  ConversationNotFound,
+  conversationTitle,
+  createConversation,
+  deleteConversation,
+  getConversation,
+  listConversations,
+  settleAnswer,
+  TITLE_MAX,
+  type AssistantMessageContent,
+  type ConversationListRow,
+  type ConversationRow,
+  type MessageContent,
+  type MessageRow,
+  type StoredAnswer,
+  type UserMessageContent,
+} from "./repo/conversations";
+export {
+  assistantText,
+  buildChatContext,
+  CONTEXT_CHECKS_MAX,
+  CONTEXT_HISTORY_TURNS,
+  CONTEXT_MEMORIES_MAX,
+  saveSummary,
+  SUMMARIZE_AFTER_CHARS,
+  summaryDue,
+  type ConversationContext,
+  type SummaryDue,
+} from "./repo/chat-context";
+export {
+  addMemory,
+  DEFAULT_PREFERENCES,
+  deleteMemory,
+  getPreferences,
+  JURISDICTION_MAX,
+  listMemories,
+  MEMORY_TEXT_MAX,
+  setPreferences,
+  type AnswerLength,
+  type CitationStyle,
+  type MemoryChange,
+  type MemoryRow,
+  type Preferences,
+} from "./repo/memory";
+export {
+  addFact,
+  deleteFact,
+  FACT_KINDS,
+  FACT_LABEL_MAX,
+  FACT_VALUE_MAX,
+  listFacts,
+  updateFact,
+  type FactChange,
+  type FactInput,
+  type FactKind,
+  type FactRow,
+} from "./repo/facts";
+export {
+  addCheckRun,
+  checkRunExists,
+  deleteCheckRun,
+  fileCheck,
+  getCheckRun,
+  importLocalCheckRuns,
+  listCheckRuns,
+  listCheckRunsEndedBefore,
+  listCheckRunsRunningBefore,
+  listMatterChecks,
+  settleCheckRun,
+  type CheckActor,
+  type CheckRunRow,
+  type CheckRunSettlement,
+  type CheckRunState,
+  type LocalCheckRun,
+  type NewCheckRun,
+} from "./repo/checks";

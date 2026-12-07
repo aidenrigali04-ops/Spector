@@ -1,11 +1,12 @@
 import type { CheckResult } from "@spector/core";
+import { SpendRefusal } from "../../spend/errors";
 import type { OpinionText } from "@spector/sources";
 import { propositionSupportCheck } from "../../calibrate";
 import { ClaimAudit } from "../../contracts";
 import { scrubIdentityLeaks } from "../../identity";
 import { EvidenceLedger } from "../../ledger";
 import { FIXED_ROLES } from "../../profiles";
-import { BrainError, type StructuredModel } from "../../providers/types";
+import { BrainError, RunStoppedError, type StructuredModel } from "../../providers/types";
 import {
   MAX_OPINION_CHARS,
   SUPPORT_MAX_TOKENS,
@@ -87,7 +88,9 @@ export async function supportCheck(
       tiebreak = clean((await model.generate({ ...request, binding: FIXED_ROLES.tiebreaker })).data);
     }
   } catch (err) {
-    if (err instanceof BrainError) {
+    // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner:
+    // it ends the stage and is never an "uncertain" result.
+    if (err instanceof BrainError && !(err instanceof SpendRefusal) && !(err instanceof RunStoppedError)) {
       return uncertain(COULD_NOT_FINISH, audit ? "tiebreaker_model" : "auditor_model");
     }
     throw err;

@@ -9,9 +9,12 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It is the source of truth for architect
 - Call Claude through the Anthropic SDK in `packages/brain/src/providers/anthropic.ts` only. Use adaptive thinking with an explicit effort, structured outputs, and refusal fallbacks where the model supports them.
 - Provider model ids live only in `packages/brain/src/profiles.ts`. Change them only with an eval run.
 - Database changes are new files in `supabase/migrations/`, never edits to applied migrations. Every new table needs RLS and a test in `packages/db/test/`.
-- Eval cases need `source` and `reviewed`. Only reviewed cases count toward gates or published numbers.
+- Eval cases need `source`, `reviewed` and `labelBasis` (`court_record`, `official_table`, `source_record`, `constructed`, `attorney`, `law_student`). Only reviewed cases count toward gates or published numbers. Cases labelled by an authoritative source or by construction count once confirmed (`reviewer: "construction-verified:<method>"`, from `packages/evals/scripts/build-datasets.ts`); proposition-support labels stay provisional until a law student or attorney labels them (PLAN.md §3.7).
+- `pnpm evals` runs on recorded fixtures and is free. Never run `pnpm evals:live` without the owner's yes in chat: it spends real money and refuses to start without `EVALS_LIVE_CONFIRMED=yes`.
 - Python: `services/verify`, managed with uv; ruff for lint and format.
 - Deploys: `apps/web/vercel.json` deletes `node_modules` and runs `pnpm install --frozen-lockfile` on every Vercel build. Keep it: a restored `node_modules` cache once hid a dependency and broke production (2026-12-04).
 
 ## Before you say something is done
 `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test`
+
+`pnpm evals` starts the verify service with uv (on PATH, or `UV_BIN`) unless `SPECTOR_VERIFY_URL` is set.

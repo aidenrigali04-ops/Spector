@@ -1,7 +1,8 @@
-import type { Badge } from "./badge";
+import { statusWord, type Badge, type StatusWord } from "./badge";
 import { CHECK_KINDS, type CheckKind, type CheckOutcome } from "./checks";
 import type { PipelineStep, RunEvent } from "./events";
 import type { AuthorityKind } from "./legal";
+import type { RunMode } from "./modes";
 
 /**
  * Folds a run's RunEvents into what the live panel shows (UI-PLAN.md §7).
@@ -65,11 +66,13 @@ export interface RunTick {
   citationId?: string;
 }
 
-export type RunStatus = "idle" | "running" | "done" | "failed";
+export type RunStatus = "idle" | "running" | "done" | "failed" | "stopped";
 
 export interface RunView {
   status: RunStatus;
   task?: string;
+  /** The depth this run was started with, when its log says (older logs do not). */
+  mode?: RunMode;
   currentStep?: PipelineStep;
   durationMs?: number;
   error?: string;
@@ -94,7 +97,7 @@ const OUTCOME_WORD: Record<CheckOutcome, string> = {
   warn: "needs a look",
   uncertain: "uncertain",
   fail: "failed",
-  out_of_coverage: "not covered",
+  out_of_coverage: "unchecked",
 };
 
 export function emptyRunView(): RunView {
@@ -116,6 +119,7 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
       case "run_started":
         view.status = "running";
         view.task = e.task;
+        if (e.mode !== undefined) view.mode = e.mode;
         view.ticks.push({ seq: e.seq, label: "Started", tone: "neutral" });
         break;
       case "step_started":
@@ -194,6 +198,11 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
         view.currentStep = undefined;
         view.ticks.push({ seq: e.seq, label: "Stopped", tone: "unverified" });
         break;
+      case "run_stopped":
+        view.status = "stopped";
+        view.currentStep = undefined;
+        view.ticks.push({ seq: e.seq, label: "Stopped", tone: "neutral" });
+        break;
     }
   }
 
@@ -201,7 +210,7 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
   return view;
 }
 
-/** Display order: problems first, then what needs a look, then not covered, then verified. */
+/** Display order: problems first, then what needs a look, then unchecked, then verified. */
 const ORDER: Record<Badge | "pending", number> = {
   unverified: 0,
   caution: 1,
@@ -216,7 +225,8 @@ export function sortCitationsForReview(citations: readonly CitationView[]): Cita
 
 /** Found order while the run is going (rows must not jump), problems first once it has finished. */
 export function displayCitations(view: RunView): CitationView[] {
-  return view.status === "done" || view.status === "failed" ? sortCitationsForReview(view.citations) : view.citations;
+  return view.status === "done" || view.status === "failed" || view.status === "stopped"
+    ? sortCitationsForReview(view.citations) : view.citations;
 }
 
 /** Higher = worse. Used to pick the check whose reason a collapsed row shows. */
@@ -263,4 +273,11 @@ export function decidingReason(c: CitationView): string | null {
     return why ? `${verified} ${why}` : verified;
   }
   return worst?.reason ?? null;
+}
+
+/** The status word of one citation: its badge, split by whether the existence check failed. Null until it has a badge. */
+export function citationStatusWord(c: CitationView): StatusWord | null {
+  if (c.badge === undefined) return null;
+  const failed = CHECK_KINDS.filter((kind) => c.checks[kind]?.outcome === "fail");
+  return statusWord(c.badge, failed);
 }

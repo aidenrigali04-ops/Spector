@@ -1,0 +1,244 @@
+"use client";
+
+import { AnswerCard } from "@/components/results/answer-card";
+import { DocumentView } from "@/components/results/document-view";
+import { sentLine } from "@/components/results/results";
+import { SentLine } from "@/components/results/sent-line";
+import { SourceView } from "@/components/results/source-view";
+import { Button } from "@/components/ui/button";
+import { Composer } from "@/components/composer/composer";
+import { DeleteCheck } from "@/components/history/delete-check";
+import { FileToMatter } from "@/components/firm/file-to-matter";
+import { ReportRow } from "@/components/report/copy-summary";
+import type { CheckRecord } from "@/lib/check-record";
+import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
+import type { ChatAsk } from "@/lib/composer-state";
+import { handOff, startChat, type HandOff } from "@/lib/use-chat";
+import { reportText } from "@/lib/report";
+import { runStatusText } from "@/lib/run-ui";
+import { useCheckSession } from "@/lib/use-check-session";
+import { MODE_LABELS } from "@spector/core";
+import { MessageSquare, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
+import { AppFrame } from "./app-frame";
+import { ChatColumn } from "./chat-column";
+import { FirstRunIntro } from "./first-run";
+import { useMember } from "./member-block";
+import type { NavFeatures } from "./nav";
+import { usePreviewState } from "./preview-state";
+import { RunSteps } from "./run-steps";
+import { WIDE_QUERY } from "./use-layout";
+
+/**
+ * The chat-first experience, on `/` (runId null) and at `/checks/<id>`: the frame, the run state, the
+ * composer, and the conversation (what was sent, then the answer card), with the preview's Document,
+ * Sources and Steps tabs. A start moves the address to `/checks/<id>` without a remount.
+ */
+export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string | null; initial?: CheckRecord; nav?: NavFeatures } = {}) {
+  const session = useCheckSession({ runId, initial });
+  const { run } = session;
+  // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
+  const preview = usePreviewState("document", run?.id ?? null);
+  const [composerKey, setComposerKey] = useState(0);
+  const router = useRouter();
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
+  const member = useMember();
+  const chatOn = nav?.chatOn === true && member !== null;
+  // The check on screen's document, while this page holds its text (Choice 5: never stored).
+  // The record the page opened with, while it is the check on screen; a check started in this tab has none.
+  const record = initial && run && initial.id === run.id ? initial : null;
+  // Only the person who ran a check may stop, delete or file it; a colleague's check is for reading (F6).
+  // Fails closed: a check counts as the viewer's only when the server said so or it was started in this tab.
+  const mine = session.startedHere || record?.mine === true;
+  const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
+
+  /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
+  async function openChat(h: HandOff): Promise<boolean> {
+    setChatNotice(null);
+    const made = await startChat(h.ask?.matterId ?? null);
+    if (!made.ok) {
+      setChatNotice(made.message);
+      return false;
+    }
+    handOff(made.id, h);
+    router.push(`/chats/${encodeURIComponent(made.id)}`);
+    return true;
+  }
+  // "Ask about this document": one chat per press, however fast the second click. Stays busy on success (the page moves on).
+  const asking = useRef(false);
+  const [askBusy, setAskBusy] = useState(false);
+  async function askAboutDocument(document: { name: string; text: string }) {
+    if (asking.current) return;
+    asking.current = true;
+    setAskBusy(true);
+    let opened = false;
+    try {
+      opened = await openChat({ document });
+    } finally {
+      if (!opened) {
+        asking.current = false;
+        setAskBusy(false);
+      }
+    }
+  }
+  // The run is over (finished or not): a citation with no badge now won't get one.
+  const settled = session.phase === "done" || session.phase === "incomplete";
+  // Only live checking animates; while reconnecting, pending citations hold still.
+  const live = session.phase === "checking";
+
+  async function start(input: CheckInput) {
+    const started = await session.start(input);
+    // Beside the chat on a wide screen; never as a sheet the person didn't ask for. An automatic show
+    // keeps the tab the person is reading (Sources, Document) and opens Steps only when closed or on it.
+    if (started) preview.show("steps");
+    return started;
+  }
+
+  function newCheck() {
+    session.reset();
+    setComposerKey((k) => k + 1);
+    if (window.matchMedia?.(WIDE_QUERY).matches) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("#content textarea")?.focus());
+    }
+  }
+
+  const retryButton = session.canRetry ? (
+    <Button variant="outline" size="sm" onClick={session.retry}>
+      <RotateCcw aria-hidden />
+      Retry
+    </Button>
+  ) : null;
+
+  // Checks are off (the published site): say so before anything is sent, and after a refused send, with a next step.
+  const checksOff = (
+    <p className="text-caption text-muted-foreground">
+      {CHECKS_OFF_COPY}{" "}
+      <Link href="/coverage" className="text-primary underline-offset-4 hover:underline">
+        See what Spector checks
+      </Link>
+      .
+    </p>
+  );
+
+  const notice = chatNotice ? (
+    <p>{chatNotice}</p>
+  ) : session.starting ? (
+    <p className="text-muted-foreground">Starting the check…</p>
+  ) : session.notice?.message === CHECKS_OFF_COPY ? (
+    checksOff
+  ) : session.notice ? (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <p>{session.notice.message}</p>
+      {retryButton}
+    </div>
+  ) : nav?.checksOn === false ? (
+    checksOff
+  ) : null;
+
+  return (
+    <AppFrame
+      preview={preview}
+      nav={nav}
+      title={session.ready ? (run?.name ?? "New check") : ""}
+      announcement={session.announcement}
+      recentKey={run ? `${run.id}:${settled ? "settled" : "running"}` : ""}
+      sidebar={{ onNewCheck: newCheck, ready: session.ready }}
+      hideTitle={run === null}
+      // The panel belongs to a check: the first screen has none, so it shows no panel button either.
+      previewContent={
+        run
+          ? {
+              steps: <RunSteps events={session.events} view={session.view} live={session.live} />,
+              document: <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} />,
+              sources: <SourceView view={session.view} settled={settled} live={live} />,
+            }
+          : undefined
+      }
+    >
+      <ChatColumn
+        pending={!session.ready}
+        empty={run === null}
+        intro={<FirstRunIntro />}
+        composer={
+          <Composer
+            key={composerKey}
+            onStart={start}
+            starting={session.starting}
+            running={session.phase === "checking" || session.phase === "reconnecting"}
+            canStop={mine}
+            stopping={session.stopping}
+            // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
+            onStop={session.stop}
+            firstRun={run === null}
+            chat={chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined}
+          />
+        }
+        notice={notice}
+      >
+        {run ? (
+          <>
+            <SentLine
+              pasted={run.pasted}
+              text={sentLine({
+                name: run.name,
+                pasted: run.pasted,
+                size: run.size,
+                text: session.documentText,
+                mode: MODE_LABELS[session.view.mode ?? run.mode],
+              })}
+            />
+            <AnswerCard
+              view={session.view}
+              phase={session.phase ?? "checking"}
+              statusText={runStatusText(session.view, "live", session.live)}
+              problem={
+                session.problem ? (
+                  <div className="flex flex-col gap-2">
+                    <p className="text-small font-medium">{session.problem.title}</p>
+                    <p className="text-small text-muted-foreground">{session.problem.detail}</p>
+                    {session.retryUnavailable ? <p className="text-small text-muted-foreground">{session.retryUnavailable}</p> : null}
+                    {retryButton ? <div>{retryButton}</div> : null}
+                  </div>
+                ) : null
+              }
+            />
+            {settled ? (
+              <ReportRow
+                checkId={run.id}
+                reportOn={nav?.history === true}
+                text={reportText(session.view, {
+                  documentName: run.name,
+                  mode: session.view.mode ?? run.mode,
+                  state: session.view.status === "stopped" ? "stopped" : session.phase === "done" ? "finished" : "not_finished",
+                  // The record's finish time, as the report shows it; a check run in this tab has no record yet, and its
+                  // record is settled with the last event's time.
+                  checkedAt: initial?.finishedAt ?? session.events.at(-1)?.at ?? null,
+                })}
+              >
+                {/* Delete is for a check that is done or stopped. A lost or ended-early stream may still be running on the server, and nothing here could stop it. */}
+                {nav?.checksOn === true && mine && (session.phase === "done" || session.view.status === "stopped") ? (
+                  <DeleteCheck checkId={run.id} onDeleted={() => router.push(nav.history ? "/checks" : "/")} />
+                ) : null}
+                {/* Filing is for a signed-in member with the firm database; a visitor has no matters. */}
+                {nav?.foundation === true && member !== null ? (
+                  <FileToMatter key={run.id} checkId={run.id} matter={record?.matter ?? null} canFile={mine} />
+                ) : null}
+              </ReportRow>
+            ) : null}
+            {chatOn && currentDocument ? (
+              <div>
+                <Button variant="ghost" size="sm" disabled={askBusy} onClick={() => void askAboutDocument(currentDocument)}>
+                  <MessageSquare aria-hidden />
+                  Ask about this document
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </ChatColumn>
+    </AppFrame>
+  );
+}

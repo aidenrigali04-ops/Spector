@@ -1,4 +1,4 @@
-import type { SpectorModelId } from "@spector/core";
+import type { RunMode, SpectorModelId } from "@spector/core";
 
 /**
  * SERVER-ONLY mapping from Spector models to provider models (PLAN.md §3.3, §3.8).
@@ -23,6 +23,81 @@ export const PROVIDER_MODELS = {
   /** Resolved from GEMINI_AUDITOR_MODEL at call time; see providers/gemini.ts. */
   geminiAuditor: "env:GEMINI_AUDITOR_MODEL",
 } as const;
+
+/** Price of one model in US dollars per million tokens. */
+export interface ModelPrice {
+  /** What the spend ledger records for this model: a tier name, never a provider model id. */
+  ledgerKey: "top" | "mid" | "small" | "auditor";
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+
+/**
+ * Prices beside the models they belong to, keyed like PROVIDER_MODELS, so a model added there without a price
+ * fails to typecheck. Owner-supplied (2026-12-06). Thinking is billed as output on both providers.
+ */
+export const MODEL_PRICES = {
+  opus: { ledgerKey: "top", inputPerMTok: 4, outputPerMTok: 20 },
+  sonnet: { ledgerKey: "mid", inputPerMTok: 2, outputPerMTok: 10 },
+  haiku: { ledgerKey: "small", inputPerMTok: 0.1, outputPerMTok: 0.5 },
+  geminiAuditor: { ledgerKey: "auditor", inputPerMTok: 3, outputPerMTok: 15 },
+} as const satisfies Record<keyof typeof PROVIDER_MODELS, ModelPrice>;
+
+/** Cache reads at 10% of the input price, cache writes (5-minute ephemeral cache) at 125%. */
+export const CACHE_READ_PRICE_FACTOR = 0.1;
+export const CACHE_WRITE_PRICE_FACTOR = 1.25;
+
+/**
+ * Resolved GEMINI_AUDITOR_MODEL ids the auditor price above was quoted for. The price is keyed on the env
+ * reference, so any other id (a pricier model, a long-context tier) is charged at the highest listed price
+ * until its id is added here. Empty until the owner confirms the deployed id.
+ */
+export const AUDITOR_PRICED_IDS: readonly string[] = [];
+
+/** The listed price of a binding's model (a PROVIDER_MODELS value), for estimates; null when it has none. */
+export function listedPriceForModel(model: string): ModelPrice | null {
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => PROVIDER_MODELS[k] === model);
+  return key ? MODEL_PRICES[key] : null;
+}
+
+/**
+ * The price of a binding's model (a PROVIDER_MODELS value), or null: a model with no price must never run.
+ * For a model named by an env reference, `resolvedId` is the id it resolved to: unless it is in `pricedIds`,
+ * it is charged at the highest listed price (under its own ledger key; the id itself is never recorded).
+ */
+export function priceForModel(
+  model: string,
+  resolvedId?: string,
+  pricedIds: readonly string[] = AUDITOR_PRICED_IDS,
+): ModelPrice | null {
+  const price = listedPriceForModel(model);
+  if (!price) return null;
+  if (!model.startsWith("env:") || (resolvedId !== undefined && pricedIds.includes(resolvedId))) return price;
+  const top = highestModelPrice();
+  return { ledgerKey: price.ledgerKey, inputPerMTok: top.inputPerMTok, outputPerMTok: top.outputPerMTok };
+}
+
+/**
+ * The price of a model a provider reports having served (a canonical id, possibly dated), or null. Used for
+ * server-side fallback attempts, whose model the request did not name.
+ */
+export function priceForServedModel(served: string): ModelPrice | null {
+  const exact = served.startsWith("env:") ? null : listedPriceForModel(served);
+  if (exact) return exact;
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => {
+    const id: string = PROVIDER_MODELS[k];
+    return !id.startsWith("env:") && served.startsWith(`${id}-`);
+  });
+  return key ? MODEL_PRICES[key] : null;
+}
+
+/** The most expensive listed price: what an unknown served model is charged at, so it can't count as cheap. */
+export function highestModelPrice(): ModelPrice {
+  return Object.values(MODEL_PRICES).reduce<ModelPrice>(
+    (a, b) => (b.inputPerMTok + b.outputPerMTok > a.inputPerMTok + a.outputPerMTok ? b : a),
+    MODEL_PRICES.haiku,
+  );
+}
 
 /** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
@@ -111,4 +186,18 @@ export function resolveProfile(model: SpectorModelId, complexity: Complexity = "
   if (complexity === "simple") return BRAIN_PROFILES.lyxe;
   if (complexity === "complex") return BRAIN_PROFILES.sylis;
   return BRAIN_PROFILES.fyse;
+}
+
+/**
+ * The profile each run mode runs. Quick is what the app ran by default before modes existed: "auto" with no
+ * complexity signal, which is Fyse. Thorough is the profile that runs the tie-breaker on every disputed claim
+ * (`tiebreakEveryDisputedClaim`), the second opinion on every citation: Anton 3. No binding changes here.
+ */
+const MODE_PROFILES: Readonly<Record<RunMode, BrainProfile["id"]>> = {
+  quick: resolveProfile("auto").id,
+  thorough: "anton-3",
+};
+
+export function profileForMode(mode: RunMode): BrainProfile["id"] {
+  return MODE_PROFILES[mode];
 }

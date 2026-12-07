@@ -1,0 +1,242 @@
+[
+ {
+  "caseId": "real-cal-2d-51-702",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (cal-2d/51)",
+  "finding": "Ernie v. Trinity Lutheran Church starts at 51 Cal. 2d 702, decided 1959-03-11; the quoted sentence occurs once in the opinion.",
+  "agrees": true
+ },
+ {
+  "caseId": "real-f-supp-2d-29-147",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f-supp-2d/29)",
+  "finding": "Ponder v. Rochester General Hospital, 29 F. Supp. 2d 147 (W.D.N.Y. 1998-11-13); quote occurs once.",
+  "agrees": true
+ },
+ {
+  "caseId": "real-f2d-340-944",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f2d/340)",
+  "finding": "Rybacki v. Conley, 340 F.2d 944, 2d Cir., 1965-01-12; proposition sentence occurs once.",
+  "agrees": true
+ },
+ {
+  "caseId": "real-pa-591-436",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (pa/591)",
+  "finding": "Alliance Home of Carlisle, PA v. Board of Assessment Appeals, 591 Pa. 436 (2007-04-17); proposition occurs once.",
+  "agrees": true
+ },
+ {
+  "caseId": "real-us-252-178",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (us/252)",
+  "finding": "United States ex rel. Kansas City Southern Railway Co. v. ICC, 252 U.S. 178 (1920-03-08); proposition occurs once.",
+  "agrees": true
+ },
+ {
+  "caseId": "misquote-f-supp-381-1374",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f-supp/381)",
+  "finding": "Original sentence occurs once; the version with \"proceeds\" changed to \"commitment\" occurs nowhere.",
+  "agrees": true
+ },
+ {
+  "caseId": "misquote-f2d-272-633",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f2d/272)",
+  "finding": "Original occurs once; \"total\" → \"except\" version absent.",
+  "agrees": true
+ },
+ {
+  "caseId": "misquote-ohio-st-13-66",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (ohio-st/13)",
+  "finding": "Original occurs once; \"right\" → \"avoided\" version absent.",
+  "agrees": true
+ },
+ {
+  "caseId": "misquote-us-259-188",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (us/259)",
+  "finding": "Original occurs once; \"property\" → \"consumers\" version absent.",
+  "agrees": true
+ },
+ {
+  "caseId": "misquote-wis-3-367",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (wis/3)",
+  "finding": "Original occurs once; \"their\" → \"cannot\" version absent.",
+  "agrees": true
+ },
+ {
+  "caseId": "wrongmeta-court-f2d-914-1224",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f2d/914)",
+  "finding": "CAP: Bay Area Peace Navy v. United States was decided by the 9th Cir.; the case cites the 4th Cir.",
+  "agrees": true
+ },
+ {
+  "caseId": "wrongmeta-court-f3d-68-227",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f3d/68)",
+  "finding": "CAP: United States v. Torres-Sanchez is 8th Cir.; the case cites the 6th Cir.",
+  "agrees": true
+ },
+ {
+  "caseId": "wrongmeta-year-f-supp-2d-29-657",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (f-supp-2d/29)",
+  "finding": "CAP: United States v. Watts decided 1998-12-07; the case cites 2001.",
+  "agrees": true
+ },
+ {
+  "caseId": "wrongmeta-year-pa-459-589",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (pa/459)",
+  "finding": "CAP: Commonwealth v. Williams decided 1975-01-27; the case cites 1972.",
+  "agrees": true
+ },
+ {
+  "caseId": "wrongmeta-year-ill-135-464",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw CasesMetadata.json + case HTML (ill/135)",
+  "finding": "CAP: decided 1891-01-21; the case cites 1888.",
+  "agrees": true
+ },
+ {
+  "caseId": "fab-mata-01-varghese",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "Mata v. Avianca sanctions opinion (ECF 54), CourtListener RECAP PDF",
+  "finding": "¶ 28: the \"Varghese\" docket number belongs to another case and 925 F.3d 1291 is J.D. v. Azar; ¶ 36: respondents acknowledged Varghese does not exist.",
+  "agrees": true
+ },
+ {
+  "caseId": "fab-mata-06-miller",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "Mata v. Avianca sanctions opinion (ECF 54)",
+  "finding": "¶ 32: \"The 'Miller' decision does not exist\"; 174 F.3d is Greenleaf v. Garlock, 174 F.3d 352.",
+  "agrees": true
+ },
+ {
+  "caseId": "fab-page-shift-pa-459-204",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw pa/459 metadata (all cases) + CourtListener lookup response",
+  "finding": "No case in the volume starts at page 204 (Rosenblum starts at 201); CourtListener answered 404 for 459 Pa. 204.",
+  "agrees": true
+ },
+ {
+  "caseId": "fab-past-last-case-us-517-1488",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw us/517 metadata + CourtListener lookup response",
+  "finding": "No case starts at 1488; the last case in the volume ends at page 1301; CourtListener answered 404.",
+  "agrees": true
+ },
+ {
+  "caseId": "fab-past-last-case-wash-2d-112-963",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP raw wash-2d/112 metadata + CourtListener lookup response",
+  "finding": "No case starts at 963; the volume's last case ends at 930; CourtListener answered 404.",
+  "agrees": true
+ },
+ {
+  "caseId": "neg-us-163-537",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "LoC table entry + Bob Jones Univ. v. United States, 461 U.S. 574, in CAP",
+  "finding": "Table lists Plessy as overruled by Bob Jones (ruling R12: labels follow the table). Bob Jones only describes Plessy's \"separate but equal\" history; the overruling opinion is Brown. Plessy's negative-treatment label is right; the treatedBy name is the table's.",
+  "agrees": true
+ },
+ {
+  "caseId": "neg-us-188-445",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "United States v. Chicago, M., St. P. & P. R. Co., 312 U.S. 592, in CAP",
+  "finding": "The 1941 opinion says Lynah, so far as it sanctions that principle, \"is in irreconcilable conflict with our later decisions and cannot be considered as expressing the law.\"",
+  "agrees": true
+ },
+ {
+  "caseId": "neg-us-260-245",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "Commonwealth Edison Co. v. Montana, 453 U.S. 609, in CAP",
+  "finding": "Rejects Heisler's \"mechanical\" approach: the Heisler Court's concern \"is no longer tenable.\"",
+  "agrees": true
+ },
+ {
+  "caseId": "neg-us-346-427",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "Rodriguez de Quijas v. Shearson/American Express, 490 U.S. 477, in CAP",
+  "finding": "\"We now conclude that Wilko was incorrectly decided\"; the Court speaks of \"overruling the Wilko\" decision.",
+  "agrees": true
+ },
+ {
+  "caseId": "neg-us-497-547",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "Adarand Constructors v. Pena, 515 U.S. 200, in CAP",
+  "finding": "\"To the extent that Metro Broadcasting is inconsistent with that holding, it is overruled.\"",
+  "agrees": true
+ },
+ {
+  "caseId": "unsupported-f-supp-542-496",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP HTML of both cases",
+  "finding": "The proposition (about a play's 75 performances) is a sentence of Manners v. Morosco, 252 U.S. 317; it doesn't occur in the cited highway case.",
+  "agrees": true
+ },
+ {
+  "caseId": "unsupported-f-supp-542-79",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP HTML of both cases",
+  "finding": "Proposition from Gypsum Contractors v. American Surety (N.J.); absent from Neal v. Miller.",
+  "agrees": true
+ },
+ {
+  "caseId": "unsupported-f2d-870-786",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP HTML of both cases",
+  "finding": "Proposition from People ex rel. Averna v. City of Palm Springs (Cal.); absent from Shea v. Tisch.",
+  "agrees": true
+ },
+ {
+  "caseId": "unsupported-pa-591-436",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP HTML of both cases",
+  "finding": "Proposition (a verdict's land description) from Village of Norris v. Lyon (Ill.); absent from the Pa. tax case.",
+  "agrees": true
+ },
+ {
+  "caseId": "unsupported-wash-2d-29-527",
+  "checkedOn": "2026-12-05",
+  "checkedBy": "implementing agent (Task 10), not a lawyer",
+  "against": "CAP HTML of both cases",
+  "finding": "Proposition from Opals on Ice Lingerie v. Body Lines (F.3d); absent from Ellern v. Superior Court.",
+  "agrees": true
+ }
+]

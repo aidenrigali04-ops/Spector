@@ -1,0 +1,320 @@
+// @vitest-environment jsdom
+import { act, StrictMode, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import type { StoredMessage } from "@/lib/chat-turns";
+import { handOff } from "@/lib/use-chat";
+import { ChatThread } from "./chat-thread";
+import { contextLineText } from "./context-line";
+
+const push = vi.fn();
+vi.mock("@/app/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
+
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  Element.prototype.scrollIntoView ??= () => {};
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("min-width: 1024px"),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    onchange: null,
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+});
+
+const CLIFFORD = "Helvering v. Clifford, 309 U.S. 331 (1940)";
+const ANSWER = {
+  bottomLine: "Yes. A grantor who keeps control can be taxed.",
+  why: [{ point: "The rule.", source: { kind: "case", citation: CLIFFORD, quote: null } }],
+  missing: [],
+  nextStep: "Attach the trust instrument.",
+  notInRecord: false,
+};
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  root = undefined;
+  document.body.innerHTML = "";
+  vi.unstubAllGlobals();
+  push.mockReset();
+});
+
+function mount(
+  messages: StoredMessage[],
+  over: { matter?: { id: string; name: string } | null; chatId?: string; strict?: boolean; summary?: string | null; summaryThrough?: string | null } = {},
+) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const Wrap = over.strict ? StrictMode : ({ children }: { children: ReactNode }) => <>{children}</>;
+  act(() =>
+    root!.render(
+      <Wrap>
+      <TooltipProvider>
+        <ChatThread
+          chatId={over.chatId ?? "c1"}
+          title="Is a grantor taxed?"
+          messages={messages}
+          matter={over.matter ?? null}
+          filedChecks={1}
+          summary={over.summary ?? null}
+          summaryThrough={over.summaryThrough ?? null}
+          nav={{ checksOn: true, history: true, chatOn: true }}
+        />
+      </TooltipProvider>
+      </Wrap>,
+    ),
+  );
+}
+const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
+
+describe("ChatThread", () => {
+  it("shows stored messages on reload: the question as sent, the answer with each source's stored status", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      {
+        id: "a1",
+        role: "assistant",
+        content: {
+          kind: "answer",
+          answer: ANSWER,
+          sources: [{ type: "source", item: "why", index: 0, citation: { id: "c0", rawText: "309 U.S. 331", checks: {}, badge: "verified" }, quote: null }],
+          final: true,
+        },
+      },
+    ]);
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain("Is a grantor taxed?");
+    expect(turn.querySelector("[data-testid=bottom-line]")!.textContent).toBe(ANSWER.bottomLine);
+    expect(turn.querySelector("[data-testid=source-status]")!.textContent).toBe("Verified");
+    expect(turn.textContent).toContain("1 source checked");
+  });
+
+  it("asks a question handed over from another page, and renders its events as they arrive", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    const sent: RequestInit[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        sent.push(init);
+        return new Response(body);
+      }),
+    );
+    handOff("c2", { ask: { text: "Is a grantor taxed?", mode: "quick", document: null, matterId: null } });
+    mount([], { chatId: "c2" });
+    await flush();
+    expect(sent).toHaveLength(1);
+    expect(document.body.textContent).toContain("Spector is answering…");
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "routed", intent: "case_law_question" });
+    line({ type: "answer", messageId: "a9", answer: ANSWER });
+    await flush();
+    expect(document.querySelector("[data-testid=source-status]")!.textContent).toBe("Checking");
+    line({ type: "source", item: "why", index: 0, citation: { id: "c0", rawText: "309 U.S. 331", checks: {}, badge: "verified" }, quote: null });
+    await flush();
+    expect(document.querySelector("[data-testid=source-status]")!.textContent).toBe("Verified");
+    line({ type: "text_unchecked" });
+    line({ type: "final", messageId: "a9" });
+    feed.close();
+    await flush();
+    expect(document.body.textContent).toContain("Citations in this answer's text were not checked.");
+  });
+
+  it("under StrictMode (next dev) a handed-over question is posted exactly once and its answer arrives", async () => {
+    const enc = new TextEncoder();
+    const posts: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        posts.push({ url, init });
+        const lines = [
+          { type: "routed", intent: "case_law_question" },
+          { type: "answer", messageId: "a1", answer: ANSWER },
+          { type: "final", messageId: "a1" },
+        ];
+        return new Response(new ReadableStream({ start: (c) => (lines.forEach((l) => c.enqueue(enc.encode(JSON.stringify(l) + "\n"))), c.close()) }));
+      }),
+    );
+    handOff("c-strict", { ask: { text: "Is a grantor taxed?", mode: "quick", document: null, matterId: null } });
+    mount([], { chatId: "c-strict", strict: true });
+    await flush();
+    await flush();
+    expect(posts).toHaveLength(1);
+    expect(posts[0]!.init.signal?.aborted).toBe(false);
+    expect(document.querySelector("[data-testid=bottom-line]")?.textContent).toBe(ANSWER.bottomLine);
+    expect(document.querySelectorAll("[data-testid=chat-turn]")).toHaveLength(1);
+  });
+
+  it("a stored refusal shows its copy and a way to try again", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "error", message: "Spector couldn't complete this request. Try rephrasing it." } },
+    ]);
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("Spector couldn't complete this request. Try rephrasing it.");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent === "Try again")).toBe(true);
+  });
+
+  it("fixes the matter chip: it can't be removed", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([], { matter: { id: "m1", name: "Bellhaven contract dispute" } });
+    expect(document.body.textContent).toContain("Bellhaven contract dispute");
+    expect(document.querySelector('[aria-label="Remove Bellhaven contract dispute"]')).toBeNull();
+    expect(document.querySelector("[data-testid=composer-status]")!.textContent).toBe("Reads Bellhaven contract dispute fact sheet · 1 filed check · Quick");
+  });
+});
+
+describe("contextLineText", () => {
+  it("names the document, the matter's fact sheet and the filed checks", () => {
+    expect(contextLineText({ document: "brief.pdf", matter: "Bellhaven contract dispute", filedChecks: 1 })).toBe(
+      "Reads brief.pdf · Bellhaven contract dispute fact sheet · 1 filed check",
+    );
+    expect(contextLineText({ document: null, matter: "Lease", filedChecks: 2 })).toBe("Reads Lease fact sheet · 2 filed checks");
+    expect(contextLineText({ document: null, matter: null, filedChecks: 0 })).toBe("Reads only this chat.");
+  });
+});
+
+describe("Recent with chats", () => {
+  it("lists checks and chats together, newest first, at most eight", async () => {
+    const { recentRows, chatName } = await import("@/components/shell/sidebar");
+    const check = (id: string, at: string) => ({ id, documentName: id, pasted: false, mode: "quick", startedAt: at, state: "done" }) as never;
+    const rows = recentRows(
+      [check("k1", "2026-12-06T10:00:00Z"), check("k2", "2026-12-06T08:00:00Z")],
+      [{ id: "c1", title: "Is a grantor taxed?", updatedAt: "2026-12-06T09:00:00Z" }, { id: "c2", title: null, updatedAt: "2026-12-06T11:00:00Z" }],
+    );
+    expect(rows.map((r) => (r.kind === "chat" ? r.chat.id : r.check.id))).toEqual(["c2", "k1", "c1", "k2"]);
+    expect(chatName({ id: "c2", title: null, updatedAt: "" })).toBe("New chat");
+  });
+});
+
+describe("fix round 1: layout, scrolling and the quoted passage", () => {
+  it("the composer sits below the thread's scroll area, never inside or over it, and a new answer scrolls into view", async () => {
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    const form = document.querySelector("form")!;
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    let scroller: HTMLElement | null = turn.parentElement;
+    while (scroller && !scroller.className.includes("overflow-y-auto")) scroller = scroller.parentElement;
+    expect(scroller).not.toBeNull();
+    expect(scroller!.contains(form)).toBe(false);
+    expect(scrolled).toContain(turn);
+  });
+
+  it("a quote row opens the Document tab with the quoted passage marked", async () => {
+    const { findPassage, QuoteDocument } = await import("./quote-document");
+    expect(findPassage("The term of this\n lease ends on 31 March 2027.", "this lease ends")).toEqual({ start: 12, end: 28 });
+    expect(findPassage("Nothing here.", "this lease ends")).toBeNull();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(<QuoteDocument name="lease.txt" text={"Clause 2. The term of this lease ends on 31 March 2027. Clause 3."} passage="The term of this lease ends on 31 March 2027." />));
+    expect(document.querySelector("mark")!.textContent).toBe("The term of this lease ends on 31 March 2027.");
+  });
+
+  it("an interrupted stored answer says Not finished on the answer", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: { ...ANSWER, why: [] }, sources: [], final: false } },
+    ]);
+    expect(document.querySelector("[data-testid=answer-unfinished]")!.textContent).toContain("Not finished");
+  });
+});
+
+describe("ChatThread, fact proposals (C5 screens)", () => {
+  it("a matter chat's answer offers its proposals after final, and the composer is free before they arrive", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }))),
+    );
+    handOff("c-facts", { ask: { text: "When does the lease end?", mode: "quick", document: null, matterId: "m-1" } });
+    mount([], { chatId: "c-facts", matter: { id: "m-1", name: "Harbor lease renewal" } });
+    await flush();
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "answer", messageId: "a1", answer: ANSWER });
+    line({ type: "final", messageId: "a1" });
+    await flush();
+    expect(document.body.textContent).not.toContain("Spector is answering…");
+    expect(document.body.textContent).not.toContain("Add to the fact sheet?");
+    line({ type: "facts", proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "ends on 31 March 2027" }] });
+    await flush();
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain("Add to the fact sheet?");
+    expect(turn.textContent).toContain("Lease ends: 31 March 2027");
+  });
+});
+
+describe("ChatThread, a summarized chat (C6 screens)", () => {
+  const Q = (id: string, text: string): StoredMessage => ({ id, role: "user", content: { text, slash: null, mode: "quick", document: null } });
+  const A = (id: string): StoredMessage => ({ id, role: "assistant", content: { kind: "clarify", question: "Which court?" } });
+  const button = (t: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+
+  it("says nothing about a summary when the chat has none", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1")]);
+    expect(document.body.textContent).not.toContain("Earlier messages are summarized for Spector.");
+    expect(button("Show summary")).toBeUndefined();
+  });
+
+  it("shows the notice above the older messages, and Show summary reveals and hides the summary", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1"), Q("u2", "Second?"), A("a2")], {
+      summary: "The member asked about the lease term.",
+      summaryThrough: "2026-12-06T10:00:00.000000Z",
+    });
+    const notice = [...document.querySelectorAll("p")].find((p) => p.textContent === "Earlier messages are summarized for Spector.")!;
+    expect(notice).toBeDefined();
+    const firstTurn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(notice.compareDocumentPosition(firstTurn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(document.body.textContent).not.toContain("The member asked about the lease term.");
+    const show = button("Show summary")!;
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    act(() => show.click());
+    expect(document.body.textContent).toContain("The member asked about the lease term.");
+    const hide = button("Hide summary")!;
+    expect(hide).toBe(show);
+    expect(hide.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById(hide.getAttribute("aria-controls")!)!.textContent).toBe("The member asked about the lease term.");
+    act(() => hide.click());
+    expect(document.body.textContent).not.toContain("The member asked about the lease term.");
+    expect(button("Show summary")).toBeDefined();
+  });
+
+  it("offers /remember in the chat's slash menu", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([Q("u1", "First?"), A("a1")]);
+    const el = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => {
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, "/rem");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["/rememberRemember this for later answers"]);
+  });
+});

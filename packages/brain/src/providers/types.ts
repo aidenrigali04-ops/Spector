@@ -27,11 +27,23 @@ export interface StructuredModel {
 export class BrainError extends Error {
   constructor(
     message: string,
-    readonly code: "refusal" | "truncated" | "unparseable" | "config" | "provider",
+    readonly code: "refusal" | "truncated" | "unparseable" | "config" | "provider" | "spend_cap" | "stopped",
     options?: { cause?: unknown },
   ) {
     super(message, options);
     this.name = "BrainError";
+  }
+}
+
+/**
+ * The owner stopped the check. Thrown before a stage starts new work (a citation's checks, a model call);
+ * a stage that meets it starts nothing more, so it is never an "uncertain" check or a failed run. A BrainError,
+ * so no check swallows it.
+ */
+export class RunStoppedError extends BrainError {
+  constructor() {
+    super("This check was stopped.", "stopped");
+    this.name = "RunStoppedError";
   }
 }
 
@@ -45,9 +57,25 @@ export function publicErrorMessage(err: unknown): string {
         return "The answer was too long to finish. Try narrowing the question.";
       case "config":
         return "Spector is not fully configured yet.";
+      case "stopped":
+        return "This check was stopped.";
+      case "spend_cap":
+        return "This run stopped because Spector reached its spending limit. Nothing more was checked.";
       default:
         return "Spector hit a problem generating this answer. Please try again.";
     }
   }
   return "Something went wrong. Please try again.";
+}
+
+/** A preflight check's answer. `detail` never holds a key, a token or a model id. */
+export interface AccessCheck {
+  ok: boolean;
+  detail: string;
+}
+
+/** An error's HTTP status for a preflight line, never its message (which could echo request details). */
+export function statusText(err: unknown): string {
+  const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
+  return typeof status === "number" ? `HTTP ${status}` : "no answer";
 }

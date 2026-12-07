@@ -1,0 +1,249 @@
+import {
+  CHECK_KINDS,
+  reduceRun,
+  type Answer,
+  type AnswerField,
+  type ChatEvent,
+  type CheckView,
+  type CitationView,
+  type QuoteResult,
+  type SourceRef,
+} from "@spector/core";
+import { runCiteCheck, type CiteCheckDeps } from "../citecheck/pipeline";
+import type { FoundCitationRaw, VerifyClient } from "../citecheck/types";
+import type { StructuredModel } from "../providers/types";
+import type { ConversationContext } from "./contracts";
+
+type SourceEvent = Extract<ChatEvent, { type: "source" }>;
+type MentionEvent = Extract<ChatEvent, { type: "mention" }>;
+type TextUncheckedEvent = Extract<ChatEvent, { type: "text_unchecked" }>;
+/** What `checkAnswer` emits: a source's result, a citation found elsewhere in the answer's text, or the note that the text's citations couldn't be found. */
+export type CheckEvent = SourceEvent | MentionEvent | TextUncheckedEvent;
+type Item = "why" | "missing";
+
+/** One case source in the brief. `citationStart` is where its own citation begins; only a citation found from there on is its own. */
+export interface BriefSpan {
+  item: Item;
+  index: number;
+  start: number;
+  end: number;
+  citationStart: number;
+}
+
+/** One text field of the answer in the brief. */
+export interface BriefField {
+  field: AnswerField;
+  index: number | null;
+  start: number;
+  end: number;
+}
+
+/** The run id the in-process check of an answer uses. Its events are never stored. */
+const ANSWER_RUN_ID = "answer-check";
+const ANSWER_DOCUMENT_NAME = "Answer";
+/** Why a citation that couldn't be read or checked is Unchecked. */
+export const UNREAD_CITATION_COPY = "Spector couldn't read this citation, so it wasn't checked.";
+/** Why a citation whose check ended early (the run failed) is Unchecked. */
+export const UNFINISHED_CITATION_COPY = "Spector couldn't finish checking this citation.";
+
+function items(a: Answer): { item: Item; index: number; text: string; source: SourceRef }[] {
+  return [
+    ...a.why.map((w, index) => ({ item: "why" as const, index, text: w.point, source: w.source })),
+    ...a.missing.map((m, index) => ({ item: "missing" as const, index, text: m.flag, source: m.source })),
+  ];
+}
+
+/**
+ * Writes the whole answer as a brief the existing finder reads, one paragraph per text field in answer order
+ * (bottom line, each reason, each missing item, next step), so a citation anywhere in it is found.
+ * A case source's paragraph is `<point> "<quote>" <citation>.`: the point is read as the proposition the case
+ * is cited for and the quote as text quoted from it (the shape of the eval briefs). `spans` records where
+ * each case source's own citation starts, so its result is never taken from a case its point names.
+ */
+export function answerAsBrief(a: Answer): { text: string; spans: BriefSpan[]; fields: BriefField[] } {
+  let text = "";
+  const spans: BriefSpan[] = [];
+  const fields: BriefField[] = [];
+  const add = (field: AnswerField, index: number | null, body: string): number => {
+    if (text) text += "\n\n";
+    const start = text.length;
+    text += body;
+    fields.push({ field, index, start, end: text.length });
+    return start;
+  };
+
+  if (a.bottomLine.trim()) add("bottomLine", null, a.bottomLine.trim());
+  for (const { item, index, text: point, source } of items(a)) {
+    if (source.kind !== "case") {
+      if (point.trim()) add(item, index, point.trim());
+      continue;
+    }
+    const lead = `${point.trim()} ${source.quote?.trim() ? `"${source.quote.trim()}" ` : ""}`;
+    const start = add(item, index, `${lead}${source.citation.trim().replace(/\.+$/, "")}.`);
+    spans.push({ item, index, start, end: text.length, citationStart: start + lead.length });
+  }
+  if (a.nextStep.trim()) add("nextStep", null, a.nextStep.trim());
+  return { text, spans, fields };
+}
+
+/** A citation that couldn't be read or checked: shown as Unchecked, never without a status. */
+function uncheckedView(id: string, rawText: string, reason: string = UNREAD_CITATION_COPY): CitationView {
+  const checks: Partial<Record<(typeof CHECK_KINDS)[number], CheckView>> = {};
+  for (const kind of CHECK_KINDS) checks[kind] = { outcome: "out_of_coverage", reason };
+  return { id, rawText, authorityKind: "case", checks, badge: "out_of_coverage" };
+}
+
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/**
+ * One document quotation against the conversation's documents: "exact" as soon as one document holds it
+ * word for word, "exact_with_alterations" when one holds it allowing for the quote's own brackets or
+ * ellipses, else "mismatch" when one holds something close, else "not_found". Null when the verify service
+ * couldn't be asked: never reported as checked.
+ */
+async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient): Promise<QuoteResult | null> {
+  if (ctx.documents.length === 0) return "not_found";
+  const q = squash(quote);
+  const docs = [...ctx.documents].sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
+  let best: QuoteResult = "not_found";
+  try {
+    for (const d of docs) {
+      const r = await verify.matchQuote(quote, null, d.text);
+      if (r.status === "exact") return "exact";
+      if (r.status === "exact_with_alterations") best = "exact_with_alterations";
+      else if (r.status === "mismatch" && best === "not_found") best = "mismatch";
+    }
+  } catch {
+    return null;
+  }
+  return best;
+}
+
+const abortError = () => new DOMException("The answer check was stopped.", "AbortError");
+
+/**
+ * The cite check's dependencies, made to fail fast once `signal` is aborted: every verify call, model call and
+ * source request after that throws (and source requests in flight are cancelled), so the run ends at once.
+ * The pipeline itself is unchanged. Extracted citations are kept in `raws`.
+ */
+function guardedDeps(
+  deps: CiteCheckDeps,
+  raws: FoundCitationRaw[],
+  signal: AbortSignal | undefined,
+  ok: { ok: boolean },
+): CiteCheckDeps {
+  const guard = () => {
+    if (signal?.aborted) throw abortError();
+  };
+  const verify: VerifyClient = {
+    extract: async (text) => {
+      guard();
+      const found = await deps.verify.extract(text);
+      guard();
+      raws.push(...found);
+      ok.ok = true;
+      return found;
+    },
+    documentText: async (file, name) => {
+      guard();
+      return deps.verify.documentText(file, name);
+    },
+    matchQuote: async (quote, pages, text) => {
+      guard();
+      return deps.verify.matchQuote(quote, pages, text);
+    },
+  };
+  const model: StructuredModel = {
+    async generate(req) {
+      guard();
+      const s = signal && req.signal ? AbortSignal.any([signal, req.signal]) : (signal ?? req.signal);
+      return deps.model.generate({ ...req, ...(s ? { signal: s } : {}) });
+    },
+  };
+  const fetch = (async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    guard();
+    const s = signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal ?? undefined);
+    return deps.sources.fetch(input, { ...init, ...(s ? { signal: s } : {}) });
+  }) as typeof globalThis.fetch;
+  return { ...deps, verify, model, sources: { ...deps.sources, fetch } };
+}
+
+/**
+ * Runs every citation and quotation in an answer through Verify, and emits:
+ * - one `source` per case source and per document quote, in answer order (why, then missing). A case source's
+ *   citation is the one found at its own citation's position, never one named in its point. One that
+ *   couldn't be read (the finder found nothing there, or the finder failed) is Unchecked.
+ * - one `mention` per other citation found anywhere in the answer's text (bottom line, next step, a point's
+ *   or flag's wording, a second citation inside a source's citation), in text order, each with its result.
+ * Facts, checks, help and no source emit nothing. Nothing is removed: a case that fails keeps its row with its
+ * failing status. Once `signal` is aborted, nothing more is checked or emitted.
+ *
+ * The whole answer goes through `runCiteCheck` in process, the same pipeline as a cite check; its events are
+ * reduced with core's run view.
+ */
+export async function checkAnswer(
+  a: Answer,
+  ctx: ConversationContext,
+  deps: CiteCheckDeps,
+  emit: (e: CheckEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return;
+  const brief = answerAsBrief(a);
+  const raws: FoundCitationRaw[] = [];
+  let byId = new Map<string, CitationView>();
+  const extracted = { ok: false };
+
+  if (brief.text) {
+    const events = await runCiteCheck(
+      { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
+      guardedDeps(deps, raws, signal, extracted),
+      [],
+    );
+    byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
+  }
+  if (signal?.aborted) return;
+
+  // Every citation leaves with a status: one the run never reached, or whose check ended early, is Unchecked.
+  const viewOf = (raw: FoundCitationRaw): CitationView => {
+    const view = byId.get(raw.id);
+    if (!view) return uncheckedView(raw.id, raw.fullText || raw.rawText);
+    return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+  };
+  const own = new Map<string, FoundCitationRaw>();
+  for (const s of brief.spans) {
+    const inside = raws.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
+    const raw = inside.find((r) => r.type === "case") ?? inside[0];
+    if (raw) own.set(`${s.item}:${s.index}`, raw);
+  }
+  const ownIds = new Set([...own.values()].map((r) => r.id));
+
+  for (const { item, index, source } of items(a)) {
+    if (signal?.aborted) return;
+    if (source.kind === "case") {
+      const raw = own.get(`${item}:${index}`);
+      const citation = raw ? viewOf(raw) : uncheckedView(`unread-${item}-${index}`, source.citation);
+      emit({ type: "source", item, index, citation, quote: null });
+    } else if (source.kind === "document") {
+      const quote = await checkQuote(source.quote, ctx, deps.verify);
+      if (signal?.aborted) return;
+      emit({ type: "source", item, index, citation: null, quote });
+    }
+  }
+
+  for (const raw of [...raws].sort((x, y) => x.span.start - y.span.start)) {
+    if (ownIds.has(raw.id)) continue;
+    const text = raw.fullText || raw.rawText;
+    const field = brief.fields.find((f) => raw.span.start >= f.start && raw.span.start < f.end);
+    if (field) {
+      emit({ type: "mention", field: field.field, index: field.index, text, citation: viewOf(raw) });
+      continue;
+    }
+    // Outside every field (between paragraphs): never dropped. Unchecked, against the field before it.
+    const nearest = [...brief.fields].reverse().find((f) => f.start <= raw.span.start) ?? brief.fields[0];
+    if (nearest) {
+      emit({ type: "mention", field: nearest.field, index: nearest.index, text, citation: uncheckedView(raw.id, text) });
+    }
+  }
+  if (brief.text && !extracted.ok) emit({ type: "text_unchecked" });
+}
