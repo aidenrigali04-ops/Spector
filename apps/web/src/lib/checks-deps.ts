@@ -1,5 +1,5 @@
 import "server-only";
-import { resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { getRun } from "workflow/api";
 import {
   BrainError,
@@ -9,10 +9,11 @@ import {
   type VerifyClient,
 } from "@spector/brain";
 import type { CiteCheckCase } from "@spector/evals";
-import { MemoryCache } from "@spector/sources";
+import { DiskCache, LayeredCache, MemoryCache, type SourceCache } from "@spector/sources";
 import type { RunContext } from "@/workflows/orchestrate";
 import { fixtureModeEnabled } from "./checks-server";
 import { ChecksEnv } from "./env";
+import { localDataDir } from "./local-db";
 
 type Env = Record<string, string | undefined>;
 
@@ -73,6 +74,45 @@ function loadFixtures() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Live source cache
+
+/** Source look-ups kept in memory per process (least recently used dropped first). */
+const MEMORY_CACHE_ENTRIES = 2000;
+
+/** No durable disk on Vercel or in production; otherwise `<data dir>/source-cache`. */
+function sourceCacheDir(env: Env): string | null {
+  if (env.VERCEL?.trim() || env.NODE_ENV === "production") return null;
+  return join(localDataDir(env), "source-cache");
+}
+
+/**
+ * A live source cache: public case law and search results only, never a user's text. On this computer, memory
+ * in front of `<data dir>/source-cache` on disk, so a look-up is remembered across steps, checks and restarts.
+ * On Vercel or in production there is no durable disk, so memory only.
+ */
+export function createLiveSourceCache(env: Env = process.env): SourceCache {
+  const memory = new MemoryCache({ maxEntries: MEMORY_CACHE_ENTRIES });
+  const dir = sourceCacheDir(env);
+  return dir ? new LayeredCache(memory, new DiskCache(dir)) : memory;
+}
+
+/** The process-wide live cache (one per cache directory, so in practice one). */
+const liveCaches = new Map<string, SourceCache>();
+
+/** The live cache for every step; the first use also prunes expired disk entries, in the background. */
+function liveSourceCache(env: Env): SourceCache {
+  const dir = sourceCacheDir(env);
+  const id = dir ?? "memory";
+  let cache = liveCaches.get(id);
+  if (!cache) {
+    cache = createLiveSourceCache(env);
+    liveCaches.set(id, cache);
+    if (dir) new DiskCache(dir).prune().catch(() => undefined);
+  }
+  return cache;
+}
+
+// ---------------------------------------------------------------------------------------------
 
 /**
  * How long fixture mode waits before each step's dependencies are ready (`SPECTOR_FIXTURE_DELAY_MS`, 0 to
@@ -117,7 +157,7 @@ export function runStopped(runId: string): () => Promise<boolean> {
 }
 
 /**
- * The run's dependencies, built fresh for each workflow step. `stopped` is passed by the workflow only
+ * The run's dependencies, built fresh for each workflow step (the live source cache is shared by all). `stopped` is passed by the workflow only
  * (`runStopped(runId)`); a chat turn is not a workflow run, and its request's abort signal stops its work. Live: the verify service, the model router and
  * live sources. Fixture mode (development only): the eval fixtures, the fixture model and the fixed fixture
  * date, so nothing is paid for and no live source is asked.
@@ -146,6 +186,7 @@ export async function citeCheckDeps(
       model: new mod.FixtureModel(APP_FIXTURE_CASE),
       sources: {
         fetch: new mod.FixtureFetch(store).fetch as typeof fetch,
+        // Fresh per step and never the live cache: a recorded answer must not be stored as a live one.
         cache: new MemoryCache(),
         courtListenerToken: "fixture",
       },
@@ -156,6 +197,6 @@ export async function citeCheckDeps(
     ...base,
     today: ctx.today,
     model: new ModelRouter(),
-    sources: { fetch, cache: new MemoryCache(), ...(token ? { courtListenerToken: token } : {}) },
+    sources: { fetch, cache: liveSourceCache(env), ...(token ? { courtListenerToken: token } : {}) },
   };
 }
