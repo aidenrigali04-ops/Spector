@@ -1,4 +1,5 @@
 import type { PGlite, Transaction } from "@electric-sql/pglite";
+import { fold } from "@specter/core";
 import { beforeAll, describe, expect, it } from "vitest";
 import { asUser, createTestDb, createUser } from "./harness";
 
@@ -270,17 +271,43 @@ describe("the client index", () => {
     expect(phone.rows.map((r) => r.name)).toEqual(["Acme Corp"]);
   });
 
-  it("private.fold agrees with the app's folding on accented Latin letters", async () => {
-    const cases: [string, string][] = [
-      ["José ÁLVAREZ", "jose alvarez"],
-      ["Zoë Brontë", "zoe bronte"],
-      ["Nguyễn Thị Ánh", "nguyen thi anh"],
-      ["Šimić-Çelik", "simic-celik"],
-      ["Øyvind Æsir", "øyvind æsir"],
-    ];
-    for (const [input, folded] of cases) {
-      expect((await one<{ f: string }>("select private.fold($1) as f", [input])).f).toBe(folded);
+  // Names in the scripts people write them in. Outside Latin, lower() follows the database's locale:
+  // a capital Σ ending a word is the one place PGlite's (C.UTF-8) and the hosted database's (ICU)
+  // differ, so it isn't among them. ICU folds it as the app does.
+  const NAMES = [
+    "José ÁLVAREZ",
+    "Zoë Brontë",
+    "Nguyễn Thị Ánh",
+    "Šimić-Çelik",
+    "Øyvind Æsir",
+    "Andrés İnci",
+    "Андрей Йорк",
+    "Фёдор Ёлкин",
+    "김민준",
+    "Άθηνα Παπαδοπούλου",
+    "ガルシア",
+    "प्रिया शर्मा",
+    "Zoë Чен",
+  ];
+
+  it("private.fold folds exactly as the app's fold does, in every script", async () => {
+    for (const name of NAMES) {
+      expect((await one<{ f: string }>("select private.fold($1) as f", [name])).f, name).toBe(fold(name));
     }
+  });
+
+  it("finds a client by its whole name in any script, searched as the app folds it", async () => {
+    const names = ["Андрей Петров", "김민준", "Άθηνα Παπαδοπούλου", "ガルシア商事", "प्रिया शर्मा"];
+    const found = await asUser(db, PRIYA, async (tx) => {
+      const hits: string[] = [];
+      for (const name of names) {
+        await tx.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', $2, 'client', $3)", [firm, name, PRIYA]);
+        const hit = await tx.query<{ name: string }>("select name from public.client_index where search_text like '%' || $1 || '%'", [fold(name)]);
+        hits.push(...hit.rows.map((r) => r.name));
+      }
+      return hits;
+    });
+    expect(found).toEqual(names);
   });
 });
 

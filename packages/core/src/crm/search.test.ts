@@ -19,6 +19,19 @@ describe("fold", () => {
     ];
     for (const [text, folded] of cases) expect(fold(text)).toBe(folded);
   });
+
+  it("folds only Latin accents: other scripts keep their letters and marks, as the database does", () => {
+    const cases: [string, string][] = [
+      ["Андрей Йорк", "андрей йорк"],
+      ["Фёдор", "фёдор"],
+      ["김민준", "김민준"],
+      ["Άθηνα Παπαδοπούλου", "άθηνα παπαδοπούλου"],
+      ["ガルシア", "ガルシア"],
+      ["प्रिया शर्मा", "प्रिया शर्मा"],
+      ["Zoë Чен", "zoe чен"],
+    ];
+    for (const [text, folded] of cases) expect(fold(text), text).toBe(folded);
+  });
 });
 
 describe("searchFilter", () => {

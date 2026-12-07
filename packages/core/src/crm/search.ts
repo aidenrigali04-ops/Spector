@@ -5,12 +5,17 @@
  */
 
 /**
- * Lower-case without accents: "José ÁLVAREZ" → "jose alvarez". The database's private.fold maps
- * the same letters, so a folded search matches folded search_text. Letters that aren't a base
- * letter plus marks (ø, æ, ß) only change case.
+ * Lower-case without Latin accents: "José ÁLVAREZ" → "jose alvarez". The database's private.fold
+ * maps the same Latin letters, so a folded search matches folded search_text. Latin letters that
+ * aren't a base letter plus marks (ø, æ, ß) only change case, and so does every other script: its
+ * marks are part of the letter (й, ガ, प्रि), and Korean stays in syllables, as in the database.
  */
 export function fold(text: string): string {
-  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  return text
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
+    .toLowerCase();
 }
 
 /** Typed like a phone number: digits with the usual punctuation, and enough digits to mean one. */
