@@ -139,7 +139,8 @@ begin
       if exists (select 1 from public.matter_parties p where p.client_id = new.id and p.workspace_id = new.workspace_id) then
         raise exception 'is_party' using errcode = 'P0001', hint = 'A party on a matter stays so conflict checks can find it.';
       end if;
-    elsif exists (select 1 from public.matter_parties p where p.person_id = new.id and p.workspace_id = new.workspace_id) then
+    elsif tg_table_name = 'people'
+          and exists (select 1 from public.matter_parties p where p.person_id = new.id and p.workspace_id = new.workspace_id) then
       raise exception 'is_party' using errcode = 'P0001', hint = 'A party on a matter stays so conflict checks can find it.';
     end if;
   elsif old.deleted_at is not null and new.deleted_at is null
@@ -159,15 +160,18 @@ create or replace function private.audit_deletion()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   row_ jsonb := to_jsonb(new);
-  kind text := case tg_table_name when 'clients' then 'client' else 'person' end;
-  label text := coalesce(row_ ->> 'name', concat_ws(' ', row_ ->> 'first_name', row_ ->> 'last_name'));
+  kind text := case tg_table_name when 'clients' then 'client' when 'matters' then 'matter' else 'person' end;
+  label text := coalesce(row_ ->> 'name', concat_ws(' ', row_ ->> 'first_name', row_ ->> 'last_name'))
+    || coalesce(' (' || (row_ ->> 'number') || ')', '');
+  -- A person's line sits behind their client's wall (a matter's and a client's behind their own).
+  behind_client uuid := case when kind = 'person' then (row_ ->> 'client_id')::uuid end;
 begin
   if old.deleted_at is null and new.deleted_at is not null then
     perform private.audit(new.workspace_id, kind || '.deleted', format('Deleted the %s %s', kind, label),
-      kind, new.id::text, '{}'::jsonb, new.deleted_by);
+      kind, new.id::text, '{}'::jsonb, new.deleted_by, null, behind_client);
   elsif old.deleted_at is not null and new.deleted_at is null then
     perform private.audit(new.workspace_id, kind || '.restored', format('Restored the %s %s', kind, label),
-      kind, new.id::text, jsonb_build_object('deleted_at', old.deleted_at));
+      kind, new.id::text, jsonb_build_object('deleted_at', old.deleted_at), null, null, behind_client);
   end if;
   return null;
 end;
@@ -181,7 +185,13 @@ create trigger people_audit_deletion after update of deleted_at on public.people
 -- ───────────────────────────── 4. last activity, recomputed ─────────────────────────────
 -- The latest live note, call or meeting, completed task, or filed thread; never past now.
 create or replace function private.recompute_client_activity(target uuid)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   update public.clients c set last_activity_at = (
     select max(least(s.at, now())) from (
       select a.occurred_at as at from public.activities a
@@ -195,10 +205,17 @@ returns void language sql security definer set search_path = '' as $$
     ) s
   )
   where c.id = target;
+end;
 $$;
 
 create or replace function private.recompute_person_activity(target uuid)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   update public.people p set last_activity_at = (
     select max(least(s.at, now())) from (
       select a.occurred_at as at from public.activities a
@@ -209,10 +226,13 @@ returns void language sql security definer set search_path = '' as $$
     ) s
   )
   where p.id = target;
+end;
 $$;
 
-revoke all on function private.recompute_client_activity(uuid) from public;
-revoke all on function private.recompute_person_activity(uuid) from public;
+revoke all on function private.recompute_client_activity(uuid) from public, anon;
+revoke all on function private.recompute_person_activity(uuid) from public, anon;
+grant execute on function private.recompute_client_activity(uuid) to authenticated, service_role;
+grant execute on function private.recompute_person_activity(uuid) to authenticated, service_role;
 
 -- After a change that can take activity away (or move it), recompute the records it was and is on.
 create or replace function private.recompute_after_change()

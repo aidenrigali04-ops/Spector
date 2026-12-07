@@ -782,6 +782,18 @@ describe.skipIf(ON_REAL_POSTGRES)("the backfill", () => {
     await legacy("C", { status: "open", practice_area: "Corporate", stage: "Waiting on client", opened_on: "2026-02-10" });
     await legacy("D", { status: "open", practice_area: "Tax", stage: "Drafting", opened_on: "2026-01-05" });
     await legacy("E", { status: "closed", practice_area: "Family", stage: "Mediation", opened_on: "2025-10-01", closed_on: "2026-01-20" });
+    // A matter the server put in someone's personal workspace: it gets pipelines too, so the run can't stop halfway.
+    const personal = await one<{ id: string }>("select id from public.workspaces where created_by = $1 and kind = 'personal'", [RACHEL], old);
+    const personalClient = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Pat Doe', 'client', $2) returning id",
+      [personal.id, RACHEL],
+      old,
+    );
+    await old.query("insert into public.matters (workspace_id, client_id, number, name, created_by, status) values ($1, $2, 'P', 'P', $3, 'intake')", [
+      personal.id,
+      personalClient,
+      RACHEL,
+    ]);
     // B moved to Discovery on June 1.
     await old.query(
       `insert into public.property_changes (workspace_id, object, record_id, property, old_value, new_value, source, changed_at)
@@ -808,7 +820,9 @@ describe.skipIf(ON_REAL_POSTGRES)("the backfill", () => {
        from public.matters m
        join public.pipeline_stages i on i.id = m.intake_stage_id and i.workspace_id = m.workspace_id
        left join public.pipeline_stages w on w.id = m.work_stage_id
+       where m.workspace_id = $1
        order by m.number`,
+      [ws],
     );
     const rows = r.rows.map((m) => ({ ...m, intake_entered_at: m.intake_entered_at.toISOString(), work_entered_at: m.work_entered_at?.toISOString() ?? null }));
     const settled = { conflicts_status: "cleared", engagement_status: "signed" };
@@ -831,6 +845,20 @@ describe.skipIf(ON_REAL_POSTGRES)("the backfill", () => {
 
     const pipelines = await one<{ n: number }>("select count(*)::int as n from public.pipelines where workspace_id = $1", [ws], old);
     expect(pipelines.n).toBe(9);
+
+    // A stage no work stage took by name stays in the matter's history; one that was taken isn't repeated there.
+    const kept = await old.query<{ number: string; old_value: string }>(
+      `select m.number, pc.old_value #>> '{}' as old_value
+       from public.property_changes pc join public.matters m on m.id = pc.record_id
+       where pc.property = 'stage' and pc.source = 'system' order by m.number`,
+    );
+    expect(kept.rows).toEqual([
+      { number: "C", old_value: "Waiting on client" },
+      { number: "D", old_value: "Drafting" },
+      { number: "E", old_value: "Mediation" },
+    ]);
+    const placed = await one<{ n: number }>("select count(*)::int as n from public.matters where workspace_id = $1 and intake_stage_id is not null", [personal.id], old);
+    expect(placed.n).toBe(1);
     await old.close();
   }, 60_000);
 });

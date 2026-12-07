@@ -99,6 +99,14 @@ declare
   matter_label text;
   subject text;
 begin
+  -- A member writes their own sign-in and sign-out lines (audit_insert_session). What those lines say is the
+  -- database's, never the request's: no summary, name or target of the member's choosing.
+  if new.action in ('signed_in', 'signed_out') then
+    new.summary := null;
+    new.actor_label := null;
+    new.target_type := null;
+    new.target_id := null;
+  end if;
   if new.actor_label is null then
     select coalesce(nullif(p.display_name, ''), p.email) into new.actor_label from public.profiles p where p.id = new.actor_id;
     new.actor_label := left(coalesce(new.actor_label, 'Former member'), 200);
@@ -142,6 +150,8 @@ create trigger audit_events_fill
 
 -- Writes one event as the signed-in user, or as `fallback_actor` when the server writes on someone's behalf. With
 -- neither, the row names the firm's creator (actor_id is required) and reads "Spector".
+-- An event about a matter or a client carries its id (from the target, or p_matter and p_client), so the applied
+-- read rule (audit_select) puts it behind the same wall as the record: walled means owners and admins too.
 create or replace function private.audit(
   ws uuid,
   action text,
@@ -149,13 +159,22 @@ create or replace function private.audit(
   target_type text default null,
   target_id text default null,
   details jsonb default '{}'::jsonb,
-  fallback_actor uuid default null
+  fallback_actor uuid default null,
+  p_matter uuid default null,
+  p_client uuid default null
 )
 returns void language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := coalesce((select auth.uid()), fallback_actor);
   label text;
+  on_matter uuid := coalesce(p_matter, case when target_type = 'matter' then target_id::uuid end);
+  on_client uuid := coalesce(p_client, case when target_type = 'client' then target_id::uuid end);
 begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   if actor is null then
     select w.created_by into actor from public.workspaces w where w.id = ws;
     label := 'Spector';
@@ -163,11 +182,14 @@ begin
     select coalesce(nullif(p.display_name, ''), p.email) into label from public.profiles p where p.id = actor;
     label := coalesce(label, 'Former member');
   end if;
-  insert into public.audit_events (workspace_id, actor_id, action, summary, actor_label, target_type, target_id, detail)
-  values (ws, actor, action, left(summary, 500), left(label, 200), target_type, target_id, coalesce(details, '{}'::jsonb));
+  insert into public.audit_events
+    (workspace_id, actor_id, action, summary, actor_label, target_type, target_id, detail, matter_id, client_id)
+  values (ws, actor, action, left(summary, 500), left(label, 200), target_type, target_id, coalesce(details, '{}'::jsonb),
+    on_matter, on_client);
 end;
 $$;
-revoke all on function private.audit(uuid, text, text, text, text, jsonb, uuid) from public;
+revoke all on function private.audit(uuid, text, text, text, text, jsonb, uuid, uuid, uuid) from public, anon;
+grant execute on function private.audit(uuid, text, text, text, text, jsonb, uuid, uuid, uuid) to authenticated, service_role;
 
 -- Firm workspaces: created, renamed, time zone changed. Personal workspaces are not audited.
 create or replace function private.audit_workspace()
@@ -457,7 +479,10 @@ begin
     case when place is null then format('Unfiled the email "%s"', new.subject)
          else format('Filed the email "%s" to %s', new.subject, place) end,
     'mail_thread', new.id::text,
-    jsonb_build_object('client_id', new.client_id, 'matter_id', new.matter_id));
+    jsonb_build_object('client_id', new.client_id, 'matter_id', new.matter_id), null,
+    -- Behind the wall of where it was filed (or, unfiled, where it was).
+    coalesce(new.matter_id, old.matter_id),
+    case when coalesce(new.matter_id, old.matter_id) is null then coalesce(new.client_id, old.client_id) end);
   return null;
 end;
 $$;
@@ -495,9 +520,14 @@ create policy mailboxes_select_own on public.mailboxes for select to authenticat
   using (owner_id = (select auth.uid()));
 create policy mail_threads_select_own on public.mail_threads for select to authenticated
   using (private.owns_mailbox(mailbox_id));
+-- A member files only to a matter and a client they can read: the walls hold for email too.
 create policy mail_threads_file_own on public.mail_threads for update to authenticated
   using (private.owns_mailbox(mailbox_id))
-  with check (private.owns_mailbox(mailbox_id));
+  with check (
+    private.owns_mailbox(mailbox_id)
+    and (matter_id is null or private.can_read_matter(matter_id))
+    and (client_id is null or private.can_read_client(client_id))
+  );
 create policy mail_messages_select_own on public.mail_messages for select to authenticated
   using (private.owns_thread(thread_id));
 

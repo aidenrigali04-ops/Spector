@@ -11,15 +11,36 @@ alter table public.matters
   add column deleted_by uuid references auth.users (id);
 create index matters_deleted_by_idx on public.matters (deleted_by) where deleted_by is not null;
 
+-- Who deleted a matter is the database's word (as for clients and people), the 90-day restore holds, and
+-- deleting and restoring are in the audit log, behind the matter's wall.
+create trigger matters_stamp_deletion before update of deleted_at, deleted_by on public.matters
+  for each row execute function private.stamp_deletion();
+create trigger matters_check_deletion before update of deleted_at on public.matters
+  for each row execute function private.check_deletion();
+create trigger matters_audit_deletion after update of deleted_at on public.matters
+  for each row execute function private.audit_deletion();
+
 -- ───────────────────────────── 2. a search on record, and clearing it ─────────────────────────────
 -- A conflict search is on record because one ran: its time and its hits are written only by
 -- check_matter_conflicts, which says so for its own write. The server may write them (the seed).
 -- Clearing is a judgment on a search, so it needs one. A check constraint can't say this: matters
 -- cleared before searches were kept have no search on record, and a constraint would refuse every
 -- later write to them. So the rule is on the change to Cleared.
+-- Clearing conflicts (or finding one) and signing the engagement are a lawyer's calls: the firm's owners,
+-- admins and attorneys. Anyone who can read the matter may run the search, which puts it In review.
 create or replace function private.guard_matter_conflicts()
 returns trigger language plpgsql set search_path = '' as $$
 begin
+  if auth.uid() is not null and not private.can_create_in_firm(new.workspace_id) and (
+       (tg_op = 'INSERT' and (new.conflicts_status <> 'not_started' or new.engagement_status = 'signed'))
+       or (tg_op = 'UPDATE' and (
+         (new.conflicts_status is distinct from old.conflicts_status
+          and coalesce(current_setting('spector.conflicts_search', true), '') = '')
+         or (new.engagement_status is distinct from old.engagement_status
+             and 'signed' in (new.engagement_status, old.engagement_status))))) then
+    raise exception 'Only the firm''s attorneys, admins and owners clear conflicts or sign an engagement.'
+      using errcode = '42501';
+  end if;
   if auth.uid() is not null and coalesce(current_setting('spector.conflicts_search', true), '') = ''
      and ((tg_op = 'INSERT' and (new.conflicts_checked_at is not null or new.conflicts_hits <> '[]'::jsonb))
        or (tg_op = 'UPDATE' and (new.conflicts_checked_at is distinct from old.conflicts_checked_at

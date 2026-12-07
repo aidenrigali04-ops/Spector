@@ -294,19 +294,35 @@ create trigger tasks_record_completion
 -- HubSpot's last activity date: the latest logged call, meeting or note, completed task, or email
 -- filed to the client. It only moves forward, and never past now.
 create or replace function private.touch_client(target uuid, at timestamptz)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   update public.clients set last_activity_at = least(at, now())
   where id = target and (last_activity_at is null or last_activity_at < least(at, now()));
+end;
 $$;
 
 create or replace function private.touch_person(target uuid, at timestamptz)
-returns void language sql security definer set search_path = '' as $$
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   update public.people set last_activity_at = least(at, now())
   where id = target and (last_activity_at is null or last_activity_at < least(at, now()));
+end;
 $$;
 
-revoke all on function private.touch_client(uuid, timestamptz) from public;
-revoke all on function private.touch_person(uuid, timestamptz) from public;
+revoke all on function private.touch_client(uuid, timestamptz) from public, anon;
+revoke all on function private.touch_person(uuid, timestamptz) from public, anon;
+grant execute on function private.touch_client(uuid, timestamptz) to authenticated, service_role;
+grant execute on function private.touch_person(uuid, timestamptz) to authenticated, service_role;
 
 create or replace function private.touch_from_activity()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -533,15 +549,35 @@ $$;
 revoke all on function private.can_see_linked(uuid, uuid, uuid) from public;
 grant execute on function private.can_see_linked(uuid, uuid, uuid) to authenticated, service_role;
 
+-- A person with a client follows the client. A person with no client (an adverse party, a witness, opposing
+-- counsel) follows the matters they're a party on: readable when they're on none, or on one the member can read.
+-- Only matter_parties is read, so this holds for a person being inserted too.
+create or replace function private.person_unwalled(person uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select coalesce(bool_or(private.can_read_matter(mp.matter_id)), true)
+  from public.matter_parties mp where mp.person_id = person;
+$$;
+revoke all on function private.person_unwalled(uuid) from public, anon;
+grant execute on function private.person_unwalled(uuid) to authenticated, service_role;
+
+create or replace function private.can_read_person(person uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.people p
+    where p.id = person and private.is_workspace_member(p.workspace_id)
+      and case when p.client_id is not null then private.can_read_client(p.client_id) else private.person_unwalled(p.id) end
+  );
+$$;
+revoke all on function private.can_read_person(uuid) from public, anon;
+grant execute on function private.can_read_person(uuid) to authenticated, service_role;
+
 -- A record's history or pin follows the record.
 create or replace function private.can_see_record(ws uuid, object text, record uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select private.is_workspace_member(ws) and case object
     when 'matter' then private.can_read_matter(record)
     when 'client' then private.can_read_client(record)
-    when 'person' then exists (
-      select 1 from public.people p
-      where p.id = record and (p.client_id is null or private.can_read_client(p.client_id)))
+    when 'person' then private.can_read_person(record)
     else false
   end;
 $$;
@@ -556,17 +592,17 @@ alter table public.property_changes enable row level security;
 revoke all on public.people, public.matter_parties, public.activities, public.tasks, public.property_changes from anon;
 
 create policy people_linked_all on public.people for all to authenticated
-  using ((select private.can_see_linked(workspace_id, client_id, null)))
-  with check ((select private.can_see_linked(workspace_id, client_id, null)));
+  using ((select private.can_see_linked(workspace_id, client_id, null)) and (client_id is not null or private.person_unwalled(id)))
+  with check ((select private.can_see_linked(workspace_id, client_id, null)) and (client_id is not null or private.person_unwalled(id)));
 create policy matter_parties_linked_all on public.matter_parties for all to authenticated
   using ((select private.can_see_linked(workspace_id, client_id, matter_id)))
   with check ((select private.can_see_linked(workspace_id, client_id, matter_id)));
 create policy activities_linked_all on public.activities for all to authenticated
-  using ((select private.can_see_linked(workspace_id, client_id, matter_id)))
-  with check ((select private.can_see_linked(workspace_id, client_id, matter_id)));
+  using ((select private.can_see_linked(workspace_id, client_id, matter_id)) and (person_id is null or private.can_read_person(person_id)))
+  with check ((select private.can_see_linked(workspace_id, client_id, matter_id)) and (person_id is null or private.can_read_person(person_id)));
 create policy tasks_linked_all on public.tasks for all to authenticated
-  using ((select private.can_see_linked(workspace_id, client_id, matter_id)))
-  with check ((select private.can_see_linked(workspace_id, client_id, matter_id)));
+  using ((select private.can_see_linked(workspace_id, client_id, matter_id)) and (person_id is null or private.can_read_person(person_id)))
+  with check ((select private.can_see_linked(workspace_id, client_id, matter_id)) and (person_id is null or private.can_read_person(person_id)));
 
 -- Nobody writes a row in someone else's name.
 create policy people_insert_as_self on public.people as restrictive for insert to authenticated

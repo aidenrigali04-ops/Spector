@@ -151,6 +151,11 @@ declare
   work uuid;
   area record;
 begin
+  -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
+  end if;
   if exists (select 1 from public.pipelines p where p.workspace_id = ws) then
     return;
   end if;
@@ -189,7 +194,8 @@ begin
   end loop;
 end;
 $$;
-revoke all on function private.create_default_pipelines(uuid) from public, anon, authenticated;
+revoke all on function private.create_default_pipelines(uuid) from public, anon;
+grant execute on function private.create_default_pipelines(uuid) to authenticated, service_role;
 
 create or replace function private.add_default_pipelines()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -252,7 +258,10 @@ create trigger matters_audit_pipeline
   for each row execute function private.audit_matter();
 
 -- ───────────────────────────── every firm's pipelines, and every matter's place ─────────────────────────────
-select private.create_default_pipelines(w.id) from public.workspaces w where w.kind = 'org';
+-- Every firm, and any other workspace that holds a matter (the server could have put one there), so every
+-- matter has an intake stage and the NOT NULL below can't stop the run halfway.
+select private.create_default_pipelines(w.id) from public.workspaces w
+where w.kind = 'org' or exists (select 1 from public.matters m where m.workspace_id = w.id);
 
 -- Placing the matters is the migration's own work: their updated_at and their history stay as they were.
 alter table public.matters disable trigger matters_set_updated_at;
@@ -304,6 +313,15 @@ from (
   join public.workspaces w on w.id = o.workspace_id
 ) placed
 where placed.id = m.id;
+
+-- The free-text stage goes. A matter's stage that no work stage took by name is kept in its history, as
+-- the system's last word on that property, so nothing anyone wrote is lost.
+insert into public.property_changes (workspace_id, object, record_id, property, old_value, new_value, changed_by_name, source)
+select m.workspace_id, 'matter', m.id, 'stage', to_jsonb(m.stage), null, 'Spector', 'system'
+from public.matters m
+left join public.pipeline_stages s on s.id = m.work_stage_id
+where m.stage is not null and btrim(m.stage) <> ''
+  and (s.id is null or private.fold(s.name) is distinct from private.fold(btrim(m.stage)));
 
 alter table public.matters enable trigger matters_set_updated_at;
 alter table public.matters enable trigger matters_property_history;

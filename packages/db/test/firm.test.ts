@@ -394,7 +394,7 @@ describe("synthetic mailbox", () => {
     );
     await expect(
       asUser(db, RACHEL, (tx) => tx.query("update public.mail_threads set client_id = $1 where id = $2", [theirClient.id, thread])),
-    ).rejects.toThrow(/foreign key/);
+    ).rejects.toThrow(/row-level security|foreign key/);
   });
 });
 
