@@ -31,9 +31,23 @@ export function chooseProcessSpendStore(source: StoreSource | null): void {
   chosen = source;
 }
 
-/** The process's spend store. A chosen source that fails refuses the call: nothing is counted, so nothing runs. */
+/**
+ * The process's spend store. A chosen source that fails refuses the call: nothing is counted, so nothing runs.
+ * With nothing chosen it is the file ledger, but only when SPECTOR_SPEND_STORE asks for it (unset or "file"):
+ * asked for another store that this process has not chosen, every call is refused, never counted in a second
+ * total.
+ */
 export async function processSpendStore(env: Env = process.env): Promise<SpendStore> {
-  if (!chosen) return defaultSpendLedger(env);
+  if (!chosen) {
+    const asked = env.SPECTOR_SPEND_STORE?.trim() ?? "";
+    if (asked !== "" && asked !== "file") {
+      throw new SpendCapReached(
+        "ledger_unavailable",
+        "SPECTOR_SPEND_STORE asks for a spend ledger this process has not opened, so no live call may run.",
+      );
+    }
+    return defaultSpendLedger(env);
+  }
   try {
     return await chosen();
   } catch (err) {

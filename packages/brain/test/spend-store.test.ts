@@ -77,6 +77,26 @@ describe("the process's spend store", () => {
     expect((store as SpendLedger).file).toBe(env.SPECTOR_SPEND_FILE);
   });
 
+  it("asked for another store (SPECTOR_SPEND_STORE) with none chosen, refuses: never a second total in the file", async () => {
+    for (const asked of ["database", "postgres", " database "]) {
+      const err = await processSpendStore({ SPECTOR_SPEND_STORE: asked, SPECTOR_SPEND_CAP_USD: "3" }).catch((e: unknown) => e);
+      expect(err, asked).toBeInstanceOf(SpendCapReached);
+      expect((err as SpendCapReached).reason).toBe("ledger_unavailable");
+    }
+    expect(await processSpendStore({ SPECTOR_SPEND_STORE: "file", SPECTOR_SPEND_FILE: "/tmp/x/spend.json" })).toBeInstanceOf(SpendLedger);
+  });
+
+  it("a call with no ledger of its own is refused before it is sent when the asked-for store was never chosen", async () => {
+    vi.stubEnv("SPECTOR_SPEND_STORE", "database");
+    try {
+      const send = vi.fn(async () => "ok");
+      await expect(meteredCall(undefined, { model: MODEL, estimate }, send, () => [usage])).rejects.toBeInstanceOf(SpendCapReached);
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("a call with no ledger of its own reserves in the chosen store", async () => {
     const { store, seen } = recordingStore();
     chooseProcessSpendStore(() => store);
