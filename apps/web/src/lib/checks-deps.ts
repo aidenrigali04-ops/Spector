@@ -78,6 +78,8 @@ function loadFixtures() {
 
 /** Source look-ups kept in memory per process (least recently used dropped first). */
 const MEMORY_CACHE_ENTRIES = 2000;
+/** About 64 MB of JSON: one opinion with its pages and layout, or a CAP volume list, can be large. */
+const MEMORY_CACHE_BYTES = 64 * 1024 * 1024;
 
 /** No durable disk on Vercel or in production; otherwise `<data dir>/source-cache`. */
 function sourceCacheDir(env: Env): string | null {
@@ -91,7 +93,7 @@ function sourceCacheDir(env: Env): string | null {
  * On Vercel or in production there is no durable disk, so memory only.
  */
 export function createLiveSourceCache(env: Env = process.env): SourceCache {
-  const memory = new MemoryCache({ maxEntries: MEMORY_CACHE_ENTRIES });
+  const memory = new MemoryCache({ maxEntries: MEMORY_CACHE_ENTRIES, maxBytes: MEMORY_CACHE_BYTES });
   const dir = sourceCacheDir(env);
   return dir ? new LayeredCache(memory, new DiskCache(dir)) : memory;
 }
@@ -197,6 +199,6 @@ export async function citeCheckDeps(
     ...base,
     today: ctx.today,
     model: new ModelRouter(),
-    sources: { fetch, cache: liveSourceCache(env), ...(token ? { courtListenerToken: token } : {}) },
+    sources: { fetch, cache: liveSourceCache(env), rememberRateLimits: true, ...(token ? { courtListenerToken: token } : {}) },
   };
 }
