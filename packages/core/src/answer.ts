@@ -172,8 +172,8 @@ export const NOT_IN_RECORD_COPY = "Not from the record";
 export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
 /** Shown with every general answer. */
 export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
-/** Written after a general answer's quotation that nothing the member gave Spector holds. */
-export const UNVERIFIED_QUOTE_MARK = "[not found in your documents]";
+/** Written after a general answer's quotation that the member's own words don't hold. */
+export const UNVERIFIED_QUOTE_MARK = "[quote not checked]";
 /**
  * Under a general answer that stopped before it finished (Stop, or a failure while it was written or checked):
  * what arrived stays on screen, and none of it counts as checked.

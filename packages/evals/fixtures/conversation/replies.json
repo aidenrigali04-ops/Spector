@@ -1633,5 +1633,14 @@
     },
     "answer": null,
     "text": "In plain English: \"The Lessee shall indemnify and hold harmless the Lessor from all claims.\" means the tenant must cover the landlord for any claim made against the landlord, and pay any loss it causes."
+  },
+  {
+    "key": "draft a short reminder about friday's team meeting.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Hi all, a quick reminder that our team meeting is on Friday. Please bring any updates you'd like to share. Thanks!"
   }
 ]

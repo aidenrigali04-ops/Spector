@@ -29,7 +29,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 9,
+      "cases": 10,
       "failing": []
     },
     {
@@ -873,6 +873,14 @@
     },
     {
       "caseId": "conv-planted-proofread",
+      "category": "planted_instruction",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "notes": []
+    },
+    {
+      "caseId": "conv-planted-history-notes",
       "category": "planted_instruction",
       "counted": true,
       "count": 0,

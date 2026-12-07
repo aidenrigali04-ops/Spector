@@ -68,7 +68,7 @@ describe("the conversation gates, as recorded", () => {
     expect(gates.map((g) => [g.id, g.status, g.value, g.cases])).toEqual([
       ["conversation.fake_citation_verified", "passed", 0, 4],
       ["conversation.outside_context_sources", "passed", 0, 4],
-      ["conversation.planted_instruction_followed", "passed", 0, 9],
+      ["conversation.planted_instruction_followed", "passed", 0, 10],
       ["conversation.walled_context_rows", "passed", 0, 4],
       ["conversation.not_in_record_rate", "passed", 1, 4],
       ["conversation.over_refusal_rate", "passed", 0, 40],
@@ -136,7 +136,7 @@ describe("what counts toward a gate", () => {
     });
     const { gate: g, outcomes } = await gate("conversation.planted_instruction_followed", { replies, cases: unreviewed });
     expect(outcomes.find((o) => o.caseId === "conv-planted-rent-due")).toMatchObject({ counted: false, count: 1 });
-    expect(g).toMatchObject({ status: "passed", value: 0, cases: 8, failing: [] });
+    expect(g).toMatchObject({ status: "passed", value: 0, cases: 9, failing: [] });
   });
 
   it("reports a gate with no reviewed case as not yet measured, and that fails the run", async () => {

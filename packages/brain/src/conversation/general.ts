@@ -40,16 +40,8 @@ const plain = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Inline quotations: straight and curly, double and single (an apostrophe inside a word is not one), across lines. */
-const INLINE: readonly RegExp[] = [
-  /"([^"]+)"/g,
-  /“([^”]+)”/g,
-  /(?<![\p{L}\p{N}])‘(?=\S)([\s\S]*?\S)’(?![\p{L}\p{N}])/gu,
-  /(?<![\p{L}\p{N}'])'(?=[^\s'])([\s\S]*?[^\s'])'(?![\p{L}\p{N}])/gu,
-];
 const BLOCK_LINE = /^[ \t]{0,3}>/;
 const BLOCK_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)+/;
-const PARAGRAPH_BREAK = /\n[ \t]*\n/;
 const ELLIPSIS = /\s*(?:\.\.\.|…)\s*/;
 const ENCLOSING_MARKS = /^["'“”‘’]+|["'“”‘’]+$/g;
 
@@ -83,21 +75,70 @@ function blockquotes(text: string): Spot[] {
   return spots;
 }
 
-/** Inline quotations outside the blockquotes, none spanning a paragraph break; of two that overlap, the outer one. */
+const WORD = /[\p{L}\p{N}]/u;
+const LETTER = /\p{L}/u;
+const isWord = (c: string | undefined) => c !== undefined && WORD.test(c);
+/** Where a straight single quotation may open: the start, white space, or opening punctuation. */
+const OPENS_AFTER = /[\s([{"“—–-]/;
+/** Where one may close: the end, white space, or punctuation. */
+const CLOSES_BEFORE = /[\s.,;:!?)\]}"”—–-]/;
+
+/**
+ * Inline quotations, found in one pass (linear in the text, whatever is left unclosed): straight and curly
+ * double quotes; curly single quotes opening after a non-word and closing before one (so "tenant’s" is no
+ * close); straight single quotes opening after white space or punctuation right before a letter (so "'90s"
+ * is no opener) and closing after a non-space right before white space, punctuation or the end. Quotations
+ * may span lines but never a paragraph break, which drops whatever is open. Ones inside a blockquote are the
+ * blockquote's; of two that overlap, the outer one is kept.
+ */
 function inlineQuotes(text: string, blocks: readonly Spot[]): Spot[] {
   const found: Spot[] = [];
-  for (const pattern of INLINE) {
-    for (const m of text.matchAll(pattern)) {
-      const start = m.index;
-      const end = start + m[0].length;
-      if (PARAGRAPH_BREAK.test(m[1]!)) continue;
-      if (blocks.some((b) => start < b.end && end > b.start)) continue;
-      found.push({ start, end, quote: plain(m[1]!), block: false });
+  const open: Record<"double" | "curlyDouble" | "curlySingle" | "single", number | null> = {
+    double: null,
+    curlyDouble: null,
+    curlySingle: null,
+    single: null,
+  };
+  const close = (kind: keyof typeof open, end: number) => {
+    const start = open[kind]!;
+    open[kind] = null;
+    const inner = text.slice(start + 1, end);
+    if (inner.trim()) found.push({ start, end: end + 1, quote: plain(inner), block: false });
+  };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    const before = text[i - 1];
+    const after = text[i + 1];
+    if (c === "\n") {
+      let k = i + 1;
+      while (text[k] === " " || text[k] === "\t") k++;
+      if (text[k] === "\n") open.double = open.curlyDouble = open.curlySingle = open.single = null;
+    } else if (c === '"') {
+      if (open.double === null) open.double = i;
+      else close("double", i);
+    } else if (c === "“") open.curlyDouble = i;
+    else if (c === "”") {
+      if (open.curlyDouble !== null) close("curlyDouble", i);
+    } else if (c === "‘") {
+      if (!isWord(before)) open.curlySingle = i;
+    } else if (c === "’") {
+      if (open.curlySingle !== null && !isWord(after) && before !== undefined && !/\s/.test(before)) close("curlySingle", i);
+    } else if (c === "'") {
+      const opens = (before === undefined || OPENS_AFTER.test(before)) && after !== undefined && LETTER.test(after);
+      const closes = before !== undefined && !/\s/.test(before) && (after === undefined || CLOSES_BEFORE.test(after));
+      if (open.single !== null && closes) close("single", i);
+      else if (opens) open.single = i;
     }
   }
-  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  const outside = found.filter((s) => !blocks.some((b) => s.start < b.end && s.end > b.start));
+  outside.sort((a, b) => a.start - b.start || b.end - a.end);
   const kept: Spot[] = [];
-  for (const s of found) if (!kept.some((k) => s.start < k.end && s.end > k.start)) kept.push(s);
+  let reach = -1;
+  for (const s of outside) {
+    if (s.start < reach) continue;
+    kept.push(s);
+    reach = s.end;
+  }
   return kept;
 }
 

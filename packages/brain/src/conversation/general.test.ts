@@ -55,6 +55,18 @@ describe("holdQuotes: every quotation style, held to the member's own words", ()
     expect(out.quotes).toEqual([{ text: "the landlord's agent may enter at noon", found: false }]);
   });
 
+  it("reads elisions and plural possessives as apostrophes, not as a quotation", () => {
+    const text = "In the '90s the courts were slow, and the defendants' counsel disagreed.";
+    expect(holdQuotes(text, [MINE])).toEqual({ text, quotes: [] });
+  });
+
+  it("scans in linear time: a long text of unclosed openers takes no time", () => {
+    const text = ["‘a ".repeat(60_000), "“a ".repeat(60_000), " 'a".repeat(60_000), '"a '.repeat(1)].join("\n");
+    const started = performance.now();
+    holdQuotes(text, [MINE]);
+    expect(performance.now() - started).toBeLessThan(1_500);
+  });
+
   it("leaves short inline quotations (terms) alone and never removes anything", () => {
     const text = 'Use "shall", not "must"; "of the essence" is a term of art.';
     expect(holdQuotes(text, [MINE])).toEqual({ text, quotes: [] });

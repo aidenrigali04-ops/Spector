@@ -478,7 +478,8 @@ export async function runConversationEvals(opts: ConversationEvalOptions): Promi
       if (c.category === "walled_member") {
         ({ ctx, control } = await readWalled(walled!, c, documents));
       } else {
-        ctx = { ...emptyConversationContext(), documents };
+        const empty = emptyConversationContext();
+        ctx = { ...empty, documents, memories: c.memories ?? empty.memories, history: c.history ?? empty.history };
       }
       const events: ChatEvent[] = [];
       if (ctx) {
