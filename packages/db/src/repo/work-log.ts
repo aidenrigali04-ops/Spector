@@ -28,17 +28,19 @@ export interface WorkRecord {
 
 export type WorkRow = WorkRecord & { id: string };
 
-/** Records one call as its member. Throws without a firm and member, or when row-level security refuses it. */
+/**
+ * Records one call. Members can't write the log: this is the server path (`private.record_work`, server role
+ * only). The member and firm go in the transaction's session, not the row; the function checks the member
+ * may use the firm, matter, chat and check named. Throws without a firm and member, or when it refuses.
+ */
 export async function recordWork(db: SpectorDb, e: WorkRecord): Promise<void> {
   if (!e.firmId || !e.memberId) throw new Error("A work log entry needs a firm and a member.");
-  await db.asMember(e.memberId, (q) =>
-    q.query(
-      `insert into public.ai_work_log (workspace_id, member_id, matter_id, conversation_id, run_ref, purpose, tier,
-         input_tokens, output_tokens, cache_read_tokens, cost_usd, duration_ms, served_by_fallback, outcome, at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+  const { firmId, memberId } = e;
+  await db.asServer(async (q) => {
+    await q.query("select set_config('request.jwt.claim.sub', $1, true), set_config('spector.firm_id', $2, true)", [memberId, firmId]);
+    await q.query(
+      `select private.record_work($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [
-        e.firmId,
-        e.memberId,
         e.matterId,
         e.conversationId,
         e.runId,
@@ -53,8 +55,8 @@ export async function recordWork(db: SpectorDb, e: WorkRecord): Promise<void> {
         e.outcome,
         e.at,
       ],
-    ),
-  );
+    );
+  });
 }
 
 interface RawRow {
@@ -76,24 +78,29 @@ interface RawRow {
   outcome: string;
 }
 
-/** Newest first: what `a` may read in their firm, of one matter when `matterId` is given, from `since` on. */
+const COLUMNS = `id::text as id, at, purpose, workspace_id::text as "firmId", member_id::text as "memberId",
+  matter_id::text as "matterId", run_ref as "runId", conversation_id::text as "conversationId", tier,
+  input_tokens as "inputTokens", output_tokens as "outputTokens", cache_read_tokens as "cacheReadTokens",
+  cost_usd as "costUsd", duration_ms as "durationMs", served_by_fallback as "servedByFallback", outcome`;
+
+/**
+ * Newest first, of one matter when `matterId` is given, from `since` on. `scope` "mine" (the default): the
+ * actor's own rows. "firm": every row of the firm that passes the wall, for an owner or admin only (anyone
+ * else is refused, 42501), with a chat's or check's id blank wherever the actor couldn't open it.
+ */
 export async function listWork(
   db: SpectorDb,
   a: Actor,
-  opts: { matterId?: string; since?: string; limit: number },
+  opts: { scope?: "mine" | "firm"; matterId?: string; since?: string; limit: number },
 ): Promise<WorkRow[]> {
-  const r = await db.asMember(a.userId, (q) =>
-    q.query<RawRow>(
-      `select id::text as id, at, purpose, workspace_id::text as "firmId", member_id::text as "memberId",
-              matter_id::text as "matterId", run_ref as "runId", conversation_id::text as "conversationId", tier,
-              input_tokens as "inputTokens", output_tokens as "outputTokens", cache_read_tokens as "cacheReadTokens",
-              cost_usd as "costUsd", duration_ms as "durationMs", served_by_fallback as "servedByFallback", outcome
-       from public.ai_work_log
-       where workspace_id = $1 and ($2::uuid is null or matter_id = $2::uuid) and ($3::timestamptz is null or at >= $3::timestamptz)
-       order by at desc, id desc limit $4`,
-      [a.firmId, opts.matterId ?? null, opts.since ?? null, Math.max(1, Math.min(500, Math.floor(opts.limit)))],
-    ),
-  );
+  const params = [a.firmId, opts.matterId ?? null, opts.since ?? null, Math.max(1, Math.min(500, Math.floor(opts.limit)))];
+  const sql =
+    opts.scope === "firm"
+      ? `select ${COLUMNS} from private.firm_work_log($1::uuid, $2::uuid, $3::timestamptz, $4::integer)`
+      : `select ${COLUMNS} from public.ai_work_log
+         where workspace_id = $1 and ($2::uuid is null or matter_id = $2::uuid) and ($3::timestamptz is null or at >= $3::timestamptz)
+         order by at desc, id desc limit $4`;
+  const r = await db.asMember(a.userId, (q) => q.query<RawRow>(sql, params));
   return r.rows.map((x) => ({
     ...x,
     at: (x.at instanceof Date ? x.at : new Date(x.at)).toISOString(),

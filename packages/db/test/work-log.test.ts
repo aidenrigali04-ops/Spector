@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   addCheckRun,
   createConversation,
+  fileCheck,
   listWork,
   recordWork,
   SEED,
@@ -127,17 +128,26 @@ describe("recording", () => {
     await expect(recordWork(db, entry({ firmId: null }))).rejects.toThrow();
   });
 
-  it("is written only as yourself, in your own firm, on a matter you can read", async () => {
-    const asSamForDana = asUser(pg, sam, (tx) =>
+  it("a signed-in member can't insert directly, not even their own row", async () => {
+    const direct = asUser(pg, sam, (tx) =>
       tx.query(
         `insert into public.ai_work_log (workspace_id, member_id, purpose, tier, outcome, at) values ($1, $2, 'compose', 'top', 'ok', now())`,
-        [firmId, dana],
+        [firmId, sam],
       ),
     );
-    expect(await refused(asSamForDana)).toBe("42501");
+    expect(await refused(direct)).toBe("42501");
+    const viaFn = asUser(pg, sam, (tx) =>
+      tx.query("select private.record_work(null, null, null, 'compose', 'top', 1, 1, 0, 9.99, 1, false, 'ok', now())"),
+    );
+    expect(await refused(viaFn)).toBe("42501");
+  });
+
+  it("the server path writes only for a member of the firm, on a matter, chat or check they can use", async () => {
     expect(await refused(recordWork(db, entry({ memberId: priya, matterId: ridgeway })))).toBe("42501");
     expect(await refused(recordWork(db, entry({ firmId: STRANGER_FIRM })))).toBe("42501");
     expect(await refused(recordWork(db, entry({ memberId: STRANGER, firmId })))).toBe("42501");
+    await addCheckRun(db, samM, { runRef: "wrun_sams", documentName: "s.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
+    expect(await refused(recordWork(db, entry({ memberId: priya, runId: "wrun_sams" })))).toBe("42501");
   });
 
   it("a chat's row takes its matter from the chat, and a check's from the check", async () => {
@@ -186,39 +196,95 @@ describe("append-only", () => {
 });
 
 describe("reading, behind the wall", () => {
+  /** Rows are told apart by duration: in the firm view another member's run id may be hidden. */
+  const MARK = { samOpen: 7001, samRidgeway: 7002, samSecret: 7003, samNone: 7004, priyaLease: 7005, danaNone: 7006 } as const;
   beforeAll(async () => {
-    await recordWork(db, entry({ runId: "r_sam_open", matterId: dispute }));
-    await recordWork(db, entry({ runId: "r_sam_ridgeway", matterId: ridgeway }));
-    await recordWork(db, entry({ runId: "r_sam_secret", matterId: SECRET }));
-    await recordWork(db, entry({ runId: "r_sam_none" }));
-    await recordWork(db, entry({ runId: "r_priya_lease", memberId: priya, matterId: lease }));
-    await recordWork(db, entry({ runId: "r_dana_none", memberId: dana }));
+    await recordWork(db, entry({ runId: "r_sam_open", matterId: dispute, durationMs: MARK.samOpen }));
+    await recordWork(db, entry({ runId: "r_sam_ridgeway", matterId: ridgeway, durationMs: MARK.samRidgeway }));
+    await recordWork(db, entry({ runId: "r_sam_secret", matterId: SECRET, durationMs: MARK.samSecret }));
+    await recordWork(db, entry({ runId: "r_sam_none", durationMs: MARK.samNone }));
+    await recordWork(db, entry({ runId: "r_priya_lease", memberId: priya, matterId: lease, durationMs: MARK.priyaLease }));
+    await recordWork(db, entry({ runId: "r_dana_none", memberId: dana, durationMs: MARK.danaNone }));
   });
 
   const runs = async (who: { userId: string; firmId: string }, opts: Parameters<typeof listWork>[2] = { limit: 500 }) =>
     new Set((await listWork(db, who, opts)).map((r) => r.runId));
+  const marks = async (who: { userId: string; firmId: string }, opts: Partial<Parameters<typeof listWork>[2]> = {}) =>
+    new Set((await listWork(db, who, { scope: "firm", limit: 500, ...opts })).map((r) => r.durationMs));
 
-  it("a member reads their own rows only", async () => {
-    const priyaRuns = await runs(priyaM);
-    expect([...priyaRuns]).toEqual(["r_priya_lease"]);
+  it("on the table, everyone reads only their own rows, owners and admins included", async () => {
+    expect([...(await runs(priyaM))]).toEqual(["r_priya_lease"]);
     const samRuns = await runs(samM);
     expect(samRuns.has("r_sam_secret")).toBe(true);
     expect(samRuns.has("r_dana_none")).toBe(false);
     expect(samRuns.has("r_priya_lease")).toBe(false);
+    const danaRuns = await runs(danaM);
+    expect(danaRuns.has("r_dana_none")).toBe(true);
+    expect(danaRuns.has("r_sam_open")).toBe(false);
+    const raw = await asUser(pg, dana, (tx) => tx.query<{ m: string }>("select member_id::text as m from public.ai_work_log"));
+    expect(new Set(raw.rows.map((r) => r.m))).toEqual(new Set([dana]));
   });
 
-  it("the owner reads the firm's rows, except a matter walled off from her", async () => {
-    const d = await runs(danaM);
-    for (const r of ["r_sam_open", "r_sam_ridgeway", "r_sam_none", "r_priya_lease", "r_dana_none"]) expect(d.has(r), r).toBe(true);
-    expect(d.has("r_sam_secret")).toBe(false);
-    expect(await listWork(db, danaM, { matterId: SECRET, limit: 500 })).toEqual([]);
+  it("the owner's firm view has the firm's rows, except a matter walled off from her", async () => {
+    const d = await marks(danaM);
+    for (const m of [MARK.samOpen, MARK.samRidgeway, MARK.samNone, MARK.priyaLease, MARK.danaNone]) expect(d.has(m), String(m)).toBe(true);
+    expect(d.has(MARK.samSecret)).toBe(false);
+    expect(await listWork(db, danaM, { scope: "firm", matterId: SECRET, limit: 500 })).toEqual([]);
   });
 
   it("an admin off a walled matter's team reads none of its rows", async () => {
-    const a = await runs({ userId: ADMIN, firmId });
-    expect(a.has("r_sam_open")).toBe(true);
-    expect(a.has("r_sam_ridgeway")).toBe(false);
-    expect(a.has("r_sam_secret")).toBe(false);
+    const a = await marks({ userId: ADMIN, firmId });
+    expect(a.has(MARK.samOpen)).toBe(true);
+    expect(a.has(MARK.samRidgeway)).toBe(false);
+    expect(a.has(MARK.samSecret)).toBe(false);
+  });
+
+  it("a plain member is refused the firm view", async () => {
+    expect(await refused(listWork(db, priyaM, { scope: "firm", limit: 10 }))).toBe("42501");
+    expect(await refused(listWork(db, samM, { scope: "firm", limit: 10 }))).toBe("42501");
+  });
+
+  it("the firm view shows that a private chat's or check's work happened and its cost, never which one", async () => {
+    const chat = (await createConversation(db, samM, { matterId: null })) as { id: string };
+    await recordWork(db, entry({ conversationId: chat.id, durationMs: 7101, purpose: "summarize" }));
+    await addCheckRun(db, samM, { runRef: "wrun_private", documentName: "p.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
+    await recordWork(db, entry({ runId: "wrun_private", durationMs: 7102, costUsd: 0.5 }));
+    const rows = await listWork(db, { userId: ADMIN, firmId }, { scope: "firm", limit: 500 });
+    const chatRow = rows.find((r) => r.durationMs === 7101)!;
+    const runRow = rows.find((r) => r.durationMs === 7102)!;
+    expect(chatRow).toMatchObject({ conversationId: null, runId: null, memberId: sam, purpose: "summarize" });
+    expect(runRow).toMatchObject({ conversationId: null, runId: null, costUsd: 0.5 });
+    // Its author's own view keeps both ids.
+    const mine = await listWork(db, samM, { limit: 500 });
+    expect(mine.find((r) => r.durationMs === 7101)!.conversationId).toBe(chat.id);
+    expect(mine.find((r) => r.durationMs === 7102)!.runId).toBe("wrun_private");
+  });
+
+  it("the firm view shows a check's run id when the reader can open the check (filed to a matter they read)", async () => {
+    await addCheckRun(db, samM, { runRef: "wrun_open", documentName: "o.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
+    expect(await fileCheck(db, samM, "wrun_open", dispute)).toBe("ok");
+    await recordWork(db, entry({ runId: "wrun_open", durationMs: 7103 }));
+    const rows = await listWork(db, { userId: ADMIN, firmId }, { scope: "firm", limit: 500 });
+    expect(rows.find((r) => r.durationMs === 7103)).toMatchObject({ runId: "wrun_open", matterId: dispute });
+  });
+
+  it("the wall follows filing: a check logged unfiled, then filed to a walled matter, is hidden from the walled owner", async () => {
+    await addCheckRun(db, samM, { runRef: "wrun_later", documentName: "l.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
+    await recordWork(db, entry({ runId: "wrun_later", durationMs: 7201 }));
+    expect((await marks(danaM)).has(7201)).toBe(true);
+    expect(await fileCheck(db, samM, "wrun_later", SECRET)).toBe("ok");
+    expect((await marks(danaM)).has(7201)).toBe(false);
+    expect((await listWork(db, samM, { limit: 500 })).some((r) => r.durationMs === 7201)).toBe(true);
+  });
+
+  it("the wall follows a chat moved into a walled matter", async () => {
+    const chat = (await createConversation(db, samM, { matterId: null })) as { id: string };
+    await recordWork(db, entry({ conversationId: chat.id, durationMs: 7202 }));
+    expect((await marks(danaM)).has(7202)).toBe(true);
+    await pg.query("update public.conversations set matter_id = $1 where id = $2", [SECRET, chat.id]);
+    expect((await marks(danaM)).has(7202)).toBe(false);
+    expect((await marks({ userId: ADMIN, firmId })).has(7202)).toBe(false);
+    expect((await listWork(db, samM, { limit: 500 })).some((r) => r.durationMs === 7202)).toBe(true);
   });
 
   it("a walled member reads zero rows of the walled matter, even their own from before the wall", async () => {
@@ -234,6 +300,8 @@ describe("reading, behind the wall", () => {
   it("a member of another firm reads zero rows", async () => {
     expect(await listWork(db, { userId: STRANGER, firmId }, { limit: 500 })).toEqual([]);
     expect(await listWork(db, { userId: STRANGER, firmId: STRANGER_FIRM }, { limit: 500 })).toEqual([]);
+    expect(await refused(listWork(db, { userId: STRANGER, firmId }, { scope: "firm", limit: 500 }))).toBe("42501");
+    expect(await listWork(db, { userId: STRANGER, firmId: STRANGER_FIRM }, { scope: "firm", limit: 500 })).toEqual([]);
     const raw = await asUser(pg, STRANGER, (tx) => tx.query("select 1 from public.ai_work_log"));
     expect(raw.rows).toEqual([]);
   });
@@ -245,6 +313,8 @@ describe("reading, behind the wall", () => {
     const rows = await listWork(db, samM, { matterId: dispute, since: "2026-12-08T10:30:00.000Z", limit: 500 });
     expect(rows.map((r) => r.runId)).toEqual(["m3", "m2"]);
     expect((await listWork(db, samM, { matterId: dispute, limit: 1 })).map((r) => r.runId)).toEqual(["m3"]);
+    const firm = await listWork(db, danaM, { scope: "firm", matterId: dispute, since: "2026-12-08T10:30:00.000Z", limit: 1 });
+    expect(firm.map((r) => r.at)).toEqual(["2026-12-08T12:00:00.000Z"]);
   });
 });
 
@@ -257,9 +327,10 @@ describe("the check's author, for workflow runs", () => {
 });
 
 describe("no provider names or model ids", () => {
-  it("the migration names none", () => {
-    const sql = readFileSync(join(MIGRATIONS_DIR, MIGRATION), "utf8");
-    expect(sql).not.toMatch(PROVIDER_TERMS);
+  it("the migrations name none", () => {
+    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql"]) {
+      expect(readFileSync(join(MIGRATIONS_DIR, file), "utf8")).not.toMatch(PROVIDER_TERMS);
+    }
   });
 
   it("no stored row holds one", async () => {
