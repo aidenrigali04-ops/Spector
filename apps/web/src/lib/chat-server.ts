@@ -29,7 +29,7 @@ import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
 import { localDbOn } from "./local-db";
 import { errorSummary } from "./error-summary";
-import { workLogged } from "./work-log";
+import { flushWorkLog, workLogged } from "./work-log";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -275,7 +275,12 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
     const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
-    const summary = await summarizeTurns(due.turns, logged, { previous: due.previous });
+    let summary: Awaited<ReturnType<typeof summarizeTurns>>;
+    try {
+      summary = await summarizeTurns(due.turns, logged, { previous: due.previous });
+    } finally {
+      await flushWorkLog(logged);
+    }
     await saveSummary(db, member, conversationId, due, summary);
   } catch (err) {
     console.error("Summarizing a chat failed", err instanceof Error ? err.name : "unknown");
@@ -398,6 +403,8 @@ export async function* runTurn(opts: {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
+    // The turn's work-log rows are written before it ends (bounded: the log never holds a turn up for long).
+    await Promise.all([flushWorkLog(model), flushWorkLog(check.model)]);
     if (opts.onDone) opts.onDone(finished);
     else if (finished) void summarizeIfDue(db, member, conversationId, opts.model);
   }

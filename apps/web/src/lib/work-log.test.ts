@@ -8,8 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Recorded sources and a stand-in verify service: never a paid call, never the network.
 import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
 import { runTurn, turnContext } from "./chat-server";
-import { localDbFromEnv } from "./local-db";
-import { openedLocalDb, runWorkLog, workLogged } from "./work-log";
+import { flushWorkLog, runWorkLog, workLogged } from "./work-log";
 
 /** The AI work log, wired: chat turns and workflow checks write one row per model call when the firm database is on. */
 
@@ -44,7 +43,7 @@ describe("workLogged", () => {
     const { routeMessage } = await import("@spector/brain");
     const ctx = (await turnContext(db, sam, await chat(sam, null)))!;
     await routeMessage("Is a grantor taxed on a short-term trust's income?", ctx, model);
-    await vi.waitFor(async () => expect((await listWork(db, sam, { limit: 500 })).some((r) => r.runId === "wl_direct")).toBe(true));
+    await model.flush();
     const row = (await listWork(db, sam, { limit: 500 })).find((r) => r.runId === "wl_direct")!;
     expect(row).toMatchObject({ purpose: "route", tier: "small", costUsd: 0, outcome: "ok", memberId: sam.userId, firmId: sam.firmId });
   });
@@ -68,50 +67,69 @@ describe("a chat turn", () => {
       out.push(e);
     }
     expect(out.some((e) => e.type === "final")).toBe(true);
-    await vi.waitFor(async () => {
-      const rows = (await listWork(db, sam, { limit: 500 })).filter((r) => r.conversationId === id);
-      expect(rows.map((r) => r.purpose)).toEqual(expect.arrayContaining(["route", "compose"]));
-    });
+    // Written before the turn ended: no waiting here.
     const rows = (await listWork(db, sam, { limit: 500 })).filter((r) => r.conversationId === id);
+    expect(rows.map((r) => r.purpose)).toEqual(expect.arrayContaining(["route", "compose"]));
     for (const r of rows) expect(r).toMatchObject({ matterId: SEED.matters.ridgewayAcquisition, memberId: sam.userId, costUsd: 0 });
-    expect((await listWork(db, dana, { limit: 500 })).filter((r) => r.conversationId === id).length).toBe(rows.length);
-    expect((await listWork(db, priya, { limit: 500 })).filter((r) => r.conversationId === id)).toEqual([]);
+    // The owner, on the matter's team, sees the work in the firm view, but not which private chat it was.
+    const firm = (await listWork(db, dana, { scope: "firm", limit: 500 })).filter(
+      (r) => r.memberId === sam.userId && r.matterId === SEED.matters.ridgewayAcquisition,
+    );
+    expect(firm.length).toBe(rows.length);
+    for (const r of firm) expect(r.conversationId).toBeNull();
+    // Priya, walled off from Ridgeway, reads none of it.
+    expect((await listWork(db, priya, { limit: 500 })).filter((r) => r.matterId === SEED.matters.ridgewayAcquisition)).toEqual([]);
   });
 });
 
 describe("a workflow check (runWorkLog)", () => {
   const inner: StructuredModel = new FixtureChatModel();
-
-  it("logs as the member who ran the check, with its run id", async () => {
-    await addCheckRun(db, sam, { runRef: "wrun_logged", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
-    const model = await runWorkLog(inner, "wrun_logged", DEV, async () => db);
-    expect(model).not.toBe(inner);
+  const ask = async (model: StructuredModel) => {
     const { routeMessage } = await import("@spector/brain");
     const ctx = (await turnContext(db, sam, await chat(sam, null)))!;
     await routeMessage("A question?", ctx, model);
-    await vi.waitFor(async () => expect((await listWork(db, sam, { limit: 500 })).some((r) => r.runId === "wrun_logged")).toBe(true));
+  };
+
+  it("logs as the member who ran the check, with its run id; flush waits for the row", async () => {
+    await addCheckRun(db, sam, { runRef: "wrun_logged", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
+    const model = runWorkLog(inner, "wrun_logged", DEV, async () => db);
+    await ask(model);
+    await flushWorkLog(model);
+    expect((await listWork(db, sam, { limit: 500 })).some((r) => r.runId === "wrun_logged")).toBe(true);
   });
 
-  it("changes nothing with the firm database off, unopened, or for a run with no firm row", async () => {
-    expect(await runWorkLog(inner, "wrun_logged", { NODE_ENV: "production" }, async () => db)).toBe(inner);
-    expect(await runWorkLog(inner, "wrun_logged", DEV, async () => null)).toBe(inner);
-    expect(await runWorkLog(inner, "chat-123", DEV, async () => db)).toBe(inner);
+  it("is the model itself with the firm database off, and never opens the database before a call", async () => {
+    expect(runWorkLog(inner, "wrun_logged", { NODE_ENV: "production" }, async () => db)).toBe(inner);
+    const findDb = vi.fn(async () => db);
+    runWorkLog(inner, "wrun_logged", DEV, findDb);
+    expect(findDb).not.toHaveBeenCalled();
   });
 
-  it("a failed look-up never stops the check: the model is returned unlogged", async () => {
+  it("passes calls through unlogged with no database or no firm row", async () => {
+    const before = (await listWork(db, sam, { limit: 500 })).length;
+    for (const m of [runWorkLog(inner, "wrun_logged", DEV, async () => null), runWorkLog(inner, "chat-123", DEV, async () => db)]) {
+      await ask(m);
+      await flushWorkLog(m);
+    }
+    expect((await listWork(db, sam, { limit: 500 })).length).toBe(before);
+  });
+
+  it("a failed look-up never stops the check: the call goes through unlogged", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const broken = { asServer: () => Promise.reject(new Error("down")) } as unknown as LocalDb;
-    expect(await runWorkLog(inner, "wrun_logged", DEV, async () => broken)).toBe(inner);
+    const model = runWorkLog(inner, "wrun_logged", DEV, async () => broken);
+    await ask(model);
+    await flushWorkLog(model);
   });
 });
 
-describe("openedLocalDb", () => {
-  it("is the process's local database once it has been opened, and never opens one itself", async () => {
-    const env = { NODE_ENV: "development", SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-worklog-open-")) };
-    expect(await openedLocalDb()).toBeNull();
-    const opened = await localDbFromEnv(env, resolve(process.cwd()));
-    expect(await openedLocalDb()).toBe(opened);
-    await opened!.close();
-    delete (globalThis as Record<symbol, unknown>)[Symbol.for("spector.localDb")];
-  }, 120_000);
+describe("flushWorkLog", () => {
+  it("returns at once for a model that doesn't log, and within the bound for one whose writes hang", async () => {
+    await flushWorkLog(new FixtureChatModel());
+    const hanging = { generate: async () => ({}) as never, flush: () => new Promise<void>(() => undefined) };
+    const t = Date.now();
+    await flushWorkLog(hanging, 100);
+    expect(Date.now() - t).toBeLessThan(1_000);
+    await flushWorkLog({ generate: async () => ({}) as never, flush: () => Promise.reject(new Error("x")) } as StructuredModel);
+  });
 });

@@ -186,7 +186,7 @@ export async function citeCheckDeps(
     return {
       ...base,
       today: mod.FIXTURE_TODAY,
-      model: await runWorkLog(new mod.FixtureModel(APP_FIXTURE_CASE), ctx.runId, env),
+      model: runWorkLog(new mod.FixtureModel(APP_FIXTURE_CASE), ctx.runId, env),
       sources: {
         fetch: new mod.FixtureFetch(store).fetch as typeof fetch,
         // Fresh per step and never the live cache: a recorded answer must not be stored as a live one.
@@ -199,7 +199,7 @@ export async function citeCheckDeps(
   return {
     ...base,
     today: ctx.today,
-    model: await runWorkLog(new ModelRouter(), ctx.runId, env),
+    model: runWorkLog(new ModelRouter(), ctx.runId, env),
     sources: { fetch, cache: liveSourceCache(env), rememberRateLimits: true, ...(token ? { courtListenerToken: token } : {}) },
   };
 }
