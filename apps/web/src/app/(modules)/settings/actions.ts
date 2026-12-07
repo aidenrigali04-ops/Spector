@@ -12,6 +12,7 @@ import {
   PREFERENCES_FAILED_COPY,
 } from "@/lib/answer-settings-copy";
 import { firmContext } from "@/lib/firm";
+import { errorSummary } from "@/lib/error-summary";
 
 /**
  * Settings' "Answers" and "Remembered" sections (C6). Each runs as the signed-in member: the database lets
@@ -66,7 +67,7 @@ export async function savePreferencesAction(_prev: FormState, data: FormData): P
       return { error: PREFERENCES_FAILED_COPY };
     }
   } catch (err) {
-    console.error("Saving answer settings failed", err);
+    console.error("Saving answer settings failed", errorSummary(err));
     return { error: PREFERENCES_FAILED_COPY };
   }
   revalidatePath("/settings");
@@ -87,7 +88,7 @@ export async function deleteMemoryAction(_prev: FormState, data: FormData): Prom
   try {
     if ((await deleteMemory(db, member, id)) !== "ok") return { error: MEMORY_NOT_FOUND_COPY };
   } catch (err) {
-    console.error("Deleting a remembered item failed", err);
+    console.error("Deleting a remembered item failed", errorSummary(err));
     return { error: MEMORY_FAILED_COPY };
   }
   revalidatePath("/settings");

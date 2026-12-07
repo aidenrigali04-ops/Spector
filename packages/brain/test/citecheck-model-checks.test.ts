@@ -663,3 +663,23 @@ describe("model-backed results", () => {
 });
 
 type CheckResultLike = { reason: string; evidenceText?: string | undefined };
+
+describe("treatmentCheck: a stop on one snippet", () => {
+  it("lets the sibling classify calls finish before it is rethrown, so their cost lands on the case", async () => {
+    const { SpendRefusal } = await import("../src/spend/errors");
+    sources.findNegativeTreatment.mockResolvedValue(found([snippet(), snippet(), snippet()]));
+    let calls = 0;
+    let finished = 0;
+    const model: StructuredModel = {
+      async generate<T>(req: StructuredRequest<T>) {
+        calls += 1;
+        if (calls === 1) throw new SpendRefusal("cap reached");
+        await new Promise((done) => setTimeout(done, 20));
+        finished += 1;
+        return { data: req.schema.parse(label("neutral")), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    await expect(treatmentCheck(rc(), { sources: srcDeps, model, today: TODAY }, fedCite)).rejects.toBeInstanceOf(SpendRefusal);
+    expect(finished).toBe(2);
+  });
+});

@@ -1,12 +1,12 @@
 import { connection } from "next/server";
-import { start } from "workflow/api";
+import { getRun, start } from "workflow/api";
 import { publicErrorMessage, validateCiteCheckDeps } from "@spector/brain";
 import type { RunMode } from "@spector/core";
 import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
 import type { CheckStore } from "@/lib/check-store";
 import { storeForAccess } from "@/lib/check-access";
-import { checkAccess, storeViewer, type CheckAccess } from "@/lib/check-viewer";
+import { CHECKS_UNAVAILABLE_COPY, routeCheckAccess, storeViewer, type CheckAccess } from "@/lib/check-viewer";
 import { schedulePurge } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
@@ -17,6 +17,7 @@ import {
   NOT_FOUND_COPY,
   parseCheckRequest,
   PASTED_TEXT_NAME,
+  STOP_REASON,
   type DailyRunCounter,
 } from "@/lib/checks-server";
 import { ChecksEnv } from "@/lib/env";
@@ -49,7 +50,8 @@ export async function POST(request: Request) {
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
   // With the firm database on, a check belongs to whoever runs it: the signed-in member, or a visitor
   // (owner, 2026-12-06: checks are free without an account).
-  const access = await checkAccess(process.env);
+  const access = await routeCheckAccess(process.env);
+  if (!access) return error(503, CHECKS_UNAVAILABLE_COPY);
 
   let settings: ChecksEnv;
   try {
@@ -86,7 +88,15 @@ export async function POST(request: Request) {
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
-    await recordStart(access, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+    try {
+      await recordStart(access, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+    } catch (err) {
+      // A run its runner could never stream, stop or delete (every route needs the row) is cancelled.
+      await getRun(run.runId)
+        .cancel({ cancelReason: STOP_REASON })
+        .catch(() => console.error(`Spector could not cancel unrecorded check ${run.runId}.`));
+      throw err;
+    }
     // Checks past the retention window go after this answer is sent, at most once an hour.
     schedulePurge(process.env);
     return Response.json({ runId: run.runId });
@@ -95,13 +105,19 @@ export async function POST(request: Request) {
   }
 }
 
-/** Adds the check to history. Never the brief's text, and a store error never fails the start. */
+/**
+ * Adds the check to history. Never the brief's text. With the firm database off (open access) a store error
+ * never fails the start; for a member or a visitor the row is what lets them reach the run, so a failure (or
+ * no store) throws.
+ */
 async function recordStart(
   access: CheckAccess,
   c: { id: string; documentName: string; mode: RunMode; ownerId: string | null },
 ): Promise<void> {
   try {
-    await (await storeForAccess(process.env, access))?.add({
+    const store = await storeForAccess(process.env, access);
+    if (!store && access.kind !== "open") throw new Error("No check store");
+    await store?.add({
       id: c.id,
       documentName: c.documentName,
       pasted: c.documentName === PASTED_TEXT_NAME,
@@ -109,7 +125,8 @@ async function recordStart(
       startedAt: new Date().toISOString(),
       ownerId: c.ownerId,
     });
-  } catch {
+  } catch (err) {
+    if (access.kind !== "open") throw err;
     // History misses this check; the check itself goes on.
   }
 }
@@ -121,7 +138,8 @@ async function recordStart(
 export async function GET(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const access = await checkAccess(process.env);
+  const access = await routeCheckAccess(process.env);
+  if (!access) return error(503, CHECKS_UNAVAILABLE_COPY);
   const viewer = storeViewer(access);
   const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);

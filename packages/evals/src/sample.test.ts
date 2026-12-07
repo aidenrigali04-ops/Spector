@@ -91,3 +91,12 @@ describe("describeSample", () => {
     expect(text).toContain("prov-");
   });
 });
+
+describe("spend:estimate prices the sample the preflight checks", () => {
+  it("--sample N --balanced selects the same cases as the preflight; with no --sample, 100 cases in hash order", async () => {
+    const { estimateSelection, parseSelection } = await import("./sample");
+    const args = ["--sample", "20", "--balanced", "--citations", "8"];
+    expect(estimateSelection(args)).toEqual(parseSelection(args));
+    expect(estimateSelection(["--citations", "8"])).toEqual({ sample: 100 });
+  });
+});

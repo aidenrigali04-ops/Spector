@@ -143,7 +143,12 @@ export async function treatmentCheck(
 
   const snippets = search.value.slice(0, MAX_CLASSIFIED_SNIPPETS);
   const citedCite = c.volume && c.reporter && c.page ? `${c.volume} ${c.reporter} ${c.page}` : "";
-  const labels = await Promise.all(snippets.map((s) => classify(rc.name, citedCite, s, deps.model)));
+  // Every call is let finish before a stop (spend cap, owner) is rethrown, so the cost of the calls already sent
+  // is recorded on this case before it is saved.
+  const settled = await Promise.allSettled(snippets.map((s) => classify(rc.name, citedCite, s, deps.model)));
+  const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (rejected) throw rejected.reason;
+  const labels = settled.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof classify>>>).value);
 
   const negative = labels.findIndex((l) => l.treatment === "negative");
   if (negative !== -1) {

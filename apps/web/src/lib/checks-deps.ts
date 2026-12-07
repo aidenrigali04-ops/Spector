@@ -117,11 +117,16 @@ export function runStopped(runId: string): () => Promise<boolean> {
 }
 
 /**
- * The run's dependencies, built fresh for each workflow step. Live: the verify service, the model router and
+ * The run's dependencies, built fresh for each workflow step. `stopped` is passed by the workflow only
+ * (`runStopped(runId)`); a chat turn is not a workflow run, and its request's abort signal stops its work. Live: the verify service, the model router and
  * live sources. Fixture mode (development only): the eval fixtures, the fixture model and the fixed fixture
  * date, so nothing is paid for and no live source is asked.
  */
-export async function citeCheckDeps(ctx: RunContext, env: Env = process.env): Promise<CiteCheckDeps> {
+export async function citeCheckDeps(
+  ctx: RunContext,
+  env: Env = process.env,
+  options: { stopped?: () => Promise<boolean> } = {},
+): Promise<CiteCheckDeps> {
   assertChecksConfigured(env);
   const base = {
     verify: verifyClientFromEnv(env),
@@ -129,7 +134,7 @@ export async function citeCheckDeps(ctx: RunContext, env: Env = process.env): Pr
     ...(ctx.mode !== undefined ? { mode: ctx.mode } : {}),
     maxCitations: ctx.maxCitations,
     treatmentWaitCapSeconds: ctx.treatmentWaitCapSeconds,
-    stopped: runStopped(ctx.runId),
+    ...(options.stopped ? { stopped: options.stopped } : {}),
   };
   if (fixtureModeEnabled(env)) {
     const delay = fixtureDelayMs(env);

@@ -17,6 +17,9 @@ import type { CiteCheckCase } from "./schema";
  * - high: opinions about 4 times longer (~100,000 tokens, the 400,000-character cap), outputs near max_tokens,
  *   the auditor priced as the ledger prices an unlisted id (the highest listed price), and the auditor calling
  *   nothing supported, so the tie-breaker runs on every case that reaches the models.
+ * The high estimate is not an upper bound: it leaves out denser text, thinking up to the ledger's reservation,
+ * server-side fallback attempts and briefs with several citations. The spend ledger's cap is what limits spend,
+ * and a run stops partway if the cap is reached; the preflight asks for $5 of headroom (MIN_HEADROOM_USD).
  */
 export const SCENARIOS = {
   low: {

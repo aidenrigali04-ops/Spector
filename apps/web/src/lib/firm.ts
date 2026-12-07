@@ -3,6 +3,7 @@ import type { SpectorDb } from "@spector/db";
 import { notFound } from "next/navigation";
 import { localDbFromEnv } from "./local-db";
 import { foundationOn, requireMember, type Member } from "./member";
+import { errorSummary } from "./error-summary";
 
 /**
  * The firm database and the signed-in member, for a firm screen or action. Not found when the firm
@@ -25,7 +26,7 @@ export async function tryLoad<T>(load: () => Promise<T>): Promise<{ ok: true; va
   try {
     return { ok: true, value: await load() };
   } catch (err) {
-    console.error("Firm screen read failed", err);
+    console.error("Firm screen read failed", errorSummary(err));
     return { ok: false };
   }
 }

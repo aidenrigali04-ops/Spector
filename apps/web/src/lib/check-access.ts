@@ -1,6 +1,6 @@
 import "server-only";
 import { checkStoreFor, type CheckStore } from "./check-store";
-import { checkAccess, storeViewer, type CheckAccess } from "./check-viewer";
+import { routeCheckAccess, storeViewer, type CheckAccess } from "./check-viewer";
 
 type Env = Record<string, string | undefined>;
 
@@ -22,10 +22,12 @@ export async function storeForAccess(env: Env, access: CheckAccess): Promise<Che
  * otherwise `ok` only for a check their store shows them (a member: `can_read_run`; a visitor: their own).
  * Anything else, including a visitor with no cookie yet or a store that can't be read, is `not_found`: the
  * same answer as an unknown id, so nobody learns that a walled check exists. There is no signed-out answer:
- * a visitor may run and read their own checks (owner, 2026-12-06).
+ * a visitor may run and read their own checks (owner, 2026-12-06). `unavailable` when who is asking can't be
+ * told (the firm database failed to open).
  */
-export async function checkAccessTo(env: Env, runId: string): Promise<"ok" | "not_found"> {
-  const access = await checkAccess(env);
+export async function checkAccessTo(env: Env, runId: string): Promise<"ok" | "not_found" | "unavailable"> {
+  const access = await routeCheckAccess(env);
+  if (!access) return "unavailable";
   if (access.kind === "open") return "ok";
   const viewer = storeViewer(access);
   if (!viewer) return "not_found";

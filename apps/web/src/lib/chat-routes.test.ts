@@ -19,6 +19,19 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
 
 vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
 
+// `createConversation` can be made to throw, as it does when the database fails.
+let createFails = false;
+vi.mock("@spector/db", async (importActual) => {
+  const actual = await importActual<typeof import("@spector/db")>();
+  return {
+    ...actual,
+    createConversation: async (...args: Parameters<typeof actual.createConversation>) => {
+      if (createFails) throw new Error("insert failed: Ridgeway matter");
+      return actual.createConversation(...args);
+    },
+  };
+});
+
 // The signed-in member, and the local firm database on a fresh folder (the real migrations and seed).
 let member: MemberRow | null = null;
 vi.mock("@/lib/member", () => ({ currentMember: async () => member }));
@@ -28,10 +41,21 @@ vi.mock("@/lib/local-db", async (importActual) => {
   return { ...actual, localDbFromEnv: async (env: Record<string, string | undefined>) => (actual.localDbOn(env) ? db : null) };
 });
 const documentText = vi.fn(async () => ({ text: "The extracted text of the file." }));
-vi.mock("@/lib/checks-deps", () => ({
-  citeCheckDeps: async () => fixtureCheckDeps(),
-  verifyClientFromEnv: () => ({ documentText }),
+// A chat id is not a workflow run: reading its status fails, as it does for real. The route's own deps are
+// built for real, and only their `stopped` (if any) is kept on top of the recorded sources.
+vi.mock("workflow/api", () => ({
+  getRun: () => ({ status: Promise.reject(new Error("WorkflowRunNotFoundError")) }),
 }));
+vi.mock("@/lib/checks-deps", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/checks-deps")>();
+  return {
+    citeCheckDeps: async (...args: Parameters<typeof actual.citeCheckDeps>) => {
+      const { stopped } = await actual.citeCheckDeps(...args);
+      return { ...fixtureCheckDeps(), ...(stopped ? { stopped } : {}) };
+    },
+    verifyClientFromEnv: () => ({ documentText }),
+  };
+});
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
@@ -145,6 +169,17 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     expect(words).toEqual(["Verified", "Not found"]);
   }, 60_000);
 
+  it("checks every citation, however many status reads a chat makes, and every later turn the same", async () => {
+    // A chat is not a workflow run, so nothing may read a run status for it: more than three citations in one
+    // chat (each read before every citation and model call) once made the rest come back Unchecked for good.
+    const id = await newChat();
+    const words = async (text: string) =>
+      [...of((await events(await send(id, { text, mode: "quick" }))).events, "source")].map((s) => citationStatusWord(s.citation!));
+    expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
+    expect(await words("What cases say retained control makes the grantor the owner of a trust?")).not.toContain("Unchecked");
+    expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
+  }, 60_000);
+
   it("no response body names a provider model", async () => {
     const id = await newChat();
     const bodies = [
@@ -193,6 +228,19 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     const answer = stored!.messages.find((m) => m.role === "assistant");
     expect(answer?.content).toMatchObject({ kind: "answer", final: false });
   }, 60_000);
+});
+
+describe("starting a chat when the database fails", () => {
+  it("answers 503 with fixed copy, never the error", async () => {
+    createFails = true;
+    try {
+      const res = await create();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "The chat couldn't be started. Please try again." });
+    } finally {
+      createFails = false;
+    }
+  });
 });
 
 describe("who may ask", () => {

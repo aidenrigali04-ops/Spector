@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { chatLine, chatOn, parseTurnRequest, TOO_LARGE_COPY } from "./chat-server";
+import { describe, expect, it, vi } from "vitest";
+import { chatLine, chatOn, ndjsonResponse, parseTurnRequest, TOO_LARGE_COPY } from "./chat-server";
 import { navFeatures } from "./checks-server";
 
 const json = (body: unknown) =>
@@ -91,5 +91,21 @@ describe("chatLine", () => {
   it("sends only the event's own fields", () => {
     const leaked = { type: "routed", intent: "app_question", model: "secret-model-id" } as never;
     expect(chatLine(leaked)).toBe('{"type":"routed","intent":"app_question"}\n');
+  });
+});
+
+describe("ndjsonResponse", () => {
+  it("a request already aborted when the body is made closes at once: the turn is stopped and onClose runs", async () => {
+    const left = new AbortController();
+    left.abort();
+    let ran = false;
+    async function* turn() {
+      ran = true;
+      yield { type: "final", messageId: "m" } as const;
+    }
+    const onClose = vi.fn();
+    ndjsonResponse(turn(), left.signal, onClose);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(ran).toBe(false);
   });
 });

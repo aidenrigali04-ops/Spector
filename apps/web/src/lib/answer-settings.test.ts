@@ -174,6 +174,7 @@ describe("/remember in a chat", () => {
   });
 
   it("a failed save still stores and streams a reply, so the command is never left unanswered", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { model, requests } = recorder();
     const id = await chat(dana, null);
     const ctx = (await turnContext(db, dana, id))!;
@@ -195,6 +196,10 @@ describe("/remember in a chat", () => {
     const stored = await getConversation(db, dana, id);
     expect(stored!.messages.map((x) => x.content)).toMatchObject([{ slash: "remember" }, { kind: "clarify", question: copy.REMEMBER_FAILED_COPY, slash: "remember" }]);
     expect((await listMemories(db, dana)).map((x) => x.text)).not.toContain("Never saved.");
+    // The failure is logged, without the item's text.
+    expect(log).toHaveBeenCalledWith("Remembering an item failed", "not_allowed");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Never saved");
+    log.mockRestore();
   });
 
   it("a matter memory never reaches another matter's chat", async () => {

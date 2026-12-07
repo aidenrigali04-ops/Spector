@@ -20,7 +20,12 @@ export async function POST(request: Request) {
   if (!body.success) return error(400, "The request couldn't be read.");
   const db = await localDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
-  const made = await createConversation(db, member, { matterId: body.data.matterId ?? null });
+  let made: Awaited<ReturnType<typeof createConversation>>;
+  try {
+    made = await createConversation(db, member, { matterId: body.data.matterId ?? null });
+  } catch {
+    return error(503, "The chat couldn't be started. Please try again.");
+  }
   if ("error" in made) return error(404, CHAT_NOT_FOUND_COPY);
   return Response.json({ id: made.id });
 }

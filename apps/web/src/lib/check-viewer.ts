@@ -35,6 +35,18 @@ export async function checkAccess(env: Env = process.env): Promise<CheckAccess> 
   return { kind: "visitor", viewer: visitor ? visitorViewerOf(visitor) : null };
 }
 
+/** What a check route answers (503) when who is asking can't be told: the firm database failed to open. */
+export const CHECKS_UNAVAILABLE_COPY = "Checks couldn't be opened right now. Please try again.";
+
+/** `checkAccess` for the routes: null when it throws, so the route answers 503 with fixed copy, never a bare 500. */
+export async function routeCheckAccess(env: Env = process.env): Promise<CheckAccess | null> {
+  try {
+    return await checkAccess(env);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The store filter for `access`: undefined for no filter (firm database off), null when the reader may see
  * nothing (a visitor with no cookie yet; answer empty or not found without reading the store).
