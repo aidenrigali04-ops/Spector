@@ -66,6 +66,8 @@ vi.mock("@/lib/check-store", async (importActual) => {
     checkStoreFromEnv: storeFromEnv,
     checkStoreFor: async (env: Record<string, string | undefined>) => storeFromEnv(env),
     serverCheckStore: async () => null,
+    // No firm database here (it is covered by checks-firm-routes.test.ts): nothing is opened on disk.
+    firmOwnsRun: async () => undefined,
   };
 });
 

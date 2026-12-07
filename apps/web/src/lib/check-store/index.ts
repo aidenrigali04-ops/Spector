@@ -185,7 +185,12 @@ export async function moveVisitorChecks(from: CheckStore, to: CheckStore, visito
     for (const r of batch) {
       tried.add(r.id);
       try {
-        if (!(await to.get(r.id))) {
+        const existing = await to.get(r.id);
+        if (existing) {
+          // An earlier claim added it but its result wasn't saved: save it now (a real result is never replaced).
+          const s = settlementOf(r);
+          if (s && (existing.state === "running" || isGoneRecord(existing))) await to.settle(r.id, s);
+        } else {
           await to.add({ id: r.id, documentName: r.documentName, pasted: r.pasted, mode: r.mode, startedAt: r.startedAt, ownerId: null });
           // Nothing readable after the add: the firm already held this run under someone else. Skip it.
           if (await to.get(r.id)) {
@@ -211,8 +216,11 @@ export async function firmOwnsRun(env: Env, cwd: string = process.cwd()): Promis
   try {
     db = await localDbFromEnv(env, cwd);
   } catch {
-    // Can't tell: treat every run as the firm's, so no run data is removed.
-    return async () => true;
+    // Can't tell: refuse. The local delete answers 503 and the purge keeps the row for its next pass, so a
+    // run's data is never left on disk with no row pointing at it.
+    return async () => {
+      throw new Error("The firm database couldn't be opened, so this check's run data can't be vouched for.");
+    };
   }
   return db ? (id) => checkRunExists(db, id) : undefined;
 }
