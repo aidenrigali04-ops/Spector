@@ -17,6 +17,11 @@ export interface ConflictHit {
   /** The role it plays on a matter, when it's a party to one. */
   role: PartyRole | null;
   matter: { number: string; name: string } | null;
+  /**
+   * The client or person was deleted. They're still found: a lead that went nowhere is a prospective
+   * client, and the firm owes them a conflict check like any other.
+   */
+  deleted: boolean;
 }
 
 /** A name, not a document: longer queries are cut here. */
@@ -44,6 +49,8 @@ export interface ConflictRow {
   matter_number: string | null;
   role: string | null;
   status: string | null;
+  /** Absent from checks saved before deleted records were searched. */
+  deleted?: boolean | null;
 }
 
 export function toConflictHit(h: ConflictRow): ConflictHit {
@@ -54,5 +61,6 @@ export function toConflictHit(h: ConflictRow): ConflictHit {
     status: (h.status as ClientStatus | null) ?? null,
     role: (h.role as PartyRole | null) ?? null,
     matter: h.matter_number ? { number: h.matter_number, name: h.matter_name ?? "" } : null,
+    deleted: h.deleted ?? false,
   };
 }

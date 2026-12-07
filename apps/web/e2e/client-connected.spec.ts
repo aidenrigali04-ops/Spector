@@ -9,6 +9,7 @@ import {
   deletePeopleNamed,
   expectAccessible,
   expectHydrated,
+  markClientDeleted,
   mattersOn,
   memberId,
   peopleAt,
@@ -30,12 +31,14 @@ const OTHER = "Corbin Brickworks";
 const ROLES = "Ashdown Optics";
 const MATTERS = "Kestrel Paper Co.";
 const KEYS = "Marlow Bindery";
+const GONE = "Thornbury Mills";
 const PEOPLE: [string, string][] = [
   ["Ilse", "Varga"],
   ["Tobias", "Lindqvist"],
   ["Odile", "Abernathy"],
   ["Wren", "Ashcombe"],
   ["Marit", "Solberg"],
+  ["Perrin", "Halloway"],
 ];
 
 const toasts = (page: Page) => page.getByRole("status", { name: "Notifications" });
@@ -50,7 +53,7 @@ async function openRecord(page: Page, id: string) {
 test.describe("a client's cards, as Rachel Lee", () => {
   test.use({ storageState: AUTH_STATE.rachel });
   test.afterEach(async () => {
-    for (const name of [CREATED, LINKED, OTHER, ROLES, MATTERS, KEYS]) await deleteClientsNamed(name);
+    for (const name of [CREATED, LINKED, OTHER, ROLES, MATTERS, KEYS, GONE]) await deleteClientsNamed(name);
     for (const [first, last] of PEOPLE) await deletePeopleNamed(first, last);
   });
 
@@ -130,6 +133,32 @@ test.describe("a client's cards, as Rachel Lee", () => {
     await expect(peopleCard(page).getByRole("listitem").filter({ hasText: "Tobias Lindqvist" })).toBeVisible();
     expect(await personRow(tobias)).toMatchObject({ client_id: id, client_roles: [] });
     expect(await personRow(odile)).toMatchObject({ client_id: other });
+  });
+
+  test("someone whose client was deleted is found and added, and no message names the deleted client", async ({ page }) => {
+    const id = await createTestClient(LINKED);
+    const gone = await createTestClient(GONE);
+    const perrin = await addPerson(gone, "Perrin", "Halloway", { email: "perrin@halloway.example", title: "Buyer" });
+    await markClientDeleted(gone, "rachel.lee@haleortiz.example");
+    await openRecord(page, id);
+    await peopleCard(page).getByRole("button", { name: "Add person" }).click();
+    const sheet = page.getByRole("dialog", { name: "Add person" });
+
+    // People lists them at no client, so they're pointed to like anyone there.
+    await sheet.getByRole("textbox", { name: "First name" }).fill("Perrin");
+    const email = sheet.getByRole("textbox", { name: "Email" });
+    await email.fill("Perrin@Halloway.example");
+    await sheet.getByRole("button", { name: "Create person" }).click();
+    await expect(email).toHaveAccessibleDescription("Perrin Halloway is already in People with this email. Find them above to add them.");
+
+    await sheet.getByRole("searchbox", { name: "Find someone in People" }).fill("halloway");
+    const found = sheet.getByRole("listitem").filter({ hasText: "Perrin Halloway" });
+    await expect(found).toContainText("Buyer");
+    await found.getByRole("button", { name: "Add Perrin Halloway" }).click();
+    await expect(toasts(page).getByText("Person added")).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+    await expect(peopleCard(page).getByRole("listitem").filter({ hasText: "Perrin Halloway" })).toBeVisible();
+    expect(await personRow(perrin)).toMatchObject({ client_id: id, client_roles: [] });
   });
 
   test("a contact's roles change from the card, and Remove takes them off with Undo", async ({ page }) => {

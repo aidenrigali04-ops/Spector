@@ -36,6 +36,15 @@ export type Logged = Extract<TimelineItem, { kind: ActivityKind }>;
 export const isLogged = (item: TimelineItem): item is Logged => item.kind === "note" || item.kind === "call" || item.kind === "meeting";
 
 const WHAT: Record<ActivityKind, string> = { note: "Note", call: "Call", meeting: "Meeting" };
+
+/** A server action's answer; when the request itself fails (offline, or the server erred), `failed` says so. */
+async function answer(work: () => Promise<{ ok: true } | { ok: false; message: string }>, failed: string) {
+  try {
+    return await work();
+  } catch {
+    return { ok: false as const, message: failed };
+  }
+}
 const TITLE: Record<ActivityKind, [create: string, edit: string]> = {
   note: ["Create note", "Edit note"],
   call: ["Log call", "Edit call"],
@@ -133,13 +142,13 @@ export function ActivityProvider({
       setOpened({ kind: item.kind, item });
     },
     pin: async (item) => {
-      const result = await pinNote(target, item.id);
+      const result = await answer(() => pinNote(target, item.id), "Couldn't pin the note. Try again.");
       if (!result.ok) return notify(result.message, { tone: "danger" });
       notify("Note pinned");
       onChanged();
     },
     unpin: async () => {
-      const result = await unpinNote(target);
+      const result = await answer(() => unpinNote(target), "Couldn't unpin the note. Try again.");
       if (!result.ok) return notify(result.message, { tone: "danger" });
       notify("Note unpinned");
       onChanged();
@@ -149,7 +158,7 @@ export function ActivityProvider({
       // The keyboard stays in the list the card was in, rather than falling to the page.
       from?.closest<HTMLElement>("[data-timeline-root]")?.focus();
       hide(key, true);
-      const result = await deleteActivity(item.id);
+      const result = await answer(() => deleteActivity(item.id), `Couldn't delete the ${WHAT[item.kind].toLowerCase()}. Try again.`);
       if (!result.ok) {
         hide(key, false);
         return notify(result.message, { tone: "danger" });

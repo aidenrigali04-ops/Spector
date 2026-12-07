@@ -7,7 +7,7 @@ import { OPPOSED, PARTY_ROLE, STATUS_WORD } from "./record-parts";
 
 /*
  * A conflict search's hits, as Create client lists them and a rename shows them: who, and what
- * they are to the firm. Someone on the other side of a matter is marked.
+ * they are to the firm. Someone on the other side of a matter is marked, and a deleted record says so.
  */
 
 const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
@@ -17,10 +17,12 @@ const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
 };
 
 function describe(hit: ConflictHit): string {
-  if (hit.role && hit.matter)
-    return `${PARTY_ROLE[hit.role]} on ${hit.matter.name} (${hit.matter.number})`;
-  if (hit.kind === "client" && hit.status) return STATUS_WORD[hit.status];
-  return "Contact";
+  const onMatter = hit.role && hit.matter ? `${PARTY_ROLE[hit.role]} on ${hit.matter.name} (${hit.matter.number})` : null;
+  const what = hit.kind === "client" ? (hit.status ? STATUS_WORD[hit.status] : "Client") : "Contact";
+  if (!hit.deleted) return onMatter ?? what;
+  // A deleted record is still a possible conflict; it's named as deleted so no one takes it for a live one.
+  const deleted = `Deleted ${what.toLowerCase()}`;
+  return onMatter ? `${deleted}, ${onMatter.charAt(0).toLowerCase()}${onMatter.slice(1)}` : deleted;
 }
 
 /** One name the conflict search found, and why it may matter. Opposing roles are marked. */

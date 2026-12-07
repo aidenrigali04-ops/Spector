@@ -55,28 +55,47 @@ export async function clientsNamed(name: string): Promise<{ id: string; status: 
  * Only for names no seed uses.
  */
 export async function deleteClientsNamed(name: string): Promise<void> {
-  const db = admin();
-  const { data, error } = await db.from("clients").select("id").eq("name", name);
+  const { data, error } = await admin().from("clients").select("id").eq("name", name);
   if (error) throw error;
-  const ids = data.map((c) => c.id);
+  await deleteClients(data.map((c) => c.id));
+}
+
+/** Removes the clients a bulk test made (addClientsWithTasks): every one named `prefix` and a number. */
+export async function deleteClientsNamedLike(prefix: string): Promise<void> {
+  const { data, error } = await admin().from("clients").select("id").like("name", `${prefix} %`);
+  if (error) throw error;
+  await deleteClients(data.map((c) => c.id));
+}
+
+/** Ids go in the address, which the gateway caps at a few kilobytes: 100 at a time stays under 4. */
+const inBatches = <T>(ids: T[], size = 100): T[][] => Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, (i + 1) * size));
+
+async function deleteClients(ids: string[]): Promise<void> {
   if (!ids.length) return;
-  const people = must(await db.from("people").select("id").in("client_id", ids)).map((p) => p.id);
-  const matters = must(await db.from("matters").select("id").in("client_id", ids)).map((m) => m.id);
-  const steps = [
-    () => db.from("record_pins").delete().in("record_id", [...ids, ...people, ...matters]),
-    () => db.from("follows").delete().in("record_id", [...ids, ...people]),
-    () => db.from("activities").delete().in("client_id", ids),
-    () => db.from("tasks").delete().in("client_id", ids),
-    () => db.from("matter_parties").delete().in("matter_id", matters),
+  const db = admin();
+  const people: string[] = [];
+  const matters: string[] = [];
+  for (const batch of inBatches(ids)) {
+    people.push(...must(await db.from("people").select("id").in("client_id", batch)).map((p) => p.id));
+    matters.push(...must(await db.from("matters").select("id").in("client_id", batch)).map((m) => m.id));
+  }
+  const steps: [table: string, column: string, values: string[]][] = [
+    ["record_pins", "record_id", [...ids, ...people, ...matters]],
+    ["follows", "record_id", [...ids, ...people]],
+    ["activities", "client_id", ids],
+    ["tasks", "client_id", ids],
+    ["matter_parties", "matter_id", matters],
     // Where the client is a party on another client's matter.
-    () => db.from("matter_parties").delete().in("client_id", ids),
-    () => db.from("people").delete().in("client_id", ids),
-    () => db.from("matters").delete().in("client_id", ids),
-    () => db.from("clients").delete().in("id", ids),
+    ["matter_parties", "client_id", ids],
+    ["people", "client_id", ids],
+    ["matters", "client_id", ids],
+    ["clients", "id", ids],
   ];
-  for (const step of steps) {
-    const result = await step();
-    if (result.error) throw result.error;
+  for (const [table, column, values] of steps) {
+    for (const batch of inBatches(values)) {
+      const result = await db.from(table).delete().in(column, batch);
+      if (result.error) throw result.error;
+    }
   }
 }
 
@@ -219,6 +238,31 @@ export async function addMatter(clientId: string, number: string, name: string):
       .select("id"),
   );
   return rows[0]!.id;
+}
+
+/**
+ * `count` clients at Hale & Ortiz named "<prefix> 001" and on, made in one go, each with one open
+ * task with no due date ("Review <name>") assigned to `assignee`. Remove them with
+ * deleteClientsNamedLike. Returns their ids in name order.
+ */
+export async function addClientsWithTasks(prefix: string, count: number, assignee: string): Promise<string[]> {
+  const [workspace_id, owner, to] = await Promise.all([firmId(), memberId(FIRMS["Hale & Ortiz LLP"]), memberId(assignee)]);
+  const names = Array.from({ length: count }, (_, i) => `${prefix} ${String(i + 1).padStart(3, "0")}`);
+  const made = must(
+    await admin()
+      .from("clients")
+      .insert(names.map((name) => ({ workspace_id, kind: "organization", name, status: "client", created_by: owner, responsible_id: owner })))
+      .select("id, name"),
+  );
+  const byName = new Map(made.map((c) => [c.name as string, c.id as string]));
+  const ids = names.map((name) => byName.get(name)!);
+  must(
+    await admin()
+      .from("tasks")
+      .insert(ids.map((client_id, i) => ({ workspace_id, client_id, title: `Review ${names[i]}`, due_at: null, assignee_id: to, created_by: to })))
+      .select("id"),
+  );
+  return ids;
 }
 
 /** Everything logged on a client, oldest first, deleted ones included: to check what a test saved. */

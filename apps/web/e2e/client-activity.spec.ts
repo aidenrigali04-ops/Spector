@@ -25,6 +25,7 @@ const PREVIEWED = "Quillstone Partners";
 const PINNED = "Redwater Bakery";
 const DELETED = "Saltmarsh Co";
 const DRAFTED = "Brambleton LLC";
+const KEPT = "Larchmont Saddlery";
 
 const toasts = (page: Page) => page.getByRole("status", { name: "Notifications" });
 
@@ -44,7 +45,7 @@ const menuOf = (scope: Locator, text: string) => scope.getByRole("article").filt
 test.describe("logging activity, as Rachel Lee", () => {
   test.use({ storageState: AUTH_STATE.rachel });
   test.afterEach(async () => {
-    for (const name of [NOTED, PREVIEWED, PINNED, DELETED, DRAFTED]) await deleteClientsNamed(name);
+    for (const name of [NOTED, PREVIEWED, PINNED, DELETED, DRAFTED, KEPT]) await deleteClientsNamed(name);
   });
 
   test("a note with an @mention is created from the record and leads the timeline", async ({ page }) => {
@@ -195,6 +196,39 @@ test.describe("logging activity, as Rachel Lee", () => {
       ["Note 1 by rachel.lee", false],
       ["Note 2 by rachel.lee", true],
     ]);
+  });
+
+  test("a note stays as it was when deleting, pinning or unpinning it fails, and the page says so", async ({ page }) => {
+    const id = await createTestClient(KEPT);
+    await addNotes(id, 2, "rachel.lee@haleortiz.example", new Date(Date.now() - 60_000));
+    await openRecord(page, id);
+    const activities = await openActivities(page);
+    const cards = activities.getByRole("article");
+    await menuOf(activities, "Note 2").click();
+    await page.getByRole("menuitem", { name: "Pin to top" }).click();
+    await expect(toasts(page).getByText("Note pinned")).toBeVisible();
+    await expect(cards).toHaveText([/Note 2 by rachel/, /Note 1 by rachel/]);
+
+    // From here the server doesn't answer, as when the connection drops.
+    await page.route(
+      (url) => url.pathname === `/clients/${id}`,
+      (route) => (route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 500, body: "" }) : route.continue()),
+    );
+    await menuOf(activities, "Note 1").click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(toasts(page).getByText("Couldn't delete the note. Try again.")).toBeVisible();
+    await expect(cards).toHaveText([/Note 2 by rachel/, /Note 1 by rachel/]);
+
+    await menuOf(activities, "Note 1").click();
+    await page.getByRole("menuitem", { name: "Pin to top" }).click();
+    await expect(toasts(page).getByText("Couldn't pin the note. Try again.")).toBeVisible();
+
+    await menuOf(activities, "Note 2").click();
+    await page.getByRole("menuitem", { name: "Unpin" }).click();
+    await expect(toasts(page).getByText("Couldn't unpin the note. Try again.")).toBeVisible();
+    await expect(cards).toHaveText([/Note 2 by rachel/, /Note 1 by rachel/]);
+    await expect(cards.first()).toContainText("Pinned");
+    expect((await activitiesOn(id)).map((a) => a.deleted_at)).toEqual([null, null]);
   });
 
   test("Esc closes a sheet without saving, and the sheets pass axe", async ({ page }) => {

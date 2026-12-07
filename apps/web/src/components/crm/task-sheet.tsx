@@ -115,7 +115,12 @@ export function TaskProvider({
       // The keyboard stays in the list the task was in, rather than falling to the page.
       from?.closest<HTMLElement>("[data-tasks-root]")?.focus();
       hide(task.id, true);
-      const result = await deleteTask(task.id);
+      let result: Awaited<ReturnType<typeof deleteTask>>;
+      try {
+        result = await deleteTask(task.id);
+      } catch {
+        result = { ok: false, message: "Couldn't delete the task. Try again." };
+      }
       if (!result.ok) {
         hide(task.id, false);
         return notify(result.message, { tone: "danger" });

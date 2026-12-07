@@ -22,14 +22,18 @@ export interface MyTask {
 /** How many completed tasks My tasks shows: the latest. */
 const DONE_LIMIT = 100;
 
-const unique = (ids: (string | null)[]) => [...new Set(ids.filter((id): id is string => id !== null))];
+/** Ids go in the address, which servers cap at a few kilobytes: 100 at a time stays under 4. */
+const ID_BATCH = 100;
 
 /** Open tasks soonest due first (no due date last); completed ones latest first. */
 export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[]> => {
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
+  // The client and matter come with each task, however many clients the tasks are on.
   const base = supabase
     .from("tasks")
-    .select("id, title, notes, due_at, remind_at, completed_at, client_id, matter_id")
+    .select(
+      "id, title, notes, due_at, remind_at, completed_at, client_id, client:clients!tasks_client_id_workspace_id_fkey(id, name, deleted_at), matter:matters!tasks_matter_id_workspace_id_fkey(id, number, name)",
+    )
     .eq("workspace_id", viewer.firm.id)
     .eq("assignee_id", viewer.id)
     .is("deleted_at", null);
@@ -38,19 +42,8 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
     : base.not("completed_at", "is", null).order("completed_at", { ascending: false }).limit(DONE_LIMIT));
   if (error) throw error;
 
-  const clientIds = unique(data.map((t) => t.client_id));
-  const matterIds = unique(data.map((t) => t.matter_id));
-  const [clients, matters] = await Promise.all([
-    clientIds.length ? supabase.from("clients").select("id, name").in("id", clientIds).is("deleted_at", null) : null,
-    matterIds.length ? supabase.from("matters").select("id, number, name").in("id", matterIds) : null,
-  ]);
-  if (clients?.error) throw clients.error;
-  if (matters?.error) throw matters.error;
-  const client = new Map((clients?.data ?? []).map((c) => [c.id, c]));
-  const matter = new Map((matters?.data ?? []).map((m) => [m.id, m]));
-
   return data
-    .filter((t) => t.client_id === null || client.has(t.client_id))
+    .filter((t) => t.client_id === null || (t.client !== null && t.client.deleted_at === null))
     .map((t) => ({
       id: t.id,
       title: t.title,
@@ -58,8 +51,8 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
       dueAt: t.due_at,
       remindAt: t.remind_at,
       completedAt: t.completed_at,
-      client: t.client_id ? client.get(t.client_id)! : null,
-      matter: t.matter_id ? (matter.get(t.matter_id) ?? null) : null,
+      client: t.client ? { id: t.client.id, name: t.client.name } : null,
+      matter: t.matter ? { id: t.matter.id, number: t.matter.number, name: t.matter.name } : null,
     }));
 });
 
@@ -67,14 +60,15 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
 export async function mattersByClient(clientIds: string[]): Promise<Record<string, { id: string; number: string; name: string }[]>> {
   if (!clientIds.length) return {};
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("matters")
-    .select("id, number, name, client_id")
-    .eq("workspace_id", viewer.firm.id)
-    .in("client_id", clientIds)
-    .order("number");
-  if (error) throw error;
+  const batches = Array.from({ length: Math.ceil(clientIds.length / ID_BATCH) }, (_, i) => clientIds.slice(i * ID_BATCH, (i + 1) * ID_BATCH));
+  const read = await Promise.all(
+    batches.map((ids) => supabase.from("matters").select("id, number, name, client_id").eq("workspace_id", viewer.firm.id).in("client_id", ids).order("number")),
+  );
+  // A client is in one batch, so each one's matters stay in number order.
   const out: Record<string, { id: string; number: string; name: string }[]> = {};
-  for (const m of data) (out[m.client_id] ??= []).push({ id: m.id, number: m.number, name: m.name });
+  for (const { data, error } of read) {
+    if (error) throw error;
+    for (const m of data) (out[m.client_id] ??= []).push({ id: m.id, number: m.number, name: m.name });
+  }
   return out;
 }

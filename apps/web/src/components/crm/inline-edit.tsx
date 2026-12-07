@@ -31,6 +31,8 @@ export interface Changed {
 export interface InlineSave {
   /** What the property shows: the saved value, or the one being saved. */
   shown: PropertyValue;
+  /** What an editor opens with: after a failed save, the change that wasn't saved; else what's shown. */
+  draft: PropertyValue;
   state: SaveState;
   start: () => void;
   /** Ends the edit unsaved; the keyboard goes back to the property's edit button. */
@@ -82,13 +84,19 @@ export function useInlineSave({
     setStateNow(next);
   };
   const [shown, setShown] = useState<PropertyValue>(value);
-  // What the person saw: the save only goes through while the property still holds it.
-  const [base, setBase] = useState<PropertyValue>(value);
   const [error, setError] = useState<string | null>(null);
   const [failure, setFailure] = useState<InlineSave["failure"]>(null);
   const [changed, setChanged] = useState<Changed | null>(null);
   const [conflicts, setConflicts] = useState<ConflictHit[] | null>(null);
-  const mine = useRef<PropertyValue>(null);
+  // The change that wasn't saved, for an editor to reopen with. Esc lets it go.
+  const [unsaved, setUnsaved] = useState<{ value: PropertyValue } | null>(null);
+  // The change last sent, and what the person saw when they made it: the save only goes through
+  // while the property still holds that. Retry sends both again, and an edit reopened after a failed
+  // save carries the change on, so a value someone saved since is never overwritten unseen, even
+  // once a re-read has put it on screen.
+  const attempt = useRef<{ next: PropertyValue; expected: PropertyValue }>({ next: value, expected: value });
+  // What the open edit is checked against: what the person saw as it began.
+  const editBase = useRef<PropertyValue>(value);
   const timer = useRef<number | undefined>(undefined);
   const refocus = useRef(false);
 
@@ -97,10 +105,7 @@ export function useInlineSave({
   const [given, setGiven] = useState<PropertyValue>(value);
   if (!same(given, value)) {
     setGiven(value);
-    if (state !== "editing" && state !== "saving") {
-      setShown(value);
-      setBase(value);
-    }
+    if (state !== "editing" && state !== "saving") setShown(value);
   }
 
   // After an edit ends from the keyboard, the keyboard goes back to the property.
@@ -113,11 +118,14 @@ export function useInlineSave({
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const send = async (next: PropertyValue, expected: PropertyValue) => {
+    // What the property showed before: it shows that again if the save fails.
+    const before = shown;
     window.clearTimeout(timer.current);
-    mine.current = next;
+    attempt.current = { next, expected };
     setError(null);
     setFailure(null);
     setChanged(null);
+    setUnsaved(null);
     setShown(next);
     setState("saving");
 
@@ -131,7 +139,6 @@ export function useInlineSave({
 
     if (result.ok) {
       setShown(result.value);
-      setBase(result.value);
       setConflicts(result.conflicts?.length ? result.conflicts : null);
       setState("saved");
       onSaved?.();
@@ -140,12 +147,12 @@ export function useInlineSave({
       }, SAVED_MS);
     } else if (result.reason === "changed") {
       setShown(result.value);
-      setBase(result.value);
       setChanged({ by: result.by, at: result.at, seen: new Date().toISOString(), theirs: result.value, mine: next });
       setState("changed");
       onSaved?.();
     } else {
-      setShown(expected);
+      setShown(before);
+      setUnsaved({ value: next });
       setFailure(
         result.reason === "failed"
           ? { message: "Couldn't save.", retry: true }
@@ -157,10 +164,14 @@ export function useInlineSave({
 
   return {
     shown,
+    draft: unsaved ? unsaved.value : shown,
     state,
     start: () => {
       if (current.current === "saving" || current.current === "editing") return;
       window.clearTimeout(timer.current);
+      // Reopened after a failed save, the edit carries that change on; otherwise it starts from
+      // what the property shows.
+      editBase.current = current.current === "failed" && unsaved ? attempt.current.expected : shown;
       setError(null);
       setFailure(null);
       setChanged(null);
@@ -170,6 +181,7 @@ export function useInlineSave({
       if (current.current !== "editing") return;
       refocus.current = true;
       setError(null);
+      setUnsaved(null);
       setState("idle");
     },
     save: (next, returnFocus) => {
@@ -180,17 +192,20 @@ export function useInlineSave({
         return false;
       }
       refocus.current = returnFocus;
-      if (same(checked.value, base)) {
+      // Nothing to change from what's on screen.
+      if (same(checked.value, shown)) {
         setError(null);
+        setUnsaved(null);
         setState("idle");
         return true;
       }
-      void send(checked.value, base);
+      void send(checked.value, editBase.current);
       return true;
     },
-    retry: () => void send(mine.current, base),
+    retry: () => void send(attempt.current.next, attempt.current.expected),
+    // Checked against their change as the note shows it: one made since is shown before mine goes over it.
     saveMine: () => {
-      if (changed) void send(changed.mine, base);
+      if (changed) void send(changed.mine, changed.theirs);
     },
     keepTheirs: () => {
       setChanged(null);

@@ -16,6 +16,30 @@ const card = (page: Page, name: string) => page.getByRole("region", { name: new 
 /** A property's value: the dd beside its label. */
 const field = (scope: Locator, label: string) => scope.locator(`dt:text-is("${label}") + dd`);
 
+/** Saves made on the record fail, as if the server were down, until the returned function is called. */
+async function failSaves(page: Page, id: string): Promise<() => Promise<void>> {
+  const isAction = (url: URL) => url.pathname === `/clients/${id}`;
+  await page.route(isAction, (route) =>
+    route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 500, body: "" }) : route.continue(),
+  );
+  return () => page.unroute(isAction);
+}
+
+/** The next save made on the record, answered in full. */
+async function nextSave(page: Page, id: string, act: () => Promise<void>) {
+  const answered = page.waitForResponse((r) => new URL(r.url()).pathname === `/clients/${id}` && r.request().method() === "POST" && !!r.request().headers()["next-action"]);
+  await act();
+  await (await answered).finished();
+}
+
+/** Saves Industry, which reads the record again: the rest of the page follows what's saved. */
+async function saveIndustry(page: Page, about: Locator, value: string) {
+  await about.getByRole("button", { name: "Edit Industry" }).click();
+  await about.getByRole("textbox", { name: "Industry" }).fill(value);
+  await page.keyboard.press("Enter");
+  await expect(field(about, "Industry")).toHaveText(value);
+}
+
 async function openRecord(page: Page, id: string) {
   await page.goto(`/clients/${id}`);
   const about = card(page, "About this client");
@@ -184,6 +208,97 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await expect(field(about, "Practice area")).toHaveText("Real estate");
     await expect(about.getByRole("alert")).toHaveCount(0);
     await expect.poll(() => clientValues(id)).toMatchObject({ practice_area: "Real estate" });
+  });
+
+  test("Retry and Use mine never save over a change that arrived after the failed save", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+    const marcus = await asMember("marcus.ortiz@haleortiz.example");
+
+    const allow = await failSaves(page, id);
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await about.getByRole("combobox", { name: "Practice area" }).fill("Real estate");
+    await page.keyboard.press("Enter");
+    await expect(about.getByRole("alert")).toContainText("Couldn't save.");
+    await allow();
+
+    // Marcus saves, and another save reads the record again: the field shows his value.
+    await marcus.rpc("update_property", { target_object: "client", target_id: id, property: "practice_area", expected: "Commercial", value: "Employment" });
+    await saveIndustry(page, about, "Logistics");
+    await expect(field(about, "Practice area")).toHaveText("Employment");
+
+    // Retry sends Rachel's change against what she saw when she made it, so his is shown, not overwritten.
+    const note = about.getByRole("alert");
+    await note.getByRole("button", { name: "Retry" }).click();
+    await expect(note).toContainText("Marcus Ortiz changed Practice area");
+    await expect(note).toContainText("Your change, Real estate, wasn't saved.");
+    expect(await clientValues(id)).toMatchObject({ practice_area: "Employment" });
+
+    // He changes it again while the note is up: Use mine is refused once more, so that change is seen too.
+    await marcus.rpc("update_property", { target_object: "client", target_id: id, property: "practice_area", expected: "Employment", value: "Litigation" });
+    await saveIndustry(page, about, "Shipping");
+    await expect(field(about, "Practice area")).toHaveText("Litigation");
+    await nextSave(page, id, () => note.getByRole("button", { name: "Use mine" }).click());
+    await expect(field(about, "Practice area")).toHaveText("Litigation");
+    await expect(note).toContainText("Your change, Real estate, wasn't saved.");
+    expect(await clientValues(id)).toMatchObject({ practice_area: "Litigation" });
+
+    // Now that Rachel has seen it, Use mine saves hers.
+    await note.getByRole("button", { name: "Use mine" }).click();
+    await expect(field(about, "Practice area")).toHaveText("Real estate");
+    await expect(about.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => clientValues(id)).toMatchObject({ practice_area: "Real estate" });
+  });
+
+  test("a field whose save failed reopens with the change that wasn't saved, still checked against what was seen", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+    const practice = about.getByRole("combobox", { name: "Practice area" });
+
+    let allow = await failSaves(page, id);
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await practice.fill("Real estate");
+    await practice.press("Enter");
+    await expect(about.getByRole("alert")).toContainText("Couldn't save.");
+    await expect(field(about, "Practice area")).toHaveText("Commercial");
+
+    // Reopened, the field has what was typed. Esc lets it go, as it puts any edit back.
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await expect(practice).toHaveValue("Real estate");
+    await practice.press("Escape");
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await expect(practice).toHaveValue("Commercial");
+    await practice.fill("Litigation");
+    await practice.press("Enter");
+    await expect(about.getByRole("alert")).toContainText("Couldn't save.");
+    await allow();
+
+    // Marcus saves meanwhile and the record is read again. Rachel's change, reopened and saved, is
+    // checked against what she saw when she made it: his is shown, not overwritten.
+    const marcus = await asMember("marcus.ortiz@haleortiz.example");
+    await marcus.rpc("update_property", { target_object: "client", target_id: id, property: "practice_area", expected: "Commercial", value: "Employment" });
+    await saveIndustry(page, about, "Logistics");
+    await expect(field(about, "Practice area")).toHaveText("Employment");
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await expect(practice).toHaveValue("Litigation");
+    await practice.press("Enter");
+    const note = about.getByRole("alert");
+    await expect(note).toContainText("Marcus Ortiz changed Practice area");
+    await expect(note).toContainText("Your change, Litigation, wasn't saved.");
+    expect(await clientValues(id)).toMatchObject({ practice_area: "Employment" });
+
+    // A new name typed in the header comes back the same way.
+    allow = await failSaves(page, id);
+    await page.getByRole("button", { name: "Edit name" }).click();
+    const name = page.getByRole("textbox", { name: "Name" });
+    await name.fill(RENAMED);
+    await name.press("Enter");
+    await expect(page.getByRole("alert").filter({ hasText: "Couldn't save." })).toBeVisible();
+    await page.getByRole("button", { name: "Edit name" }).click();
+    await expect(name).toHaveValue(RENAMED);
+    await name.press("Escape");
+    await allow();
+    expect(await clientValues(id)).toMatchObject({ name: RECORD });
   });
 
   test("the tab keeps its title while saves refresh the record", async ({ page }) => {

@@ -516,7 +516,8 @@ describe("conflict search", () => {
     expect(await search("PEMBERTON")).toContainEqual(expect.objectContaining({ kind: "client", status: "former" }));
     expect(await search("greer")).toContainEqual(expect.objectContaining({ kind: "client", name: "Helen Greer", status: "client" }));
     expect(await search("alvarez")).toContainEqual(expect.objectContaining({ name: "José Álvarez" }));
-    expect(await search("removed")).toEqual([]);
+    // A deleted client is still found: it may be a prospective client (record.test.ts checks it's marked deleted).
+    expect(await search("removed")).toEqual([{ kind: "client", name: "Removed Holdings LLC", matter_number: null, role: null, status: "client" }]);
   });
 
   it("needs two characters, and treats % and _ as text", async () => {

@@ -1774,6 +1774,7 @@ export type Database = {
       conflict_search: {
         Args: { q: string; ws: string }
         Returns: {
+          deleted: boolean
           kind: string
           matter_id: string
           matter_name: string

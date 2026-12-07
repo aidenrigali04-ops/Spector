@@ -1,6 +1,18 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { zonedParts, zonedTime } from "@specter/core";
-import { addMatter, addTask, AUTH_STATE, createTestClient, deleteClientsNamed, expectAccessible, expectHydrated, memberId, tasksOn } from "./support";
+import {
+  addClientsWithTasks,
+  addMatter,
+  addTask,
+  AUTH_STATE,
+  createTestClient,
+  deleteClientsNamed,
+  deleteClientsNamedLike,
+  expectAccessible,
+  expectHydrated,
+  memberId,
+  tasksOn,
+} from "./support";
 
 /*
  * Tasks, as in HubSpot: created from a client's record, checked off in Upcoming, and worked through
@@ -19,6 +31,8 @@ const ZONED = "Pinecrest Dairy";
 const EDITED = "Thornbury Glass";
 const LAID_OUT = "Brambleton Press";
 const WRAPPED = "Quillfield Mills";
+const KEPT = "Wickham Sailcloth";
+const MANY = "Bulkhead Freight";
 
 const DAY = 86_400_000;
 
@@ -47,7 +61,8 @@ const upcomingRow = (page: Page, title: string) => page.getByRole("region", { na
 test.describe("tasks, as Rachel Lee", () => {
   test.use({ storageState: AUTH_STATE.rachel });
   test.afterEach(async () => {
-    for (const name of [CREATED, CHECKED, ASSIGNED, ZONED, EDITED, LAID_OUT, WRAPPED]) await deleteClientsNamed(name);
+    for (const name of [CREATED, CHECKED, ASSIGNED, ZONED, EDITED, LAID_OUT, WRAPPED, KEPT]) await deleteClientsNamed(name);
+    await deleteClientsNamedLike(MANY);
   });
 
   test("a task created from the record shows in Upcoming and in My tasks", async ({ page }) => {
@@ -251,6 +266,35 @@ test.describe("tasks, as Rachel Lee", () => {
     await expect(row).toHaveCount(0);
     await toasts(page).getByRole("button", { name: "Undo" }).click();
     await expect(toasts(page).getByText("Task restored")).toBeVisible();
+    await expect(row).toBeVisible();
+    expect((await tasksOn(id))[0]!.deleted_at).toBeNull();
+  });
+
+  test("My tasks lists open tasks on hundreds of clients, and offers each one's matters", async ({ page }) => {
+    const ids = await addClientsWithTasks(MANY, 260, "rachel.lee@haleortiz.example");
+    await addMatter(ids[259]!, "9260.001", "Warehouse lease");
+    await page.goto("/clients/tasks");
+    const last = page.getByRole("button", { name: `Review ${MANY} 260`, exact: true });
+    await expectHydrated(last);
+    await last.click();
+    const sheet = page.getByRole("dialog", { name: "Edit task" });
+    await choose(page, sheet.getByRole("combobox", { name: "About" }), "9260.001 Warehouse lease");
+  });
+
+  test("a task stays when deleting it fails, and the page says so", async ({ page }) => {
+    const id = await createTestClient(KEPT);
+    await addTask(id, { title: "File the annual report", dueAt: firmTime(1, "09:00", NY) });
+    await openRecord(page, id);
+    // The server doesn't answer, as when the connection drops.
+    await page.route(
+      (url) => url.pathname === `/clients/${id}`,
+      (route) => (route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 500, body: "" }) : route.continue()),
+    );
+    const row = upcomingRow(page, "File the annual report");
+    await row.hover();
+    await row.getByRole("button", { name: "Task actions" }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(toasts(page).getByText("Couldn't delete the task. Try again.")).toBeVisible();
     await expect(row).toBeVisible();
     expect((await tasksOn(id))[0]!.deleted_at).toBeNull();
   });

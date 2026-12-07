@@ -281,6 +281,155 @@ describe("delete and restore", () => {
     });
     expect(restored.deleted_at).toBeNull();
   });
+
+  it("a deleted client or person stays in conflict searches, marked deleted, so a prospective client is never missed", async () => {
+    const lead = await newClient("Marrowfinch Tailoring");
+    await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [lead, RACHEL]);
+    const contact = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Teodor', 'Marrowfinch', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    await db.query("update public.people set deleted_at = now(), deleted_by = $2 where id = $1", [contact, RACHEL]);
+
+    const hits = await asUser(db, PRIYA, async (tx) =>
+      (await tx.query<{ h: Record<string, unknown> }>("select to_jsonb(h) as h from public.conflict_search('Marrowfinch', $1) h", [firm])).rows.map((r) => r.h),
+    );
+    expect(hits).toContainEqual(expect.objectContaining({ kind: "client", record_id: lead, status: "lead", deleted: true }));
+    expect(hits).toContainEqual(expect.objectContaining({ kind: "person", record_id: contact, deleted: true }));
+
+    // A live client's hit says it isn't deleted.
+    const acmeHits = await asUser(db, PRIYA, async (tx) =>
+      (await tx.query<{ h: Record<string, unknown> }>("select to_jsonb(h) as h from public.conflict_search('Acme', $1) h", [firm])).rows.map((r) => r.h),
+    );
+    expect(acmeHits).toContainEqual(expect.objectContaining({ kind: "client", record_id: acme, matter_id: null, deleted: false }));
+  });
+});
+
+describe("guards against writes the app never makes", () => {
+  it("a member can't hard-delete a client, person, matter, party, activity or task", async () => {
+    const lead = await newClient("Tidewater Kites");
+    const person = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Ines', 'Varga', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    const matter = await id(
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
+       values ($1, $2, '1099.001', 'Kite patent', 'intake', $3, $3) returning id`,
+      [firm, lead, RACHEL],
+    );
+    const party = await id(
+      "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Gale Force Kites LLC', $3) returning id",
+      [firm, matter, RACHEL],
+    );
+    const activity = await id(
+      "insert into public.activities (workspace_id, kind, client_id, body, created_by) values ($1, 'note', $2, 'Asked about the patent', $3) returning id",
+      [firm, lead, RACHEL],
+    );
+    const task = await id(
+      "insert into public.tasks (workspace_id, title, assignee_id, client_id, created_by) values ($1, 'Send the intake form', $2, $3, $2) returning id",
+      [firm, RACHEL, lead],
+    );
+
+    // Rachel owns the firm and wrote every one of these; none of them can be removed for good from the app's side.
+    const rows = [
+      ["activities", activity],
+      ["tasks", task],
+      ["matter_parties", party],
+      ["matters", matter],
+      ["people", person],
+      ["clients", lead],
+    ] as const;
+    for (const [table, rowId] of rows) {
+      await expect(
+        asUser(db, RACHEL, (tx) => tx.query(`delete from public.${table} where id = $1`, [rowId])),
+        table,
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    for (const [table, rowId] of rows) {
+      expect((await db.query(`select 1 from public.${table} where id = $1`, [rowId])).rows, table).toHaveLength(1);
+    }
+  });
+
+  it("a member's delete is dated by the database, and can't be moved", async () => {
+    const lead = await newClient("Copperline Signs");
+    // Dated 91 days back by the member: the database dates it now, so it can still be restored.
+    await db.transaction(async (tx) => {
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [MARCUS]);
+      await tx.query("update public.clients set deleted_at = now() - interval '91 days' where id = $1", [lead]);
+    });
+    const stored = await one<{ fresh: boolean; by: string }>(
+      "select deleted_at > now() - interval '1 minute' as fresh, deleted_by as by from public.clients where id = $1",
+      [lead],
+    );
+    expect(stored).toEqual({ fresh: true, by: MARCUS });
+
+    // Moving the date of a delete, back or forward, is refused.
+    for (const when of ["now() - interval '91 days'", "now() + interval '1 year'"]) {
+      await expect(
+        asUser(db, MARCUS, (tx) => tx.query(`update public.clients set deleted_at = ${when} where id = $1`, [lead])),
+        when,
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+    const person = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Pell', 'Arden', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    await db.query("update public.people set deleted_at = now(), deleted_by = $2 where id = $1", [person, RACHEL]);
+    await expect(
+      asUser(db, RACHEL, (tx) => tx.query("update public.people set deleted_at = now() - interval '200 days' where id = $1", [person])),
+    ).rejects.toMatchObject({ code: "42501" });
+
+    // The server still dates one: imports, and the tests here.
+    await db.query("update public.clients set deleted_at = now() - interval '10 days' where id = $1", [lead]);
+    const redated = await one<{ days: number }>("select extract(day from now() - deleted_at)::int as days from public.clients where id = $1", [lead]);
+    expect(redated.days).toBe(10);
+  });
+
+  it("a completed task's time can't be moved to put someone else's name on it", async () => {
+    const done = await id(
+      `insert into public.tasks (workspace_id, title, assignee_id, client_id, created_by, completed_at, completed_by)
+       values ($1, 'File the annual report', $2, $3, $2, now() - interval '1 day', $2) returning id`,
+      [firm, RACHEL, acme],
+    );
+    await expect(
+      asUser(db, MARCUS, (tx) => tx.query("update public.tasks set completed_at = now(), completed_by = $2 where id = $1", [done, PRIYA])),
+    ).rejects.toMatchObject({ code: "42501" });
+
+    // Reopened and completed again, it's whoever completes it now.
+    const again = await asUser(db, MARCUS, async (tx) => {
+      await tx.query("update public.tasks set completed_at = null where id = $1", [done]);
+      await tx.query("update public.tasks set completed_at = now(), completed_by = $2 where id = $1", [done, PRIYA]);
+      return one<{ completed_by: string }>("select completed_by from public.tasks where id = $1", [done], tx);
+    });
+    expect(again.completed_by).toBe(MARCUS);
+  });
+
+  it("another firm can't read, add or remove a firm's pins", async () => {
+    const harborNote = await id(
+      "insert into public.activities (workspace_id, kind, client_id, body, created_by) values ($1, 'note', $2, 'Prefers email after 6 pm', $3) returning id",
+      [firm, acme, RACHEL],
+    );
+    const pinned = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("delete from public.record_pins where object = 'client' and record_id = $1", [acme]);
+      await tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, 'client', $2, $3)", [firm, acme, harborNote]);
+      const outsider = await (async () => {
+        await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [OUTSIDER]);
+        const seen = (await tx.query("select 1 from public.record_pins where record_id = $1", [acme])).rows.length;
+        const removed = (await tx.query("delete from public.record_pins where record_id = $1", [acme])).affectedRows ?? 0;
+        return { seen, removed };
+      })();
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [RACHEL]);
+      const still = (await tx.query("select 1 from public.record_pins where record_id = $1", [acme])).rows.length;
+      return { outsider, still };
+    });
+    expect(pinned).toEqual({ outsider: { seen: 0, removed: 0 }, still: 1 });
+
+    await expect(
+      asUser(db, OUTSIDER, (tx) =>
+        tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, 'client', $2, $3)", [firm, acme, harborNote]),
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
 });
 
 describe("last activity moves back", () => {
@@ -570,6 +719,20 @@ describe("editing a property", () => {
     expect(result.rachel).toMatchObject({ saved: false, reason: "changed", value: "client", by: "Marcus Ortiz" });
     expect(Number.isNaN(Date.parse(result.rachel.at ?? ""))).toBe(false);
     expect(result.status).toBe("client");
+  });
+
+  it("a save that finds the property already holding what it wanted is saved, not refused", async () => {
+    const quay = await newClient("Quayside Books");
+    const result = await asUser(db, MARCUS, async (tx) => {
+      await edit(tx, "client", quay, "status", "lead", "client");
+      // Rachel saw Lead and wants Client: what she wanted already holds (her first answer may have been lost).
+      await signInAs(tx, RACHEL);
+      const rachel = await edit(tx, "client", quay, "status", "lead", "client");
+      const history = (await tx.query("select changed_by from public.property_changes where record_id = $1 and property = 'status'", [quay])).rows;
+      return { rachel, history };
+    });
+    expect(result.rachel).toEqual({ saved: true, value: "client" });
+    expect(result.history).toEqual([{ changed_by: MARCUS }]);
   });
 
   it("a change to another property doesn't block the save", async () => {

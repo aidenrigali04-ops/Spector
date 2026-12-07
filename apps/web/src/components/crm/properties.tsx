@@ -188,7 +188,7 @@ function PropertyEditor({
       return (
         <RolesEditor
           label={def.label}
-          initial={Array.isArray(inline.shown) ? inline.shown : []}
+          initial={Array.isArray(inline.draft) ? inline.draft : []}
           options={def.options ?? []}
           onSave={(roles, refocus) => inline.save(roles, refocus)}
           onCancel={inline.cancel}
@@ -200,7 +200,7 @@ function PropertyEditor({
         <>
           <TextEditor
             label={def.label}
-            initial={inline.shown === null || inline.shown === undefined ? "" : String(inline.shown)}
+            initial={inline.draft === null || inline.draft === undefined ? "" : String(inline.draft)}
             type={TEXT_TYPE[def.input] ?? "text"}
             multiline={def.input === "textarea"}
             list={suggest ? listId : undefined}

@@ -269,7 +269,7 @@ function Identity({
               <h1 className="sr-only">{client.name}</h1>
               <TextEditor
                 label="Name"
-                initial={name}
+                initial={typeof rename.draft === "string" ? rename.draft : name}
                 error={rename.error}
                 onSave={(draft, refocus) => rename.save(draft, refocus)}
                 onCancel={rename.cancel}

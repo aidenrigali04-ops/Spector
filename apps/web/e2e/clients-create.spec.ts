@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { AUTH_STATE, auditEventsFor, clientsNamed, deleteClientsNamed, expectAccessible, expectHydrated } from "./support";
+import { AUTH_STATE, auditEventsFor, clientsNamed, createTestClient, deleteClientsNamed, expectAccessible, expectHydrated, markClientDeleted } from "./support";
 
 /*
  * Create client, with the conflict search a firm runs before taking anyone on: as the name is
@@ -7,7 +7,8 @@ import { AUTH_STATE, auditEventsFor, clientsNamed, deleteClientsNamed, expectAcc
  * lawyer decides; the search on the name that was saved goes into the audit log as evidence.
  */
 
-const NEW_CLIENTS = ["Bluefin Cafe", "Harbor Light Bakery", "Jones Bakery"];
+const DELETED_LEAD = "Marrowfinch Tailoring";
+const NEW_CLIENTS = ["Bluefin Cafe", "Harbor Light Bakery", "Jones Bakery", DELETED_LEAD];
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Create client" });
 const nameField = (page: Page) => sheet(page).getByRole("textbox", { name: "Name" });
@@ -54,6 +55,14 @@ test.describe("Create client, as Rachel Lee", () => {
     await nameField(page).fill("Bluefin Cafe");
     await expect(conflicts(page)).toContainText("No matches in clients, former clients or parties");
     await expectAccessible(page);
+  });
+
+  test("a lead that was deleted still shows in the check, marked deleted: it may be a prospective client", async ({ page }) => {
+    const lead = await createTestClient(DELETED_LEAD, { status: "lead" });
+    await markClientDeleted(lead, "rachel.lee@haleortiz.example");
+    await openCreate(page);
+    await nameField(page).fill("Marrowfinch");
+    await expect(hit(page, DELETED_LEAD, "Deleted lead")).toBeVisible();
   });
 
   test("Create client saves once, even double-clicked, keeps the search as evidence and opens the client beside the list", async ({ page }) => {

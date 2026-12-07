@@ -68,23 +68,24 @@ async function liveClient(supabase: Awaited<ReturnType<typeof createSupabase>>, 
 }
 
 /**
- * Up to 8 people with no client: those matching `query` by name, or, when it's empty, the latest
- * added (the person someone just put in People is the likeliest to be wanted next).
+ * Up to 8 people with no client, as People lists them (someone whose client was deleted is at none):
+ * those matching `query` by name, or, when it's empty, the latest added (the person someone just
+ * put in People is the likeliest to be wanted next).
  */
 export async function findPeople(query: string): Promise<FoundPerson[]> {
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   let request = supabase
-    .from("people")
-    .select("id, first_name, last_name, title, company, email")
+    .from("person_index")
+    .select("id, name, title, company, email")
     .eq("workspace_id", viewer.firm.id)
+    .eq("record", "person")
     .is("client_id", null)
-    .is("deleted_at", null)
     .limit(8);
   const filter = searchFilter(String(query).slice(0, 200), { matterNumbers: false });
-  request = filter ? request.or(filter).order("last_name", { nullsFirst: false }).order("first_name") : request.order("created_at", { ascending: false });
+  request = filter ? request.or(filter).order("sort_name").order("id") : request.order("created_at", { ascending: false }).order("id");
   const { data, error } = await request;
   if (error) throw error;
-  return data.map((p) => ({ id: p.id, name: fullName(p.first_name, p.last_name), title: p.title, company: p.company, email: p.email }));
+  return data.map((p) => ({ id: p.id!, name: p.name!, title: p.title, company: p.company, email: p.email }));
 }
 
 const Person = z.object({
@@ -161,18 +162,40 @@ async function sameEmail(supabase: Awaited<ReturnType<typeof createSupabase>>, f
   return data.find((p) => p.email?.toLowerCase() === email.toLowerCase()) ?? null;
 }
 
-/** Where someone already is, said so the person adding them knows what to do instead. */
+/**
+ * Where someone already is, said so the person adding them knows what to do instead. A deleted
+ * client is never named: they're at no client, as People lists them, and can be found above.
+ */
 async function whereTheyAre(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, someone: Someone, clientId: string): Promise<string> {
   const name = fullName(someone.first_name, someone.last_name);
-  if (!someone.client_id) return `${name} is already in People with this email. Find them above to add them.`;
   if (someone.client_id === clientId) return `${name} is already a contact here, with this email.`;
-  const { data } = await supabase.from("clients").select("name").eq("workspace_id", firm).eq("id", someone.client_id).maybeSingle();
-  return `${name} has this email, and is a contact at ${data?.name ?? "another client"}.`;
+  const at = someone.client_id ? await liveClient(supabase, firm, someone.client_id) : null;
+  if (!at) return `${name} is already in People with this email. Find them above to add them.`;
+  return `${name} has this email, and is a contact at ${at.name}.`;
 }
 
 const Link = z.object({ clientId: z.uuid(), personId: z.uuid(), roles: Roles });
 
-/** Adds someone in People with no client to this one. Someone at another client stays there. */
+/**
+ * Moves someone to `clientId` if they're still at `from` (null: at no client), and says whether
+ * they moved. Comparing with what was read means two people adding the same person can't both win.
+ */
+async function moveFrom(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, v: z.infer<typeof Link>, from: string | null): Promise<boolean> {
+  const request = supabase
+    .from("people")
+    .update({ client_id: v.clientId, client_roles: ordered(v.roles) })
+    .eq("workspace_id", firm)
+    .eq("id", v.personId)
+    .is("deleted_at", null);
+  const { data, error } = await (from ? request.eq("client_id", from) : request.is("client_id", null)).select("id");
+  if (error) throw error;
+  return data.length > 0;
+}
+
+/**
+ * Adds someone in People with no client to this one: someone whose client was deleted is at none,
+ * as People lists them. Someone at another client stays there.
+ */
 export async function linkPerson(input: { clientId: string; personId: string; roles: ContactRole[] }): Promise<Done> {
   const parsed = Link.safeParse(input);
   if (!parsed.success) return { ok: false, message: CANT_SAVE };
@@ -180,26 +203,21 @@ export async function linkPerson(input: { clientId: string; personId: string; ro
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   const firm = viewer.firm.id;
   if (!(await liveClient(supabase, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
-  // Only someone with no client moves: two people adding the same person can't both win.
-  const { data, error } = await supabase
-    .from("people")
-    .update({ client_id: v.clientId, client_roles: ordered(v.roles) })
-    .eq("workspace_id", firm)
-    .eq("id", v.personId)
-    .is("client_id", null)
-    .is("deleted_at", null)
-    .select("id");
-  if (error) {
-    console.error("[specter] Could not add a person to a client", error);
-    return { ok: false, message: "Couldn't add the person. Try again." };
-  }
-  if (data.length) return { ok: true };
+  try {
+    if (await moveFrom(supabase, firm, v, null)) return { ok: true };
 
-  const { data: person } = await supabase.from("people").select("first_name, last_name, client_id, deleted_at").eq("workspace_id", firm).eq("id", v.personId).maybeSingle();
-  if (!person || person.deleted_at) return { ok: false, message: PERSON_GONE };
-  if (person.client_id === v.clientId) return { ok: true };
-  const { data: client } = await supabase.from("clients").select("name").eq("workspace_id", firm).eq("id", person.client_id!).maybeSingle();
-  return { ok: false, message: `${fullName(person.first_name, person.last_name)} is already a contact at ${client?.name ?? "another client"}.` };
+    const { data: person, error } = await supabase.from("people").select("first_name, last_name, client_id, deleted_at").eq("workspace_id", firm).eq("id", v.personId).maybeSingle();
+    if (error) throw error;
+    if (!person || person.deleted_at) return { ok: false, message: PERSON_GONE };
+    if (person.client_id === v.clientId) return { ok: true };
+    const at = person.client_id ? await liveClient(supabase, firm, person.client_id) : null;
+    if (at) return { ok: false, message: `${fullName(person.first_name, person.last_name)} is already a contact at ${at.name}.` };
+    // Their client was deleted, or they were taken off one a moment ago: move them from where they were read.
+    if (await moveFrom(supabase, firm, v, person.client_id)) return { ok: true };
+  } catch (error) {
+    console.error("[specter] Could not add a person to a client", error);
+  }
+  return { ok: false, message: "Couldn't add the person. Try again." };
 }
 
 const RolesChange = z.object({ clientId: z.uuid(), personId: z.uuid(), roles: Roles });
