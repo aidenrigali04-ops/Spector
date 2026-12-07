@@ -3,7 +3,7 @@
 import { isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { checkStoreFromEnv } from "@/lib/check-store";
+import { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } from "@/lib/check-store";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { currentMember, localSignInAllowed } from "@/lib/member";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
@@ -28,20 +28,28 @@ export async function signInAs(userId: string): Promise<void> {
     sessionSecret(env, localDataDir(env)),
   );
   (await cookies()).set(SESSION_COOKIE, token, SESSION_COOKIE_OPTIONS);
-  await claimVisitorChecks(env, member.userId);
+  await claimVisitorChecks(env, member);
   redirect("/");
 }
 
 /**
- * The checks this browser ran signed out move to the member who just signed in (one statement in the
- * store), then the visitor cookie goes. Only the visitor its signed cookie names: a forged or expired one
- * claims nothing. If the store can't be written, the cookie stays so the next sign-in tries again.
+ * The checks this browser ran signed out move to the member who just signed in, then the visitor cookie
+ * goes. With the firm database (always, for a member here) they leave the local store for the firm's, under
+ * the member and unfiled, once (`moveVisitorChecks`); a store that is the same for both (no firm store)
+ * re-owns them in one statement, as before. Only the visitor its signed cookie names: a forged or expired
+ * one claims nothing. If a store can't be written, the cookie stays so the next sign-in tries again (what
+ * already moved is never moved twice).
  */
-async function claimVisitorChecks(env: Env, memberId: string): Promise<void> {
+async function claimVisitorChecks(env: Env, member: { userId: string; firmId: string }): Promise<void> {
   const visitor = await currentVisitor(env);
   if (visitor) {
     try {
-      await checkStoreFromEnv(env)?.reown(visitor, memberId);
+      const local = checkStoreFromEnv(env);
+      const firm = await checkStoreFor(env, member);
+      if (local && firm && firm !== local) {
+        // Each check moves on its own; if any failed, the cookie stays so a later sign-in tries those again.
+        if ((await moveVisitorChecks(local, firm, visitor)).failed > 0) return;
+      } else await local?.reown(visitor, member.userId);
     } catch {
       return;
     }

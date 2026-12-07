@@ -84,17 +84,34 @@ export function fixtureDelayMs(env: Env = process.env): number {
   return ChecksEnv.parse(env).SPECTOR_FIXTURE_DELAY_MS;
 }
 
+/** Consecutive failed status reads that make `runStopped` fail closed. */
+export const STATUS_READ_FAILURES_BEFORE_STOP = 3;
+
+const statusReadFailures = new Map<string, number>();
+const statusReadLogged = new Set<string>();
+
 /**
  * Whether the owner has stopped this run: its status is `cancelled`. Asked by the cite-check stages before each
- * citation and model call, so a stopped check starts nothing new (a call in flight finishes). A run that can't
- * be read is not stopped: a read error never ends a check.
+ * citation and before every model call, so a stopped check starts nothing new (a call in flight finishes). A
+ * failed status read is not a stop by itself (a blip never ends a check) and is logged once per check, the run
+ * id only; after three failed reads in a row it fails closed and counts as stopped, so a broken status read
+ * cannot let a stopped check keep spending. A good read resets the count.
  */
 export function runStopped(runId: string): () => Promise<boolean> {
   return async () => {
     try {
-      return (await getRun(runId).status) === "cancelled";
+      const stopped = (await getRun(runId).status) === "cancelled";
+      statusReadFailures.delete(runId);
+      return stopped;
     } catch {
-      return false;
+      const failures = (statusReadFailures.get(runId) ?? 0) + 1;
+      statusReadFailures.set(runId, failures);
+      if (!statusReadLogged.has(runId)) {
+        if (statusReadLogged.size > 1000) statusReadLogged.clear();
+        statusReadLogged.add(runId);
+        console.error(`Spector could not read the status of check ${runId}.`);
+      }
+      return failures >= STATUS_READ_FAILURES_BEFORE_STOP;
     }
   };
 }

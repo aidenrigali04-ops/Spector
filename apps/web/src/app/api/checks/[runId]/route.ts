@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { reconcile, workflowRuns } from "@/lib/check-history";
-import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
+import { firmOwnsRun, type CheckStore } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
 import { publicRecord } from "@/lib/check-record";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { deleteCheck, workflowCheckRuns } from "@/lib/check-retention";
@@ -19,13 +20,9 @@ const UNKNOWN_COPY = "This check wasn't found.";
 export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   const { runId } = await ctx.params;
@@ -35,7 +32,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[run
     // Another member's or visitor's check reads exactly like a missing one.
     const record = await store.get(runId, viewer);
     if (!record) return error(404, UNKNOWN_COPY);
-    return Response.json({ check: publicRecord(await reconcile(store, record, workflowRuns)) });
+    return Response.json({ check: publicRecord(await reconcile(store, record, workflowRuns), viewer) });
   } catch {
     return error(503, "This check couldn't be read. Please try again.");
   }
@@ -50,19 +47,17 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[run
 export async function DELETE(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   const { runId } = await ctx.params;
   if (!RUN_ID.test(runId) || viewer === null) return error(404, UNKNOWN_COPY);
   try {
-    const outcome = await deleteCheck(runId, { store, runs: workflowCheckRuns, viewer });
+    // The local store (a visitor's, or the firm database off) never removes data a firm row owns.
+    const ownedElsewhere = access.kind === "member" ? undefined : await firmOwnsRun(process.env);
+    const outcome = await deleteCheck(runId, { store, runs: workflowCheckRuns, viewer, ...(ownedElsewhere ? { ownedElsewhere } : {}) });
     if (outcome === "not_found") return error(404, UNKNOWN_COPY);
     if (outcome === "running") return error(409, "This check is still running. Delete it once it has finished.");
     return new Response(null, { status: 204 });

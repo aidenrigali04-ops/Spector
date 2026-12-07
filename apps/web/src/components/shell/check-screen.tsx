@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { publicRecord } from "@/lib/check-record";
-import { checkStoreFromEnv } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { navFeatures } from "@/lib/checks-server";
 import { CheckWorkspace } from "./check-workspace";
@@ -21,9 +21,9 @@ export async function CheckScreen({ params, env = process.env }: { params: Promi
   const viewer = storeViewer(access);
   if (viewer === null) notFound();
   const { id } = await params;
-  const record = await checkStoreFromEnv(env)?.get(id, viewer);
+  const record = await (await storeForAccess(env, access))?.get(id, viewer);
   if (!record) notFound();
-  const workspace = <CheckWorkspace runId={id} initial={publicRecord(record)} nav={navFeatures(env)} />;
+  const workspace = <CheckWorkspace runId={id} initial={publicRecord(record, viewer)} nav={navFeatures(env)} />;
   if (access.kind === "open") return workspace;
   const member = access.kind === "member" ? { name: access.member.name, role: access.member.role, firmName: access.member.firmName } : null;
   return <MemberProvider member={member}>{workspace}</MemberProvider>;

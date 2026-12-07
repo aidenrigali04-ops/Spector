@@ -51,6 +51,24 @@ export interface CiteCheckDeps {
   stopped?: () => boolean | Promise<boolean>;
 }
 
+/**
+ * `model` for the checks, with the stop check as the last thing before every call it issues: each
+ * `generate` asks `deps.stopped` first and throws `RunStoppedError` instead of calling. Every model call in
+ * the cite-check path goes through this (the auditor and tie-breaker in `supportCheck`, each classifier in
+ * `treatmentCheck`), so a stop that lands while a source search or an earlier model call is in flight still
+ * starts nothing new. A call already issued finishes.
+ */
+function stoppableModel(deps: Pick<CiteCheckDeps, "model" | "stopped">): StructuredModel {
+  const { model, stopped } = deps;
+  if (!stopped) return model;
+  return {
+    async generate(req) {
+      if (await stopped()) throw new RunStoppedError();
+      return model.generate(req);
+    },
+  };
+}
+
 /** Throws `RunStoppedError` when the run has been stopped, so no new paid or source call starts. */
 async function assertNotStopped(deps: Pick<CiteCheckDeps, "stopped">): Promise<void> {
   if (deps.stopped && (await deps.stopped())) throw new RunStoppedError();
@@ -215,7 +233,7 @@ async function runTreatment(
   deps: CiteCheckDeps,
 ): Promise<TreatmentOutcome> {
   try {
-    return await treatmentCheck(rc, { sources: deps.sources, model: deps.model, today: deps.today }, cite);
+    return await treatmentCheck(rc, { sources: deps.sources, model: stoppableModel(deps), today: deps.today }, cite);
   } catch (err) {
     if (err instanceof BrainError) throw err;
     return { result: check("treatment", "uncertain", COULD_NOT_FINISH_COPY) };
@@ -492,7 +510,7 @@ async function checkCitation(
   await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
   const [support, treatment] = await Promise.all([
-    guard("proposition_support", () => supportCheck(c, opinion, deps.model, { tiebreakAlways })),
+    guard("proposition_support", () => supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways })),
     treatmentFor(rc, cite, deps, memo.treatment, treatmentInFlight),
   ]);
   emit(support);

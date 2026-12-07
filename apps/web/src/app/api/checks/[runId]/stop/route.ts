@@ -1,5 +1,6 @@
 import { connection } from "next/server";
-import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
+import type { CheckStore } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
 import { stopCheck, workflowStopRuns } from "@/lib/check-stop";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { ALREADY_FINISHED_COPY, checksEnabled, NOT_FOUND_COPY, STOP_FAILED_COPY } from "@/lib/checks-server";
@@ -19,13 +20,9 @@ const UNKNOWN_COPY = "This check wasn't found.";
 export async function POST(_request: Request, ctx: RouteContext<"/api/checks/[runId]/stop">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   const { runId } = await ctx.params;

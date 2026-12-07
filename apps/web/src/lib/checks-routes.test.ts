@@ -43,9 +43,7 @@ vi.mock("@/lib/check-store", async (importActual) => {
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const gateDir = mkdtempSync(join(tmpdir(), "spector-routes-"));
-  return {
-    ...actual,
-    checkStoreFromEnv: (env: Record<string, string | undefined>) =>
+  const storeFromEnv = (env: Record<string, string | undefined>) =>
       actual.checkStoreFromEnv({ ...env, SPECTOR_DATA_DIR: undefined }, gateDir) === null
         ? null
         : {
@@ -60,7 +58,14 @@ vi.mock("@/lib/check-store", async (importActual) => {
             delete: (id: string) => store.delete(id),
             listFinishedBefore: (iso: string) => store.listFinishedBefore(iso),
             listRunningBefore: (iso: string) => store.listRunningBefore(iso),
-          },
+          };
+  // These tests cover the routes over the local store, for visitors and members alike (the members here are
+  // stand-ins, not firm rows). The firm database path (F6) is covered by checks-firm-routes.test.ts.
+  return {
+    ...actual,
+    checkStoreFromEnv: storeFromEnv,
+    checkStoreFor: async (env: Record<string, string | undefined>) => storeFromEnv(env),
+    serverCheckStore: async () => null,
   };
 });
 

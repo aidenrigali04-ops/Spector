@@ -2,7 +2,7 @@ import "server-only";
 import { getRun } from "workflow/api";
 import { after } from "next/server";
 import { reconcile, workflowRuns, type RunLookup } from "@/lib/check-history";
-import { checkStoreFromEnv, type CheckStore, type CheckViewer } from "@/lib/check-store";
+import { checkStoreFromEnv, firmOwnsRun, serverCheckStore, visibleTo, type CheckStore, type CheckViewer } from "@/lib/check-store";
 
 type Env = Record<string, string | undefined>;
 
@@ -70,6 +70,11 @@ export interface DeleteDeps {
   runs: CheckRuns;
   /** Who is deleting; undefined for no filter (the firm database off, or the server's own purge). */
   viewer?: CheckViewer;
+  /**
+   * Whether another store (the firm database) now owns this run: then only this store's index row goes,
+   * never the run's data. Set for the local store while the firm database is on.
+   */
+  ownedElsewhere?: (id: string) => Promise<boolean>;
 }
 
 /** The run store couldn't be read, or can't be shown to be the one that holds this check's text. */
@@ -106,7 +111,13 @@ async function holdsAnotherRun(store: CheckStore, runs: RunLookup, excludeId: st
 export async function deleteCheck(id: string, deps: DeleteDeps): Promise<"deleted" | "not_found" | "running"> {
   const { store, runs, viewer } = deps;
   const found = await store.get(id, viewer);
-  if (!found) return "not_found";
+  // Only the person who ran a check deletes it: a filed check a teammate can read is not theirs to delete.
+  if (!found || !visibleTo(found, viewer)) return "not_found";
+  // A local copy of a run the firm database holds (a claim or import that stopped part way): drop the copy only.
+  if (await deps.ownedElsewhere?.(id)) {
+    await store.delete(id);
+    return "deleted";
+  }
   const record = await reconcile(store, found, runs);
   if (record.state === "running") {
     // `reconcile` keeps a record as it is when the world can't be asked: ask again, and say so if it fails.
@@ -125,6 +136,8 @@ export interface PurgeDeps {
   store: CheckStore;
   runs: CheckRuns;
   retentionDays: number;
+  /** As in `DeleteDeps`: a run another store owns loses only this store's row. */
+  ownedElsewhere?: (id: string) => Promise<boolean>;
 }
 
 const lastPurge = new WeakMap<CheckStore, number>();
@@ -158,7 +171,7 @@ export async function purgeExpired(deps: PurgeDeps, now: Date = new Date()): Pro
     for (const id of await store.listFinishedBefore(cutoff)) expired.add(id);
     for (const id of expired) {
       try {
-        if ((await deleteCheck(id, { store, runs })) === "deleted") removed += 1;
+        if ((await deleteCheck(id, { store, runs, ...(deps.ownedElsewhere ? { ownedElsewhere: deps.ownedElsewhere } : {}) })) === "deleted") removed += 1;
       } catch {
         // This one stays until the next pass.
       }
@@ -181,11 +194,22 @@ export function schedulePurge(env: Env): void {
   }
 }
 
-/** The hourly purge for this server's store. Never throws. */
+/**
+ * The hourly purge for this server's stores: the local store (visitors' checks, or everyone's with the firm
+ * database off), and the firm database as the server (members' checks, any owner's). Never throws.
+ */
 export async function purgeExpiredFromEnv(env: Env): Promise<void> {
+  const days = retentionDays(env);
   try {
     const store = checkStoreFromEnv(env);
-    if (store) await purgeExpired({ store, runs: workflowCheckRuns, retentionDays: retentionDays(env) });
+    const ownedElsewhere = await firmOwnsRun(env);
+    if (store) await purgeExpired({ store, runs: workflowCheckRuns, retentionDays: days, ...(ownedElsewhere ? { ownedElsewhere } : {}) });
+  } catch {
+    // Retention never fails a request.
+  }
+  try {
+    const firm = await serverCheckStore(env);
+    if (firm) await purgeExpired({ store: firm, runs: workflowCheckRuns, retentionDays: days });
   } catch {
     // Retention never fails a request.
   }

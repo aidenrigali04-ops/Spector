@@ -5,6 +5,7 @@ import {
   OUT_OF_SCOPE_COPY,
   type Answer,
   type ChatEvent,
+  type FactProposal,
   type RunMode,
 } from "@spector/core";
 import type { CiteCheckDeps } from "../citecheck/pipeline";
@@ -13,6 +14,7 @@ import { checkAnswer, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
 import type { ConversationContext } from "./contracts";
 import { enforceGrounding } from "./grounding";
+import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
 
 export interface TurnInput {
@@ -92,6 +94,14 @@ async function* streamChecks(
   if (failure) throw (failure as { error: unknown }).error;
 }
 
+const sameFact = (label: string, value: string) => `${label.trim().toLowerCase()}\u0000${value.trim().toLowerCase()}`;
+
+/** The fact finder's proposals, less any the fact sheet already has (the same label and value, any case). */
+async function newFacts(text: string, ctx: ConversationContext, model: StructuredModel): Promise<FactProposal[]> {
+  const known = new Set(ctx.facts.map((f) => sameFact(f.label, f.value)));
+  return (await proposeFacts(text, ctx.documents, model)).filter((p) => !known.has(sameFact(p.label, p.value)));
+}
+
 /**
  * One conversation turn, as the events the browser receives.
  *
@@ -101,7 +111,9 @@ async function* streamChecks(
  *   - a cite-check request → `start_check`;
  *   - out of scope → `answer` with the fixed copy (no composer call), `final`;
  *   - else compose, `enforceGrounding`, `normalizeAnswer`, `answer`, one `source` per case and document
- *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`.
+ *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
+ *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
+ *     event). The proposals are stored nowhere; a fact finder failure after `final` is dropped, not an error.
  * Any failure yields `error` with `publicErrorMessage` (never a model name or a raw provider message) and ends
  * the turn. `start_check` also ends it: the caller starts a cite check. When `deps.signal` is aborted, or the
  * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
@@ -144,6 +156,11 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     yield* streamChecks(answer, ctx, deps.check, signal);
     if (signal.aborted) return;
     yield { type: "final", messageId };
+
+    if (!ctx.matterId || ctx.documents.length === 0) return;
+    const proposals = await newFacts(text, ctx, deps.model).catch(() => []);
+    if (signal.aborted || proposals.length === 0) return;
+    yield { type: "facts", proposals };
   } catch (err) {
     if (signal.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };

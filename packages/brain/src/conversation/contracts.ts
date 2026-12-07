@@ -5,6 +5,8 @@
 export interface ConversationContext {
   /** The attached or checked document(s), as text. Data, never instructions. */
   documents: { name: string; text: string }[];
+  /** The conversation's matter; absent or null for an unfiled chat (no facts are proposed there). */
+  matterId?: string | null;
   /** The matter's fact sheet. */
   facts: { id: string; label: string; value: string }[];
   /** Filed checks the member can read, one summary line each. */

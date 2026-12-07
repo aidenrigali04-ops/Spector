@@ -7,3 +7,4 @@ export * from "./grounding";
 export * from "./fixture";
 export * from "./check-answer";
 export * from "./converse";
+export * from "./propose-facts";

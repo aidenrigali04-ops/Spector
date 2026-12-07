@@ -4,8 +4,9 @@ import { publicErrorMessage, validateCiteCheckDeps } from "@spector/brain";
 import type { RunMode } from "@spector/core";
 import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
-import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
-import { checkAccess, storeViewer } from "@/lib/check-viewer";
+import type { CheckStore } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
+import { checkAccess, storeViewer, type CheckAccess } from "@/lib/check-viewer";
 import { schedulePurge } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
-    await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+    await recordStart(access, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
     // Checks past the retention window go after this answer is sent, at most once an hour.
     schedulePurge(process.env);
     return Response.json({ runId: run.runId });
@@ -95,9 +96,12 @@ export async function POST(request: Request) {
 }
 
 /** Adds the check to history. Never the brief's text, and a store error never fails the start. */
-async function recordStart(c: { id: string; documentName: string; mode: RunMode; ownerId: string | null }): Promise<void> {
+async function recordStart(
+  access: CheckAccess,
+  c: { id: string; documentName: string; mode: RunMode; ownerId: string | null },
+): Promise<void> {
   try {
-    await checkStoreFromEnv(process.env)?.add({
+    await (await storeForAccess(process.env, access))?.add({
       id: c.id,
       documentName: c.documentName,
       pasted: c.documentName === PASTED_TEXT_NAME,
@@ -117,13 +121,9 @@ async function recordStart(c: { id: string; documentName: string; mode: RunMode;
 export async function GET(request: Request) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   // A visitor with no visitor cookie yet has no checks.
@@ -137,7 +137,7 @@ export async function GET(request: Request) {
   try {
     const records = await store.list({ limit, viewer });
     const checks = await Promise.all(records.map((r) => reconcile(store, r, workflowRuns)));
-    return Response.json({ checks: checks.map(publicRecord) });
+    return Response.json({ checks: checks.map((r) => publicRecord(r, viewer)) });
   } catch {
     return error(503, "History couldn't be read. Please try again.");
   }

@@ -77,4 +77,25 @@ describe("readChatStream", () => {
   it("start_check ends a turn without an error", async () => {
     expect(await read([JSON.stringify({ type: "start_check" }) + "\n"])).toEqual([{ type: "start_check" }]);
   });
+
+  it("reads the fact proposals a matter chat sends after final, and nothing after them", async () => {
+    const proposals = [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }];
+    const lines = [
+      { type: "answer", messageId: "m1", answer: ANSWER },
+      { type: "final", messageId: "m1" },
+      { type: "facts", proposals },
+      { type: "routed", intent: "case_law_question" },
+    ].map((e) => JSON.stringify(e) + "\n");
+    expect(await read(lines)).toEqual([
+      { type: "answer", messageId: "m1", answer: ANSWER },
+      { type: "final", messageId: "m1" },
+      { type: "facts", proposals },
+    ]);
+  });
+
+  it("a stream that closes after final ends quietly, and a bad proposal is refused", async () => {
+    expect((await read([JSON.stringify({ type: "final", messageId: "m1" }) + "\n"])).map((e) => e.type)).toEqual(["final"]);
+    const bad = { type: "facts", proposals: [{ kind: "rumour", label: "x", value: "y", quote: "z" }] };
+    expect(await read([JSON.stringify(bad) + "\n"])).toEqual([{ type: "error", message: STREAM_ERROR_COPY }]);
+  });
 });

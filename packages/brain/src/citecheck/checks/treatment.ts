@@ -9,7 +9,7 @@ import {
 } from "@spector/sources";
 import { scrubIdentityLeaks } from "../../identity";
 import { FIXED_ROLES } from "../../profiles";
-import { BrainError, type StructuredModel } from "../../providers/types";
+import { BrainError, RunStoppedError, type StructuredModel } from "../../providers/types";
 import {
   TREATMENT_MAX_TOKENS,
   TreatmentLabel,
@@ -211,8 +211,9 @@ async function classify(
     });
     return { treatment: data.treatment, reason: scrubIdentityLeaks(data.reason, "auto"), failed: false };
   } catch (err) {
-    // A spend stop is never one check's problem: it fails the run (pipeline.ts).
-    if (err instanceof BrainError && !(err instanceof SpendRefusal)) {
+    // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner:
+    // it ends the stage and is never an "unclear" label.
+    if (err instanceof BrainError && !(err instanceof SpendRefusal) && !(err instanceof RunStoppedError)) {
       return { treatment: "unclear", reason: "The excerpt couldn't be classified.", failed: true };
     }
     throw err;

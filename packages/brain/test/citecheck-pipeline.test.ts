@@ -723,6 +723,37 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
     expect(modelCalls.length).toBe(calls);
   });
 
+  const isAuditor = (r: StructuredRequest<unknown>) => r.binding.provider === "google";
+  const isClassifier = (r: StructuredRequest<unknown>) => r.binding.model === FIXED_ROLES.treatmentClassifier.model;
+
+  it("stopped while the auditor is in flight: its call finishes, the tie-break never starts, and it is not uncertain", async () => {
+    // anton-3 sends every citation to the tie-breaker as well.
+    const { deps, modelCalls } = makeDeps(BRIEF, { spectorModel: "anton-3" });
+    const { sink, emitter, work } = await prepare(deps);
+    const stopped = () => modelCalls.some(isAuditor);
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(RunStoppedError);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(modelCalls.some(isAuditor)).toBe(true);
+    expect(modelCalls.some((r) => r.binding.model === FIXED_ROLES.tiebreaker.model)).toBe(false);
+    expect(ofType(sink.events, "check_completed").some((e) => e.kind === "proposition_support")).toBe(false);
+  });
+
+  it("stopped during the source search: no classifier call starts, and it is not uncertain", async () => {
+    let searched = false;
+    const { deps, modelCalls } = makeDeps(BRIEF, {
+      fetch: (url) => {
+        if (url.startsWith(`${SEARCH_URL}?`)) searched = true;
+        return undefined;
+      },
+    });
+    const { sink, emitter, work } = await prepare(deps);
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped: () => searched })).rejects.toBeInstanceOf(RunStoppedError);
+    expect(searched).toBe(true);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(modelCalls.filter(isClassifier)).toHaveLength(0);
+    expect(ofType(sink.events, "check_completed").some((e) => e.kind === "treatment")).toBe(false);
+  });
+
   it("a stop is public as a stop, never as a failure or a provider", () => {
     const msg = publicErrorMessage(new RunStoppedError());
     expect(msg).toBe("This check was stopped.");

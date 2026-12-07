@@ -1,7 +1,6 @@
 import { connection } from "next/server";
 import { getRun } from "workflow/api";
-import { checkStoreFromEnv } from "@/lib/check-store";
-import { checkAccess, storeViewer } from "@/lib/check-viewer";
+import { checkAccessTo } from "@/lib/check-access";
 import { checksEnabled, NOT_FOUND_COPY, resumeFrom, streamResponse } from "@/lib/checks-server";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -25,20 +24,12 @@ const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 export async function GET(request: Request, ctx: RouteContext<"/api/checks/[runId]/stream">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
 
   const { runId } = await ctx.params;
   if (!RUN_ID.test(runId)) return error(404, "This check wasn't found.");
-  // With the firm database on, only the reader's own checks stream (a member's or a visitor's): anyone
-  // else's id reads as missing, and a visitor with no cookie yet has none.
-  if (viewer === null) return error(404, "This check wasn't found.");
-  if (viewer) {
-    try {
-      if (!(await checkStoreFromEnv(process.env)?.get(runId, viewer))) return error(404, "This check wasn't found.");
-    } catch {
-      return error(404, "This check wasn't found.");
-    }
-  }
+  // With the firm database on, only a check the reader may see streams (a member: `can_read_run`, so a
+  // filed check follows its matter; a visitor: their own): anyone else's id reads as missing.
+  if ((await checkAccessTo(process.env, runId)) !== "ok") return error(404, "This check wasn't found.");
   const from = resumeFrom(new URL(request.url), request.headers);
   if (from === null) return error(400, "`from` must be a whole number.");
 

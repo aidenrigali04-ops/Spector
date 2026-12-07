@@ -69,11 +69,37 @@ describe("a stopped check starts no new work", () => {
     }
   });
 
-  it("is false for a finished run, and when the run can't be read (a read error is never a stop)", async () => {
+  it("is false for a finished run", async () => {
     const deps = await citeCheckDeps(ctx, { ...FIXTURE });
     statuses.set("wrun_1", "completed");
     expect(await deps.stopped!()).toBe(false);
-    statuses.set("wrun_1", new Error("world down"));
+  });
+
+  it("a failed status read is not a stop at first, is logged once with the run id only, and three in a row fail closed", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const deps = await citeCheckDeps({ ...ctx, runId: "wrun_flaky" } as RunContext, { ...FIXTURE });
+    statuses.set("wrun_flaky", new Error("secret provider text anthropic"));
     expect(await deps.stopped!()).toBe(false);
+    expect(await deps.stopped!()).toBe(false);
+    expect(await deps.stopped!()).toBe(true);
+    expect(await deps.stopped!()).toBe(true);
+    expect(log).toHaveBeenCalledTimes(1);
+    const text = JSON.stringify(log.mock.calls);
+    expect(text).toContain("wrun_flaky");
+    expect(text).not.toMatch(/secret|anthropic|claude|gemini/i);
+    log.mockRestore();
+  });
+
+  it("one good read resets the count, so a flaky read that recovers never stops a check", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const deps = await citeCheckDeps({ ...ctx, runId: "wrun_blip" } as RunContext, { ...FIXTURE });
+    for (let round = 0; round < 3; round++) {
+      statuses.set("wrun_blip", new Error("down"));
+      expect(await deps.stopped!()).toBe(false);
+      expect(await deps.stopped!()).toBe(false);
+      statuses.set("wrun_blip", "running");
+      expect(await deps.stopped!()).toBe(false);
+    }
+    log.mockRestore();
   });
 });

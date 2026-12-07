@@ -2,12 +2,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterAll, describe, expect, it } from "vitest";
+import { resolve } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StatusCounts } from "@spector/core";
-import { countsLine, parseCheckRecord } from "@/lib/check-record";
+import { openLocalDb, SEED, seedLocalFirm, type LocalDb } from "@spector/db";
+import { countsLine, parseCheckRecord, publicRecord } from "@/lib/check-record";
 import { localWorldEnv } from "@/lib/local-world";
 import { checkStoreFromEnv, type CheckStore, type NewCheck, type Settlement } from "./index";
 import { memoryCheckStore } from "./memory";
+import { pgCheckStore } from "./pg";
 import { sqliteCheckStore } from "./sqlite";
 
 const tmp = mkdtempSync(join(tmpdir(), "spector-check-store-"));
@@ -41,16 +44,37 @@ const settlement: Settlement = {
   summary: "2 citations: 2 verified · checked Dec 6, 2026",
 };
 
-const impls: Array<[string, () => CheckStore]> = [
+// The firm database (F6) on a fresh local folder: the real migrations and seed. Each pg store starts empty
+// and is Dana's; the walls themselves are tested in packages/db/test/checks-repo.test.ts and the routes.
+let pgDb: LocalDb;
+beforeAll(async () => {
+  pgDb = await openLocalDb(join(tmp, "pg", "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(pgDb);
+}, 120_000);
+afterAll(async () => {
+  await pgDb?.close();
+});
+const DANA = { userId: SEED.people.dana, firmId: SEED.firmId };
+async function freshPg(): Promise<CheckStore> {
+  await pgDb.asServer((q) => q.query("delete from public.verification_runs"));
+  return pgCheckStore(pgDb, DANA);
+}
+
+type Make = () => CheckStore | Promise<CheckStore>;
+const localImpls: Array<[string, Make]> = [
   ["memory", () => memoryCheckStore()],
   ["sqlite", () => sqliteCheckStore(freshFile())],
 ];
+// Every store, the firm database's included: the owner-free contract (N2, N6b).
+const impls: Array<[string, Make]> = [...localImpls, ["pg", freshPg]];
+const ownerOf: Record<string, string | null> = { memory: null, sqlite: null, pg: SEED.people.dana };
 
-describe.each(impls)("%s check store", (_name, make) => {
+describe.each(impls)("%s check store", (name, make) => {
   it("adds then gets a running record", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_a", "2026-12-06T10:00:00.000Z"));
-    expect(await store.get("wrun_a")).toEqual({
+    const { ownerId, matter, ...rest } = (await store.get("wrun_a"))!;
+    expect(rest).toEqual({
       id: "wrun_a",
       documentName: "wrun_a.pdf",
       pasted: false,
@@ -60,12 +84,61 @@ describe.each(impls)("%s check store", (_name, make) => {
       finishedAt: null,
       counts: null,
       summary: null,
-      ownerId: null,
+    });
+    // The firm database's owner is whoever ran it; a local store keeps the NewCheck's (null here).
+    expect(ownerId).toBe(ownerOf[name]);
+    expect(matter ?? null).toBeNull();
+  });
+
+  it("answers null for an unknown id", async () => {
+    expect(await (await make()).get("wrun_nope")).toBeNull();
+  });
+
+  it("lists newest first and honours limit", async () => {
+    const store = await make();
+    await store.add(check("wrun_1", "2026-12-06T10:00:00.000Z"));
+    await store.add(check("wrun_3", "2026-12-06T12:00:00.000Z"));
+    await store.add(check("wrun_2", "2026-12-06T11:00:00.000Z"));
+    expect((await store.list()).map((c) => c.id)).toEqual(["wrun_3", "wrun_2", "wrun_1"]);
+    expect((await store.list({ limit: 2 })).map((c) => c.id)).toEqual(["wrun_3", "wrun_2"]);
+  });
+
+  it("settles once and ignores a second settle", async () => {
+    const store = await make();
+    await store.add(check("wrun_s", "2026-12-06T10:00:00.000Z"));
+    expect(await store.settle("wrun_s", settlement)).toBe(true);
+    expect(await store.settle("wrun_s", { ...settlement, state: "stopped", summary: "other" })).toBe(false);
+    expect(await store.settle("wrun_unknown", settlement)).toBe(false);
+    expect(await store.get("wrun_s")).toMatchObject({
+      state: "finished",
+      finishedAt: settlement.finishedAt,
+      counts: settlement.counts,
+      summary: settlement.summary,
     });
   });
 
+  it("settles a stopped check as stopped", async () => {
+    const store = await make();
+    await store.add(check("wrun_st", "2026-12-06T10:00:00.000Z"));
+    expect(await store.settle("wrun_st", { ...settlement, state: "stopped" })).toBe(true);
+    expect(await store.get("wrun_st")).toMatchObject({ state: "stopped", finishedAt: settlement.finishedAt });
+  });
+});
+
+describe("pg check store as the server", () => {
+  it("never adds a check, and moves no visitor's checks (they never live in the firm database)", async () => {
+    await freshPg();
+    const server = pgCheckStore(pgDb, "server");
+    await expect(server.add(check("wrun_srv", "2026-12-06T10:00:00.000Z"))).rejects.toThrow();
+    expect(await pgCheckStore(pgDb, DANA).reown("visitor:11111111-1111-4111-8111-111111111111", SEED.people.dana)).toBe(0);
+    await expect(pgCheckStore(pgDb, DANA).reown("u-sam", SEED.people.dana)).rejects.toThrow();
+  });
+});
+
+describe.each(localImpls)("%s check store, owners", (_name, make) => {
+
   it("shows a member only their own checks, and ownerless ones only to the firm's owner (RF1)", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_dana", "2026-12-06T10:00:00.000Z", "dana"));
     await store.add(check("wrun_priya", "2026-12-06T11:00:00.000Z", "priya"));
     await store.add(check("wrun_old", "2026-12-06T09:00:00.000Z", null));
@@ -82,7 +155,7 @@ describe.each(impls)("%s check store", (_name, make) => {
   });
 
   it("keeps a visitor's checks apart: a visitor sees only their own, never a member's or an ownerless one", async () => {
-    const store = make();
+    const store = await make();
     const v1 = "visitor:11111111-1111-4111-8111-111111111111";
     const v2 = "visitor:22222222-2222-4222-8222-222222222222";
     await store.add(check("wrun_v1", "2026-12-06T10:00:00.000Z", v1));
@@ -101,7 +174,7 @@ describe.each(impls)("%s check store", (_name, make) => {
   });
 
   it("re-owns one visitor's checks to a member, and nothing else", async () => {
-    const store = make();
+    const store = await make();
     const v1 = "visitor:11111111-1111-4111-8111-111111111111";
     const v2 = "visitor:22222222-2222-4222-8222-222222222222";
     await store.add(check("wrun_v1a", "2026-12-06T10:00:00.000Z", v1));
@@ -123,40 +196,13 @@ describe.each(impls)("%s check store", (_name, make) => {
     expect((await store.get("wrun_sam"))?.ownerId).toBe("sam");
     expect((await store.get("wrun_old"))?.ownerId).toBeNull();
   });
-
-  it("answers null for an unknown id", async () => {
-    expect(await make().get("wrun_nope")).toBeNull();
-  });
-
-  it("lists newest first and honours limit", async () => {
-    const store = make();
-    await store.add(check("wrun_1", "2026-12-06T10:00:00.000Z"));
-    await store.add(check("wrun_3", "2026-12-06T12:00:00.000Z"));
-    await store.add(check("wrun_2", "2026-12-06T11:00:00.000Z"));
-    expect((await store.list()).map((c) => c.id)).toEqual(["wrun_3", "wrun_2", "wrun_1"]);
-    expect((await store.list({ limit: 2 })).map((c) => c.id)).toEqual(["wrun_3", "wrun_2"]);
-  });
-
-  it("settles once and ignores a second settle", async () => {
-    const store = make();
-    await store.add(check("wrun_s", "2026-12-06T10:00:00.000Z"));
-    expect(await store.settle("wrun_s", settlement)).toBe(true);
-    expect(await store.settle("wrun_s", { ...settlement, state: "stopped", summary: "other" })).toBe(false);
-    expect(await store.settle("wrun_unknown", settlement)).toBe(false);
-    expect(await store.get("wrun_s")).toMatchObject({
-      state: "finished",
-      finishedAt: settlement.finishedAt,
-      counts: settlement.counts,
-      summary: settlement.summary,
-    });
-  });
 });
 
 describe.each(impls)("%s check store, delete and retention reads", (_name, make) => {
   const done = (over: Partial<Settlement> = {}): Settlement => ({ ...settlement, ...over });
 
   it("deletes a check and says whether it was there", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_d", "2026-12-06T10:00:00.000Z"));
     expect(await store.delete("wrun_d")).toBe(true);
     expect(await store.get("wrun_d")).toBeNull();
@@ -166,7 +212,7 @@ describe.each(impls)("%s check store, delete and retention reads", (_name, make)
   });
 
   it("lists finished, stopped and gone checks older than a time, never a running one, whoever owns them", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_old_fin", "2026-10-01T10:00:00.000Z", "u-dana"));
     await store.settle("wrun_old_fin", done({ finishedAt: "2026-10-01T10:05:00.000Z" }));
     await store.add(check("wrun_old_stop", "2026-10-02T10:00:00.000Z", "visitor:abc"));
@@ -183,7 +229,7 @@ describe.each(impls)("%s check store, delete and retention reads", (_name, make)
   });
 
   it("lists running checks started before a time, whoever owns them, and no settled one", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_stale", "2026-10-01T10:00:00.000Z", "visitor:abc"));
     await store.add(check("wrun_stale_fin", "2026-10-01T11:00:00.000Z"));
     await store.settle("wrun_stale_fin", done({ finishedAt: "2026-10-01T11:05:00.000Z" }));
@@ -197,14 +243,14 @@ describe.each(impls)("%s check store, a run that went missing", (_name, make) =>
   const gone: Settlement = { state: "not_finished", finishedAt: null, counts: counts(), summary: "", gone: true };
 
   it("records a gone settlement with no finish time", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
     await store.settle("wrun_g", gone);
     expect(await store.get("wrun_g")).toMatchObject({ state: "not_finished", finishedAt: null, summary: "" });
   });
 
   it("lets a real result replace a gone settlement once", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
     expect(await store.settle("wrun_g", gone)).toBe(true);
     expect(await store.settle("wrun_g", settlement)).toBe(true);
@@ -213,7 +259,7 @@ describe.each(impls)("%s check store, a run that went missing", (_name, make) =>
   });
 
   it("never lets a gone settlement replace a real result", async () => {
-    const store = make();
+    const store = await make();
     await store.add(check("wrun_g", "2026-12-06T10:00:00.000Z"));
     expect(await store.settle("wrun_g", settlement)).toBe(true);
     expect(await store.settle("wrun_g", gone)).toBe(false);
@@ -343,6 +389,24 @@ describe("parseCheckRecord", () => {
     };
     expect(parseCheckRecord(record)).toEqual(record);
     expect(parseCheckRecord({ ...record, state: "done" })).toBeNull();
+    // F6: the matter a check is filed to, or null when unfiled.
+    const filed = { ...record, matter: { id: "m-1", name: "Bellhaven contract dispute" } };
+    expect(parseCheckRecord(filed)).toEqual(filed);
+    expect(parseCheckRecord({ ...record, matter: null })).toEqual({ ...record, matter: null });
+    expect(parseCheckRecord({ ...record, matter: { id: "m-1" } })).toBeNull();
+    // Fix round 1: whether the viewer ran it, computed on the server; optional so older shapes still parse.
+    expect(parseCheckRecord({ ...record, mine: false })).toEqual({ ...record, mine: false });
+    expect(parseCheckRecord({ ...record, mine: "yes" })).toBeNull();
+  });
+
+  it("publicRecord strips ownerId and says whether the viewer ran it", () => {
+    const r = { ...check("wrun_m", "2026-12-06T10:00:00.000Z"), state: "running" as const, finishedAt: null, counts: null, summary: null };
+    expect(publicRecord({ ...r, ownerId: "u-sam" }, { memberId: "u-sam", seesOwnerless: false })).toEqual({ ...r, mine: true, ownerId: undefined });
+    expect(publicRecord({ ...r, ownerId: "u-sam" }, { memberId: "u-dana", seesOwnerless: true }).mine).toBe(false);
+    expect(publicRecord({ ...r, ownerId: null }, { memberId: "u-dana", seesOwnerless: true }).mine).toBe(true);
+    expect("ownerId" in publicRecord({ ...r, ownerId: "u-sam" }, undefined)).toBe(false);
+    // The firm database off: no viewer, everyone may change everything, as before.
+    expect(publicRecord({ ...r, ownerId: null }, undefined).mine).toBe(true);
     expect(parseCheckRecord(null)).toBeNull();
   });
 });

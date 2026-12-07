@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Answer, OUT_OF_SCOPE_COPY } from "@spector/core";
+import { Answer, FactProposal, OUT_OF_SCOPE_COPY } from "@spector/core";
 import { z } from "zod";
 import { FIXED_ROLES } from "../profiles";
 import { ModelRouter } from "../providers";
@@ -11,13 +11,15 @@ import { RouteDecision } from "./route";
 
 type Env = Record<string, string | undefined>;
 
-/** One recorded exchange: the router's decision and the composer's answer for one question. */
+/** One recorded exchange: the router's decision, the composer's answer and the fact finder's proposals for one question. */
 export const FixtureReply = z.object({
   /** The normalized question (`normalizeQuestion`). */
   key: z.string(),
   route: RouteDecision,
   /** Null for a question that never reaches the composer (a clarification, a cite check). */
   answer: Answer.nullable(),
+  /** What the fact finder proposed from the turn's documents, in a matter chat. None when absent. */
+  facts: z.array(FactProposal).optional(),
 });
 export type FixtureReply = z.infer<typeof FixtureReply>;
 
@@ -59,7 +61,8 @@ const OUT_OF_SCOPE_ANSWER: Answer = {
 
 /**
  * Stands in for every conversation model call in fixture mode and tests: never paid, never a judgment.
- * The router binding gets the recorded route; any other request (the composer) gets the recorded answer.
+ * The router binding gets the recorded route, the extractor binding (the fact finder) the recorded facts, and
+ * any other request (the composer) the recorded answer.
  * A question with no recording is out of scope.
  */
 export class FixtureChatModel implements StructuredModel {
@@ -74,7 +77,11 @@ export class FixtureChatModel implements StructuredModel {
     const question = questionFromTurn(req.user);
     const reply = question === null ? undefined : this.#lookup(normalizeQuestion(question));
     const data =
-      req.binding === FIXED_ROLES.router ? (reply?.route ?? OUT_OF_SCOPE_ROUTE) : (reply?.answer ?? OUT_OF_SCOPE_ANSWER);
+      req.binding === FIXED_ROLES.router
+        ? (reply?.route ?? OUT_OF_SCOPE_ROUTE)
+        : req.binding === FIXED_ROLES.extractor
+          ? { facts: reply?.facts ?? [] }
+          : (reply?.answer ?? OUT_OF_SCOPE_ANSWER);
     return {
       data: req.schema.parse(data),
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },

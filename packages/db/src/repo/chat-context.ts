@@ -10,6 +10,8 @@ import type { AssistantMessageContent, MessageContent, UserMessageContent } from
  */
 export interface ConversationContext {
   documents: { name: string; text: string }[];
+  /** The conversation's matter, or null for an unfiled chat. */
+  matterId: string | null;
   facts: { id: string; label: string; value: string }[];
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
@@ -43,11 +45,13 @@ export async function buildChatContext(
       )
     ).rows[0];
     if (!conv) return null;
+    const facts = await matterFacts(q, conv.matterId);
     return {
       documents: documents.map((d) => ({ name: d.name, text: d.text })),
-      facts: await matterFactsNotBuiltYet(q, conv.matterId),
+      matterId: conv.matterId,
+      facts: facts.map(({ id, label, value }) => ({ id, label, value })),
       checks: await filedChecks(q, conv.matterId),
-      jurisdiction: await jurisdictionNotBuiltYet(q, conv.matterId),
+      jurisdiction: jurisdictionOf(facts),
       preferences: await preferencesNotBuiltYet(q),
       memories: await memoriesNotBuiltYet(q),
       history: { summary: conv.summary, turns: await lastTurns(q, conversationId) },
@@ -69,14 +73,22 @@ async function filedChecks(q: Queryable, matterId: string | null): Promise<Conve
   return r.rows;
 }
 
-/** The matter's fact sheet. Empty until Task C5 adds it. */
-async function matterFactsNotBuiltYet(_q: Queryable, _matterId: string | null): Promise<ConversationContext["facts"]> {
-  return [];
+/** The matter's fact sheet the member can read (RLS on matter_facts), oldest first. */
+async function matterFacts(q: Queryable, matterId: string | null): Promise<{ id: string; kind: string; label: string; value: string }[]> {
+  if (matterId === null) return [];
+  const r = await q.query<{ id: string; kind: string; label: string; value: string }>(
+    `select id::text as id, kind, label, value from public.matter_facts where matter_id = $1 order by created_at, id`,
+    [matterId],
+  );
+  return r.rows;
 }
 
-/** The matter's jurisdiction fact (C5), else the member's default (C6). Null until those exist. */
-async function jurisdictionNotBuiltYet(_q: Queryable, _matterId: string | null): Promise<string | null> {
-  return null;
+/**
+ * The matter's jurisdiction: its most recently added jurisdiction fact. Null without one
+ * (C6 adds the member's default).
+ */
+function jurisdictionOf(facts: { kind: string; value: string }[]): string | null {
+  return facts.filter((f) => f.kind === "jurisdiction").at(-1)?.value ?? null;
 }
 
 /** The member's answer preferences. The defaults until Task C6 stores them. */

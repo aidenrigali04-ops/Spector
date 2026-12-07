@@ -209,7 +209,7 @@ type CheckResult = Extract<ChatEvent, { type: "source" | "mention" | "text_unche
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
- * replies. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
  */
 export async function* runTurn(opts: {
   db: SpectorDb;
@@ -261,6 +261,10 @@ export async function* runTurn(opts: {
         case "final":
           if (answerId) await settleAnswer(db, member, answerId, checked);
           yield { type: "final", messageId: replyId ?? "none" };
+          break;
+        case "facts":
+          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one.
+          yield publicChatEvent(e);
           return;
         default:
           yield e;
