@@ -11,7 +11,7 @@ import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";
 import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
-import type { CheckInput } from "@/lib/check-session";
+import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
 import type { ChatAsk } from "@/lib/composer-state";
 import { handOff, startChat, type HandOff } from "@/lib/use-chat";
 import { reportText } from "@/lib/report";
@@ -19,8 +19,9 @@ import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
@@ -66,6 +67,23 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
     router.push(`/chats/${encodeURIComponent(made.id)}`);
     return true;
   }
+  // "Ask about this document": one chat per press, however fast the second click. Stays busy on success (the page moves on).
+  const asking = useRef(false);
+  const [askBusy, setAskBusy] = useState(false);
+  async function askAboutDocument(document: { name: string; text: string }) {
+    if (asking.current) return;
+    asking.current = true;
+    setAskBusy(true);
+    let opened = false;
+    try {
+      opened = await openChat({ document });
+    } finally {
+      if (!opened) {
+        asking.current = false;
+        setAskBusy(false);
+      }
+    }
+  }
   // The run is over (finished or not): a citation with no badge now won't get one.
   const settled = session.phase === "done" || session.phase === "incomplete";
   // Only live checking animates; while reconnecting, pending citations hold still.
@@ -94,15 +112,30 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
     </Button>
   ) : null;
 
+  // Checks are off (the published site): say so before anything is sent, and after a refused send, with a next step.
+  const checksOff = (
+    <p className="text-caption text-muted-foreground">
+      {CHECKS_OFF_COPY}{" "}
+      <Link href="/coverage" className="text-primary underline-offset-4 hover:underline">
+        See what Spector checks
+      </Link>
+      .
+    </p>
+  );
+
   const notice = chatNotice ? (
     <p>{chatNotice}</p>
   ) : session.starting ? (
     <p className="text-muted-foreground">Starting the check…</p>
+  ) : session.notice?.message === CHECKS_OFF_COPY ? (
+    checksOff
   ) : session.notice ? (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       <p>{session.notice.message}</p>
       {retryButton}
     </div>
+  ) : nav?.checksOn === false ? (
+    checksOff
   ) : null;
 
   return (
@@ -197,7 +230,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             ) : null}
             {chatOn && currentDocument ? (
               <div>
-                <Button variant="ghost" size="sm" onClick={() => void openChat({ document: currentDocument })}>
+                <Button variant="ghost" size="sm" disabled={askBusy} onClick={() => void askAboutDocument(currentDocument)}>
                   <MessageSquare aria-hidden />
                   Ask about this document
                 </Button>
