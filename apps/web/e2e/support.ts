@@ -111,6 +111,29 @@ export async function createTestClient(name: string, values: { status?: "lead" |
   return rows[0]!.id;
 }
 
+/** A client's stored values, past the walls: to check what a test saved. */
+export async function clientValues(id: string): Promise<Record<string, unknown>> {
+  const rows = must(await admin().from("clients").select("*").eq("id", id));
+  if (!rows[0]) throw new Error(`No client ${id}.`);
+  return rows[0];
+}
+
+/**
+ * The database as another member of the firm sees it, signed in without the browser: to make a
+ * change "someone else" made while the page under test is open.
+ */
+export async function asMember(email: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in apps/web/.env.local.");
+  const link = await admin().auth.admin.generateLink({ type: "magiclink", email });
+  if (link.error) throw link.error;
+  const member = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { error } = await member.auth.verifyOtp({ type: "magiclink", token_hash: link.data.properties.hashed_token });
+  if (error) throw error;
+  return member;
+}
+
 /** Notes on a client, one a minute back from `newest`, written by the member with that email. */
 export async function addNotes(clientId: string, count: number, email: string, newest: Date): Promise<void> {
   const [workspace_id, by] = await Promise.all([firmId(), memberId(email)]);

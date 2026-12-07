@@ -249,7 +249,7 @@ export function IndexTable<R extends { id: string }>({
                       </button>
                     </td>
                     {columns.map((c) => (
-                      <td key={c.key} data-col={c.key} className={clsx(CELL, DATA, "text-ink-2", c.align === "right" && "text-right tabular-nums")}>
+                      <td key={c.key} data-col={c.key} className={clsx(CELL, DATA, "group/cell text-ink-2", c.align === "right" && "text-right tabular-nums")}>
                         {c.render(row)}
                       </td>
                     ))}

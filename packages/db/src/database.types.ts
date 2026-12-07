@@ -1651,6 +1651,16 @@ export type Database = {
           title: string
         }[]
       }
+      update_property: {
+        Args: {
+          expected: Json
+          property: string
+          target_id: string
+          target_object: string
+          value: Json
+        }
+        Returns: Json
+      }
     }
     Enums: {
       activity_kind: "note" | "call" | "meeting"

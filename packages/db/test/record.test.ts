@@ -506,3 +506,150 @@ describe("timeline", () => {
     expect(outsider).toEqual([]);
   });
 });
+
+describe("editing a property", () => {
+  type Saved = { saved: boolean; value?: unknown; reason?: string; by?: string | null; at?: string | null; conflicts?: { kind: string; record_id: string; name: string }[] };
+
+  /** Runs update_property as whoever the transaction is signed in as. Values are JSON, as the app sends them. */
+  const edit = async (tx: Transaction, object: string, recordId: string, property: string, expected: unknown, value: unknown) =>
+    (
+      await one<{ r: Saved }>(
+        "select public.update_property($1, $2, $3, $4::jsonb, $5::jsonb) as r",
+        [object, recordId, property, expected === null ? null : JSON.stringify(expected), value === null ? null : JSON.stringify(value)],
+        tx,
+      )
+    ).r;
+
+  const signInAs = (tx: Transaction, userId: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+
+  it("update_property saves when the property still holds what the person saw", async () => {
+    const harbor = await newClient("Harbor Dental");
+    const result = await asUser(db, RACHEL, async (tx) => {
+      const status = await edit(tx, "client", harbor, "status", "lead", "client");
+      // An empty property is filled and cleared the same way: what the person saw was nothing.
+      const filled = await edit(tx, "client", harbor, "email", null, "office@harbordental.example");
+      const cleared = await edit(tx, "client", harbor, "email", "office@harbordental.example", null);
+      const row = await one<{ status: string; email: string | null }>("select status, email from public.clients where id = $1", [harbor], tx);
+      const history = (
+        await tx.query<{ property: string; old_value: unknown; new_value: unknown; changed_by: string; changed_by_name: string; source: string }>(
+          "select property, old_value, new_value, changed_by, changed_by_name, source from public.property_changes where record_id = $1 order by id",
+          [harbor],
+        )
+      ).rows;
+      return { status, filled, cleared, row, history };
+    });
+    expect(result.status).toEqual({ saved: true, value: "client" });
+    expect(result.filled).toEqual({ saved: true, value: "office@harbordental.example" });
+    expect(result.cleared).toEqual({ saved: true, value: null });
+    expect(result.row).toEqual({ status: "client", email: null });
+    expect(result.history).toContainEqual({
+      property: "status",
+      old_value: "lead",
+      new_value: "client",
+      changed_by: RACHEL,
+      changed_by_name: "Rachel Lee",
+      source: "app",
+    });
+    expect(result.history.filter((h) => h.property === "email").map((h) => [h.old_value, h.new_value])).toEqual([
+      [null, "office@harbordental.example"],
+      ["office@harbordental.example", null],
+    ]);
+  });
+
+  it("it refuses when someone else changed the property first, saying who, when and to what", async () => {
+    const larkspur = await newClient("Larkspur Bakery");
+    const result = await asUser(db, MARCUS, async (tx) => {
+      const marcus = await edit(tx, "client", larkspur, "status", "lead", "client");
+      // Rachel opened the record before Marcus saved: she still sees Lead.
+      await signInAs(tx, RACHEL);
+      const rachel = await edit(tx, "client", larkspur, "status", "lead", "former");
+      const row = await one<{ status: string }>("select status from public.clients where id = $1", [larkspur], tx);
+      return { marcus, rachel, status: row.status };
+    });
+    expect(result.marcus).toEqual({ saved: true, value: "client" });
+    expect(result.rachel).toMatchObject({ saved: false, reason: "changed", value: "client", by: "Marcus Ortiz" });
+    expect(Number.isNaN(Date.parse(result.rachel.at ?? ""))).toBe(false);
+    expect(result.status).toBe("client");
+  });
+
+  it("a change to another property doesn't block the save", async () => {
+    const quill = await newClient("Quill & Ink Press");
+    const result = await asUser(db, MARCUS, async (tx) => {
+      await edit(tx, "client", quill, "practice_area", null, "Intellectual property");
+      await signInAs(tx, RACHEL);
+      const status = await edit(tx, "client", quill, "status", "lead", "client");
+      const row = await one<{ status: string; practice_area: string }>("select status, practice_area from public.clients where id = $1", [quill], tx);
+      return { status, row };
+    });
+    expect(result.status).toEqual({ saved: true, value: "client" });
+    expect(result.row).toEqual({ status: "client", practice_area: "Intellectual property" });
+  });
+
+  it("nothing is saved to a deleted client or another firm's", async () => {
+    const gone = await newClient("Dunmore Freight");
+    await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [gone, RACHEL]);
+    const result = await asUser(db, RACHEL, async (tx) => ({
+      deleted: await edit(tx, "client", gone, "status", "lead", "client"),
+      otherFirms: await edit(tx, "client", otherClient, "status", "client", "former"),
+      otherFirmsPerson: await edit(tx, "person", otherPerson, "first_name", "Dana", "Diane"),
+      nowhere: await edit(tx, "client", "00000000-0000-4000-8000-00000000dead", "status", "client", "former"),
+    }));
+    expect(result.deleted).toEqual({ saved: false, reason: "missing" });
+    // Another firm's record answers exactly as one that doesn't exist: nothing tells them apart.
+    expect(result.otherFirms).toEqual(result.nowhere);
+    expect(result.otherFirmsPerson).toEqual(result.nowhere);
+    expect(result.nowhere).toEqual({ saved: false, reason: "missing" });
+    const after = await one<{ status: string; first_name: string }>(
+      "select c.status, p.first_name from public.clients c, public.people p where c.id = $1 and p.id = $2",
+      [otherClient, otherPerson],
+    );
+    expect(after).toEqual({ status: "client", first_name: "Dana" });
+    expect((await one<{ status: string }>("select status from public.clients where id = $1", [gone])).status).toBe("lead");
+  });
+
+  it("renaming a client keeps the conflict search on the new name as evidence", async () => {
+    const northwind = await newClient("Northwind Traders");
+    const result = await asUser(db, RACHEL, async (tx) => {
+      const renamed = await edit(tx, "client", northwind, "name", "Northwind Traders", "Acme Northwind");
+      // A rename made another way is kept with its own search.
+      await tx.query("update public.clients set name = 'Bluefin Northwind' where id = $1", [northwind]);
+      const events = (
+        await tx.query<{ action: string; actor_id: string; target_id: string; details: { from: string; to: string; conflict_check: { query: string; hits: { kind: string; record_id: string; name: string }[] } } }>(
+          "select action, actor_id, target_id, details from public.audit_events where workspace_id = $1 and action = 'client.renamed' order by id",
+          [firm],
+        )
+      ).rows;
+      return { renamed, events };
+    });
+
+    expect(result.renamed).toMatchObject({ saved: true, value: "Acme Northwind" });
+    const named = (hits: { kind: string; record_id: string; name: string }[]) => hits.filter((h) => h.kind === "client").map((h) => h.record_id);
+    expect(named(result.renamed.conflicts ?? [])).toContain(acme);
+    expect(named(result.renamed.conflicts ?? [])).not.toContain(northwind);
+
+    expect(result.events).toHaveLength(2);
+    const [first, second] = result.events;
+    expect(first).toMatchObject({ action: "client.renamed", actor_id: RACHEL, target_id: northwind });
+    expect(first!.details).toMatchObject({ from: "Northwind Traders", to: "Acme Northwind", conflict_check: { query: "Acme Northwind" } });
+    expect(first!.details.conflict_check.hits).toEqual(result.renamed.conflicts);
+    expect(second!.details).toMatchObject({ from: "Acme Northwind", to: "Bluefin Northwind", conflict_check: { query: "Bluefin Northwind" } });
+    expect(named(second!.details.conflict_check.hits)).toContain(bluefin);
+    expect(named(second!.details.conflict_check.hits)).not.toContain(northwind);
+  });
+
+  it("only listed properties can be edited", async () => {
+    const refused = (object: string, recordId: string, property: string, expected: unknown, value: unknown) =>
+      expect(asUser(db, RACHEL, (tx) => edit(tx, object, recordId, property, expected, value))).rejects.toMatchObject({ code: "22023" });
+
+    await refused("client", acme, "workspace_id", firm, otherFirm);
+    await refused("client", acme, "created_by", RACHEL, MARCUS);
+    await refused("client", acme, "deleted_at", null, "2026-12-01T00:00:00Z");
+    await refused("client", acme, "kind", "organization", "person");
+    await refused("client", acme, "name = 'x', workspace_id", "Acme Corp", "x");
+    await refused("person", jordan, "client_id", acme, bluefin);
+    await refused("matter", acmeMatter, "name", "Office lease renewal", "Lease");
+    // A person's property on a client, or a client's on a person, isn't theirs.
+    await refused("client", acme, "first_name", null, "Acme");
+    await refused("person", jordan, "status", null, "client");
+  });
+});

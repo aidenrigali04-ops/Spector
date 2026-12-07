@@ -1,19 +1,34 @@
 "use client";
 
 import { clsx } from "clsx";
-import { ChevronDown, Mail, MessageSquarePlus, Phone, type LucideIcon } from "lucide-react";
+import type { PropertyValue } from "@specter/core";
+import { ChevronDown, Mail, MessageSquarePlus, Pencil, Phone, TriangleAlert, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ClientDetail, ClientRecord, MatterSummary, PersonSummary } from "@/server/crm/client-record";
+import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
-import { Avatar, Badge, Button, buttonClass, EmptyState, Monogram, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
+import { Avatar, Badge, Button, buttonClass, EmptyState, IconButton, Monogram, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
+import { ConflictHitItem } from "./conflict-hits";
+import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
-import { Consent, ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
+import {
+  EditableProperty,
+  ON_HOVER,
+  PropertyHistory,
+  propertyDef,
+  RecordAnnouncer,
+  SaveMark,
+  SaveNote,
+  useAnnounceSaved,
+  type PropertyChoices,
+} from "./properties";
+import { ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
 import { RecordActivities } from "./record-activities";
 import { TimelineCard } from "./timeline";
 
@@ -26,17 +41,42 @@ import { TimelineCard } from "./timeline";
 
 type RecordTab = "overview" | "activities" | "matters";
 
-export function ClientRecordView({ record, members, now, timeZone }: { record: ClientRecord; members: Member[]; now: string; timeZone: string }) {
+export function ClientRecordView({
+  record,
+  members,
+  choices,
+  now,
+  timeZone,
+}: {
+  record: ClientRecord;
+  members: Member[];
+  /** Who can be picked as an attorney, and the firm's practice areas. */
+  choices: Omit<PropertyChoices, "names">;
+  now: string;
+  timeZone: string;
+}) {
   const [tab, setTab] = useState<RecordTab>("overview");
+  const router = useRouter();
   const { client, matters, people } = record;
   const connected = <Connected matters={matters} people={people} onAllMatters={() => setTab("matters")} />;
+  // A saved property can change the rest of the record (a new client gets a Client since date): read it again.
+  const reread = () => router.refresh();
+  // Attorneys no longer on the list keep their names on the record.
+  const known: PropertyChoices = {
+    ...choices,
+    names: {
+      ...(client.responsibleId ? { [client.responsibleId]: client.responsibleName } : {}),
+      ...(client.originatingId ? { [client.originatingId]: client.originatingName } : {}),
+    },
+  };
 
   return (
+    <RecordAnnouncer>
     <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="scroll-quiet shrink-0 border-line lg:w-[300px] lg:overflow-y-auto lg:border-r">
-        <Identity client={client} />
+        <Identity client={client} choices={known} timeZone={timeZone} onSaved={reread} />
         <Section title="About this client">
-          <About client={client} timeZone={timeZone} />
+          <About client={client} choices={known} timeZone={timeZone} onSaved={reread} />
         </Section>
         <div className="min-[1440px]:hidden">{connected}</div>
       </div>
@@ -72,15 +112,21 @@ export function ClientRecordView({ record, members, now, timeZone }: { record: C
 
       <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
     </div>
+    </RecordAnnouncer>
   );
 }
 
 /* ───────────────────────────── left: who the client is ───────────────────────────── */
 
-function Identity({ client }: { client: ClientDetail }) {
+function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail; choices: PropertyChoices; timeZone: string; onSaved: () => void }) {
   const listHref = useClientListHref();
   const { startChat } = useShell();
   const tel = client.phone?.replace(/[^\d+]/g, "");
+  const trigger = useRef<HTMLButtonElement>(null);
+  const nameDef = propertyDef("client", "name");
+  const rename = useInlineSave({ object: "client", id: client.id, property: "name", value: client.name, trigger, onSaved });
+  useAnnounceSaved(rename.state, "name");
+  const name = typeof rename.shown === "string" ? rename.shown : client.name;
 
   return (
     <header className="border-b border-line px-4 pt-4 pb-4">
@@ -102,17 +148,44 @@ function Identity({ client }: { client: ClientDetail }) {
 
       <div className="flex items-start gap-3">
         {client.kind === "person" ? (
-          <Avatar name={client.name} size="xl" className="size-12! text-base!" />
+          <Avatar name={name} size="xl" className="size-12! text-base!" />
         ) : (
-          <Monogram name={client.name} className="size-12 rounded-md text-lg" />
+          <Monogram name={name} className="size-12 rounded-md text-lg" />
         )}
-        <div className="min-w-0 flex-1 pt-0.5">
-          <h1 className="text-xl leading-tight font-semibold break-words text-ink">{client.name}</h1>
+        <div className="group/prop min-w-0 flex-1 pt-0.5">
+          {rename.state === "editing" ? (
+            <>
+              <h1 className="sr-only">{client.name}</h1>
+              <TextEditor
+                label="Name"
+                initial={name}
+                error={rename.error}
+                onSave={(draft, refocus) => rename.save(draft, refocus)}
+                onCancel={rename.cancel}
+                inputClassName="h-8! w-full text-lg! font-semibold"
+              />
+            </>
+          ) : (
+            <div className="flex items-start gap-0.5">
+              {/* A click on the name edits it, as in HubSpot; the pencil is the way in from the keyboard. */}
+              <h1 onClick={rename.start} className="min-w-0 flex-1 cursor-text text-xl leading-tight font-semibold break-words text-ink">
+                {name}
+              </h1>
+              <SaveMark state={rename.state} className="mt-1.5" />
+              <IconButton ref={trigger} label="Edit name" size="xs" onClick={rename.start} className={ON_HOVER}>
+                <Pencil aria-hidden />
+              </IconButton>
+              <PropertyHistory object="client" id={client.id} def={nameDef} choices={choices} timeZone={timeZone} className={ON_HOVER} />
+            </div>
+          )}
           <p className="mt-1 text-sm text-muted">
             {KIND_LABEL[client.kind]} · {STATUS_WORD[client.status]}
           </p>
+          <SaveNote inline={rename} def={nameDef} choices={choices} timeZone={timeZone} className="mt-2" />
         </div>
       </div>
+
+      {rename.conflicts ? <RenameConflicts hits={rename.conflicts} onDismiss={rename.dismissConflicts} /> : null}
 
       <ContactLines client={client} className="mt-3" />
 
@@ -186,26 +259,48 @@ function Section({ title, count, children }: { title: string; count?: number; ch
   );
 }
 
-function About({ client, timeZone }: { client: ClientDetail; timeZone: string }) {
+/** A rename's conflict check, under the name: what the new name matches, listed as Create client lists it. */
+function RenameConflicts({ hits, onDismiss }: { hits: ConflictHit[]; onDismiss: () => void }) {
+  const count = hits.length >= 50 ? "50 or more records" : `${hits.length} ${hits.length === 1 ? "record" : "records"}`;
+  return (
+    <section aria-label="Conflict check" className="mt-3 rounded-md border border-line bg-surface/40 px-3 pt-2.5 pb-2">
+      <p role="status" className="flex items-start gap-1.5 text-sm font-medium text-warn">
+        <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+        The new name matches {count} in the conflict check
+      </p>
+      <ul className="mt-1.5 flex max-h-56 flex-col overflow-y-auto">
+        {hits.map((h, i) => (
+          <ConflictHitItem key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
+        ))}
+      </ul>
+      <div className="mt-1 flex items-center justify-between gap-2">
+        <p className="text-xs text-muted">The audit log keeps this check with the rename.</p>
+        <Button variant="link" size="sm" onClick={onDismiss}>
+          Dismiss
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function About({ client, choices, timeZone, onSaved }: { client: ClientDetail; choices: PropertyChoices; timeZone: string; onSaved: () => void }) {
+  const property = (key: string, value: PropertyValue) => (
+    <EditableProperty key={key} object="client" id={client.id} def={propertyDef("client", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
+  );
   return (
     <dl className="flex flex-col gap-3">
-      <Prop label="Status">
-        <StatusCell status={client.status} />
-      </Prop>
-      <Prop label="Responsible attorney">
-        <PersonValue name={client.responsibleName} empty="Unassigned" />
-      </Prop>
-      <Prop label="Originating attorney">
-        <PersonValue name={client.originatingName} />
-      </Prop>
-      <Prop label="Practice area">{client.practiceArea ?? <EmptyCell />}</Prop>
-      <Prop label="Client since">{client.clientSince ? dateOnly(client.clientSince) : <EmptyCell />}</Prop>
-      <Prop label="Source">{client.source ?? <EmptyCell />}</Prop>
-      {client.kind === "organization" ? <Prop label="Industry">{client.industry ?? <EmptyCell />}</Prop> : null}
-      <Prop label="Address">{client.address ? <span className="whitespace-pre-line">{client.address}</span> : <EmptyCell />}</Prop>
-      <Prop label="AI use">
-        <Consent value={client.aiConsent} />
-      </Prop>
+      {property("status", client.status)}
+      {property("responsible_id", client.responsibleId)}
+      {property("originating_id", client.originatingId)}
+      {property("practice_area", client.practiceArea)}
+      {property("client_since", client.clientSince)}
+      {property("email", client.email)}
+      {property("phone", client.phone)}
+      {property("domain", client.domain)}
+      {property("source", client.source)}
+      {client.kind === "organization" ? property("industry", client.industry) : null}
+      {property("address", client.address)}
+      {property("ai_consent", client.aiConsent)}
       <Prop label="Created">
         <DateCell at={client.createdAt} timeZone={timeZone} />
       </Prop>

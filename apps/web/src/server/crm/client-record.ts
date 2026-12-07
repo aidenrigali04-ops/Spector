@@ -22,6 +22,7 @@ export interface ClientDetail extends ClientRow {
   clientSince: string | null;
   /** Whether the client agreed to Specter reading their files; null when no one has asked. */
   aiConsent: boolean | null;
+  originatingId: string | null;
   originatingName: string | null;
 }
 
@@ -72,7 +73,7 @@ export interface ClientRecord {
   pinned: TimelineItem | null;
 }
 
-const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, domain, industry, source, address, client_since, ai_consent, originating_name`;
+const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, domain, industry, source, address, client_since, ai_consent, originating_id, originating_name`;
 
 const STATUS_ORDER: Record<MatterStatus, number> = { open: 0, intake: 1, closed: 2 };
 
@@ -140,6 +141,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     address: string | null;
     client_since: string | null;
     ai_consent: boolean | null;
+    originating_id: string | null;
     originating_name: string | null;
   };
 
@@ -152,6 +154,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       address: row.address,
       clientSince: row.client_since,
       aiConsent: row.ai_consent,
+      originatingId: row.originating_id,
       originatingName: row.originating_name,
     },
     matters: (matters.data ?? [])

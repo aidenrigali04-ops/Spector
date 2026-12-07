@@ -1,3 +1,5 @@
 export * from "./index-query";
 export * from "./search";
 export * from "./time";
+export * from "./changed";
+export * from "./properties";

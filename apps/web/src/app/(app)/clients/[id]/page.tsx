@@ -3,6 +3,7 @@ import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ClientRecordLoadError, ClientRecordSkeleton, ClientRecordView } from "@/components/crm/client-record";
 import { getClientRecord, type ClientRecord } from "@/server/crm/client-record";
+import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
 
@@ -31,15 +32,23 @@ export default function ClientPage({ params }: PageProps<"/clients/[id]">) {
 
 async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[]];
+  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>];
   try {
-    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers()]);
+    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers(), clientFacets()]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
     return <ClientRecordLoadError />;
   }
-  const [record, viewer, members] = loaded;
+  const [record, viewer, members, facets] = loaded;
   if (!record) notFound();
-  return <ClientRecordView record={record} members={members} now={new Date().toISOString()} timeZone={viewer.firm.timezone} />;
+  return (
+    <ClientRecordView
+      record={record}
+      members={members}
+      choices={{ attorneys: facets.attorneys, practices: facets.practices }}
+      now={new Date().toISOString()}
+      timeZone={viewer.firm.timezone}
+    />
+  );
 }

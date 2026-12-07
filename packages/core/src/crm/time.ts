@@ -90,3 +90,14 @@ export function dueLabel(due: Date, now: Date, timeZone: string): { text: string
   const day = days === 0 ? "today" : days === 1 ? "tomorrow" : days === -1 ? "yesterday" : shortDay(due, now, timeZone);
   return { text: overdue ? `Overdue, due ${day}` : `Due ${day}`, overdue };
 }
+
+/** How many of the firm's calendar days lie between two instants: 1 when `at` was yesterday there. */
+export function calendarDaysBetween(at: Date, now: Date, timeZone: string): number {
+  return dayNumber(now, timeZone) - dayNumber(at, timeZone);
+}
+
+/** "Dec 4", and its year in the firm's time zone. */
+export function dayAndYear(at: Date, timeZone: string): { day: string; year: string } {
+  const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
+  return { day: `${p.month} ${p.day}`, year: p.year! };
+}

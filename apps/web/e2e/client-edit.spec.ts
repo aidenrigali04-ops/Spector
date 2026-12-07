@@ -1,0 +1,226 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { asMember, AUTH_STATE, clientValues, createTestClient, deleteClientsNamed, expectAccessible, expectHydrated } from "./support";
+
+/*
+ * Editing a client in place, as in HubSpot: a property turns into its field where it is, saves on
+ * Enter or when you leave it, and keeps a history of who changed it. Two people editing the same
+ * property never overwrite each other unseen. Every client here is made for the test, and removed.
+ */
+
+const RECORD = "Tidewater Analytics";
+const RENAMED = "Acme Tidewater";
+const ALPHA = "Tidewater Alpha";
+const BETA = "Tidewater Beta";
+
+const card = (page: Page, name: string) => page.getByRole("region", { name: new RegExp(`^${name}`) });
+/** A property's value: the dd beside its label. */
+const field = (scope: Locator, label: string) => scope.locator(`dt:text-is("${label}") + dd`);
+
+async function openRecord(page: Page, id: string) {
+  await page.goto(`/clients/${id}`);
+  const about = card(page, "About this client");
+  await expectHydrated(about.getByRole("button", { name: "Edit Status" }));
+  return about;
+}
+
+test.describe("editing a client in place, as Rachel Lee", () => {
+  test.use({ storageState: AUTH_STATE.rachel });
+  test.afterEach(async () => {
+    for (const name of [RECORD, RENAMED, ALPHA, BETA]) await deleteClientsNamed(name);
+  });
+
+  test("a property edited in the record saves, and its history shows who changed it and the earlier value", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+
+    // A text property: Enter saves it.
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    const practice = about.getByRole("combobox", { name: "Practice area" });
+    await expect(practice).toHaveValue("Commercial");
+    await expect(practice).toBeFocused();
+    await practice.fill("Real estate");
+    await practice.press("Enter");
+    await expect(field(about, "Practice area")).toHaveText("Real estate");
+
+    // A choice saves when it's picked, and the rest of the record follows.
+    await about.getByRole("button", { name: "Edit Status" }).click();
+    await page.getByRole("option", { name: "Former" }).click();
+    await expect(field(about, "Status")).toHaveText("Former");
+    await expect(page.getByText("Organization · Former client", { exact: true })).toBeVisible();
+    await expect.poll(() => clientValues(id)).toMatchObject({ status: "former", practice_area: "Real estate" });
+
+    await page.reload();
+    await expect(field(about, "Practice area")).toHaveText("Real estate");
+
+    await field(about, "Status").hover();
+    await about.getByRole("button", { name: "Status history" }).click();
+    const history = page.getByRole("dialog", { name: "Status history" });
+    await expect(history.getByRole("listitem")).toHaveText([/Client → Former.*Rachel Lee/]);
+    await page.keyboard.press("Escape");
+
+    await about.getByRole("button", { name: "Industry history" }).click();
+    await expect(page.getByRole("dialog", { name: "Industry history" })).toContainText("No changes since this client was added.");
+  });
+
+  test("Esc cancels an edit and leaves the value as it was", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+
+    const edit = about.getByRole("button", { name: "Edit Practice area" });
+    await edit.click();
+    await about.getByRole("combobox", { name: "Practice area" }).fill("Tax");
+    await page.keyboard.press("Escape");
+    await expect(about.getByRole("combobox", { name: "Practice area" })).toHaveCount(0);
+    await expect(field(about, "Practice area")).toHaveText("Commercial");
+    await expect(edit).toBeFocused();
+
+    // A choice closed without picking changes nothing either.
+    await about.getByRole("button", { name: "Edit Status" }).click();
+    await expect(page.getByRole("option", { name: "Lead" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(field(about, "Status")).toHaveText("Client");
+    expect(await clientValues(id)).toMatchObject({ status: "client", practice_area: "Commercial" });
+  });
+
+  test("a cell in the index edits in place and the row stays where it is", async ({ page }) => {
+    await createTestClient(ALPHA, { status: "lead" });
+    const beta = await createTestClient(BETA, { status: "client" });
+    await page.goto("/clients?q=tidewater&sort=status");
+    const table = page.getByRole("table", { name: "Clients" });
+    const names = table.locator('[data-col="name"] a');
+    await expect(names).toHaveText([ALPHA, BETA]);
+
+    const alpha = table.getByRole("row").filter({ hasText: ALPHA });
+    await expectHydrated(alpha);
+    await alpha.hover();
+    await alpha.getByRole("button", { name: `Edit Status for ${ALPHA}` }).click();
+    await page.getByRole("option", { name: "Former" }).click();
+    await expect(alpha.locator('[data-col="status"]')).toHaveText("Former");
+    // Sorted by status, Former would go last; the row stays put until the list is read again.
+    await expect(names).toHaveText([ALPHA, BETA]);
+
+    // A text cell: the email, saved on Enter.
+    const betaRow = table.getByRole("row").filter({ hasText: BETA });
+    await betaRow.hover();
+    await betaRow.getByRole("button", { name: `Edit Email for ${BETA}` }).click();
+    const email = betaRow.getByRole("textbox", { name: "Email" });
+    await email.fill("office@tidewater.example");
+    await email.press("Enter");
+    await expect(betaRow.locator('[data-col="email"]')).toHaveText("office@tidewater.example");
+    await expect.poll(() => clientValues(beta)).toMatchObject({ email: "office@tidewater.example" });
+
+    await page.reload();
+    await expect(names).toHaveText([BETA, ALPHA]);
+  });
+
+  test("when Marcus Ortiz saved first, Rachel sees his change and nothing is overwritten", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "lead", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+    await expect(field(about, "Status")).toHaveText("Lead");
+
+    // Marcus saves while Rachel has the record open.
+    const marcus = await asMember("marcus.ortiz@haleortiz.example");
+    const { data, error } = await marcus.rpc("update_property", { target_object: "client", target_id: id, property: "status", expected: "lead", value: "client" });
+    expect(error).toBeNull();
+    expect(data).toEqual({ saved: true, value: "client" });
+
+    await about.getByRole("button", { name: "Edit Status" }).click();
+    await page.getByRole("option", { name: "Former" }).click();
+    const note = about.getByRole("alert");
+    await expect(note).toContainText("Marcus Ortiz changed Status a moment ago.");
+    await expect(note).toContainText("Your change, Former, wasn't saved.");
+    await expect(field(about, "Status")).toHaveText("Client");
+    expect(await clientValues(id)).toMatchObject({ status: "client" });
+
+    // Use mine saves over his, knowingly.
+    await note.getByRole("button", { name: "Use mine" }).click();
+    await expect(field(about, "Status")).toHaveText("Former");
+    await expect(about.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => clientValues(id)).toMatchObject({ status: "former" });
+
+    // Keep theirs leaves his value and puts the note away.
+    await marcus.rpc("update_property", { target_object: "client", target_id: id, property: "practice_area", expected: "Commercial", value: "Employment" });
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await about.getByRole("combobox", { name: "Practice area" }).fill("Litigation");
+    await page.keyboard.press("Enter");
+    await expect(about.getByRole("alert")).toContainText("Your change, Litigation, wasn't saved.");
+    await about.getByRole("button", { name: "Keep theirs" }).click();
+    await expect(about.getByRole("alert")).toHaveCount(0);
+    await expect(field(about, "Practice area")).toHaveText("Employment");
+    expect(await clientValues(id)).toMatchObject({ practice_area: "Employment" });
+  });
+
+  test("a save that fails returns the old value with Couldn't save and Retry", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+
+    const isAction = (url: URL) => url.pathname === `/clients/${id}`;
+    await page.route(isAction, (route) =>
+      route.request().method() === "POST" && route.request().headers()["next-action"] ? route.fulfill({ status: 500, body: "" }) : route.continue(),
+    );
+    await about.getByRole("button", { name: "Edit Practice area" }).click();
+    await about.getByRole("combobox", { name: "Practice area" }).fill("Real estate");
+    await page.keyboard.press("Enter");
+    const alert = about.getByRole("alert");
+    await expect(alert).toContainText("Couldn't save.");
+    await expect(field(about, "Practice area")).toHaveText("Commercial");
+    expect(await clientValues(id)).toMatchObject({ practice_area: "Commercial" });
+
+    // Retry sends the same change again.
+    await page.unroute(isAction);
+    await alert.getByRole("button", { name: "Retry" }).click();
+    await expect(field(about, "Practice area")).toHaveText("Real estate");
+    await expect(about.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => clientValues(id)).toMatchObject({ practice_area: "Real estate" });
+  });
+
+  test("editing works by keyboard alone, and the record passes axe while editing", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+
+    const edit = about.getByRole("button", { name: "Edit Practice area" });
+    await edit.focus();
+    await page.keyboard.press("Enter");
+    const practice = about.getByRole("combobox", { name: "Practice area" });
+    await expect(practice).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("Real estate");
+    await expectAccessible(page);
+    await page.keyboard.press("Enter");
+    await expect(field(about, "Practice area")).toHaveText("Real estate");
+    await expect(edit).toBeFocused();
+
+    // The history is the next stop, and Esc brings the keyboard back to it.
+    await page.keyboard.press("Tab");
+    const historyButton = about.getByRole("button", { name: "Practice area history" });
+    await expect(historyButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    const history = page.getByRole("dialog", { name: "Practice area history" });
+    await expect(history.getByRole("listitem")).toHaveText([/Commercial → Real estate.*Rachel Lee/]);
+    await expectAccessible(page);
+    await page.keyboard.press("Escape");
+    await expect(historyButton).toBeFocused();
+
+    // A choice by keyboard: open, move, pick.
+    await about.getByRole("button", { name: "Edit Status" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listbox")).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await expect(field(about, "Status")).toHaveText("Former");
+
+    // The name, renamed by keyboard: the conflict check runs on the new name.
+    await page.getByRole("button", { name: "Edit name" }).focus();
+    await page.keyboard.press("Enter");
+    const name = page.getByRole("textbox", { name: "Name" });
+    await expect(name).toHaveValue(RECORD);
+    await name.fill(RENAMED);
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(RENAMED);
+    const check = page.getByRole("region", { name: "Conflict check" });
+    await expect(check).toContainText(/The new name matches \d+ records? in the conflict check/);
+    await expect(check.getByRole("listitem").filter({ hasText: "Acme Corp" }).first()).toBeVisible();
+    await expectAccessible(page);
+  });
+});

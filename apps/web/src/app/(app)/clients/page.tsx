@@ -14,7 +14,7 @@ import {
 } from "@/components/crm/clients-index";
 import { CreateClientProvider } from "@/components/crm/create-client-dialog";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
-import { clientCounts, clientFacets, createClientOptions, listClients } from "@/server/crm/clients";
+import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Clients" };
@@ -74,13 +74,22 @@ async function ClientsIndex({
       <ClientViewTabs attention={counts.attention} />
       <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} />
       <Suspense fallback={<ClientResultsSkeleton />}>
-        <ClientResults query={query} firmIsEmpty={counts.total === 0} />
+        <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
       </Suspense>
     </IndexStateProvider>
   );
 }
 
-async function ClientResults({ query, firmIsEmpty }: { query: ClientQuery; firmIsEmpty: boolean }) {
+async function ClientResults({
+  query,
+  firmIsEmpty,
+  choices,
+}: {
+  query: ClientQuery;
+  firmIsEmpty: boolean;
+  /** For cells edited in place: the attorneys who can be picked, and the firm's practice areas. */
+  choices: { attorneys: Option[]; practices: string[] };
+}) {
   let loaded: [Awaited<ReturnType<typeof listClients>>, Awaited<ReturnType<typeof getViewer>>];
   try {
     loaded = await Promise.all([listClients(query), getViewer()]);
@@ -99,6 +108,7 @@ async function ClientResults({ query, firmIsEmpty }: { query: ClientQuery; firmI
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
       firmIsEmpty={firmIsEmpty}
+      choices={choices}
     />
   );
 }

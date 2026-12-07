@@ -32,12 +32,27 @@ export async function searchConflicts(q: string): Promise<ConflictHit[]> {
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   const { data, error } = await supabase.rpc("conflict_search", { q: query, ws: viewer.firm.id });
   if (error) throw error;
-  return data.map((h) => ({
+  return data.map(toConflictHit);
+}
+
+/** A row of the database's conflict search, as the app shows it. */
+export interface ConflictRow {
+  kind: string;
+  record_id: string;
+  name: string;
+  matter_name: string | null;
+  matter_number: string | null;
+  role: string | null;
+  status: string | null;
+}
+
+export function toConflictHit(h: ConflictRow): ConflictHit {
+  return {
     kind: h.kind as ConflictHit["kind"],
     id: h.record_id,
     name: h.name,
     status: (h.status as ClientStatus | null) ?? null,
     role: (h.role as PartyRole | null) ?? null,
-    matter: h.matter_number ? { number: h.matter_number, name: h.matter_name } : null,
-  }));
+    matter: h.matter_number ? { number: h.matter_number, name: h.matter_name ?? "" } : null,
+  };
 }

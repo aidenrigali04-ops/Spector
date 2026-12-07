@@ -44,13 +44,23 @@ export function DateCell({ at, timeZone }: { at: string; timeZone: string }) {
   );
 }
 
-/** An email or phone number, copied in one click. The copy button shows on hover, and to the keyboard on the current row. */
+/** An email or phone number, copied in one click. The copy button shows on the cell's hover, and to the keyboard on the current row. */
 export function CopyCell({ value, what }: { value: string | null; what: "email" | "phone" }) {
+  if (!value) return <EmptyCell />;
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <span className="truncate">{value}</span>
+      <CopyCellButton value={value} what={what} />
+    </span>
+  );
+}
+
+/** Copy, for a value in a row: on the cell's hover, and to the keyboard on the current row. */
+export function CopyCellButton({ value, what }: { value: string; what: "email" | "phone" }) {
   const { active, announce } = useRow();
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (!value) return <EmptyCell />;
 
   const copy = async () => {
     try {
@@ -67,23 +77,20 @@ export function CopyCell({ value, what }: { value: string | null; what: "email" 
 
   const label = copied ? "Copied" : `Copy ${what}`;
   return (
-    <span className="flex min-w-0 items-center gap-1">
-      <span className="truncate">{value}</span>
-      <Tip label={label} side="top">
-        <button
-          type="button"
-          aria-label={`${label}: ${value}`}
-          tabIndex={active ? 0 : -1}
-          onClick={copy}
-          className={clsx(
-            "inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-icon transition-opacity duration-[var(--dur-fast)] hover:bg-surface-strong hover:text-ink focus-visible:opacity-100",
-            copied ? "text-ok! opacity-100" : "opacity-0 group-hover/row:opacity-100",
-          )}
-        >
-          {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
-        </button>
-      </Tip>
-    </span>
+    <Tip label={label} side="top">
+      <button
+        type="button"
+        aria-label={`${label}: ${value}`}
+        tabIndex={active ? 0 : -1}
+        onClick={copy}
+        className={clsx(
+          "inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-icon transition-opacity duration-[var(--dur-fast)] hover:bg-surface-strong hover:text-ink focus-visible:opacity-100",
+          copied ? "text-ok! opacity-100" : "opacity-0 group-hover/cell:opacity-100",
+        )}
+      >
+        {copied ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+      </button>
+    </Tip>
   );
 }
 

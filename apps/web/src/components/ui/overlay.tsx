@@ -36,6 +36,7 @@ export function Popover({
   className,
   open,
   onOpenChange,
+  label,
 }: {
   trigger: React.ReactNode;
   children: React.ReactNode;
@@ -44,12 +45,21 @@ export function Popover({
   className?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** What the panel is, for screen readers: it opens as a dialog. */
+  label?: string;
 }) {
   return (
     <RadixPopover.Root open={open} onOpenChange={onOpenChange}>
       <RadixPopover.Trigger asChild>{trigger}</RadixPopover.Trigger>
       <RadixPopover.Portal>
-        <RadixPopover.Content side={side} align={align} sideOffset={6} collisionPadding={8} className={clsx(floating, "p-3", className)}>
+        <RadixPopover.Content
+          aria-label={label}
+          side={side}
+          align={align}
+          sideOffset={6}
+          collisionPadding={8}
+          className={clsx(floating, "p-3", className)}
+        >
           {children}
         </RadixPopover.Content>
       </RadixPopover.Portal>

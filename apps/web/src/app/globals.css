@@ -253,6 +253,12 @@
     opacity: 1;
   }
 
+  /* A field with suggestions shows them as you type; the browser's own black triangle isn't ours.
+     Chrome sets the triangle's display inline, so only !important reaches it. */
+  input[list]::-webkit-calendar-picker-indicator {
+    display: none !important;
+  }
+
   /* Numbers in tables, money and dates line up. */
   table,
   time,

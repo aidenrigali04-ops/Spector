@@ -16,17 +16,7 @@ import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Dialog, DialogClose, EmptyState, Monogram } from "../ui";
-import {
-  AttentionCell,
-  CopyCell,
-  DateCell,
-  EmptyCell,
-  MattersCell,
-  PersonCell,
-  STATUS_LABELS,
-  StatusCell,
-  TimeCell,
-} from "./cells";
+import { AttentionCell, CopyCellButton, DateCell, MattersCell, STATUS_LABELS, TimeCell } from "./cells";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { PageSizeMenu, Pagination } from "./pagination";
 import { FilterMenu, SearchBox } from "./quick-filters";
@@ -34,6 +24,7 @@ import { rememberClientList } from "./list-memory";
 import { IndexToolbar, useIndexState } from "./record-index";
 import { ViewTabs } from "./view-tabs";
 import { CreateClientButton } from "./create-client-dialog";
+import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 
 /*
  * Clients on the shared record index: the views, the quick filters and the table's columns.
@@ -195,6 +186,7 @@ export function ClientsTable({
   now,
   timeZone,
   firmIsEmpty,
+  choices,
 }: {
   rows: ClientRow[];
   total: number;
@@ -205,6 +197,8 @@ export function ClientsTable({
   now: string;
   timeZone: string;
   firmIsEmpty: boolean;
+  /** Who can be picked as an attorney, and the firm's practice areas, for cells edited in place. */
+  choices: Omit<PropertyChoices, "names">;
 }) {
   const { query, navigate, pending } = useIndexState<ClientQuery>();
   const { preview, openRecord } = useShell();
@@ -217,18 +211,31 @@ export function ClientsTable({
 
   const columns = useMemo<IndexColumn<ClientRow>[]>(() => {
     const at = new Date(now);
+    // A cell that edits in place: saved, the row keeps its place until the list is read again.
+    const editable = (r: ClientRow, key: string, value: string | null, copyable?: "email" | "phone") => (
+      <EditableCell
+        object="client"
+        id={r.id}
+        rowName={r.name}
+        def={propertyDef("client", key)}
+        value={value}
+        choices={{ ...choices, names: r.responsibleId ? { [r.responsibleId]: r.responsibleName } : undefined }}
+        timeZone={timeZone}
+        extra={copyable ? (shown) => (typeof shown === "string" && shown ? <CopyCellButton value={shown} what={copyable} /> : null) : undefined}
+      />
+    );
     const list: IndexColumn<ClientRow>[] = [
       {
         ...shape("status"),
         sort: { key: "status", first: "asc" },
-        render: (r) => <StatusCell status={r.status} />,
+        render: (r) => editable(r, "status", r.status),
       },
       {
         ...shape("attorney"),
         sort: { key: "attorney", first: "asc" },
-        render: (r) => <PersonCell name={r.responsibleName} />,
+        render: (r) => editable(r, "responsible_id", r.responsibleId),
       },
-      { ...shape("practice"), render: (r) => r.practiceArea ?? <EmptyCell /> },
+      { ...shape("practice"), render: (r) => editable(r, "practice_area", r.practiceArea) },
       {
         ...shape("matters"),
         sort: { key: "matters", first: "desc" },
@@ -241,8 +248,8 @@ export function ClientsTable({
           <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />
         ),
       },
-      { ...shape("email"), render: (r) => <CopyCell value={r.email} what="email" /> },
-      { ...shape("phone"), render: (r) => <CopyCell value={r.phone} what="phone" /> },
+      { ...shape("email"), render: (r) => editable(r, "email", r.email, "email") },
+      { ...shape("phone"), render: (r) => editable(r, "phone", r.phone, "phone") },
       {
         ...shape("created"),
         sort: { key: "created", first: "desc" },
@@ -261,7 +268,7 @@ export function ClientsTable({
       });
     }
     return list;
-  }, [now, timeZone, query.view]);
+  }, [now, timeZone, query.view, choices]);
 
   // The record's "Clients" link comes back to this list as it is now.
   useEffect(() => rememberClientList(hrefOf(query)), [query]);

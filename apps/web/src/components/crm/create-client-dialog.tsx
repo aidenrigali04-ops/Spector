@@ -1,14 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import {
-  Briefcase,
-  Building2,
-  CircleCheck,
-  TriangleAlert,
-  User,
-  type LucideIcon,
-} from "lucide-react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
 import {
   createContext,
   Suspense,
@@ -21,7 +14,7 @@ import {
 } from "react";
 import { createClient, type CreateClientField } from "@/app/(app)/clients/actions";
 import type { CreateClientOptions } from "@/server/crm/clients";
-import type { ConflictHit, PartyRole } from "@/server/crm/conflicts";
+import type { ConflictHit } from "@/server/crm/conflicts";
 import { useShell } from "../shell/shell-context";
 import {
   Button,
@@ -35,6 +28,7 @@ import {
   Skeleton,
   Spinner,
 } from "../ui";
+import { ConflictHitItem } from "./conflict-hits";
 import { STATUS_WORD } from "./record-parts";
 
 /*
@@ -49,21 +43,6 @@ import { STATUS_WORD } from "./record-parts";
 /** How long typing has to pause before the name is checked. */
 const DEBOUNCE_MS = 250;
 const NONE = "none";
-
-const ROLE_WORD: Record<PartyRole, string> = {
-  billing_contact: "Billing contact",
-  decision_maker: "Decision maker",
-  adverse_party: "Adverse party",
-  opposing_counsel: "Opposing counsel",
-  co_counsel: "Co-counsel",
-  related_party: "Related party",
-  witness: "Witness",
-  expert: "Expert",
-  referral_source: "Referral source",
-};
-
-/** Roles on the other side of a matter: the hits most likely to be a conflict. */
-const OPPOSED = new Set<PartyRole>(["adverse_party", "opposing_counsel"]);
 
 const OptionsContext = createContext<Promise<CreateClientOptions> | null>(null);
 
@@ -467,7 +446,7 @@ function ConflictCheck({
             {shown.hits.length ? (
               <ul className="mt-1.5 flex max-h-64 flex-col overflow-y-auto">
                 {shown.hits.map((h, i) => (
-                  <Hit key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
+                  <ConflictHitItem key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
                 ))}
               </ul>
             ) : null}
@@ -493,35 +472,6 @@ function NotSaved({ children }: { children: React.ReactNode }) {
     <p role="alert" className="mt-2 text-sm font-medium text-ink">
       {children}
     </p>
-  );
-}
-
-const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
-  client: Briefcase,
-  person: User,
-  organization: Building2,
-};
-
-function describe(hit: ConflictHit): string {
-  if (hit.role && hit.matter)
-    return `${ROLE_WORD[hit.role]} on ${hit.matter.name} (${hit.matter.number})`;
-  if (hit.kind === "client" && hit.status) return STATUS_WORD[hit.status];
-  return "Contact";
-}
-
-function Hit({ hit }: { hit: ConflictHit }) {
-  const Icon = KIND_ICON[hit.kind];
-  const opposed = hit.role ? OPPOSED.has(hit.role) : false;
-  return (
-    <li className="flex items-start gap-2.5 py-1.5">
-      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon" />
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium text-ink">{hit.name}</p>
-        <p className={clsx("text-xs", opposed ? "font-medium text-warn" : "text-muted")}>
-          {describe(hit)}
-        </p>
-      </div>
-    </li>
   );
 }
 
