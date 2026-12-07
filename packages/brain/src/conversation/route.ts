@@ -31,6 +31,7 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
       user: routeUserTurn(text, ctx),
       schema: RouteDecision,
       maxTokens: ROUTE_MAX_TOKENS,
+      context: { purpose: "route" },
     });
     decision = data;
   } catch (err) {

@@ -62,6 +62,7 @@ export async function summarizeTurns(turns: Turns, model: StructuredModel, opts:
       user: summaryUserTurn(turns, opts.previous ?? null),
       schema: RawSummary,
       maxTokens: SUMMARY_MAX_TOKENS,
+      context: { purpose: "summarize" },
     }));
   } catch (err) {
     if (err instanceof BrainError) throw err;

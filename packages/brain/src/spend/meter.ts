@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import {
   CACHE_WRITE_PRICE_FACTOR,
@@ -81,6 +82,27 @@ export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
   return worstCase(price, e) + e.fallbackAttempts * worstCase(highestModelPrice(), e);
 }
 
+/** What the choke point settled for one call: the ledger key and the dollars it recorded (0 when released). */
+export type SettledSpend = SpendTokens & { key: ModelPrice["ledgerKey"]; usd: number };
+
+const settlementWatch = new AsyncLocalStorage<(s: SettledSpend) => void>();
+
+/**
+ * Runs `fn` with `onSettled` told what each `meteredCall` inside it settled (the work log's cost), so the cost
+ * logged is the ledger's own number. A watcher that throws is ignored: it never changes a call.
+ */
+export function watchSettlements<T>(onSettled: (s: SettledSpend) => void, fn: () => Promise<T>): Promise<T> {
+  return settlementWatch.run(onSettled, fn);
+}
+
+function reportSettled(s: SettledSpend): void {
+  try {
+    settlementWatch.getStore()?.(s);
+  } catch {
+    // Observation only.
+  }
+}
+
 /**
  * THE CHOKE POINT. Every live provider request goes through here and nowhere else (enforced by
  * test/spend-choke-points.test.ts): price check, worst-case reservation, the request, then the actual cost.
@@ -108,10 +130,10 @@ export async function meteredCall<R>(
   try {
     response = await send();
   } catch (err) {
-    await (certainlyNotBilled(err)
-      ? l.release(reservation)
-      : l.settle(reservation, { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
-    ).catch(() => undefined); // A ledger that can't be written keeps the reservation counted.
+    const unbilled = certainlyNotBilled(err);
+    const charged = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).catch(() => undefined); // A ledger that can't be written keeps the reservation counted.
+    reportSettled(unbilled ? { ...charged, usd: 0 } : charged);
     throw err;
   }
 
@@ -131,5 +153,6 @@ export async function meteredCall<R>(
   }
   // The money is spent either way: if the ledger can't be written the reservation stays counted (fail closed).
   await l.settle(reservation, actual).catch(() => undefined);
+  reportSettled(actual);
   return response;
 }

@@ -1,0 +1,311 @@
+import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { BRAIN_PROFILES, FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
+import { AnthropicModel } from "../providers/anthropic";
+import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "../providers/types";
+import { SpendLedger, watchSettlements, type SettledSpend } from "../spend";
+import { meteredCall } from "../spend/meter";
+import {
+  loggedModel,
+  MemoryWorkLogSink,
+  resetWorkLogWarning,
+  WORK_PURPOSES,
+  withCallContext,
+  type WorkLogEntry,
+  type WorkLogSink,
+} from "./index";
+
+/** The terms `@spector/core`'s provider test refuses, plus every provider model id. */
+const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku|fable|mythos/i;
+const MODEL_IDS = Object.values(PROVIDER_MODELS);
+
+const schema = z.object({ answer: z.string() });
+const req = (over: Partial<StructuredRequest<{ answer: string }>> = {}): StructuredRequest<{ answer: string }> => ({
+  binding: BRAIN_PROFILES.sylis.composer,
+  system: [{ name: "t", text: "You are a test.", cache: true }],
+  user: "the question, never logged",
+  schema,
+  maxTokens: 1000,
+  context: { purpose: "compose" },
+  ...over,
+});
+const okResult: StructuredResult<{ answer: string }> = {
+  data: { answer: "the answer, never logged" },
+  usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 2 },
+  servedByFallback: false,
+};
+const fixed = (result = okResult): StructuredModel => ({ generate: async <T>() => result as unknown as StructuredResult<T> });
+const failing = (err: unknown): StructuredModel => ({
+  generate: async () => {
+    throw err;
+  },
+});
+const clock = () => {
+  let t = Date.parse("2026-12-07T09:00:00.000Z");
+  return () => new Date((t += 250));
+};
+
+const ledgerFile = () => {
+  const file = join(mkdtempSync(join(tmpdir(), "worklog-")), "spend.json");
+  writeFileSync(file, JSON.stringify({ version: 2, capUsd: 1000, calls: [], reservations: [], history: [] }));
+  return file;
+};
+const okResponse = {
+  stop_reason: "end_turn",
+  parsed_output: { answer: "ok" },
+  usage: { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 2000, cache_creation_input_tokens: 400, iterations: [] },
+};
+const fakeClient = (parse: ReturnType<typeof vi.fn>) =>
+  ({ beta: { messages: { parse } } }) as unknown as ConstructorParameters<typeof AnthropicModel>[0];
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetWorkLogWarning();
+});
+
+describe("1. call context: the purpose list", () => {
+  it("is a closed list of product stage names, naming no provider or model", () => {
+    expect(WORK_PURPOSES.length).toBeGreaterThan(5);
+    for (const p of WORK_PURPOSES) {
+      expect(p).toMatch(/^[a-z_]+$/);
+      expect(p).not.toMatch(PROVIDER_TERMS);
+    }
+  });
+
+  it("every model call in packages/brain/src names its purpose from the list", () => {
+    const root = join(import.meta.dirname, "..");
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const n of readdirSync(d)) {
+        const p = join(d, n);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (/\.ts$/.test(n) && !/\.test\.ts$/.test(n)) files.push(p);
+      }
+    };
+    walk(root);
+    const missing: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(f, "utf8");
+      // Every `.generate({ ... })` whose object sets a binding (it builds a request, not passes one on).
+      for (let i = text.indexOf(".generate({"); i >= 0; i = text.indexOf(".generate({", i + 1)) {
+        let depth = 0;
+        let end = i + ".generate(".length;
+        for (; end < text.length; end++) {
+          if (text[end] === "{") depth++;
+          else if (text[end] === "}" && --depth === 0) break;
+        }
+        const call = text.slice(i, end + 1);
+        if (!/binding:/.test(call)) continue;
+        const purpose = /purpose:\s*"([a-z_]+)"/.exec(call)?.[1];
+        if (!purpose || !(WORK_PURPOSES as readonly string[]).includes(purpose)) missing.push(`${f}: ${call.slice(0, 80)}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
+  it("the request's context is optional: a request without one still runs", async () => {
+    const { context: _drop, ...bare } = req();
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(fixed(), sink).generate(bare);
+    expect(sink.entries[0]!.purpose).toBe("unspecified");
+  });
+
+  it("withCallContext adds the app's ids to every request and keeps the caller's purpose", async () => {
+    const seen: unknown[] = [];
+    const inner: StructuredModel = {
+      generate: async <T>(r: StructuredRequest<T>) => {
+        seen.push(r.context);
+        return okResult as unknown as StructuredResult<T>;
+      },
+    };
+    const binding = req().binding;
+    await withCallContext(inner, { firmId: "f", memberId: "m", matterId: "x", conversationId: "c" }).generate(req({ binding }));
+    expect(seen).toEqual([{ purpose: "compose", firmId: "f", memberId: "m", matterId: "x", conversationId: "c" }]);
+  });
+});
+
+describe("2-3. loggedModel: one entry per call", () => {
+  it("records a successful call and returns its result unchanged", async () => {
+    const sink = new MemoryWorkLogSink();
+    const model = loggedModel(fixed(), sink, clock());
+    const r = await model.generate(
+      req({ context: { purpose: "compose", firmId: "f1", memberId: "m1", matterId: "x1", runId: "run_1", conversationId: "c1" } }),
+    );
+    expect(r).toBe(okResult);
+    expect(sink.entries).toEqual<WorkLogEntry[]>([
+      {
+        at: "2026-12-07T09:00:00.250Z",
+        purpose: "compose",
+        firmId: "f1",
+        memberId: "m1",
+        matterId: "x1",
+        runId: "run_1",
+        conversationId: "c1",
+        tier: "top",
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 2,
+        costUsd: 0,
+        durationMs: 250,
+        servedByFallback: false,
+        outcome: "ok",
+      },
+    ]);
+  });
+
+  it("records a failure with its BrainError code and rethrows the same error", async () => {
+    const sink = new MemoryWorkLogSink();
+    const err = new BrainError("no", "refusal");
+    await expect(loggedModel(failing(err), sink, clock()).generate(req())).rejects.toBe(err);
+    expect(sink.entries).toHaveLength(1);
+    expect(sink.entries[0]).toMatchObject({ outcome: "refusal", costUsd: 0, inputTokens: 0, outputTokens: 0, servedByFallback: false });
+  });
+
+  it("records any other failure as error", async () => {
+    const sink = new MemoryWorkLogSink();
+    const err = new TypeError("boom");
+    await expect(loggedModel(failing(err), sink).generate(req())).rejects.toBe(err);
+    expect(sink.entries[0]!.outcome).toBe("error");
+  });
+
+  it("names the tier for the auditor role by its ledger name", async () => {
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(fixed(), sink).generate(req({ binding: FIXED_ROLES.auditor, context: { purpose: "support_audit" } }));
+    expect(sink.entries[0]).toMatchObject({ tier: "auditor", purpose: "support_audit" });
+  });
+
+  it("records the fallback flag", async () => {
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(fixed({ ...okResult, servedByFallback: true }), sink).generate(req());
+    expect(sink.entries[0]!.servedByFallback).toBe(true);
+  });
+
+  it("never holds the prompt, the answer, a provider name or a model id", async () => {
+    const sink = new MemoryWorkLogSink();
+    const model = loggedModel(fixed(), sink);
+    for (const binding of [...Object.values(FIXED_ROLES), ...Object.values(BRAIN_PROFILES).map((p) => p.composer)]) {
+      await model.generate(req({ binding }));
+    }
+    await loggedModel(failing(new Error("claude-opus-5-5 said no")), sink).generate(req()).catch(() => undefined);
+    const text = JSON.stringify(sink.entries);
+    expect(text).not.toMatch(PROVIDER_TERMS);
+    for (const id of MODEL_IDS) expect(text).not.toContain(id);
+    expect(text).not.toContain("never logged");
+    expect(text).not.toContain("You are a test");
+  });
+});
+
+describe("3. cost: the number the spend ledger settled", () => {
+  it("meteredCall reports what it settled to a watcher, and nothing outside one", async () => {
+    const ledger = new SpendLedger({ file: ledgerFile(), capUsd: 100 });
+    const seen: SettledSpend[] = [];
+    const estimate = { inputTokens: 10, outputTokens: 10, cacheWrite: false, fallbackAttempts: 0 };
+    const usage = [{ inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    await watchSettlements(
+      (s) => seen.push(s),
+      () => meteredCall(ledger, { model: PROVIDER_MODELS.sonnet, estimate }, async () => "r", () => usage),
+    );
+    await meteredCall(ledger, { model: PROVIDER_MODELS.sonnet, estimate }, async () => "r", () => usage);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.key).toBe("mid");
+    expect(seen[0]!.usd).toBeCloseTo(0.012, 9);
+  });
+
+  it("an unbilled failure reports 0; a possibly billed one, the worst case it charged", async () => {
+    const ledger = new SpendLedger({ file: ledgerFile(), capUsd: 100 });
+    const seen: SettledSpend[] = [];
+    const estimate = { inputTokens: 1000, outputTokens: 1000, cacheWrite: false, fallbackAttempts: 0 };
+    const fail = (status: number) => () => Promise.reject(Object.assign(new Error("x"), { status }));
+    await watchSettlements(
+      (s) => seen.push(s),
+      async () => {
+        await meteredCall(ledger, { model: PROVIDER_MODELS.sonnet, estimate }, fail(400), () => []).catch(() => undefined);
+        await meteredCall(ledger, { model: PROVIDER_MODELS.sonnet, estimate }, fail(500), () => []).catch(() => undefined);
+      },
+    );
+    expect(seen.map((s) => s.usd)).toEqual([0, (1000 * 2 + 1000 * 10) / 1_000_000]);
+  });
+
+  it("an entry's cost equals the ledger's settled line for that call", async () => {
+    const file = ledgerFile();
+    const inner = new AnthropicModel(fakeClient(vi.fn().mockResolvedValue(okResponse)), new SpendLedger({ file, capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(inner, sink).generate(req());
+    const calls = (JSON.parse(readFileSync(file, "utf8")) as { calls: Array<{ usd: number; key: string }> }).calls;
+    expect(calls).toHaveLength(1);
+    expect(sink.entries[0]!.costUsd).toBe(calls[0]!.usd);
+    expect(sink.entries[0]!.tier).toBe(calls[0]!.key);
+    expect(sink.entries[0]!.costUsd).toBeGreaterThan(0);
+  });
+
+  it("a failed live call carries the worst case the ledger charged", async () => {
+    const file = ledgerFile();
+    const parse = vi.fn().mockRejectedValue(Object.assign(new Error("server"), { status: 500 }));
+    const inner = new AnthropicModel(fakeClient(parse), new SpendLedger({ file, capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await expect(loggedModel(inner, sink).generate(req())).rejects.toBeDefined();
+    const calls = (JSON.parse(readFileSync(file, "utf8")) as { calls: Array<{ usd: number }> }).calls;
+    expect(sink.entries[0]!.costUsd).toBe(calls[0]!.usd);
+    expect(sink.entries[0]!.outcome).not.toBe("ok");
+  });
+
+  it("concurrent calls each get their own cost", async () => {
+    const file = ledgerFile();
+    const ledger = new SpendLedger({ file, capUsd: 100 });
+    const inner = new AnthropicModel(fakeClient(vi.fn().mockResolvedValue(okResponse)), ledger);
+    const sink = new MemoryWorkLogSink();
+    const model = loggedModel(inner, sink);
+    await Promise.all([model.generate(req()), model.generate(req({ binding: FIXED_ROLES.router, context: { purpose: "route" } }))]);
+    const byPurpose = Object.fromEntries(sink.entries.map((e) => [e.purpose, e]));
+    expect(byPurpose.compose!.tier).toBe("top");
+    expect(byPurpose.route!.tier).toBe("small");
+    expect(byPurpose.compose!.costUsd).toBeGreaterThan(byPurpose.route!.costUsd);
+  });
+});
+
+describe("4. logging never changes a call's result", () => {
+  it("a sink that throws: the answer still returns, one console.error per process with the run id only", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const sink: WorkLogSink = {
+      record: () => {
+        throw new Error("database down: secret detail");
+      },
+    };
+    const model = loggedModel(fixed(), sink);
+    const ctx = { purpose: "compose" as const, runId: "run_9", matterId: "matter-secret" };
+    expect(await model.generate(req({ context: ctx }))).toBe(okResult);
+    expect(await model.generate(req({ context: ctx }))).toBe(okResult);
+    await model.flush();
+    expect(error).toHaveBeenCalledTimes(1);
+    const line = JSON.stringify(error.mock.calls[0]);
+    expect(line).toContain("run_9");
+    expect(line).not.toContain("secret");
+  });
+
+  it("a sink that rejects: the error from the model is still the one thrown", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const err = new BrainError("t", "truncated");
+    const sink: WorkLogSink = { record: () => Promise.reject(new Error("x")) };
+    const model = loggedModel(failing(err), sink);
+    await expect(model.generate(req())).rejects.toBe(err);
+    await model.flush();
+  });
+
+  it("a slow sink never delays the answer; flush waits for it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const sink: WorkLogSink = { record: () => gate };
+    const model = loggedModel(fixed(), sink);
+    expect(await model.generate(req())).toBe(okResult);
+    let flushed = false;
+    const f = model.flush().then(() => (flushed = true));
+    await Promise.resolve();
+    expect(flushed).toBe(false);
+    release();
+    await f;
+    expect(flushed).toBe(true);
+  });
+});

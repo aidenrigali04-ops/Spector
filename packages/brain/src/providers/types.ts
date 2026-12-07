@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { ModelBinding } from "../profiles";
 import type { SystemLayer } from "../prompt";
+import type { CallContext } from "../worklog/purposes";
 
 export interface StructuredRequest<T> {
   binding: ModelBinding;
@@ -10,6 +11,8 @@ export interface StructuredRequest<T> {
   schema: z.ZodType<T>;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Who asked and why, for the AI work log. Ids and a purpose only; never sent to a model. */
+  context?: CallContext;
 }
 
 export interface StructuredResult<T> {

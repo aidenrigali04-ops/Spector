@@ -83,9 +83,9 @@ export async function supportCheck(
   let audit: ClaimAudit | undefined;
   let tiebreak: ClaimAudit | undefined;
   try {
-    audit = clean((await model.generate({ ...request, binding: FIXED_ROLES.auditor })).data);
+    audit = clean((await model.generate({ ...request, binding: FIXED_ROLES.auditor, context: { purpose: "support_audit" } })).data);
     if (audit.verdict !== "supported" || opts.tiebreakAlways) {
-      tiebreak = clean((await model.generate({ ...request, binding: FIXED_ROLES.tiebreaker })).data);
+      tiebreak = clean((await model.generate({ ...request, binding: FIXED_ROLES.tiebreaker, context: { purpose: "support_tiebreak" } })).data);
     }
   } catch (err) {
     // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner:
