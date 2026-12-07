@@ -69,6 +69,8 @@ describe("preflight", () => {
     expect(d.calls.find((c) => c.includes("citation-lookup"))).toContain(`Token ${TOKEN}`);
     expect(d.calls.some((c) => c.includes("static.case.law/us/347/"))).toBe(true);
     expect(r.lines.find((l) => l.name === "Spend ledger")!.detail).toMatch(/effective cap \$35\.00.*\$30\.00 remaining/);
+    // The retry cap is stated, with what every allowed try of these cases could cost at most.
+    expect(r.lines.find((l) => l.name === "Sample estimate")!.detail).toMatch(/at most 2 retries per case, on resume only.*all 3 tries/);
   });
 
   it("never prints a token, and fails a source with no token without asking it", async () => {

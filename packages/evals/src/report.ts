@@ -40,6 +40,8 @@ export interface GateReport {
    * when no control case was in the run (a partial run).
    */
   positiveControl: PositiveControl | null;
+  /** Live: sample cases with no scored result (an outage, an error); absent when there are none. */
+  notScored?: Array<{ caseId: string; reason: string; counted: boolean }>;
   /** Set when a live run stopped before every case ran (its spend cap). */
   stoppedEarly?: string;
   /**
@@ -136,6 +138,7 @@ export function buildReport(params: {
   control?: ControlIds | null;
   stoppedEarly?: string;
   controlErrors?: string[];
+  notScored?: Array<{ caseId: string; reason: string; counted: boolean }>;
 }): GateReport {
   const { outcomes } = params;
   const counted = outcomes.filter((o) => o.counted).length;
@@ -153,6 +156,7 @@ export function buildReport(params: {
     totals: { cases: outcomes.length, counted, provisional, notCounted: outcomes.length - counted - provisional },
     positiveControl: positiveControl(outcomes, params.control ?? null),
     ...(params.stoppedEarly ? { stoppedEarly: params.stoppedEarly } : {}),
+    ...(params.notScored && params.notScored.length > 0 ? { notScored: params.notScored } : {}),
     controlErrors: params.controlErrors ?? [],
     acceptedBaseline: [],
   };
@@ -226,6 +230,11 @@ export function exitDecision(
   const reasons: string[] = [...report.controlErrors];
   if (opts.storedError) reasons.push(`The stored report can't be compared against: ${opts.storedError}`);
   if (report.stoppedEarly) reasons.push(`The run stopped early: ${report.stoppedEarly}`);
+  // The gates' denominators would silently drop these cases: a run with any of them cannot pass.
+  const unscoredCounted = (report.notScored ?? []).filter((n) => n.counted);
+  if (unscoredCounted.length > 0) {
+    reasons.push(`${unscoredCounted.length} gate-counted case(s) not scored: ${unscoredCounted.map((n) => n.caseId).join(", ")}`);
+  }
   const control = report.positiveControl;
   if (control) {
     if (control.real.cases > 0 && control.real.verified === 0) {
@@ -349,6 +358,16 @@ export function renderMarkdown(report: GateReport, extras: ReportExtras): string
     `Fabricated citations shown green: **${report.fabricatedShownGreen.length}**.`,
     controlLine(report),
     ...(report.stoppedEarly ? [`**Stopped early:** ${report.stoppedEarly}`] : []),
+    ...(report.notScored
+      ? [
+          "",
+          `**Not scored: ${report.notScored.length} case(s)** (an outage or an error; never right or wrong, and the gates cannot pass while a gate-counted one is listed):`,
+          "",
+          "| Case | Reason | Counts toward gates |",
+          "|---|---|---|",
+          ...report.notScored.map((n) => `| ${n.caseId} | ${n.reason.replace(/\|/g, "\\|")} | ${n.counted ? "yes" : "no"} |`),
+        ]
+      : []),
     ...report.controlErrors.map((e) => `**${e}**`),
     "",
     "## Gates",

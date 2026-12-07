@@ -119,6 +119,19 @@ nothing loads an env file for you.
    with its reason, and resume runs it again by default (`--no-retry-errors` skips it). Every attempt's cost
    stays in the totals.
 
+   Retries are capped: a case gets at most 3 tries in all (the first run and 2 retries, on resume only; a run
+   never retries within itself). The third not-scored try is saved as "gave up after 3 tries" with its last
+   reason, and resume skips it. A failure that would recur is not retried at all and is saved as
+   "persistent": a refusal, an invalid model answer, or the reader rejecting the input. Retries go only to
+   observed transient failures (429, 5xx, no answer) or, where nothing was observed, to an unknown failure,
+   still under the cap. The preflight states the cap and what all 3 tries of the sample could cost at most.
+   Each resume is preflighted again for what it will run.
+
+   **A run with any not-scored case cannot pass.** The gate report states how many cases were not scored and
+   lists them. The run fails if any gate-counted case is not scored, so the report goes to `failed/` (or
+   `stopped/`) and never replaces `reports/live/latest.md`. The stop text counts "not run" and "not scored"
+   separately.
+
    Resume refuses while another process holds the run (the `lock` file with its pid; a dead holder's lock is
    cleared). It also refuses if the sample's cases or the dataset changed since the run began (both hashes are
    in `run.json`).

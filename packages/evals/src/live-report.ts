@@ -34,7 +34,16 @@ export interface Deciding {
   stage: string;
 }
 
-/** One line of `cases.jsonl` (scored) or `notscored.jsonl` (not scored: retried on resume). */
+/** Tries a case gets in all: the first run and at most 2 retries on resume. Then it is not scored for good. */
+export const MAX_ATTEMPTS = 3;
+
+/** A failure seen while a case ran. `transient`: worth a retry (429, 5xx, no answer); false when it would recur. */
+export interface Issue {
+  text: string;
+  transient: boolean;
+}
+
+/** One line of `cases.jsonl` (scored) or `notscored.jsonl` (not scored: retried on resume while `retry`). */
 export interface CaseRecord {
   caseId: string;
   category: CiteCheckCase["category"];
@@ -46,6 +55,10 @@ export interface CaseRecord {
    */
   scored: boolean;
   notScoredReason: string | null;
+  /** Which try of this case this was (1 for the first run). */
+  attempt: number;
+  /** Not scored, and a resume should run it again: a transient or unknown failure, under MAX_ATTEMPTS tries. */
+  retry: boolean;
   /** Right or wrong by the gate definitions (metrics.ts `scoreOutcome`); null when not scored. */
   correct: boolean | null;
   counted: boolean;
@@ -99,7 +112,9 @@ export function caseRecord(input: {
   /** The scored outcome; computed from the events when absent. */
   outcome?: CiteCheckOutcome;
   /** Failures seen while the case ran (a source down or rate limited, a model or reader error). */
-  issues?: readonly string[];
+  issues?: readonly (Issue | string)[];
+  /** Which try of the case this is (default 1). */
+  attempt?: number;
 }): CaseRecord {
   const { kase, events, stages } = input;
   const raw = input.outcome ?? outcomeFor(kase, [...events]);
@@ -119,14 +134,26 @@ export function caseRecord(input: {
     if (worst) deciding = { ...worst, stage: decidingStage(worst.kind, stages) };
   }
   const outage = checks.find((c) => c.outcome !== "pass" && c.outcome !== "not_applicable" && OUTAGE_REASON.test(c.reason));
-  const issues = [...new Set(input.issues ?? [])];
-  const notScoredReason = outcome.error
+  const issues = (input.issues ?? []).map((i) => (typeof i === "string" ? { text: i, transient: true } : i));
+  const texts = [...new Set(issues.map((i) => i.text))];
+  const base = outcome.error
     ? `the run failed: ${outcome.error}`
-    : issues.length > 0
-      ? issues.join("; ")
+    : texts.length > 0
+      ? texts.join("; ")
       : outage
         ? `a source was unavailable (${outage.kind} check)`
         : null;
+  // Retry only what may pass next time: an observed transient failure, or (where nothing was observed: a run
+  // error, a reason-text match) an unknown one. Never past MAX_ATTEMPTS tries in all, on any path.
+  const attempt = input.attempt ?? 1;
+  const retryable = base !== null && (issues.length === 0 || issues.some((i) => i.transient));
+  let notScoredReason = base;
+  let retry = false;
+  if (base !== null) {
+    if (!retryable) notScoredReason = `persistent: ${base}`;
+    else if (attempt >= MAX_ATTEMPTS) notScoredReason = `gave up after ${attempt} tries: ${base}`;
+    else retry = true;
+  }
   const all = Object.values(stages);
   const sum = (f: (s: StageUse) => number) => all.reduce((n, s) => n + f(s), 0);
   return {
@@ -136,6 +163,8 @@ export function caseRecord(input: {
     actualBadge: outcome.actualBadge,
     scored: notScoredReason === null,
     notScoredReason,
+    attempt,
+    retry,
     correct: notScoredReason === null ? scoreOutcome(outcome) : null,
     counted: outcome.counted,
     provisional: outcome.provisional,
@@ -316,7 +345,7 @@ export function renderLiveMarkdown(report: LiveReport): string {
     "",
   );
   if (notScored.length > 0) {
-    lines.push("## Not scored", "", "Never right and never wrong; they run again on resume.", "", ...CASE_HEAD, ...notScored.map((r) => caseRow(r, `not scored: ${cell(r.notScoredReason ?? "")}`)), "");
+    lines.push("## Not scored", "", `Never right and never wrong. A resume runs them again unless they are persistent or gave up after ${MAX_ATTEMPTS} tries.`, "", ...CASE_HEAD, ...notScored.map((r) => caseRow(r, `not scored: ${cell(r.notScoredReason ?? "")}`)), "");
   }
   if (provisional.length > 0) {
     lines.push("## Provisional labels: shown for reading, not counted", "", ...CASE_HEAD, ...provisional.map((r) => caseRow(r, r.correct ? "agrees" : "disagrees")), "");

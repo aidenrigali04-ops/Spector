@@ -159,7 +159,11 @@ describe("outage notes", () => {
       await rec.fetch("https://x/slow");
       await rec.fetch("https://x/gone").catch(() => undefined);
     });
-    expect(issues).toEqual(["a source was unavailable (HTTP 503)", "a source rate-limited the run (HTTP 429)", "a source did not answer"]);
+    expect(issues).toEqual([
+      { text: "a source was unavailable (HTTP 503)", transient: true },
+      { text: "a source rate-limited the run (HTTP 429)", transient: true },
+      { text: "a source did not answer", transient: true },
+    ]);
     expect((await collectIssues(async () => rec.fetch("https://x/ok"))).issues).toEqual([]);
   });
 
@@ -174,7 +178,21 @@ describe("outage notes", () => {
       await capped.generate(req).catch(() => undefined);
       await verify.extract("t").catch(() => undefined);
     });
-    expect(issues).toEqual(["the treatment classifier failed (provider)", "the reader service failed"]);
+    expect(issues).toEqual([
+      { text: "the treatment classifier failed (provider)", transient: true },
+      { text: "the reader service failed", transient: true },
+    ]);
+    // A refusal or a reader rejection would fail the same way again: noted, but not worth a retry.
+    const refusing = meteredModel("c", { generate: async () => { throw new BrainError("x", "refusal"); } });
+    const rejected = observedVerify({ extract: async () => { throw Object.assign(new Error("bad"), { name: "VerifyRejectedError" }); }, documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => [] } as never);
+    const again = await collectIssues(async () => {
+      await refusing.generate(req).catch(() => undefined);
+      await rejected.extract("t").catch(() => undefined);
+    });
+    expect(again.issues).toEqual([
+      { text: "the treatment classifier failed (refusal)", transient: false },
+      { text: "the reader service rejected the request", transient: false },
+    ]);
   });
 });
 

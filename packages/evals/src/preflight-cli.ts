@@ -1,5 +1,6 @@
 /**
- * `pnpm evals:preflight [--sample N [--balanced] [--seed s]] [--category c] [--resume <run-id>]`: the free checks a
+ * `pnpm evals:preflight [--sample N [--balanced [--seed s] [--provisional N]]] [--category c] [--resume <run-id> [--no-retry-errors]]`:
+ * the free checks a
  * live run makes before it starts (preflight.ts), for the same selection. Makes no billed request. Exit 1 if any
  * line fails.
  */

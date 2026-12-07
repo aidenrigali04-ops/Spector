@@ -1,6 +1,7 @@
 import { checkAnthropicAccess, checkGeminiAccess, defaultSpendLedger, type AccessCheck, type SpendStatus } from "@spector/brain";
 import { findCapCase, lookupCitations, MemoryCache, type SourceDeps } from "@spector/sources";
 import { estimateLiveCost } from "./cost";
+import { MAX_ATTEMPTS } from "./live-report";
 import type { CiteCheckCase } from "./schema";
 import { healthy, startVerifyServer } from "./verify-server";
 
@@ -81,7 +82,10 @@ export async function preflight(cases: readonly CiteCheckCase[], deps: Preflight
     await guarded("Sample estimate", async () => {
       const high = estimateLiveCost(cases, "high").usd;
       const low = estimateLiveCost(cases, "low").usd;
-      const what = `${cases.length} cases: low ${usd(low)}, high ${usd(high)}`;
+      // A run never retries within itself: a not-scored case runs again only on resume, at most MAX_ATTEMPTS - 1
+      // times, and each resume is checked here again for what it will run. All tries together are bounded below.
+      const retries = `at most ${MAX_ATTEMPTS - 1} retries per case, on resume only, each resume checked again; all ${MAX_ATTEMPTS} tries of these cases at most ${usd(high * MAX_ATTEMPTS)}`;
+      const what = `${cases.length} cases: low ${usd(low)}, high ${usd(high)} (${retries})`;
       if (!view) return { ok: false, detail: `${what}; no usable ledger to compare with` };
       const budgetText = deps.env.EVALS_LIVE_BUDGET_USD?.trim();
       const budget = budgetText ? Number(budgetText) : Infinity;

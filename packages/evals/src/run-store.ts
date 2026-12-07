@@ -18,7 +18,7 @@ import {
   type VerifyClient,
 } from "@spector/brain";
 import type { FixtureManifest, RawLookupHit } from "./fixture-fetch";
-import type { CaseRecord, StageUse } from "./live-report";
+import type { CaseRecord, Issue, StageUse } from "./live-report";
 
 /**
  * A live run's folder, `packages/evals/runs/<run-id>/` (git-ignored). Everything a paid run learned is written
@@ -164,8 +164,15 @@ export class RunFolder {
   /** The sample's case ids still to run, in order: not scored yet (and, unless `retryErrors` is false, not-scored ones again). */
   remaining(opts: { retryErrors?: boolean } = {}): string[] {
     const done = new Set(this.finished().map((r) => r.caseId));
-    if (opts.retryErrors === false) for (const r of this.notScored()) done.add(r.caseId);
+    // A case that gave up (MAX_ATTEMPTS tries) or failed persistently is never run again.
+    for (const r of this.notScored()) if (opts.retryErrors === false || r.retry === false) done.add(r.caseId);
     return this.meta.caseIds.filter((id) => !done.has(id));
+  }
+
+  /** Tries of a case so far: its not-scored attempts, plus one if it was scored. */
+  attempts(caseId: string): number {
+    const scored = this.finished().some((r) => r.caseId === caseId) ? 1 : 0;
+    return this.#notScoredAll().filter((r) => r.caseId === caseId).length + scored;
   }
 
   /** A scored case goes to `cases.jsonl`; one not scored to `notscored.jsonl`. One complete line each. */
@@ -251,16 +258,16 @@ export class RunFolder {
 // ---------------------------------------------------------------------------------------------------------
 // Outage notes: what failed while a case ran, so its result is not scored as the pipeline's answer
 
-const issueScope = new AsyncLocalStorage<string[]>();
+const issueScope = new AsyncLocalStorage<Issue[]>();
 
 /** Notes a failure against the case running in this async context (nothing outside one). */
-export function noteIssue(text: string): void {
+export function noteIssue(text: string, transient = true): void {
   const list = issueScope.getStore();
-  if (list && !list.includes(text)) list.push(text);
+  if (list && !list.some((i) => i.text === text)) list.push({ text, transient });
 }
 
 /** Runs `fn` (one case) and returns what failed while it ran (also pushed to `issues` as it happens). */
-export async function collectIssues<T>(fn: () => Promise<T>, issues: string[] = []): Promise<{ value: T; issues: string[] }> {
+export async function collectIssues<T>(fn: () => Promise<T>, issues: Issue[] = []): Promise<{ value: T; issues: Issue[] }> {
   const value = await issueScope.run(issues, fn);
   return { value, issues };
 }
@@ -271,7 +278,9 @@ export function observedVerify(client: VerifyClient): VerifyClient {
     try {
       return await f(...a);
     } catch (err) {
-      noteIssue("the reader service failed");
+      // A rejection (the reader refused the input) would recur; anything else may pass next time.
+      if (err instanceof Error && err.name === "VerifyRejectedError") noteIssue("the reader service rejected the request", false);
+      else noteIssue("the reader service failed");
       throw err;
     }
   };
@@ -407,7 +416,11 @@ export function meteredModel(caseId: string, inner: StructuredModel): MeteredMod
       try {
         const r = await callScope.run(settled, () => inner.generate(req)).catch((err: unknown) => {
           // A spend refusal is a cap stop (handled apart); any other failure means the stage could not answer.
-          if (!(err instanceof SpendRefusal)) noteIssue(`the ${stage} failed (${err instanceof BrainError ? err.code : "error"})`);
+          // Only a provider failure (transport, overload) may pass next time; a refusal or bad output recurs.
+          if (!(err instanceof SpendRefusal)) {
+            const code = err instanceof BrainError ? err.code : "error";
+            noteIssue(`the ${stage} failed (${code})`, code === "provider" || code === "error");
+          }
           throw err;
         });
         calls.push({ caseId, stage, key: requestKey(req as StructuredRequest<unknown>), data: r.data, usage: r.usage, servedByFallback: r.servedByFallback });

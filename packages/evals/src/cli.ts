@@ -27,7 +27,7 @@ import { MemoryCache } from "@spector/sources";
 import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
 import { estimateLiveCost, liveRunAllowed, perCaseEstimate, spendStopBefore } from "./cost";
-import { caseRecord, liveReport, renderLiveMarkdown } from "./live-report";
+import { caseRecord, liveReport, renderLiveMarkdown, type Issue } from "./live-report";
 import { formatPreflight, preflight, realPreflightDeps } from "./preflight";
 import {
   casesHash,
@@ -289,7 +289,7 @@ async function replay(saved: RunFolder, sample: CiteCheckCase[]): Promise<never>
 const verifyServer = await startVerifyServer();
 activeVerify = verifyServer;
 /** Live: what failed while each case ran (an outage, a model or reader error), by run id. */
-const caseIssues = new Map<string, string[]>();
+const caseIssues = new Map<string, Issue[]>();
 const misses: string[] = [];
 const stopped: string[] = [];
 const nextCaseUsd = perCaseEstimate(toRun);
@@ -317,7 +317,7 @@ try {
     ...(run
       ? {
           run: async (input: { runId: string; documentName: string; text: string }, deps: Parameters<typeof runCiteCheck>[1]) => {
-            const list: string[] = [];
+            const list: Issue[] = [];
             caseIssues.set(input.runId, list);
             return (await collectIssues(() => runCiteCheck(input, deps, []), list)).value;
           },
@@ -333,7 +333,8 @@ try {
             recorder?.flush();
             const issues = caseIssues.get(`eval-${kase.id}`) ?? [];
             // A case not scored (an outage, an error) goes to notscored.jsonl, and resume runs it again.
-            run!.append(caseRecord({ kase, outcome, events, stages: meter?.stages ?? {}, startedAt, ms, issues }));
+            const attempt = run!.attempts(kase.id) + 1;
+            run!.append(caseRecord({ kase, outcome, events, stages: meter?.stages ?? {}, startedAt, ms, issues, attempt }));
           },
         }
       : {}),
@@ -371,6 +372,12 @@ if (run) {
   outcomes = run.finished().map((r) => r.outcome);
 }
 
+/** Live: sample cases with a not-scored result and no scored one, for the gate report. */
+const notScoredList = run
+  ? run.notScored().map((r) => ({ caseId: r.caseId, reason: r.notScoredReason ?? "not scored", counted: r.counted }))
+  : [];
+const notRunCount = cases.length - outcomes.length - notScoredList.length;
+
 const report = buildReport({
   outcomes,
   mode,
@@ -387,7 +394,8 @@ const report = buildReport({
         }),
       }
     : {}),
-  ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${cases.length - outcomes.length} case(s) not run` } : {}),
+  ...(stopped[0] ? { stoppedEarly: `${stopped[0]}; ${notRunCount} case(s) not run, ${notScoredList.length} not scored` } : {}),
+  ...(notScoredList.length > 0 ? { notScored: notScoredList } : {}),
 });
 const dir = reportDir(mode, filtered);
 // Only a full run is compared with (and may replace) the stored report.
