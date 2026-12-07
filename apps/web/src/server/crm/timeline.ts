@@ -27,6 +27,8 @@ interface Happened {
   matterNumber: string | null;
   /** The person it was about or with, when it names one. */
   personId: string | null;
+  /** Their name as it reads now, so a client's timeline can say who a call was with. */
+  personName: string | null;
   /** Who logged it (for an email, whose mailbox it's in); the Colleague filter matches on this. */
   byId: string | null;
 }
@@ -106,9 +108,17 @@ export function decodeCursor(value: string): Cursor | null {
   }
 }
 
-function toItem(row: Row, names: ReadonlyMap<string, string>): TimelineItem {
+function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMap<string, string>): TimelineItem {
   const data = (row.data ?? {}) as Record<string, unknown>;
-  const base = { id: row.id, at: row.at, matterId: row.matter_id, matterNumber: row.matter_number, personId: row.person_id, byId: row.by_id };
+  const base = {
+    id: row.id,
+    at: row.at,
+    matterId: row.matter_id,
+    matterNumber: row.matter_number,
+    personId: row.person_id,
+    personName: row.person_id ? (people.get(row.person_id) ?? null) : null,
+    byId: row.by_id,
+  };
   const written = () => ({
     by: row.by_name,
     body: row.body,
@@ -152,6 +162,16 @@ async function memberNames(): Promise<Map<string, string>> {
   return new Map((await firmMembers()).map((m) => [m.id, m.name]));
 }
 
+/** The names of the people the rows were with, deleted ones too: what happened with them still did. */
+async function personNames(rows: Row[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.flatMap((r) => (r.person_id ? [r.person_id] : [])))];
+  if (!ids.length) return new Map();
+  const supabase = await createSupabase();
+  const { data, error } = await supabase.from("people").select("id, first_name, last_name").in("id", ids);
+  if (error) throw error;
+  return new Map(data.map((p) => [p.id, p.last_name ? `${p.first_name} ${p.last_name}` : p.first_name]));
+}
+
 /**
  * One page of a record's timeline, newest first: the first page, or the one after `before` (a
  * cursor from the page before it). A record the person can't see has an empty timeline; callers
@@ -175,7 +195,11 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
   const rows = data ?? [];
   const page = rows.slice(0, TIMELINE_PAGE);
   const last = page.at(-1);
-  return { items: page.map((row) => toItem(row, names)), next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null };
+  const people = await personNames(page);
+  return {
+    items: page.map((row) => toItem(row, names, people)),
+    next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null,
+  };
 }
 
 /** The record's pinned note, however old, or null. */
@@ -184,7 +208,7 @@ export async function getPinned(target: RecordRef): Promise<TimelineItem | null>
   const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, pinned_only: true, size: 1 });
   if (error) throw error;
   const row = data?.[0];
-  return row ? toItem(row, names) : null;
+  return row ? toItem(row, names, await personNames([row])) : null;
 }
 
 /** Whether the signed-in person's firm has this record (deleted ones included): the route's 404 check. */

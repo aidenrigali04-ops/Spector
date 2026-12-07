@@ -1,8 +1,7 @@
 "use client";
 
-import { clsx } from "clsx";
 import type { PropertyValue } from "@specter/core";
-import { CalendarDays, ChevronDown, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, Plus, TriangleAlert, type LucideIcon } from "lucide-react";
+import { CalendarDays, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -10,18 +9,16 @@ import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSumma
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import { tabTitle } from "@/lib/title";
-import { ProductLogo } from "../brand/logos";
 import { AddPersonSheet } from "./add-person";
 import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
 import { CreateMatterSheet } from "./create-matter-sheet";
 import { useShell } from "../shell/shell-context";
-import { TopBarCrumbs } from "../shell/top-bar-crumbs";
-import { Avatar, Badge, Button, buttonClass, EmptyState, IconButton, Monogram, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
+import { Avatar, Badge, Button, EmptyState, IconButton, Monogram, TBody, TD, TH, THead, Table, TabPanel, Tabs } from "../ui";
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { ConflictHitItem } from "./conflict-hits";
 import { TextEditor, useInlineSave } from "./inline-edit";
 import { useClientListHref } from "./list-memory";
-import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
+import { ActivityProvider, useActivityActions } from "./log-sheets";
 import {
   EditableProperty,
   ON_HOVER,
@@ -34,18 +31,17 @@ import {
   useAnnounceSaved,
   type PropertyChoices,
 } from "./properties";
-import { ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
-import { ClientActionsMenu, DeletedBanner } from "./record-actions";
+import { ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
+import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
+import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
-import { TimelineCard } from "./timeline";
 
 /*
  * A client's record, modeled on HubSpot's: who the client is and their properties on the left,
- * what is due and what has happened in the middle, their matters and people on the right. From
- * 1024px the left column and the middle scroll on their own; from 1440px the connected records get
- * their own column, and below that they sit under About. A deleted client's record says so across
- * the top, with Restore, and nothing in it can be changed until it's restored.
+ * what is due and what has happened in the middle, their matters and people on the right (see
+ * RecordFrame). A deleted client's record says so across the top, with Restore, and nothing in it
+ * can be changed until it's restored.
  */
 
 type RecordTab = "overview" | "activities" | "matters";
@@ -108,58 +104,54 @@ export function ClientRecordView({
   const taskContext: TaskContext = { target: { object: "client", id: client.id }, subject: client.name, matters: logChoices.matters };
 
   const layout = (
-    <div className="flex min-h-0 flex-1 flex-col">
-    {readOnly ? <DeletedBanner client={client} now={now} timeZone={timeZone} onRestored={reread} /> : null}
-    <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-      <div className="scroll-quiet shrink-0 border-line lg:w-[300px] lg:overflow-y-auto lg:border-r">
-        <Identity
-          client={client}
-          choices={known}
-          timeZone={timeZone}
-          taskContext={taskContext}
-          following={record.following}
-          matterCount={matters.length}
-          readOnly={readOnly}
-          onSaved={reread}
-        />
-        <Section title="About this client">
-          <About client={client} choices={known} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
-        </Section>
-        <div className="min-[1440px]:hidden">{connected}</div>
-      </div>
-
-      <div className="scroll-quiet @container min-w-0 flex-1 px-4 pt-2 pb-10 md:px-6 lg:overflow-y-auto">
-        <Tabs
-          value={tab}
-          onValueChange={setTab}
-          aria-label="Client record"
-          tabs={[
-            { value: "overview", label: "Overview" },
-            { value: "activities", label: "Activities" },
-            { value: "matters", label: "Matters", count: matters.length },
-          ]}
-        >
-          <TabPanel value="overview" className="pt-5">
-            <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
-          </TabPanel>
-          <TabPanel value="activities" className="pt-5">
-            <RecordActivities
-              target={{ object: "client", id: client.id }}
-              first={{ items: record.timeline, next: record.timelineNext }}
-              pinned={record.pinned}
-              members={members}
-              timeZone={timeZone}
-            />
-          </TabPanel>
-          <TabPanel value="matters" className="pt-5">
-            <MattersTable matters={matters} />
-          </TabPanel>
-        </Tabs>
-      </div>
-
-      <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
-    </div>
-    </div>
+    <RecordFrame
+      banner={client.deleted ? <DeletedBanner target={{ object: "client", id: client.id }} name={client.name} deleted={client.deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
+      side={
+        <>
+          <Identity
+            client={client}
+            choices={known}
+            timeZone={timeZone}
+            taskContext={taskContext}
+            following={record.following}
+            matterCount={matters.length}
+            readOnly={readOnly}
+            onSaved={reread}
+          />
+          <Section title="About this client">
+            <About client={client} choices={known} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+          </Section>
+        </>
+      }
+      connected={connected}
+    >
+      <Tabs
+        value={tab}
+        onValueChange={setTab}
+        aria-label="Client record"
+        tabs={[
+          { value: "overview", label: "Overview" },
+          { value: "activities", label: "Activities" },
+          { value: "matters", label: "Matters", count: matters.length },
+        ]}
+      >
+        <TabPanel value="overview" className="pt-5">
+          <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
+        </TabPanel>
+        <TabPanel value="activities" className="pt-5">
+          <RecordActivities
+            target={{ object: "client", id: client.id }}
+            first={{ items: record.timeline, next: record.timelineNext }}
+            pinned={record.pinned}
+            members={members}
+            timeZone={timeZone}
+          />
+        </TabPanel>
+        <TabPanel value="matters" className="pt-5">
+          <MattersTable matters={matters} />
+        </TabPanel>
+      </Tabs>
+    </RecordFrame>
   );
 
   // A deleted client's record has nothing to log, assign or add to: no sheets, and no menus.
@@ -246,25 +238,20 @@ function Identity({
       {/* The tab says whose record this is, renamed the moment the name is saved. */}
       <title>{tabTitle(name)}</title>
       {/* In the top bar, as a chat shows its client: back to the list as it was left. */}
-      <TopBarCrumbs>
-        <li className="shrink-0">
-          <Link href={listHref} className="flex h-7 items-center gap-1.5 rounded-sm px-1.5 text-ink-2 transition-colors hover:bg-surface hover:text-ink">
-            <ProductLogo product="clients" size={16} />
-            Clients
-          </Link>
-        </li>
-        <li aria-hidden className="text-muted">
-          /
-        </li>
-        <li aria-current="page" className="min-w-0 truncate font-medium text-ink">
-          {name}
-        </li>
-      </TopBarCrumbs>
+      <RecordCrumbs current={name} />
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above who the client is. */}
       {readOnly ? null : (
         <div className="-mt-1.5 mb-1.5 flex justify-end">
-          <ClientActionsMenu client={client} following={following} matterCount={matterCount} onChanged={onSaved} />
+          <RecordActionsMenu
+            target={{ object: "client", id: client.id }}
+            name={client.name}
+            following={following}
+            kept={matterCount > 0 ? { reason: "has_matters", count: matterCount } : null}
+            leaveTo={listHref}
+            former={{ id: client.id, status: client.status }}
+            onChanged={onSaved}
+          />
         </div>
       )}
 
@@ -311,7 +298,7 @@ function Identity({
 
       {rename.conflicts ? <RenameConflicts hits={rename.conflicts} onDismiss={rename.dismissConflicts} /> : null}
 
-      <ContactLines client={client} className="mt-3" />
+      <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
 
       {/* As HubSpot's record: log what happened, or reach the client. Call opens Log call, which dials
           from the sheet; Email stays a mail link until Messages can write one. Six share 268px, so
@@ -327,85 +314,6 @@ function Identity({
         </div>
       )}
     </header>
-  );
-}
-
-function QuickAction({
-  Icon,
-  label,
-  href,
-  onClick,
-  unavailable,
-}: {
-  Icon: LucideIcon;
-  label: string;
-  href?: string;
-  /** Given the button, so a sheet it opens can hand the keyboard back to it. */
-  onClick?: (button: HTMLButtonElement) => void;
-  unavailable?: string;
-}) {
-  const body = (
-    <>
-      <span className="flex size-9 items-center justify-center rounded-md border border-line bg-paper text-ink-2 shadow-xs transition-colors group-hover:border-line-strong group-hover:bg-surface group-hover:text-ink [&>svg]:size-4">
-        <Icon aria-hidden />
-      </span>
-      <span className="text-[11px] leading-4 whitespace-nowrap text-ink-2">{label}</span>
-    </>
-  );
-  const shape = "group flex min-w-0 flex-col items-center gap-1 rounded-md py-1";
-  if (href) {
-    return (
-      <a href={href} className={shape}>
-        {body}
-      </a>
-    );
-  }
-  if (onClick) {
-    return (
-      <button type="button" onClick={(e) => onClick(e.currentTarget)} className={shape}>
-        {body}
-      </button>
-    );
-  }
-  // Present but not possible: it says why, rather than vanishing.
-  return (
-    <Tip label={unavailable} side="bottom">
-      <button type="button" aria-disabled="true" className={clsx(shape, "cursor-not-allowed opacity-50")}>
-        {body}
-      </button>
-    </Tip>
-  );
-}
-
-/** A part of a record's side column, opened or folded from its heading, as in HubSpot; `action` sits beside it (+ Add). */
-function Section({ title, count, action, children }: { title: string; count?: number; action?: React.ReactNode; children: React.ReactNode }) {
-  const id = useId();
-  const [open, setOpen] = useState(true);
-  return (
-    <section aria-labelledby={`${id}-heading`} className="border-b border-line px-4 py-3">
-      <div className="flex items-center gap-1">
-        <h2 id={`${id}-heading`} className="min-w-0 flex-1">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls={`${id}-body`}
-            onClick={() => setOpen(!open)}
-            className={clsx(
-              "-ml-1.5 flex items-center gap-1.5 rounded-sm py-1 pr-1.5 pl-1.5 text-left text-sm font-semibold text-ink transition-colors hover:bg-surface",
-              action ? "w-[calc(100%+0.375rem)]" : "-mr-1.5 w-[calc(100%+0.75rem)]",
-            )}
-          >
-            <ChevronDown aria-hidden className={clsx("size-4 shrink-0 text-icon transition-transform duration-[var(--dur-fast)]", !open && "-rotate-90")} />
-            {title}
-            {count !== undefined ? <span className="text-xs font-normal text-muted tabular-nums"> {count}</span> : null}
-          </button>
-        </h2>
-        {action}
-      </div>
-      <div id={`${id}-body`} hidden={!open} className="pt-2">
-        {children}
-      </div>
-    </section>
   );
 }
 
@@ -475,26 +383,6 @@ function About({
 
 /* ───────────────────────────── middle: what's due and what happened ───────────────────────────── */
 
-function Highlight({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-md border border-line px-3 py-2.5">
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className="mt-1 text-sm font-medium text-ink">{children}</dd>
-    </div>
-  );
-}
-
-function SubHeading({ id, children, action }: { id?: string; children: React.ReactNode; action?: React.ReactNode }) {
-  return (
-    <div className="mb-2 flex items-center justify-between gap-3">
-      <h2 id={id} className="text-sm font-semibold text-ink">
-        {children}
-      </h2>
-      {action}
-    </div>
-  );
-}
-
 function Overview({
   record,
   now,
@@ -510,11 +398,8 @@ function Overview({
 }) {
   const upcomingId = useId();
   const at = new Date(now);
-  const { client, upcoming, timeline, pinned } = record;
-  const hidden = useActivityActions()?.hidden;
+  const { client, upcoming } = record;
   const overdue = upcoming.filter((t) => t.dueAt && new Date(t.dueAt) < at).length;
-  const recent = timeline.filter((i) => !isPinned(i) && !hidden?.has(itemKey(i))).slice(0, 3);
-  const shown = pinned && !hidden?.has(itemKey(pinned)) ? [pinned, ...recent] : recent;
 
   return (
     <div className="flex flex-col gap-8">
@@ -537,35 +422,17 @@ function Overview({
 
       <section aria-labelledby={upcomingId}>
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
-        <UpcomingTasks
-          tasks={upcoming}
-          now={at}
-          timeZone={timeZone}
-          context={taskContext}
-          empty={<p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">No open tasks for this client.</p>}
-        />
+        <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks for this client.</Quiet>} />
       </section>
 
-      <div>
-        <SubHeading
-          action={
-            record.timelineNext || timeline.length > recent.length + (pinned ? 1 : 0) ? (
-              <Button variant="link" size="sm" onClick={onAllActivity}>
-                See all activity
-              </Button>
-            ) : null
-          }
-        >
-          Recent activity
-        </SubHeading>
-        <div data-timeline-root tabIndex={-1} className="flex flex-col gap-2 outline-none">
-          {shown.length ? (
-            shown.map((item) => <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />)
-          ) : (
-            <p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">Nothing has happened with this client yet.</p>
-          )}
-        </div>
-      </div>
+      <RecentActivity
+        timeline={record.timeline}
+        pinned={record.pinned}
+        more={record.timelineNext !== null}
+        timeZone={timeZone}
+        onAll={onAllActivity}
+        empty="Nothing has happened with this client yet."
+      />
     </div>
   );
 }
@@ -656,7 +523,12 @@ function Connected({
               <li key={p.id} className="group/card flex items-start gap-2.5 py-1.5">
                 <Avatar name={p.name} size="sm" className="mt-0.5" />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-ink">{p.name}</p>
+                  <Link
+                    href={`/clients/people/${p.id}`}
+                    className="block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
+                  >
+                    {p.name}
+                  </Link>
                   {p.title ? <p className="truncate text-xs text-muted">{p.title}</p> : null}
                   {contacts.roles(p).length ? (
                     <p className="mt-1 flex flex-wrap gap-1">
@@ -680,96 +552,5 @@ function Connected({
         )}
       </Section>
     </>
-  );
-}
-
-/** A card's + Add, as in HubSpot: "Add" on screen, what it adds for a screen reader. */
-function AddButton({ label, onClick }: { label: string; onClick: (button: HTMLButtonElement) => void }) {
-  return (
-    <Button variant="ghost" size="xs" aria-label={label} onClick={(e) => onClick(e.currentTarget)} className="shrink-0">
-      <Plus aria-hidden />
-      Add
-    </Button>
-  );
-}
-
-/* ───────────────────────────── loading and not found ───────────────────────────── */
-
-/** The record's shape while it loads. */
-export function ClientRecordSkeleton() {
-  return (
-    <div aria-busy="true" className="flex min-h-0 flex-1 flex-col lg:flex-row">
-      <span role="status" className="sr-only">
-        Loading
-      </span>
-      <div className="shrink-0 border-line px-4 pt-4 lg:w-[300px] lg:border-r">
-        <Skeleton className="h-4 w-16" />
-        <div className="mt-5 flex items-start gap-3">
-          <Skeleton className="size-12 rounded-md" />
-          <div className="flex-1 pt-1">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="mt-2 h-3.5 w-28" />
-          </div>
-        </div>
-        <Skeleton className="mt-4 h-3.5 w-44" />
-        <Skeleton className="mt-2 h-3.5 w-32" />
-        <div className="mt-5 flex gap-4">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="size-9 rounded-md" />
-          ))}
-        </div>
-        <div className="mt-6 flex flex-col gap-4 border-t border-line pt-4">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i}>
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="mt-1.5 h-4 w-36" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="min-w-0 flex-1 px-4 pt-3 md:px-6">
-        <div className="flex gap-5 border-b border-line pb-3">
-          {["w-16", "w-16", "w-14"].map((w, i) => (
-            <Skeleton key={i} className={clsx("h-4", w)} />
-          ))}
-        </div>
-        <div className="mt-6 grid grid-cols-2 gap-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-md" />
-          ))}
-        </div>
-        <Skeleton className="mt-8 h-4 w-24" />
-        <Skeleton className="mt-3 h-24 rounded-md" />
-        <Skeleton className="mt-8 h-4 w-28" />
-        <Skeleton className="mt-3 h-28 rounded-md" />
-      </div>
-    </div>
-  );
-}
-
-/** Where a record that isn't there sends you: back to the list as you left it. */
-export function BackToClients() {
-  const listHref = useClientListHref();
-  return (
-    <Link href={listHref} className={buttonClass("secondary")}>
-      Back to clients
-    </Link>
-  );
-}
-
-/** When the record couldn't be read: what happened, and a way to try again. */
-export function ClientRecordLoadError() {
-  const router = useRouter();
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
-      <h1 className="text-lg font-semibold text-ink">Couldn&apos;t load this client</h1>
-      <p className="mt-1.5 max-w-sm text-sm text-muted">The record didn&apos;t load. Try again in a moment.</p>
-      <div className="mt-5 flex gap-2">
-        <Button variant="primary" onClick={() => router.refresh()}>
-          Try again
-        </Button>
-        <BackToClients />
-      </div>
-    </div>
   );
 }

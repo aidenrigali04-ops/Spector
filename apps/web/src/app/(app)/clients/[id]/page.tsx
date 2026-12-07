@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
-import { ClientRecordLoadError, ClientRecordSkeleton, ClientRecordView } from "@/components/crm/client-record";
+import { ClientRecordView } from "@/components/crm/client-record";
+import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/client-record";
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: PageProps<"/clients/[id]">): 
  */
 export default function ClientPage({ params }: PageProps<"/clients/[id]">) {
   return (
-    <Suspense fallback={<ClientRecordSkeleton />}>
+    <Suspense fallback={<RecordSkeleton />}>
       <ClientRecordLoader params={params} />
     </Suspense>
   );
@@ -43,7 +44,7 @@ async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
-    return <ClientRecordLoadError />;
+    return <RecordLoadError what="client" />;
   }
   const [record, viewer, members, facets] = loaded;
   if (!record) notFound();

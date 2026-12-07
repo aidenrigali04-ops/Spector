@@ -175,7 +175,7 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
             </p>
           </div>
         </header>
-        <ContactLines client={client} className="mt-3" />
+        <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href={record} className={buttonClass("primary", "sm")}>
             Open record
@@ -246,7 +246,9 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
                 <Avatar name={p.name} size="sm" className="mt-0.5" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-ink">
-                    <span className="font-medium">{p.name}</span>
+                    <Link href={`/clients/people/${p.id}`} className="rounded-sm font-medium hover:text-cta-ink hover:underline hover:underline-offset-2">
+                      {p.name}
+                    </Link>
                     {p.title ? <span className="text-muted"> · {p.title}</span> : null}
                   </p>
                   {p.roles.length ? (

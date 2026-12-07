@@ -89,15 +89,15 @@ export function RecentlyDeleted({ records, limited, now, timeZone }: { records: 
       Restore
     </Button>
   );
-  const name = (r: DeletedRecord) =>
-    // People's records come with the People index; until then, a person's name is plain.
-    r.object === "client" ? (
-      <Link href={`/clients/${r.id}`} className="rounded-sm text-ink hover:text-cta-ink hover:underline hover:underline-offset-2">
-        {r.name}
-      </Link>
-    ) : (
-      r.name
-    );
+  // A deleted record still opens, read-only, with its banner and Restore.
+  const name = (r: DeletedRecord) => (
+    <Link
+      href={r.object === "client" ? `/clients/${r.id}` : `/clients/people/${r.id}`}
+      className="rounded-sm text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
+    >
+      {r.name}
+    </Link>
+  );
 
   return (
     <div ref={table} tabIndex={-1} className="px-4 pt-4 pb-10 outline-none md:px-6">

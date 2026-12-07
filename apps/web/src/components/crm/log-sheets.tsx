@@ -333,6 +333,7 @@ function LogForm({
     else if (found.body) bodyField.current?.querySelector("textarea")?.focus();
   };
 
+  const onPerson = target.object === "person";
   const people = choices.people;
   const person = people.find((p) => p.id === values.person);
   const dial = person?.phone ?? subject.phone;
@@ -509,9 +510,12 @@ function LogForm({
           ) : (
             <p className="text-sm text-muted">No phone number on file.</p>
           )}
-          <Field label="Person">
-            {(ids) => <Select id={ids.id} autoFocus value={values.person} onValueChange={(v) => set("person", v)} options={personOptions} />}
-          </Field>
+          {/* On a person's record, the call is with them: there's no one to pick. */}
+          {onPerson ? null : (
+            <Field label="Person">
+              {(ids) => <Select id={ids.id} autoFocus value={values.person} onValueChange={(v) => set("person", v)} options={personOptions} />}
+            </Field>
+          )}
           <div className="flex flex-col gap-1.5">
             <span aria-hidden className="text-sm font-medium text-ink">
               Direction
@@ -528,7 +532,14 @@ function LogForm({
           </div>
           <Field label="Outcome">
             {(ids) => (
-              <Select id={ids.id} value={values.outcome} onValueChange={(v) => set("outcome", v)} options={[...OUTCOMES, { value: NONE, label: "Not recorded" }]} />
+              // With no one to pick, the keyboard starts at how the call went.
+              <Select
+                id={ids.id}
+                autoFocus={onPerson}
+                value={values.outcome}
+                onValueChange={(v) => set("outcome", v)}
+                options={[...OUTCOMES, { value: NONE, label: "Not recorded" }]}
+              />
             )}
           </Field>
           {when}
@@ -555,9 +566,11 @@ function LogForm({
           </Field>
           {when}
           {duration}
-          <Field label="With">
-            {(ids) => <Select id={ids.id} value={values.person} onValueChange={(v) => set("person", v)} options={personOptions} />}
-          </Field>
+          {onPerson ? null : (
+            <Field label="With">
+              {(ids) => <Select id={ids.id} value={values.person} onValueChange={(v) => set("person", v)} options={personOptions} />}
+            </Field>
+          )}
           {noteField("Notes", true, false)}
           {about}
         </>

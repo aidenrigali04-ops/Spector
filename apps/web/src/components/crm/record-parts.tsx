@@ -4,14 +4,16 @@ import { calendarDate, dueLabel, type ClientStatus } from "@specter/core";
 import { clsx } from "clsx";
 import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { ClientDetail, ContactRole, MatterStatus, TaskItem, TimelineItem } from "@/server/crm/client-record";
+import type { ContactRole, MatterStatus, TaskItem, TimelineItem } from "@/server/crm/client-record";
+import type { PartyRole } from "@/server/crm/conflicts";
 import { Avatar, Badge, Tip } from "../ui";
 import { EmptyCell } from "./cells";
 import { TaskCheck, TaskMenu, useTaskActions, useTaskChecks, type TaskContext } from "./task-sheet";
 
 /*
- * What a client's record and its preview beside the list say the same way: the words for kinds,
- * statuses and roles, how to reach them, a property, a person, AI-use consent and an open task.
+ * What the records (a client's and a person's) and the preview beside the list say the same way: the
+ * words for kinds, statuses and roles, how to reach someone, a property, a person, AI-use consent
+ * and an open task.
  */
 
 export const KIND_LABEL = { organization: "Organization", person: "Person" } as const;
@@ -22,6 +24,22 @@ export const ROLE_LABEL: Record<ContactRole, string> = {
   billing_contact: "Billing contact",
   decision_maker: "Decision maker",
 };
+
+/** The role someone plays on a matter, as a party to it. */
+export const PARTY_ROLE: Record<PartyRole, string> = {
+  billing_contact: "Billing contact",
+  decision_maker: "Decision maker",
+  adverse_party: "Adverse party",
+  opposing_counsel: "Opposing counsel",
+  co_counsel: "Co-counsel",
+  related_party: "Related party",
+  witness: "Witness",
+  expert: "Expert",
+  referral_source: "Referral source",
+};
+
+/** Roles on the other side of a matter: marked wherever they're listed, as the likeliest conflicts. */
+export const OPPOSED = new Set<PartyRole>(["adverse_party", "opposing_counsel"]);
 
 /** A calendar date ("2021-03-15") as written, never shifted a day by a time zone. */
 export const dateOnly = (day: string) => calendarDate(new Date(`${day}T12:00:00Z`), "UTC");
@@ -156,15 +174,25 @@ export function UpcomingTask({
   );
 }
 
-/** The client's website, email and phone, each a link with a copy button; nothing when none is on file. */
-export function ContactLines({ client, className }: { client: ClientDetail; className?: string }) {
-  if (!client.domain && !client.email && !client.phone) return null;
-  const tel = client.phone?.replace(/[^\d+]/g, "");
+/** A client's or a person's website, email and phone, each a link with a copy button; nothing when none is on file. */
+export function ContactLines({
+  domain,
+  email,
+  phone,
+  className,
+}: {
+  domain?: string | null;
+  email: string | null;
+  phone: string | null;
+  className?: string;
+}) {
+  if (!domain && !email && !phone) return null;
+  const tel = phone?.replace(/[^\d+]/g, "");
   return (
     <ul className={clsx("flex flex-col", className)}>
-      {client.domain ? <ContactLine Icon={Globe} href={`https://${client.domain}`} value={client.domain} what="website" external /> : null}
-      {client.email ? <ContactLine Icon={Mail} href={`mailto:${client.email}`} value={client.email} what="email" /> : null}
-      {client.phone ? <ContactLine Icon={Phone} href={`tel:${tel}`} value={client.phone} what="phone number" /> : null}
+      {domain ? <ContactLine Icon={Globe} href={`https://${domain}`} value={domain} what="website" external /> : null}
+      {email ? <ContactLine Icon={Mail} href={`mailto:${email}`} value={email} what="email" /> : null}
+      {phone ? <ContactLine Icon={Phone} href={`tel:${tel}`} value={phone} what="phone number" /> : null}
     </ul>
   );
 }

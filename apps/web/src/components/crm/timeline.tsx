@@ -3,16 +3,19 @@
 import { exactTime, findMentions, monthHeading } from "@specter/core";
 import { clsx } from "clsx";
 import { CalendarDays, CircleCheck, Mail, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
-import { useId, useState } from "react";
-import type { Mentioned, TimelineItem, TimelineKind } from "@/server/crm/timeline";
+import { createContext, useContext, useId, useState } from "react";
+import type { Mentioned, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
 import { ActivityMenu, itemKey, useActivityActions } from "./log-sheets";
 
 /*
- * What happened with a client, as HubSpot's activity timeline: one card per note, call, meeting,
- * email thread or finished task, under the month it happened in (the firm's months), newest first.
- * The pinned note sits above the months.
+ * What happened with a client or a person, as HubSpot's activity timeline: one card per note, call,
+ * meeting, email thread or finished task, under the month it happened in (the firm's months), newest
+ * first. The pinned note sits above the months.
  */
+
+/** Whose timeline the cards are on: a call on a person's own timeline needn't say it was with them. */
+export const TimelineSubject = createContext<RecordRef | null>(null);
 
 /** Bodies longer than this start folded to three lines, with Show more. */
 const LONG = 240;
@@ -38,7 +41,14 @@ interface Described {
   detail: string | null;
 }
 
-function describe(item: TimelineItem): Described {
+/** "by Rachel Lee", or "with Jordan Park by Rachel Lee" when it names someone other than whose timeline it is. */
+function byWhom(item: TimelineItem & { by: string | null }, subject: RecordRef | null): string | null {
+  const other = item.personName && !(subject?.object === "person" && subject.id === item.personId) ? item.personName : null;
+  if (!other) return item.by && `by ${item.by}`;
+  return item.by ? `with ${other} by ${item.by}` : `with ${other}`;
+}
+
+function describe(item: TimelineItem, subject: RecordRef | null): Described {
   switch (item.kind) {
     case "note":
       return { Icon: NotebookPen, what: "Note", who: item.by && `by ${item.by}`, title: null, body: item.body, detail: null };
@@ -47,14 +57,14 @@ function describe(item: TimelineItem): Described {
       return {
         Icon: item.direction === "inbound" ? PhoneIncoming : item.direction === "outbound" ? PhoneOutgoing : Phone,
         what: "Call",
-        who: item.by && `by ${item.by}`,
+        who: byWhom(item, subject),
         title: item.title,
         body: item.body,
         detail: facts.length ? facts.map((f, i) => (i ? f!.toLowerCase() : f)).join(", ") : null,
       };
     }
     case "meeting":
-      return { Icon: CalendarDays, what: "Meeting", who: item.by && `by ${item.by}`, title: item.title, body: item.body, detail: item.durationMinutes ? minutes(item.durationMinutes) : null };
+      return { Icon: CalendarDays, what: "Meeting", who: byWhom(item, subject), title: item.title, body: item.body, detail: item.durationMinutes ? minutes(item.durationMinutes) : null };
     case "email":
       return {
         Icon: Mail,
@@ -91,7 +101,7 @@ function WithMentions({ text, mentions }: { text: string; mentions: Mentioned[] 
 export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone: string }) {
   const id = useId();
   const [unfolded, setUnfolded] = useState(false);
-  const d = describe(item);
+  const d = describe(item, useContext(TimelineSubject));
   const pinned = item.kind === "note" && item.pinned;
   const long = d.body.length > LONG;
   const mentions = item.kind === "note" || item.kind === "call" || item.kind === "meeting" ? item.mentions : [];

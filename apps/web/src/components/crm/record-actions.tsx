@@ -1,6 +1,6 @@
 "use client";
 
-import { yearDate } from "@specter/core";
+import { yearDate, type ClientStatus } from "@specter/core";
 import { clsx } from "clsx";
 import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -8,46 +8,54 @@ import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { saveProperty } from "@/app/(app)/clients/property-actions";
 import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(app)/clients/record-actions";
-import type { ClientDetail } from "@/server/crm/client-record";
+import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, floating, menuItem, menuItemDanger, menuSeparator } from "../ui";
-import { useClientListHref } from "./list-memory";
 import { STATUS_WORD } from "./record-parts";
 
 /*
- * A client's Actions, at the top of its record as in HubSpot: Follow, Copy link and Delete. Delete
- * goes back to the list with Undo, and the client can be restored for 90 days. A client the firm
- * has represented is kept for conflict checks, so instead of deleting it the dialog offers to mark
- * it as a former client.
+ * A record's Actions, at the top of a client's or a person's record as in HubSpot: Follow, Copy
+ * link and Delete. Delete leaves the record with Undo, and it can be restored for 90 days. A client
+ * the firm has represented, and anyone who is a party on a matter, is kept for conflict checks: the
+ * dialog says so, and for a client offers to mark it as a former client instead.
  */
 
 const OFFLINE = "Couldn't reach Specter. Check your connection and try again.";
 
-type Kept = { reason: "has_matters" | "is_party"; count?: number };
+export type Kept = { reason: "has_matters" | "is_party"; count?: number };
 
 const matters = (n: number) => `${n} ${n === 1 ? "matter" : "matters"}`;
 
-export function ClientActionsMenu({
-  client,
+/** A record's own address. */
+export const recordHref = (target: RecordRef) => (target.object === "client" ? `/clients/${target.id}` : `/clients/people/${target.id}`);
+
+export function RecordActionsMenu({
+  target,
+  name,
   following,
-  matterCount,
+  kept: known,
+  leaveTo,
+  former,
   onChanged,
 }: {
-  client: ClientDetail;
-  /** Whether the person reading follows the client, as last read. */
+  target: RecordRef;
+  name: string;
+  /** Whether the person reading follows the record, as last read. */
   following: boolean;
-  /** The client's matters: with any, it's kept, and Delete says so without asking the server. */
-  matterCount: number;
+  /** Known to be kept (a client's own matters, the matters a person is a party on): Delete says so without asking the server. */
+  kept: Kept | null;
+  /** Where Delete goes: the list as it was left, or a person's client. */
+  leaveTo: string;
+  /** A client the dialog can mark as a former client instead of deleting. */
+  former?: { id: string; status: ClientStatus };
   onChanged: () => void;
 }) {
   const router = useRouter();
-  const listHref = useClientListHref();
   const { notify } = useShell();
   const trigger = useRef<HTMLButtonElement>(null);
   /** A dialog opens or the page goes: the menu doesn't hand focus back to its button. */
   const leaving = useRef(false);
-  const target: RecordRef = { object: "client", id: client.id };
 
   // Following shows at once; a fresh read of the record is the truth.
   const [on, setOn] = useState(following);
@@ -71,12 +79,12 @@ export function ClientActionsMenu({
       notify(result.message, { tone: "danger" });
       return;
     }
-    notify(next ? `Following ${client.name}` : `Stopped following ${client.name}`);
+    notify(next ? `Following ${name}` : `Stopped following ${name}`);
   };
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(new URL(`/clients/${client.id}`, window.location.origin).toString());
+      await navigator.clipboard.writeText(new URL(recordHref(target), window.location.origin).toString());
       notify("Link copied");
     } catch {
       notify("Couldn't copy the link. Copy it from the address bar.", { tone: "danger" });
@@ -84,8 +92,8 @@ export function ClientActionsMenu({
   };
 
   const remove = async () => {
-    // With matters, it's kept: say so at once.
-    if (matterCount > 0) return setKept({ reason: "has_matters", count: matterCount });
+    // Kept for its matters: say so at once.
+    if (known) return setKept(known);
     let result: Awaited<ReturnType<typeof deleteRecord>>;
     try {
       result = await deleteRecord(target);
@@ -96,12 +104,12 @@ export function ClientActionsMenu({
     }
     if (!result.ok) {
       if (result.reason !== "failed") return setKept({ reason: result.reason, count: result.count });
-      notify(`Couldn't delete ${client.name}. Try again.`, { tone: "danger" });
+      notify(`Couldn't delete ${name}. Try again.`, { tone: "danger" });
       trigger.current?.focus();
       return;
     }
-    const name = result.name;
-    notify(`${name} deleted`, {
+    const deleted = result.name;
+    notify(`${deleted} deleted`, {
       undo: {
         run: async () => {
           const back = await restoreRecord(target).catch(() => null);
@@ -109,10 +117,10 @@ export function ClientActionsMenu({
           router.refresh();
           return true;
         },
-        done: `${name} restored`,
+        done: `${deleted} restored`,
       },
     });
-    router.push(listHref);
+    router.push(leaveTo);
   };
 
   return (
@@ -160,7 +168,9 @@ export function ClientActionsMenu({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
       <KeptDialog
-        client={client}
+        target={target}
+        name={name}
+        former={former}
         kept={kept}
         onClose={() => setKept(null)}
         onMarked={() => {
@@ -174,17 +184,21 @@ export function ClientActionsMenu({
 }
 
 /**
- * Why a client can't be deleted. One the firm has represented can be marked as a former client
+ * Why a record can't be deleted. A client the firm has represented can be marked as a former client
  * instead, which is what delete was usually reaching for.
  */
 function KeptDialog({
-  client,
+  target,
+  name,
+  former,
   kept,
   onClose,
   onMarked,
   returnTo,
 }: {
-  client: ClientDetail;
+  target: RecordRef;
+  name: string;
+  former?: { id: string; status: ClientStatus };
   kept: Kept | null;
   onClose: () => void;
   onMarked: () => void;
@@ -196,11 +210,12 @@ function KeptDialog({
   /** The main action, where the keyboard starts. */
   const main = useRef<HTMLButtonElement>(null);
   // Kept for its matters, and not a former client yet: that's the way out.
-  const offer = kept?.reason === "has_matters" && client.status !== "former";
+  const offer = kept?.reason === "has_matters" && former !== undefined && former.status !== "former";
 
+  const on = kept?.count ? matters(kept.count) : "a matter";
   const why =
     kept?.reason === "is_party"
-      ? `It's a party on ${kept.count ? matters(kept.count) : "a matter"}. Specter keeps every party to a matter so conflict checks can find them.`
+      ? `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Specter keeps every party to a matter so conflict checks can find them.`
       : `It has ${kept?.count ? matters(kept.count) : "matters"}. Specter keeps every client the firm has represented so conflict checks can find them.${offer ? " Mark it as a former client instead." : ""}`;
 
   const close = () => {
@@ -209,11 +224,11 @@ function KeptDialog({
   };
 
   const markFormer = async () => {
-    if (saving) return;
+    if (saving || !former) return;
     setSaving(true);
     setFailed(null);
     try {
-      const result = await saveProperty({ object: "client", id: client.id, property: "status", expected: client.status, value: "former" });
+      const result = await saveProperty({ object: "client", id: former.id, property: "status", expected: former.status, value: "former" });
       if (result.ok || (result.reason === "changed" && result.value === "former")) {
         notify("Marked as a former client");
         onMarked();
@@ -235,7 +250,7 @@ function KeptDialog({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={`${client.name} can't be deleted`}
+      title={`${name} can't be deleted`}
       onOpenAutoFocus={(e) => {
         e.preventDefault();
         main.current?.focus();
@@ -290,24 +305,40 @@ export function useRestore() {
   };
 }
 
-/** Across the top of a deleted client's record: who deleted it, until when it can come back, and Restore. */
-export function DeletedBanner({ client, now, timeZone, onRestored }: { client: ClientDetail; now: string; timeZone: string; onRestored: () => void }) {
+/** Across the top of a deleted record: who deleted it, until when it can come back, and Restore. */
+export function DeletedBanner({
+  target,
+  name,
+  deleted,
+  now,
+  timeZone,
+  onRestored,
+}: {
+  target: RecordRef;
+  name: string;
+  deleted: DeletedState;
+  now: string;
+  timeZone: string;
+  onRestored: () => void;
+}) {
   const restore = useRestore();
   const [restoring, setRestoring] = useState(false);
-  const deleted = client.deleted;
-  if (!deleted) return null;
   const today = new Date(now);
-  const who = deleted.byName ? `${deleted.byName} deleted this client` : "This client was deleted";
+  const noun = target.object === "client" ? "client" : "person";
+  const who = deleted.byName ? `${deleted.byName} deleted this ${noun}` : `This ${noun} was deleted`;
+  const on = yearDate(new Date(deleted.at), today, timeZone);
+  const by = yearDate(new Date(deleted.restoreBy), today, timeZone);
 
   return (
     <section
-      aria-label="Deleted client"
+      aria-label={`Deleted ${noun}`}
       className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-warn-line bg-warn-soft px-4 py-2.5 md:px-6"
     >
       <Trash2 aria-hidden className="size-4 shrink-0 text-warn-mark" />
       <p className="min-w-0 flex-1 text-sm text-ink">
-        {who} on {yearDate(new Date(deleted.at), today, timeZone)}. Restore it by {yearDate(new Date(deleted.restoreBy), today, timeZone)}. After that it&apos;s
-        removed for good.
+        {target.object === "client"
+          ? `${who} on ${on}. Restore it by ${by}. After that it's removed for good.`
+          : `${who} on ${on}. Restore them by ${by}. After that they're removed for good.`}
       </p>
       <Button
         size="sm"
@@ -316,7 +347,7 @@ export function DeletedBanner({ client, now, timeZone, onRestored }: { client: C
         onClick={async () => {
           if (restoring) return;
           setRestoring(true);
-          const back = await restore({ object: "client", id: client.id }, client.name);
+          const back = await restore(target, name);
           setRestoring(false);
           if (back) onRestored();
         }}

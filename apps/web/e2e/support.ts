@@ -143,7 +143,7 @@ export async function addPerson(
   clientId: string | null,
   firstName: string,
   lastName: string,
-  extra: { email?: string; title?: string; roles?: string[] } = {},
+  extra: { email?: string; phone?: string; title?: string; roles?: string[] } = {},
 ): Promise<string> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   const rows = must(
@@ -155,6 +155,7 @@ export async function addPerson(
         first_name: firstName,
         last_name: lastName,
         email: extra.email ?? null,
+        phone: extra.phone ?? null,
         title: extra.title ?? null,
         client_roles: extra.roles ?? [],
         created_by: rachel,
@@ -169,7 +170,14 @@ export async function deletePeopleNamed(firstName: string, lastName: string): Pr
   const db = admin();
   const ids = must(await db.from("people").select("id").eq("first_name", firstName).eq("last_name", lastName)).map((p) => p.id);
   if (!ids.length) return;
-  for (const step of [() => db.from("record_pins").delete().in("record_id", ids), () => db.from("follows").delete().in("record_id", ids), () => db.from("people").delete().in("id", ids)]) {
+  for (const step of [
+    () => db.from("record_pins").delete().in("record_id", ids),
+    () => db.from("follows").delete().in("record_id", ids),
+    () => db.from("activities").delete().in("person_id", ids),
+    () => db.from("tasks").delete().in("person_id", ids),
+    () => db.from("matter_parties").delete().in("person_id", ids),
+    () => db.from("people").delete().in("id", ids),
+  ]) {
     const result = await step();
     if (result.error && result.error.code !== "42P01" && result.error.code !== "PGRST205") throw result.error;
   }
@@ -436,4 +444,23 @@ export async function markClientDeleted(clientId: string, email: string, at = ne
 export async function addPartyClient(matterId: string, clientId: string): Promise<void> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   must(await admin().from("matter_parties").insert({ workspace_id, matter_id: matterId, role: "adverse_party", client_id: clientId, created_by: rachel }).select("id"));
+}
+
+/** A seeded person's id, by name ("Jordan", "Park"). */
+export async function personIdByName(firstName: string, lastName: string): Promise<string> {
+  const rows = must(await admin().from("people").select("id").eq("first_name", firstName).eq("last_name", lastName).is("deleted_at", null));
+  if (rows.length !== 1) throw new Error(`Expected one person named ${firstName} ${lastName}, found ${rows.length}. Run pnpm db:seed.`);
+  return rows[0]!.id;
+}
+
+/** Deletes a person as the member with this email did, at `at` (now unless given). */
+export async function markPersonDeleted(personId: string, email: string, at = new Date()): Promise<void> {
+  const by = await memberId(email);
+  must(await admin().from("people").update({ deleted_at: at.toISOString(), deleted_by: by }).eq("id", personId).select("id"));
+}
+
+/** Makes a person a party on a matter in a role, as Rachel Lee recorded it. */
+export async function addPartyPerson(matterId: string, personId: string, role: "adverse_party" | "opposing_counsel" | "witness"): Promise<void> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  must(await admin().from("matter_parties").insert({ workspace_id, matter_id: matterId, role, person_id: personId, created_by: rachel }).select("id"));
 }

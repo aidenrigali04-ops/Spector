@@ -2,28 +2,13 @@
 
 import { clsx } from "clsx";
 import { Briefcase, Building2, User, type LucideIcon } from "lucide-react";
-import type { ConflictHit, PartyRole } from "@/server/crm/conflicts";
-import { STATUS_WORD } from "./record-parts";
+import type { ConflictHit } from "@/server/crm/conflicts";
+import { OPPOSED, PARTY_ROLE, STATUS_WORD } from "./record-parts";
 
 /*
  * A conflict search's hits, as Create client lists them and a rename shows them: who, and what
  * they are to the firm. Someone on the other side of a matter is marked.
  */
-
-const ROLE_WORD: Record<PartyRole, string> = {
-  billing_contact: "Billing contact",
-  decision_maker: "Decision maker",
-  adverse_party: "Adverse party",
-  opposing_counsel: "Opposing counsel",
-  co_counsel: "Co-counsel",
-  related_party: "Related party",
-  witness: "Witness",
-  expert: "Expert",
-  referral_source: "Referral source",
-};
-
-/** Roles on the other side of a matter: the hits most likely to be a conflict. */
-const OPPOSED = new Set<PartyRole>(["adverse_party", "opposing_counsel"]);
 
 const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
   client: Briefcase,
@@ -33,7 +18,7 @@ const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
 
 function describe(hit: ConflictHit): string {
   if (hit.role && hit.matter)
-    return `${ROLE_WORD[hit.role]} on ${hit.matter.name} (${hit.matter.number})`;
+    return `${PARTY_ROLE[hit.role]} on ${hit.matter.name} (${hit.matter.number})`;
   if (hit.kind === "client" && hit.status) return STATUS_WORD[hit.status];
   return "Contact";
 }

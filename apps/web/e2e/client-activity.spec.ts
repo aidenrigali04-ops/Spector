@@ -113,7 +113,8 @@ test.describe("logging activity, as Rachel Lee", () => {
     await expect(toasts(page).getByText("Call logged")).toBeVisible();
     await expect(sheet).toHaveCount(0);
     const latest = preview.getByRole("region", { name: "Recent activity" }).getByRole("article").first();
-    await expect(latest).toContainText("Call by Rachel Lee");
+    // It names who the call was with: the client's timeline has calls with all of its people.
+    await expect(latest).toContainText("Call with Nadia Ferro by Rachel Lee");
     await expect(latest).toContainText("Inbound, left a voicemail, 5 minutes");
     await expect(latest).toContainText("Returned her call about the renewal.");
     await expect(page).toHaveURL(/\/clients\?q=quillstone$/);

@@ -65,7 +65,7 @@ export const PROPERTIES: Record<EditableObject, PropertyDef[]> = {
     { key: "phone", label: "Phone", input: "phone" },
     { key: "title", label: "Job title", input: "text" },
     { key: "company", label: "Company", input: "text" },
-    { key: "client_roles", label: "Roles", input: "roles", options: ROLE_OPTIONS },
+    { key: "client_roles", label: "Contact roles", input: "roles", options: ROLE_OPTIONS },
   ],
 };
 
