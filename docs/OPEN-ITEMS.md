@@ -212,6 +212,13 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The client list's matter count may be stale right after a matter is created. Not checked.
 - Tests run on the local database only, never on hosted Postgres.
 
+### Hosted database and sign-in (2026-12-07)
+- **Blocks go-live:** on the Supabase Postgres 17 image, a signed-in member calling `private.record_work` (which they have no right to run) crashes the database server (signal 11), in every call shape tried. CI's "Database tests on real Postgres" step fails until this is worked around. Likely an image add-on failing on the "permission denied for function" path; any other denied function call may do the same. Planned workaround: let members reach the function and refuse inside it, then report the crash to Supabase. Turn off the Data API on the hosted project meanwhile.
+- Chat and the store of past checks still use the on-disk database only; on the live site, check starts are refused until the check store moves to the hosted database.
+- The connection is encrypted but does not verify the server's certificate until Supabase's CA file is shipped and the URL says `sslmode=verify-full`.
+- /api/health answers 503 in production until the database URL, session secret and site URL are set.
+- Sign-ins through an email link are not written to the audit log.
+
 ### AI work log (2026-12-06)
 - Nothing is logged in production: the firm database is off there. To switch it on, the hosted server path must set the signed-in member and firm as session settings in the same transaction as each `record_work` call; only the local database does that today.
 - Owners and admins see that AI work happened and what it cost, but not the id of another member's private, unfiled chat or check (owner's call to change).
