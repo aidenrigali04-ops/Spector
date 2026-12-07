@@ -238,9 +238,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Stop: calls to the treatment classifier that were already sent together are not recalled.
 - Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
 - Three failed status reads in a row end a running check (fails closed).
-- Stop has not been exercised in a live browser; it needs `SPECTOR_FIXTURE_DELAY_MS` on the preview server.
 - Only the person who ran a check can stop, delete or file it; matter leads cannot yet.
-- A running check filed to a matter can read "Checking" for teammates until its author opens it.
 
 ### Spend ledger
 - A microsecond window exists between reading and writing the ledger file on one machine.
@@ -252,6 +250,36 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The sidebar is still 256px wide.
 - In sample mode, chat sources read "Needs review".
 - Invoicing keeps a red "Overdue" and an amber "Waiting for approval" label, outside the rule that status colours are for verification results.
+
+### Paid-run tooling
+- The cost shown per case includes attempts that were not scored.
+- For a real citation, "right" only means it was not shown red.
+- A source with no text is retried twice before the case gives up (3 tries in all).
+
+### Fact sheet, filing and chat screens (2026-12-06)
+- A quote of one or two words counts as "found", and a suggested fact's value is not checked against its quote.
+- A suggestion with a quote over 4,000 characters is refused with the wrong message.
+- The fact-suggestion call is not cancelled when the reader leaves; fix before chat runs on live models.
+- No cap on how many facts go into a chat's context (each fact's length is capped).
+- A repeat Delete, Save or Add on the fact sheet is not announced again to screen readers.
+- On a colleague's running check the composer looks idle (the result card still says "Checking").
+- Opening a finished check shows "Checking" for a few seconds before the result appears.
+- Two citations joined by "and" in one sentence can give the second a garbled case name.
+- Signed-in tables keep the database's default TRUNCATE grant; not reachable through the app, needs one cleanup.
+
+### Preferences, remembered items and summaries
+- Two turns finishing together can both call the summarizer; one result is kept.
+- Messages between the summary and the last six are not seen by the model (as planned; worth a second look).
+- A document attached to `/remember` is dropped without a word.
+- In a shared matter chat, teammates can read the `/remember` command text, though the saved item is private.
+- A member walled off from a matter cannot delete their own remembered item on it.
+- A person in two firms has one set of answer preferences, which follows the firm they last saved in.
+- Summary quality has only been checked on recorded samples.
+- Focus can be lost if two remembered items are deleted at the same moment.
+
+### Light and dark switch
+- On a device set to dark, the switch can show the moon icon for one frame on load.
+- Touch-target sizes were checked by layout only, not on a touch device.
 
 ## Not started
 
