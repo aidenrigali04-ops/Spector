@@ -1624,6 +1624,33 @@ export type Database = {
         }
         Returns: string
       }
+      timeline: {
+        Args: {
+          before_at?: string
+          before_key?: string
+          by_member?: string
+          kinds?: string[]
+          pinned_only?: boolean
+          size?: number
+          target_id: string
+          target_object: string
+        }
+        Returns: {
+          at: string
+          body: string
+          by_id: string
+          by_name: string
+          data: Json
+          id: string
+          key: string
+          kind: string
+          matter_id: string
+          matter_number: string
+          person_id: string
+          pinned: boolean
+          title: string
+        }[]
+      }
     }
     Enums: {
       activity_kind: "note" | "call" | "meeting"

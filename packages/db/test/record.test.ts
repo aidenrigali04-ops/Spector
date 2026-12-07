@@ -364,3 +364,145 @@ describe("links stay in the firm", () => {
     }
   });
 });
+
+describe("timeline", () => {
+  type Row = { key: string; kind: string; at: string; by_name: string | null; title: string | null; body: string; matter_number: string | null; data: Record<string, unknown> };
+  let client: string;
+  let lena: string;
+
+  const page = (tx: Transaction, args: { object?: string; id?: string; kinds?: string[]; by?: string; before?: { at: string; key: string }; size?: number }) =>
+    tx
+      .query<Row>(
+        `select key, kind, at::text as at, by_name, title, body, matter_number, data
+         from public.timeline($1, $2, $3, $4, $5, $6, $7)`,
+        [args.object ?? "client", args.id ?? client, args.kinds ?? null, args.by ?? null, args.before?.at ?? null, args.before?.key ?? null, args.size ?? 50],
+      )
+      .then((r) => r.rows);
+
+  beforeAll(async () => {
+    client = await newClient("Brightloom Media", "client");
+    const matter = await id(
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
+       values ($1, $2, '1077.002', 'Licensing dispute', 'open', $3, $3) returning id`,
+      [firm, client, RACHEL],
+    );
+    lena = await id(
+      "insert into public.people (workspace_id, first_name, last_name, client_id, created_by) values ($1, 'Lena', 'Ruiz', $2, $3) returning id",
+      [firm, client, RACHEL],
+    );
+    const activity = (kind: string, at: string, by: string, extra: Record<string, unknown> = {}) =>
+      db.query(
+        `insert into public.activities (workspace_id, kind, client_id, matter_id, person_id, occurred_at, title, body, direction, outcome, duration_minutes, created_by, deleted_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [firm, kind, client, extra.matter ?? null, extra.person ?? null, at, extra.title ?? null, extra.body ?? "", extra.direction ?? null, extra.outcome ?? null, extra.duration ?? null, by, extra.deleted ?? null],
+      );
+    await activity("note", "2026-11-02T15:00:00Z", RACHEL, { body: "Signed the engagement letter." });
+    await activity("call", "2026-11-10T15:00:00Z", MARCUS, { title: "Licensing terms", direction: "outbound", outcome: "connected", duration: 20, person: lena, matter });
+    await activity("meeting", "2026-11-12T15:00:00Z", RACHEL, { title: "Kickoff", duration: 45 });
+    await activity("note", "2026-11-13T15:00:00Z", RACHEL, { body: "Deleted", deleted: "2026-11-14T15:00:00Z" });
+    // Five notes at one moment, to page across.
+    for (let i = 0; i < 5; i++) await activity("note", "2026-11-20T15:00:00Z", i % 2 ? MARCUS : RACHEL, { body: `Same time ${i}` });
+    await db.query(
+      `insert into public.tasks (workspace_id, title, assignee_id, client_id, created_by, completed_at, completed_by)
+       values ($1, 'Send the term sheet', $2, $3, $2, '2026-11-15T15:00:00Z', $2), ($1, 'Still open', $2, $3, $2, null, null)`,
+      [firm, RACHEL, client],
+    );
+    const thread = async (box: string, subject: string, at: string) => {
+      const t = await id(
+        "insert into public.mail_threads (mailbox_id, workspace_id, subject, client_id, last_message_at) values ($1, $2, $3, $4, $5) returning id",
+        [box, firm, subject, client, at],
+      );
+      await db.query(
+        `insert into public.mail_messages (thread_id, workspace_id, direction, from_name, from_address, sent_at, body_text)
+         values ($1, $2, 'outbound', 'Rachel Lee', 'rachel.lee@haleortiz.example', $3::timestamptz - interval '1 hour', 'Draft attached.'),
+                ($1, $2, 'inbound', 'Lena Ruiz', 'lena@brightloom.example', $3, 'Looks good.')`,
+        [t, firm, at],
+      );
+    };
+    await thread(mailbox, "Term sheet", "2026-11-25T15:00:00Z");
+    const marcusBox = await id("insert into public.mailboxes (workspace_id, owner_id, address) values ($1, $2, 'marcus.ortiz@haleortiz.example') returning id", [
+      firm,
+      MARCUS,
+    ]);
+    await thread(marcusBox, "Marcus's thread", "2026-11-26T15:00:00Z");
+  });
+
+  it("the timeline lists a client's notes, calls, meetings, completed tasks and the caller's filed threads, newest first", async () => {
+    const rows = await asUser(db, RACHEL, (tx) => page(tx, {}));
+    expect(rows.map((r) => [r.kind, r.at.slice(0, 10)])).toEqual([
+      ["email", "2026-11-25"],
+      ["note", "2026-11-20"],
+      ["note", "2026-11-20"],
+      ["note", "2026-11-20"],
+      ["note", "2026-11-20"],
+      ["note", "2026-11-20"],
+      ["task", "2026-11-15"],
+      ["meeting", "2026-11-12"],
+      ["call", "2026-11-10"],
+      ["note", "2026-11-02"],
+    ]);
+    const email = rows[0]!;
+    expect(email).toMatchObject({ title: "Term sheet", body: "Looks good.", by_name: "Rachel Lee" });
+    expect(email.data).toEqual({ messages: 2, last_from: "Lena Ruiz", last_inbound: true });
+    const call = rows.find((r) => r.kind === "call")!;
+    expect(call).toMatchObject({ title: "Licensing terms", by_name: "Marcus Ortiz", matter_number: "1077.002" });
+    expect(call.data).toEqual({ direction: "outbound", outcome: "connected", duration_minutes: 20 });
+    expect(rows.find((r) => r.kind === "task")).toMatchObject({ title: "Send the term sheet", by_name: "Rachel Lee" });
+
+    // A person's timeline is what's about them.
+    const lenas = await asUser(db, RACHEL, (tx) => page(tx, { object: "person", id: lena }));
+    expect(lenas.map((r) => r.kind)).toEqual(["call"]);
+  });
+
+  it("pages never repeat or skip an item, even when items share a time", async () => {
+    const { all, paged } = await asUser(db, RACHEL, async (tx) => {
+      const all = (await page(tx, {})).map((r) => r.key);
+      const paged: string[] = [];
+      let before: { at: string; key: string } | undefined;
+      for (;;) {
+        const rows = await page(tx, { before, size: 3 });
+        paged.push(...rows.map((r) => r.key));
+        if (rows.length < 3) break;
+        const last = rows.at(-1)!;
+        before = { at: last.at, key: last.key };
+      }
+      return { all, paged };
+    });
+    expect(paged).toEqual(all);
+    expect(new Set(paged).size).toBe(paged.length);
+  });
+
+  it("it filters by kind and by the colleague who logged the item", async () => {
+    const [calls, marcus, notesByRachel] = await asUser(db, RACHEL, (tx) =>
+      Promise.all([page(tx, { kinds: ["call"] }), page(tx, { by: MARCUS }), page(tx, { kinds: ["note"], by: RACHEL })]),
+    );
+    expect(calls.map((r) => r.kind)).toEqual(["call"]);
+    expect(marcus.map((r) => r.kind)).toEqual(["note", "note", "call"]);
+    expect(notesByRachel).toHaveLength(4);
+  });
+
+  it("the record's pinned note is flagged, and can be read on its own however old it is", async () => {
+    const { flagged, alone } = await asUser(db, RACHEL, async (tx) => {
+      const oldest = (await page(tx, { kinds: ["note"] })).at(-1)!;
+      await tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, 'client', $2, $3)", [
+        firm,
+        client,
+        oldest.key.slice("note:".length),
+      ]);
+      const flagged = (await tx.query<{ key: string; pinned: boolean }>("select key, pinned from public.timeline('client', $1) where pinned", [client])).rows;
+      const alone = (
+        await tx.query<{ key: string }>("select key from public.timeline('client', $1, pinned_only => true)", [client])
+      ).rows;
+      return { flagged: flagged.map((r) => r.key), alone: alone.map((r) => r.key), oldest: oldest.key };
+    });
+    expect(flagged).toHaveLength(1);
+    expect(alone).toEqual(flagged);
+  });
+
+  it("another member's filed threads never appear, and another firm's record gives nothing", async () => {
+    const marcus = await asUser(db, MARCUS, (tx) => page(tx, { kinds: ["email"] }));
+    expect(marcus.map((r) => r.title)).toEqual(["Marcus's thread"]);
+    const outsider = await asUser(db, OUTSIDER, (tx) => page(tx, {}));
+    expect(outsider).toEqual([]);
+  });
+});

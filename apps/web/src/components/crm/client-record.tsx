@@ -5,15 +5,17 @@ import { ChevronDown, Mail, MessageSquarePlus, Phone, type LucideIcon } from "lu
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
-import type { ClientDetail, ClientRecord, MatterSummary, PersonSummary, TimelineItem, TimelineKind } from "@/server/crm/client-record";
+import type { ClientDetail, ClientRecord, MatterSummary, PersonSummary } from "@/server/crm/client-record";
+import type { Member } from "@/server/crm/members";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
-import { Avatar, Badge, Button, buttonClass, EmptyState, Monogram, Segmented, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
+import { Avatar, Badge, Button, buttonClass, EmptyState, Monogram, Skeleton, TBody, TD, TH, THead, Table, TabPanel, Tabs, Tip } from "../ui";
 import { DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
 import { useClientListHref } from "./list-memory";
 import { Consent, ContactLines, dateOnly, isPinned, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTask } from "./record-parts";
-import { Timeline, TimelineCard, TIMELINE_FILTERS } from "./timeline";
+import { RecordActivities } from "./record-activities";
+import { TimelineCard } from "./timeline";
 
 /*
  * A client's record, modeled on HubSpot's: who the client is and their properties on the left,
@@ -24,7 +26,7 @@ import { Timeline, TimelineCard, TIMELINE_FILTERS } from "./timeline";
 
 type RecordTab = "overview" | "activities" | "matters";
 
-export function ClientRecordView({ record, now, timeZone }: { record: ClientRecord; now: string; timeZone: string }) {
+export function ClientRecordView({ record, members, now, timeZone }: { record: ClientRecord; members: Member[]; now: string; timeZone: string }) {
   const [tab, setTab] = useState<RecordTab>("overview");
   const { client, matters, people } = record;
   const connected = <Connected matters={matters} people={people} onAllMatters={() => setTab("matters")} />;
@@ -54,7 +56,13 @@ export function ClientRecordView({ record, now, timeZone }: { record: ClientReco
             <Overview record={record} now={now} timeZone={timeZone} onAllActivity={() => setTab("activities")} />
           </TabPanel>
           <TabPanel value="activities" className="pt-5">
-            <Activities timeline={record.timeline} timeZone={timeZone} />
+            <RecordActivities
+              target={{ object: "client", id: client.id }}
+              first={{ items: record.timeline, next: record.timelineNext }}
+              pinned={record.pinned}
+              members={members}
+              timeZone={timeZone}
+            />
           </TabPanel>
           <TabPanel value="matters" className="pt-5">
             <MattersTable matters={matters} />
@@ -227,10 +235,10 @@ function SubHeading({ children, action }: { children: React.ReactNode; action?: 
 
 function Overview({ record, now, timeZone, onAllActivity }: { record: ClientRecord; now: string; timeZone: string; onAllActivity: () => void }) {
   const at = new Date(now);
-  const { client, upcoming, timeline } = record;
+  const { client, upcoming, timeline, pinned } = record;
   const overdue = upcoming.filter((t) => t.dueAt && new Date(t.dueAt) < at).length;
-  const pinned = timeline.filter(isPinned);
   const recent = timeline.filter((i) => !isPinned(i)).slice(0, 3);
+  const shown = pinned ? [pinned, ...recent] : recent;
 
   return (
     <div className="flex flex-col gap-8">
@@ -267,7 +275,7 @@ function Overview({ record, now, timeZone, onAllActivity }: { record: ClientReco
       <div>
         <SubHeading
           action={
-            timeline.length > pinned.length + recent.length ? (
+            record.timelineNext || timeline.length > recent.length + (pinned ? 1 : 0) ? (
               <Button variant="link" size="sm" onClick={onAllActivity}>
                 See all activity
               </Button>
@@ -276,9 +284,9 @@ function Overview({ record, now, timeZone, onAllActivity }: { record: ClientReco
         >
           Recent activity
         </SubHeading>
-        {pinned.length + recent.length ? (
+        {shown.length ? (
           <div className="flex flex-col gap-2">
-            {[...pinned, ...recent].map((item) => (
+            {shown.map((item) => (
               <TimelineCard key={`${item.kind}:${item.id}`} item={item} timeZone={timeZone} />
             ))}
           </div>
@@ -286,36 +294,6 @@ function Overview({ record, now, timeZone, onAllActivity }: { record: ClientReco
           <p className="rounded-md border border-dashed border-line px-4 py-5 text-center text-sm text-muted">Nothing has happened with this client yet.</p>
         )}
       </div>
-    </div>
-  );
-}
-
-function Activities({ timeline, timeZone }: { timeline: TimelineItem[]; timeZone: string }) {
-  const [filter, setFilter] = useState<"all" | TimelineKind>("all");
-  const counts = new Map<TimelineKind, number>();
-  for (const item of timeline) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
-  const shown = filter === "all" ? timeline : timeline.filter((i) => i.kind === filter);
-  const current = TIMELINE_FILTERS.find((f) => f.value === filter)!;
-
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="scroll-quiet -mx-1 overflow-x-auto px-1 pb-0.5">
-        <Segmented
-          aria-label="Show activity of one type"
-          size="sm"
-          value={filter}
-          onValueChange={setFilter}
-          options={TIMELINE_FILTERS.map((f) => ({
-            value: f.value,
-            label: (
-              <>
-                {f.label} <span className="font-normal tabular-nums">{f.value === "all" ? timeline.length : (counts.get(f.value) ?? 0)}</span>
-              </>
-            ),
-          }))}
-        />
-      </div>
-      <Timeline items={shown} timeZone={timeZone} empty={current.empty} />
     </div>
   );
 }

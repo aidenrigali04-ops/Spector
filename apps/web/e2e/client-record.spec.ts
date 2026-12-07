@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { AUTH_STATE, clientIdByName, expectAccessible } from "./support";
+import { addNotes, AUTH_STATE, clientIdByName, createTestClient, deleteClientsNamed, expectAccessible } from "./support";
 
 /*
  * A client's record, modeled on HubSpot's: who they are and their properties on the left, what
@@ -128,11 +128,48 @@ test.describe("another firm's client, as Avery Chen", () => {
     expect(await response.json()).toEqual({ error: "not_found" });
   });
 
+  test("Acme Corp's timeline is not found, at any page", async ({ page }) => {
+    const id = await clientIdByName("Acme Corp");
+    for (const query of [`object=client&id=${id}`, `object=client&id=${id}&kind=note`, `object=client&id=${id}&before=bm90LWEtY3Vyc29y`]) {
+      const res = await page.request.get(`/api/crm/timeline?${query}`);
+      expect(res.status()).toBe(404);
+      expect(await res.text()).not.toContain("Acme");
+    }
+  });
+
   test("Acme Corp's address shows nothing of Acme", async ({ page }) => {
     await page.goto(`/clients/${await clientIdByName("Acme Corp")}`);
     await expect(page.getByText(NOT_FOUND)).toBeVisible();
     await expect(page.getByText("Acme Corp")).toHaveCount(0);
     await expect(page).not.toHaveTitle(/Acme/);
+    await expectAccessible(page);
+  });
+});
+
+test.describe("a long timeline, as Rachel Lee", () => {
+  test.use({ storageState: AUTH_STATE.rachel });
+  const NAME = "Wrenfield Partners";
+  test.beforeEach(() => deleteClientsNamed(NAME));
+  test.afterEach(() => deleteClientsNamed(NAME));
+
+  test("the Activities tab filters by colleague, and Show older activity pages back to the first item", async ({ page }) => {
+    const id = await createTestClient(NAME);
+    await addNotes(id, 40, "rachel.lee@haleortiz.example", new Date("2026-12-05T15:00:00Z"));
+    await addNotes(id, 20, "marcus.ortiz@haleortiz.example", new Date("2026-11-20T15:00:00Z"));
+
+    await page.goto(`/clients/${id}`);
+    await page.getByRole("tab", { name: "Activities" }).click();
+    const activities = page.getByRole("tabpanel", { name: "Activities" });
+    await expect(activities.getByRole("article")).toHaveCount(50);
+    await activities.getByRole("button", { name: "Show older activity" }).click();
+    await expect(activities.getByRole("article")).toHaveCount(60);
+    await expect(activities.getByText("No older activity")).toBeVisible();
+    await expect(activities.getByRole("button", { name: "Show older activity" })).toHaveCount(0);
+
+    await activities.getByRole("button", { name: /^Colleague/ }).click();
+    await page.getByRole("menuitemradio", { name: "Marcus Ortiz" }).click();
+    await expect(activities.getByRole("article")).toHaveCount(20);
+    await expect(activities.getByRole("article").first()).toContainText("Note 1 by marcus.ortiz");
     await expectAccessible(page);
   });
 });

@@ -4,13 +4,13 @@ import { exactTime, monthHeading } from "@specter/core";
 import { clsx } from "clsx";
 import { CalendarDays, CircleCheck, Mail, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import { useId, useState } from "react";
-import type { TimelineItem, TimelineKind } from "@/server/crm/client-record";
+import type { TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
 
 /*
  * What happened with a client, as HubSpot's activity timeline: one card per note, call, meeting,
  * email thread or finished task, under the month it happened in (the firm's months), newest first.
- * A pinned note sits above the months.
+ * The pinned note sits above the months.
  */
 
 /** Bodies longer than this start folded to three lines, with Show more. */
@@ -128,16 +128,26 @@ function Group({ heading, items, timeZone }: { heading: string; items: TimelineI
   );
 }
 
-const isPinned = (item: TimelineItem) => item.kind === "note" && item.pinned;
+/**
+ * The timeline, by month. Items arrive newest first. The pinned note, when given, sits above the
+ * months and isn't repeated in them.
+ */
+export function Timeline({
+  items,
+  pinned = null,
+  timeZone,
+  empty,
+}: {
+  items: TimelineItem[];
+  pinned?: TimelineItem | null;
+  timeZone: string;
+  empty: React.ReactNode;
+}) {
+  const rest = pinned ? items.filter((i) => !(i.kind === pinned.kind && i.id === pinned.id)) : items;
+  if (!pinned && rest.length === 0) return <p className="rounded-md border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{empty}</p>;
 
-/** The timeline, by month. Items arrive newest first. */
-export function Timeline({ items, timeZone, empty }: { items: TimelineItem[]; timeZone: string; empty: React.ReactNode }) {
-  if (items.length === 0) return <p className="rounded-md border border-dashed border-line px-4 py-6 text-center text-sm text-muted">{empty}</p>;
-
-  const pinned = items.filter(isPinned);
   const months: { heading: string; items: TimelineItem[] }[] = [];
-  for (const item of items) {
-    if (isPinned(item)) continue;
+  for (const item of rest) {
     const heading = monthHeading(new Date(item.at), timeZone);
     const last = months.at(-1);
     if (last?.heading === heading) last.items.push(item);
@@ -146,7 +156,7 @@ export function Timeline({ items, timeZone, empty }: { items: TimelineItem[]; ti
 
   return (
     <div className="flex flex-col gap-6">
-      {pinned.length ? <Group heading="Pinned" items={pinned} timeZone={timeZone} /> : null}
+      {pinned ? <Group heading="Pinned" items={[pinned]} timeZone={timeZone} /> : null}
       {months.map((m) => (
         <Group key={m.heading} heading={m.heading} items={m.items} timeZone={timeZone} />
       ))}

@@ -1,0 +1,167 @@
+import "server-only";
+import type { Database } from "@specter/db";
+import { createSupabase } from "@/server/supabase";
+import { getViewer } from "@/server/viewer";
+
+/*
+ * What happened with a client or a person, as one list, newest first, a page at a time: notes,
+ * calls, meetings, finished tasks and (for a client) the email threads filed from your mailbox.
+ * Read as the signed-in person, through `public.timeline`, so the firm's rules apply.
+ */
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A record with a timeline. Matters join them in Slice 3. */
+export type RecordObject = "client" | "person";
+export interface RecordRef {
+  object: RecordObject;
+  id: string;
+}
+
+interface Happened {
+  id: string;
+  /** When it happened: a note's time, a call's, the last message in a thread, a task's completion. */
+  at: string;
+  matterNumber: string | null;
+  /** Who logged it (for an email, whose mailbox it's in); the Colleague filter matches on this. */
+  byId: string | null;
+}
+
+export type TimelineItem =
+  | (Happened & { kind: "note"; by: string | null; body: string; pinned: boolean })
+  | (Happened & {
+      kind: "call";
+      by: string | null;
+      title: string | null;
+      body: string;
+      direction: "inbound" | "outbound" | null;
+      outcome: string | null;
+      durationMinutes: number | null;
+    })
+  | (Happened & { kind: "meeting"; by: string | null; title: string | null; body: string; durationMinutes: number | null })
+  | (Happened & { kind: "email"; subject: string; messages: number; lastFrom: string; lastInbound: boolean; lastBody: string })
+  | (Happened & { kind: "task"; by: string | null; title: string });
+
+export type TimelineKind = TimelineItem["kind"];
+export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task"];
+
+/** How many items a page holds. */
+export const TIMELINE_PAGE = 50;
+
+export interface TimelineFilter {
+  kind?: TimelineKind;
+  /** A colleague's id: only what they logged. */
+  by?: string;
+}
+
+export interface TimelinePage {
+  items: TimelineItem[];
+  /** Where the next, older page starts; null at the first thing that happened. */
+  next: string | null;
+}
+
+type Row = Database["public"]["Functions"]["timeline"]["Returns"][number];
+
+interface Cursor {
+  at: string;
+  key: string;
+}
+
+const KEY = /^(note|call|meeting|task|email):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A page's place, opaque to the browser: where the last item it showed sits. */
+export function encodeCursor(cursor: Cursor): string {
+  return Buffer.from(JSON.stringify([cursor.at, cursor.key])).toString("base64url");
+}
+
+/** The place a cursor names, or null for anything that isn't one (a hand-edited URL). */
+export function decodeCursor(value: string): Cursor | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+    if (!Array.isArray(parsed) || parsed.length !== 2) return null;
+    const [at, key] = parsed as unknown[];
+    if (typeof at !== "string" || typeof key !== "string" || !KEY.test(key) || Number.isNaN(Date.parse(at))) return null;
+    return { at, key };
+  } catch {
+    return null;
+  }
+}
+
+function toItem(row: Row): TimelineItem {
+  const data = (row.data ?? {}) as Record<string, unknown>;
+  const base = { id: row.id, at: row.at, matterNumber: row.matter_number, byId: row.by_id };
+  switch (row.kind) {
+    case "note":
+      return { ...base, kind: "note", by: row.by_name, body: row.body, pinned: row.pinned };
+    case "call":
+      return {
+        ...base,
+        kind: "call",
+        by: row.by_name,
+        title: row.title,
+        body: row.body,
+        direction: (data.direction as "inbound" | "outbound" | null) ?? null,
+        outcome: (data.outcome as string | null) ?? null,
+        durationMinutes: (data.duration_minutes as number | null) ?? null,
+      };
+    case "meeting":
+      return { ...base, kind: "meeting", by: row.by_name, title: row.title, body: row.body, durationMinutes: (data.duration_minutes as number | null) ?? null };
+    case "email":
+      return {
+        ...base,
+        kind: "email",
+        subject: row.title || "(no subject)",
+        messages: (data.messages as number) ?? 0,
+        lastFrom: (data.last_from as string) ?? "",
+        lastInbound: Boolean(data.last_inbound),
+        lastBody: row.body,
+      };
+    default:
+      return { ...base, kind: "task", by: row.by_name, title: row.title ?? "" };
+  }
+}
+
+/**
+ * One page of a record's timeline, newest first: the first page, or the one after `before` (a
+ * cursor from the page before it). A record the person can't see has an empty timeline; callers
+ * check the record itself first.
+ */
+export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}, before?: string | null): Promise<TimelinePage> {
+  const cursor = before ? decodeCursor(before) : null;
+  if (before && !cursor) return { items: [], next: null };
+  const supabase = await createSupabase();
+  const { data, error } = await supabase.rpc("timeline", {
+    target_object: target.object,
+    target_id: target.id,
+    kinds: filter.kind ? [filter.kind] : undefined,
+    by_member: filter.by,
+    before_at: cursor?.at,
+    before_key: cursor?.key,
+    // One more than a page: if it comes back, there's an older page.
+    size: TIMELINE_PAGE + 1,
+  });
+  if (error) throw error;
+  const rows = data ?? [];
+  const page = rows.slice(0, TIMELINE_PAGE);
+  const last = page.at(-1);
+  return { items: page.map(toItem), next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null };
+}
+
+/** The record's pinned note, however old, or null. */
+export async function getPinned(target: RecordRef): Promise<TimelineItem | null> {
+  const supabase = await createSupabase();
+  const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, pinned_only: true, size: 1 });
+  if (error) throw error;
+  const row = data?.[0];
+  return row ? toItem(row) : null;
+}
+
+/** Whether the signed-in person's firm has this record (deleted ones included): the route's 404 check. */
+export async function recordExists(target: RecordRef): Promise<boolean> {
+  if (!UUID.test(target.id)) return false;
+  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
+  const table = target.object === "client" ? "clients" : "people";
+  const { data, error } = await supabase.from(table).select("id").eq("workspace_id", viewer.firm.id).eq("id", target.id).maybeSingle();
+  if (error) throw error;
+  return data !== null;
+}

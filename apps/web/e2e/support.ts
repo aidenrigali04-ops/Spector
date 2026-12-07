@@ -50,10 +50,75 @@ export async function clientsNamed(name: string): Promise<{ id: string; status: 
   return data;
 }
 
-/** Removes the clients a test created, so the seeded firm stays at its 150. Only for names no seed uses. */
+/**
+ * Removes the clients a test created, and everything on them, so the seeded firm stays as seeded.
+ * Only for names no seed uses.
+ */
 export async function deleteClientsNamed(name: string): Promise<void> {
-  const { error } = await admin().from("clients").delete().eq("name", name);
+  const db = admin();
+  const { data, error } = await db.from("clients").select("id").eq("name", name);
   if (error) throw error;
+  const ids = data.map((c) => c.id);
+  if (!ids.length) return;
+  const people = must(await db.from("people").select("id").in("client_id", ids)).map((p) => p.id);
+  const matters = must(await db.from("matters").select("id").in("client_id", ids)).map((m) => m.id);
+  const steps = [
+    () => db.from("record_pins").delete().in("record_id", [...ids, ...people, ...matters]),
+    () => db.from("follows").delete().in("record_id", [...ids, ...people]),
+    () => db.from("activities").delete().in("client_id", ids),
+    () => db.from("tasks").delete().in("client_id", ids),
+    () => db.from("matter_parties").delete().in("matter_id", matters),
+    () => db.from("people").delete().in("client_id", ids),
+    () => db.from("matters").delete().in("client_id", ids),
+    () => db.from("clients").delete().in("id", ids),
+  ];
+  for (const step of steps) {
+    const result = await step();
+    // A table a later task adds (follows) may not exist yet.
+    if (result.error && result.error.code !== "42P01" && result.error.code !== "PGRST205") throw result.error;
+  }
+}
+
+function must<T>(result: { data: T | null; error: { message: string } | null }): T {
+  if (result.error) throw result.error;
+  if (result.data === null) throw new Error("Nothing came back.");
+  return result.data;
+}
+
+/** A seeded member's id, by email ("rachel.lee@haleortiz.example"). */
+export async function memberId(email: string): Promise<string> {
+  const rows = must(await admin().from("profiles").select("id").eq("email", email));
+  if (!rows[0]) throw new Error(`${email} isn't in the local database. Run pnpm db:seed.`);
+  return rows[0].id;
+}
+
+/** Hale & Ortiz LLP, the seeded firm. */
+async function firmId(): Promise<string> {
+  const rows = must(await admin().from("workspaces").select("id").eq("name", "Hale & Ortiz LLP"));
+  if (!rows[0]) throw new Error("Hale & Ortiz LLP isn't in the local database. Run pnpm db:seed.");
+  return rows[0].id;
+}
+
+/** A client of the seeded firm, made for one test (remove it with deleteClientsNamed). */
+export async function createTestClient(name: string, values: { status?: "lead" | "client" | "former"; practice_area?: string } = {}): Promise<string> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  const rows = must(
+    await admin()
+      .from("clients")
+      .insert({ workspace_id, kind: "organization", name, status: values.status ?? "client", practice_area: values.practice_area ?? null, created_by: rachel, responsible_id: rachel })
+      .select("id"),
+  );
+  return rows[0]!.id;
+}
+
+/** Notes on a client, one a minute back from `newest`, written by the member with that email. */
+export async function addNotes(clientId: string, count: number, email: string, newest: Date): Promise<void> {
+  const [workspace_id, by] = await Promise.all([firmId(), memberId(email)]);
+  const rows = Array.from({ length: count }, (_, i) => {
+    const at = new Date(newest.getTime() - i * 60_000).toISOString();
+    return { workspace_id, kind: "note" as const, client_id: clientId, body: `Note ${i + 1} by ${email.split("@")[0]}`, occurred_at: at, created_at: at, created_by: by };
+  });
+  must(await admin().from("activities").insert(rows).select("id"));
 }
 
 /** A record's audit trail, oldest first. */
