@@ -4,8 +4,15 @@ import { fileURLToPath } from "node:url";
 import { Answer, FactProposal, OUT_OF_SCOPE_COPY } from "@spector/core";
 import { z } from "zod";
 import { FIXED_ROLES } from "../profiles";
-import { ModelRouter } from "../providers";
-import type { StructuredModel, StructuredRequest, StructuredResult } from "../providers/types";
+import { AnthropicModel, ModelRouter } from "../providers";
+import {
+  BrainError,
+  type ChatModel,
+  type StructuredRequest,
+  type StructuredResult,
+  type TextRequest,
+  type TextResult,
+} from "../providers/types";
 import { questionFromTurn } from "./prompt";
 import { RouteDecision } from "./route";
 import { isSummaryTurn, SUMMARY_MAX } from "./summarize";
@@ -17,8 +24,10 @@ export const FixtureReply = z.object({
   /** The normalized question (`normalizeQuestion`). */
   key: z.string(),
   route: RouteDecision,
-  /** Null for a question that never reaches the composer (a clarification, a cite check). */
+  /** Null for a question that never reaches the composer (a clarification, a cite check, a general answer). */
   answer: Answer.nullable(),
+  /** The general answer's text (markdown), for a question routed `general`. */
+  text: z.string().optional(),
   /** What the fact finder proposed from the turn's documents, in a matter chat. None when absent. */
   facts: z.array(FactProposal).optional(),
 });
@@ -64,9 +73,9 @@ const OUT_OF_SCOPE_ANSWER: Answer = {
  * Stands in for every conversation model call in fixture mode and tests: never paid, never a judgment.
  * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder) or a
  * summary listing the member's questions (the summarizer), and any other request (the composer) the recorded answer.
- * A question with no recording is out of scope.
+ * A free-text request gets the recorded text, streamed a word at a time. A question with no recording is out of scope.
  */
-export class FixtureChatModel implements StructuredModel {
+export class FixtureChatModel implements ChatModel {
   calls = 0;
   #replies: Map<string, FixtureReply> | undefined;
 
@@ -91,6 +100,20 @@ export class FixtureChatModel implements StructuredModel {
       usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
       servedByFallback: false,
     };
+  }
+
+  /** The recorded general answer, a word (and its trailing space) per delta. Stops when `req.signal` is aborted. */
+  async generateText(req: TextRequest): Promise<TextResult> {
+    this.calls += 1;
+    const question = questionFromTurn(req.user);
+    const text = question === null ? undefined : this.#lookup(normalizeQuestion(question))?.text;
+    if (text === undefined) throw new BrainError("No recorded general answer for this question", "provider");
+    for (const word of text.match(/\s*\S+\s*/g) ?? []) {
+      await Promise.resolve();
+      if (req.signal?.aborted) throw new BrainError("The answer was stopped.", "stopped");
+      req.onText?.(word);
+    }
+    return { text, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
   }
 
   #lookup(key: string): FixtureReply | undefined {
@@ -120,10 +143,16 @@ function fixtureModeEnabled(env: Env): boolean {
 
 /**
  * The model a conversation runs on. Fixture mode → the fixture model (never paid). SPECTOR_CHAT_LIVE set to
- * exactly "true" → the real model router (paid). Otherwise null: chat is off.
+ * exactly "true" → the real model router (paid), with free text (general answers) on the Anthropic model, which
+ * every composer binding names. Otherwise null: chat is off.
  */
-export function chatModelFromEnv(env: Env = process.env): StructuredModel | null {
+export function chatModelFromEnv(env: Env = process.env): ChatModel | null {
   if (fixtureModeEnabled(env)) return new FixtureChatModel();
-  if (env.SPECTOR_CHAT_LIVE === "true") return new ModelRouter();
-  return null;
+  if (env.SPECTOR_CHAT_LIVE !== "true") return null;
+  const router = new ModelRouter();
+  let text: AnthropicModel | undefined;
+  return {
+    generate: (req) => router.generate(req),
+    generateText: (req) => (text ??= new AnthropicModel()).generateText(req),
+  };
 }

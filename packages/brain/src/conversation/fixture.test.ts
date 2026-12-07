@@ -1,6 +1,5 @@
 import type { Answer } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { ModelRouter } from "../providers";
 import { composeAnswer } from "./compose";
 import { chatModelFromEnv, FixtureChatModel, loadFixtureReplies, normalizeQuestion, type FixtureReply } from "./fixture";
 import { routeMessage } from "./route";
@@ -34,7 +33,11 @@ describe("chatModelFromEnv", () => {
   });
 
   it("is the real router only for SPECTOR_CHAT_LIVE=true exactly", () => {
-    expect(chatModelFromEnv({ SPECTOR_CHAT_LIVE: "true" })).toBeInstanceOf(ModelRouter);
+    // The model router for structured calls, with free text (general answers) beside it; nothing is called here.
+    const live = chatModelFromEnv({ SPECTOR_CHAT_LIVE: "true" });
+    expect(live).not.toBeInstanceOf(FixtureChatModel);
+    expect(typeof live?.generate).toBe("function");
+    expect(typeof live?.generateText).toBe("function");
     expect(chatModelFromEnv({ SPECTOR_CHAT_LIVE: "yes" })).toBeNull();
   });
 });

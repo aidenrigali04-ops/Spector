@@ -174,14 +174,18 @@ export async function saveSummary(db: SpectorDb, m: Actor, conversationId: strin
   return (r.affectedRows ?? 0) > 0;
 }
 
-/** An assistant reply as plain text: the bottom line, the reasons, the next step; or the question asked back. */
+/** An assistant reply as plain text: a general answer's text; the bottom line, the reasons, the next step; or the question asked back. */
 export function assistantText(c: AssistantMessageContent): string {
   switch (c.kind) {
-    case "answer":
-      return [c.answer.bottomLine, ...c.answer.why.map((w) => `- ${w.point}`), c.answer.nextStep]
+    case "answer": {
+      const a = c.answer;
+      // A general answer is its text; a fixed-order one, its parts.
+      if ("kind" in a) return typeof a.text === "string" ? a.text.trim() : "";
+      return [a.bottomLine, ...a.why.map((w) => `- ${w.point}`), a.nextStep]
         .map((s) => (typeof s === "string" ? s.trim() : ""))
         .filter((s) => s !== "")
         .join("\n");
+    }
     case "clarify":
       return c.question;
     case "error":

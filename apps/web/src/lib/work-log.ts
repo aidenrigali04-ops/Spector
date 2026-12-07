@@ -1,5 +1,5 @@
 import "server-only";
-import { loggedModel, withCallContext, type CallContext, type LoggedModel, type StructuredModel } from "@spector/brain";
+import { loggedModel, withCallContext, type CallContext, type LoggedModel, type StructuredModel, type TextModel } from "@spector/brain";
 import { workLogActorForRun, workLogSink, type SpectorDb } from "@spector/db";
 import { localDbFromEnv, localDbOn } from "./local-db";
 
@@ -12,10 +12,12 @@ export const WORK_LOG_FLUSH_MS = 2_000;
  * `model`, writing one AI work log row per call to the firm database, as `ids.memberId`, tagged with `ids`.
  * Writing is never awaited by a call and never changes one (see `loggedModel`); `flush` waits for the rows.
  */
-export function workLogged(model: StructuredModel, db: SpectorDb, ids: Omit<CallContext, "purpose">): LoggedModel {
+export function workLogged(model: StructuredModel & Partial<TextModel>, db: SpectorDb, ids: Omit<CallContext, "purpose">): LoggedModel {
   const logged = loggedModel(model, workLogSink(db));
   const tagged = withCallContext(logged, ids);
-  return { generate: (req) => tagged.generate(req), flush: () => logged.flush() };
+  const generateText = tagged.generateText?.bind(tagged);
+  // Free text (a chat's general answer) is logged the same way, when the model has it.
+  return { generate: (req) => tagged.generate(req), ...(generateText ? { generateText } : {}), flush: () => logged.flush() };
 }
 
 let warned = false;

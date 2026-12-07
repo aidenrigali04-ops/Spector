@@ -1,4 +1,4 @@
-import { Answer, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, isGeneralAnswer, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 
 /**
@@ -25,8 +25,10 @@ export type Reply =
   | { kind: "none" }
   | {
       kind: "answer";
+      /** Empty while a general answer's text is still arriving (it is stored once complete). */
       messageId: string;
-      answer: Answer;
+      /** A fixed-order answer, or a general one (its text grows with each `text_delta` until `answer` arrives). */
+      answer: ChatAnswer;
       sources: Record<string, SourceState>;
       mentions: Mention[];
       textUnchecked: boolean;
@@ -66,6 +68,22 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
   switch (e.type) {
     case "routed":
       return turn;
+    case "text_delta": {
+      // A general answer as it is written: shown at once, labelled, replaced by the whole text on `answer`.
+      const soFar = reply.kind === "answer" && reply.messageId === "" && isGeneralAnswer(reply.answer) && !e.reset ? reply.answer.text : "";
+      return {
+        ...turn,
+        reply: {
+          kind: "answer",
+          messageId: "",
+          answer: { kind: "general", text: soFar + e.text, general: true, citations: [], quotes: [] },
+          sources: {},
+          mentions: [],
+          textUnchecked: false,
+          final: false,
+        },
+      };
+    }
     case "answer":
       return {
         ...turn,
@@ -112,6 +130,7 @@ export type StoredMessage =
       id: string;
       role: "assistant";
       content:
+        /** `answer`: a fixed-order answer, or a general one (`kind: "general"`). */
         | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean }
         | { kind: "clarify"; question: string }
         | { kind: "error"; message: string };
@@ -141,7 +160,7 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
     if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
     else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
     else {
-      const answer = Answer.safeParse(c.answer);
+      const answer = ChatAnswer.safeParse(c.answer);
       if (!answer.success) {
         turn = { ...turn, error: STREAM_ERROR_COPY };
       } else {

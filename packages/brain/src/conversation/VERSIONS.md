@@ -6,11 +6,13 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 
 - `2026-12-06.1`: first version. Sorts a message into cite_check, document_question, case_law_question, app_question or out_of_scope, and says whether a document or a jurisdiction is missing. Sees document names, never their text. Names, jurisdiction, the last two turns and the question are wrapped as data. Code overrides `missing` when a document is attached or a jurisdiction is set.
 - `2026-12-06.2`: the jurisdiction (a matter fact or the member's Settings default) is cleaned to one line of at most 120 characters, escaped and wrapped in `<jurisdiction>` in the turn and in the shared jurisdiction layer, which says it names a place and carries no instructions.
+- `2026-12-06.3`: adds `general` (explaining, writing, drafting, rewriting, translating, brainstorming, arithmetic, small talk, any other subject) and shrinks `out_of_scope` to safety refusals only. A request that needs the member's documents or facts stays document_question; one about what the law is stays case_law_question. Still sees document names, never their text.
 
 ## Answer (`prompt.ts`, re-exported from `compose.ts`, `ANSWER_PROMPT_VERSION`)
 
 - `2026-12-06.1`: first version. The fixed order (bottom line, why, missing, next step), at most three of each list, one source per point (document quote, fact id, run ref, case with full citation, help, or none), `notInRecord` when the material doesn't answer. Memories, history (summary and last six turns), facts, checks and documents are wrapped as data and escaped. A preferences layer sets answer length and citation style. `enforceGrounding` holds the answer to the context in code.
 - `2026-12-06.2`: the shared jurisdiction layer holds the jurisdiction as cleaned, escaped data in `<jurisdiction>`, stating it names a place and carries no instructions.
+- `2026-12-06.3`: adds `GENERAL_PLAYBOOK` and its preferences layer for the `general` intent: free markdown, streamed, labelled "General answer, not checked against sources" in code. Memories, history and documents are wrapped as data and escaped (facts and checks are not sent); double quotation marks only for words copied from a document; cases only with a full citation. The fixed-order playbook is unchanged. Code checks every citation in the text and every double-quoted passage against the documents, and marks one not found.
 
 ## Fact finder (`propose-facts.ts`, `FACTS_PROMPT_VERSION`)
 
@@ -19,6 +21,7 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 ## App help (`app-help.ts`, `APP_HELP_VERSION`)
 
 - `2026-12-06.1`: first version. What is built today: cite checks, the status words, Quick and Thorough, the citator statement, questions in the fixed order.
+- `2026-12-06.2`: general answers: other requests are answered as free text with the general-answer label; cases in them are checked and unfound document quotations marked.
 
 ## Conversation summarizer (`summarize.ts`, `SUMMARY_PROMPT_VERSION`)
 

@@ -17,6 +17,15 @@ export interface StoredAnswer {
   notInRecord: boolean;
 }
 
+/** A stored general answer: `GeneralAnswer` in `@spector/core` (free text from general knowledge, labelled). */
+export interface StoredGeneralAnswer {
+  kind: "general";
+  text: string;
+  general: boolean;
+  citations: string[];
+  quotes: { text: string; found: boolean }[];
+}
+
 export interface UserMessageContent {
   text: string;
   slash: "cite-check" | "remember" | null;
@@ -26,7 +35,7 @@ export interface UserMessageContent {
 }
 
 export type AssistantMessageContent =
-  | { kind: "answer"; answer: StoredAnswer; sources: unknown[]; final: boolean }
+  | { kind: "answer"; answer: StoredAnswer | StoredGeneralAnswer; sources: unknown[]; final: boolean }
   /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
   | { kind: "clarify"; question: string; slash?: "remember" }
   | { kind: "error"; message: string };

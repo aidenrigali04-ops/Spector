@@ -68,14 +68,14 @@ const fakeClient = (parse: ReturnType<typeof vi.fn>) =>
  */
 function unnamedModelCalls(text: string): string[] {
   const out: string[] = [];
-  for (let i = text.indexOf(".generate("); i >= 0; i = text.indexOf(".generate(", i + 1)) {
+  for (const call of [".generate(", ".generateText("]) for (let i = text.indexOf(call); i >= 0; i = text.indexOf(call, i + 1)) {
     let depth = 0;
-    let end = i + ".generate".length;
+    let end = i + call.length - 1;
     for (; end < text.length; end++) {
       if (text[end] === "(") depth++;
       else if (text[end] === ")" && --depth === 0) break;
     }
-    const arg = text.slice(i + ".generate(".length, end).trim();
+    const arg = text.slice(i + call.length, end).trim();
     if (arg === "req" || /^\{\s*\.\.\.req\b/.test(arg)) continue;
     const purpose = /purpose:\s*"([a-z_]+)"/.exec(arg)?.[1];
     if (!purpose || !(WORK_PURPOSES as readonly string[]).includes(purpose)) out.push(arg.slice(0, 80));
@@ -120,6 +120,8 @@ describe("1. call context: the purpose list", () => {
     expect(unnamedModelCalls('await model.generate({ binding: B, context: { purpose: "nonsense" } })')).toHaveLength(1);
     expect(unnamedModelCalls('await model.generate({ ...request, context: { purpose: "route" } })')).toEqual([]);
     expect(unnamedModelCalls("return model.generate(req);\nmodel.generate({ ...req, signal })")).toEqual([]);
+    expect(unnamedModelCalls("await model.generateText({ binding: B, user })")).toHaveLength(1);
+    expect(unnamedModelCalls('await model.generateText({ binding: B, context: { purpose: "chat_general" } })')).toEqual([]);
   });
 
   it("the request's context is optional: a request without one still runs", async () => {
@@ -387,5 +389,121 @@ describe("round 1 fixes", () => {
     expect(JSON.stringify(error.mock.calls[1])).toContain("3");
     await model.flush();
     expect(error).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("free text (chat phase 1): metered and logged like a structured call", () => {
+  type Listener = (...args: unknown[]) => void;
+  /** A fake SDK stream: plays `deltas` (and a fallback block before `restartAt`), then resolves with `message`. */
+  const fakeStream = (message: unknown, deltas: string[] = [], opts: { restartAt?: number; fail?: unknown } = {}) =>
+    vi.fn((_params: unknown, o: { signal?: AbortSignal }) => {
+      const on: Record<string, Listener[]> = {};
+      const stream = {
+        on(event: string, l: Listener) {
+          (on[event] ??= []).push(l);
+          return stream;
+        },
+        async finalMessage() {
+          for (const [i, d] of deltas.entries()) {
+            if (i === opts.restartAt) for (const l of on.streamEvent ?? []) l({ type: "content_block_start", content_block: { type: "fallback" } });
+            if (o.signal?.aborted) throw new Error("Request was aborted.");
+            for (const l of on.text ?? []) l(d, "");
+            await Promise.resolve();
+          }
+          if (opts.fail) throw opts.fail;
+          return message;
+        },
+      };
+      return stream;
+    });
+  const textClient = (stream: ReturnType<typeof fakeStream>) =>
+    ({ beta: { messages: { parse: vi.fn(), stream } } }) as unknown as ConstructorParameters<typeof AnthropicModel>[0];
+  const message = (over: Record<string, unknown> = {}) => ({
+    stop_reason: "end_turn",
+    content: [{ type: "thinking", thinking: "" }, { type: "text", text: "Hello there." }],
+    usage: { input_tokens: 40, output_tokens: 12, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    ...over,
+  });
+  const textReq = (over: Record<string, unknown> = {}) => ({
+    binding: BRAIN_PROFILES.sylis.composer,
+    system: [{ name: "t", text: "You are a test.", cache: true }],
+    user: "the question, never logged",
+    maxTokens: 1000,
+    context: { purpose: "chat_general" as const },
+    ...over,
+  });
+
+  it("streams each delta, returns the final text, settles in the ledger and logs one entry", async () => {
+    const file = ledgerFile();
+    const stream = fakeStream(message(), ["Hello ", "there."]);
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file, capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    const r = await loggedModel(inner, sink).generateText!(textReq({ onText: (d: string) => seen.push(d) }));
+    expect(seen).toEqual(["Hello ", "there."]);
+    expect(r).toMatchObject({ text: "Hello there.", usage: { inputTokens: 40, outputTokens: 12 }, servedByFallback: false });
+    const params = stream.mock.calls[0]![0] as Record<string, unknown>;
+    expect(params).toMatchObject({ thinking: { type: "adaptive" }, output_config: { effort: BRAIN_PROFILES.sylis.composer.effort }, max_tokens: 1000 });
+    expect(params).not.toHaveProperty("output_config.format");
+    const calls = (JSON.parse(readFileSync(file, "utf8")) as { calls: Array<{ usd: number }> }).calls;
+    expect(calls).toHaveLength(1);
+    expect(sink.entries).toHaveLength(1);
+    expect(sink.entries[0]).toMatchObject({ purpose: "chat_general", outcome: "ok", costUsd: calls[0]!.usd });
+    expect(JSON.stringify(sink.entries[0])).not.toContain("Hello");
+  });
+
+  it("a fallback taking over mid-stream restarts the text; the result is the serving model's text only", async () => {
+    const fallback = message({
+      content: [
+        { type: "text", text: "I can't" },
+        { type: "fallback", from: {}, to: {}, trigger: {} },
+        { type: "text", text: "Here is the answer." },
+      ],
+      usage: { input_tokens: 40, output_tokens: 12, iterations: [{ type: "message", input_tokens: 20, output_tokens: 2 }, { type: "fallback_message", input_tokens: 20, output_tokens: 10 }] },
+    });
+    const events: string[] = [];
+    const inner = new AnthropicModel(textClient(fakeStream(fallback, ["I can't", "Here is the answer."], { restartAt: 1 })), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const r = await inner.generateText(textReq({ onText: (d: string) => events.push(d), onRestart: () => events.push("<restart>") }));
+    expect(events).toEqual(["I can't", "<restart>", "Here is the answer."]);
+    expect(r).toMatchObject({ text: "Here is the answer.", servedByFallback: true });
+  });
+
+  it("a refusal and a cut-off answer throw their BrainError codes, and are logged with them", async () => {
+    const sink = new MemoryWorkLogSink();
+    const refused = new AnthropicModel(textClient(fakeStream(message({ stop_reason: "refusal" }))), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    await expect(loggedModel(refused, sink).generateText!(textReq())).rejects.toMatchObject({ code: "refusal" });
+    const cut = new AnthropicModel(textClient(fakeStream(message({ stop_reason: "max_tokens" }))), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    await expect(loggedModel(cut, sink).generateText!(textReq())).rejects.toMatchObject({ code: "truncated" });
+    expect(sink.entries.map((e) => e.outcome)).toEqual(["refusal", "truncated"]);
+  });
+
+  it("Stop mid-stream: the stream ends, the call is charged its reservation, and the entry says stopped", async () => {
+    const file = ledgerFile();
+    const ac = new AbortController();
+    const inner = new AnthropicModel(textClient(fakeStream(message(), ["one ", "two ", "three"])), new SpendLedger({ file, capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    const call = loggedModel(inner, sink).generateText!(
+      textReq({
+        signal: ac.signal,
+        onText: (d: string) => {
+          seen.push(d);
+          if (seen.length === 1) ac.abort();
+        },
+      }),
+    );
+    await expect(call).rejects.toBeInstanceOf(BrainError);
+    expect(seen).toEqual(["one "]);
+    expect(sink.entries[0]).toMatchObject({ purpose: "chat_general", outcome: "stopped" });
+    const calls = (JSON.parse(readFileSync(file, "utf8")) as { calls: Array<{ usd: number }> }).calls;
+    expect(calls).toHaveLength(1);
+    expect(sink.entries[0]!.costUsd).toBe(calls[0]!.usd);
+  });
+
+  it("withCallContext adds the app's ids to free-text requests too", async () => {
+    const seen: unknown[] = [];
+    const inner = { generate: fixed().generate, generateText: async (r: { context?: unknown }) => (seen.push(r.context), { text: "", usage: okResult.usage, servedByFallback: false }) };
+    await withCallContext(inner, { firmId: "f", conversationId: "c" }).generateText!(textReq());
+    expect(seen).toEqual([{ purpose: "chat_general", firmId: "f", conversationId: "c" }]);
   });
 });

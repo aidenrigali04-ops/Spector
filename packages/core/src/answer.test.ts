@@ -5,10 +5,14 @@ import {
   Answer,
   ASK_DOCUMENT_COPY,
   ASK_JURISDICTION_COPY,
+  ChatAnswer,
+  GENERAL_ANSWER_LABEL,
+  isGeneralAnswer,
   normalizeAnswer,
   NOT_IN_RECORD_COPY,
   OUT_OF_SCOPE_COPY,
   SourceRef,
+  UNVERIFIED_QUOTE_MARK,
 } from "./answer";
 
 const none: SourceRef = { kind: "none" };
@@ -56,12 +60,24 @@ describe("normalizeAnswer", () => {
   });
 });
 
+describe("ChatAnswer", () => {
+  it("reads a general answer and a stored fixed-order answer (no kind) alike", () => {
+    const general = { kind: "general", text: "Hello.", general: true, citations: [], quotes: [] };
+    const g = ChatAnswer.parse(general);
+    expect(isGeneralAnswer(g)).toBe(true);
+    const a = ChatAnswer.parse(answer());
+    expect(isGeneralAnswer(a)).toBe(false);
+    expect(a).toMatchObject({ bottomLine: answer().bottomLine });
+    expect(ChatAnswer.safeParse({ kind: "general", text: "x" }).success).toBe(false);
+  });
+});
+
 describe("answer copy", () => {
   it("is the fixed wording", () => {
     expect(NOT_IN_RECORD_COPY).toBe("Not from the record");
-    expect(OUT_OF_SCOPE_COPY).toBe(
-      "Spector answers questions about your documents, your matters and case law. This one is outside that.",
-    );
+    expect(OUT_OF_SCOPE_COPY).toBe("Spector can't help with this request.");
+    expect(GENERAL_ANSWER_LABEL).toBe("General answer, not checked against sources");
+    expect(UNVERIFIED_QUOTE_MARK).toBe("[not found in your documents]");
     expect(ASK_JURISDICTION_COPY).toBe("Which court or state is this for?");
     expect(ASK_DOCUMENT_COPY).toBe("Which document? Add it with + or paste it.");
   });

@@ -6,7 +6,9 @@ import {
   publicErrorMessage,
   summarizeTurns,
   VerifyRejectedError,
+  type ChatModel,
   type CiteCheckDeps,
+  type ConversationModel,
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
@@ -53,7 +55,7 @@ const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
  * The model chat runs on: the recorded replies (fixture mode, development only), or null. Live answers are
  * refused here whatever SPECTOR_CHAT_LIVE says: nothing in this slice may make a paid call.
  */
-export function chatModel(env: Env): StructuredModel | null {
+export function chatModel(env: Env): ChatModel | null {
   if (!localDbOn(env)) return null;
   return chatModelFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
 }
@@ -327,7 +329,7 @@ export async function* runTurn(opts: {
   conversationId: string;
   turn: Turn;
   ctx: ConversationContext;
-  model: StructuredModel;
+  model: ConversationModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */

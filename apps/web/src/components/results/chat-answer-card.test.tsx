@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { NOT_A_CITATOR, NOT_IN_RECORD_COPY, TEXT_NOT_CHECKED_COPY, type Answer, type CitationView } from "@spector/core";
+import {
+  GENERAL_ANSWER_LABEL,
+  NOT_A_CITATOR,
+  NOT_IN_RECORD_COPY,
+  TEXT_NOT_CHECKED_COPY,
+  type Answer,
+  type ChatAnswer,
+  type CitationView,
+} from "@spector/core";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -56,7 +64,7 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 function render(props: {
-  answer?: Answer;
+  answer?: ChatAnswer;
   sources?: Record<string, SourceState>;
   final?: boolean;
   mentions?: Mention[];
@@ -216,5 +224,24 @@ describe("ChatAnswerCard", () => {
     const open = [...rows()[2]!.querySelectorAll("button")].find((b) => b.textContent === "From the document")!;
     act(() => open.click());
     expect(opened).toEqual(["The term of this lease ends on 31 March 2027."]);
+  });
+});
+
+describe("ChatAnswerCard: a general answer (chat phase 1)", () => {
+  const general = { kind: "general" as const, text: `Read ${CLIFFORD} first.`, general: true, citations: [CLIFFORD], quotes: [] };
+
+  it("shows the label above the text, and no fixed-order parts", () => {
+    render({ answer: general });
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
+    expect(document.querySelector('[data-testid="general-text"]')!.textContent).toBe(general.text);
+    expect(document.querySelector('[data-testid="bottom-line"]')).toBeNull();
+    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain("Checking 1 citation");
+  });
+
+  it("marks each citation in the text with its status once its check arrives", () => {
+    render({ answer: general, final: true, mentions: [{ field: "text", index: null, text: CLIFFORD, citation: view("m/c0", CLIFFORD, "verified") }] });
+    const chip = document.querySelector('[data-testid="general-text"] [data-citation-chip]')!;
+    expect(chip.getAttribute("aria-label")).toMatch(/: Verified\./);
+    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain(NOT_A_CITATOR);
   });
 });

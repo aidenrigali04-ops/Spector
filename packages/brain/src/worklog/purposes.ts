@@ -7,6 +7,8 @@ export const WORK_PURPOSES = [
   "route",
   /** Writing a chat answer. */
   "compose",
+  /** Writing a chat's free-text general answer (streamed). */
+  "chat_general",
   /** Folding a long chat's older turns into its summary. */
   "summarize",
   /** Proposing facts for a matter's fact sheet. */

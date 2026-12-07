@@ -247,3 +247,55 @@ export async function checkAnswer(
   }
   if (brief.text && !extracted.ok) emit({ type: "text_unchecked" });
 }
+
+/**
+ * The citations the finder (the verify service) reads in a general answer's text, in text order; null when it
+ * failed or the check was stopped. Kept for `checkGeneralText`, so the text is read once.
+ */
+export async function findTextCitations(text: string, verify: VerifyClient, signal?: AbortSignal): Promise<FoundCitationRaw[] | null> {
+  if (!text.trim()) return [];
+  if (signal?.aborted) return null;
+  try {
+    const found = await verify.extract(text);
+    return signal?.aborted ? null : [...found].sort((x, y) => x.span.start - y.span.start);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Runs every citation in a general answer's text through the same in-process cite check as `checkAnswer`,
+ * and emits one `mention` (field `text`, index null) per citation, in text order, each with its status (a
+ * citation the run never reached, or whose check ended early, is Unchecked). `found` is what
+ * `findTextCitations` read; null (the finder failed) emits `text_unchecked`. Nothing is removed. Once `signal`
+ * is aborted, nothing more is checked or emitted.
+ */
+export async function checkGeneralText(
+  text: string,
+  found: FoundCitationRaw[] | null,
+  deps: CiteCheckDeps,
+  emit: (e: CheckEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) return;
+  if (found === null) {
+    emit({ type: "text_unchecked" });
+    return;
+  }
+  if (found.length === 0) return;
+  // The finder already read this text: the run is handed its result instead of reading it again.
+  const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
+  const events = await runCiteCheck(
+    { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
+    guardedDeps({ ...deps, verify }, [], signal, { ok: true }),
+    [],
+  );
+  if (signal?.aborted) return;
+  const byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
+  for (const raw of found) {
+    const view = byId.get(raw.id);
+    const shown = raw.fullText || raw.rawText;
+    const citation = !view ? uncheckedView(raw.id, shown) : view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+    emit({ type: "mention", field: "text", index: null, text: shown, citation });
+  }
+}

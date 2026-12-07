@@ -1,14 +1,26 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
 import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
-import { BrainError, statusText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import {
+  BrainError,
+  statusText,
+  type AccessCheck,
+  type StructuredModel,
+  type StructuredRequest,
+  type StructuredResult,
+  type TextModel,
+  type TextRequest,
+  type TextResult,
+} from "./types";
 
 /** Models that accept server-side refusal fallbacks. Haiku 5.5 has none. */
 const FALLBACK_MODELS: ReadonlySet<string> = new Set([PROVIDER_MODELS.opus, PROVIDER_MODELS.sonnet]);
 
 type ParseFn = Anthropic["beta"]["messages"]["parse"];
+type StreamFn = Anthropic["beta"]["messages"]["stream"];
 
 /**
  * The production client. `maxRetries: 0`: the SDK would otherwise retry timeouts, 408, 409, 429 and 5xx inside
@@ -21,7 +33,7 @@ export function createAnthropicClient(opts: { apiKey?: string } = {}): Anthropic
 type ParsedResponse = Awaited<ReturnType<ParseFn>>;
 
 /** Billed usage: each attempt when the response lists them (a server-side fallback), else the totals. */
-function anthropicUsage(response: ParsedResponse): AttemptUsage[] {
+function anthropicUsage(response: Pick<ParsedResponse, "usage">): AttemptUsage[] {
   const u = response.usage;
   const tokens = (x: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) => ({
     inputTokens: x.input_tokens,
@@ -41,8 +53,9 @@ function anthropicUsage(response: ParsedResponse): AttemptUsage[] {
  * thinking with explicit effort, prompt caching on the stable system prefix, and server-side
  * refusal fallbacks where the model supports them.
  */
-export class AnthropicModel implements StructuredModel {
+export class AnthropicModel implements StructuredModel, TextModel {
   readonly #parse: ParseFn;
+  readonly #stream: StreamFn;
   readonly #spend: SpendLedger | undefined;
 
   /**
@@ -51,6 +64,7 @@ export class AnthropicModel implements StructuredModel {
    */
   constructor(client: Pick<Anthropic, "beta"> = createAnthropicClient(), spend?: SpendLedger) {
     this.#parse = client.beta.messages.parse.bind(client.beta.messages) as ParseFn;
+    this.#stream = (client.beta.messages.stream?.bind(client.beta.messages) ?? missingStream) as StreamFn;
     this.#spend = spend;
   }
 
@@ -115,6 +129,85 @@ export class AnthropicModel implements StructuredModel {
       servedByFallback,
     };
   }
+
+  /**
+   * Free text, streamed: each text delta goes to `req.onText` as it arrives. The same rules as `generate`:
+   * metered (the worst case reserved from max tokens, the actual usage settled), adaptive thinking with the
+   * binding's effort, the system prefix cached, server-side refusal fallbacks where the model has them. A
+   * fallback that takes over mid-stream calls `req.onRestart`; the result's text is the serving model's only.
+   * An aborted `req.signal` stops the stream.
+   */
+  async generateText(req: TextRequest): Promise<TextResult> {
+    const { binding } = req;
+    if (binding.provider !== "anthropic") throw new BrainError("Wrong provider for AnthropicModel", "config");
+    const useFallbacks = FALLBACK_MODELS.has(binding.model);
+    const maxTokens = req.maxTokens ?? 16000;
+    let message;
+    try {
+      message = await meteredCall(
+        this.#spend,
+        {
+          model: binding.model,
+          estimate: {
+            inputTokens: estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }),
+            outputTokens: maxTokens,
+            cacheWrite: req.system.some((l) => l.cache),
+            fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
+          },
+          ...(req.signal ? { signal: req.signal } : {}),
+        },
+        () => {
+          const stream = this.#stream(
+            {
+              model: binding.model,
+              max_tokens: maxTokens,
+              system: req.system.map((layer) => ({
+                type: "text" as const,
+                text: layer.text,
+                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+              })),
+              messages: [{ role: "user", content: req.user }],
+              thinking: { type: "adaptive" },
+              output_config: { effort: binding.effort },
+              ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            },
+            { signal: req.signal },
+          );
+          stream.on("text", (delta) => req.onText?.(delta));
+          stream.on("streamEvent", (event) => {
+            if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
+          });
+          return stream.finalMessage();
+        },
+        anthropicUsage,
+      );
+    } catch (err) {
+      if (err instanceof BrainError) throw err;
+      throw new BrainError("Model request failed", "provider", { cause: err });
+    }
+
+    if (message.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal");
+    if (message.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated");
+    const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
+    const text = message.content
+      .slice(lastFallback + 1)
+      .flatMap((b) => (b.type === "text" ? [b.text] : []))
+      .join("");
+    return {
+      text,
+      usage: {
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+      },
+      servedByFallback: (message.usage.iterations ?? []).some((i) => i.type === "fallback_message"),
+    };
+  }
+}
+
+/** A client without streaming (a test's fake): free text fails as a provider error, never silently. */
+function missingStream(): never {
+  throw new BrainError("This client can't stream", "config");
 }
 
 /**

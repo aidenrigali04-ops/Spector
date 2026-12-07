@@ -37,6 +37,7 @@ export {
   type MessageContent,
   type MessageRow,
   type StoredAnswer,
+  type StoredGeneralAnswer,
   type UserMessageContent,
 } from "./repo/conversations";
 export {
@@ -98,5 +99,14 @@ export {
   type LocalCheckRun,
   type NewCheckRun,
 } from "./repo/checks";
+export {
+  addAnswerFeedback,
+  FEEDBACK_REASON_MAX,
+  FEEDBACK_SENTENCE_MAX,
+  listAnswerFeedback,
+  type FeedbackInput,
+  type FeedbackRating,
+  type FeedbackRow,
+} from "./repo/feedback";
 export { listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
 export * from "./stores";

@@ -1,5 +1,13 @@
 import { listedPriceForModel } from "../profiles";
-import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "../providers/types";
+import {
+  BrainError,
+  type StructuredModel,
+  type StructuredRequest,
+  type StructuredResult,
+  type TextModel,
+  type TextRequest,
+  type TextResult,
+} from "../providers/types";
 import { watchSettlements, type SettledSpend } from "../spend/meter";
 import type { WorkLogEntry, WorkLogSink, WorkOutcome } from "./entry";
 import type { CallContext } from "./purposes";
@@ -30,10 +38,14 @@ function reportLost(): void {
   lostSinceWarning = 0;
 }
 
-export interface LoggedModel extends StructuredModel {
+export interface LoggedModel extends StructuredModel, Partial<TextModel> {
   /** Waits for every entry handed to the sink so far, then reports any rows lost since the first failure. Never throws. */
   flush(): Promise<void>;
 }
+
+/** What a log entry reads from a request, structured or free text. */
+type LoggedRequest = Pick<StructuredRequest<unknown>, "binding" | "context" | "signal">;
+type LoggedResult = Pick<StructuredResult<unknown>, "usage" | "servedByFallback">;
 
 /**
  * `inner`, with one work-log entry per call: timed, its outcome, tokens and the cost the spend ledger settled
@@ -41,10 +53,10 @@ export interface LoggedModel extends StructuredModel {
  * sink is never awaited, and nothing about logging (building the entry, the sink) can reach the caller: the
  * result or error is exactly `inner`'s.
  */
-export function loggedModel(inner: StructuredModel, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
+export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
   const pending = new Set<Promise<void>>();
 
-  const log = <T>(req: StructuredRequest<T>, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result?: StructuredResult<T>) => {
+  const log = (req: LoggedRequest, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result?: LoggedResult) => {
     const c: CallContext = req.context ?? {};
     try {
       if (!started) throw new Error("no start time");
@@ -74,25 +86,30 @@ export function loggedModel(inner: StructuredModel, sink: WorkLogSink, now: () =
     }
   };
 
+  /** One call, timed and logged: its outcome is `stopped` when its signal was aborted. */
+  const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>): Promise<R> => {
+    let started: Date | null = null;
+    try {
+      started = now();
+    } catch {
+      // Logged without a start time: the entry is lost, the call goes on.
+    }
+    const settled: SettledSpend[] = [];
+    let result: R;
+    try {
+      result = await watchSettlements((s) => settled.push(s), call);
+    } catch (err) {
+      log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error");
+      throw err;
+    }
+    log(req, started, settled, "ok", result);
+    return result;
+  };
+
+  const generateText = inner.generateText?.bind(inner);
   return {
-    async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
-      let started: Date | null = null;
-      try {
-        started = now();
-      } catch {
-        // Logged without a start time: the entry is lost, the call goes on.
-      }
-      const settled: SettledSpend[] = [];
-      let result: StructuredResult<T>;
-      try {
-        result = await watchSettlements((s) => settled.push(s), () => inner.generate(req));
-      } catch (err) {
-        log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error");
-        throw err;
-      }
-      log(req, started, settled, "ok", result);
-      return result;
-    },
+    generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => run(req, () => inner.generate(req)),
+    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => run(req, () => generateText(req)) } : {}),
     async flush() {
       try {
         while (pending.size) await Promise.all([...pending]);
@@ -104,7 +121,11 @@ export function loggedModel(inner: StructuredModel, sink: WorkLogSink, now: () =
   };
 }
 
-/** `model` with the app's ids added to every request's context (the caller's purpose is kept). */
-export function withCallContext(model: StructuredModel, ids: Omit<CallContext, "purpose">): StructuredModel {
-  return { generate: (req) => model.generate({ ...req, context: { ...req.context, ...ids } }) };
+/** `model` with the app's ids added to every request's context (the caller's purpose is kept), free text included. */
+export function withCallContext<M extends StructuredModel & Partial<TextModel>>(model: M, ids: Omit<CallContext, "purpose">): StructuredModel & Partial<TextModel> {
+  const generateText = model.generateText?.bind(model);
+  return {
+    generate: (req) => model.generate({ ...req, context: { ...req.context, ...ids } }),
+    ...(generateText ? { generateText: (req: TextRequest) => generateText({ ...req, context: { ...req.context, ...ids } }) } : {}),
+  };
 }

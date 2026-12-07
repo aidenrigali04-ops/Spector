@@ -2,10 +2,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PROVIDER_MODELS } from "@spector/brain";
-import { citationStatusWord, type ChatEvent } from "@spector/core";
+import { citationStatusWord, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
   createConversation,
   getConversation,
+  listAnswerFeedback,
+  listWork,
   memberOf,
   openLocalDb,
   SEED,
@@ -59,6 +61,7 @@ vi.mock("@/lib/checks-deps", async (importActual) => {
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
+const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
 
@@ -194,12 +197,53 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     }
   }, 60_000);
 
-  it("answers an off-topic question with the engine's refusal copy", async () => {
+  it("answers a question with no recording (out of scope on fixtures) with the engine's refusal copy", async () => {
     const id = await newChat();
     const { events: got } = await events(await send(id, { text: "Write me a poem about autumn", mode: "quick" }));
     expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
-    expect(of(got, "answer")[0]!.answer.bottomLine).toMatch(/outside that/);
+    expect(of(got, "answer")[0]!.answer).toMatchObject({ bottomLine: OUT_OF_SCOPE_COPY });
   });
+
+  it("streams a general answer as text, stores it labelled, and reloads it", async () => {
+    const id = await newChat();
+    const { events: got } = await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    expect(got[0]).toEqual({ type: "routed", intent: "general" });
+    const deltas = of(got, "text_delta");
+    expect(deltas.map((d) => d.text).join("")).toBe("Canberra is the capital of Australia.");
+    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages[1]!.content).toMatchObject({
+      kind: "answer",
+      final: true,
+      answer: { kind: "general", text: "Canberra is the capital of Australia.", general: true },
+    });
+    const turns = turnsFromMessages(stored!.messages);
+    expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, answer: { kind: "general", general: true } });
+    const work = await listWork(db, dana, { limit: 20 });
+    expect(work.some((w) => w.purpose === "chat_general" && w.conversationId === id && w.outcome === "ok")).toBe(true);
+  }, 60_000);
+
+  it("records feedback on an answer for its member only, and refuses anything else alike", async () => {
+    const id = await newChat();
+    await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    const stored = await getConversation(db, dana, id);
+    const [question, answer] = stored!.messages.map((m) => m.id);
+    const give = (chat: string, body: unknown) =>
+      FEEDBACK(new Request(`http://localhost/api/chats/${chat}/feedback`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), {
+        params: Promise.resolve({ id: chat }),
+      } as never);
+    const ok = await give(id, { messageId: answer, rating: "down", reason: "Too short.", sentenceIndex: 0 });
+    expect(ok.status).toBe(201);
+    expect(await listAnswerFeedback(db, dana, answer!)).toMatchObject([{ rating: "down", reason: "Too short.", sentenceIndex: 0 }]);
+    expect((await give(id, { messageId: answer, rating: "sideways" })).status).toBe(400);
+    expect((await give(id, { messageId: question, rating: "up" })).status).toBe(404);
+    expect((await give(crypto.randomUUID(), { messageId: answer, rating: "up" })).status).toBe(404);
+    member = priya;
+    const walled = await give(id, { messageId: answer, rating: "up" });
+    expect([walled.status, await walled.json()]).toEqual([404, { error: "This answer wasn't found." }]);
+    member = null;
+    expect((await give(id, { messageId: answer, rating: "up" })).status).toBe(401);
+  }, 60_000);
 
   it("stores a clarifying question as the reply", async () => {
     const id = await newChat();

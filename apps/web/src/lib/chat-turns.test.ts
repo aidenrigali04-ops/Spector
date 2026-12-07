@@ -117,3 +117,33 @@ describe("turnsFromMessages", () => {
     expect(turns[0]!.reply.kind).toBe("answer");
   });
 });
+
+describe("general answers (chat phase 1)", () => {
+  const general = { kind: "general" as const, text: "Hello there.", general: true, citations: [], quotes: [] };
+
+  it("shows the text as it arrives, labelled general; a reset starts it again; the answer replaces it", () => {
+    let turn = play([{ type: "routed", intent: "general" }, { type: "text_delta", text: "I can" }]);
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "", final: false, answer: { kind: "general", text: "I can", general: true } });
+    turn = applyChatEvent(turn, { type: "text_delta", text: "Hello ", reset: true });
+    turn = applyChatEvent(turn, { type: "text_delta", text: "there" });
+    expect(turn.reply).toMatchObject({ answer: { text: "Hello there" } });
+    turn = applyChatEvent(turn, { type: "answer", messageId: "m1", answer: general });
+    turn = applyChatEvent(turn, { type: "final", messageId: "m1" });
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: true, answer: general });
+  });
+
+  it("reloads a stored general answer, and still reads a stored fixed-order one", () => {
+    const turns = turnsFromMessages([
+      { id: "q1", role: "user", content: { text: "Hi", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: general, sources: [], final: true } },
+      { id: "q2", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a2", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    expect(turns.map((t) => [t.reply.kind, t.error])).toEqual([
+      ["answer", null],
+      ["answer", null],
+    ]);
+    expect(turns[0]!.reply).toMatchObject({ answer: general });
+    expect(turns[1]!.reply).toMatchObject({ answer: { bottomLine: ANSWER.bottomLine } });
+  });
+});
