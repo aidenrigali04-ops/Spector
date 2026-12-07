@@ -286,6 +286,8 @@ Research & Drafting with firm style, Verify Before Filing (full report + certifi
 ### Later
 Voice, Outlook, argument maps / citation graph view, deck export, e-signature integration, Spector API, Agent mode.
 
+With billing: plans sold as checks per month, applied automatically from Stripe, and a usage screen that shows usage only (no dollars). See [docs/superpowers/specs/2026-12-07-plan-usage-design.md](superpowers/specs/2026-12-07-plan-usage-design.md).
+
 ---
 
 ## 7. Open items
