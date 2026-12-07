@@ -10,6 +10,16 @@ import { CheckReport } from "./check-report";
 
 type Env = Record<string, string | undefined>;
 
+/** The tab title: "Report: <name>" for a check the viewer may see, plain "Report" otherwise (no name leaks). */
+export async function reportTitle(params: Promise<{ id: string }>, env: Env = process.env): Promise<string> {
+  await connection();
+  const viewer = storeViewer(await checkAccess(env));
+  if (viewer === null) return "Report";
+  const { id } = await params;
+  const record = await checkStoreFromEnv(env)?.get(id, viewer);
+  return record ? `Report: ${record.documentName}` : "Report";
+}
+
 /**
  * `/checks/<id>/report` (server, request-time): who is asking, then the check as they may see it, by the
  * same viewer-scoped store call the check page makes. A check they can't see is not found, the same as an
@@ -28,11 +38,7 @@ export async function ReportScreen({ params, env = process.env }: { params: Prom
   const record = await reconcile(store, found, workflowRuns);
 
   const meta: ReportMeta = { documentName: record.documentName, mode: record.mode, state: record.state, checkedAt: record.finishedAt };
-  const events = record.state === "running" ? [] : ((await readRunEvents(id)) ?? []);
-  return (
-    <>
-      <title>{`Report: ${record.documentName}`}</title>
-      <CheckReport view={reduceRun(events)} meta={meta} checkId={id} fixtureMode={flagOn(env.SPECTOR_FIXTURE_MODE)} />
-    </>
-  );
+  // A running check has no report yet (no events read); a settled one whose log is gone is shown as unreadable.
+  const events = record.state === "running" ? [] : await readRunEvents(id);
+  return <CheckReport view={events ? reduceRun(events) : null} meta={meta} checkId={id} fixtureMode={flagOn(env.SPECTOR_FIXTURE_MODE)} />;
 }

@@ -31,6 +31,12 @@ vi.mock("@/lib/use-check-session", () => ({
   }),
 }));
 
+const rowProps = vi.fn();
+vi.mock("@/components/report/copy-summary", async (importActual) => {
+  const actual = await importActual<typeof import("@/components/report/copy-summary")>();
+  return { ...actual, ReportRow: (props: { text: string }) => (rowProps(props), actual.ReportRow(props as never)) };
+});
+
 const { CheckWorkspace } = await import("./check-workspace");
 const nav = { checksOn: true, history: true, foundation: false, chatOn: false };
 
@@ -40,6 +46,13 @@ describe("the quiet row under the answer", () => {
     const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
     expect(html).toContain('href="/checks/run_1/report"');
     expect(html).toContain("Copy summary");
+  });
+
+  it("dates the copied summary from the check's record, the same time the report shows", () => {
+    phase = "done";
+    const initial = { id: "run_1", documentName: "Smith brief.docx", pasted: false, mode: "quick" as const, state: "finished" as const, startedAt: "2026-12-06T23:00:00.000Z", finishedAt: "2026-12-07T00:30:00.000Z", counts: null, summary: null };
+    renderToString(<CheckWorkspace runId="run_1" nav={nav} initial={initial} />);
+    expect(rowProps.mock.lastCall![0].text).toContain("Checked Dec 7, 2026");
   });
 
   it("is not there while the check is running", () => {

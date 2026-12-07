@@ -1,5 +1,5 @@
-import { resultStatus } from "@/components/results/results";
-import { CHECK_KINDS, CHECK_LABELS, MODE_LABELS, NOT_A_CITATOR, decidingReason, runSummary, type CheckOutcome, type CheckState, type RunMode, type RunView } from "@spector/core";
+import { bottomLine, resultStatus } from "@/components/results/results";
+import { CHECK_KINDS, CHECK_LABELS, MODE_LABELS, NOT_A_CITATOR, decidingReason, type CheckOutcome, type CheckState, type RunMode, type RunView } from "@spector/core";
 
 /**
  * The report's words, pure and browser-safe: the copied summary and the printable page read from here, so
@@ -17,7 +17,10 @@ export interface ReportMeta {
 export const REPORT_NOT_READY_COPY = "The report is ready when the check finishes.";
 export const REPORT_FIXTURE_COPY = "This copy of Spector uses recorded data for testing. These are not real results.";
 export const SUMMARY_COPIED_COPY = "Summary copied";
+export const REPORT_UNREADABLE_COPY = "Spector couldn't read this check's results. Go back to the check and try again.";
 export const SUMMARY_COPY_FAILED_COPY = "Couldn't copy. Open the report and select the text.";
+/** The failure line when there is no report to open: the summary text is shown instead, to select. */
+export const SUMMARY_COPY_BY_HAND_COPY = "Couldn't copy. Select the summary text and copy it by hand.";
 
 /** How each check's outcome reads on the report (R49: what Spector didn't check is "Unchecked"). */
 export const OUTCOME_WORDS: Readonly<Record<CheckOutcome, string>> = {
@@ -64,38 +67,34 @@ export function reportView(view: RunView, state: CheckState): RunView {
   return view;
 }
 
-/** The bottom line (`runSummary`), "" while there is nothing to report. */
+/** The bottom line: the answer card's own (`bottomLine`), called as the card calls it, so the two never differ. */
 export function reportBottomLine(view: RunView, meta: ReportMeta): string {
-  return runSummary(reportView(view, meta.state), meta.checkedAt ?? "");
+  return bottomLine(reportView(view, meta.state), true);
 }
 
 /**
  * The summary a person copies or prints: name, the mode and date, the bottom line, one line for each
- * citation that isn't plainly Verified (`<raw text>: <status word>. <deciding reason>`; a Verified one whose
- * overruled-or-questioned check didn't run says so), the verified count and the citator statement. Blocks are separated by a blank line.
+ * citation whose status word (as the answer card shows it) isn't Verified (`<raw text>: <status word>. <deciding
+ * reason>`), the verified count and the citator statement. Blocks are separated by a blank line.
  */
 export function reportText(view: RunView, meta: ReportMeta): string {
   const settled = meta.state !== "running";
-  const shown = reportView(view, meta.state);
-  const statuses = shown.citations.map((c) => ({ c, status: resultStatus(c, settled) }));
-  // A citation that is Verified but whose overruled-or-questioned check didn't run gets its line too, so
-  // the verified count below matches the bottom line's (core counts it as unchecked).
+  const statuses = reportView(view, meta.state).citations.map((c) => ({ c, word: resultStatus(c, settled).word }));
+  // The words are the card's: a partly verified citation reads Verified there, so it has no line here and is counted.
   const lines = statuses
-    .filter(({ status }) => status.word !== "Verified" || status.note)
-    .map(({ c, status }) =>
-      status.word === "Verified" ? `${c.rawText}: Verified. ${status.note}.` : [`${c.rawText}: ${status.word}.`, decidingReason(c)].filter((p) => p).join(" "),
-    );
-  const verified = statuses.filter(({ status }) => status.word === "Verified" && !status.note).length;
-  const bottomLine = reportBottomLine(view, meta);
+    .filter(({ word }) => word !== "Verified")
+    .map(({ c, word }) => [`${c.rawText}: ${word}.`, decidingReason(c)].filter((p) => p).join(" "));
+  const verified = statuses.filter(({ word }) => word === "Verified").length;
 
-  const blocks = [
+  return [
     `${meta.documentName}\n${reportMetaLine(meta)}`,
-    bottomLine,
+    reportBottomLine(view, meta),
     lines.join("\n"),
     `${verified} verified.`,
     NOT_A_CITATOR,
-  ];
-  return blocks.filter((b) => b !== "").join("\n\n");
+  ]
+    .filter((b) => b !== "")
+    .join("\n\n");
 }
 
 /** One citation's checks in the report's order: label, result word and reason, for each check that ran. */

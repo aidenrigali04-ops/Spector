@@ -33,7 +33,7 @@ vi.mock("@/lib/check-history", () => ({
   readRunEvents: async (id: string) => (id === "run_1" ? log : null),
 }));
 
-const { ReportScreen } = await import("./report-screen");
+const { ReportScreen, reportTitle } = await import("./report-screen");
 
 async function render(id: string): Promise<string> {
   const element = await ReportScreen({ params: Promise.resolve({ id }), env: {} });
@@ -56,7 +56,6 @@ describe("the report route's viewer", () => {
     await seed(PRIYA.userId);
     member = PRIYA;
     const html = await render("run_1");
-    expect(html).toContain("Report: Smith brief.docx");
     expect(html).toContain("Fake v. Case, 999 U.S. 1 (2001)");
     expect(get).toHaveBeenCalledWith("run_1", { memberId: "u-priya", seesOwnerless: false });
   });
@@ -84,7 +83,33 @@ describe("the report route's viewer", () => {
   });
 });
 
+describe("the report's tab title", () => {
+  it("is Report: <name> for a check the viewer can see, and plain Report otherwise (no name leaks)", async () => {
+    await seed(PRIYA.userId);
+    member = PRIYA;
+    expect(await reportTitle(Promise.resolve({ id: "run_1" }), {})).toBe("Report: Smith brief.docx");
+    member = SAM;
+    expect(await reportTitle(Promise.resolve({ id: "run_1" }), {})).toBe("Report");
+    expect(renderToString(await ReportScreen({ params: Promise.resolve({ id: "run_1" }), env: {} }).catch(() => <p />))).not.toContain("<title");
+  });
+
+  it("is not also set inside the page body", async () => {
+    await seed(DANA.userId);
+    member = DANA;
+    expect(await render("run_1")).not.toContain("<title");
+  });
+});
+
 describe("the report route's states", () => {
+  it("says the results couldn't be read when a finished check's events are gone", async () => {
+    await store.add({ id: "run_3", documentName: "Gone.docx", pasted: false, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z", ownerId: DANA.userId });
+    await store.settle("run_3", { state: "finished", finishedAt: "2026-12-06T10:05:00.000Z", counts: { Verified: 1, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 }, summary: "" });
+    member = DANA;
+    const html = await render("run_3");
+    expect(html).toContain("Spector couldn&#x27;t read this check&#x27;s results. Go back to the check and try again.");
+    expect(html).toContain("Back to the check");
+  });
+
   it("shows the not-ready line, and no events read, while the check runs", async () => {
     await store.add({ id: "run_2", documentName: "Open.docx", pasted: true, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z", ownerId: DANA.userId });
     member = DANA;

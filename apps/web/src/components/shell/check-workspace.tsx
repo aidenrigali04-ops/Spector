@@ -171,7 +171,9 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                   documentName: run.name,
                   mode: session.view.mode ?? run.mode,
                   state: session.view.status === "stopped" ? "stopped" : session.phase === "done" ? "finished" : "not_finished",
-                  checkedAt: session.events.at(-1)?.at ?? null,
+                  // The record's finish time, as the report shows it; a check run in this tab has no record yet, and its
+                  // record is settled with the last event's time.
+                  checkedAt: initial?.finishedAt ?? session.events.at(-1)?.at ?? null,
                 })}
               />
             ) : null}

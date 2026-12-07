@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { bottomLine } from "@/components/results/results";
 import { cite, runEvents } from "@/components/results/test-run";
 import { reportText, type ReportMeta } from "@/lib/report";
 import { CheckReport } from "./check-report";
@@ -34,6 +35,18 @@ describe("the report page", () => {
     expect(html).toContain("Dec 6, 2026");
     expect(html).toContain(NOT_A_CITATOR);
     expect(html.split(NOT_A_CITATOR).length - 1).toBe(2);
+  });
+
+  it("shows the answer card's bottom line", () => {
+    expect(html).toContain(bottomLine(view, true));
+  });
+
+  it("says the results couldn't be read, in place of the body, when the events are gone", () => {
+    const gone = renderToString(<CheckReport view={null} meta={META} checkId="run_1" fixtureMode={false} />);
+    expect(gone).toContain("Spector couldn&#x27;t read this check&#x27;s results. Go back to the check and try again.");
+    expect(gone).toContain("Back to the check");
+    expect(gone).not.toContain("citations verified");
+    expect(gone).not.toContain("Print or save as PDF");
   });
 
   it("shows each check's label, result word and reason", () => {
@@ -101,9 +114,38 @@ describe("copy summary", () => {
 
   it("says how to get the text when copying fails", async () => {
     vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("no"))) } });
-    mount(<CopySummary text="x" />);
+    mount(<CopySummary text="x" reportOn />);
     await act(async () => button("Copy summary").click());
     expect(document.querySelector("[role=status]")?.textContent).toBe("Couldn't copy. Open the report and select the text.");
+  });
+
+  it("announces a repeated copy again: the message is a new element each time", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => undefined) } });
+    mount(<CopySummary text="x" />);
+    await act(async () => button("Copy summary").click());
+    const first = document.querySelector("[role=status] > *");
+    await act(async () => button("Copy summary").click());
+    const second = document.querySelector("[role=status] > *");
+    expect(second?.textContent).toBe("Summary copied");
+    expect(second).not.toBe(first);
+  });
+
+  it("with no report to open, a failed copy shows the summary text to select by hand", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("no"))) } });
+    mount(<CopySummary text="The summary text" reportOn={false} />);
+    expect(document.querySelector("textarea")).toBeNull();
+    await act(async () => button("Copy summary").click());
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Couldn't copy. Select the summary text and copy it by hand.");
+    expect((document.querySelector("textarea") as HTMLTextAreaElement).value).toBe("The summary text");
+  });
+
+  it("with the report link shown, a failed copy names it and shows no fallback", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn(async () => Promise.reject(new Error("no"))) } });
+    mount(<ReportRow checkId="run_1" text="x" reportOn />);
+    await act(async () => button("Copy summary").click());
+    expect(document.querySelector("[role=status]")?.textContent).toBe("Couldn't copy. Open the report and select the text.");
+    expect(document.querySelector("textarea")).toBeNull();
+    expect(document.querySelector("a")?.textContent).toContain("Print or save as PDF");
   });
 
   it("the row under the answer is two quiet actions: a link to the report and the copy, with no fills", () => {

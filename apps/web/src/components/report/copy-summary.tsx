@@ -1,14 +1,19 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { SUMMARY_COPIED_COPY, SUMMARY_COPY_FAILED_COPY } from "@/lib/report";
+import { Textarea } from "@/components/ui/textarea";
+import { SUMMARY_COPIED_COPY, SUMMARY_COPY_BY_HAND_COPY, SUMMARY_COPY_FAILED_COPY } from "@/lib/report";
 import { Copy, FileText } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-/** "Copy summary": writes the report text to the clipboard and says whether it worked (announced, not a popup). */
-export function CopySummary({ text }: { text: string }) {
-  const [message, setMessage] = useState("");
+/**
+ * "Copy summary": writes the report text to the clipboard and says whether it worked (announced, not a
+ * popup). When copying fails: with the report link beside it, the line points there; without it
+ * (`reportOn` false) the summary text is shown to select by hand.
+ */
+export function CopySummary({ text, reportOn = true }: { text: string; reportOn?: boolean }) {
+  const [shown, setShown] = useState<{ n: number; message: string; failed: boolean }>({ n: 0, message: "", failed: false });
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
@@ -20,9 +25,11 @@ export function CopySummary({ text }: { text: string }) {
     } catch {
       // Say how to get the text instead.
     }
-    setMessage(done ? SUMMARY_COPIED_COPY : SUMMARY_COPY_FAILED_COPY);
+    const message = done ? SUMMARY_COPIED_COPY : reportOn ? SUMMARY_COPY_FAILED_COPY : SUMMARY_COPY_BY_HAND_COPY;
+    setShown((s) => ({ n: s.n + 1, message, failed: !done }));
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setMessage(""), 6000);
+    // The by-hand text stays up: it is the only way to the summary.
+    if (done || reportOn) timer.current = setTimeout(() => setShown((s) => ({ ...s, message: "", failed: false })), 6000);
   }
 
   return (
@@ -31,9 +38,13 @@ export function CopySummary({ text }: { text: string }) {
         <Copy aria-hidden />
         Copy summary
       </Button>
-      <span role="status" className="text-caption text-muted-foreground">
-        {message}
+      {/* A new element each time, so a repeated "Summary copied" is announced again; no gap when empty. */}
+      <span role="status" className="text-caption text-muted-foreground empty:-ml-2">
+        {shown.message ? <span key={shown.n}>{shown.message}</span> : null}
       </span>
+      {shown.failed && !reportOn ? (
+        <Textarea readOnly aria-label="Summary" rows={8} value={text} onFocus={(e) => e.currentTarget.select()} className="basis-full text-small" />
+      ) : null}
     </>
   );
 }
@@ -53,7 +64,7 @@ export function ReportRow({ checkId, text, reportOn }: { checkId: string; text: 
           </Link>
         </Button>
       ) : null}
-      <CopySummary text={text} />
+      <CopySummary text={text} reportOn={reportOn} />
     </div>
   );
 }

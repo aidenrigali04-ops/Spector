@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   REPORT_FIXTURE_COPY,
   REPORT_NOT_READY_COPY,
+  REPORT_UNREADABLE_COPY,
   reportBottomLine,
   reportChecks,
   reportMetaLine,
@@ -20,10 +21,12 @@ import { PrintButton } from "./print-button";
  * every citation in document order with its checks, and the citator statement twice (top and end).
  * The links to go back and to print are left out of print.
  */
-export function CheckReport({ view, meta, checkId, fixtureMode }: { view: RunView; meta: ReportMeta; checkId: string; fixtureMode: boolean }) {
+export function CheckReport({ view, meta, checkId, fixtureMode }: { view: RunView | null; meta: ReportMeta; checkId: string; fixtureMode: boolean }) {
   const running = meta.state === "running";
-  const shown = reportView(view, meta.state);
-  const bottomLine = reportBottomLine(view, meta);
+  // No events to read (the run's log is gone): say so instead of an empty report.
+  const unreadable = !running && view === null;
+  const shown = view ? reportView(view, meta.state) : null;
+  const bottomLine = view ? reportBottomLine(view, meta) : "";
 
   return (
     <main className="mx-auto flex w-full max-w-[720px] flex-col gap-8 px-4 py-8 sm:px-6 sm:py-12 print:max-w-none print:px-0 print:py-0">
@@ -34,7 +37,7 @@ export function CheckReport({ view, meta, checkId, fixtureMode }: { view: RunVie
             Back to the check
           </Link>
         </Button>
-        {running ? null : <PrintButton />}
+        {running || unreadable ? null : <PrintButton />}
       </nav>
 
       <header className="flex flex-col gap-1">
@@ -46,6 +49,8 @@ export function CheckReport({ view, meta, checkId, fixtureMode }: { view: RunVie
 
       {running ? (
         <p className="text-body">{REPORT_NOT_READY_COPY}</p>
+      ) : unreadable || !shown ? (
+        <p className="text-body">{REPORT_UNREADABLE_COPY}</p>
       ) : (
         <>
           <section aria-label="Bottom line" className="flex flex-col gap-2">
