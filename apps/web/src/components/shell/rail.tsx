@@ -128,8 +128,8 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
         />
       ) : null}
 
-      {MODULES.map(({ slug, label, product, attention }) => (
-        <RailLink key={slug} href={`/${slug}`} label={label} product={product} narrow={narrow} active={at(`/${slug}`)} dot={attention} />
+      {MODULES.map(({ slug, label, product, attention, alsoAt = [] }) => (
+        <RailLink key={slug} href={`/${slug}`} label={label} product={product} narrow={narrow} active={at(`/${slug}`) || alsoAt.some(at)} dot={attention} />
       ))}
 
       {narrow ? null : (

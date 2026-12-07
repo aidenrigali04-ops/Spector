@@ -11,6 +11,8 @@ export interface Module {
   start?: { label: string; prompt: string };
   /** Unread or waiting on you. A dot, not a number: the rail says "look", the page says how much. */
   attention?: boolean;
+  /** Other addresses that belong to this module, so the rail still marks it there. */
+  alsoAt?: string[];
 }
 
 /** The firm's workspace, in the order the rail lists it. Every module is reachable from the chat too. */
@@ -20,6 +22,8 @@ export const MODULES: Module[] = [
     label: "Clients",
     product: "clients",
     blurb: "Every client, their matters, and what Specter knows about them.",
+    // People (contacts, adverse parties, counsel) is part of Clients, as Contacts is part of HubSpot's CRM.
+    alsoAt: ["/people"],
   },
   {
     slug: "matters",

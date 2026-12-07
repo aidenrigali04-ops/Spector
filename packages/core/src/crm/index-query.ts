@@ -1,3 +1,5 @@
+import { startOfDayBefore } from "./time";
+
 /*
  * The clients index lives in its URL: a view, a search, filters, a sort and a page. Parsing is
  * forgiving, because people edit URLs and share old links: anything it can't use falls back to
@@ -10,7 +12,8 @@ export type ClientStatus = "lead" | "client" | "former";
 export type ClientView = "all" | "mine" | "leads" | "attention";
 
 export type ClientSortKey = "name" | "attorney" | "status" | "matters" | "last_activity" | "created";
-export type ClientSort = { key: ClientSortKey; dir: "asc" | "desc" };
+export type SortDir = "asc" | "desc";
+export type ClientSort = { key: ClientSortKey; dir: SortDir };
 
 /** Last activity: within 7 or 30 days, more than 30 or 90 days ago, or never. */
 export type ActivityWindow = "7d" | "30d" | "over30d" | "over90d" | "never";
@@ -130,13 +133,32 @@ export function clientQueryToParams(query: ClientQuery): URLSearchParams {
   return params;
 }
 
+/**
+ * The sort after a click on a column header, as in HubSpot and spreadsheets. A click sorts by that
+ * column alone (`first` is the way it sorts first: names A to Z, dates newest first), or turns the
+ * first sort around when it's already first. Shift adds the column as the second sort, replaces
+ * the second, or turns a sorted column around in place.
+ */
+export function toggleSort<K extends string>(sort: { key: K; dir: SortDir }[], key: K, first: SortDir, additive: boolean): { key: K; dir: SortDir }[] {
+  const flip = (dir: SortDir): SortDir => (dir === "asc" ? "desc" : "asc");
+  const at = sort.findIndex((s) => s.key === key);
+  if (additive) {
+    if (at >= 0) return sort.map((s, i) => (i === at ? { key: s.key, dir: flip(s.dir) } : { ...s }));
+    return [...sort.slice(0, MAX_SORT_KEYS - 1).map((s) => ({ ...s })), { key, dir: first }];
+  }
+  if (at === 0) return [{ key, dir: flip(sort[0]!.dir) }, ...sort.slice(1).map((s) => ({ ...s }))];
+  return [{ key, dir: first }];
+}
+
 export type ActivityBounds = { after: string } | { before: string } | { never: true };
 
-const DAY = 86_400_000;
-
-/** The last-activity condition for a window, as instants: on or after, strictly before, or none at all. */
-export function activityBounds(window: ActivityWindow, now: Date): ActivityBounds {
-  const daysAgo = (days: number) => new Date(now.getTime() - days * DAY).toISOString();
+/**
+ * The last-activity condition for a window, in whole days of the firm's calendar: on or after the
+ * midnight that starts the window, or strictly before it. "More than 30 days ago" leaves out
+ * clients with no activity at all, which have their own window.
+ */
+export function activityBounds(window: ActivityWindow, now: Date, timeZone: string): ActivityBounds {
+  const daysAgo = (days: number) => startOfDayBefore(now, days, timeZone).toISOString();
   switch (window) {
     case "7d":
       return { after: daysAgo(7) };

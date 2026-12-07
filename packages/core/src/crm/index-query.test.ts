@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityBounds, clientQueryToParams, DEFAULT_CLIENT_QUERY, parseClientQuery, type ClientQuery } from "./index-query";
+import { activityBounds, clientQueryToParams, DEFAULT_CLIENT_QUERY, parseClientQuery, toggleSort, type ClientQuery, type ClientSort } from "./index-query";
 
 const parse = (search: string) => parseClientQuery(new URLSearchParams(search));
 const RACHEL = "00000000-0000-4000-8000-0000000000a1";
@@ -66,13 +66,49 @@ describe("the clients index URL", () => {
 });
 
 describe("last activity windows", () => {
+  const NY = "America/New_York";
+  /** 10:00 AM on Monday, December 7, 2026, in New York. */
   const now = new Date("2026-12-07T15:00:00Z");
 
-  it("turn into bounds on the last activity time; 'more than 30 days ago' leaves out clients with none", () => {
-    expect(activityBounds("7d", now)).toEqual({ after: "2026-11-30T15:00:00.000Z" });
-    expect(activityBounds("30d", now)).toEqual({ after: "2026-11-07T15:00:00.000Z" });
-    expect(activityBounds("over30d", now)).toEqual({ before: "2026-11-07T15:00:00.000Z" });
-    expect(activityBounds("over90d", now)).toEqual({ before: "2026-09-08T15:00:00.000Z" });
-    expect(activityBounds("never", now)).toEqual({ never: true });
+  it("count whole days in the firm's time zone: the last 7 days start at midnight on November 30 in New York", () => {
+    expect(activityBounds("7d", now, NY)).toEqual({ after: "2026-11-30T05:00:00.000Z" });
+    expect(activityBounds("30d", now, NY)).toEqual({ after: "2026-11-07T05:00:00.000Z" });
+    expect(activityBounds("over30d", now, NY)).toEqual({ before: "2026-11-07T05:00:00.000Z" });
+    // Early September is still daylight time in New York.
+    expect(activityBounds("over90d", now, NY)).toEqual({ before: "2026-09-08T04:00:00.000Z" });
+    expect(activityBounds("never", now, NY)).toEqual({ never: true });
+  });
+
+  it("follow the firm's calendar, not the server's", () => {
+    // 10:30 PM on December 7 in New York is already December 8 in UTC.
+    const evening = new Date("2026-12-08T03:30:00Z");
+    expect(activityBounds("7d", evening, NY)).toEqual({ after: "2026-11-30T05:00:00.000Z" });
+    expect(activityBounds("7d", evening, "UTC")).toEqual({ after: "2026-12-01T00:00:00.000Z" });
+    // 12:30 AM on December 8 in New York.
+    expect(activityBounds("7d", new Date("2026-12-08T05:30:00Z"), NY)).toEqual({ after: "2026-12-01T05:00:00.000Z" });
+  });
+});
+
+describe("clicking a column header", () => {
+  const byLast: ClientSort = { key: "last_activity", dir: "desc" };
+  const byStatus: ClientSort = { key: "status", dir: "asc" };
+
+  it("sorts by that column alone, the way it sorts first", () => {
+    expect(toggleSort([{ key: "name", dir: "asc" }], "last_activity", "desc", false)).toEqual([byLast]);
+  });
+
+  it("turns the first sort around and keeps the second", () => {
+    expect(toggleSort([byLast, byStatus], "last_activity", "desc", false)).toEqual([{ key: "last_activity", dir: "asc" }, byStatus]);
+  });
+
+  it("on the second sort's column, makes it the only sort", () => {
+    expect(toggleSort([byLast, byStatus], "status", "asc", false)).toEqual([byStatus]);
+  });
+
+  it("with shift, adds a second sort, replaces the second, or turns a sorted column around", () => {
+    expect(toggleSort([byLast], "status", "asc", true)).toEqual([byLast, byStatus]);
+    expect(toggleSort([byLast, byStatus], "name", "asc", true)).toEqual([byLast, { key: "name", dir: "asc" }]);
+    expect(toggleSort([byLast, byStatus], "status", "asc", true)).toEqual([byLast, { key: "status", dir: "desc" }]);
+    expect(toggleSort([byLast, byStatus], "last_activity", "desc", true)).toEqual([{ key: "last_activity", dir: "asc" }, byStatus]);
   });
 });

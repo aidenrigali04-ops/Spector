@@ -1,12 +1,12 @@
 "use client";
 
 import { moduleBySlug } from "@/lib/modules";
-import { CHATS, CLIENTS, MATTERS, clientById } from "@/lib/sample-data";
+import { CHATS, MATTERS, clientById } from "@/lib/sample-data";
 import { useShell } from "./shell/shell-context";
 import { ProductLogo } from "./brand/logos";
-import { Button, EmptyState, Monogram } from "./ui";
+import { Button, EmptyState } from "./ui";
 
-/** A workspace page. Clients and Matters list the sample firm; the rest explain what arrives there. */
+/** A workspace page. Matters lists the sample firm; the rest explain what arrives there. Clients has its own index. */
 export function ModuleView({ slug }: { slug: string }) {
   const mod = moduleBySlug(slug)!;
   return (
@@ -20,7 +20,7 @@ export function ModuleView({ slug }: { slug: string }) {
           </div>
         </header>
         <div className="mt-6">
-          {slug === "clients" ? <ClientsTable /> : slug === "matters" ? <MattersTable /> : <Empty slug={slug} />}
+          {slug === "matters" ? <MattersTable /> : <Empty slug={slug} />}
         </div>
       </div>
     </div>
@@ -34,52 +34,6 @@ const td = "h-12 px-3 text-sm text-ink-2";
 function useOpenRecord(kind: "client" | "matter") {
   const { preview } = useShell();
   return preview.open && preview.tab === "record" && preview.record?.kind === kind ? preview.record.id : undefined;
-}
-
-function ClientsTable() {
-  const { openRecord } = useShell();
-  const openId = useOpenRecord("client");
-  return (
-    <div className="overflow-x-auto rounded-lg border border-line bg-card">
-      <table className="w-full min-w-[640px] border-collapse">
-        <thead className="border-b border-line">
-          <tr>
-            <th className={th}>Client</th>
-            <th className={th}>Primary contact</th>
-            <th className={th}>Open matters</th>
-            <th className={th}>Last activity</th>
-          </tr>
-        </thead>
-        <tbody>
-          {CLIENTS.map((c) => (
-            <tr
-              key={c.id}
-              onClick={() => openRecord({ kind: "client", id: c.id, label: c.name })}
-              aria-selected={openId === c.id}
-              className="cursor-pointer border-line transition-colors not-first:border-t hover:bg-surface aria-selected:bg-cta-soft"
-            >
-              <td className={td}>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openRecord({ kind: "client", id: c.id, label: c.name });
-                  }}
-                  className="flex items-center gap-2.5 rounded-sm font-medium text-ink"
-                >
-                  <Monogram letter={c.name[0]!} />
-                  {c.name}
-                </button>
-              </td>
-              <td className={td}>{c.contact.name}</td>
-              <td className={`${td} tabular-nums`}>{MATTERS.filter((m) => m.clientId === c.id).length}</td>
-              <td className={td}>{c.lastActivity}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
 }
 
 function MattersTable() {

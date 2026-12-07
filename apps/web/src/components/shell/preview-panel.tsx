@@ -63,6 +63,10 @@ export function PreviewPanel() {
   if (!current) return null;
 
   const clamp = (px: number) => Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, px)));
+  // The handle says how wide the preview is, as a share of the window (the panel only renders in the browser).
+  const windowWidth = typeof window === "undefined" ? 1440 : window.innerWidth;
+  const percent = (px: number) => Math.round((100 * px) / windowWidth);
+  const share = { min: percent(MIN), max: Math.round(MAX_SHARE * 100), now: percent(width || windowWidth * DEFAULT_SHARE) };
   const onPointerMove = (e: React.PointerEvent) => {
     if (dragging.current) setStored(String(clamp(window.innerWidth - e.clientX)));
   };
@@ -75,8 +79,13 @@ export function PreviewPanel() {
     e.preventDefault();
   };
 
-  // Arrow keys move between tabs, as in any tab list.
+  // Arrow keys move between tabs, as in any tab list; Delete closes a tab that can be closed.
   const onTabKey = (e: React.KeyboardEvent) => {
+    if ((e.key === "Delete" || e.key === "Backspace") && current.closable) {
+      e.preventDefault();
+      dismissTab(current.id as "record" | "send");
+      return;
+    }
     const i = tabs.findIndex((t) => t.id === current.id);
     const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
     if (!next) return;
@@ -104,8 +113,10 @@ export function PreviewPanel() {
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize preview"
-          aria-valuemin={MIN}
-          aria-valuenow={width || undefined}
+          aria-valuemin={share.min}
+          aria-valuemax={share.max}
+          aria-valuenow={share.now}
+          aria-valuetext={`${share.now}% of the window`}
           tabIndex={0}
           onPointerDown={(e) => {
             dragging.current = true;
@@ -134,12 +145,13 @@ export function PreviewPanel() {
                     id={`preview-tab-${t.id}`}
                     aria-selected={selected}
                     aria-controls="preview-body"
+                    aria-keyshortcuts={t.closable ? "Delete" : undefined}
                     tabIndex={selected ? 0 : -1}
                     onClick={() => openPreview(t.id)}
                     className={clsx(
                       "flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm transition-colors [&>svg]:size-3.5 [&>svg]:shrink-0",
                       selected ? "font-medium text-ink" : "text-muted hover:bg-surface hover:text-ink",
-                      t.closable && "pr-7",
+                      t.closable && "pr-8",
                     )}
                   >
                     <t.Icon aria-hidden />
@@ -147,14 +159,15 @@ export function PreviewPanel() {
                     {t.count ? <span className="rounded-xs bg-surface px-1 text-2xs text-muted tabular-nums">{t.count}</span> : null}
                   </button>
                   {t.closable ? (
-                    <button
-                      type="button"
-                      aria-label={`Close ${t.label}`}
+                    // A tab list holds only tabs, so the close mark is for the pointer; the keyboard closes a tab with Delete.
+                    <span
+                      aria-hidden
+                      title={`Close ${t.label}`}
                       onClick={() => dismissTab(t.id as "record" | "send")}
-                      className="absolute right-1 flex size-5 items-center justify-center rounded-sm text-icon hover:bg-surface-strong hover:text-ink"
+                      className="absolute right-1 flex size-6 cursor-pointer items-center justify-center rounded-sm text-icon hover:bg-surface-strong hover:text-ink"
                     >
-                      <X aria-hidden className="size-3" />
-                    </button>
+                      <X className="size-3" />
+                    </span>
                   ) : null}
                   {/* Where you are is blue, as in the rail. */}
                   {selected ? <span aria-hidden className="absolute inset-x-2 -bottom-px h-0.5 rounded-t-xs bg-cta" /> : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactTime, relativeTime } from "./time";
+import { calendarDate, exactTime, relativeTime } from "./time";
 
 const NY = "America/New_York";
 /** 10:00 AM on Monday, December 7, 2026, in New York. */
@@ -51,5 +51,12 @@ describe("exactTime", () => {
   it("is the full date and time in the firm's time zone, with plain spaces", () => {
     expect(exactTime(new Date("2026-12-05T04:30:00Z"), NY)).toBe("Dec 4, 2026, 11:30 PM");
     expect(exactTime(new Date("2026-07-01T13:05:00Z"), NY)).toBe("Jul 1, 2026, 9:05 AM");
+  });
+});
+
+describe("calendarDate", () => {
+  it("is the day in the firm's time zone", () => {
+    expect(calendarDate(new Date("2026-12-05T04:30:00Z"), NY)).toBe("Dec 4, 2026");
+    expect(calendarDate(new Date("2021-03-15T14:00:00Z"), NY)).toBe("Mar 15, 2021");
   });
 });

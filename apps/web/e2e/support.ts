@@ -3,6 +3,12 @@ import { expect, type Page } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { createHmac } from "node:crypto";
 
+/** Signed-in sessions that auth.setup.ts saves before the other tests run (git-ignored). */
+export const AUTH_STATE = {
+  rachel: "e2e/.auth/rachel.json",
+  avery: "e2e/.auth/avery.json",
+} as const;
+
 /** Where local email lands (Supabase's Mailpit). */
 const MAILPIT = process.env.SPECTER_DEV_MAILBOX_URL ?? "http://127.0.0.1:54324";
 
@@ -98,6 +104,25 @@ export async function authenticatorCode(secret: string): Promise<string> {
   const mac = createHmac("sha1", base32(secret)).update(counter).digest();
   const offset = mac[mac.length - 1]! & 15;
   return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/**
+ * Signs `email` in the real way, email code then a fresh authenticator, and waits for the app.
+ * Resets the person's authenticator first: the local sign-in shortcut doesn't use one.
+ */
+export async function signIn(page: Page, email: string): Promise<void> {
+  await resetAuthenticator(email);
+  await clearInbox(email);
+  await page.goto("/sign-in");
+  await page.getByLabel("Work email").fill(email);
+  await page.getByRole("button", { name: "Send code" }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await page.getByLabel("Code from the email").fill(await emailedCode(email));
+  await page.getByRole("button", { name: "Set up an authenticator app" }).click();
+  const secret = await page.getByTestId("totp-secret").getAttribute("data-secret");
+  if (!secret) throw new Error("The sign-in page didn't show an authenticator key.");
+  await page.getByLabel("Code from the app").fill(await authenticatorCode(secret));
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 }
 
 /** No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. */

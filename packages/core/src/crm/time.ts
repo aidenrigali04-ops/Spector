@@ -23,6 +23,25 @@ function dayNumber(at: Date, timeZone: string): number {
   return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day)) / (24 * HOUR);
 }
 
+/** The wall-clock reading of an instant in a time zone, as if that reading were UTC. */
+function wallClock(at: Date, timeZone: string): number {
+  const p = parts(at, timeZone, { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" });
+  return Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute), Number(p.second));
+}
+
+/**
+ * Midnight in a time zone, `days` calendar days before the day `now` falls on there: on
+ * December 7 in New York, 7 days back is midnight starting November 30, daylight time or not.
+ */
+export function startOfDayBefore(now: Date, days: number, timeZone: string): Date {
+  const p = parts(now, timeZone, { year: "numeric", month: "numeric", day: "numeric" });
+  const midnightUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day) - days);
+  // Shift by the zone's offset at that moment, then once more in case the offset changes in between.
+  let at = midnightUtc - (wallClock(new Date(midnightUtc), timeZone) - midnightUtc);
+  at = midnightUtc - (wallClock(new Date(at), timeZone) - at);
+  return new Date(at);
+}
+
 export function relativeTime(at: Date, now: Date, timeZone: string): string {
   const ago = now.getTime() - at.getTime();
   if (Math.abs(ago) < MINUTE) return "Just now";
@@ -40,4 +59,10 @@ export function relativeTime(at: Date, now: Date, timeZone: string): string {
 export function exactTime(at: Date, timeZone: string): string {
   const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return `${p.month} ${p.day}, ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod}`;
+}
+
+/** The day alone, in the firm's time zone: "Mar 15, 2021". */
+export function calendarDate(at: Date, timeZone: string): string {
+  const p = parts(at, timeZone, { year: "numeric", month: "short", day: "numeric" });
+  return `${p.month} ${p.day}, ${p.year}`;
 }
