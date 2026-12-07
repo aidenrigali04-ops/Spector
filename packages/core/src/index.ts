@@ -7,3 +7,4 @@ export * from "./run-view";
 export * from "./infer";
 export * from "./diff";
 export * from "./run-summary";
+export * from "./roles";

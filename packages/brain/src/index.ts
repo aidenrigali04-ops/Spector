@@ -10,4 +10,5 @@ export * from "./calibrate";
 export * from "./events";
 export * from "./prompt";
 export * from "./providers";
+export * from "./gateway";
 export * from "./citecheck";

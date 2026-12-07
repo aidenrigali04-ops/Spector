@@ -1,0 +1,1234 @@
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  public: {
+    Tables: {
+      ai_runs: {
+        Row: {
+          attempts: Json
+          cache_read_tokens: number
+          cache_write_tokens: number
+          cost_usd: number
+          created_at: string
+          effort: string
+          error: string | null
+          feature: string
+          fell_back: boolean
+          id: string
+          input_tokens: number
+          latency_ms: number
+          matter_id: string | null
+          model: string
+          output: Json | null
+          output_tokens: number
+          recording: string | null
+          request: string
+          requested_model: string
+          source: Database["public"]["Enums"]["ai_run_source"]
+          status: Database["public"]["Enums"]["ai_run_status"]
+          thinking_tokens: number
+          user_id: string
+          user_label: string
+          workspace_id: string
+        }
+        Insert: {
+          attempts?: Json
+          cache_read_tokens?: number
+          cache_write_tokens?: number
+          cost_usd?: number
+          created_at?: string
+          effort: string
+          error?: string | null
+          feature: string
+          fell_back?: boolean
+          id?: string
+          input_tokens?: number
+          latency_ms: number
+          matter_id?: string | null
+          model: string
+          output?: Json | null
+          output_tokens?: number
+          recording?: string | null
+          request: string
+          requested_model: string
+          source: Database["public"]["Enums"]["ai_run_source"]
+          status: Database["public"]["Enums"]["ai_run_status"]
+          thinking_tokens?: number
+          user_id: string
+          user_label: string
+          workspace_id: string
+        }
+        Update: {
+          attempts?: Json
+          cache_read_tokens?: number
+          cache_write_tokens?: number
+          cost_usd?: number
+          created_at?: string
+          effort?: string
+          error?: string | null
+          feature?: string
+          fell_back?: boolean
+          id?: string
+          input_tokens?: number
+          latency_ms?: number
+          matter_id?: string | null
+          model?: string
+          output?: Json | null
+          output_tokens?: number
+          recording?: string | null
+          request?: string
+          requested_model?: string
+          source?: Database["public"]["Enums"]["ai_run_source"]
+          status?: Database["public"]["Enums"]["ai_run_status"]
+          thinking_tokens?: number
+          user_id?: string
+          user_label?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_runs_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "ai_runs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      audit_events: {
+        Row: {
+          action: string
+          actor_email: string | null
+          actor_id: string | null
+          actor_label: string
+          created_at: string
+          details: Json
+          id: number
+          ip: unknown
+          summary: string
+          target_id: string | null
+          target_type: string | null
+          user_agent: string | null
+          workspace_id: string
+        }
+        Insert: {
+          action: string
+          actor_email?: string | null
+          actor_id?: string | null
+          actor_label: string
+          created_at?: string
+          details?: Json
+          id?: never
+          ip?: unknown
+          summary: string
+          target_id?: string | null
+          target_type?: string | null
+          user_agent?: string | null
+          workspace_id: string
+        }
+        Update: {
+          action?: string
+          actor_email?: string | null
+          actor_id?: string | null
+          actor_label?: string
+          created_at?: string
+          details?: Json
+          id?: never
+          ip?: unknown
+          summary?: string
+          target_id?: string | null
+          target_type?: string | null
+          user_agent?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      check_results: {
+        Row: {
+          citation_id: string
+          created_at: string
+          diff: string | null
+          evidence_passage_id: string | null
+          evidence_text: string | null
+          id: string
+          kind: Database["public"]["Enums"]["check_kind"]
+          outcome: Database["public"]["Enums"]["check_outcome"]
+          performed_by: Database["public"]["Enums"]["check_performer"]
+          reason: string
+          workspace_id: string
+        }
+        Insert: {
+          citation_id: string
+          created_at?: string
+          diff?: string | null
+          evidence_passage_id?: string | null
+          evidence_text?: string | null
+          id?: string
+          kind: Database["public"]["Enums"]["check_kind"]
+          outcome: Database["public"]["Enums"]["check_outcome"]
+          performed_by: Database["public"]["Enums"]["check_performer"]
+          reason: string
+          workspace_id: string
+        }
+        Update: {
+          citation_id?: string
+          created_at?: string
+          diff?: string | null
+          evidence_passage_id?: string | null
+          evidence_text?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["check_kind"]
+          outcome?: Database["public"]["Enums"]["check_outcome"]
+          performed_by?: Database["public"]["Enums"]["check_performer"]
+          reason?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "check_results_citation_id_fkey"
+            columns: ["citation_id"]
+            isOneToOne: false
+            referencedRelation: "citations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "check_results_evidence_passage_id_fkey"
+            columns: ["evidence_passage_id"]
+            isOneToOne: false
+            referencedRelation: "passages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "check_results_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      citations: {
+        Row: {
+          badge: Database["public"]["Enums"]["badge"] | null
+          badge_reasons: string[]
+          case_name: string | null
+          court: string | null
+          created_at: string
+          id: string
+          page: string | null
+          pin_cite: string | null
+          proposition: string | null
+          quoted_text: string | null
+          raw_text: string
+          reporter: string | null
+          run_id: string
+          source_id: string | null
+          span_end: number | null
+          span_start: number | null
+          volume: string | null
+          workspace_id: string
+          year: string | null
+        }
+        Insert: {
+          badge?: Database["public"]["Enums"]["badge"] | null
+          badge_reasons?: string[]
+          case_name?: string | null
+          court?: string | null
+          created_at?: string
+          id?: string
+          page?: string | null
+          pin_cite?: string | null
+          proposition?: string | null
+          quoted_text?: string | null
+          raw_text: string
+          reporter?: string | null
+          run_id: string
+          source_id?: string | null
+          span_end?: number | null
+          span_start?: number | null
+          volume?: string | null
+          workspace_id: string
+          year?: string | null
+        }
+        Update: {
+          badge?: Database["public"]["Enums"]["badge"] | null
+          badge_reasons?: string[]
+          case_name?: string | null
+          court?: string | null
+          created_at?: string
+          id?: string
+          page?: string | null
+          pin_cite?: string | null
+          proposition?: string | null
+          quoted_text?: string | null
+          raw_text?: string
+          reporter?: string | null
+          run_id?: string
+          source_id?: string | null
+          span_end?: number | null
+          span_start?: number | null
+          volume?: string | null
+          workspace_id?: string
+          year?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "citations_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "verification_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "citations_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "sources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "citations_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      clients: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          email: string | null
+          id: string
+          kind: Database["public"]["Enums"]["client_kind"]
+          name: string
+          phone: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          id?: string
+          kind: Database["public"]["Enums"]["client_kind"]
+          name: string
+          phone?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          email?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["client_kind"]
+          name?: string
+          phone?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "clients_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      conversations: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          mode: Database["public"]["Enums"]["study_mode"]
+          space_id: string | null
+          specter_model: string
+          title: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          mode?: Database["public"]["Enums"]["study_mode"]
+          space_id?: string | null
+          specter_model?: string
+          title?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          mode?: Database["public"]["Enums"]["study_mode"]
+          space_id?: string | null
+          specter_model?: string
+          title?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "conversations_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "conversations_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mail_messages: {
+        Row: {
+          body_text: string
+          cc_addresses: string[]
+          created_at: string
+          direction: string
+          from_address: string
+          from_name: string | null
+          id: string
+          sent_at: string
+          thread_id: string
+          to_addresses: string[]
+          workspace_id: string
+        }
+        Insert: {
+          body_text: string
+          cc_addresses?: string[]
+          created_at?: string
+          direction: string
+          from_address: string
+          from_name?: string | null
+          id?: string
+          sent_at: string
+          thread_id: string
+          to_addresses?: string[]
+          workspace_id: string
+        }
+        Update: {
+          body_text?: string
+          cc_addresses?: string[]
+          created_at?: string
+          direction?: string
+          from_address?: string
+          from_name?: string | null
+          id?: string
+          sent_at?: string
+          thread_id?: string
+          to_addresses?: string[]
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mail_messages_thread_id_workspace_id_fkey"
+            columns: ["thread_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "mail_threads"
+            referencedColumns: ["id", "workspace_id"]
+          },
+        ]
+      }
+      mail_threads: {
+        Row: {
+          client_id: string | null
+          created_at: string
+          id: string
+          last_message_at: string
+          mailbox_id: string
+          matter_id: string | null
+          subject: string
+          workspace_id: string
+        }
+        Insert: {
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          last_message_at: string
+          mailbox_id: string
+          matter_id?: string | null
+          subject: string
+          workspace_id: string
+        }
+        Update: {
+          client_id?: string | null
+          created_at?: string
+          id?: string
+          last_message_at?: string
+          mailbox_id?: string
+          matter_id?: string | null
+          subject?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mail_threads_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "mail_threads_mailbox_id_workspace_id_fkey"
+            columns: ["mailbox_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "mailboxes"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "mail_threads_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matters"
+            referencedColumns: ["id", "workspace_id"]
+          },
+        ]
+      }
+      mailboxes: {
+        Row: {
+          address: string
+          created_at: string
+          id: string
+          owner_id: string
+          provider: string
+          workspace_id: string
+        }
+        Insert: {
+          address: string
+          created_at?: string
+          id?: string
+          owner_id: string
+          provider?: string
+          workspace_id: string
+        }
+        Update: {
+          address?: string
+          created_at?: string
+          id?: string
+          owner_id?: string
+          provider?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mailboxes_workspace_id_owner_id_fkey"
+            columns: ["workspace_id", "owner_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+        ]
+      }
+      matters: {
+        Row: {
+          client_id: string
+          closed_on: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          lead_id: string | null
+          name: string
+          number: string
+          opened_on: string
+          practice_area: string | null
+          stage: string | null
+          status: Database["public"]["Enums"]["matter_status"]
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          client_id: string
+          closed_on?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          lead_id?: string | null
+          name: string
+          number: string
+          opened_on?: string
+          practice_area?: string | null
+          stage?: string | null
+          status?: Database["public"]["Enums"]["matter_status"]
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          client_id?: string
+          closed_on?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          lead_id?: string | null
+          name?: string
+          number?: string
+          opened_on?: string
+          practice_area?: string | null
+          stage?: string | null
+          status?: Database["public"]["Enums"]["matter_status"]
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matters_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matters_workspace_id_lead_id_fkey"
+            columns: ["workspace_id", "lead_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+        ]
+      }
+      messages: {
+        Row: {
+          content: Json
+          conversation_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          parent_id: string | null
+          role: Database["public"]["Enums"]["message_role"]
+          run_id: string | null
+          specter_model: string | null
+          workspace_id: string
+        }
+        Insert: {
+          content: Json
+          conversation_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          parent_id?: string | null
+          role: Database["public"]["Enums"]["message_role"]
+          run_id?: string | null
+          specter_model?: string | null
+          workspace_id: string
+        }
+        Update: {
+          content?: Json
+          conversation_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          parent_id?: string | null
+          role?: Database["public"]["Enums"]["message_role"]
+          run_id?: string | null
+          specter_model?: string | null
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "messages_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "messages_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      passages: {
+        Row: {
+          id: string
+          ordinal: number
+          page: number | null
+          paragraph: number | null
+          source_id: string
+          text: string
+        }
+        Insert: {
+          id?: string
+          ordinal: number
+          page?: number | null
+          paragraph?: number | null
+          source_id: string
+          text: string
+        }
+        Update: {
+          id?: string
+          ordinal?: number
+          page?: number | null
+          paragraph?: number | null
+          source_id?: string
+          text?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "passages_source_id_fkey"
+            columns: ["source_id"]
+            isOneToOne: false
+            referencedRelation: "sources"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          default_mode: Database["public"]["Enums"]["study_mode"]
+          display_name: string | null
+          email: string | null
+          id: string
+          persona: Database["public"]["Enums"]["persona"]
+          title: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          default_mode?: Database["public"]["Enums"]["study_mode"]
+          display_name?: string | null
+          email?: string | null
+          id: string
+          persona?: Database["public"]["Enums"]["persona"]
+          title?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          default_mode?: Database["public"]["Enums"]["study_mode"]
+          display_name?: string | null
+          email?: string | null
+          id?: string
+          persona?: Database["public"]["Enums"]["persona"]
+          title?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      run_events: {
+        Row: {
+          created_at: string
+          id: number
+          payload: Json
+          run_id: string
+          seq: number
+          type: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: never
+          payload: Json
+          run_id: string
+          seq: number
+          type: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: never
+          payload?: Json
+          run_id?: string
+          seq?: number
+          type?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "run_events_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "verification_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "run_events_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sources: {
+        Row: {
+          case_name: string | null
+          citation: string | null
+          content_sha256: string | null
+          court: string | null
+          decided_on: string | null
+          external_id: string
+          fetched_at: string
+          id: string
+          jurisdiction: string | null
+          kind: Database["public"]["Enums"]["source_kind"]
+          provider: string
+          text: string | null
+          url: string | null
+        }
+        Insert: {
+          case_name?: string | null
+          citation?: string | null
+          content_sha256?: string | null
+          court?: string | null
+          decided_on?: string | null
+          external_id: string
+          fetched_at?: string
+          id?: string
+          jurisdiction?: string | null
+          kind: Database["public"]["Enums"]["source_kind"]
+          provider: string
+          text?: string | null
+          url?: string | null
+        }
+        Update: {
+          case_name?: string | null
+          citation?: string | null
+          content_sha256?: string | null
+          court?: string | null
+          decided_on?: string | null
+          external_id?: string
+          fetched_at?: string
+          id?: string
+          jurisdiction?: string | null
+          kind?: Database["public"]["Enums"]["source_kind"]
+          provider?: string
+          text?: string | null
+          url?: string | null
+        }
+        Relationships: []
+      }
+      spaces: {
+        Row: {
+          archived_at: string | null
+          created_at: string
+          created_by: string
+          id: string
+          jurisdiction: string | null
+          kind: Database["public"]["Enums"]["space_kind"]
+          name: string
+          workspace_id: string
+        }
+        Insert: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string
+          id?: string
+          jurisdiction?: string | null
+          kind: Database["public"]["Enums"]["space_kind"]
+          name: string
+          workspace_id: string
+        }
+        Update: {
+          archived_at?: string | null
+          created_at?: string
+          created_by?: string
+          id?: string
+          jurisdiction?: string | null
+          kind?: Database["public"]["Enums"]["space_kind"]
+          name?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "spaces_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      verification_runs: {
+        Row: {
+          completed_at: string | null
+          created_by: string
+          document_name: string | null
+          id: string
+          space_id: string | null
+          specter_model: string
+          started_at: string
+          status: Database["public"]["Enums"]["run_status"]
+          summary: Json | null
+          task: string
+          workspace_id: string
+        }
+        Insert: {
+          completed_at?: string | null
+          created_by?: string
+          document_name?: string | null
+          id?: string
+          space_id?: string | null
+          specter_model: string
+          started_at?: string
+          status?: Database["public"]["Enums"]["run_status"]
+          summary?: Json | null
+          task: string
+          workspace_id: string
+        }
+        Update: {
+          completed_at?: string | null
+          created_by?: string
+          document_name?: string | null
+          id?: string
+          space_id?: string | null
+          specter_model?: string
+          started_at?: string
+          status?: Database["public"]["Enums"]["run_status"]
+          summary?: Json | null
+          task?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "verification_runs_space_id_fkey"
+            columns: ["space_id"]
+            isOneToOne: false
+            referencedRelation: "spaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "verification_runs_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspace_members: {
+        Row: {
+          created_at: string
+          role: Database["public"]["Enums"]["member_role"]
+          user_id: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          role?: Database["public"]["Enums"]["member_role"]
+          user_id: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          role?: Database["public"]["Enums"]["member_role"]
+          user_id?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "workspace_members_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      workspaces: {
+        Row: {
+          created_at: string
+          created_by: string
+          id: string
+          kind: Database["public"]["Enums"]["workspace_kind"]
+          name: string
+          timezone: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          id?: string
+          kind: Database["public"]["Enums"]["workspace_kind"]
+          name: string
+          timezone?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["workspace_kind"]
+          name?: string
+          timezone?: string
+        }
+        Relationships: []
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      [_ in never]: never
+    }
+    Enums: {
+      ai_run_source: "live" | "replay" | "sample"
+      ai_run_status: "succeeded" | "refused" | "failed"
+      badge: "verified" | "caution" | "unverified" | "out_of_coverage"
+      check_kind:
+        | "existence"
+        | "metadata"
+        | "pin_cite"
+        | "quote_fidelity"
+        | "proposition_support"
+        | "treatment"
+      check_outcome:
+        | "pass"
+        | "not_applicable"
+        | "warn"
+        | "uncertain"
+        | "fail"
+        | "out_of_coverage"
+      check_performer:
+        | "code"
+        | "auditor_model"
+        | "tiebreaker_model"
+        | "treatment_graph"
+      client_kind: "person" | "organization"
+      matter_status: "intake" | "open" | "closed"
+      member_role:
+        | "owner"
+        | "admin"
+        | "attorney"
+        | "paralegal"
+        | "staff"
+        | "billing"
+      message_role: "user" | "assistant" | "system"
+      persona: "student" | "lawyer"
+      run_status: "queued" | "running" | "completed" | "failed"
+      source_kind:
+        | "opinion"
+        | "statute"
+        | "regulation"
+        | "court_rule"
+        | "user_document"
+        | "record"
+      space_kind: "course" | "matter"
+      study_mode: "learn" | "work"
+      workspace_kind: "personal" | "org"
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
+
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {
+      ai_run_source: ["live", "replay", "sample"],
+      ai_run_status: ["succeeded", "refused", "failed"],
+      badge: ["verified", "caution", "unverified", "out_of_coverage"],
+      check_kind: [
+        "existence",
+        "metadata",
+        "pin_cite",
+        "quote_fidelity",
+        "proposition_support",
+        "treatment",
+      ],
+      check_outcome: [
+        "pass",
+        "not_applicable",
+        "warn",
+        "uncertain",
+        "fail",
+        "out_of_coverage",
+      ],
+      check_performer: [
+        "code",
+        "auditor_model",
+        "tiebreaker_model",
+        "treatment_graph",
+      ],
+      client_kind: ["person", "organization"],
+      matter_status: ["intake", "open", "closed"],
+      member_role: [
+        "owner",
+        "admin",
+        "attorney",
+        "paralegal",
+        "staff",
+        "billing",
+      ],
+      message_role: ["user", "assistant", "system"],
+      persona: ["student", "lawyer"],
+      run_status: ["queued", "running", "completed", "failed"],
+      source_kind: [
+        "opinion",
+        "statute",
+        "regulation",
+        "court_rule",
+        "user_document",
+        "record",
+      ],
+      space_kind: ["course", "matter"],
+      study_mode: ["learn", "work"],
+      workspace_kind: ["personal", "org"],
+    },
+  },
+} as const
+

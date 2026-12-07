@@ -6,13 +6,19 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "seed": "tsx --env-file=../../apps/web/.env.local seed/seed.ts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-pgvector": "^0.1.1",
+    "@supabase/supabase-js": "^2.120.0",
     "@types/node": "^24.19.4",
+    "tsx": "^4",
     "typescript": "^5",
     "vitest": "^5.1.2"
+  },
+  "exports": {
+    ".": "./src/index.ts"
   }
 }

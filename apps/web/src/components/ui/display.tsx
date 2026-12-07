@@ -81,6 +81,13 @@ const AVATAR_SIZE = {
   xl: "size-14 text-[19px]",
 } as const;
 
+/**
+ * Initials are drawn by CSS rather than written into the page. They're decoration: nobody should
+ * select, copy or find-in-page "MO" beside Marcus Ortiz's name, and they mustn't count toward the
+ * visible label of the button or row they sit in (WCAG 2.5.3, label in name).
+ */
+const INITIALS = "before:content-[attr(data-initials)]";
+
 export function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/);
   return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase();
@@ -103,15 +110,15 @@ export function Avatar({
   return (
     <span
       aria-hidden
+      data-initials={label}
       className={clsx(
         "inline-flex shrink-0 items-center justify-center rounded-full font-semibold tracking-[0.01em] select-none",
+        INITIALS,
         tintFor(name ?? label),
         AVATAR_SIZE[size],
         className,
       )}
-    >
-      {label}
-    </span>
+    />
   );
 }
 
@@ -120,13 +127,13 @@ export function Monogram({ letter, name, className }: { letter?: string; name?: 
   return (
     <span
       aria-hidden
+      data-initials={letter ?? name?.[0]?.toUpperCase()}
       className={clsx(
         "inline-flex size-5 shrink-0 items-center justify-center rounded-sm border border-line bg-paper text-2xs font-semibold text-ink-2 select-none",
+        INITIALS,
         className,
       )}
-    >
-      {letter ?? name?.[0]?.toUpperCase()}
-    </span>
+    />
   );
 }
 

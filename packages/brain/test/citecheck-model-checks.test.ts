@@ -6,7 +6,13 @@ import { findIdentityLeaks } from "../src/identity";
 import type { ResolvedCase } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
 import { FIXED_ROLES } from "../src/profiles";
-import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import {
+  BrainError,
+  NO_TOKENS,
+  singleAttemptUsage,
+  type StructuredModel,
+  type StructuredRequest,
+} from "../src/providers/types";
 
 const sources = vi.hoisted(() => ({ findNegativeTreatment: vi.fn() }));
 vi.mock("@specter/sources", async (importOriginal) => ({
@@ -97,7 +103,8 @@ function mockModel(replies: { auditor?: Reply[]; tiebreaker?: Reply[]; classifie
       if (next === undefined) throw new Error(`unexpected ${role} call`);
       return {
         data: next as T,
-        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 },
+        usage: singleAttemptUsage(req.binding.model, { ...NO_TOKENS, inputTokens: 1, outputTokens: 1 }),
+        servedModel: req.binding.model,
         servedByFallback: false,
       };
     },

@@ -1,8 +1,36 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import {
+  BrainError,
+  singleAttemptUsage,
+  type RunUsage,
+  type StructuredModel,
+  type StructuredRequest,
+  type StructuredResult,
+} from "./types";
 
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
+type UsageMetadata = Awaited<ReturnType<GenerateContent>>["usageMetadata"];
+
+/**
+ * Gemini counts cached tokens inside the prompt count and thinking outside the candidates count;
+ * this maps both onto Specter's convention (input excludes cache reads, output includes thinking).
+ */
+export function usageFromGemini(model: string, u: UsageMetadata): RunUsage {
+  const cached = u?.cachedContentTokenCount ?? 0;
+  const thinking = u?.thoughtsTokenCount ?? 0;
+  return singleAttemptUsage(
+    model,
+    {
+      inputTokens: Math.max(0, (u?.promptTokenCount ?? 0) - cached) + (u?.toolUsePromptTokenCount ?? 0),
+      outputTokens: (u?.candidatesTokenCount ?? 0) + thinking,
+      cacheReadTokens: cached,
+      cacheWrite5mTokens: 0,
+      cacheWrite1hTokens: 0,
+    },
+    thinking,
+  );
+}
 
 /**
  * The second-family auditor (PLAN.md §3.3). Gemini model ids change often, so the id comes from
@@ -37,26 +65,20 @@ export class GeminiModel implements StructuredModel {
       throw new BrainError("Model request failed", "provider", { cause: err });
     }
 
+    const usage = usageFromGemini(model, response.usageMetadata);
+    const spent = { usage, servedModel: model };
+
     const text = response.text;
-    if (!text) throw new BrainError("Model returned no content", "refusal");
+    if (!text) throw new BrainError("Model returned no content", "refusal", spent);
 
     let data: T;
     try {
       data = req.schema.parse(JSON.parse(text));
     } catch (err) {
-      throw new BrainError("Model output did not match the schema", "unparseable", { cause: err });
+      throw new BrainError("Model output did not match the schema", "unparseable", { cause: err, ...spent });
     }
 
-    const usage = response.usageMetadata;
-    return {
-      data,
-      usage: {
-        inputTokens: usage?.promptTokenCount ?? 0,
-        outputTokens: usage?.candidatesTokenCount ?? 0,
-        cacheReadTokens: usage?.cachedContentTokenCount ?? 0,
-      },
-      servedByFallback: false,
-    };
+    return { data, usage, servedModel: model, servedByFallback: false };
   }
 }
 

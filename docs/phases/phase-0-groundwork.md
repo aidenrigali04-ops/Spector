@@ -6,6 +6,20 @@ The Product Development Plan's first phase. It ends with a demo, a passed accept
 
 **What gets built:** the repository and local stack (Docker, Supabase), design tokens and base components, the app shell, sign-in, the firm workspace, the audit log, the AI gateway and work log, seed data with a synthetic mailbox, and the test setup.
 
+## Status (2026-12-06): built, awaiting approval
+
+Everything below is built, except two settings pages: **Profile and Security** (task C.2) move to Phase 1, where invitations and roles land. The acceptance list at the end passes, the last item in the Playwright suite.
+
+Run it yourself:
+
+```bash
+pnpm db:start && pnpm db:reset && pnpm db:seed   # local stack, then Hale & Ortiz LLP
+pnpm dev                                         # http://localhost:3000
+pnpm --filter @specter/web e2e                   # the acceptance flow in a real browser
+```
+
+Sign in as `rachel.lee@haleortiz.example` (or anyone at `haleortiz.example` the seed prints). The email code lands in Mailpit at http://127.0.0.1:54324. `SPECTER_DEV_SIGN_IN_AS` in `apps/web/.env.local` skips signing in while you work; the end-to-end tests always sign in the real way.
+
 ## What already exists (from the Specter repo)
 
 | Part | State before Phase 0 |
@@ -58,10 +72,12 @@ The Product Development Plan's first phase. It ends with a demo, a passed accept
 
 ## Acceptance list (demo)
 
-- [ ] `pnpm db:start` brings up the local stack; Studio and Mailpit open in the browser.
-- [ ] Visiting the app signed out shows sign-in; a code from Mailpit signs you in.
-- [ ] Setting up two-step verification works, and the next sign-in asks for the code.
-- [ ] The shell shows the firm, the rail with the product logos, and Rachel Lee's account.
-- [ ] Running the test call shows an answer; the AI work log lists it with tokens and cost.
-- [ ] The audit log shows the sign-in and the AI run; neither can be edited or deleted.
-- [ ] `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test` passes, and the Playwright suite passes.
+- [x] `pnpm db:start` brings up the local stack; Studio and Mailpit open in the browser.
+- [x] Visiting the app signed out shows sign-in; a code from Mailpit signs you in.
+- [x] Setting up two-step verification works, and the next sign-in asks for the code.
+- [x] The shell shows the firm, the rail with the product logos, and Rachel Lee's account.
+- [x] Running the test call shows an answer; the AI work log lists it with tokens and cost.
+- [x] The audit log shows the sign-in and the AI run; neither can be edited or deleted.
+- [x] `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test` passes, and the Playwright suite passes.
+
+The Playwright suite ([apps/web/e2e/phase0.spec.ts](../../apps/web/e2e/phase0.spec.ts)) walks the second to fifth items as Marcus Ortiz, with axe accessibility checks (WCAG 2.2 A and AA) on every screen. The database tests cover "neither can be edited or deleted", for the server too.

@@ -1,0 +1,111 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+import { createClient } from "@supabase/supabase-js";
+import { createHmac } from "node:crypto";
+
+/** Where local email lands (Supabase's Mailpit). */
+const MAILPIT = process.env.SPECTER_DEV_MAILBOX_URL ?? "http://127.0.0.1:54324";
+
+function admin() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!url || !key) throw new Error("Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SECRET_KEY in apps/web/.env.local.");
+  if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(url)) throw new Error(`End-to-end tests only run against the local stack, not ${url}.`);
+  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+/** Removes a seeded person's authenticator, so signing in sets one up again. */
+export async function resetAuthenticator(email: string): Promise<void> {
+  const db = admin();
+  const { data, error } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
+  if (error) throw error;
+  const user = data.users.find((u) => u.email === email);
+  if (!user) throw new Error(`${email} isn't in the local database. Run pnpm db:seed.`);
+  const factors = await db.auth.admin.mfa.listFactors({ userId: user.id });
+  if (factors.error) throw factors.error;
+  for (const f of factors.data.factors) {
+    const { error: deleteError } = await db.auth.admin.mfa.deleteFactor({ userId: user.id, id: f.id });
+    if (deleteError) throw deleteError;
+  }
+}
+
+interface MailSummary {
+  ID: string;
+}
+
+async function messagesTo(address: string): Promise<MailSummary[]> {
+  const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${address}`)}&limit=50`);
+  if (!res.ok) throw new Error(`Mailpit answered ${res.status}. Is the local stack running?`);
+  return ((await res.json()) as { messages: MailSummary[] }).messages;
+}
+
+/** Empties the local inbox for one address, so the next code read is the new one. */
+export async function clearInbox(address: string): Promise<void> {
+  const ids = (await messagesTo(address)).map((m) => m.ID);
+  if (ids.length === 0) return;
+  const res = await fetch(`${MAILPIT}/api/v1/messages`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ IDs: ids }),
+  });
+  if (!res.ok) throw new Error(`Mailpit wouldn't clear the inbox (${res.status}).`);
+}
+
+/** The 6-digit code in the sign-in email that reached `address`, waiting up to ten seconds for it. */
+export async function emailedCode(address: string): Promise<string> {
+  for (let tries = 0; tries < 50; tries++) {
+    const [latest] = await messagesTo(address);
+    if (latest) {
+      const res = await fetch(`${MAILPIT}/api/v1/message/${latest.ID}`);
+      const code = /\b(\d{6})\b/.exec(((await res.json()) as { Text: string }).Text)?.[1];
+      if (code) return code;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`No sign-in code reached ${address}.`);
+}
+
+function base32(secret: string): Buffer {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/=+$/, "").toUpperCase()) {
+    const value = alphabet.indexOf(ch);
+    if (value < 0) throw new Error("The authenticator key isn't base32.");
+    bits += value.toString(2).padStart(5, "0");
+  }
+  const bytes = Buffer.alloc(Math.floor(bits.length / 8));
+  for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(bits.slice(i * 8, i * 8 + 8), 2);
+  return bytes;
+}
+
+const STEP = 30_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** The 30-second step each secret's last code came from. */
+const usedSteps = new Map<string, number>();
+
+/**
+ * What an authenticator app shows for `secret` (RFC 6238: SHA-1, 30 seconds, 6 digits). A code is
+ * good once (RFC 6238 §5.2), so a second code for the same secret waits for the next window. It
+ * also waits out the last two seconds of a window, so the code can't expire on its way in.
+ */
+export async function authenticatorCode(secret: string): Promise<string> {
+  if (usedSteps.get(secret) === Math.floor(Date.now() / STEP)) await sleep(STEP - (Date.now() % STEP) + 50);
+  if (STEP - (Date.now() % STEP) < 2_000) await sleep(STEP - (Date.now() % STEP) + 50);
+  const step = Math.floor(Date.now() / STEP);
+  usedSteps.set(secret, step);
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac("sha1", base32(secret)).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 15;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. */
+export async function expectAccessible(page: Page): Promise<void> {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .exclude("nextjs-portal")
+    .analyze();
+  const found = violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`));
+  expect(found).toEqual([]);
+}

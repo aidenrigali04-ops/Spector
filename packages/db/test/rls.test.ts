@@ -133,7 +133,7 @@ describe("membership and ownership", () => {
   it("a user cannot add themselves to someone else's workspace", async () => {
     await expect(
       asUser(db, BOB, (tx) =>
-        tx.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'member')", [
+        tx.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [
           aliceWs,
           BOB,
         ]),

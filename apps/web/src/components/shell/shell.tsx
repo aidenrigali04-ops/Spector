@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Chat, ContextRef } from "@/lib/sample-data";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "../ui";
@@ -25,7 +25,6 @@ const bump = () => ++nonceCounter;
  */
 export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
 
   const [railMode, setRailMode] = usePersistentState("specter:rail", "open");
   const [drawer, setDrawer] = useState(false);
@@ -99,10 +98,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     (text = "", refs: ContextRef[] = []) => {
       setSeed({ text, refs, key: Date.now() });
       setDrawer(false);
-      if (pathname !== "/") router.push("/");
+      if (window.location.pathname !== "/") router.push("/");
       requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
     },
-    [pathname, router],
+    [router],
   );
 
   const saveToClient = useCallback(
@@ -124,12 +123,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   const markSent = useCallback((chatId: string) => setSent((s) => new Set(s).add(chatId)), []);
 
-  // Leaving a page closes the drawer on phones. An open record stays, so it can travel into a new chat.
-  const [lastPath, setLastPath] = useState(pathname);
-  if (lastPath !== pathname) {
-    setLastPath(pathname);
-    setDrawer(false);
-  }
+  const closeDrawer = useCallback(() => setDrawer(false), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -200,9 +194,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </main>
           <PreviewPanel />
         </div>
+        {/* Leaving a page closes the drawer on phones. An open record stays, so it can travel into a new chat. */}
+        <Suspense fallback={null}>
+          <OnNavigate run={closeDrawer} />
+        </Suspense>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
         <Toasts toasts={toasts} />
       </TooltipProvider>
     </ShellContext.Provider>
   );
+}
+
+/** Runs `run` after each move to another page. It reads the address, so it sits in its own boundary. */
+function OnNavigate({ run }: { run: () => void }) {
+  const pathname = usePathname();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    run();
+  }, [pathname, run]);
+  return null;
 }

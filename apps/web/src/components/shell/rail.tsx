@@ -5,11 +5,12 @@ import { Check, ChevronsUpDown, LogOut, PanelLeftClose, PanelLeftOpen, Search, S
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { ProductLogo, SpecterMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
-import { CHATS, FIRM, ME, OTHER_WORKSPACES, SAMPLE_TODAY } from "@/lib/sample-data";
-import { Avatar, IconButton, Kbd, Monogram, Tip, floating, menuItem, menuLabel, menuSeparator } from "../ui";
+import { CHATS, SAMPLE_TODAY } from "@/lib/sample-data";
+import { Avatar, IconButton, Kbd, Monogram, Skeleton, Tip, floating, menuItem, menuLabel, menuSeparator } from "../ui";
+import { useViewer } from "../viewer";
 import { useShell } from "./shell-context";
 
 const row =
@@ -33,22 +34,8 @@ export function Rail({
   drawerOpen: boolean;
   onDrawerClose: () => void;
 }) {
-  const pathname = usePathname();
   const { startChat, openPalette } = useShell();
   const narrow = collapsed && !drawerOpen;
-
-  const listRef = useRef<HTMLDivElement>(null);
-  const [key, setKey] = useState<{ top: number; height: number; ready: boolean } | null>(null);
-
-  useLayoutEffect(() => {
-    const active = listRef.current?.querySelector<HTMLElement>("[aria-current='page']");
-    if (!active) {
-      setKey(null);
-      return;
-    }
-    // Glide only once the key has a place to glide from; the first placement is instant.
-    setKey((k) => ({ top: active.offsetTop, height: active.offsetHeight, ready: k !== null }));
-  }, [pathname, narrow]);
 
   return (
     <>
@@ -82,53 +69,78 @@ export function Rail({
         </div>
 
         <div className={clsx("flex flex-col gap-px", narrow ? "items-center px-2" : "px-2")}>
-          <FirmSwitcher narrow={narrow} />
+          <Suspense fallback={<RowSkeleton narrow={narrow} />}>
+            <FirmSwitcher narrow={narrow} />
+          </Suspense>
           <RailAction narrow={narrow} label="New chat" Icon={SquarePen} shortcut="⌘⇧O" onClick={() => startChat()} />
           <RailAction narrow={narrow} label="Search" Icon={Search} shortcut="⌘K" onClick={openPalette} />
         </div>
 
         <div className="scroll-quiet mt-4 min-h-0 flex-1 overflow-y-auto pb-3">
-          <div ref={listRef} className={clsx("relative flex flex-col gap-px", narrow ? "items-center px-2" : "px-2")}>
-            {key ? (
-              <span
-                aria-hidden
-                className={clsx(
-                  "pointer-events-none absolute top-0 rounded-md bg-paper shadow-[0_0_0_1px_var(--line),0_1px_2px_rgb(14_20_34/0.06)]",
-                  narrow ? "left-[calc(50%-16px)] w-8" : "inset-x-2",
-                  key.ready && "transition-[transform,height] duration-[var(--dur-slow)] ease-out",
-                )}
-                style={{ transform: `translateY(${key.top}px)`, height: key.height }}
-              />
-            ) : null}
-
-            {MODULES.map(({ slug, label, product, attention }) => (
-              <RailLink
-                key={slug}
-                href={`/${slug}`}
-                label={label}
-                product={product}
-                narrow={narrow}
-                active={pathname === `/${slug}` || pathname.startsWith(`/${slug}/`)}
-                dot={attention}
-              />
-            ))}
-
-            {narrow ? null : (
-              <>
-                <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats</h2>
-                {CHATS.map((c) => (
-                  <RailLink key={c.id} href={`/c/${c.id}`} label={c.railTitle} narrow={false} active={pathname === `/c/${c.id}`} />
-                ))}
-              </>
-            )}
-          </div>
+          {/* The same list, unmarked, until the address is known: no shift when the mark arrives. */}
+          <Suspense fallback={<RailList narrow={narrow} pathname={null} />}>
+            <RailNav narrow={narrow} />
+          </Suspense>
         </div>
 
         <div className={clsx("shrink-0 p-2", narrow && "flex justify-center")}>
-          <UserMenu narrow={narrow} />
+          <Suspense fallback={<RowSkeleton narrow={narrow} tall />}>
+            <UserMenu narrow={narrow} />
+          </Suspense>
         </div>
       </nav>
     </>
+  );
+}
+
+/** The modules and chats with the current page marked. The address is read here, and only here. */
+function RailNav({ narrow }: { narrow: boolean }) {
+  return <RailList narrow={narrow} pathname={usePathname()} />;
+}
+
+function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | null }) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [key, setKey] = useState<{ top: number; height: number; ready: boolean } | null>(null);
+
+  useLayoutEffect(() => {
+    const active = listRef.current?.querySelector<HTMLElement>("[aria-current='page']");
+    if (!active) {
+      setKey(null);
+      return;
+    }
+    // Glide only once the key has a place to glide from; the first placement is instant.
+    setKey((k) => ({ top: active.offsetTop, height: active.offsetHeight, ready: k !== null }));
+  }, [pathname, narrow]);
+
+  const at = (href: string) => pathname !== null && (pathname === href || pathname.startsWith(`${href}/`));
+
+  return (
+    <div ref={listRef} className={clsx("relative flex flex-col gap-px", narrow ? "items-center px-2" : "px-2")}>
+      {key ? (
+        <span
+          aria-hidden
+          className={clsx(
+            "pointer-events-none absolute top-0 rounded-md bg-paper shadow-[0_0_0_1px_var(--line),0_1px_2px_rgb(14_20_34/0.06)]",
+            narrow ? "left-[calc(50%-16px)] w-8" : "inset-x-2",
+            key.ready && "transition-[transform,height] duration-[var(--dur-slow)] ease-out",
+          )}
+          style={{ transform: `translateY(${key.top}px)`, height: key.height }}
+        />
+      ) : null}
+
+      {MODULES.map(({ slug, label, product, attention }) => (
+        <RailLink key={slug} href={`/${slug}`} label={label} product={product} narrow={narrow} active={at(`/${slug}`)} dot={attention} />
+      ))}
+
+      {narrow ? null : (
+        <>
+          <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats</h2>
+          {CHATS.map((c) => (
+            <RailLink key={c.id} href={`/c/${c.id}`} label={c.railTitle} narrow={false} active={pathname === `/c/${c.id}`} />
+          ))}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -209,18 +221,29 @@ function RailAction({
   );
 }
 
+/** Holds a menu's place while the signed-in person loads, so the rail doesn't jump. */
+function RowSkeleton({ narrow, tall }: { narrow: boolean; tall?: boolean }) {
+  return (
+    <div aria-hidden className={clsx("flex items-center gap-2.5 p-1.5", tall ? "h-11" : "mb-1 h-8")}>
+      <Skeleton className={clsx("shrink-0", tall ? "size-7 rounded-full" : "size-5")} />
+      {narrow ? null : <Skeleton className="h-3.5 flex-1" />}
+    </div>
+  );
+}
+
 function FirmSwitcher({ narrow }: { narrow: boolean }) {
   const { notify } = useShell();
+  const { firm, otherWorkspaces } = useViewer();
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        aria-label={`Workspace: ${FIRM.name}`}
+        aria-label={`Workspace: ${firm.name}`}
         className={clsx(row, "mb-1 data-[state=open]:bg-nav-hover", narrow && "w-8 justify-center px-0")}
       >
-        <Monogram letter={FIRM.initials} className="border-line-ink" />
+        <Monogram name={firm.name} className="border-line-ink" />
         {narrow ? null : (
           <>
-            <span className="min-w-0 flex-1 truncate font-medium text-ink">{FIRM.name}</span>
+            <span className="min-w-0 flex-1 truncate font-medium text-ink">{firm.name}</span>
             <ChevronsUpDown aria-hidden className="size-3.5! text-icon" />
           </>
         )}
@@ -229,13 +252,13 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
         <DropdownMenu.Content side="bottom" align="start" sideOffset={4} className={clsx(floating, "w-60")}>
           <DropdownMenu.Label className={menuLabel}>Workspaces</DropdownMenu.Label>
           <DropdownMenu.Item className={menuItem}>
-            <Monogram letter={FIRM.initials} />
-            <span className="flex-1">{FIRM.name}</span>
+            <Monogram name={firm.name} />
+            <span className="flex-1">{firm.name}</span>
             <Check aria-label="Current" className="size-4 text-cta!" />
           </DropdownMenu.Item>
-          {OTHER_WORKSPACES.map((w) => (
+          {otherWorkspaces.map((w) => (
             <DropdownMenu.Item key={w.id} className={menuItem} onSelect={() => notify("Switching workspaces arrives with accounts.")}>
-              <Monogram letter={w.initials} />
+              <Monogram name={w.name} />
               <span className="flex-1">{w.name}</span>
             </DropdownMenu.Item>
           ))}
@@ -260,28 +283,30 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
 
 function UserMenu({ narrow }: { narrow: boolean }) {
   const { openPalette, signOut } = useShell();
+  const me = useViewer();
+  const subtitle = me.title ?? me.roleLabel;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
-        aria-label={`Account: ${ME.name}`}
+        aria-label={`Account: ${me.name}, ${subtitle}`}
         className={clsx(
           "flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover data-[state=open]:bg-nav-hover",
           narrow && "w-auto",
         )}
       >
-        <Avatar name={ME.name} />
+        <Avatar name={me.name} />
         {narrow ? null : (
           <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate text-sm font-medium text-ink">{ME.name}</span>
-            <span className="truncate text-xs text-muted">{ME.role}</span>
+            <span className="truncate text-sm font-medium text-ink">{me.name}</span>{" "}
+            <span className="truncate text-xs text-muted">{subtitle}</span>
           </span>
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="top" align="start" sideOffset={6} className={clsx(floating, "w-60")}>
           <DropdownMenu.Label className="px-2 pt-1.5 pb-2">
-            <span className="block text-sm font-medium text-ink">{ME.name}</span>
-            <span className="block truncate text-xs text-muted">{ME.email}</span>
+            <span className="block text-sm font-medium text-ink">{me.name}</span>
+            <span className="block truncate text-xs text-muted">{me.email}</span>
           </DropdownMenu.Label>
           <DropdownMenu.Separator className={menuSeparator} />
           <DropdownMenu.Item className={menuItem} asChild>
