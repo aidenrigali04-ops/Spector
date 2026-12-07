@@ -72,9 +72,9 @@ export function InvoicingScreen() {
           actions={<StatusTag tone="progress" icon={Send} label="Sent, not paid" />}
         >
           <div className="flex flex-col gap-4">
-            <ul className="flex flex-col border-t border-border">
+            <ul className="flex flex-col">
               {INVOICE.lines.map((l) => (
-                <li key={l.item} className="flex items-baseline justify-between gap-4 border-b border-border py-3 text-small">
+                <li key={l.item} className="flex items-baseline justify-between gap-4 border-b border-border py-3 text-small first:pt-0">
                   <span className="min-w-0">{l.item}</span>
                   <span className="shrink-0 tabular-nums">{l.amount}</span>
                 </li>

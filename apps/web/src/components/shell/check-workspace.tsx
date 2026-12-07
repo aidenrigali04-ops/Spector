@@ -104,11 +104,17 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
       announcement={session.announcement}
       recentKey={run ? `${run.id}:${settled ? "settled" : "running"}` : ""}
       sidebar={{ onNewCheck: newCheck, ready: session.ready }}
-      previewContent={{
-        steps: run ? <RunSteps events={session.events} view={session.view} live={session.live} /> : undefined,
-        document: run ? <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} /> : undefined,
-        sources: run ? <SourceView view={session.view} settled={settled} live={live} /> : undefined,
-      }}
+      hideTitle={run === null}
+      // The panel belongs to a check: the first screen has none, so it shows no panel button either.
+      previewContent={
+        run
+          ? {
+              steps: <RunSteps events={session.events} view={session.view} live={session.live} />,
+              document: <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} />,
+              sources: <SourceView view={session.view} settled={settled} live={live} />,
+            }
+          : undefined
+      }
     >
       <ChatColumn
         pending={!session.ready}

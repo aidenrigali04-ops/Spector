@@ -18,7 +18,7 @@ export function CardTitle({
   className,
   ...props
 }: ComponentProps<"h3"> & { as?: "h2" | "h3" | "h4" }) {
-  return <Tag className={cn("text-base leading-6 font-medium tracking-headline", className)} {...props} />;
+  return <Tag className={cn("text-body font-semibold", className)} {...props} />;
 }
 
 export function CardDescription({ className, ...props }: ComponentProps<"p">) {

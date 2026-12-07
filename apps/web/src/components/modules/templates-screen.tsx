@@ -1,6 +1,6 @@
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
-import { CircleCheck, CircleDashed, Clock3, FileText, GitBranch, Inbox, Plus } from "lucide-react";
+import { CircleCheck, CircleDashed, Clock3, FileText, GitBranch, Plus } from "lucide-react";
 import { OPEN_TEMPLATE, PRACTICE_AREAS, TEMPLATES, type TemplateStatus } from "./sample-data";
 import { EmptyState, InertButton, ListRow, ModuleScreen, PageHeader, Panel, PillGroup, SearchField, StatusTag, type Tone } from "./shared";
 
@@ -99,7 +99,7 @@ export function TemplatesScreen() {
           </div>
         </Panel>
         <Panel title="Approvals" description="Changed templates wait for an approver.">
-          <EmptyState icon={Inbox} title="Nothing waiting for you" line="When someone changes a template you approve, it shows here." />
+          <EmptyState line="Nothing waiting for your approval." />
         </Panel>
       </div>
     </ModuleScreen>

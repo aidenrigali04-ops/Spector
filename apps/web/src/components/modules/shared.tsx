@@ -36,15 +36,14 @@ export function ModuleScreen({ children, className }: { children: ReactNode; cla
   );
 }
 
-/** The banner every shown screen carries. Flat, quiet, with its word and an icon. */
+/**
+ * The note every shown screen carries: one quiet line, an icon and caption text, no box. It sits 16px
+ * above the page intro (`-mb-2` takes 8px off the page's 24px section gap).
+ */
 export function PreviewBanner() {
   return (
-    <div
-      role="note"
-      id={PREVIEW_NOTE_ID}
-      className="flex items-start gap-2 rounded-control border border-border bg-muted px-4 py-3 text-small text-muted-foreground"
-    >
-      <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+    <div role="note" id={PREVIEW_NOTE_ID} className="-mb-2 flex items-start gap-2 text-caption text-muted-foreground">
+      <Info aria-hidden className="size-4 shrink-0" />
       <p>{PREVIEW_TEXT}</p>
     </div>
   );
@@ -141,14 +140,14 @@ export function Panel({
 }) {
   return (
     <Card className={cn("min-w-0", className)}>
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3 sm:px-6 sm:py-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="text-body font-medium tracking-headline">{title}</h2>
+          <h2 className="text-body font-semibold">{title}</h2>
           {description ? <p className="text-caption text-muted-foreground">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      <div className={cn("px-4 py-4 sm:px-6", bodyClassName)}>{children}</div>
+      <div className={cn("p-4 sm:p-6", bodyClassName)}>{children}</div>
     </Card>
   );
 }
@@ -215,7 +214,7 @@ export function DataTable<T>({
         <thead>
           <tr className="border-b border-border">
             {columns.map((c) => (
-              <th key={c.header} scope="col" className={cn("px-4 py-2 font-medium text-muted-foreground sm:first:pl-6 sm:last:pr-6", c.className)}>
+              <th key={c.header} scope="col" className={cn("px-4 py-2 text-caption font-medium text-muted-foreground sm:first:pl-6 sm:last:pr-6", c.className)}>
                 {c.header}
               </th>
             ))}
@@ -282,13 +281,12 @@ export function BoardColumn({ title, count, icon: Icon, children }: { title: str
   );
 }
 
-/** A quiet block for a list with nothing in it yet. */
-export function EmptyState({ icon: Icon, title, line }: { icon?: LucideIcon; title: string; line: string }) {
+/** A list with nothing in it yet: one line of what will be here, and its one action when a real one exists. */
+export function EmptyState({ line, action }: { line: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-control border border-dashed border-border px-4 py-8 text-center">
-      {Icon ? <Icon aria-hidden className="size-5 text-muted-foreground" /> : null}
-      <p className="text-small font-medium">{title}</p>
-      <p className="max-w-prose text-caption text-muted-foreground">{line}</p>
+    <div data-empty-state="" className="flex flex-col items-start gap-4">
+      <p className="text-small text-muted-foreground">{line}</p>
+      {action}
     </div>
   );
 }

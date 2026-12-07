@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { FOCUS_RING } from "@/components/ui/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
@@ -63,7 +62,8 @@ function sourceStatus(source: SourceRef, state: SourceState | undefined, final: 
  * most prominent element); Why, up to three points each with its source and that source's status; What you
  * might be missing, three shown and the rest under "More (n)"; the next step. Under it, how many sources are
  * being or were checked, and the citator statement once a case was checked. Citations written in the text
- * are marked in place once their result arrives (`mentions`).
+ * are marked in place once their result arrives (`mentions`). Frameless: plain text on the page, no card,
+ * with quiet labels 24px above each part.
  */
 export function ChatAnswerCard({
   answer,
@@ -102,7 +102,7 @@ export function ChatAnswerCard({
     );
 
   return (
-    <Card aria-label="Answer" role="region" className="gap-6 p-5">
+    <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
       <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
@@ -138,29 +138,29 @@ export function ChatAnswerCard({
       ) : null}
 
       {interrupted ? (
-        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small text-muted-foreground">
+        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-small text-muted-foreground">
           <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
           <span>Spector stopped before every check on this answer ran.</span>
         </div>
       ) : null}
 
       {items.length > 0 || textUnchecked || caseChecked ? (
-        <div className="flex flex-col gap-1 text-caption text-muted-foreground">
+        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-caption text-muted-foreground">
           {!final && items.length > 0 ? <p>Checking {plural(items.length, "source", "sources")}</p> : null}
           {final && results > 0 ? <p>{plural(results, "source", "sources")} checked</p> : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
           {final && caseChecked ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h3 id={id} className="text-small font-medium text-muted-foreground">
+    <section aria-labelledby={id} className="flex flex-col gap-2 pt-6">
+      <h3 id={id} className="text-caption font-medium text-muted-foreground">
         {title}
       </h3>
       {children}

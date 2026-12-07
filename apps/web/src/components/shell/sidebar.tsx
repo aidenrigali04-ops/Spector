@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import type { CheckRecord } from "@/lib/check-record";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { CHECK_STATE_WORDS, MODE_LABELS } from "@spector/core";
-import { ChevronDown, MessageSquare, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen, SquarePen } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -62,8 +62,16 @@ function startedTime(iso: string, now: Date = new Date()): string {
   return `${date.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }
 
-/** A row: 44px for touch, 36px under a mouse. */
-const ROW = "min-h-11 pointer-fine:min-h-9";
+/** A row: 44px for touch, 32px under a mouse. */
+const ROW = "min-h-11 pointer-fine:min-h-8";
+/**
+ * The sidebar sits on the muted surface and the page on the plain one, so they part by tone with no
+ * line. Rows tint with the foreground at low strength, which reads on that surface in both themes.
+ */
+const ROW_HOVER = "hover:bg-foreground/5";
+const ROW_CURRENT = "bg-foreground/[0.07]";
+/** The current page's 2px bar, inside the row's left edge, so it shows in the rail and the drawer alike. */
+const ROW_BAR = "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground";
 
 /**
  * One page link. The current page is shown by a tint, a 2px bar and medium weight, never colour alone.
@@ -88,13 +96,11 @@ function NavLink({
       aria-current={current ? "page" : undefined}
       aria-label={collapsed ? item.label : undefined}
       className={cn(
-        "relative flex items-center gap-3 rounded-control text-small transition-colors hover:bg-accent",
+        "relative flex items-center gap-2 rounded-control text-small transition-colors",
+        ROW_HOVER,
         ROW,
-        collapsed ? "w-11 justify-center pointer-fine:w-9" : "w-full px-3",
-        current && "bg-accent font-medium",
-        // The bar: inside the row's left edge, so it shows in the rail and the drawer alike.
-        current &&
-          "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
+        collapsed ? "w-11 justify-center pointer-fine:w-8" : "w-full px-2",
+        current && cn(ROW_CURRENT, "font-medium", ROW_BAR),
         FOCUS_RING,
         "focus-visible:outline-offset-[-2px]",
       )}
@@ -150,6 +156,30 @@ function NavList({
   );
 }
 
+/** A Recent row: one line, like a page link. */
+function recentRowClasses(current: boolean) {
+  return cn(
+    "relative flex w-full items-center gap-2 rounded-control px-2 text-left text-small transition-colors",
+    ROW,
+    ROW_HOVER,
+    current && cn(ROW_CURRENT, ROW_BAR),
+    FOCUS_RING,
+    "focus-visible:outline-offset-[-2px]",
+  );
+}
+
+/** A Recent row's line: the name, then its state word on the right (mode and time are in the tooltip). */
+function RecentRowText({ name, state, current }: { name: string; state: string; current: boolean }) {
+  return (
+    <>
+      <span className={cn("min-w-0 flex-1 truncate", current && "font-medium")}>{name}</span>
+      <span data-testid="recent-state" className="shrink-0 text-caption text-muted-foreground">
+        {state}
+      </span>
+    </>
+  );
+}
+
 /** The groups under a caption. "work" has none: its links sit in the top list, right under History. */
 const GROUPS = ["tools", "firm"] as const;
 
@@ -162,7 +192,7 @@ const FOLDED_DEFAULT = "firm";
 
 /**
  * A section's caption as a button that folds it: the label, then a small chevron (down when open).
- * 16px above; a 32px row under a mouse, 44px for touch.
+ * 16px above; a 32px row under a mouse, 44px for touch. Its text lines up with the rows' icons.
  */
 function SectionToggle({
   id,
@@ -185,7 +215,7 @@ function SectionToggle({
         aria-controls={listId}
         onClick={onToggle}
         className={cn(
-          "flex min-h-11 items-center gap-1 rounded-control px-1 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground pointer-fine:min-h-8",
+          "flex min-h-11 items-center gap-1 rounded-control px-2 text-caption font-medium text-muted-foreground transition-colors hover:text-foreground pointer-fine:min-h-8",
           FOCUS_RING,
         )}
       >
@@ -246,7 +276,7 @@ export function Sidebar({
   };
 
   return (
-    <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-card", className)}>
+    <nav aria-label="Spector" className={cn("flex h-full min-h-0 flex-col bg-muted", className)}>
       <div
         className={cn(
           "flex shrink-0 items-center gap-2 px-3",
@@ -289,8 +319,7 @@ export function Sidebar({
           <Button
             asChild
             variant="outline"
-            size="lg"
-            className="w-full justify-start px-3 text-small font-semibold"
+            className="h-11 w-full justify-start px-2 text-small font-medium pointer-fine:h-9"
           >
             <Link href="/" onClick={newCheck}>
               <SquarePen aria-hidden />
@@ -356,11 +385,11 @@ export function Sidebar({
             </SectionToggle>
             <div id={`${recentId}-list`}>
               {folded.has("recent") || !ready ? null : recentFailed && recent.length === 0 ? (
-                <p className="px-4 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
+                <p className="px-5 text-small text-muted-foreground">{LOAD_FAILED_COPY}</p>
               ) : recent.length === 0 && recentChats.length === 0 ? (
-                <p className="px-4 text-small text-muted-foreground">Checks you run appear here</p>
+                <p className="px-5 text-small text-muted-foreground">Checks you run appear here</p>
               ) : (
-                <ul aria-labelledby={recentId} className="flex flex-col gap-1 px-3">
+                <ul aria-labelledby={recentId} className="flex flex-col gap-0.5 px-3">
                   {recentRows(recent, recentChats).map((row) => {
                     if (row.kind === "chat") {
                       const chatHref = `/chats/${encodeURIComponent(row.chat.id)}`;
@@ -372,20 +401,9 @@ export function Sidebar({
                             onClick={onNavigate}
                             aria-current={chatCurrent ? "page" : undefined}
                             title={`Chat · ${startedTime(row.chat.updatedAt)}`}
-                            className={cn(
-                              "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
-                              chatCurrent && "bg-accent",
-                              chatCurrent &&
-                                "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
-                              FOCUS_RING,
-                              "focus-visible:outline-offset-[-2px]",
-                            )}
+                            className={recentRowClasses(chatCurrent)}
                           >
-                            <span className="flex w-full items-center gap-2 text-small font-medium">
-                              <MessageSquare aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-                              <span className="truncate">{chatName(row.chat)}</span>
-                            </span>
-                            <span className="w-full truncate text-caption text-muted-foreground">{`Chat · ${startedTime(row.chat.updatedAt)}`}</span>
+                            <RecentRowText name={chatName(row.chat)} state="Chat" current={chatCurrent} />
                           </Link>
                         </li>
                       );
@@ -407,21 +425,9 @@ export function Sidebar({
                           onClick={onNavigate}
                           aria-current={current ? "page" : undefined}
                           title={check.summary ? `${detail} · ${check.summary}` : detail}
-                          className={cn(
-                            "relative flex min-h-11 w-full flex-col items-start rounded-control px-3 py-2 text-left transition-colors hover:bg-accent",
-                            current && "bg-accent",
-                            current &&
-                              "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-foreground",
-                            FOCUS_RING,
-                            "focus-visible:outline-offset-[-2px]",
-                          )}
+                          className={recentRowClasses(current)}
                         >
-                          <span className="w-full truncate text-small font-medium">
-                            {check.documentName}
-                          </span>
-                          <span className="w-full truncate text-caption text-muted-foreground">
-                            {detail}
-                          </span>
+                          <RecentRowText name={check.documentName} state={CHECK_STATE_WORDS[check.state]} current={current} />
                         </Link>
                       </li>
                     );

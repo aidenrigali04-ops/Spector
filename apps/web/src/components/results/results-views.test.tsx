@@ -120,6 +120,15 @@ const press = (el: HTMLElement) =>
     el.click();
   });
 
+describe("sent line", () => {
+  it("shows a question as a quiet bubble with no icon, at most 80% of the column", () => {
+    mount(<SentLine question text="Is the clause enforceable?" />);
+    const bubble = [...document.querySelectorAll("p")].find((p) => p.textContent?.includes("Is the clause enforceable?"))!;
+    expect(bubble.querySelector("svg")).toBeNull();
+    expect(bubble.className).toContain("max-w-[80%]");
+  });
+});
+
 describe("answer card", () => {
   it("shows at most three problems, most serious first, with a More control for the rest", () => {
     mount(<Results view={viewOf(MIX)} />);

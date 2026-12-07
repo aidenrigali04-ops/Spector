@@ -213,6 +213,43 @@ describe("AppFrame at 1024px and wider", () => {
   });
 });
 
+describe("AppFrame header", () => {
+  function Plain({ hideTitle = false }: { hideTitle?: boolean }) {
+    const state = usePreviewState();
+    return (
+      <AppFrame preview={state} title="New check" hideTitle={hideTitle}>
+        <div />
+      </AppFrame>
+    );
+  }
+
+  it("has no rule under it", () => {
+    mount(<Plain />);
+    expect(document.querySelector("main > header")!.className).not.toContain("border");
+  });
+
+  it("shows the title on an inner page", () => {
+    mount(<Plain />);
+    const h1 = document.querySelector("h1")!;
+    expect(h1.textContent).toBe("New check");
+    expect(h1.className).not.toContain("sr-only");
+  });
+
+  it("shows no title text on the first screen, keeping the h1 for screen readers", () => {
+    mount(<Plain hideTitle />);
+    const h1 = document.querySelector("h1")!;
+    expect(h1.textContent).toBe("New check");
+    expect(h1.className).toContain("sr-only");
+  });
+
+  it("has no panel button on a page with no panel", () => {
+    mount(<Plain />);
+    expect(button("Show preview")).toBeUndefined();
+    expect(button("Hide preview")).toBeUndefined();
+    expect(document.querySelector("aside")).toBeNull();
+  });
+});
+
 describe("AppFrame below 1024px", () => {
   it("shows the preview as a dialog with a labelled close button", async () => {
     wide = false;
@@ -275,15 +312,22 @@ describe("Sidebar", () => {
     expect(nav.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton/);
   });
 
-  it("links each recent check to its address, marks the one on screen, and says mode, state and time", () => {
+  it("links each recent check to its address, marks the one on screen, and says its state on one line (mode and time in the tooltip)", () => {
     pathname = "/checks/run_2";
     mount(<Harness checks={[record("run_2", { documentName: "brief.pdf", pasted: false, mode: "thorough", state: "running" }), record("run_1")]} />);
     const rows = [...document.querySelectorAll("nav a")].filter((a) => a.getAttribute("href")?.startsWith("/checks/"));
     expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/checks/run_2", "/checks/run_1"]);
     expect(rows.map((a) => a.getAttribute("aria-current"))).toEqual(["page", null]);
     expect(rows[0]!.textContent).toContain("brief.pdf");
-    expect(rows[0]!.textContent).toMatch(/Thorough · Checking · \S+/);
-    expect(rows[1]!.textContent).toMatch(/Quick · Finished · \S+/);
+    expect(rows.map((a) => a.querySelector("[data-testid=recent-state]")?.textContent)).toEqual(["Checking", "Finished"]);
+    expect(rows[0]!.getAttribute("title")).toMatch(/Thorough · Checking · \S+/);
+    expect(rows[1]!.getAttribute("title")).toMatch(/Quick · Finished · \S+/);
+    // One line: the name and the state word side by side, a 32px row under a mouse.
+    for (const row of rows) {
+      expect(row.children).toHaveLength(2);
+      expect(row.className).not.toContain("flex-col");
+      expect(row.className).toContain("pointer-fine:min-h-8");
+    }
   });
 
   it("says quietly when Recent couldn't load, never the empty state (fix round 1)", () => {

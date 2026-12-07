@@ -4,7 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 
 // The workspace's own logic only: the frame, the column and the composer are stand-ins.
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/" }));
-vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
+const frameProps = vi.fn();
+vi.mock("./app-frame", () => ({
+  AppFrame: (props: { children: ReactNode }) => {
+    frameProps(props);
+    return <>{props.children}</>;
+  },
+}));
 vi.mock("./chat-column", () => ({ ChatColumn: ({ composer }: { composer: ReactNode }) => <>{composer}</> }));
 const composerProps = vi.fn();
 vi.mock("@/components/composer/composer", () => ({
@@ -42,5 +48,16 @@ describe("the composer on / (owner, 2026-12-06)", () => {
       </MemberProvider>,
     );
     expect(html).toContain("chat on");
+  });
+});
+
+describe("the first screen's frame", () => {
+  it("shows no title text and no panel button: the greeting says what the screen is, and there is no check yet", () => {
+    renderToString(
+      <MemberProvider member={null}>
+        <CheckWorkspace nav={nav} />
+      </MemberProvider>,
+    );
+    expect(frameProps.mock.lastCall![0]).toMatchObject({ hideTitle: true, previewContent: undefined });
   });
 });

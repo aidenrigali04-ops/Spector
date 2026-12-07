@@ -40,6 +40,11 @@ export interface AppFrameProps {
   /** The header's title: the document's name, "New check", or the page's name. */
   title: string;
   /**
+   * The first screen says what it is (the greeting), so its title is for screen readers only: the bar
+   * shows no text there.
+   */
+  hideTitle?: boolean;
+  /**
    * The preview tabs' contents; a tab left out shows its empty state. Left out entirely: the page has no
    * preview, so there is no preview region and no panel button.
    */
@@ -73,6 +78,7 @@ export function AppFrame({
   nav = NO_FEATURES,
   recentKey,
   title,
+  hideTitle = false,
   previewContent,
   children,
   announcement = "",
@@ -167,7 +173,7 @@ export function AppFrame({
               data-rail=""
               data-mounted={mounted ? "" : undefined}
               className={cn(
-                "hidden shrink-0 overflow-hidden border-r border-border lg:block",
+                "hidden shrink-0 overflow-hidden lg:block",
                 // Animate only the person's own toggles, never the first paint.
                 mounted && "transition-[width] duration-200 motion-reduce:transition-none",
               )}
@@ -210,8 +216,8 @@ export function AppFrame({
           )}
 
           <main id="content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-hidden">
-            {/* Full width (owner, 2026-12-06): the title sits at the left edge beside the sidebar and the panel button at the right edge. */}
-            <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
+            {/* Full width, no rule (owner, 2026-12-06): the bar takes the page's background; the title sits at the left edge and the panel button, when the page has a panel, at the right. */}
+            <header className="flex h-12 shrink-0 items-center px-4">
               <div className="flex w-full min-w-0 items-center gap-2">
                 {/* In the server HTML at every width; CSS hides it from 1024px, where the rail is shown. */}
                 <Button
@@ -225,7 +231,8 @@ export function AppFrame({
                 >
                   <Menu aria-hidden />
                 </Button>
-                <h1 className="min-w-0 flex-1 truncate text-title font-medium tracking-headline">{title}</h1>
+                <h1 className={cn("min-w-0 flex-1 truncate text-body font-semibold", hideTitle && "sr-only")}>{title}</h1>
+                {hideTitle ? <div className="flex-1" /> : null}
                 {hasPreview ? (
                   <Button
                     ref={toggleRef}

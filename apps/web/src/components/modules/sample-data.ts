@@ -45,7 +45,7 @@ export const DOCUMENT_SUMMARY = {
     "A three-year agreement for Beta Supply to deliver packaging to Acme. Beta must meet monthly volumes and give 60 days' notice before raising prices.",
   facts: [
     { label: "Parties", value: "Acme Corp, Beta Supply Inc." },
-    { label: "Signed", value: "March 2, 2023" },
+    { label: "Signed", value: "Mar 2, 2023" },
     { label: "Term", value: "3 years, renews yearly" },
     { label: "Governing law", value: "New York" },
     { label: "Notice period", value: "60 days" },

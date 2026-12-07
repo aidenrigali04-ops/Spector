@@ -39,6 +39,10 @@ describe("shown module screens", () => {
       const root = render(slug);
       const note = root.querySelector('[role="note"]');
       expect(note?.textContent).toBe(PREVIEW_TEXT);
+      // One quiet line: an icon and caption text, no box.
+      expect(note!.className).toContain("text-caption");
+      expect(note!.className).not.toMatch(/\bborder\b|bg-muted|rounded/);
+      expect(note!.querySelectorAll("svg")).toHaveLength(1);
       // The frame's header carries the title; the screen never repeats it.
       expect(root.querySelectorAll("h1")).toHaveLength(0);
       expect(root.querySelector("[data-page-intro] p")?.textContent?.trim()).not.toBe("");

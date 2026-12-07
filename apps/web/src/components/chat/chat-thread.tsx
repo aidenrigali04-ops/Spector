@@ -125,10 +125,15 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, nav }
       nav={nav}
       title={title ?? last?.question ?? NEW_CHAT_TITLE}
       recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
-      previewContent={{
-        sources: <SourceView view={view} settled={settled} live={!settled} />,
-        document: document ? <QuoteDocument name={document.name} text={document.text} passage={passage} /> : undefined,
-      }}
+      // A panel only once there is something to show in it: a document, or a checked citation.
+      previewContent={
+        document || view.citations.length > 0
+          ? {
+              sources: <SourceView view={view} settled={settled} live={!settled} />,
+              document: document ? <QuoteDocument name={document.name} text={document.text} passage={passage} /> : undefined,
+            }
+          : undefined
+      }
     >
       <ChatColumn
         empty={chat.turns.length === 0}

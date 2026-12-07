@@ -97,6 +97,14 @@ describe("ChatAnswerCard", () => {
     expect(body.querySelector("[data-testid=bottom-line]")!.className).toContain("text-title");
   });
 
+  it("is frameless: plain text on the page, with quiet caption labels", () => {
+    const body = render({ final: true, sources: { [sourceKey("why", 0)]: { citation: null, quote: "exact" } } });
+    const region = body.querySelector<HTMLElement>("[role=region][aria-label=Answer]")!;
+    expect(region.className).not.toMatch(/\bborder\b|bg-card|rounded/);
+    for (const h of body.querySelectorAll("h3")) expect(h.className).toMatch(/text-caption.*font-medium.*text-muted-foreground/);
+    expect(body.querySelector("[data-testid=answer-foot]")!.className).toContain("text-caption");
+  });
+
   it("shows every case and quote as Checking until its event arrives, never a status guess", () => {
     render({});
     expect(rows().map((r) => r.querySelector("[data-testid=source-status]")?.textContent)).toEqual(["Checking", "Checking", "Checking"]);
