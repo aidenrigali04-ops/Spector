@@ -293,6 +293,14 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
 - The conversation prompts (version 2026-12-06.2) have not been run against a live model.
 
+### From the first live sample attempt (2026-12-06)
+
+- Two live sample runs scored 0 of 20 and spent $0.00. The auditor key answered HTTP 429 on every call, and CourtListener's limit of 60 look-ups a minute stopped the run two seconds in.
+- The preflight passes a key that can list models but has no quota to generate. It makes no billed call, so it cannot see this; a first-call check that costs under a cent would.
+- A live run now waits out a source's rate limit (up to three waits per request). The app itself does not wait on a look-up limit: a check started during one shows "CourtListener is limiting requests right now" and stays "Needs review".
+- CourtListener limited the run after about four look-ups. Why so few is not known; the run is slower for it.
+- These two fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
+
 ## Not started
 
 Left from the plans in progress:
@@ -315,6 +323,7 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
+- A Gemini key with paid quota in `.env.local`: the current one is refused (HTTP 429) on every auditor call, so no live run can score a case.
 - First customers, practice areas and launch states.
 - One licensed attorney to review templates, test labels and site pages.
 - A trademark search on the name.
