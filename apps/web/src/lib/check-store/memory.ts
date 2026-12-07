@@ -47,5 +47,8 @@ export function memoryCheckStore(): CheckStore {
     async listFinishedBefore(iso) {
       return [...rows.values()].filter((r) => r.state !== "running" && (r.finishedAt ?? r.startedAt) < iso).map((r) => r.id);
     },
+    async listRunningBefore(iso) {
+      return [...rows.values()].filter((r) => r.state === "running" && r.startedAt < iso).map((r) => r.id);
+    },
   };
 }

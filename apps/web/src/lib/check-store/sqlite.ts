@@ -92,6 +92,7 @@ export function sqliteCheckStore(file: string): CheckStore {
   );
   const remove = db.prepare("delete from checks where id = ?");
   const endedBefore = db.prepare("select id from checks where state <> 'running' and coalesce(finished_at, started_at) < ?");
+  const runningBefore = db.prepare("select id from checks where state = 'running' and started_at < ?");
   const reownAll = db.prepare("update checks set owner_id = ? where owner_id = ?");
 
   return {
@@ -128,6 +129,9 @@ export function sqliteCheckStore(file: string): CheckStore {
     },
     async listFinishedBefore(iso) {
       return (endedBefore.all(iso) as Array<{ id: string }>).map((r) => r.id);
+    },
+    async listRunningBefore(iso) {
+      return (runningBefore.all(iso) as Array<{ id: string }>).map((r) => r.id);
     },
   };
 }

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The route modules run outside Next and the Workflow runtime here: neither may be reached.
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+// `after` work waits until a test runs it: the request never waits for it.
+const afterTasks: Array<() => unknown> = [];
+const flushAfter = async () => {
+  for (const task of afterTasks.splice(0)) await task();
+};
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void afterTasks.push(task) }));
 const start = vi.fn();
 const getRun = vi.fn();
 vi.mock("workflow/api", () => ({ start, getRun }));
@@ -54,6 +59,7 @@ vi.mock("@/lib/check-store", async (importActual) => {
             reown: (from: string, to: string) => store.reown(from, to),
             delete: (id: string) => store.delete(id),
             listFinishedBefore: (iso: string) => store.listFinishedBefore(iso),
+            listRunningBefore: (iso: string) => store.listRunningBefore(iso),
           },
   };
 });
@@ -81,6 +87,7 @@ afterEach(() => {
   start.mockReset();
   getRun.mockReset();
   added.mockReset();
+  afterTasks.length = 0;
   store = memoryCheckStore();
   foundation = false;
   member = null;
@@ -527,23 +534,72 @@ describe("retention on the routes", () => {
     return removed;
   }
 
-  it("listing History deletes a finished check older than 30 days and keeps a younger one", async () => {
+  it("listing History schedules the purge after the answer: the list is not held up, then 31-day-old checks go", async () => {
     checksOn();
     const removed = await aged();
     const ids = ((await (await list()).json()) as { checks: Array<{ id: string }> }).checks.map((c) => c.id);
-    expect(ids).toEqual(["wrun_29"]);
+    expect(ids).toEqual(["wrun_29", "wrun_31"]);
+    expect(removed).toEqual([]);
+    await flushAfter();
     expect(removed).toEqual(["wrun_31"]);
     expect(await store.get("wrun_31")).toBeNull();
+    expect(await store.get("wrun_29")).not.toBeNull();
   });
 
-  it("starting a check purges too, and SPECTOR_RETENTION_DAYS moves the window", async () => {
+  it("starting a check schedules the purge too, and SPECTOR_RETENTION_DAYS moves the window", async () => {
     checksOn();
     vi.stubEnv("SPECTOR_RETENTION_DAYS", "7");
     const removed = await aged();
     start.mockResolvedValue({ runId: "wrun_new" });
     expect((await post()).status).toBe(200);
+    expect(removed).toEqual([]);
+    await flushAfter();
     expect(removed.sort()).toEqual(["wrun_29", "wrun_31"]);
     expect(await store.get("wrun_new")).not.toBeNull();
+  });
+
+  it("a purge that fails never reaches the request or the next one", async () => {
+    checksOn();
+    await aged();
+    store.listFinishedBefore = async () => {
+      throw new Error("db gone");
+    };
+    expect((await list()).status).toBe(200);
+    await expect(flushAfter()).resolves.toBeUndefined();
+  });
+});
+
+describe("deleting a check whose run store can't be read", () => {
+  it("answers 503, not 409, for a stale running row; the row stays", async () => {
+    checksOn();
+    getRun.mockImplementation(() => ({
+      get exists() {
+        return Promise.reject(new Error("unreadable"));
+      },
+      get status() {
+        return Promise.reject(new Error("unreadable"));
+      },
+    }));
+    await store.add({ id: "wrun_u", documentName: "u.pdf", pasted: false, mode: "quick", startedAt: new Date().toISOString(), ownerId: null });
+    const res = await REMOVE(new Request("http://localhost/api/checks/wrun_u", { method: "DELETE" }), { params: Promise.resolve({ runId: "wrun_u" }) } as never);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "This check couldn't be deleted. Please try again." });
+    expect(await store.get("wrun_u")).not.toBeNull();
+  });
+
+  it("answers 503 and keeps the row when the world has no such run and no other run shows it is the right store", async () => {
+    checksOn();
+    getRun.mockImplementation(() => ({
+      exists: Promise.resolve(false),
+      get status() {
+        return Promise.reject(new Error("unreadable"));
+      },
+    }));
+    await store.add({ id: "wrun_g", documentName: "g.pdf", pasted: false, mode: "quick", startedAt: new Date().toISOString(), ownerId: null });
+    await store.settle("wrun_g", { state: "finished", finishedAt: new Date().toISOString(), counts: { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 }, summary: "" });
+    const res = await REMOVE(new Request("http://localhost/api/checks/wrun_g", { method: "DELETE" }), { params: Promise.resolve({ runId: "wrun_g" }) } as never);
+    expect(res.status).toBe(503);
+    expect(await store.get("wrun_g")).not.toBeNull();
   });
 });
 

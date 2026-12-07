@@ -181,6 +181,16 @@ describe.each(impls)("%s check store, delete and retention reads", (_name, make)
     expect([...ids].sort()).toEqual(["wrun_old_fin", "wrun_old_gone", "wrun_old_stop"]);
     expect(await store.listFinishedBefore("2026-09-01T00:00:00.000Z")).toEqual([]);
   });
+
+  it("lists running checks started before a time, whoever owns them, and no settled one", async () => {
+    const store = make();
+    await store.add(check("wrun_stale", "2026-10-01T10:00:00.000Z", "visitor:abc"));
+    await store.add(check("wrun_stale_fin", "2026-10-01T11:00:00.000Z"));
+    await store.settle("wrun_stale_fin", done({ finishedAt: "2026-10-01T11:05:00.000Z" }));
+    await store.add(check("wrun_fresh", "2026-12-05T10:00:00.000Z"));
+    expect(await store.listRunningBefore("2026-11-01T00:00:00.000Z")).toEqual(["wrun_stale"]);
+    expect(await store.listRunningBefore("2026-09-01T00:00:00.000Z")).toEqual([]);
+  });
 });
 
 describe.each(impls)("%s check store, a run that went missing", (_name, make) => {
