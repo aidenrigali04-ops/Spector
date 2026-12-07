@@ -14,7 +14,7 @@ let pg: PGlite;
 beforeAll(async () => {
   pg = await createTestDb();
   await seedTestFirm(pg);
-});
+}, 60_000);
 
 describe("workspace foreign keys", () => {
   it("every workspace_id column in public references workspaces", async () => {

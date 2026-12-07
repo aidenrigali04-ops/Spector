@@ -36,7 +36,7 @@ async function held(table: string): Promise<string[]> {
 beforeAll(async () => {
   pg = await createTestDb();
   await createUser(pg, USER, "grants@example.com");
-});
+}, 60_000);
 
 describe("table privileges", () => {
   it("no signed-in or anonymous role may truncate, reference or trigger on any public table", async () => {
