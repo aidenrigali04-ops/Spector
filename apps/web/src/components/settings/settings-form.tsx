@@ -152,7 +152,7 @@ const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
 export function SettingsForm({ children }: { children?: ReactNode }) {
   return (
     <PageBody>
-      <PageIntro description="Your choices are kept in this browser and take effect as you make them." />
+      <PageIntro description="Theme and mode are kept in this browser and take effect as you choose them." />
       {SECTIONS.map(({ id, Section }) => (
         <Section key={id} />
       ))}

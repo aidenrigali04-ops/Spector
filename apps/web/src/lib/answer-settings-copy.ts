@@ -10,6 +10,7 @@ export const REMEMBER_TOO_LONG_COPY = "Use 500 characters or fewer after /rememb
 
 /** Settings, section "Answers". */
 export const ANSWERS_HEADING = "Answers";
+export const ANSWERS_DESCRIPTION = "Saved to your account when you select Save.";
 export const ANSWER_LENGTH_LABEL = "Answer length";
 export const ANSWER_LENGTH_OPTIONS = { short: "Short", standard: "Standard" } as const;
 export const DEFAULT_JURISDICTION_LABEL = "Default jurisdiction";
@@ -18,10 +19,16 @@ export const CITATION_STYLE_LABEL = "Citation style";
 export const CITATION_STYLE_OPTIONS = { bluebook: "Bluebook", plain: "Plain" } as const;
 export const SAVE_COPY = "Save";
 export const JURISDICTION_TOO_LONG = "Use 120 characters or fewer.";
+/** The database's cap on a default jurisdiction (`@spector/db`'s `JURISDICTION_MAX`; a test keeps them equal). */
+export const JURISDICTION_MAX = 120;
+/** The count under the field shows from this length on. */
+export const JURISDICTION_COUNT_FROM = 100;
+export const jurisdictionCount = (n: number) => `${n} of ${JURISDICTION_MAX} characters`;
 export const PREFERENCES_FAILED_COPY = "Your answer settings couldn't be saved. Please try again.";
 
 /** Settings, section "Remembered". */
 export const REMEMBERED_HEADING = "Remembered";
+export const REMEMBERED_DESCRIPTION = "Saved to your account. Spector uses these in your chats.";
 export const REMEMBERED_EMPTY_COPY = "Nothing remembered yet.";
 export const ALL_CHATS_COPY = "All chats";
 export const thisMatterCopy = (matterName: string) => `This matter: ${matterName}`;

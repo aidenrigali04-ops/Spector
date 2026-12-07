@@ -7,6 +7,7 @@ import { SignInActions, signInToUse } from "@/components/shell/sign-in-prompt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
+  ANSWERS_DESCRIPTION,
   ANSWER_LENGTH_LABEL,
   ANSWER_LENGTH_OPTIONS,
   ANSWERS_HEADING,
@@ -15,10 +16,15 @@ import {
   DEFAULT_JURISDICTION_HINT,
   DEFAULT_JURISDICTION_LABEL,
   DELETE_MEMORY_COPY,
+  JURISDICTION_COUNT_FROM,
+  JURISDICTION_MAX,
+  JURISDICTION_TOO_LONG,
+  jurisdictionCount,
   MEMORY_DELETED_COPY,
   MEMORY_FAILED_COPY,
   PREFERENCES_FAILED_COPY,
   PREFERENCES_SAVED_COPY,
+  REMEMBERED_DESCRIPTION,
   REMEMBERED_EMPTY_COPY,
   REMEMBERED_HEADING,
   SAVE_COPY,
@@ -42,8 +48,6 @@ const options = <T extends string>(labels: Record<T, string>): Option<T>[] =>
   (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 const LENGTHS = options(ANSWER_LENGTH_OPTIONS);
 const STYLES = options(CITATION_STYLE_OPTIONS);
-/** The database's cap (`JURISDICTION_MAX`); the action answers JURISDICTION_TOO_LONG past it. */
-const JURISDICTION_MAX = 120;
 
 /**
  * A form for a server action: one submit at a time (a ref, set before React re-renders the button off), a
@@ -78,17 +82,35 @@ function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {
   const [length, setLength] = useState<AnswerLength>(preferences.answerLength);
   const [style, setStyle] = useState<CitationStyle>(preferences.citationStyle);
   const [saved, setSaved] = useState(false);
-  const save = useGuardedForm(savePreferencesAction, PREFERENCES_FAILED_COPY, () => setSaved(true));
+  const [jurisdiction, setJurisdiction] = useState(preferences.defaultJurisdiction ?? "");
+  /** The field's error: the client's length check, or the action's; cleared when the person edits the field. */
+  const [clientError, setClientError] = useState<string | null>(null);
+  const [fieldEdited, setFieldEdited] = useState(false);
+  const save = useGuardedForm(savePreferencesAction, PREFERENCES_FAILED_COPY, () => {
+    setSaved(true);
+    // Show the value as stored: the server trims it.
+    setJurisdiction((v) => v.trim());
+  });
   const id = useId();
-  const fieldError = save.state?.field === "defaultJurisdiction" ? save.state.error : undefined;
+  const serverFieldError = save.state?.field === "defaultJurisdiction" && !fieldEdited ? save.state.error : undefined;
+  const fieldError = clientError ?? serverFieldError;
   const otherError = save.state && !save.state.field ? save.state.error : undefined;
   const changed = () => setSaved(false);
+  const count = jurisdiction.length >= JURISDICTION_COUNT_FROM ? jurisdictionCount(jurisdiction.length) : null;
 
   return (
-    <Section title={ANSWERS_HEADING}>
+    <Section title={ANSWERS_HEADING} description={ANSWERS_DESCRIPTION}>
       <form
         onSubmit={(e) => {
           setSaved(false);
+          if (jurisdiction.trim().length > JURISDICTION_MAX) {
+            // Never cut a paste: say so with the server's own copy.
+            e.preventDefault();
+            setClientError(JURISDICTION_TOO_LONG);
+            return;
+          }
+          setClientError(null);
+          setFieldEdited(false);
           save.onSubmit(e);
         }}
         className="flex flex-col gap-6"
@@ -112,16 +134,25 @@ function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {
           <Input
             id={`${id}-jurisdiction`}
             name="defaultJurisdiction"
-            maxLength={JURISDICTION_MAX}
             autoComplete="off"
-            defaultValue={preferences.defaultJurisdiction ?? ""}
-            onInput={changed}
+            value={jurisdiction}
+            onChange={(e) => {
+              setJurisdiction(e.target.value);
+              setClientError(null);
+              setFieldEdited(true);
+              changed();
+            }}
             invalid={Boolean(fieldError)}
-            aria-describedby={cn(`${id}-hint`, fieldError && `${id}-jurisdiction-error`)}
+            aria-describedby={cn(`${id}-hint`, count && `${id}-count`, fieldError && `${id}-jurisdiction-error`)}
           />
           <p id={`${id}-hint`} className="text-caption text-muted-foreground">
             {DEFAULT_JURISDICTION_HINT}
           </p>
+          {count ? (
+            <p id={`${id}-count`} className="text-caption text-muted-foreground">
+              {count}
+            </p>
+          ) : null}
           {fieldError ? <FieldError id={`${id}-jurisdiction-error`}>{fieldError}</FieldError> : null}
         </div>
         <RadioOptions
@@ -159,7 +190,9 @@ function MemoryRow({ item, onDeleted }: { item: RememberedItem; onDeleted: (id: 
     <li className="flex flex-col gap-2 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-body break-words">{item.text}</span>
+          <span id={`${id}-text`} className="text-body break-words">
+            {item.text}
+          </span>
           <span className="text-caption text-muted-foreground">{item.scope}</span>
         </div>
         <form onSubmit={remove.onSubmit} className="shrink-0 sm:-mr-2">
@@ -170,7 +203,7 @@ function MemoryRow({ item, onDeleted }: { item: RememberedItem; onDeleted: (id: 
             size="sm"
             data-memory-delete={item.id}
             disabled={remove.pending}
-            aria-label={`${DELETE_MEMORY_COPY} ${item.text}`}
+            aria-describedby={`${id}-text`}
           >
             {DELETE_MEMORY_COPY}
           </Button>
@@ -208,7 +241,7 @@ function RememberedSection({ memories }: { memories: readonly RememberedItem[] }
   }, [gone]);
 
   return (
-    <Section title={REMEMBERED_HEADING}>
+    <Section title={REMEMBERED_HEADING} description={REMEMBERED_DESCRIPTION}>
       <div ref={list}>
         {rows.length === 0 ? (
           <p data-memory-empty="" tabIndex={-1} className="text-body">

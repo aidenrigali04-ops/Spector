@@ -67,6 +67,8 @@ describe("Settings: Answers", () => {
     const field = labelled("Default jurisdiction");
     expect(field.value).toBe("");
     expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toBe("Used when a matter doesn't set one.");
+    const descriptions = [...document.querySelectorAll("h2")].map((h) => h.nextElementSibling?.textContent);
+    expect(descriptions).toEqual(["Saved to your account when you select Save.", "Saved to your account. Spector uses these in your chats."]);
     // One primary action on the page: Save.
     expect(buttons("Save")).toHaveLength(1);
     expect(button("Save")!.getAttribute("type")).toBe("submit");
@@ -130,6 +132,54 @@ describe("Settings: Answers", () => {
   });
 });
 
+describe("Settings: the jurisdiction field", () => {
+  it("never cuts a paste: past 120 characters it says so with the server's copy and doesn't call the action", async () => {
+    mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
+    const field = labelled("Default jurisdiction");
+    expect(field.hasAttribute("maxlength")).toBe(false);
+    type(field, "x".repeat(130));
+    expect(field.value).toHaveLength(130);
+    await act(async () => button("Save")!.click());
+    await flush();
+    expect(savePreferencesAction).not.toHaveBeenCalled();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Use 120 characters or fewer.");
+  });
+
+  it("shows a count near the limit, in the caption style, and none before", () => {
+    mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
+    const field = labelled("Default jurisdiction");
+    type(field, "x".repeat(50));
+    expect(document.body.textContent).not.toContain("of 120 characters");
+    type(field, "x".repeat(110));
+    expect(document.body.textContent).toContain("110 of 120 characters");
+    const described = field.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+    expect(described).toContain("110 of 120 characters");
+  });
+
+  it("a field error clears when the person edits the field", async () => {
+    savePreferencesAction.mockResolvedValueOnce({ error: "Use 120 characters or fewer.", field: "defaultJurisdiction" });
+    mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
+    await act(async () => button("Save")!.click());
+    await flush();
+    const field = labelled("Default jurisdiction");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    type(field, "N.Y.");
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("after a save the field shows the value as stored: trimmed", async () => {
+    savePreferencesAction.mockResolvedValueOnce(undefined);
+    mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
+    const field = labelled("Default jurisdiction");
+    type(field, "  S.D.N.Y.  ");
+    await act(async () => button("Save")!.click());
+    await flush();
+    expect(field.value).toBe("S.D.N.Y.");
+  });
+});
+
 describe("Settings: Remembered", () => {
   it("says exactly this when empty", () => {
     mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
@@ -143,7 +193,9 @@ describe("Settings: Remembered", () => {
     expect(rows[0]!.textContent).toContain("Prefer plain English");
     expect(rows[0]!.textContent).toContain("All chats");
     expect(rows[1]!.textContent).toContain("This matter: Harbor lease renewal");
-    expect(button("Delete", rows[0]!)!.getAttribute("aria-label")).toBe("Delete Prefer plain English");
+    const del = button("Delete", rows[0]!)!;
+    expect(del.getAttribute("aria-label")).toBeNull();
+    expect(document.getElementById(del.getAttribute("aria-describedby")!)!.textContent).toBe("Prefer plain English");
     expect(document.body.textContent).not.toContain("Nothing remembered yet.");
   });
 
@@ -160,7 +212,7 @@ describe("Settings: Remembered", () => {
     expect(deleteMemoryAction).toHaveBeenCalledTimes(1);
     expect((deleteMemoryAction.mock.calls[0]![1] as FormData).get("memoryId")).toBe("m-2");
     expect(document.body.textContent).not.toContain("Client is Ridgeway");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Delete Cite the Second Circuit first");
+    expect(document.activeElement?.getAttribute("data-memory-delete")).toBe("m-3");
     expect(status()).toContain("Deleted from Remembered.");
   });
 
@@ -169,7 +221,7 @@ describe("Settings: Remembered", () => {
     mount(<AnswerSettings preferences={DEFAULTS} memories={[GLOBAL, MATTER]} />);
     await act(async () => button("Delete", [...document.querySelectorAll("li")][1]!)!.click());
     await flush();
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Delete Prefer plain English");
+    expect(document.activeElement?.getAttribute("data-memory-delete")).toBe("m-1");
     await act(async () => button("Delete")!.click());
     await flush();
     expect(document.activeElement?.textContent).toBe("Nothing remembered yet.");

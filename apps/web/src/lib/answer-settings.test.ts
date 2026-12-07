@@ -303,3 +303,11 @@ describe("summarized history", () => {
     expect((await getConversation(db, sam, id))!.summary).toBeNull();
   }, 60_000);
 });
+
+describe("the jurisdiction limit (C6 screens)", () => {
+  it("the browser-safe copy module's JURISDICTION_MAX equals the database's", async () => {
+    const db = await import("@spector/db");
+    const copy = await import("./answer-settings-copy");
+    expect(copy.JURISDICTION_MAX).toBe(db.JURISDICTION_MAX);
+  });
+});

@@ -47,6 +47,13 @@ const checked = (group: Element) => [...group.querySelectorAll('[role="radio"]')
 const click = (el: HTMLElement) => act(() => el.click());
 const key = (el: HTMLElement, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
 
+describe("Settings: the intro", () => {
+  it("says only Theme and Mode are kept in this browser", () => {
+    const host = mount(<SettingsForm />);
+    expect(host.querySelector("[data-page-intro] p")!.textContent).toBe("Theme and mode are kept in this browser and take effect as you choose them.");
+  });
+});
+
 describe("Settings: theme", () => {
   it("starts on System with neither class on <html>", () => {
     const host = mount(<SettingsForm />);
