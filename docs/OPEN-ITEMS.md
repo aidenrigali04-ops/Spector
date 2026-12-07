@@ -288,6 +288,16 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Opening a finished check shows "Checking" for a few seconds before the result appears.
 - Two citations joined by "and" in one sentence can give the second a garbled case name.
 
+### General answers in chat (2026-12-07)
+- General answers show as plain text: no markdown formatting yet, and no rating button (ratings are stored by the server only).
+- A stopped general answer is not kept after a reload, and is charged its full reserved amount.
+- When a document is attached, every message goes to the checked document route, so "rewrite this attached letter" gets the fixed-order shape until chat phase 3.
+- General answers never see the chat summary, so a very long general conversation loses its oldest context.
+- A quote in a general answer is checked only against the member's own words; a rewrite that quotes Spector's earlier draft is marked "[quote not checked]".
+- A citation span found in free text can run into the next sentence.
+- The rating route still uses the on-disk database; chat as a whole runs only with the on-disk database for now.
+- The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
+
 ### Preferences, remembered items and summaries
 - Two turns finishing together can both call the summarizer; one result is kept.
 - Messages between the summary and the last six are not seen by the model (as planned; worth a second look).
