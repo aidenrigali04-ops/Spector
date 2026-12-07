@@ -20,6 +20,11 @@ export interface CheckRecord {
    * off). `publicRecord` strips it from every API answer and page prop.
    */
   ownerId?: string | null;
+  /**
+   * The matter the check is filed to (firm database only): null or absent when it is unfiled. A member sees
+   * a filed check only while they can read its matter, so the name is never one they couldn't see.
+   */
+  matter?: { id: string; name: string } | null;
 }
 
 /** A record as the browser may see it: without `ownerId`. */
@@ -49,6 +54,7 @@ const CheckRecordSchema = z.object({
   finishedAt: z.string().nullable(),
   counts: StatusCountsSchema.nullable(),
   summary: z.string().nullable(),
+  matter: z.object({ id: z.string().min(1), name: z.string() }).nullable().optional(),
 });
 
 /** A CheckRecord from untrusted JSON (an API answer), or null when it isn't one. */

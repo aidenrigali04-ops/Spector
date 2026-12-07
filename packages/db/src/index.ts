@@ -46,3 +46,21 @@ export {
   CONTEXT_HISTORY_TURNS,
   type ConversationContext,
 } from "./repo/chat-context";
+export {
+  addCheckRun,
+  deleteCheckRun,
+  fileCheck,
+  getCheckRun,
+  importLocalCheckRuns,
+  listCheckRuns,
+  listCheckRunsEndedBefore,
+  listCheckRunsRunningBefore,
+  listMatterChecks,
+  settleCheckRun,
+  type CheckActor,
+  type CheckRunRow,
+  type CheckRunSettlement,
+  type CheckRunState,
+  type LocalCheckRun,
+  type NewCheckRun,
+} from "./repo/checks";

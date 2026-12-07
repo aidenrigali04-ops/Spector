@@ -2,7 +2,7 @@ import "server-only";
 import { getRun } from "workflow/api";
 import { after } from "next/server";
 import { reconcile, workflowRuns, type RunLookup } from "@/lib/check-history";
-import { checkStoreFromEnv, type CheckStore, type CheckViewer } from "@/lib/check-store";
+import { checkStoreFromEnv, serverCheckStore, visibleTo, type CheckStore, type CheckViewer } from "@/lib/check-store";
 
 type Env = Record<string, string | undefined>;
 
@@ -106,7 +106,8 @@ async function holdsAnotherRun(store: CheckStore, runs: RunLookup, excludeId: st
 export async function deleteCheck(id: string, deps: DeleteDeps): Promise<"deleted" | "not_found" | "running"> {
   const { store, runs, viewer } = deps;
   const found = await store.get(id, viewer);
-  if (!found) return "not_found";
+  // Only the person who ran a check deletes it: a filed check a teammate can read is not theirs to delete.
+  if (!found || !visibleTo(found, viewer)) return "not_found";
   const record = await reconcile(store, found, runs);
   if (record.state === "running") {
     // `reconcile` keeps a record as it is when the world can't be asked: ask again, and say so if it fails.
@@ -181,11 +182,21 @@ export function schedulePurge(env: Env): void {
   }
 }
 
-/** The hourly purge for this server's store. Never throws. */
+/**
+ * The hourly purge for this server's stores: the local store (visitors' checks, or everyone's with the firm
+ * database off), and the firm database as the server (members' checks, any owner's). Never throws.
+ */
 export async function purgeExpiredFromEnv(env: Env): Promise<void> {
+  const days = retentionDays(env);
   try {
     const store = checkStoreFromEnv(env);
-    if (store) await purgeExpired({ store, runs: workflowCheckRuns, retentionDays: retentionDays(env) });
+    if (store) await purgeExpired({ store, runs: workflowCheckRuns, retentionDays: days });
+  } catch {
+    // Retention never fails a request.
+  }
+  try {
+    const firm = await serverCheckStore(env);
+    if (firm) await purgeExpired({ store: firm, runs: workflowCheckRuns, retentionDays: days });
   } catch {
     // Retention never fails a request.
   }

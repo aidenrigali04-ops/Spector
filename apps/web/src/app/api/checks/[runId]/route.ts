@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { reconcile, workflowRuns } from "@/lib/check-history";
-import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
+import type { CheckStore } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
 import { publicRecord } from "@/lib/check-record";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { deleteCheck, workflowCheckRuns } from "@/lib/check-retention";
@@ -19,13 +20,9 @@ const UNKNOWN_COPY = "This check wasn't found.";
 export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   const { runId } = await ctx.params;
@@ -50,13 +47,9 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/checks/[run
 export async function DELETE(_request: Request, ctx: RouteContext<"/api/checks/[runId]">) {
   await connection();
   if (!checksEnabled(process.env)) return error(404, NOT_FOUND_COPY);
-  const viewer = storeViewer(await checkAccess(process.env));
-  let store: CheckStore | null;
-  try {
-    store = checkStoreFromEnv(process.env);
-  } catch {
-    store = null;
-  }
+  const access = await checkAccess(process.env);
+  const viewer = storeViewer(access);
+  const store: CheckStore | null = await storeForAccess(process.env, access);
   if (!store) return error(404, NOT_FOUND_COPY);
 
   const { runId } = await ctx.params;

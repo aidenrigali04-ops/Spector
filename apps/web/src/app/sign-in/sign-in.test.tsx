@@ -177,19 +177,50 @@ describe("signInAs claims the visitor's checks", () => {
     return sessionSecret(process.env, dataDir);
   };
 
-  it("moves this browser's visitor checks to the member, then clears the visitor cookie", async () => {
+  const firmStoreOf = async (userId: string) => {
+    const { checkStoreFor } = await import("@/lib/check-store");
+    return (await checkStoreFor(process.env, { userId, firmId: SEED.firmId }))!;
+  };
+
+  it("moves this browser's visitor checks into the member's firm history, once, then clears the visitor cookie", async () => {
     const { store, ids } = await seeded();
+    await store.settle(ids.v1b, {
+      state: "finished",
+      finishedAt: "2026-12-06T10:05:00.000Z",
+      counts: { Verified: 1, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 },
+      summary: "1 citation: 1 verified",
+    });
+    // The firm database's first open imports the old local rows once: a member's to that member, an
+    // ownerless one to the firm's owner (Dana), unfiled; they leave the local file. A visitor's stay.
+    expect(await (await firmStoreOf(SEED.people.sam)).get(ids.sam)).toMatchObject({ ownerId: SEED.people.sam, matter: null });
+    expect(await (await firmStoreOf(SEED.people.dana)).get(ids.old)).toMatchObject({ ownerId: SEED.people.dana, matter: null });
+    expect(await store.get(ids.sam)).toBeNull();
+    expect(await store.get(ids.old)).toBeNull();
+    expect((await store.get(ids.v1a))?.ownerId).toBe(`visitor:${V1}`);
+
     const { signVisitor, VISITOR_COOKIE } = await import("@/lib/visitor");
-    jar.set(VISITOR_COOKIE, signVisitor(V1, await secret(), Math.floor(Date.now() / 1000)));
+    const cookie = signVisitor(V1, await secret(), Math.floor(Date.now() / 1000));
+    jar.set(VISITOR_COOKIE, cookie);
     await expect(signInAs(SEED.people.priya)).rejects.toThrow("redirect:/");
-    expect((await store.get(ids.v1a))?.ownerId).toBe(SEED.people.priya);
-    expect((await store.get(ids.v1b))?.ownerId).toBe(SEED.people.priya);
-    // Another visitor's, another member's and the ownerless checks stay where they were.
+
+    // In Priya's firm history, unfiled, as they stood; gone from the visitor's store.
+    const priya = await firmStoreOf(SEED.people.priya);
+    expect(await priya.get(ids.v1a)).toMatchObject({ state: "running", ownerId: SEED.people.priya, matter: null });
+    expect(await priya.get(ids.v1b)).toMatchObject({ state: "finished", summary: "1 citation: 1 verified", ownerId: SEED.people.priya });
+    expect(await store.get(ids.v1a)).toBeNull();
+    expect(await store.get(ids.v1b)).toBeNull();
+    // Another visitor's check stays theirs, and never reaches the firm.
     expect((await store.get(ids.v2))?.ownerId).toBe(`visitor:${V2}`);
-    expect((await store.get(ids.sam))?.ownerId).toBe(SEED.people.sam);
-    expect((await store.get(ids.old))?.ownerId).toBeNull();
+    expect(await priya.get(ids.v2)).toBeNull();
+    expect(await priya.get(ids.sam)).toBeNull();
     expect(jar.has(VISITOR_COOKIE)).toBe(false);
     expect(jar.has("spector_session")).toBe(true);
+
+    // Signing in again with the same cookie claims nothing twice.
+    jar.set(VISITOR_COOKIE, cookie);
+    await expect(signInAs(SEED.people.priya)).rejects.toThrow("redirect:/");
+    const listed = (await priya.list({ limit: 200 })).map((r) => r.id).filter((id) => id === ids.v1a || id === ids.v1b);
+    expect(listed.sort()).toEqual([ids.v1a, ids.v1b].sort());
   }, 60_000);
 
   it("claims nothing with a forged or session-shaped visitor cookie", async () => {

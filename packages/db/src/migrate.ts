@@ -24,6 +24,11 @@ export async function applyMigrations(db: PGlite, dir: string, shimPath?: string
       name text primary key,
       applied_at timestamptz not null default now()
     );
+    -- One-time local imports (F6: the old checks.db history), each done once by name.
+    create table if not exists spector_local.imports (
+      name text primary key,
+      done_at timestamptz not null default now()
+    );
   `);
   const done = new Set(
     (await db.query<{ name: string }>("select name from spector_local.migrations")).rows.map((r) => r.name),

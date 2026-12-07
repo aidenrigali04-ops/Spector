@@ -36,6 +36,12 @@ vi.mock("@/lib/member", () => ({
 // A signed-out visitor's owner id, from their (signed) visitor cookie; null: no cookie yet.
 let visitor: string | null = null;
 vi.mock("@/lib/visitor", () => ({ currentVisitor: async () => visitor }));
+// The check page over the local store, for visitors and stand-in members alike; the firm database path
+// (F6: a member's checks behind `can_read_run`) is covered by lib/checks-firm-routes.test.ts.
+vi.mock("@/lib/check-store", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/check-store")>();
+  return { ...actual, checkStoreFor: async (env: Record<string, string | undefined>) => actual.checkStoreFromEnv(env) };
+});
 const listeners = new Set<() => void>();
 
 beforeAll(() => {
