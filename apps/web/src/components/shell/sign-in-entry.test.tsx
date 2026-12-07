@@ -33,7 +33,7 @@ const { SignInActions } = await import("./sign-in-prompt");
 const { SignedIn, signUpOn, VisitorPrompt, WithMember } = await import("./signed-in");
 const { ACCESS_COPY } = await import("./account-copy");
 
-const HOSTED = { SPECTOR_DATABASE_URL: "postgresql://user:password@db.invalid:6543/postgres" };
+const HOSTED = { SPECTOR_DATABASE_URL: "postgresql://db.invalid:6543/postgres" };
 const NAV = { checksOn: true, history: true, foundation: true };
 
 beforeAll(() => {

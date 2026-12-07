@@ -79,7 +79,7 @@ beforeAll(async () => {
   db = await openLocalDb(join(dir, "db"), MIGRATIONS);
   await seedLocalFirm(db);
   await db.asServer((q) => q.query("insert into auth.users (id, email) values ($1, 'nobody@example.com')", [NOBODY]));
-  vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://user:password@db.invalid:6543/postgres");
+  vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://db.invalid:6543/postgres");
   vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
 }, 60_000);
 
@@ -95,7 +95,7 @@ afterEach(async () => {
   jar.clear();
   requestHeaders.delete("x-real-ip");
   vi.unstubAllEnvs();
-  vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://user:password@db.invalid:6543/postgres");
+  vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://db.invalid:6543/postgres");
   vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
   vi.clearAllMocks();
   await db!.asServer((q) => q.query("delete from public.auth_attempt_counts"));

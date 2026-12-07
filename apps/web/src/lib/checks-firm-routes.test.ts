@@ -82,7 +82,7 @@ vi.mock("@/lib/local-db", async (importActual) => {
 });
 
 // The hosted firm database (SPECTOR_DATABASE_URL set), played by the same local database: nothing connects out.
-const HOSTED = "postgresql://user:password@db.invalid:6543/postgres";
+const HOSTED = "postgresql://db.invalid:6543/postgres";
 vi.mock("@/lib/db", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/db")>();
   return {

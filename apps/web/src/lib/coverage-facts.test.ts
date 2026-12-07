@@ -21,7 +21,7 @@ describe("coverageFacts", () => {
   });
 
   it("says members' check records are kept with the hosted database, and not without it or with an unusable URL", () => {
-    const HOSTED = "postgresql://user:password@db.invalid:6543/postgres";
+    const HOSTED = "postgresql://db.invalid:6543/postgres";
     expect(coverageFacts({ VERCEL: "1", SPECTOR_DATABASE_URL: HOSTED })).toMatchObject({ history: false, membersKept: true });
     expect(coverageFacts({ VERCEL: "1" }).membersKept).toBe(false);
     expect(coverageFacts({ VERCEL: "1", SPECTOR_DATABASE_URL: "https://example.com" }).membersKept).toBe(false);

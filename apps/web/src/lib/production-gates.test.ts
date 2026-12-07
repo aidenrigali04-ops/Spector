@@ -29,7 +29,7 @@ const { foundationOn, localSignInAllowed } = await import("./member");
 const { sessionSecret } = await import("./session");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
-const HOSTED = "postgresql://user:password@db.invalid:6543/postgres";
+const HOSTED = "postgresql://db.invalid:6543/postgres";
 const PROD = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production", SPECTOR_CHECKS_ENABLED: "true" };
 const PROD_HOSTED = { ...PROD, SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25" };
 const LIVE_KEYS = {

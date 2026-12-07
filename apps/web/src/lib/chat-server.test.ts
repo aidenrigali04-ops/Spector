@@ -59,7 +59,7 @@ describe("chatOn", () => {
 });
 
 // Hosted envs for the gate only: no test here builds a request or calls a model with them.
-const HOSTED = "postgresql://user:password@db.invalid:6543/postgres";
+const HOSTED = "postgresql://db.invalid:6543/postgres";
 const LIVE = { SPECTOR_CHAT_LIVE: "true", SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25" };
 const PROD = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" };
 const LIVE_ENVS: Record<string, string>[] = [
