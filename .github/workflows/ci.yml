@@ -79,8 +79,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Database tests on real Postgres
+        env:
+          # The suite empties the database it is given; CI's is the throwaway local stack.
+          SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes"
         run: |
           SPECTOR_TEST_DATABASE_URL="$(supabase status -o env | sed -n 's/^DB_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p')"
           test -n "$SPECTOR_TEST_DATABASE_URL" || { echo "supabase status gave no DB_URL" >&2; exit 1; }
           export SPECTOR_TEST_DATABASE_URL
           pnpm --filter @spector/db test:postgres
+      # On a failure, the database's own log: a backend crash shows as "terminated by signal" with the statement.
+      - name: Database server log
+        if: failure()
+        run: |
+          c="$(docker ps -a --filter name=supabase_db_ --format '{{.Names}}' | head -n 1)"
+          test -n "$c" || { echo "no supabase_db container" >&2; exit 0; }
+          docker exec "$c" psql -U postgres -X -A -t -c "select version()" -c "show shared_preload_libraries" || true
+          docker logs "$c" 2>&1 | grep -n -B 5 -A 25 -E "terminated by signal|PANIC|Failed process was running|server process .* was terminated" || true
+          docker logs --tail 400 "$c" 2>&1
+          # The image may log to files instead of stderr.
+          docker exec "$c" sh -c 'ls -la /var/log/postgresql 2>/dev/null; for f in /var/log/postgresql/*; do [ -f "$f" ] && { echo "== $f"; grep -n -B 5 -A 25 -E "terminated by signal|PANIC|Failed process was running" "$f"; tail -n 200 "$f"; }; done' || true
+          # An out-of-memory kill shows here, not in Postgres's log.
+          sudo dmesg 2>/dev/null | grep -i -E "oom|killed process|segfault" | tail -n 20 || true

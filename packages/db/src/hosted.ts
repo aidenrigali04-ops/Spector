@@ -41,15 +41,23 @@ export interface HostedDbOptions {
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
-/** TLS for every host but this computer (the CI and local Supabase stacks listen on 127.0.0.1 without TLS). */
-function sslFor(url: string): false | "require" {
-  let host = "";
+/** The URL's own TLS settings: when any is given, postgres.js reads them from the URL and nothing overrides them. */
+const URL_TLS_PARAMS = ["sslmode", "ssl", "sslrootcert"];
+
+/**
+ * TLS for the pool. The URL's own `sslmode`/`sslrootcert` win (e.g. `sslmode=verify-full&sslrootcert=<CA file>`
+ * verifies the server); without them, TLS without verification for every host but this computer (the CI and local
+ * Supabase stacks listen on 127.0.0.1 without TLS).
+ */
+function sslFor(url: string): false | "require" | undefined {
+  let parsed: URL;
   try {
-    host = new URL(url).hostname.toLowerCase();
+    parsed = new URL(url);
   } catch {
     throw new Error("The database URL could not be read. Check SPECTOR_DATABASE_URL.");
   }
-  return LOCAL_HOSTS.has(host) ? false : "require";
+  if (URL_TLS_PARAMS.some((k) => parsed.searchParams.has(k))) return undefined;
+  return LOCAL_HOSTS.has(parsed.hostname.toLowerCase()) ? false : "require";
 }
 
 /**
@@ -58,13 +66,14 @@ function sslFor(url: string): false | "require" {
  * call sets (role, claims) is `set local`/`set_config(..., true)` inside its own transaction, so nothing outlives it.
  */
 export function hostedSql(url: string, opts: HostedDbOptions = {}): Sql {
+  const ssl = sslFor(url);
   return postgres(url, {
     prepare: false,
     max: opts.max ?? 3,
     idle_timeout: opts.idleTimeoutSeconds ?? 20,
     connect_timeout: opts.connectTimeoutSeconds ?? 10,
     max_lifetime: 60 * 30,
-    ssl: sslFor(url),
+    ...(ssl === undefined ? {} : { ssl }),
     types: { int8: INT8_AS_NUMBER, json: JSON_AS_PGLITE },
     onnotice: () => undefined,
   });

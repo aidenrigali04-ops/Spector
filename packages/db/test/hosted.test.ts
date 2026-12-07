@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { hostedSql } from "../src/hosted";
 import type { SpectorDb } from "../src/types";
-import { createTestDb, createUser, ON_REAL_POSTGRES, testSpectorDb, type TestPg } from "./harness";
+import { assertDisposableTestDatabase, createTestDb, createUser, ON_REAL_POSTGRES, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The `SpectorDb` contract, on whichever database the suite runs on: the local one over PGlite, or (with
@@ -58,7 +58,7 @@ describe("asMember", () => {
     const err = await db
       .asMember(USER, (q) => q.query("insert into public.workspace_members (workspace_id, user_id, role) values (gen_random_uuid(), $1, 'owner')", [USER]))
       .catch((e: unknown) => e as { code?: string });
-    expect(err).toMatchObject({ code: expect.stringMatching(/^(42501|23503)$/) });
+    expect(err).toMatchObject({ code: "42501" });
   });
 });
 
@@ -88,8 +88,39 @@ describe("the hosted pool's settings", () => {
     expect(options("postgresql://u:p@127.0.0.1:54322/postgres").ssl).toBe(false);
   });
 
+  it("keeps the URL's own TLS settings: verify-full checks the server, disable turns TLS off", () => {
+    expect(options("postgresql://u:p@db.example.com:6543/postgres?sslmode=verify-full").ssl).toBe("verify-full");
+    expect(options("postgresql://u:p@db.example.com:6543/postgres?sslrootcert=system").ssl).toBe("verify-full");
+    expect(options("postgresql://u:p@db.example.com:6543/postgres?sslmode=disable").ssl).toBe(false);
+    expect(options("postgresql://u:p@127.0.0.1:54322/postgres?sslmode=require").ssl).toBe("require");
+  });
+
   it("refuses an unreadable URL without echoing it", () => {
     expect(() => hostedSql("not a url secret-ish")).toThrow(/^The database URL could not be read/);
     expect(() => hostedSql("not a url secret-ish")).not.toThrow(/secret/);
+  });
+});
+
+describe("the test database guard", () => {
+  const local = "postgresql://postgres@127.0.0.1:54322/postgres";
+  const remote = "postgresql://u:p@db.example.com:6543/postgres";
+
+  it("allows a database on this machine", () => {
+    expect(() => assertDisposableTestDatabase(local, {})).not.toThrow();
+    expect(() => assertDisposableTestDatabase("postgresql://postgres@localhost/postgres", {})).not.toThrow();
+  });
+
+  it("refuses any other host unless it is marked throwaway, and never the app's own database", () => {
+    expect(() => assertDisposableTestDatabase(remote, {})).toThrow(/SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes/);
+    expect(() => assertDisposableTestDatabase(remote, { SPECTOR_TEST_DATABASE_DESTRUCTIVE: "true" })).toThrow();
+    expect(() => assertDisposableTestDatabase(remote, { SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes" })).not.toThrow();
+    expect(() => assertDisposableTestDatabase(local, { SPECTOR_DATABASE_URL: local })).toThrow(/the app's database/);
+    expect(() => assertDisposableTestDatabase(remote, { SPECTOR_DATABASE_URL: remote, SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes" })).toThrow(
+      /the app's database/,
+    );
+  });
+
+  it("never echoes the URL", () => {
+    expect(() => assertDisposableTestDatabase("postgresql://u:hunter2@db.example.com/postgres", {})).not.toThrow(/hunter2/);
   });
 });

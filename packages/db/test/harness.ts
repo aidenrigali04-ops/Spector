@@ -20,6 +20,30 @@ export const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migration
 const REAL_URL = process.env.SPECTOR_TEST_DATABASE_URL?.trim() || null;
 export const ON_REAL_POSTGRES = REAL_URL !== null;
 
+const LOCAL_TEST_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+
+/**
+ * The suite empties every table of the database it is given, so it refuses one that could be real: only a
+ * database on this machine, or one the caller marks throwaway with `SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes` (CI
+ * does), and never the app's own `SPECTOR_DATABASE_URL`.
+ */
+export function assertDisposableTestDatabase(url: string, env: NodeJS.ProcessEnv = process.env): void {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    throw new Error("SPECTOR_TEST_DATABASE_URL could not be read.");
+  }
+  if (env.SPECTOR_DATABASE_URL?.trim() === url.trim()) {
+    throw new Error("SPECTOR_TEST_DATABASE_URL is the app's database. The tests empty it; refusing.");
+  }
+  if (!LOCAL_TEST_HOSTS.has(host) && env.SPECTOR_TEST_DATABASE_DESTRUCTIVE !== "yes") {
+    throw new Error(
+      "SPECTOR_TEST_DATABASE_URL is not on this machine. The tests empty it; set SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes only for a throwaway database.",
+    );
+  }
+}
+
 /** A transaction, or the database outside one: what the tests call on both backends. */
 export interface TestTx {
   query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[]; affectedRows?: number }>;
@@ -105,6 +129,7 @@ end $$`;
 /** A fresh database with the Supabase shim (or the real Supabase schema) and every migration applied, in order. */
 export async function createTestDb(): Promise<TestPg> {
   if (REAL_URL) {
+    assertDisposableTestDatabase(REAL_URL);
     const pg = realPg(hostedSql(REAL_URL, { max: 1 }));
     schemaReady ??= prepareSchema(pg);
     await schemaReady;
