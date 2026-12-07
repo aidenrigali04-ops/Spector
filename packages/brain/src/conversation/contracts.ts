@@ -15,7 +15,8 @@ export interface ConversationContext {
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   /** What the member asked Spector to remember. */
   memories: string[];
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string }[] };
+  /** `general` on an assistant turn: that reply was a general answer, built from no document (the caller reads it from the stored answer). */
+  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */

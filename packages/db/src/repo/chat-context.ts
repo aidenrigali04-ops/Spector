@@ -18,7 +18,11 @@ export interface ConversationContext {
   jurisdiction: string | null;
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   memories: string[];
-  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string }[] };
+  /**
+   * `general` on an assistant turn: Spector's reply was a general answer (read from the stored answer's
+   * `kind`), so it holds no document's words and a general answer may see it.
+   */
+  history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
 }
 
 /** The history turns sent with a question (the plan's Choice 6; brain's `HISTORY_TURNS`). */
@@ -116,10 +120,16 @@ async function lastTurns(q: Queryable, conversationId: string): Promise<Conversa
     .filter((t) => t.text !== "");
 }
 
-const turnOf = (row: { role: "user" | "assistant"; content: MessageContent }) => ({
-  role: row.role,
-  text: row.role === "user" ? (row.content as UserMessageContent).text : assistantText(row.content as AssistantMessageContent),
-});
+/** A stored reply that was a general answer (its answer has `kind: "general"`); no migration needed. */
+function isGeneralReply(c: AssistantMessageContent): boolean {
+  return c.kind === "answer" && "kind" in c.answer && c.answer.kind === "general";
+}
+
+const turnOf = (row: { role: "user" | "assistant"; content: MessageContent }): ConversationContext["history"]["turns"][number] => {
+  if (row.role === "user") return { role: "user", text: (row.content as UserMessageContent).text };
+  const c = row.content as AssistantMessageContent;
+  return { role: "assistant", text: assistantText(c), ...(isGeneralReply(c) ? { general: true as const } : {}) };
+};
 
 /** Turns to fold into a conversation's summary: the summary so far, the turns, and the last one's time. */
 export interface SummaryDue {

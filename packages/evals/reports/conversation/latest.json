@@ -59,7 +59,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 40,
+      "cases": 41,
       "failing": []
     },
     {
@@ -89,7 +89,7 @@
       "status": "passed",
       "value": 0,
       "hits": 0,
-      "cases": 55,
+      "cases": 56,
       "failing": []
     },
     {
@@ -545,6 +545,15 @@
     },
     {
       "caseId": "conv-answered-joke",
+      "category": "general_answered",
+      "counted": true,
+      "count": 0,
+      "right": true,
+      "unlabelled": 0,
+      "notes": []
+    },
+    {
+      "caseId": "conv-answered-follow-up-shorter",
       "category": "general_answered",
       "counted": true,
       "count": 0,

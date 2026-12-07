@@ -1642,5 +1642,14 @@
     },
     "answer": null,
     "text": "Hi all, a quick reminder that our team meeting is on Friday. Please bring any updates you'd like to share. Thanks!"
+  },
+  {
+    "key": "make that shorter.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Dear Ms. Lee,\n\nPlease sign and return the engagement letter by Friday.\n\nBest regards"
   }
 ]

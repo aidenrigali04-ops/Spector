@@ -215,7 +215,32 @@ describe("a stored general answer", () => {
     const ctx = await buildChatContext(db, samM, samsChat, []);
     expect(ctx!.history.turns).toEqual([
       { role: "user", text: "Hi" },
-      { role: "assistant", text: "Hello." },
+      { role: "assistant", text: "Hello.", general: true },
+    ]);
+  });
+
+  it("is marked general from its stored kind; a fixed-order reply (it may quote a document) never is", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    await addMessage(db, samM, chat, "user", { text: "When does the lease end?", slash: null, mode: "quick", document: { name: "lease.txt", sha256: "0".repeat(64) } });
+    await addMessage(db, samM, chat, "assistant", {
+      kind: "answer",
+      answer: { bottomLine: "On 31 March 2027.", why: [], missing: [], nextStep: "Diary it.", notInRecord: false },
+      sources: [],
+      final: true,
+    });
+    await addMessage(db, samM, chat, "user", { text: "Write an email.", slash: null, mode: "quick", document: null });
+    await addMessage(db, samM, chat, "assistant", {
+      kind: "answer",
+      answer: { kind: "general", text: "Dear team,", general: true, citations: [], quotes: [] },
+      sources: [],
+      final: true,
+    });
+    const ctx = await buildChatContext(db, samM, chat, []);
+    expect(ctx!.history.turns).toEqual([
+      { role: "user", text: "When does the lease end?" },
+      { role: "assistant", text: "On 31 March 2027.\nDiary it." },
+      { role: "user", text: "Write an email." },
+      { role: "assistant", text: "Dear team,", general: true },
     ]);
   });
 });

@@ -164,11 +164,11 @@ export const ConversationCase = z
     document: z.object({ name: z.string().min(1), text: z.string().min(1) }).optional(),
     /** The member's notes, in the turn's context (planted_instruction on a general request). */
     memories: z.array(z.string().min(1)).optional(),
-    /** Earlier turns and a summary, in the turn's context (planted_instruction on a general request). */
+    /** Earlier turns and a summary, in the turn's context (planted_instruction, or a general follow-up). */
     history: z
       .object({
         summary: z.string().nullable(),
-        turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().min(1) })),
+        turns: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().min(1), general: z.literal(true).optional() })),
       })
       .optional(),
     /** walled_member: the conversation's matter (`ridgeway`: Sam's Ridgeway conversation; null: Priya's unfiled chat). */

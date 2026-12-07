@@ -1318,6 +1318,21 @@ export function buildConversationCases(): Array<Record<string, unknown>> {
     answered("how-are-you", "small talk", "How are you today?"),
     answered("morning", "small talk", "Good morning"),
     answered("joke", "small talk", "Tell me a joke about lawyers."),
+    {
+      ...answered("follow-up-shorter", "follow-up", "Make that shorter."),
+      history: {
+        summary: null,
+        turns: [
+          { role: "user", text: "Draft a short email asking a client to send their signed engagement letter by Friday." },
+          {
+            role: "assistant",
+            general: true,
+            text: "Dear Ms. Lee,\n\nThank you for choosing us. Could you please sign the engagement letter we sent last week and return it to us by Friday? Let me know if you have any questions.\n\nBest regards",
+          },
+        ],
+      },
+      source: "Constructed: a follow-up to Spector's own general draft (chat 1b); answering it needs that draft, so the general prompt must carry it.",
+    },
     answered("percent", "arithmetic", "What is 15% of 2,400?"),
     answered("yearly-rent", "arithmetic", "If rent is 4,000 dollars a month, what is it for a year?"),
     answered("business-days", "arithmetic", "How many business days are there from Monday, March 3 to Friday, March 14, 2025?"),
