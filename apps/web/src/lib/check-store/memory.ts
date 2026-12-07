@@ -41,5 +41,11 @@ export function memoryCheckStore(): CheckStore {
       }
       return moved;
     },
+    async delete(id) {
+      return rows.delete(id);
+    },
+    async listFinishedBefore(iso) {
+      return [...rows.values()].filter((r) => r.state !== "running" && (r.finishedAt ?? r.startedAt) < iso).map((r) => r.id);
+    },
   };
 }

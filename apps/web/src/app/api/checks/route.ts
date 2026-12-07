@@ -6,6 +6,7 @@ import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
 import { checkStoreFromEnv, type CheckStore } from "@/lib/check-store";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
+import { purgeExpiredFromEnv } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
@@ -85,6 +86,8 @@ export async function POST(request: Request) {
       },
     ]);
     await recordStart({ id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+    // Finished checks past the retention window go, at most once an hour; never fails the start.
+    await purgeExpiredFromEnv(process.env);
     return Response.json({ runId: run.runId });
   } catch (err) {
     return error(500, publicErrorMessage(err));
@@ -125,6 +128,9 @@ export async function GET(request: Request) {
 
   // A visitor with no visitor cookie yet has no checks.
   if (viewer === null) return Response.json({ checks: [] });
+
+  // Finished checks past the retention window go before the list is read, at most once an hour.
+  await purgeExpiredFromEnv(process.env);
 
   const raw = new URL(request.url).searchParams.get("limit");
   const limit = listLimit(raw === null ? undefined : Number(raw));

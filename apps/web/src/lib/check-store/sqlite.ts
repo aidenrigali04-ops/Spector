@@ -90,6 +90,8 @@ export function sqliteCheckStore(file: string): CheckStore {
   const settleGone = db.prepare(
     "update checks set state = ?, finished_at = null, counts_json = ?, summary = ? where id = ? and state = 'running'",
   );
+  const remove = db.prepare("delete from checks where id = ?");
+  const endedBefore = db.prepare("select id from checks where state <> 'running' and coalesce(finished_at, started_at) < ?");
   const reownAll = db.prepare("update checks set owner_id = ? where owner_id = ?");
 
   return {
@@ -120,6 +122,12 @@ export function sqliteCheckStore(file: string): CheckStore {
     async reown(from, to) {
       assertReownable(from, to);
       return Number(reownAll.run(to, from).changes);
+    },
+    async delete(id) {
+      return Number(remove.run(id).changes) > 0;
+    },
+    async listFinishedBefore(iso) {
+      return (endedBefore.all(iso) as Array<{ id: string }>).map((r) => r.id);
     },
   };
 }

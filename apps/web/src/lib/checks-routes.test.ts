@@ -52,13 +52,15 @@ vi.mock("@/lib/check-store", async (importActual) => {
             list: (...a: Parameters<typeof store.list>) => store.list(...a),
             settle: (id: string, s: Parameters<typeof store.settle>[1]) => store.settle(id, s),
             reown: (from: string, to: string) => store.reown(from, to),
+            delete: (id: string) => store.delete(id),
+            listFinishedBefore: (iso: string) => store.listFinishedBefore(iso),
           },
   };
 });
 
 const { POST, GET: LIST } = await import("@/app/api/checks/route");
 const { GET } = await import("@/app/api/checks/[runId]/stream/route");
-const { GET: ONE } = await import("@/app/api/checks/[runId]/route");
+const { GET: ONE, DELETE: REMOVE } = await import("@/app/api/checks/[runId]/route");
 
 const post = () =>
   POST(
@@ -359,5 +361,187 @@ describe("members see only their own checks (firm database on)", () => {
     }
     foundation = false;
     expect(await (await list()).text()).not.toContain("ownerId");
+  });
+});
+
+describe("deleting a check", () => {
+  const remove = (runId: string) =>
+    REMOVE(new Request(`http://localhost/api/checks/${runId}`, { method: "DELETE" }), { params: Promise.resolve({ runId }) } as never);
+  const zero = { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
+
+  /** A world that has every run, finished unless `status` says otherwise; `deleted` records the data removals. */
+  const deleted: string[] = [];
+  function world(status = "completed", outcome: string = "deleted") {
+    deleted.length = 0;
+    getRun.mockImplementation((id: string) => ({
+      exists: Promise.resolve(true),
+      status: Promise.resolve(status),
+      delete: async () => {
+        deleted.push(id);
+        return { outcome };
+      },
+    }));
+  }
+  async function add(id: string, ownerId: string | null, startedAt = new Date().toISOString(), settled = true) {
+    await store.add({ id, documentName: `${id}.pdf`, pasted: false, mode: "quick", startedAt, ownerId });
+    if (settled) await store.settle(id, { state: "finished", finishedAt: startedAt, counts: zero, summary: "" });
+  }
+
+  it("is refused where the other check routes are: production with no durable counter, and checks off", async () => {
+    world();
+    await add("wrun_1", null);
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("SPECTOR_CHECKS_ENABLED", "true");
+    vi.stubEnv("SPECTOR_VERIFY_URL", "http://127.0.0.1:8787");
+    expect((await remove("wrun_1")).status).toBe(404);
+    vi.unstubAllEnvs();
+    vi.stubEnv("SPECTOR_CHECKS_ENABLED", "false");
+    expect((await remove("wrun_1")).status).toBe(404);
+    expect(deleted).toEqual([]);
+    expect(await store.get("wrun_1")).not.toBeNull();
+  });
+
+  it("answers 204 for a finished check, removing its run data and its row", async () => {
+    checksOn();
+    world();
+    await add("wrun_1", null);
+    const res = await remove("wrun_1");
+    expect(res.status).toBe(204);
+    expect(await res.text()).toBe("");
+    expect(deleted).toEqual(["wrun_1"]);
+    expect(await store.get("wrun_1")).toBeNull();
+    expect((await one("wrun_1")).status).toBe(404);
+  });
+
+  it("answers 404 for an unknown id, and for an id that isn't one", async () => {
+    checksOn();
+    world();
+    const res = await remove("wrun_nope");
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "This check wasn't found." });
+    expect((await remove("bad id!")).status).toBe(404);
+    expect(deleted).toEqual([]);
+  });
+
+  it("answers 409 for a running check and removes nothing", async () => {
+    checksOn();
+    world("running");
+    await add("wrun_r", null, new Date().toISOString(), false);
+    const res = await remove("wrun_r");
+    expect(res.status).toBe(409);
+    expect(deleted).toEqual([]);
+    expect(await store.get("wrun_r")).not.toBeNull();
+  });
+
+  it("keeps the row and says so when the run's data can't be removed", async () => {
+    checksOn();
+    world("completed", "failed");
+    await add("wrun_1", null);
+    const res = await remove("wrun_1");
+    expect(res.status).toBe(503);
+    expect(await store.get("wrun_1")).not.toBeNull();
+    expect(JSON.stringify(await res.json())).not.toMatch(/anthropic|claude|openai|gpt/i);
+  });
+
+  async function seed() {
+    vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
+    checksOn();
+    foundation = true;
+    world();
+    await add("wrun_dana", DANA.userId);
+    await add("wrun_priya", PRIYA.userId);
+    await add("wrun_old", null);
+  }
+
+  it("a visitor cannot delete a member's or an ownerless check: it reads exactly like an unknown id", async () => {
+    await seed();
+    // No cookie yet.
+    const missing = await remove("wrun_nope");
+    for (const id of ["wrun_dana", "wrun_old"]) {
+      const res = await remove(id);
+      expect(res.status).toBe(missing.status);
+      expect(await res.json()).toEqual(await missing.clone().json());
+    }
+    // A visitor with a cookie and a check of their own.
+    start.mockResolvedValue({ runId: "wrun_v1" });
+    await post();
+    for (const id of ["wrun_dana", "wrun_priya", "wrun_old"]) {
+      const res = await remove(id);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "This check wasn't found." });
+      expect(await store.get(id)).not.toBeNull();
+    }
+    expect(deleted).toEqual([]);
+    // Their own check, once it has finished, goes.
+    await store.settle("wrun_v1", { state: "finished", finishedAt: new Date().toISOString(), counts: zero, summary: "" });
+    expect((await remove("wrun_v1")).status).toBe(204);
+    expect(deleted).toEqual(["wrun_v1"]);
+  });
+
+  it("a member cannot delete another member's check, or a visitor's; the firm's owner may delete ownerless ones", async () => {
+    await seed();
+    start.mockResolvedValue({ runId: "wrun_v1" });
+    await post();
+    const visitorCookie = jar.get("spector_visitor")!;
+    await store.settle("wrun_v1", { state: "finished", finishedAt: new Date().toISOString(), counts: zero, summary: "" });
+
+    member = PRIYA;
+    jar.set("spector_visitor", visitorCookie);
+    const missing = await remove("wrun_nope");
+    for (const id of ["wrun_dana", "wrun_v1", "wrun_old"]) {
+      const res = await remove(id);
+      expect(res.status).toBe(missing.status);
+      expect(await res.json()).toEqual(await missing.clone().json());
+      expect(await store.get(id)).not.toBeNull();
+    }
+    expect(deleted).toEqual([]);
+
+    expect((await remove("wrun_priya")).status).toBe(204);
+    member = DANA;
+    expect((await remove("wrun_old")).status).toBe(204);
+    expect(await store.get("wrun_v1")).not.toBeNull();
+    expect(deleted).toEqual(["wrun_priya", "wrun_old"]);
+  });
+});
+
+describe("retention on the routes", () => {
+  const zero = { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
+  const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+  async function aged() {
+    const removed: string[] = [];
+    getRun.mockImplementation((id: string) => ({
+      exists: Promise.resolve(true),
+      status: Promise.resolve("running"),
+      delete: async () => {
+        removed.push(id);
+        return { outcome: "deleted" };
+      },
+    }));
+    for (const [id, days] of [["wrun_31", 31], ["wrun_29", 29]] as const) {
+      await store.add({ id, documentName: `${id}.pdf`, pasted: false, mode: "quick", startedAt: daysAgo(days), ownerId: null });
+      await store.settle(id, { state: "finished", finishedAt: daysAgo(days), counts: zero, summary: "" });
+    }
+    return removed;
+  }
+
+  it("listing History deletes a finished check older than 30 days and keeps a younger one", async () => {
+    checksOn();
+    const removed = await aged();
+    const ids = ((await (await list()).json()) as { checks: Array<{ id: string }> }).checks.map((c) => c.id);
+    expect(ids).toEqual(["wrun_29"]);
+    expect(removed).toEqual(["wrun_31"]);
+    expect(await store.get("wrun_31")).toBeNull();
+  });
+
+  it("starting a check purges too, and SPECTOR_RETENTION_DAYS moves the window", async () => {
+    checksOn();
+    vi.stubEnv("SPECTOR_RETENTION_DAYS", "7");
+    const removed = await aged();
+    start.mockResolvedValue({ runId: "wrun_new" });
+    expect((await post()).status).toBe(200);
+    expect(removed.sort()).toEqual(["wrun_29", "wrun_31"]);
+    expect(await store.get("wrun_new")).not.toBeNull();
   });
 });

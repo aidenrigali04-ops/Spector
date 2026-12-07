@@ -152,6 +152,37 @@ describe.each(impls)("%s check store", (_name, make) => {
   });
 });
 
+describe.each(impls)("%s check store, delete and retention reads", (_name, make) => {
+  const done = (over: Partial<Settlement> = {}): Settlement => ({ ...settlement, ...over });
+
+  it("deletes a check and says whether it was there", async () => {
+    const store = make();
+    await store.add(check("wrun_d", "2026-12-06T10:00:00.000Z"));
+    expect(await store.delete("wrun_d")).toBe(true);
+    expect(await store.get("wrun_d")).toBeNull();
+    expect(await store.list()).toEqual([]);
+    expect(await store.delete("wrun_d")).toBe(false);
+    expect(await store.delete("wrun_never")).toBe(false);
+  });
+
+  it("lists finished, stopped and gone checks older than a time, never a running one, whoever owns them", async () => {
+    const store = make();
+    await store.add(check("wrun_old_fin", "2026-10-01T10:00:00.000Z", "u-dana"));
+    await store.settle("wrun_old_fin", done({ finishedAt: "2026-10-01T10:05:00.000Z" }));
+    await store.add(check("wrun_old_stop", "2026-10-02T10:00:00.000Z", "visitor:abc"));
+    await store.settle("wrun_old_stop", done({ state: "stopped", finishedAt: "2026-10-02T10:05:00.000Z" }));
+    await store.add(check("wrun_old_gone", "2026-10-03T10:00:00.000Z"));
+    await store.settle("wrun_old_gone", { state: "not_finished", finishedAt: null, counts: counts(), summary: "", gone: true });
+    await store.add(check("wrun_old_running", "2026-09-01T10:00:00.000Z"));
+    await store.add(check("wrun_new_fin", "2026-12-05T10:00:00.000Z"));
+    await store.settle("wrun_new_fin", done({ finishedAt: "2026-12-05T10:05:00.000Z" }));
+
+    const ids = await store.listFinishedBefore("2026-11-01T00:00:00.000Z");
+    expect([...ids].sort()).toEqual(["wrun_old_fin", "wrun_old_gone", "wrun_old_stop"]);
+    expect(await store.listFinishedBefore("2026-09-01T00:00:00.000Z")).toEqual([]);
+  });
+});
+
 describe.each(impls)("%s check store, a run that went missing", (_name, make) => {
   const gone: Settlement = { state: "not_finished", finishedAt: null, counts: counts(), summary: "", gone: true };
 
