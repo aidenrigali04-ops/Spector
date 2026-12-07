@@ -41,7 +41,9 @@ import { STATUS_WORD } from "./record-parts";
  * Create client, as HubSpot's create panel, with the check a firm runs before taking anyone on: as
  * the name is typed, Specter lists the clients, former clients and parties that share a word with
  * it. Hits don't block saving; the lawyer decides, and the database keeps the search it ran on the
- * saved name in the audit log as evidence. Saved, the client opens beside the list.
+ * saved name in the audit log as evidence. The lawyer sees the check before the client exists: sent
+ * before the name's check is back, the form runs it at once and saves only if it's clear. Saved,
+ * the client opens beside the list.
  */
 
 /** How long typing has to pause before the name is checked. */
@@ -142,6 +144,9 @@ function CreateClientForm({
   const [practice, setPractice] = useState("");
   const [errors, setErrors] = useState<Partial<Record<CreateClientField, string>>>({});
   const [failed, setFailed] = useState<string | null>(null);
+  const search = useConflictSearch(name);
+  /** The check that stopped a save: hits, or a check that didn't run, not yet seen when it was sent. */
+  const [stoppedOn, setStoppedOn] = useState<Found | null>(null);
   const fields = useRef(new Map<CreateClientField, HTMLInputElement>());
   /** The new client's id, made on the first try and kept for retries, so one form makes one client. */
   const key = useRef<string | null>(null);
@@ -171,8 +176,15 @@ function CreateClientForm({
     busy.current = true;
     onSaving(true);
     setFailed(null);
-    key.current ??= crypto.randomUUID();
     try {
+      // Sent before the name's check was on screen (Enter pressed as it was typed): check it now,
+      // and save only if it's clear. Hits, or a check that didn't run, wait for Create client again.
+      if (search.q.length >= 2 && !search.current) {
+        const checked = await search.now();
+        if (!checked) return; // The name changed, or the sheet closed, while it was checked.
+        if ("failed" in checked || checked.hits.length) return setStoppedOn(checked);
+      }
+      key.current ??= crypto.randomUUID();
       const result = await createClient({
         id: key.current,
         kind,
@@ -223,7 +235,7 @@ function CreateClientForm({
             />
           )}
         </Field>
-        <ConflictCheck name={name} />
+        <ConflictCheck search={search} stopped={stoppedOn !== null && stoppedOn === search.current} />
       </div>
 
       <Field label="Email" optional error={errors.email}>
@@ -321,48 +333,76 @@ function Choice({ label, children }: { label: string; children: React.ReactNode 
 
 type Found = { q: string; hits: ConflictHit[] } | { q: string; failed: true };
 
-/** Checks the name once typing pauses; a newer name cancels the check still on its way. */
+/** Asks which clients, former clients and parties share a word with the name. Null if cancelled. */
+async function searchConflicts(q: string, signal: AbortSignal): Promise<Found | null> {
+  try {
+    const res = await fetch("/api/crm/conflicts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ q }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`The conflict search answered ${res.status}`);
+    const { hits } = (await res.json()) as { hits: ConflictHit[] };
+    return { q, hits };
+  } catch {
+    return signal.aborted ? null : { q, failed: true };
+  }
+}
+
+/**
+ * Checks the name once typing pauses; a newer name cancels the check still on its way. `now` skips
+ * the pause, for a form sent before it's over.
+ */
 function useConflictSearch(text: string) {
   const q = text.trim();
   const [found, setFound] = useState<Found | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** The check of the name as it stands, so `now` can start it early or join it on its way. */
+  const pending = useRef<{ q: string; run: () => Promise<Found | null> } | null>(null);
 
   useEffect(() => {
     if (q.length < 2) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      fetch("/api/crm/conflicts", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ q }),
-        signal: controller.signal,
-      })
-        .then(async (res) => {
-          if (!res.ok) throw new Error(`The conflict search answered ${res.status}`);
-          const { hits } = (await res.json()) as { hits: ConflictHit[] };
-          setFound({ q, hits });
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) setFound({ q, failed: true });
-        });
-    }, DEBOUNCE_MS);
+    let request: Promise<Found | null> | undefined;
+    const run = () =>
+      (request ??= searchConflicts(q, controller.signal).then((result) => {
+        if (result && !controller.signal.aborted) setFound(result);
+        return result;
+      }));
+    const timer = window.setTimeout(() => void run(), DEBOUNCE_MS);
+    pending.current = { q, run };
     return () => {
       window.clearTimeout(timer);
       controller.abort();
+      pending.current = null;
     };
   }, [q, attempt]);
 
+  /** The name's check, once it's back. */
+  const current = found?.q === q ? found : null;
+  /** The name's check without the pause: the one already back, or the one on its way. */
+  const now = (): Promise<Found | null> => {
+    if (current) return Promise.resolve(current);
+    return pending.current?.q === q ? pending.current.run() : Promise.resolve(null);
+  };
   const retry = () => {
     setFound(null);
     setAttempt((n) => n + 1);
   };
-  return { q, found, retry };
+  return { q, found, current, now, retry };
 }
 
-function ConflictCheck({ name }: { name: string }) {
-  const { q, found, retry } = useConflictSearch(name);
+function ConflictCheck({
+  search,
+  stopped,
+}: {
+  search: ReturnType<typeof useConflictSearch>;
+  /** A save waits on this check: say so beside it. */
+  stopped: boolean;
+}) {
+  const { q, found, current, retry } = search;
   const id = useId();
-  const current = found?.q === q ? found : null;
   // While a newer name is checked, the last list stays, dimmed, rather than flickering away.
   const shown = current ?? (found && "hits" in found ? found : null);
   const checking = q.length >= 2 && !current;
@@ -389,13 +429,18 @@ function ConflictCheck({ name }: { name: string }) {
             Type the name to check it against your clients, former clients and parties.
           </p>
         ) : current && "failed" in current ? (
-          <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-warn">
-            <TriangleAlert aria-hidden className="size-4 shrink-0" />
-            The conflict check didn&apos;t run.
-            <Button variant="link" size="sm" onClick={retry}>
-              Try again
-            </Button>
-          </p>
+          <>
+            <p role="status" className="flex flex-wrap items-center gap-x-2 text-sm text-warn">
+              <TriangleAlert aria-hidden className="size-4 shrink-0" />
+              The conflict check didn&apos;t run.
+              <Button variant="link" size="sm" onClick={retry}>
+                Try again
+              </Button>
+            </p>
+            {stopped ? (
+              <NotSaved>Not saved yet. Try the check again, or press Create client to save anyway.</NotSaved>
+            ) : null}
+          </>
         ) : shown && "hits" in shown ? (
           <div
             className={clsx(
@@ -426,15 +471,28 @@ function ConflictCheck({ name }: { name: string }) {
                 ))}
               </ul>
             ) : null}
-            <p className="mt-2 text-xs text-muted">
-              Creating the client keeps this check in the audit log.
-            </p>
+            {stopped ? (
+              <NotSaved>Not saved yet. Review the possible conflicts, then press Create client to save.</NotSaved>
+            ) : (
+              <p className="mt-2 text-xs text-muted">
+                Creating the client keeps this check in the audit log.
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-muted">Checking the name…</p>
         )}
       </div>
     </section>
+  );
+}
+
+/** Why Create client didn't save, said as it happens: the person sent it expecting a client. */
+function NotSaved({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="alert" className="mt-2 text-sm font-medium text-ink">
+      {children}
+    </p>
   );
 }
 

@@ -7,7 +7,7 @@ import { AUTH_STATE, auditEventsFor, clientsNamed, deleteClientsNamed, expectAcc
  * lawyer decides; the search on the name that was saved goes into the audit log as evidence.
  */
 
-const NEW_CLIENTS = ["Bluefin Cafe", "Harbor Light Bakery"];
+const NEW_CLIENTS = ["Bluefin Cafe", "Harbor Light Bakery", "Jones Bakery"];
 
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Create client" });
 const nameField = (page: Page) => sheet(page).getByRole("textbox", { name: "Name" });
@@ -76,6 +76,60 @@ test.describe("Create client, as Rachel Lee", () => {
     ]);
   });
 
+  test("a name sent before its check is on screen waits for the check, and stops on what it finds", async ({ page }) => {
+    await openCreate(page);
+    await nameField(page).fill("Jones Bakery");
+    await nameField(page).press("Enter");
+
+    await expect(hit(page, "Robert Jones", "Adverse party on Smith v. Jones (1030.003)")).toBeVisible();
+    await expect(conflicts(page)).toContainText("Not saved yet");
+    await expect(sheet(page)).toBeVisible();
+    expect(await clientsNamed("Jones Bakery")).toEqual([]);
+
+    // Seen, it's the lawyer's call: Create client again saves it, with the search as evidence.
+    await nameField(page).press("Enter");
+    await expect(toast(page, "Client created")).toBeVisible();
+    const created = await clientsNamed("Jones Bakery");
+    expect(created).toHaveLength(1);
+    const [event] = await auditEventsFor(created[0]!.id);
+    expect(event?.details).toMatchObject({
+      conflict_check: {
+        query: "Jones Bakery",
+        hits: expect.arrayContaining([expect.objectContaining({ name: "Robert Jones", role: "adverse_party" })]),
+      },
+    });
+  });
+
+  test("a clear name sent before its check is back saves at once", async ({ page }) => {
+    await openCreate(page);
+    await nameField(page).fill("Bluefin Cafe");
+    await nameField(page).press("Enter");
+
+    await expect(toast(page, "Client created")).toBeVisible();
+    expect(await clientsNamed("Bluefin Cafe")).toHaveLength(1);
+  });
+
+  test("a check that didn't run stops the save until Create client is pressed again", async ({ page }) => {
+    await page.route("**/api/crm/conflicts", (route) => route.fulfill({ status: 503 }));
+    await openCreate(page);
+    await nameField(page).fill("Bluefin Cafe");
+    await nameField(page).press("Enter");
+
+    await expect(conflicts(page)).toContainText("The conflict check didn't run.");
+    await expect(conflicts(page).getByRole("alert")).toHaveText(
+      "Not saved yet. Try the check again, or press Create client to save anyway.",
+    );
+    expect(await clientsNamed("Bluefin Cafe")).toEqual([]);
+
+    // Saved anyway, the database runs the search itself and keeps it as evidence.
+    await nameField(page).press("Enter");
+    await expect(toast(page, "Client created")).toBeVisible();
+    const created = await clientsNamed("Bluefin Cafe");
+    expect(await auditEventsFor(created[0]!.id)).toEqual([
+      { action: "client.created", details: { conflict_check: { query: "Bluefin Cafe", hits: [] } } },
+    ]);
+  });
+
   test("works by keyboard alone, and Esc leaves without saving", async ({ page }) => {
     await gotoClients(page);
     const open = page.getByRole("button", { name: "Create client" });
@@ -99,6 +153,8 @@ test.describe("Create client, as Rachel Lee", () => {
     // The conflict check isn't a stop on the way; the next field says it can be left empty.
     await page.keyboard.press("Tab");
     await expect(sheet(page).getByRole("textbox", { name: "Email Optional", exact: true })).toBeFocused();
+    // Its hits on screen, Enter saves: the lawyer has seen them.
+    await expect(conflicts(page).getByRole("status")).toContainText("possible conflicts");
     await page.keyboard.press("Enter");
     await expect(toast(page, "Client created")).toBeVisible();
     expect(await clientsNamed("Harbor Light Bakery")).toHaveLength(1);
