@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
+import { claimDeadFile } from "../src/lock";
 
 /**
  * The start-up lock is one atomic step: several servers starting in the same instant (separate processes,
@@ -46,4 +47,22 @@ describe("acquireLock across processes", () => {
     const outs = await race(lockPath);
     expect(outs).toEqual(["won", ...Array(CONTENDERS - 1).fill("refused")].sort());
   }, 30_000);
+});
+
+describe("claimDeadFile", () => {
+  it("only one of two claims on the same dead takeover succeeds", () => {
+    const path = `${lockPathInTemp()}.takeover`;
+    writeFileSync(path, "2147483646");
+    expect(claimDeadFile(path, 2147483646)).toBe(true);
+    expect(claimDeadFile(path, 2147483646)).toBe(false);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("a fresh takeover that replaced the dead one is put back, not removed", () => {
+    const path = `${lockPathInTemp()}.takeover`;
+    writeFileSync(path, String(process.pid));
+    expect(claimDeadFile(path, 2147483646)).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(String(process.pid));
+    expect(readdirSync(dirname(path))).toEqual([basename(path)]);
+  });
 });

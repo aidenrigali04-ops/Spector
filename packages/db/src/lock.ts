@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 /** True when a process with this pid is running (a pid we may not signal is running too). */
@@ -56,6 +56,34 @@ function createExclusive(path: string): boolean {
   }
 }
 
+/**
+ * Claims and removes `path`, a lock file whose holder `deadPid` has gone. The file is first renamed to a
+ * name of our own, an atomic step only one contender can win for a given file, and only then inspected:
+ * if it held `deadPid` it is removed; if it was a fresh lock that replaced the dead one in the meantime, it
+ * is put back (unless yet another lock has appeared, in which case that one stands). True when we removed it.
+ */
+export function claimDeadFile(path: string, deadPid: number): boolean {
+  const claimed = `${path}.dead.${process.pid}.${randomUUID()}`;
+  try {
+    renameSync(path, claimed);
+  } catch (err) {
+    if (code(err) === "ENOENT") return false;
+    throw err;
+  }
+  if (heldBy(claimed) === deadPid) {
+    removeIfThere(claimed);
+    return true;
+  }
+  try {
+    linkSync(claimed, path);
+  } catch (err) {
+    if (code(err) !== "EEXIST") throw err;
+  } finally {
+    removeIfThere(claimed);
+  }
+  return false;
+}
+
 const ATTEMPTS = 200;
 
 /**
@@ -91,7 +119,7 @@ export function acquireLock(lockPath: string): () => void {
       }
     } else {
       const other = heldBy(takeover);
-      if (other !== null && !alive(other)) removeIfThere(takeover);
+      if (other !== null && !alive(other)) claimDeadFile(takeover, other);
       else pause(5);
     }
   }
