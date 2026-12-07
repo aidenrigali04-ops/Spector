@@ -1,8 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
+import { FIXED_ROLES } from "../profiles";
 import type { SpendLedger } from "../spend/ledger";
 import { estimateInputTokens, meteredCall } from "../spend/meter";
-import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import { BrainError, statusText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
 
@@ -119,4 +120,34 @@ export function resolveModelId(model: string): string {
   const value = process.env[name];
   if (!value) throw new BrainError(`${name} is not set`, "config");
   return value;
+}
+
+/**
+ * The evals preflight's credential check, unbilled: `models.list` and `models.get` read model metadata and
+ * generate nothing. It checks the key is accepted and the auditor model (GEMINI_AUDITOR_MODEL) is available to
+ * it. The answer names no key and no model id.
+ */
+export async function checkGeminiAccess(
+  opts: { env?: Record<string, string | undefined>; client?: Pick<GoogleGenAI, "models"> } = {},
+): Promise<AccessCheck> {
+  const env = opts.env ?? process.env;
+  const key = env.GEMINI_API_KEY?.trim();
+  if (!opts.client && !key) return { ok: false, detail: "the API key is not set" };
+  const ref = FIXED_ROLES.auditor.model;
+  const model = ref.startsWith("env:") ? env[ref.slice(4)]?.trim() : ref;
+  if (!model) return { ok: false, detail: "the auditor model id is not set" };
+  const c = opts.client ?? createGeminiClient(key ? { apiKey: key } : {});
+  const list = c.models.list.bind(c.models);
+  const get = c.models.get.bind(c.models);
+  try {
+    await list({ config: { pageSize: 1 } });
+  } catch (err) {
+    return { ok: false, detail: `the key was not accepted (${statusText(err)})` };
+  }
+  try {
+    await get({ model });
+  } catch (err) {
+    return { ok: false, detail: `the key is accepted, but the auditor model is not available to it (${statusText(err)})` };
+  }
+  return { ok: true, detail: "the key is accepted; the auditor model is available" };
 }

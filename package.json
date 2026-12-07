@@ -13,6 +13,7 @@
     "test": "turbo run test",
     "evals": "pnpm --filter @spector/evals run evals",
     "evals:live": "pnpm --filter @spector/evals run evals:live",
+    "evals:preflight": "pnpm --filter @spector/evals run evals:preflight",
     "spend:status": "pnpm --filter @spector/evals run spend:status",
     "spend:reset": "pnpm --filter @spector/evals run spend:reset",
     "spend:set-cap": "pnpm --filter @spector/evals run spend:set-cap",

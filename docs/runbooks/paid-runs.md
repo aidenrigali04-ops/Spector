@@ -71,6 +71,69 @@ A live eval run also needs:
 
 The cap stops the run if the real cost runs higher than the estimate.
 
+## A live eval run, in order
+
+The runner reads keys only from its own environment (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`,
+`GEMINI_AUDITOR_MODEL`, `COURTLISTENER_API_TOKEN`, `SPECTOR_SPEND_CAP_USD`). Export them in the shell first;
+nothing loads an env file for you.
+
+1. **Preflight (free).** Makes no billed request:
+
+   ```sh
+   pnpm evals:preflight --sample 20 --balanced
+   ```
+
+   It prints one `PASS`/`FAIL` line each for: both model providers' keys (model-listing endpoints only),
+   CourtListener (a lookup of 347 U.S. 483 with its token), the Caselaw Access Project (the same case), the
+   reader service, the spend ledger (effective cap and what remains), and the sample's high estimate against
+   what remains. No key, token or model id is printed. A live run runs the same checks first and refuses to
+   start if any line fails.
+
+2. **The balanced 20-case run** (only after the owner's yes in chat):
+
+   ```sh
+   EVALS_LIVE_CONFIRMED=yes pnpm evals:live --sample 20 --balanced
+   ```
+
+   `--balanced` takes reviewed cases only, spread as evenly as the data allows across categories and, within
+   a category, across expected outcomes. It is the same 20 for the same `--sample` and `--seed` (default
+   `spector-balanced-1`). The chosen ids and the count per category print before any call. Plain `--sample N`
+   keeps the older hash-ordered sample.
+
+3. **Resume.** A run stopped by the cap, an error or Ctrl-C keeps every finished case. Ctrl-C once stops new
+   cases and lets the ones in flight finish and save; a second Ctrl-C quits at once. To finish the same
+   sample (finished cases are never run, or paid for, again):
+
+   ```sh
+   EVALS_LIVE_CONFIRMED=yes pnpm evals:live --resume <run-id>
+   pnpm evals:preflight --resume <run-id>   # the checks and estimate for what is left
+   ```
+
+   A case stopped part-way is not scored (never a pass, a fail or "uncertain"). What it spent is kept in
+   `unfinished.jsonl` and shown in the report; it runs again on resume.
+
+4. **Where everything is.** `packages/evals/runs/<run-id>/` (git-ignored; the id prints at the start):
+   - `run.json`: the sample and how it was chosen;
+   - `cases.jsonl`: one line per finished case, written as it finishes (each check's result and reason, the
+     deciding check and the stage that decided, tokens and cost per stage from the ledger's settled amounts,
+     timings);
+   - `models.jsonl` and `sources/`: every model answer and source response;
+   - `report.md` and `report.json`: the live report, headed `PARTIAL: N of M cases` until every case has
+     finished. It gives expected against got per case, accuracy per category as "k of n", cost (total, and
+     per case low, median and high), the tie-breaker rate, and the actual cost against the estimate. Stages
+     are named by role, never by provider or model.
+
+   The gate report still goes to `packages/evals/reports/live/partial/` (or `stopped/` after a stop).
+
+5. **Replay a paid run, free.** Re-runs the saved cases from the recorded sources and model answers, with no
+   network calls to sources or models and no ledger:
+
+   ```sh
+   SPECTOR_VERIFY_URL=http://127.0.0.1:8787 pnpm evals --replay <run-id>
+   ```
+
+   It prints how many cases got the same badge as the live run and writes `runs/<run-id>/replay/report.md`.
+
 ## What a stop looks like
 
 - **Evals live runner.**

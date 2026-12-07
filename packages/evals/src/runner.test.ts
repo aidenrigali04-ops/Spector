@@ -331,3 +331,79 @@ describe("estimate scenarios", () => {
     expect(calls(estimateCheckCost(20, "thorough", "low"))).toBe(20);
   });
 });
+
+describe("runCases hooks for saved live runs", () => {
+  const verify = {
+    extract: async () => [],
+    documentText: async () => ({ text: "", kind: "", warnings: [] }),
+    matchQuote: async () => {
+      throw new Error();
+    },
+  };
+  const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
+  const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() };
+  const ok = { data: {} as never, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+
+  it("hands each finished case, its events and timing to onCase, through the wrapped model", async () => {
+    const seen: string[] = [];
+    const wrapped: string[] = [];
+    await runCases([kase({ id: "a" }), kase({ id: "b" })], "live", {
+      verify,
+      live: { model: { generate: async () => ok }, sources },
+      concurrency: 1,
+      wrapModel: (c, inner) => ({
+        generate: (r) => {
+          wrapped.push(c.id);
+          return inner.generate(r);
+        },
+      }),
+      onCase: ({ kase: c, outcome, events, ms }) => {
+        seen.push(`${c.id}:${outcome.actualBadge}:${events.length}:${ms >= 0}`);
+      },
+      run: async (_input, deps) => {
+        await deps.model.generate(req);
+        return [extracted("c0"), badge("c0", "verified")];
+      },
+    });
+    expect(wrapped).toEqual(["a", "b"]);
+    expect(seen).toEqual(["a:verified:2:true", "b:verified:2:true"]);
+  });
+
+  it("never hands a case stopped at the cap to onCase", async () => {
+    const seen: string[] = [];
+    const stopped: string[] = [];
+    await runCases([kase({ id: "a" })], "live", {
+      verify,
+      live: { model: { generate: async () => { throw new SpendCapReached("cap_reached", "x"); } }, sources },
+      stopped,
+      onCase: ({ kase: c }) => {
+        seen.push(c.id);
+      },
+      run: async (_input, deps) => {
+        await deps.model.generate(req);
+        return [];
+      },
+    });
+    expect(seen).toEqual([]);
+    expect(stopped).toHaveLength(1);
+  });
+
+  it("answers fixture-mode models from modelFor when given (a recorded live run replayed)", async () => {
+    const used: string[] = [];
+    await runCases([kase({ id: "a" })], "fixtures", {
+      verify,
+      fixtures: { get: () => undefined, lookupHits: new Map() },
+      modelFor: (c) => ({
+        generate: async () => {
+          used.push(c.id);
+          return ok;
+        },
+      }),
+      run: async (_input, deps) => {
+        await deps.model.generate(req);
+        return [];
+      },
+    });
+    expect(used).toEqual(["a"]);
+  });
+});

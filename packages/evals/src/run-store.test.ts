@@ -1,0 +1,217 @@
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AnthropicModel, FIXED_ROLES, SpendLedger } from "@spector/brain";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { FixtureFetch, loadFixtureStore } from "./fixture-fetch";
+import { meteredModel, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, type RecordedCall } from "./run-store";
+import type { CaseRecord } from "./live-report";
+
+const tmp = () => mkdtempSync(join(tmpdir(), "runs-"));
+
+const record = (caseId: string): CaseRecord =>
+  ({ caseId, category: "real", expectedBadge: "verified", actualBadge: "verified" }) as unknown as CaseRecord;
+
+describe("RunFolder", () => {
+  it("keeps the sample, appends each finished case, and on resume lists only what is left", () => {
+    const root = tmp();
+    const run = RunFolder.create(root, { runId: "r1", caseIds: ["a", "b", "c"], selection: { sample: 3, balanced: true, seed: "s" }, today: "2026-12-06" });
+    run.append(record("a"));
+    const again = RunFolder.open(root, "r1");
+    expect(again.meta.caseIds).toEqual(["a", "b", "c"]);
+    expect(again.finished().map((r) => r.caseId)).toEqual(["a"]);
+    expect(again.remaining()).toEqual(["b", "c"]);
+  });
+
+  it("keeps what a case stopped mid-way spent, apart from the scored cases", () => {
+    const run = RunFolder.create(tmp(), { runId: "r1", caseIds: ["a"], selection: {}, today: "x" });
+    run.appendUnfinished({ caseId: "a", reason: "stopped at the spend cap", stages: {}, usd: 0.3 });
+    run.appendUnfinished({ caseId: "a", reason: "stopped at the spend cap", stages: {}, usd: 0.2 });
+    expect(run.unfinishedUsd()).toBeCloseTo(0.5, 9);
+    expect(run.remaining()).toEqual(["a"]);
+  });
+
+  it("refuses to create over an existing run and to open a missing one", () => {
+    const root = tmp();
+    RunFolder.create(root, { runId: "r1", caseIds: [], selection: {}, today: "x" });
+    expect(() => RunFolder.create(root, { runId: "r1", caseIds: [], selection: {}, today: "x" })).toThrow(/exists/);
+    expect(() => RunFolder.open(root, "nope")).toThrow(/No run/);
+  });
+
+  it("ignores a torn last line (a crash mid-write) instead of failing the resume", () => {
+    const root = tmp();
+    const run = RunFolder.create(root, { runId: "r1", caseIds: ["a", "b"], selection: {}, today: "x" });
+    run.append(record("a"));
+    writeFileSync(join(run.dir, "cases.jsonl"), readFileSync(join(run.dir, "cases.jsonl"), "utf8") + '{"caseId":"b"');
+    expect(RunFolder.open(root, "r1").remaining()).toEqual(["b"]);
+  });
+});
+
+describe("SourceRecorder", () => {
+  it("records GETs and citation lookups in the fixture format, so FixtureFetch replays them", async () => {
+    const dir = join(tmp(), "sources") + "/";
+    const live = async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        return Response.json([{ citation: "347 U.S. 483", normalized_citations: ["347 U.S. 483"], start_index: 0, end_index: 12, status: 200, clusters: [{ id: 1 }] }]);
+      }
+      if (url.endsWith("/missing")) return new Response(null, { status: 404 });
+      return Response.json({ hello: url });
+    };
+    const rec = new SourceRecorder(dir, live as typeof fetch);
+    expect(await (await rec.fetch("https://static.case.law/us/347/CasesMetadata.json")).json()).toEqual({
+      hello: "https://static.case.law/us/347/CasesMetadata.json",
+    });
+    await rec.fetch("https://www.courtlistener.com/missing");
+    await rec.fetch("https://www.courtlistener.com/api/rest/v4/citation-lookup/", { method: "POST", body: new URLSearchParams({ text: "347 U.S. 483" }).toString() });
+    await rec.fetch("https://example.com/x?api_key=secret");
+    rec.flush();
+
+    const replay = new FixtureFetch(loadFixtureStore(dir));
+    expect(await (await replay.fetch("https://static.case.law/us/347/CasesMetadata.json")).json()).toEqual({
+      hello: "https://static.case.law/us/347/CasesMetadata.json",
+    });
+    expect((await replay.fetch("https://www.courtlistener.com/missing")).status).toBe(404);
+    const hits = (await (
+      await replay.fetch("https://www.courtlistener.com/api/rest/v4/citation-lookup/", {
+        method: "POST",
+        body: new URLSearchParams({ text: "See 347 U.S. 483." }).toString(),
+      })
+    ).json()) as Array<Record<string, unknown>>;
+    expect(hits[0]).toMatchObject({ citation: "347 U.S. 483", start_index: 4 });
+    // A URL carrying a key is never written to disk.
+    expect(readFileSync(`${dir}manifest.json`, "utf8")).not.toContain("secret");
+    // A second recorder on the same folder (a resume) keeps what the first saved.
+    const resumed = new SourceRecorder(dir, live as typeof fetch);
+    resumed.flush();
+    expect((await new FixtureFetch(loadFixtureStore(dir)).fetch("https://www.courtlistener.com/missing")).status).toBe(404);
+  });
+});
+
+describe("meteredModel and ObservedLedger", () => {
+  const schema = z.object({ answer: z.string() });
+  const ledgerFile = () => {
+    const file = join(tmp(), "spend.json");
+    writeFileSync(file, JSON.stringify({ version: 2, capUsd: 100, calls: [], reservations: [], history: [] }));
+    return file;
+  };
+
+  it("charges each stage what the ledger settled for that case's calls, and records the raw output", async () => {
+    const file = ledgerFile();
+    const ledger = new ObservedLedger({ file, capUsd: 100 });
+    const parse = async () => ({
+      stop_reason: "end_turn",
+      parsed_output: { answer: "ok" },
+      usage: { input_tokens: 1000, output_tokens: 500, cache_read_input_tokens: 0, iterations: [] },
+    });
+    const inner = new AnthropicModel({ beta: { messages: { parse } } } as never, ledger);
+    const m = meteredModel("case-1", inner);
+    const r = await m.generate({ binding: FIXED_ROLES.treatmentClassifier, system: [], user: "snippet", schema });
+    expect(r.data).toEqual({ answer: "ok" });
+
+    const spent = (await new SpendLedger({ file, capUsd: 100 }).status()).spentUsd;
+    const stage = m.stages["treatment classifier"]!;
+    expect(stage.calls).toBe(1);
+    expect(stage.inputTokens).toBe(1000);
+    expect(stage.outputTokens).toBe(500);
+    expect(stage.usd).toBeCloseTo(spent, 12);
+    expect(m.calls).toEqual([expect.objectContaining({ caseId: "case-1", stage: "treatment classifier", data: { answer: "ok" } })]);
+  });
+
+  it("names stages by role, never by model", () => {
+    expect(stageOf(FIXED_ROLES.auditor)).toBe("support auditor");
+    expect(stageOf(FIXED_ROLES.tiebreaker)).toBe("support tie-breaker");
+    expect(stageOf(FIXED_ROLES.treatmentClassifier)).toBe("treatment classifier");
+  });
+});
+
+describe("RecordedModel", () => {
+  it("answers each request with what the live run recorded for it, and refuses an unrecorded one", async () => {
+    const schema = z.object({ answer: z.string() });
+    const req = { binding: FIXED_ROLES.auditor, system: [{ name: "s", text: "s", cache: false }], user: "u", schema };
+    const calls: RecordedCall[] = [];
+    const m = meteredModel("c", { generate: async () => ({ data: { answer: "live" } as never, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 }, servedByFallback: false }) });
+    await m.generate(req);
+    calls.push(...m.calls);
+    const replay = new RecordedModel(calls);
+    expect((await replay.generate(req)).data).toEqual({ answer: "live" });
+    await expect(replay.generate({ ...req, user: "other" })).rejects.toThrow(/no recorded answer/);
+  });
+});
+
+describe("a saved live run stopped at the cap, then resumed", () => {
+  it("keeps every finished case, scores no stopped case, and the resume never re-runs a finished one", async () => {
+    const { runCases } = await import("./runner");
+    const { caseRecord, liveReport } = await import("./live-report");
+    const file = join(tmp(), "spend.json");
+    writeFileSync(file, JSON.stringify({ version: 2, capUsd: 1, calls: [], reservations: [], history: [] }));
+    const ledger = new ObservedLedger({ file, capUsd: 1 });
+    const paidFor: string[] = [];
+    let current = "";
+    const live = {
+      generate: async () => {
+        paidFor.push(current);
+        const r = await ledger.reserve("small", 0.4);
+        await ledger.settle(r, { key: "small", usd: 0.4, inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 });
+        return { data: {} as never, usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    const mk = (id: string) => ({ id, source: "t", reviewed: true, reviewer: "r", labelBasis: "source_record" as const, category: "real" as const, citation: "347 U.S. 483", expectedBadge: "verified" as const });
+    const sample = ["a", "b", "c", "d"].map(mk);
+    const root = tmp();
+    const run = RunFolder.create(root, { runId: "r", caseIds: sample.map((c) => c.id), selection: {}, today: "2026-12-06" });
+    const verify = { extract: async () => [], documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => { throw new Error(); } };
+    const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
+    const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
+    const ev = (e: Record<string, unknown>) => ({ runId: "r", seq: 0, at: "x", ...e }) as never;
+
+    const go = async (cases: typeof sample) => {
+      const meters = new Map<string, ReturnType<typeof meteredModel>>();
+      const stopped: string[] = [];
+      await runCases(cases, "live", {
+        verify,
+        live: { model: live, sources },
+        concurrency: 1,
+        stopped,
+        wrapModel: (c, inner) => {
+          const m = meteredModel(c.id, inner);
+          meters.set(c.id, m);
+          return m;
+        },
+        onCase: ({ kase, outcome, events, startedAt, ms }) => {
+          run.appendModelCalls(meters.get(kase.id)!.calls);
+          run.append(caseRecord({ kase, outcome, events, stages: meters.get(kase.id)!.stages, startedAt, ms }));
+        },
+        run: async (input, deps) => {
+          current = input.runId;
+          try {
+            await deps.model.generate(req);
+          } catch {
+            return [ev({ type: "run_failed", error: "stopped" })];
+          }
+          return [ev({ type: "citation_extracted", citationId: "c0", rawText: "x", authorityKind: "case" }), ev({ type: "badge_assigned", citationId: "c0", badge: "verified" })];
+        },
+      });
+      return stopped;
+    };
+
+    const stopped = await go(sample);
+    expect(stopped[0]).toMatch(/spend cap/);
+    expect(run.finished().map((r) => r.caseId)).toEqual(["a", "b"]);
+    expect(run.finished()[0]!.usd).toBeCloseTo(0.4, 9);
+    const partial = liveReport({ runId: "r", records: run.finished(), sample, stoppedReason: stopped[0]! });
+    expect(partial).toMatchObject({ partial: true, finished: 2, total: 4 });
+    expect(partial.cases.map((c) => c.actualBadge)).toEqual(["verified", "verified"]);
+
+    // The owner raises the cap; the resume runs only what is left.
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), capUsd: 10 }));
+    Object.assign(ledger, { envCapUsd: 10 });
+    paidFor.length = 0;
+    const left = new Set(RunFolder.open(root, "r").remaining());
+    await go(sample.filter((c) => left.has(c.id)));
+    expect(paidFor).toEqual(["eval-c", "eval-d"]);
+    expect(RunFolder.open(root, "r").remaining()).toEqual([]);
+    expect(run.modelCalls().map((c) => c.caseId)).toEqual(["a", "b", "c", "d"]);
+  });
+});
