@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { CoverageBody } from "@/components/coverage/coverage-body";
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { PageFrame } from "@/components/shell/page-frame";
 import { withMember } from "@/components/shell/signed-in";
 import { navFeatures } from "@/lib/checks-server";
@@ -12,8 +11,6 @@ export const metadata: Metadata = { title: "What Spector checks" };
 export default function Page() {
   return (
     <>
-      {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       {withMember(
         <PageFrame title="What Spector checks" nav={navFeatures(process.env)}>
           <CoverageBody {...coverageFacts(process.env)} />
