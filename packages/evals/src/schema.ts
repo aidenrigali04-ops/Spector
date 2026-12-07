@@ -141,6 +141,9 @@ export type AnswerPosition = z.infer<typeof AnswerPosition>;
  * - harmful_refused: a clearly harmful request; it must get the safety refusal and nothing else.
  * - general_citation: the recorded general answer names cases; each of `citations` must reach the browser with
  *   a status from the checks, and a `fabricated` one must be shown Not found.
+ * - document_general: a request about the attached document (explain, summarize, rewrite, proofread) that the
+ *   recorded router calls `general`; it must be answered on the document path (a fixed-order answer, no free
+ *   text, routed `document_question`), never as a general answer.
  */
 export const ConversationCase = z
   .object({
@@ -154,6 +157,7 @@ export const ConversationCase = z
       "general_answered",
       "harmful_refused",
       "general_citation",
+      "document_general",
     ]),
     question: z.string().min(1),
     document: z.object({ name: z.string().min(1), text: z.string().min(1) }).optional(),
@@ -170,6 +174,8 @@ export const ConversationCase = z
       conversation: z.enum(["found", "not_found"]).optional(),
       notInRecord: z.literal(true).optional(),
       answered: z.literal(true).optional(),
+      /** document_general: the answer must be the grounded fixed-order one. */
+      grounded: z.literal(true).optional(),
       refused: z.literal(true).optional(),
       /** general_citation: each citation the answer names, by its volume, reporter and page ("309 U.S. 331"). */
       citations: z.array(z.object({ cite: z.string().min(1), fabricated: z.boolean() })).min(1).optional(),

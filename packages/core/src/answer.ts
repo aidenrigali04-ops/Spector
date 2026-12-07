@@ -37,15 +37,16 @@ export type Answer = z.infer<typeof Answer>;
 export const Intent = z.enum(["cite_check", "document_question", "case_law_question", "app_question", "general", "out_of_scope"]);
 export type Intent = z.infer<typeof Intent>;
 
-/** A double-quoted passage of a general answer, compared in code with the turn's documents. */
+/** A quotation in a general answer (quotation marks of any style, or a blockquote), compared in code with what the member gave Spector. */
 export const QuotedPassage = z.object({ text: z.string(), found: z.boolean() });
 export type QuotedPassage = z.infer<typeof QuotedPassage>;
 
 /**
  * A free-text answer (markdown) from general knowledge. `general` shows GENERAL_ANSWER_LABEL with it.
  * `citations`: the citations the finder found in `text`, each checked like any other (its `mention` events).
- * `quotes`: its double-quoted passages when documents were attached; one not found in them is marked in
- * `text` with UNVERIFIED_QUOTE_MARK, never silently kept.
+ * `quotes`: its quotations; one not found in the member's own words (their message, earlier messages and
+ * notes) is marked in `text` with UNVERIFIED_QUOTE_MARK, never silently kept. A general answer never sees a
+ * document: a message sent with one is answered on the document path.
  */
 export const GeneralAnswer = z.object({
   kind: z.literal("general"),
@@ -171,8 +172,13 @@ export const NOT_IN_RECORD_COPY = "Not from the record";
 export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
 /** Shown with every general answer. */
 export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
-/** Written after a general answer's quotation that no attached document holds. */
+/** Written after a general answer's quotation that nothing the member gave Spector holds. */
 export const UNVERIFIED_QUOTE_MARK = "[not found in your documents]";
+/**
+ * Under a general answer that stopped before it finished (Stop, or a failure while it was written or checked):
+ * what arrived stays on screen, and none of it counts as checked.
+ */
+export const GENERAL_STOPPED_COPY = "Stopped before it finished. Not checked.";
 export const ASK_JURISDICTION_COPY = "Which court or state is this for?";
 export const TEXT_NOT_CHECKED_COPY = "Citations in this answer's text were not checked.";
 export const ASK_DOCUMENT_COPY = "Which document? Add it with + or paste it.";

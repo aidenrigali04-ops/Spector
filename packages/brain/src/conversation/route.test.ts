@@ -45,6 +45,15 @@ describe("routeMessage", () => {
     await expect(routeMessage("What is the rule?", context(), model)).rejects.toThrow(BrainError);
   });
 
+  it("a message sent with a document is never general: code routes it to the document path (owner ruling)", async () => {
+    const { model } = recordingModel(() => ({ intent: "general", missing: null }));
+    expect(await routeMessage("Summarize the attached lease.", context({ documents: [LEASE] }), model)).toEqual({
+      intent: "document_question",
+      missing: null,
+    });
+    expect(await routeMessage("Draft a thank-you note.", context(), model)).toEqual({ intent: "general", missing: null });
+  });
+
   it("asks for a document when a document question has nothing to read", async () => {
     const { model } = recordingModel(() => ({ intent: "document_question", missing: null }));
     expect((await routeMessage("What does clause 4 say?", context(), model)).missing).toBe("document");

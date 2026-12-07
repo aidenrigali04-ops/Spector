@@ -146,4 +146,38 @@ describe("general answers (chat phase 1)", () => {
     expect(turns[0]!.reply).toMatchObject({ answer: general });
     expect(turns[1]!.reply).toMatchObject({ answer: { bottomLine: ANSWER.bottomLine } });
   });
+
+  it("Stop or a failure while the text is still arriving: the text stays, marked interrupted and unchecked", () => {
+    for (const message of ["This answer stopped before it finished. Please try again.", "Something went wrong."]) {
+      const turn = play([
+        { type: "routed", intent: "general" },
+        { type: "text_delta", text: "See Helvering v. Clifford, 309 U.S. 331 (1940), which says " },
+        { type: "error", message },
+      ]);
+      expect(turn.error).toBe(message);
+      expect(turn.reply).toMatchObject({
+        kind: "answer",
+        messageId: "",
+        final: true,
+        interrupted: true,
+        textUnchecked: true,
+        mentions: [],
+        answer: { kind: "general", text: "See Helvering v. Clifford, 309 U.S. 331 (1940), which says " },
+      });
+    }
+  });
+
+  it("a failure after the answer but before its checks finished is interrupted and unchecked too; one after final is not", () => {
+    const cited = { ...general, text: "Read 309 U.S. 331.", citations: ["309 U.S. 331"] };
+    const midway = play([{ type: "answer", messageId: "m1", answer: cited }, { type: "error", message: "Something went wrong." }]);
+    expect(midway.reply).toMatchObject({ final: true, interrupted: true, textUnchecked: true });
+    const done = play([
+      { type: "answer", messageId: "m1", answer: cited },
+      { type: "mention", field: "text", index: null, text: "309 U.S. 331", citation: cite("c1") },
+      { type: "final", messageId: "m1" },
+      { type: "error", message: "Something went wrong." },
+    ]);
+    expect(done.reply).toMatchObject({ final: true, textUnchecked: false });
+    expect(done.reply.kind === "answer" && done.reply.interrupted).toBeFalsy();
+  });
 });

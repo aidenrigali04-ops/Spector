@@ -34,7 +34,10 @@ export type Reply =
       textUnchecked: boolean;
       /** The checks are over: a source with no state now reads "Not finished". */
       final: boolean;
-      /** Stored before its checks finished (the reader left): over, but not every check ran. */
+      /**
+       * Over before every check ran: stored before its checks finished (the reader left), or a general answer
+       * stopped or failed before `final` (shown with GENERAL_STOPPED_COPY, none of it counted as checked).
+       */
       interrupted?: boolean;
     }
   | { kind: "clarify"; question: string }
@@ -118,8 +121,14 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
     case "facts":
       return { ...turn, factProposals: e.proposals };
     case "error":
-      // What arrived stays; the answer's checks are over.
-      return { ...turn, reply: reply.kind === "answer" ? { ...reply, final: true } : reply, error: e.message };
+      // What arrived stays; the answer's checks are over. A general answer stopped before `final` (its text
+      // still arriving, or its citations still being checked) is marked interrupted and unchecked: its text was
+      // never fully checked (GENERAL_STOPPED_COPY).
+      if (reply.kind !== "answer") return { ...turn, error: e.message };
+      if (isGeneralAnswer(reply.answer) && !reply.final) {
+        return { ...turn, reply: { ...reply, final: true, interrupted: true, textUnchecked: true }, error: e.message };
+      }
+      return { ...turn, reply: { ...reply, final: true }, error: e.message };
   }
 }
 

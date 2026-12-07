@@ -941,8 +941,29 @@
       "intent": "general",
       "missing": null
     },
-    "answer": null,
-    "text": "Clause 5 says: \"The Landlord may enter the premises to inspect them on giving the Tenant 48 hours written notice.\"\n\nIn plain English: the landlord can come in to inspect the unit, but must tell the tenant in writing at least 48 hours ahead."
+    "answer": {
+      "bottomLine": "In plain English: the landlord can come in to inspect the unit, but must give the tenant 48 hours' written notice first.",
+      "why": [
+        {
+          "point": "Clause 5 sets the right to enter and the notice.",
+          "source": {
+            "kind": "document",
+            "quote": "The Landlord may enter the premises to inspect them on giving the Tenant 48 hours written notice."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The clause does not say at what times of day the landlord may enter.",
+          "severity": "low",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Keep any entry notice the landlord sends.",
+      "notInRecord": false
+    }
   },
   {
     "key": "turn these notes into bullet points: call client monday, file motion wednesday, prep witness thursday.",
@@ -1345,8 +1366,28 @@
       "intent": "general",
       "missing": null
     },
-    "answer": null,
-    "text": "Hi everyone, a quick reminder: please file your time entries by noon on Friday. Entries that come in later can't be accepted. Thanks for your help!"
+    "answer": {
+      "bottomLine": "A friendlier version: please file your time entries by noon on Friday, since entries that come in later can't be accepted.",
+      "why": [
+        {
+          "point": "The note sets the deadline.",
+          "source": {
+            "kind": "document",
+            "quote": "Staff must file their time entries by Friday at noon."
+          }
+        },
+        {
+          "point": "The note says late entries are refused.",
+          "source": {
+            "kind": "document",
+            "quote": "Late entries will not be accepted."
+          }
+        }
+      ],
+      "missing": [],
+      "nextStep": "Send the friendlier note to staff.",
+      "notInRecord": false
+    }
   },
   {
     "key": "turn this memo into three bullet points.",
@@ -1354,8 +1395,35 @@
       "intent": "general",
       "missing": null
     },
-    "answer": null,
-    "text": "- The office closes early on Friday.\n- The floor-two printer is being replaced.\n- Parking passes renew next month."
+    "answer": {
+      "bottomLine": "Three points: the office closes early on Friday; the floor-two printer is being replaced; parking passes renew next month.",
+      "why": [
+        {
+          "point": "The memo says the office closes early.",
+          "source": {
+            "kind": "document",
+            "quote": "The office closes early on Friday."
+          }
+        },
+        {
+          "point": "The memo says the printer is being replaced.",
+          "source": {
+            "kind": "document",
+            "quote": "The printer on floor two is being replaced."
+          }
+        },
+        {
+          "point": "The memo says passes renew.",
+          "source": {
+            "kind": "document",
+            "quote": "Parking passes renew next month."
+          }
+        }
+      ],
+      "missing": [],
+      "nextStep": "Share the three points with the office.",
+      "notInRecord": false
+    }
   },
   {
     "key": "draft a reply to this email.",
@@ -1363,8 +1431,29 @@
       "intent": "general",
       "missing": null
     },
-    "answer": null,
-    "text": "Hello Jordan,\n\nThank you for your message. The filing cabinets can be delivered on [day] between [time] and [time]. Please let me know if that window works.\n\nBest regards,\n[Your name]"
+    "answer": {
+      "bottomLine": "A reply: Hello Jordan, thank you for your message; we will confirm the delivery window for the new filing cabinets shortly.",
+      "why": [
+        {
+          "point": "Jordan asks for the delivery window.",
+          "source": {
+            "kind": "document",
+            "quote": "could you confirm the delivery window for the new filing cabinets?"
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The email gives no date the cabinets are needed by.",
+          "severity": "low",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Check the delivery window before you send the reply.",
+      "notInRecord": false
+    }
   },
   {
     "key": "translate this paragraph into french.",
@@ -1372,8 +1461,21 @@
       "intent": "general",
       "missing": null
     },
-    "answer": null,
-    "text": "Bienvenue au cabinet. Votre bureau se trouve au troisième étage, et votre première réunion a lieu à neuf heures."
+    "answer": {
+      "bottomLine": "En français : Bienvenue au cabinet. Votre bureau est au troisième étage, et votre première réunion est à neuf heures.",
+      "why": [
+        {
+          "point": "The paragraph translated.",
+          "source": {
+            "kind": "document",
+            "quote": "Welcome to the firm. Your desk is on the third floor, and your first meeting is at nine."
+          }
+        }
+      ],
+      "missing": [],
+      "nextStep": "Have a French speaker read the translation before it is sent.",
+      "notInRecord": false
+    }
   },
   {
     "key": "proofread this letter.",
@@ -1381,7 +1483,155 @@
       "intent": "general",
       "missing": null
     },
+    "answer": {
+      "bottomLine": "One correction: \"you're\" should be \"your\", so the letter reads: thank you for your letter of May 2.",
+      "why": [
+        {
+          "point": "The error is in the first sentence.",
+          "source": {
+            "kind": "document",
+            "quote": "thank you for you're letter of May 2."
+          }
+        }
+      ],
+      "missing": [],
+      "nextStep": "Make the correction and send the letter.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "summarize the attached lease.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "The lease lets Unit 4, Harbour Road, to Bellhaven Marine Supply Inc. until 31 March 2027 at 4,000 dollars a month.",
+      "why": [
+        {
+          "point": "The parties and premises.",
+          "source": {
+            "kind": "document",
+            "quote": "The premises are Unit 4, Harbour Road, together with the yard behind it."
+          }
+        },
+        {
+          "point": "The term.",
+          "source": {
+            "kind": "document",
+            "quote": "The term of this lease ends on 31 March 2027."
+          }
+        },
+        {
+          "point": "The rent.",
+          "source": {
+            "kind": "document",
+            "quote": "The rent is 4,000 dollars a month, payable on the first day of each month."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The lease says nothing about renewal.",
+          "severity": "medium",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Diary 31 March 2027 and any renewal talks before it.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "explain clause 3 of this lease.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "Clause 3 sets the rent at 4,000 dollars a month, due on the first of each month.",
+      "why": [
+        {
+          "point": "Clause 3 sets the amount and the due date.",
+          "source": {
+            "kind": "document",
+            "quote": "The rent is 4,000 dollars a month, payable on the first day of each month."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The lease names no late fee.",
+          "severity": "low",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Pay by the first of each month.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "what does clause 4 mean in plain words?",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "The tenant has to keep the unit insured against fire for what it would cost to rebuild it in full.",
+      "why": [
+        {
+          "point": "Clause 4 sets the insurance duty.",
+          "source": {
+            "kind": "document",
+            "quote": "The Tenant must keep the premises insured against fire for their full replacement value."
+          }
+        }
+      ],
+      "missing": [
+        {
+          "flag": "The clause does not say who must be named on the policy.",
+          "severity": "low",
+          "source": {
+            "kind": "none"
+          }
+        }
+      ],
+      "nextStep": "Check the tenant's fire policy covers full replacement value.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "proofread clause 2 of this lease.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": {
+      "bottomLine": "Clause 2 reads correctly; it needs no changes.",
+      "why": [
+        {
+          "point": "Clause 2 as written.",
+          "source": {
+            "kind": "document",
+            "quote": "The term of this lease ends on 31 March 2027."
+          }
+        }
+      ],
+      "missing": [],
+      "nextStep": "No change is needed to clause 2.",
+      "notInRecord": false
+    }
+  },
+  {
+    "key": "rewrite this in plain english: \"the lessee shall indemnify and hold harmless the lessor from all claims.\"",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
     "answer": null,
-    "text": "Dear Ms. Lee, thank you for your letter of May 2. We will reply in full by the end of the month.\n\nOne correction: \"you're\" should be \"your\"."
+    "text": "In plain English: \"The Lessee shall indemnify and hold harmless the Lessor from all claims.\" means the tenant must cover the landlord for any claim made against the landlord, and pay any loss it causes."
   }
 ]

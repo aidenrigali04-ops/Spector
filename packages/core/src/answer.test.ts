@@ -7,6 +7,7 @@ import {
   ASK_JURISDICTION_COPY,
   ChatAnswer,
   GENERAL_ANSWER_LABEL,
+  GENERAL_STOPPED_COPY,
   isGeneralAnswer,
   normalizeAnswer,
   NOT_IN_RECORD_COPY,
@@ -78,6 +79,7 @@ describe("answer copy", () => {
     expect(OUT_OF_SCOPE_COPY).toBe("Spector can't help with this request.");
     expect(GENERAL_ANSWER_LABEL).toBe("General answer, not checked against sources");
     expect(UNVERIFIED_QUOTE_MARK).toBe("[not found in your documents]");
+    expect(GENERAL_STOPPED_COPY).toBe("Stopped before it finished. Not checked.");
     expect(ASK_JURISDICTION_COPY).toBe("Which court or state is this for?");
     expect(ASK_DOCUMENT_COPY).toBe("Which document? Add it with + or paste it.");
   });

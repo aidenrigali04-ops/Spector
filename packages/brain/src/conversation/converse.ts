@@ -14,7 +14,7 @@ import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } 
 import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
 import type { ConversationContext } from "./contracts";
-import { generalRequest, holdQuotes } from "./general";
+import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
@@ -97,7 +97,7 @@ type TextDelta = Extract<ChatEvent, { type: "text_delta" }>;
 
 /**
  * A general answer: the text streamed as `text_delta` events (a `reset` one when the answer starts again),
- * then, once complete, its quotations held to the documents (`holdQuotes`), its citations found, the
+ * then, once complete, its quotations held to the member's own words (`holdQuotes`), its citations found, the
  * `answer` (labelled general in code, whatever the model wrote), one `mention` per citation with its status,
  * and `final`. No facts are proposed after it.
  */
@@ -121,7 +121,7 @@ async function* generalTurn(text: string, ctx: ConversationContext, mode: RunMod
     return result.text;
   }, signal);
   if (signal.aborted || written === undefined) return;
-  const held = holdQuotes(written.trim(), ctx);
+  const held = holdQuotes(written.trim(), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
   const answer: GeneralAnswer = {

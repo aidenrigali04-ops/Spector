@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import {
   GENERAL_ANSWER_LABEL,
+  GENERAL_STOPPED_COPY,
   isGeneralAnswer,
   MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
@@ -182,21 +183,21 @@ function GeneralAnswerText({
   const citations = answer.citations.length;
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      {answer.general ? (
-        <p data-testid="general-label" className="text-caption font-medium text-muted-foreground">
-          {GENERAL_ANSWER_LABEL}
-        </p>
-      ) : null}
+      {/* Every general answer carries the label, whatever its flag says. */}
+      <p data-testid="general-label" className="text-caption font-medium text-muted-foreground">
+        {GENERAL_ANSWER_LABEL}
+      </p>
       <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-body">
         {marked(answer.text, mentions.filter((m) => m.field === "text"), final)}
       </div>
       {interrupted ? (
+        // Stopped before it finished (while written, or while checked): none of it counts as checked.
         <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-small text-muted-foreground">
           <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
-          <span>Spector stopped before every check on this answer ran.</span>
+          <span>{GENERAL_STOPPED_COPY}</span>
         </div>
       ) : null}
-      {citations > 0 || textUnchecked ? (
+      {!interrupted && (citations > 0 || textUnchecked) ? (
         <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-caption text-muted-foreground">
           {!final && citations > 0 ? <p>Checking {plural(citations, "citation", "citations")}</p> : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}

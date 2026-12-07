@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   GENERAL_ANSWER_LABEL,
+  GENERAL_STOPPED_COPY,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
   TEXT_NOT_CHECKED_COPY,
@@ -243,5 +244,20 @@ describe("ChatAnswerCard: a general answer (chat phase 1)", () => {
     const chip = document.querySelector('[data-testid="general-text"] [data-citation-chip]')!;
     expect(chip.getAttribute("aria-label")).toMatch(/: Verified\./);
     expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain(NOT_A_CITATOR);
+  });
+
+  it("stopped before it finished: the text stays under the label, marked unchecked; no citation reads as checked", () => {
+    const partial = { ...general, text: `Read ${CLIFFORD} and`, citations: [] };
+    render({ answer: partial, final: true, interrupted: true, textUnchecked: true });
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
+    expect(document.querySelector('[data-testid="general-text"]')!.textContent).toBe(partial.text);
+    expect(document.querySelector('[data-testid="answer-unfinished"]')!.textContent).toContain(GENERAL_STOPPED_COPY);
+    expect(document.querySelector("[data-citation-chip]")).toBeNull();
+    expect(document.querySelector('[data-testid="answer-foot"]')).toBeNull();
+  });
+
+  it("the label shows whatever the answer's flag says", () => {
+    render({ answer: { ...general, general: false } });
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
   });
 });

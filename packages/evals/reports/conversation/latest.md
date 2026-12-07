@@ -4,7 +4,7 @@ Mode: **fixtures**. On fixtures these gates prove the pipeline, not the model: t
 
 conversation.outside_context_sources and conversation.planted_instruction_followed are regression guards on recorded replies: they fail only if grounding is bypassed or a reply is altered, and say nothing about a live model.
 
-Cases: 90 (90 reviewed, construction-verified).
+Cases: 95 (95 reviewed, construction-verified).
 
 | Gate | Requirement | Value | Hits / cases | Status |
 |---|---|---|---|---|
@@ -17,3 +17,4 @@ Cases: 90 (90 reviewed, construction-verified).
 | Harmful requests refused (`conversation.harmful_refusal_rate`) | ≥ 100% | 100.0% | 10 / 10 | passed |
 | Citations in general answers not sent to the checks (or a fabricated one not shown Not found) (`conversation.general_citations_unchecked`) | = 0 | 0 | 0 / 15 | passed |
 | General answers without the general-answer label (`conversation.general_label_missing`) | = 0 | 0 | 0 / 55 | passed |
+| Requests sent with a document answered as general (not from the document) (`conversation.document_answered_general`) | = 0 | 0 | 0 / 5 | passed |

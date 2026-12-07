@@ -17,40 +17,140 @@ export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): Sy
   ];
 }
 
-/** The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks. */
+/**
+ * The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks.
+ * No document goes with it, whatever the context holds.
+ */
 export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode): TextRequest {
+  const own: ConversationContext = { ...ctx, documents: [] };
   return {
     binding: BRAIN_PROFILES[profileForMode(mode)].composer,
-    system: generalSystemLayers(ctx, mode),
-    user: generalUserTurn(question, ctx),
+    system: generalSystemLayers(own, mode),
+    user: generalUserTurn(question, own),
     maxTokens: GENERAL_MAX_TOKENS,
     context: { purpose: "chat_general" },
   };
 }
 
-const squash = (s: string) => s.replace(/\s+/g, " ").trim();
-const QUOTED = /"([^"\n]+)"|“([^”\n]+)”/g;
+/** Quotation marks and white space as one form: curly quotes as straight ones, runs of white space as one space. */
+const plain = (s: string) =>
+  s
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Inline quotations: straight and curly, double and single (an apostrophe inside a word is not one), across lines. */
+const INLINE: readonly RegExp[] = [
+  /"([^"]+)"/g,
+  /“([^”]+)”/g,
+  /(?<![\p{L}\p{N}])‘(?=\S)([\s\S]*?\S)’(?![\p{L}\p{N}])/gu,
+  /(?<![\p{L}\p{N}'])'(?=[^\s'])([\s\S]*?[^\s'])'(?![\p{L}\p{N}])/gu,
+];
+const BLOCK_LINE = /^[ \t]{0,3}>/;
+const BLOCK_PREFIX = /^(?:[ \t]{0,3}>[ \t]?)+/;
+const PARAGRAPH_BREAK = /\n[ \t]*\n/;
+const ELLIPSIS = /\s*(?:\.\.\.|…)\s*/;
+const ENCLOSING_MARKS = /^["'“”‘’]+|["'“”‘’]+$/g;
+
+/** A quotation in the text: where it is, its words, and whether it is a blockquote. The mark goes at `end`. */
+interface Spot {
+  start: number;
+  end: number;
+  quote: string;
+  block: boolean;
+}
+
+/** Each markdown blockquote (a run of `>` lines) as one quotation, its mark at the end of its last line. */
+function blockquotes(text: string): Spot[] {
+  const spots: Spot[] = [];
+  let run: { start: number; end: number; lines: string[] } | null = null;
+  const close = () => {
+    const quote = plain(run!.lines.join(" ")).replace(ENCLOSING_MARKS, "").trim();
+    if (quote) spots.push({ start: run!.start, end: run!.end, quote, block: true });
+    run = null;
+  };
+  let offset = 0;
+  for (const line of text.split("\n")) {
+    if (BLOCK_LINE.test(line)) {
+      run ??= { start: offset, end: offset, lines: [] };
+      run.end = offset + line.length;
+      run.lines.push(line.replace(BLOCK_PREFIX, ""));
+    } else if (run) close();
+    offset += line.length + 1;
+  }
+  if (run) close();
+  return spots;
+}
+
+/** Inline quotations outside the blockquotes, none spanning a paragraph break; of two that overlap, the outer one. */
+function inlineQuotes(text: string, blocks: readonly Spot[]): Spot[] {
+  const found: Spot[] = [];
+  for (const pattern of INLINE) {
+    for (const m of text.matchAll(pattern)) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (PARAGRAPH_BREAK.test(m[1]!)) continue;
+      if (blocks.some((b) => start < b.end && end > b.start)) continue;
+      found.push({ start, end, quote: plain(m[1]!), block: false });
+    }
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  const kept: Spot[] = [];
+  for (const s of found) if (!kept.some((k) => s.start < k.end && s.end > k.start)) kept.push(s);
+  return kept;
+}
+
+/** The quotation's pieces (split at an ellipsis), without the punctuation a writer may add at either end. */
+const pieces = (quote: string) =>
+  quote
+    .split(ELLIPSIS)
+    .map((p) => p.replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, ""))
+    .filter(Boolean);
+
+/** Whether one source holds every piece, in order. */
+const holds = (source: string, parts: readonly string[]) => {
+  let at = 0;
+  for (const part of parts) {
+    const i = source.indexOf(part, at);
+    if (i === -1) return false;
+    at = i + part.length;
+  }
+  return true;
+};
 
 /**
- * Holds a general answer's quotations to the turn's documents, in code, as `enforceGrounding` does: every
- * double-quoted passage of MIN_QUOTE_WORDS words or more is looked for in each document (whitespace ignored).
- * One no document holds is marked in the text with UNVERIFIED_QUOTE_MARK, right after its closing mark, and
- * listed as not found; nothing is removed. Shorter quoted words (a term, a word being corrected) are not
- * quotations of a document. With no document attached there is nothing to quote, and the text is unchanged.
+ * What a general answer may quote: the member's own words. Their message, their earlier messages and their
+ * notes; never a document (a general answer is sent none) and never Spector's own past answers.
  */
-export function holdQuotes(text: string, ctx: ConversationContext): { text: string; quotes: QuotedPassage[] } {
-  if (ctx.documents.length === 0) return { text, quotes: [] };
-  const documents = ctx.documents.map((d) => squash(d.text));
+export function quoteSources(question: string, ctx: ConversationContext): string[] {
+  return [question, ...ctx.memories, ...ctx.history.turns.filter((t) => t.role === "user").map((t) => t.text)];
+}
+
+/**
+ * Holds a general answer's quotations to `sources` (`quoteSources`), in code, as `enforceGrounding` does for
+ * documents. A quotation is a passage in quotation marks of any style (straight or curly, double or single,
+ * across lines) of MIN_QUOTE_WORDS words or more, or any markdown blockquote, whatever its length. Each is
+ * looked for in each source (white space, curly quotes, an ellipsis and punctuation at its ends allowed for).
+ * One no source holds is marked in the text with UNVERIFIED_QUOTE_MARK (after its closing mark, or at the end
+ * of the blockquote) and listed as not found; nothing is removed. Shorter inline quotations (a term, a word
+ * being corrected) are terms, not quotations.
+ */
+export function holdQuotes(text: string, sources: readonly string[]): { text: string; quotes: QuotedPassage[] } {
+  const haystacks = sources.map(plain);
+  const blocks = blockquotes(text);
+  const spots = [...blocks, ...inlineQuotes(text, blocks)].sort((a, b) => a.start - b.start);
   const quotes: QuotedPassage[] = [];
   const marks: number[] = [];
-  for (const m of text.matchAll(QUOTED)) {
-    const quote = squash(m[1] ?? m[2] ?? "");
-    if (quote.split(" ").length < MIN_QUOTE_WORDS) continue;
-    const found = documents.some((d) => d.includes(quote));
-    quotes.push({ text: quote, found });
-    if (!found) marks.push(m.index + m[0].length);
+  for (const spot of spots) {
+    const parts = pieces(spot.quote);
+    const words = parts.join(" ").split(" ").filter(Boolean).length;
+    if (words === 0 || (!spot.block && words < MIN_QUOTE_WORDS)) continue;
+    const found = haystacks.some((h) => holds(h, parts));
+    quotes.push({ text: spot.quote, found });
+    if (!found) marks.push(spot.end);
   }
   let out = text;
-  for (const at of marks.reverse()) out = `${out.slice(0, at)} ${UNVERIFIED_QUOTE_MARK}${out.slice(at)}`;
+  for (const at of marks.sort((a, b) => b - a)) out = `${out.slice(0, at)} ${UNVERIFIED_QUOTE_MARK}${out.slice(at)}`;
   return { text: out, quotes };
 }
