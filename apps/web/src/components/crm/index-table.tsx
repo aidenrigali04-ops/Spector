@@ -140,6 +140,19 @@ export function IndexTable<R extends { id: string }>({
     return () => window.removeEventListener("keydown", onKey);
   }, [rows, current, openId, onPreview, focusRow, toggle]);
 
+  // When the preview closes, the keyboard goes back to the row it showed, unless it's busy elsewhere.
+  const shown = useRef(openId);
+  useEffect(() => {
+    const closed = shown.current;
+    shown.current = openId;
+    if (!closed || openId) return;
+    const i = rows.findIndex((r) => r.id === closed);
+    const row = body.current?.querySelectorAll<HTMLTableRowElement>("tr[data-row]")[i];
+    const focused = document.activeElement;
+    if (i < 0 || !row || (focused && focused !== document.body && !row.contains(focused))) return;
+    focusRow(i);
+  }, [openId, rows, focusRow]);
+
   const onHeaderSort = (key: string, first: SortDir, e: React.MouseEvent) => onSort(toggleSort(sort, key, first, e.shiftKey));
 
   const width = SELECT_WIDTH + name.width + columns.reduce((sum, c) => sum + c.width, 0);

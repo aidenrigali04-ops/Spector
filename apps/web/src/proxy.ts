@@ -34,15 +34,17 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const open = OPEN.some((p) => pathname === p || pathname.startsWith(p));
 
-  const redirectTo = (target: URL) => {
-    const redirect = NextResponse.redirect(target);
-    // Keep any refreshed session cookies.
-    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
-    redirect.headers.set("Cache-Control", "private, no-store");
-    return redirect;
+  // Keep any refreshed session cookies on an answer other than the page itself.
+  const answer = (other: NextResponse) => {
+    for (const cookie of response.cookies.getAll()) other.cookies.set(cookie);
+    other.headers.set("Cache-Control", "private, no-store");
+    return other;
   };
+  const redirectTo = (target: URL) => answer(NextResponse.redirect(target));
 
   if (!open && !signedIn) {
+    // The app's own API answers in JSON: a sign-in page would read as a broken response.
+    if (pathname.startsWith("/api/")) return answer(NextResponse.json({ error: "signed_out" }, { status: 401 }));
     const target = new URL(signInPage, request.url);
     if (pathname !== "/") target.searchParams.set("next", `${pathname}${search}`);
     return redirectTo(target);

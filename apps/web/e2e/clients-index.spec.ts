@@ -183,10 +183,44 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     await table(page).getByRole("button", { name: "Preview Acme Corp" }).click();
     const preview = page.getByRole("complementary", { name: "Preview" });
     await expect(preview.getByRole("tab", { name: "Acme Corp" })).toBeVisible();
+    const panel = preview.getByRole("tabpanel");
+    await expect(panel.getByRole("heading", { name: "Acme Corp" })).toBeVisible();
+    await expect(panel.getByText("Organization · Client", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("region", { name: /^Matters/ }).getByRole("listitem")).toHaveText([/1001\.009.*Office lease renewal/, /1001\.014.*Vendor NDA/]);
+    await expect(panel.getByRole("region", { name: /^People/ })).toContainText(/Jordan Park.*General counsel/);
+    await expect(panel.getByRole("region", { name: /^Upcoming/ })).toContainText(/Send Jordan the Northwind NDA draft.*Overdue, due Dec 4/);
+    await expect(panel.getByRole("link", { name: "Open record" })).toHaveAttribute("href", /^\/clients\/[0-9a-f-]{36}$/);
     await expect(table(page)).toBeVisible();
     await expect(table(page).locator("tbody tr").filter({ has: page.getByRole("link", { name: "Acme Corp", exact: true }) })).toHaveAttribute("data-open", "true");
     await expect(page).toHaveURL(/\/clients\?q=acme$/);
     await expectAccessible(page);
+
+    // Esc closes it, and the keyboard is back on the row.
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await expect(nameLink(page, "Acme Corp")).toBeFocused();
+  });
+
+  test("a preview that can't load says so, and Try again loads it", async ({ page }) => {
+    await page.route("**/api/crm/clients/*", (route) => route.fulfill({ status: 500, json: { error: "unavailable" } }));
+    await page.goto("/clients?q=acme");
+    await table(page).getByRole("button", { name: "Preview Acme Corp" }).click();
+    const panel = page.getByRole("complementary", { name: "Preview" }).getByRole("tabpanel");
+    await expect(panel.getByText("Couldn't load this client.")).toBeVisible();
+    await expectAccessible(page);
+
+    await page.unroute("**/api/crm/clients/*");
+    await panel.getByRole("button", { name: "Try again" }).click();
+    await expect(panel.getByRole("heading", { name: "Acme Corp" })).toBeVisible();
+  });
+
+  test("a preview after the session ended asks to sign in again", async ({ page }) => {
+    await page.route("**/api/crm/clients/*", (route) => route.fulfill({ status: 401, json: { error: "signed_out" } }));
+    await page.goto("/clients?q=acme");
+    await table(page).getByRole("button", { name: "Preview Acme Corp" }).click();
+    const panel = page.getByRole("complementary", { name: "Preview" }).getByRole("tabpanel");
+    await expect(panel.getByText("Your session ended. Sign in again to see this client.")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Sign in again" })).toBeVisible();
   });
 
   test("no matches offers Clear filters", async ({ page }) => {

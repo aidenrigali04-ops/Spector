@@ -170,10 +170,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     markSent,
     openPalette: () => setPaletteOpen(true),
     signOut: () => {
-      void fetch("/auth/sign-out", { method: "POST" }).finally(() => {
-        router.replace("/sign-in");
-        router.refresh();
-      });
+      // A full page load, so nothing read as this person stays in the tab's memory for the next.
+      void fetch("/auth/sign-out", { method: "POST" }).finally(() => window.location.replace("/sign-in"));
     },
   };
 

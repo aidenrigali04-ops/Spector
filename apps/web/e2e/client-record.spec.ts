@@ -90,8 +90,43 @@ test.describe("a client's record, as Rachel Lee", () => {
   });
 });
 
+test.describe("the summary behind the preview", () => {
+  test.use({ storageState: AUTH_STATE.rachel });
+
+  test("gives the firm's client, and nothing for an address that isn't one", async ({ page }) => {
+    const acme = await clientIdByName("Acme Corp");
+    const found = await page.request.get(`/api/crm/clients/${acme}`);
+    expect(found.status()).toBe(200);
+    const summary = await found.json();
+    expect(summary.client.name).toBe("Acme Corp");
+    expect(summary.matters.map((m: { number: string }) => m.number)).toEqual(["1001.009", "1001.014"]);
+    for (const id of ["not-a-client", "00000000-0000-4000-8000-000000000000"]) {
+      const missing = await page.request.get(`/api/crm/clients/${id}`);
+      expect(missing.status()).toBe(404);
+      expect(await missing.json()).toEqual({ error: "not_found" });
+    }
+  });
+});
+
+test.describe("signed out", () => {
+  test.use({ storageState: { cookies: [], origins: [] } });
+
+  test("the summary answers 401 rather than sending the sign-in page", async ({ page }) => {
+    const response = await page.request.get(`/api/crm/clients/${await clientIdByName("Acme Corp")}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(401);
+    expect(await response.json()).toEqual({ error: "signed_out" });
+  });
+});
+
 test.describe("another firm's client, as Avery Chen", () => {
   test.use({ storageState: AUTH_STATE.avery });
+
+  test("the preview's summary of Acme Corp is not found", async ({ page }) => {
+    const response = await page.request.get(`/api/crm/clients/${await clientIdByName("Acme Corp")}`);
+    expect(response.status()).toBe(404);
+    // The route's own answer, which names nothing; not just a missing page.
+    expect(await response.json()).toEqual({ error: "not_found" });
+  });
 
   test("Acme Corp's address shows nothing of Acme", async ({ page }) => {
     await page.goto(`/clients/${await clientIdByName("Acme Corp")}`);

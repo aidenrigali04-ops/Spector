@@ -15,6 +15,7 @@ import {
   type ContextRef,
   type Source,
 } from "@/lib/sample-data";
+import { ClientPreview } from "../crm/client-preview";
 import { Avatar, Button, IconButton, Monogram } from "../ui";
 import { useShell } from "./shell-context";
 
@@ -348,8 +349,12 @@ export function SendView({ chat }: { chat: Chat }) {
 
 /* -------------------------------------------------------------------- Record */
 
+/** A client stored in the database has a UUID; the sample clients in chats have short ids. */
+const STORED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function RecordView({ record }: { record: ContextRef }) {
-  if (record.kind === "client") return <ClientRecord id={record.id} />;
+  const { preview } = useShell();
+  if (record.kind === "client") return STORED.test(record.id) ? <ClientPreview id={record.id} nonce={preview.nonce} /> : <ClientRecord id={record.id} />;
   if (record.kind === "matter") return <MatterRecord id={record.id} />;
   return <FileRecord record={record} />;
 }

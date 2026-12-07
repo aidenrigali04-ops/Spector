@@ -261,3 +261,44 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     timeline,
   };
 });
+
+/** How many matters, people and open tasks the preview lists; the record has the rest. */
+const SUMMARY_LIMIT = 5;
+/** The latest activity the preview shows, after any pinned notes (at most two). */
+const RECENT_LIMIT = 3;
+
+/** What the preview beside the list shows: the top of the record, trimmed to fit a side panel. */
+export interface ClientSummary {
+  client: ClientDetail;
+  matters: MatterSummary[];
+  matterCount: number;
+  people: PersonSummary[];
+  peopleCount: number;
+  upcoming: TaskItem[];
+  upcomingCount: number;
+  /** Pinned notes first, then the latest activity. */
+  recent: TimelineItem[];
+  /** When it was read, and the firm's time zone: "Due today" and every time are read against these. */
+  asOf: string;
+  timeZone: string;
+}
+
+/** The preview's summary of a client, or null when the person can't see them (as getClientRecord). */
+export async function getClientSummary(id: string): Promise<ClientSummary | null> {
+  const [record, viewer] = await Promise.all([getClientRecord(id), getViewer()]);
+  if (!record) return null;
+  const pinned = record.timeline.filter((i) => i.kind === "note" && i.pinned).slice(0, 2);
+  const latest = record.timeline.filter((i) => !(i.kind === "note" && i.pinned)).slice(0, RECENT_LIMIT);
+  return {
+    client: record.client,
+    matters: record.matters.slice(0, SUMMARY_LIMIT),
+    matterCount: record.matters.length,
+    people: record.people.slice(0, SUMMARY_LIMIT),
+    peopleCount: record.people.length,
+    upcoming: record.upcoming.slice(0, SUMMARY_LIMIT),
+    upcomingCount: record.upcoming.length,
+    recent: [...pinned, ...latest],
+    asOf: new Date().toISOString(),
+    timeZone: viewer.firm.timezone,
+  };
+}
