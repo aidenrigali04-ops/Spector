@@ -36,7 +36,7 @@ vi.mock("@spector/db", async (importActual) => {
 
 // The signed-in member, and the local firm database on a fresh folder (the real migrations and seed).
 let member: MemberRow | null = null;
-vi.mock("@/lib/member", () => ({ currentMember: async () => member }));
+vi.mock("@/lib/member", async (importActual) => ({ ...(await importActual<typeof import("@/lib/member")>()), currentMember: async () => member }));
 let db: LocalDb;
 vi.mock("@/lib/local-db", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/local-db")>();
@@ -331,6 +331,31 @@ describe("who may ask", () => {
     vi.stubEnv("SPECTOR_CHAT_LIVE", "true");
     expect((await create()).status).toBe(404);
     expect((await send("5eed0000-0000-4000-8000-0000000fffff", { text: TRUST, mode: "quick" })).status).toBe(404);
+  });
+
+  it("at the member's daily limit a question is refused with 429 before anything is stored or asked; /remember still answers", async () => {
+    const id = await newChat();
+    vi.stubEnv("SPECTOR_CHAT_DAILY_TURNS", "0");
+    const refused = await send(id, { text: TRUST, mode: "quick" });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: "You've asked today's limit of questions. Try again tomorrow." });
+    expect((await getConversation(db, dana, id))!.messages).toHaveLength(0);
+    const remembered = await send(id, { text: "/remember Prefer short answers.", mode: "quick" });
+    expect(remembered.status).toBe(200);
+    expect(of((await events(remembered)).events, "final")).toHaveLength(1);
+  });
+
+  it("each question is counted for its member in the firm database", async () => {
+    const count = async () =>
+      (
+        await db.asServer((q) =>
+          q.query<{ runs: number }>("select coalesce(sum(runs), 0)::int as runs from public.daily_run_counts where scope = $1", [`chat:${dana.userId}`]),
+        )
+      ).rows[0]!.runs;
+    const before = await count();
+    const id = await newChat();
+    await events(await send(id, { text: TRUST, mode: "quick" }));
+    expect(await count()).toBe(before + 1);
   });
 
   it("Recent lists only the member's own chats", async () => {

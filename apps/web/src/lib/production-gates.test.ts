@@ -22,7 +22,7 @@ vi.mock("./db", () => ({
 }));
 
 const { checksEnabled, fixtureModeEnabled, navFeatures } = await import("./checks-server");
-const { appRunCounter, productionLiveRefusal, spendStoreFor } = await import("./shared-stores");
+const { appRunCounter, chatTurnCounter, liveChatRefusal, productionLiveRefusal, spendStoreFor } = await import("./shared-stores");
 const { citeCheckDeps } = await import("./checks-deps");
 const { localDbOn } = await import("./local-db");
 const { foundationOn, localSignInAllowed } = await import("./member");
@@ -142,5 +142,47 @@ describe("what stays refused in production", () => {
   it("a session secret written to disk: a server needs SPECTOR_SESSION_SECRET", () => {
     expect(() => sessionSecret(PROD, dir)).toThrow(/SPECTOR_SESSION_SECRET/);
     expect(sessionSecret({ ...PROD, SPECTOR_SESSION_SECRET: "s".repeat(40) }, dir)).toBe("s".repeat(40));
+  });
+});
+
+describe("live chat and its daily limit", () => {
+  const LIVE = { SPECTOR_CHAT_LIVE: "true" };
+  const A = "0A000000-0000-4000-8000-00000000000A";
+  const B = "0b000000-0000-4000-8000-00000000000b";
+
+  it("a member's questions are counted in the database, per member, and stop at the limit", async () => {
+    fake = local;
+    const env = { NODE_ENV: "development", SPECTOR_DATABASE_URL: HOSTED };
+    const now = new Date("2026-12-07T12:00:00Z");
+    const a = chatTurnCounter({ userId: A }, 2, env);
+    expect(a).toBeInstanceOf(PostgresDailyRunCounter);
+    expect([await a.tryStart(now), await a.tryStart(now), await a.tryStart(now)]).toEqual([true, true, false]);
+    expect(await chatTurnCounter({ userId: B }, 2, env).tryStart(now)).toBe(true);
+    // A new UTC day starts again; a limit of 0 stops every question.
+    expect(await a.tryStart(new Date("2026-12-08T00:00:01Z"))).toBe(true);
+    expect(await chatTurnCounter({ userId: B }, 0, env).tryStart(now)).toBe(false);
+    const scopes = await local.asServer((q) => q.query<{ scope: string }>("select scope from public.daily_run_counts where scope like 'chat:%' order by scope"));
+    expect(scopes.rows.map((r) => r.scope)).toEqual([`chat:${A.toLowerCase()}`, `chat:${A.toLowerCase()}`, `chat:${B}`]);
+  });
+
+  it("is never counted in memory: no firm database, or production without the hosted one, refuses", async () => {
+    await expect(chatTurnCounter({ userId: A }, 5, PROD).tryStart()).rejects.toThrow(/run counter/);
+    await expect(chatTurnCounter({ userId: A }, 5, { NODE_ENV: "production" }).tryStart()).rejects.toThrow(/run counter/);
+  });
+
+  it("liveChatRefusal: off unless configured, then the hosted ledger with a cap, in production and out", async () => {
+    expect(await liveChatRefusal(PROD_HOSTED)).toBe("live chat is not configured");
+    expect(await liveChatRefusal({ ...PROD_HOSTED, ...LIVE, SPECTOR_SPEND_CAP_USD: "" })).toBe("live chat is not configured");
+    expect(await liveChatRefusal({ ...PROD_HOSTED, ...LIVE, SPECTOR_FIXTURE_MODE: "true" })).toBe("live chat is not configured");
+    fake = null;
+    expect(await liveChatRefusal({ ...PROD_HOSTED, ...LIVE })).toBe("the spend ledger is unusable");
+    expect(await liveChatRefusal({ NODE_ENV: "development", SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25", ...LIVE })).toBe(
+      "the spend ledger is unusable",
+    );
+    fake = local;
+    const ledger = spendStoreFor({ query: (sql, params) => local.asServer((q) => q.query(sql, params)) }, PROD_HOSTED) as PostgresSpendLedger;
+    await ledger.reset({ SPEND_RESET_CONFIRMED: "yes" }, { capUsd: 10 });
+    expect(await liveChatRefusal({ ...PROD_HOSTED, ...LIVE })).toBeNull();
+    expect(await liveChatRefusal({ NODE_ENV: "development", SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25", ...LIVE })).toBeNull();
   });
 });

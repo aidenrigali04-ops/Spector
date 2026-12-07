@@ -1,5 +1,5 @@
 import "server-only";
-import { profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
+import { parseSpendCap, profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
 import { DEFAULT_RUN_MODE, isTerminalEvent, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
 import { flagOn, hostedDbAsked, hostedDbConfigured } from "./env";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
@@ -21,6 +21,8 @@ export { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES };
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
 export const DAILY_CAP_COPY = "Today's check limit has been reached. Try again tomorrow.";
+/** A visitor's check where only members' checks can be kept (a deployment with the hosted database). */
+export const SIGN_IN_TO_CHECK_COPY = "Sign in to run a check.";
 export const NOT_FOUND_COPY = "Not found";
 export const PASTED_TEXT_NAME = "Pasted text";
 const UPLOADED_NAME = "Uploaded document";
@@ -46,15 +48,37 @@ export function checkStoreAllowed(env: Env): boolean {
 /**
  * What the sidebar may link to, for a page to pass to its client frame (icons can't cross from server to
  * client, so the frame picks the items with `navItems`). `history` is true when `checkStoreFromEnv` would
- * give a store; it is worked out from env alone, so rendering a page never opens the store's file.
+ * give a store, or members' checks are in the hosted database; it is worked out from env alone, so rendering a
+ * page never opens the store's file.
  */
 export function navFeatures(env: Env): { checksOn: boolean; history: boolean; foundation: boolean; chatOn: boolean } {
   // `local` is `localDbOn(env)` and `foundation` is lib/db's `firmDbOn(env)` (they import this file, so both are
   // spelled out here; tests pin them equal).
   const local = env.NODE_ENV !== "production" && checkStoreAllowed(env) && !hostedDbAsked(env);
   const foundation = local || hostedDbAsked(env);
-  // `chatOn` is chat-server's `chatOn(env)`: the local firm database and the recorded replies (a test pins them equal).
-  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env), foundation, chatOn: local && flagOn(env.SPECTOR_FIXTURE_MODE) };
+  // `chatOn` is chat-server's `chatOn(env)`: the local firm database and the recorded replies, or live answers on
+  // the hosted database (a test pins them equal). History: the local store, or members' checks in the hosted database.
+  return {
+    checksOn: checksEnabled(env),
+    history: checkStoreAllowed(env) || hostedDbAsked(env),
+    foundation,
+    chatOn: (local && flagOn(env.SPECTOR_FIXTURE_MODE)) || chatLiveConfigured(env),
+  };
+}
+
+/**
+ * Live chat answers (paid) may run here, read from env alone: SPECTOR_CHAT_LIVE is exactly "true", fixture mode is
+ * off, the hosted firm database is configured, and its spend ledger is the one asked for (SPECTOR_SPEND_STORE unset or
+ * "database") with a cap (SPECTOR_SPEND_CAP_USD). Anything less keeps live chat off, in every environment. Each turn
+ * also needs the ledger to exist with a stored cap (shared-stores' `liveChatRefusal`), and every model call still
+ * reserves in it (the metered choke point).
+ */
+export function chatLiveConfigured(env: Env): boolean {
+  if (env.SPECTOR_CHAT_LIVE !== "true" || flagOn(env.SPECTOR_FIXTURE_MODE)) return false;
+  if (!hostedDbConfigured(env)) return false;
+  const store = env.SPECTOR_SPEND_STORE?.trim() ?? "";
+  if (store !== "" && store !== "database") return false;
+  return parseSpendCap(env.SPECTOR_SPEND_CAP_USD) !== null;
 }
 
 /**

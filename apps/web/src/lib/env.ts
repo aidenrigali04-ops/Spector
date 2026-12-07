@@ -43,6 +43,17 @@ export const ChecksEnv = z.object({
 
 export type ChecksEnv = z.infer<typeof ChecksEnv>;
 
+/**
+ * Chat settings. Live answers (paid) also need SPECTOR_CHAT_LIVE=true, the hosted database and its spend ledger
+ * with a cap (checks-server's `chatLiveConfigured`).
+ */
+export const ChatEnv = z.object({
+  /** Questions one member may ask per UTC day, counted in the firm database before any model call. 0 stops them. */
+  SPECTOR_CHAT_DAILY_TURNS: count(0, 1_000_000, 200),
+});
+
+export type ChatEnv = z.infer<typeof ChatEnv>;
+
 /** A postgres:// or postgresql:// URL (the hosted firm database). Never a NEXT_PUBLIC_ variable: it holds a password. */
 const DatabaseUrl = z
   .string()
@@ -141,6 +152,7 @@ const ServerEnv = z.object({
   // Checked with the rest of the environment in readServerEnv (`siteUrl`).
   SPECTOR_SITE_URL: z.preprocess(unsetIfBlank, z.string().optional()).catch(undefined),
   ...ChecksEnv.shape,
+  ...ChatEnv.shape,
 });
 
 export type ServerEnv = z.infer<typeof ServerEnv>;

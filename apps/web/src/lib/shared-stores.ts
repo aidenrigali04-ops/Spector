@@ -9,7 +9,7 @@ import {
 } from "@spector/brain";
 import { PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
-import { isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
+import { chatLiveConfigured, isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
 import { firmDbFromEnv } from "./db";
 import { hostedDbAsked, hostedDbConfigured } from "./env";
 import { foundationOn } from "./member";
@@ -121,6 +121,20 @@ export function appRunCounter(cap: number, env: Env = process.env): DailyRunCoun
   return runCounterFor(firmQueryable(env), cap);
 }
 
+/** The scope one member's chat questions are counted under in `daily_run_counts`. */
+export const chatTurnScope = (userId: string): string => `chat:${userId.trim().toLowerCase()}`;
+
+/**
+ * A member's daily chat questions: the firm database's counter, scoped to the member (`chatTurnScope`). Refuses every
+ * question (throws) with no firm database, and in a production deployment without the hosted one; a database it
+ * cannot reach refuses too. Never in memory: a per-instance count is no limit.
+ */
+export function chatTurnCounter(member: { userId: string }, cap: number, env: Env = process.env): DailyRunCounter {
+  if (isProductionDeployment(env) && !hostedDbConfigured(env)) return refusingRunCounter;
+  const q = firmQueryable(env);
+  return q ? new PostgresDailyRunCounter(q, { cap, scope: chatTurnScope(member.userId) }) : refusingRunCounter;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Source cache
 
@@ -149,6 +163,11 @@ export async function productionLiveRefusal(env: Env = process.env): Promise<str
   if (!isProductionDeployment(env)) return null;
   if (!hostedDbConfigured(env)) return "the hosted database is not configured";
   if (!(appRunCounter(1, env) instanceof PostgresDailyRunCounter)) return "the run counter is not the database's";
+  return databaseLedgerRefusal(env);
+}
+
+/** Why the database spend ledger may not take live calls (not the store asked for, unusable, missing, no cap), or null. */
+async function databaseLedgerRefusal(env: Env): Promise<string | null> {
   const store = appSpendStore(env);
   if (!(store instanceof PostgresSpendLedger)) return "the spend ledger is not the database's";
   try {
@@ -160,6 +179,17 @@ export async function productionLiveRefusal(env: Env = process.env): Promise<str
     return "the spend ledger could not be read";
   }
   return null;
+}
+
+/**
+ * Why a live chat turn may not start, or null when it may, in any environment: live chat is configured
+ * (`chatLiveConfigured`: SPECTOR_CHAT_LIVE, the hosted database, its ledger with a cap), every production gate holds
+ * (`productionLiveRefusal`), and the hosted ledger exists with a cap. Read on each turn, before it is counted.
+ */
+export async function liveChatRefusal(env: Env = process.env): Promise<string | null> {
+  if (!chatLiveConfigured(env)) return "live chat is not configured";
+  // In production `productionLiveRefusal` also reads the ledger; elsewhere only the ledger is read.
+  return isProductionDeployment(env) ? productionLiveRefusal(env) : databaseLedgerRefusal(env);
 }
 
 /** Deletes expired database cache rows in the background; never fails. */

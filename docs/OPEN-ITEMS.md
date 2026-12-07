@@ -214,7 +214,9 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Hosted database and sign-in (2026-12-07)
 - **Supabase image crash (2026-12-07).** On the Supabase Postgres 17 image, calling any function the caller may not execute crashes the server (signal 11): plain sql or plpgsql, member or anonymous (`supabase/tests/record-work-crash-probe.sh`, probes E-G). Our side is fixed: `private.record_work` is executable by members and refuses them itself (20261207500000); no other function of ours is denied to members. Still open: Supabase's own `public.rls_auto_enable()` is on the Data API with EXECUTE revoked (our hardening), so an anonymous request may crash the hosted database. Turn off the Data API on the hosted project, and report the crash to Supabase privately. Hosted migrations are all applied as of 2026-12-07.
-- Chat and the store of past checks still use the on-disk database only; on the live site, check starts are refused until the check store moves to the hosted database.
+- Members' checks are stored in the hosted database, and the retention purge reads it (2026-12-07). On a deployment, visitors (no account) are asked to sign in before a check; History there is members-only.
+- "What Spector checks" still says the site keeps no copy and has no History when there is no local store. On the hosted database members' check rows (never the text) are kept for the retention window. The copy lives in a component and is not changed yet.
+- Live chat on the hosted database (2026-12-07) needs SPECTOR_CHAT_LIVE=true, SPECTOR_DATABASE_URL, the spend ledger in the database (SPECTOR_SPEND_STORE unset or "database") with SPECTOR_SPEND_CAP_USD set, and the ledger created with a cap. Each member may ask SPECTOR_CHAT_DAILY_TURNS questions a UTC day (default 200), counted before any model call. A retry and a turn that later fails are both counted. It has not run against a real model yet: that needs the owner's yes.
 - The connection is encrypted but does not verify the server's certificate until Supabase's CA file is shipped and the URL says `sslmode=verify-full`.
 - /api/health answers 503 in production until the database URL, session secret and site URL are set.
 - Sign-ins through an email link are not written to the audit log.
@@ -302,7 +304,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - General answers never see the chat summary, so a very long general conversation loses its oldest context.
 - A quote in a general answer is checked only against the member's own words; a rewrite that quotes Spector's earlier draft is marked "[quote not checked]".
 - A citation span found in free text can run into the next sentence.
-- The rating route still uses the on-disk database; chat as a whole runs only with the on-disk database for now.
+- Chat runs on the hosted database when live answers are configured (see "Hosted database and sign-in"); with the on-disk database it runs on recorded replies only.
 - The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
 
 ### Preferences, remembered items and summaries

@@ -81,6 +81,20 @@ vi.mock("@/lib/local-db", async (importActual) => {
   };
 });
 
+// The hosted firm database (SPECTOR_DATABASE_URL set), played by the same local database: nothing connects out.
+const HOSTED = "postgresql://user:password@db.invalid:6543/postgres";
+vi.mock("@/lib/db", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/db")>();
+  return {
+    ...actual,
+    firmDbFromEnv: async (env: Record<string, string | undefined> = process.env, cwd?: string) => {
+      if (!env.SPECTOR_DATABASE_URL?.trim()) return actual.firmDbFromEnv(env, cwd);
+      if (dbBroken) throw new Error("the firm database is locked");
+      return db;
+    },
+  };
+});
+
 const { POST, GET: LIST } = await import("@/app/api/checks/route");
 const { GET: STREAM } = await import("@/app/api/checks/[runId]/stream/route");
 const { GET: ONE, DELETE: REMOVE } = await import("@/app/api/checks/[runId]/route");
@@ -406,6 +420,62 @@ describe("retention over the firm database", () => {
     expect(await purgeExpired({ store: server, runs: workflowCheckRuns, retentionDays: 30 })).toBeGreaterThanOrEqual(1);
     expect(removed).toContain("wrun_expired");
     expect(await priyaStore.get("wrun_expired")).toBeNull();
+  });
+});
+
+describe("on a deployment with the hosted database (no local store)", () => {
+  beforeEach(() => {
+    vi.stubEnv("VERCEL", "1");
+    vi.stubEnv("SPECTOR_DATABASE_URL", HOSTED);
+  });
+
+  it("a member's check is a row in the hosted firm database, listed and read back; History is on", async () => {
+    world();
+    const { navFeatures } = await import("./checks-server");
+    expect(navFeatures(process.env).history).toBe(true);
+    expect(checkStoreFromEnv(process.env)).toBeNull();
+    await startAs(sam, "wrun_hosted_sam");
+    const row = await db.asServer((q) =>
+      q.query<{ by: string }>("select created_by::text as by from public.verification_runs where run_ref = 'wrun_hosted_sam'"),
+    );
+    expect(row.rows).toEqual([{ by: sam.userId }]);
+    const body = await (await list()).json();
+    expect(body.checks.map((c: { id: string }) => c.id)).toContain("wrun_hosted_sam");
+    expect((await one("wrun_hosted_sam")).status).toBe(200);
+  });
+
+  it("a visitor is asked to sign in: 401, no run started, no cookie set, no day's slot spent", async () => {
+    member = null;
+    const before = await db.asServer((q) => q.query<{ runs: number }>("select coalesce(sum(runs), 0)::int as runs from public.daily_run_counts where scope = 'global'"));
+    const res = await post();
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: "Sign in to run a check." });
+    expect(start).not.toHaveBeenCalled();
+    expect(jar.size).toBe(0);
+    const after = await db.asServer((q) => q.query<{ runs: number }>("select coalesce(sum(runs), 0)::int as runs from public.daily_run_counts where scope = 'global'"));
+    expect(after.rows[0]!.runs).toBe(before.rows[0]!.runs);
+  });
+
+  it("a member's store is the firm database even with no local history, and the purge's server store is the hosted one", async () => {
+    world();
+    const { serverCheckStore } = await import("./check-store");
+    await startAs(priya, "wrun_hosted_priya");
+    const server = await serverCheckStore(process.env);
+    expect(server).not.toBeNull();
+    expect(await server!.get("wrun_hosted_priya")).toMatchObject({ id: "wrun_hosted_priya", ownerId: priya.userId });
+  });
+
+  it("with the hosted database unable to open, a member gets 503 with fixed copy and nothing starts", async () => {
+    dbBroken = true;
+    try {
+      member = sam;
+      const res = await post();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: CHECKS_UNAVAILABLE_COPY });
+      expect(start).not.toHaveBeenCalled();
+    } finally {
+      dbBroken = false;
+    }
   });
 });
 

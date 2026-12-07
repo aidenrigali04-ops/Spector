@@ -11,10 +11,12 @@ import { schedulePurge } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
+  checkStoreAllowed,
   DAILY_CAP_COPY,
   NOT_FOUND_COPY,
   parseCheckRequest,
   PASTED_TEXT_NAME,
+  SIGN_IN_TO_CHECK_COPY,
   STOP_REASON,
   type DailyRunCounter,
 } from "@/lib/checks-server";
@@ -41,7 +43,7 @@ function dailyRuns(cap: number): DailyRunCounter {
  * Starts a cite check. JSON `{ text, mode? }` or a form upload `{ file, mode? }` (`mode`: "quick" or "thorough"; the old `spectorModel` is still read) (up to
  * 4 MB; the file's text is extracted here, and only text enters the workflow). Answers `{ runId }`; read
  * the run's events from `/api/checks/<runId>/stream`. 404 while checks are off (`checksEnabled`: the
- * flag, and in production a durable run counter).
+ * flag, and in production a durable run counter). 401 for a visitor where no local store can exist (a deployment).
  */
 export async function POST(request: Request) {
   await connection();
@@ -62,12 +64,14 @@ export async function POST(request: Request) {
   } catch (err) {
     return error(503, publicErrorMessage(err));
   }
+  // A member's or visitor's check is reached only through its history row: with no store for them, refuse before a
+  // run starts or the day's slot is spent. A visitor where no local store can exist (a deployment: members' checks
+  // are in the hosted database) is asked to sign in.
+  const store = await storeForAccess(process.env, access);
+  if (!store && access.kind === "visitor" && !checkStoreAllowed(process.env)) return error(401, SIGN_IN_TO_CHECK_COPY);
+  if (!store && access.kind !== "open") return error(503, CHECKS_UNAVAILABLE_COPY);
   // Production: the hosted database, its run counter and its spend ledger with a cap, or no run starts.
   if ((await productionLiveRefusal(process.env)) !== null) return error(503, CHECKS_UNAVAILABLE_COPY);
-  // A member's or visitor's check is reached only through its history row: with no store for them (the hosted
-  // database, until checks move onto it), refuse before a run starts or the day's slot is spent.
-  const store = await storeForAccess(process.env, access);
-  if (!store && access.kind !== "open") return error(503, CHECKS_UNAVAILABLE_COPY);
 
   const parsed = await parseCheckRequest(request, {
     env: process.env,
