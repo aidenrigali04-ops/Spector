@@ -13,6 +13,10 @@
  * finished case, model answer and source response to `runs/<run-id>/` (run-store.ts) as it goes, so a stop by the
  * cap, an error or Ctrl-C loses nothing paid for; `--resume <run-id>` finishes the same sample without re-running a
  * finished case, and `--replay <run-id>` re-runs a saved live run from its recordings, free.
+ *
+ * A full fixture run also runs the conversation gates (conversation.ts) and writes `reports/conversation/`
+ * beside the cite-check report; a failing conversation gate fails the run. Conversation cases are never in
+ * a live run, its sample or its estimate.
  */
 import {
   AnthropicModel,
@@ -23,6 +27,7 @@ import {
   spendFileFromEnv,
   type SpendLedger,
 } from "@spector/brain";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { MemoryCache } from "@spector/sources";
 import { loadAll } from "./datasets";
 import { loadFixtureStore } from "./fixture-fetch";
@@ -48,6 +53,7 @@ import { DATASETS_DIR } from "./datasets";
 import {
   buildReport,
   ENFORCE_GATES,
+  REPORTS_DIR,
   exitDecision,
   readStoredReport,
   renderMarkdown,
@@ -61,6 +67,8 @@ import {
 } from "./report";
 import { reportSections } from "./report-sections";
 import { evalVerifyClient, runCases } from "./runner";
+import { CONVERSATION_FIXTURE_NOTE, conversationGateLine, renderConversationMarkdown, runConversationEvals } from "./conversation";
+import type { ConversationGateResult, ConversationOutcome } from "./metrics";
 import type { CiteCheckCase } from "./schema";
 import { startVerifyServer } from "./verify-server";
 
@@ -357,6 +365,17 @@ try {
   }
   throw err;
 }
+/** Conversation gates: a full fixture run only (never live, never a filtered run). */
+const conversationOutcomes: ConversationOutcome[] = [];
+let conversation: ConversationGateResult[] | null = null;
+if (mode === "fixtures" && !filtered) {
+  try {
+    conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses });
+  } catch (err) {
+    await verifyServer.stop();
+    throw err;
+  }
+}
 await verifyServer.stop();
 console.log(`Ran ${outcomes.length} of ${toRun.length} cases in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
 if (ledger) {
@@ -433,6 +452,18 @@ if (report.stoppedEarly) {
   console.error(`\nThe run ${report.stoppedEarly}.\nPartial report written to ${dir}stopped/latest.md`);
   process.exit(2);
 }
+/** The conversation report, beside the cite-check one; a failing conversation gate fails the run. */
+let conversationFailed = false;
+if (conversation) {
+  console.log(`\nConversation gates (${conversationOutcomes.length} cases). ${CONVERSATION_FIXTURE_NOTE}`);
+  for (const g of conversation) console.log(`  ${conversationGateLine(g)}`);
+  conversationFailed = conversation.some((g) => g.status !== "passed");
+  const conversationDir = `${REPORTS_DIR}conversation/${conversationFailed ? "failed/" : ""}`;
+  mkdirSync(conversationDir, { recursive: true });
+  writeFileSync(`${conversationDir}latest.json`, JSON.stringify({ mode, note: CONVERSATION_FIXTURE_NOTE, gates: conversation, outcomes: conversationOutcomes }, null, 2) + "\n");
+  writeFileSync(`${conversationDir}latest.md`, renderConversationMarkdown(conversation, conversationOutcomes));
+  if (conversationFailed) console.error(`Conversation gates failed: report written to ${conversationDir}latest.md`);
+}
 if (decision.code === 0) {
   if (sameResults(report, stored.report)) {
     // Unchanged results: leave latest.* alone so a run doesn't dirty the tree with a new timestamp.
@@ -446,4 +477,4 @@ if (decision.code === 0) {
   writeReport(report, markdown, `${dir}failed/`);
   console.error(`\nEvals failed:\n- ${decision.reasons.join("\n- ")}\nReport written to ${dir}failed/latest.md`);
 }
-process.exit(decision.code);
+process.exit(decision.code !== 0 ? decision.code : conversationFailed ? 1 : 0);
