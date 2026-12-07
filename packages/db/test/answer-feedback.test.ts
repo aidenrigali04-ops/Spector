@@ -243,4 +243,43 @@ describe("a stored general answer", () => {
       { role: "assistant", text: "Dear team,", general: true },
     ]);
   });
+
+  it("is never general when its question was sent with a document (stored before 2026-12-07, it may hold the document's words)", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    await addMessage(db, samM, chat, "user", { text: "Rewrite clause 5.", slash: null, mode: "quick", document: { name: "lease.txt", sha256: "0".repeat(64) } });
+    await addMessage(db, samM, chat, "assistant", {
+      kind: "answer",
+      answer: { kind: "general", text: "Clause 5: the landlord may enter on notice.", general: true, citations: [], quotes: [] },
+      sources: [],
+      final: true,
+    });
+    const ctx = await buildChatContext(db, samM, chat, []);
+    expect(ctx!.history.turns).toEqual([
+      { role: "user", text: "Rewrite clause 5." },
+      { role: "assistant", text: "Clause 5: the landlord may enter on notice." },
+    ]);
+  });
+
+  it("knows its question past the last six turns, and reads a malformed stored answer as not general, without throwing", async () => {
+    const chat = idOf(await createConversation(db, samM, { matterId: null }));
+    const ask = (text: string) => addMessage(db, samM, chat, "user", { text, slash: null, mode: "quick", document: null });
+    const general = (text: string) =>
+      addMessage(db, samM, chat, "assistant", { kind: "answer", answer: { kind: "general", text, general: true, citations: [], quotes: [] }, sources: [], final: true });
+    await ask("Q1");
+    await general("A1");
+    await ask("Q2");
+    await addMessage(db, samM, chat, "assistant", { kind: "answer", answer: null as never, sources: [], final: true });
+    await ask("Q3");
+    await addMessage(db, samM, chat, "assistant", { kind: "answer", answer: "text" as never, sources: [], final: true });
+    await ask("Q4");
+    const ctx = await buildChatContext(db, samM, chat, []);
+    // The last six start at A1, whose question (Q1, no document) is outside them; the malformed replies have
+    // no text and are dropped.
+    expect(ctx!.history.turns).toEqual([
+      { role: "assistant", text: "A1", general: true },
+      { role: "user", text: "Q2" },
+      { role: "user", text: "Q3" },
+      { role: "user", text: "Q4" },
+    ]);
+  });
 });

@@ -105,11 +105,20 @@ function jurisdictionOf(facts: { kind: string; value: string }[]): string | null
   return facts.filter((f) => f.kind === "jurisdiction").at(-1)?.value ?? null;
 }
 
-/** The last six turns, oldest first, as text. Error replies are not turns. */
+/**
+ * The last six turns, oldest first, as text. Error replies are not turns. Each comes with the turn before it
+ * (over the whole chat, so the first of the six has one too): a reply is marked general only when it answers
+ * a question sent with no document (`generalReply`).
+ */
 async function lastTurns(q: Queryable, conversationId: string): Promise<ConversationContext["history"]["turns"]> {
-  const r = await q.query<{ role: "user" | "assistant"; content: MessageContent }>(
-    `select role::text as role, content from public.messages
-     where conversation_id = $1 and ${TURN_FILTER}
+  const r = await q.query<TurnRow>(
+    `select role, content, prev_role, prev_content from (
+       select role::text as role, content, created_at, id,
+              lag(role::text) over w as prev_role, lag(content) over w as prev_content
+       from public.messages
+       where conversation_id = $1 and ${TURN_FILTER}
+       window w as (order by created_at, id)
+     ) t
      order by created_at desc, id desc
      limit $2`,
     [conversationId, CONTEXT_HISTORY_TURNS],
@@ -120,15 +129,32 @@ async function lastTurns(q: Queryable, conversationId: string): Promise<Conversa
     .filter((t) => t.text !== "");
 }
 
-/** A stored reply that was a general answer (its answer has `kind: "general"`); no migration needed. */
-function isGeneralReply(c: AssistantMessageContent): boolean {
-  return c.kind === "answer" && "kind" in c.answer && c.answer.kind === "general";
+interface TurnRow {
+  role: "user" | "assistant";
+  content: MessageContent;
+  /** The turn before it, when read (`lastTurns`); without it no reply is general. */
+  prev_role?: string | null;
+  prev_content?: unknown;
 }
 
-const turnOf = (row: { role: "user" | "assistant"; content: MessageContent }): ConversationContext["history"]["turns"][number] => {
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * A stored reply a general answer may see: its answer has `kind: "general"` (no migration needed), and the
+ * question it answers was sent with no document. General answers stored before 2026-12-07 could be sent a
+ * turn's document, so one answering a question with a document is never counted, whatever its kind.
+ * Anything malformed is not general.
+ */
+function generalReply(row: TurnRow): boolean {
+  const c: unknown = row.content;
+  if (!isObject(c) || c.kind !== "answer" || !isObject(c.answer) || c.answer.kind !== "general") return false;
+  const prev = row.prev_content;
+  return row.prev_role === "user" && isObject(prev) && (prev.document === null || prev.document === undefined);
+}
+
+const turnOf = (row: TurnRow): ConversationContext["history"]["turns"][number] => {
   if (row.role === "user") return { role: "user", text: (row.content as UserMessageContent).text };
-  const c = row.content as AssistantMessageContent;
-  return { role: "assistant", text: assistantText(c), ...(isGeneralReply(c) ? { general: true as const } : {}) };
+  return { role: "assistant", text: assistantText(row.content as AssistantMessageContent), ...(generalReply(row) ? { general: true as const } : {}) };
 };
 
 /** Turns to fold into a conversation's summary: the summary so far, the turns, and the last one's time. */
@@ -188,10 +214,12 @@ export async function saveSummary(db: SpectorDb, m: Actor, conversationId: strin
 export function assistantText(c: AssistantMessageContent): string {
   switch (c.kind) {
     case "answer": {
-      const a = c.answer;
+      const a: unknown = c.answer;
+      if (!isObject(a)) return "";
       // A general answer is its text; a fixed-order one, its parts.
       if ("kind" in a) return typeof a.text === "string" ? a.text.trim() : "";
-      return [a.bottomLine, ...a.why.map((w) => `- ${w.point}`), a.nextStep]
+      const why = Array.isArray(a.why) ? a.why : [];
+      return [a.bottomLine, ...why.map((w: unknown) => (isObject(w) && typeof w.point === "string" ? `- ${w.point}` : "")), a.nextStep]
         .map((s) => (typeof s === "string" ? s.trim() : ""))
         .filter((s) => s !== "")
         .join("\n");
