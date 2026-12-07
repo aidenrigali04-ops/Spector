@@ -17,3 +17,7 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 ## App help (`app-help.ts`, `APP_HELP_VERSION`)
 
 - `2026-12-06.1`: first version. What is built today: cite checks, the status words, Quick and Thorough, the citator statement, questions in the fixed order.
+
+## Conversation summarizer (`summarize.ts`, `SUMMARY_PROMPT_VERSION`)
+
+- `2026-12-06.1`: first version. Summarizes a chat's earlier turns (all but the last six, once their text passes 24,000 characters), folding in the summary before them, in at most 300 words. The turns and the earlier summary are wrapped as data and escaped; code cuts the summary to 4,000 characters. Uses the fixed extractor; a failure leaves the chat as it was.

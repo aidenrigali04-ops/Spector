@@ -8,6 +8,7 @@ import { ModelRouter } from "../providers";
 import type { StructuredModel, StructuredRequest, StructuredResult } from "../providers/types";
 import { questionFromTurn } from "./prompt";
 import { RouteDecision } from "./route";
+import { isSummaryTurn, SUMMARY_MAX } from "./summarize";
 
 type Env = Record<string, string | undefined>;
 
@@ -61,8 +62,8 @@ const OUT_OF_SCOPE_ANSWER: Answer = {
 
 /**
  * Stands in for every conversation model call in fixture mode and tests: never paid, never a judgment.
- * The router binding gets the recorded route, the extractor binding (the fact finder) the recorded facts, and
- * any other request (the composer) the recorded answer.
+ * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder) or a
+ * summary listing the member's questions (the summarizer), and any other request (the composer) the recorded answer.
  * A question with no recording is out of scope.
  */
 export class FixtureChatModel implements StructuredModel {
@@ -74,6 +75,9 @@ export class FixtureChatModel implements StructuredModel {
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     this.calls += 1;
+    if (req.binding === FIXED_ROLES.extractor && isSummaryTurn(req.user)) {
+      return { data: req.schema.parse({ summary: fixtureSummary(req.user) }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+    }
     const question = questionFromTurn(req.user);
     const reply = question === null ? undefined : this.#lookup(normalizeQuestion(question));
     const data =
@@ -93,6 +97,12 @@ export class FixtureChatModel implements StructuredModel {
     this.#replies ??= new Map((this.given ?? loadFixtureReplies()).map((r) => [normalizeQuestion(r.key), r]));
     return this.#replies.get(key);
   }
+}
+
+/** The recorded stand-in for a summary: the member's questions, in order, cut to SUMMARY_MAX. */
+function fixtureSummary(user: string): string {
+  const asked = [...user.matchAll(/^<turn role="user">(.*)<\/turn>$/gm)].map((m) => m[1]!.replace(/\s+/g, " ").trim());
+  return `Earlier, the member asked: ${asked.join("; ")}`.slice(0, SUMMARY_MAX);
 }
 
 /**

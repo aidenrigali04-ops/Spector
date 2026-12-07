@@ -27,7 +27,8 @@ export interface UserMessageContent {
 
 export type AssistantMessageContent =
   | { kind: "answer"; answer: StoredAnswer; sources: unknown[]; final: boolean }
-  | { kind: "clarify"; question: string }
+  /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
+  | { kind: "clarify"; question: string; slash?: "remember" }
   | { kind: "error"; message: string };
 
 export type MessageContent = UserMessageContent | AssistantMessageContent;
@@ -41,7 +42,10 @@ export interface ConversationRow {
   title: string | null;
   matterId: string | null;
   matterName: string | null;
+  /** What Spector keeps of the earlier messages (C6), or null when nothing is summarized. */
   summary: string | null;
+  /** ISO time: messages at or before it are covered by `summary`. */
+  summaryThrough: string | null;
   /** Oldest first. */
   messages: MessageRow[];
 }
@@ -110,7 +114,8 @@ export async function getConversation(db: SpectorDb, m: Actor, id: string): Prom
   return db.asMember(m.userId, async (q) => {
     const c = (
       await q.query<Omit<ConversationRow, "messages">>(
-        `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName", c.summary
+        `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName", c.summary,
+                to_char(c.summary_through at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "summaryThrough"
          from public.conversations c
          left join public.matters mt on mt.id = c.matter_id
          where c.id = $1 and c.workspace_id = $2`,

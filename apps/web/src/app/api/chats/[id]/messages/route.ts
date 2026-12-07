@@ -1,4 +1,4 @@
-import { connection } from "next/server";
+import { after, connection } from "next/server";
 import { profileForMode, publicErrorMessage, validateCiteCheckDeps, type CiteCheckDeps } from "@spector/brain";
 import { isUuid } from "@spector/db";
 import {
@@ -23,7 +23,7 @@ const error = (status: number, message: string) => Response.json({ error: messag
  * One turn of a chat: `{ text, mode, slash?, document?: { name, text } }` (or a form upload with a `file`),
  * answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on the recorded
- * replies only (`chatModel`).
+ * replies only (`chatModel`). A `/remember` is answered without the model.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/messages">) {
   await connection();
@@ -61,6 +61,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     return error(503, publicErrorMessage(err));
   }
 
-  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal });
+  // A long chat's summarizing runs after the response, never delaying the answer.
+  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal, background: after });
   return ndjsonResponse(events, request.signal);
 }
