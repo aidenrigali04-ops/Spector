@@ -1,12 +1,13 @@
 import { BellRing, CircleCheck, Eye, FilePen, Fingerprint, Send, type LucideIcon } from "lucide-react";
 import { AGREEMENTS, SIGNING_RECORD, type AgreementStatus } from "./sample-data";
-import { BoardColumn, InertButton, ModuleScreen, PageHeader, Panel, StatusTag, type Tone } from "./shared";
+import { BoardColumn, InertButton, ModuleScreen, PageHeader, Panel } from "./shared";
 
-const STATUS: Record<AgreementStatus, { label: string; icon: LucideIcon; tone: Tone }> = {
-  draft: { label: "Draft", icon: FilePen, tone: "neutral" },
-  sent: { label: "Sent", icon: Send, tone: "progress" },
-  viewed: { label: "Viewed", icon: Eye, tone: "attention" },
-  signed: { label: "Signed", icon: CircleCheck, tone: "good" },
+/* The column heading carries each card's status (icon and word), so the cards don't repeat it. */
+const STATUS: Record<AgreementStatus, { label: string; icon: LucideIcon }> = {
+  draft: { label: "Draft", icon: FilePen },
+  sent: { label: "Sent", icon: Send },
+  viewed: { label: "Viewed", icon: Eye },
+  signed: { label: "Signed", icon: CircleCheck },
 };
 
 const ORDER: AgreementStatus[] = ["draft", "sent", "viewed", "signed"];
@@ -22,7 +23,7 @@ export function AgreementsScreen() {
       />
 
       <section aria-labelledby="agreements-board" className="flex flex-col gap-3">
-        <h2 id="agreements-board" className="text-body font-medium tracking-headline">
+        <h2 id="agreements-board" className="text-body font-semibold">
           By status
         </h2>
         <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
@@ -37,8 +38,7 @@ export function AgreementsScreen() {
                       <p className="text-small font-medium">{a.name}</p>
                       <p className="text-caption text-muted-foreground">{a.client}</p>
                     </div>
-                    <StatusTag tone={s.tone} icon={s.icon} label={s.label} className="self-start" />
-                    <dl className="flex flex-col gap-1 text-caption">
+                    <dl className="flex flex-col gap-1 text-caption tabular-nums">
                       <div className="flex justify-between gap-2">
                         <dt className="text-muted-foreground">Signers</dt>
                         <dd>{a.signers}</dd>

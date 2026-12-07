@@ -59,7 +59,7 @@ export function ReviewTablesScreen() {
           </>
         }
       >
-        <DataTable caption={t.name} columns={COLUMNS} rows={t.rows} rowKey={(r) => r.document} minWidth="min-w-[760px]" />
+        <DataTable caption={t.name} columns={COLUMNS} rows={t.rows} rowKey={(r) => r.document} minWidth="min-w-[760px]" stickyFirst />
       </Panel>
       <p className="text-caption text-muted-foreground">
         Each answer links to the page it came from. Answers marked Needs review had low confidence or conflicting passages.

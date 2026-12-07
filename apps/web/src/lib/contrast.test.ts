@@ -67,6 +67,11 @@ const UI_PAIRS: [string, string][] = [
   ["ring", "card"],
   ["input", "background"],
   ["input", "card"],
+  // Calendar event types: legend icons and the bar on each event.
+  ...["court", "deadline", "meeting", "consultation"].flatMap((k): [string, string][] => [
+    [`event-${k}`, "card"],
+    [`event-${k}`, "background"],
+  ]),
 ];
 
 describe("design tokens", () => {

@@ -23,7 +23,7 @@ export function AgentsScreen() {
       />
 
       <section aria-labelledby="agent-jobs" className="flex flex-col gap-3">
-        <h2 id="agent-jobs" className="text-body font-medium tracking-headline">
+        <h2 id="agent-jobs" className="text-body font-semibold">
           Ready-made jobs
         </h2>
         <ul className="grid gap-3 @2xl:grid-cols-3">
@@ -31,7 +31,7 @@ export function AgentsScreen() {
             const Icon = JOB_ICONS[i] ?? BookOpenText;
             return (
               <li key={job.name} className="flex flex-col gap-3 rounded-control border border-border bg-card p-4">
-                <Icon aria-hidden className="size-5 text-muted-foreground" />
+                <Icon aria-hidden className="size-4 text-muted-foreground" />
                 <div className="flex flex-col gap-1">
                   <p className="text-small font-medium">{job.name}</p>
                   <p className="text-small text-muted-foreground">{job.use}</p>

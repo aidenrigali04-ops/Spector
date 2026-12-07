@@ -8,7 +8,7 @@ export function EmailScreen() {
   const mail = OPEN_EMAIL;
   return (
     <ModuleScreen>
-      <PageHeader purpose="Mail filed to each client and matter, with replies drafted for you to approve." action="Compose" icon={PenLine} />
+      <PageHeader purpose="Mail filed to each client and matter, with replies drafted for you to approve." action="Compose email" icon={PenLine} />
 
       <div className="grid gap-6 @4xl:grid-cols-[20rem_minmax(0,1fr)]">
         <Panel title="Inbox" description="Filed by client and matter" bodyClassName="flex flex-col gap-4">
@@ -26,14 +26,17 @@ export function EmailScreen() {
                     aria-current={m.open ? "true" : undefined}
                     className={cn("flex flex-col gap-1 rounded-control px-2 py-2", m.open && "bg-accent")}
                   >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span className={cn("min-w-0 truncate text-small", m.unread && "font-medium")}>
-                        {m.unread ? <span className="sr-only">Unread: </span> : null}
-                        {m.from}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={cn("flex min-w-0 items-center gap-2 text-small", m.unread && "font-semibold")}>
+                        {m.unread ? <span aria-hidden data-unread="" className="size-2 shrink-0 rounded-full bg-primary" /> : null}
+                        <span className="min-w-0 truncate">
+                          {m.unread ? <span className="sr-only">Unread: </span> : null}
+                          {m.from}
+                        </span>
                       </span>
-                      <span className="shrink-0 text-caption text-muted-foreground">{m.time}</span>
+                      <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{m.time}</span>
                     </div>
-                    <span className={cn("truncate text-small", m.unread && "font-medium")}>{m.subject}</span>
+                    <span className="truncate text-small">{m.subject}</span>
                     <span className="line-clamp-1 text-caption text-muted-foreground">{m.snippet}</span>
                   </li>
                 ))}

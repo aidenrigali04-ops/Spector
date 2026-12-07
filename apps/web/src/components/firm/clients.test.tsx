@@ -107,6 +107,15 @@ describe("ClientList", () => {
     expect(html).toContain("New client");
   });
 
+  it("leads each row with a neutral icon tile for its kind, hidden from screen readers", () => {
+    const html = renderToString(<ClientList clients={clients} canCreate />);
+    const tiles = html.match(/<span aria-hidden="true" data-row-icon=""[^>]*>/g) ?? [];
+    expect(tiles).toHaveLength(2);
+    for (const t of tiles) expect(t).toContain("bg-muted");
+    expect(html).toMatch(/lucide-building-?2/);
+    expect(html).toContain("lucide-user");
+  });
+
   it("says when there are no clients yet, with the button when allowed", () => {
     const allowed = renderToString(<ClientList clients={[]} canCreate />);
     expect(allowed).toContain("No clients yet.");

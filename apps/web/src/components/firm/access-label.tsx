@@ -25,7 +25,7 @@ export function AccessLabel({ access }: { access: MatterAccess }) {
   const Icon = ACCESS_ICONS[access];
   return (
     <Badge variant="outline" data-access={access}>
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+      <Icon aria-hidden className="size-3.5 shrink-0" strokeWidth={2.25} />
       {ACCESS_WORDS[access]}
     </Badge>
   );

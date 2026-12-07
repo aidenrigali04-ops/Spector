@@ -30,7 +30,11 @@ export function MessagesScreen() {
                     <li
                       key={c.name}
                       aria-current={current ? "true" : undefined}
-                      className={cn("flex items-center gap-2 rounded-control px-2 py-2 text-small", current && "bg-accent font-medium")}
+                      className={cn(
+                        "flex items-center gap-2 rounded-control px-2 py-2 text-small",
+                        (current || c.unread > 0) && "font-medium",
+                        current && "bg-accent",
+                      )}
                     >
                       {direct ? (
                         <User aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -39,8 +43,12 @@ export function MessagesScreen() {
                       )}
                       <span className="min-w-0 flex-1 truncate">{c.name}</span>
                       {c.unread > 0 ? (
-                        <span className="shrink-0 text-caption text-muted-foreground">
-                          {c.unread} <span className="sr-only">unread</span>
+                        <span
+                          data-unread=""
+                          className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-primary px-1.5 text-caption leading-none font-medium text-primary-foreground tabular-nums"
+                        >
+                          {c.unread}
+                          <span className="sr-only"> unread</span>
                         </span>
                       ) : null}
                     </li>

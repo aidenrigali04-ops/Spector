@@ -59,6 +59,15 @@
   --status-unchecked: light-dark(#7b848e, #7f8994);
   --status-unchecked-bg: light-dark(#eef1f4, #1a212b);
   --status-unchecked-fg: light-dark(#4f5862, #a7b0ba);
+
+  /*
+   * Calendar event types: the legend icon, a 2px bar and a faint tint on each event. Kept apart from
+   * the status hues (green, amber, red), which only ever mean a verification result.
+   */
+  --event-court: light-dark(#0f7c86, #3cc4cf);
+  --event-deadline: light-dark(#b4237a, #f17bbf);
+  --event-meeting: light-dark(#1b63e0, #5b93ff);
+  --event-consultation: light-dark(#7445d6, #b195ff);
 }
 /* @tokens:end */
 
@@ -105,6 +114,10 @@
     --status-unchecked: #7b848e;
     --status-unchecked-bg: #eef1f4;
     --status-unchecked-fg: #4f5862;
+    --event-court: #0f7c86;
+    --event-deadline: #b4237a;
+    --event-meeting: #1b63e0;
+    --event-consultation: #7445d6;
   }
 }
 /* @fallback:end */
@@ -162,6 +175,10 @@ html.dark {
   --color-status-unchecked: var(--status-unchecked);
   --color-status-unchecked-bg: var(--status-unchecked-bg);
   --color-status-unchecked-fg: var(--status-unchecked-fg);
+  --color-event-court: var(--event-court);
+  --color-event-deadline: var(--event-deadline);
+  --color-event-meeting: var(--event-meeting);
+  --color-event-consultation: var(--event-consultation);
 
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   /* The display serif: the first-run greeting only. */
@@ -230,6 +247,17 @@ body {
     height: max(100%, 44px);
     transform: translate(-50%, -50%);
   }
+}
+
+/*
+ * A sideways scroller on a card that shows there is more: a soft edge at the right while content is
+ * hidden there, which the content's end covers once it is scrolled into view (the "local" layer moves
+ * with the content, the "scroll" layer stays put). No JavaScript, no drop shadow.
+ */
+@utility scroll-fade-x {
+  background:
+    linear-gradient(to left, var(--card) 40%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--foreground) 14%, transparent), transparent) right center / 16px 100% no-repeat scroll;
 }
 
 /* Sheets slide in from their side. Reduced motion collapses this to an instant change (below). */

@@ -1,12 +1,15 @@
 import type { ClientKind, ClientRow, MatterRow } from "@spector/db";
-import { Plus } from "lucide-react";
+import { Briefcase, Building2, Plus, User, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { AccessLabel } from "./access-label";
-import { ROW_ITEM, ROW_LINK, RowCard, SectionHeading } from "./firm-body";
+import { ROW_ITEM, ROW_LINK_WITH_ICON, RowCard, RowIcon, SectionHeading } from "./firm-body";
 
 export const CLIENT_KIND_WORDS: Record<ClientKind, string> = { organization: "Organization", person: "Person" };
+
+/** Each kind's row mark; the kind's word is on the row too, so the icon is never alone. */
+const CLIENT_KIND_ICONS: Record<ClientKind, LucideIcon> = { organization: Building2, person: User };
 
 export function matterCount(n: number): string {
   return n === 1 ? "1 matter" : `${n} matters`;
@@ -34,12 +37,15 @@ export function ClientList({ clients, canCreate }: { clients: readonly ClientRow
         <RowCard>
           {clients.map((c) => (
             <li key={c.id} className={ROW_ITEM}>
-              <Link href={`/clients/${c.id}`} className={ROW_LINK}>
-                <span className="min-w-0 text-small font-medium break-words">{c.name}</span>
-                <span className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
-                  <span>{CLIENT_KIND_WORDS[c.kind]}</span>
-                  <span aria-hidden>·</span>
-                  <span>{matterCount(c.matterCount)}</span>
+              <Link href={`/clients/${c.id}`} className={ROW_LINK_WITH_ICON}>
+                <RowIcon icon={CLIENT_KIND_ICONS[c.kind]} />
+                <span className="flex min-w-0 flex-col gap-1">
+                  <span className="min-w-0 text-small font-medium break-words">{c.name}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                    <span>{CLIENT_KIND_WORDS[c.kind]}</span>
+                    <span aria-hidden>·</span>
+                    <span>{matterCount(c.matterCount)}</span>
+                  </span>
                 </span>
               </Link>
             </li>
@@ -75,9 +81,10 @@ export function ClientView({ client, matters, canCreate }: { client: ClientRow; 
           <RowCard>
             {matters.map((m) => (
               <li key={m.id} className={ROW_ITEM}>
-                <Link href={`/matters/${m.id}`} className={ROW_LINK}>
-                  <span className="min-w-0 text-small font-medium break-words">{m.name}</span>
-                  <span>
+                <Link href={`/matters/${m.id}`} className={ROW_LINK_WITH_ICON}>
+                  <RowIcon icon={Briefcase} />
+                  <span className="flex min-w-0 flex-col items-start gap-1">
+                    <span className="min-w-0 text-small font-medium break-words">{m.name}</span>
                     <AccessLabel access={m.access} />
                   </span>
                 </Link>

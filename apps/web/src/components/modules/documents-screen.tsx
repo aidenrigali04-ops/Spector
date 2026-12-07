@@ -31,7 +31,7 @@ export function DocumentsScreen() {
   const matter = MATTERS.acmeBeta;
   return (
     <ModuleScreen>
-      <PageHeader purpose="Every file in a matter, with its versions and who changed it." action="Upload" icon={Upload} />
+      <PageHeader purpose="Every file in a matter, with its versions and who changed it." action="Upload documents" icon={Upload} />
       <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1fr)_20rem]">
         <Panel
           title={matter.name}

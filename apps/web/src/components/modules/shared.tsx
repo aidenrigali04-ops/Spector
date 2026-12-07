@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card";
 import { pillClasses } from "@/components/ui/chip";
 import { Input, type InputProps } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
-import { ArrowUpRight, Check, Info, Search, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Check, Info, MoveHorizontal, Search, type LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import type { Person } from "./sample-data";
 
@@ -199,6 +199,7 @@ export function DataTable<T>({
   rows,
   rowKey,
   minWidth = "min-w-[640px]",
+  stickyFirst = false,
 }: {
   caption: string;
   columns: Column<T>[];
@@ -206,15 +207,28 @@ export function DataTable<T>({
   rowKey: (row: T, index: number) => string;
   /** A Tailwind min-width class: the table's natural width before it scrolls (geometry). */
   minWidth?: string;
+  /**
+   * For a wide table: the first column stays in view while the rest scrolls, the right edge fades
+   * while more is hidden there, and a line says it scrolls when the frame is narrower than the table.
+   */
+  stickyFirst?: boolean;
 }) {
+  const sticky = stickyFirst ? "first:sticky first:left-0 first:z-10 first:bg-card first:shadow-[inset_-1px_0_0_var(--border)]" : "";
   return (
-    <div className="-mx-4 overflow-x-auto sm:-mx-6" role="region" aria-label={caption} tabIndex={0}>
+    <div className="flex min-w-0 flex-col gap-2">
+      {stickyFirst ? (
+        <p data-scroll-hint="" className="flex items-center gap-1 text-caption text-muted-foreground @5xl:hidden">
+          <MoveHorizontal aria-hidden className="size-3.5" />
+          Scroll sideways to see every column.
+        </p>
+      ) : null}
+      <div className={cn("-mx-4 overflow-x-auto sm:-mx-6", stickyFirst && "scroll-fade-x")} role="region" aria-label={caption} tabIndex={0}>
       <table className={cn("w-full border-collapse text-left text-small", minWidth)}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-border">
             {columns.map((c) => (
-              <th key={c.header} scope="col" className={cn("px-4 py-2 text-caption font-medium text-muted-foreground sm:first:pl-6 sm:last:pr-6", c.className)}>
+              <th key={c.header} scope="col" className={cn("px-4 py-2 text-caption font-medium text-muted-foreground sm:first:pl-6 sm:last:pr-6", sticky, c.className)}>
                 {c.header}
               </th>
             ))}
@@ -224,7 +238,7 @@ export function DataTable<T>({
           {rows.map((row, i) => (
             <tr key={rowKey(row, i)} className="border-b border-border last:border-b-0">
               {columns.map((c) => (
-                <td key={c.header} className={cn("px-4 py-3 align-top sm:first:pl-6 sm:last:pr-6", c.className)}>
+                <td key={c.header} className={cn("px-4 py-3 align-top sm:first:pl-6 sm:last:pr-6", sticky, c.className)}>
                   {c.cell(row)}
                 </td>
               ))}
@@ -232,6 +246,7 @@ export function DataTable<T>({
           ))}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }
@@ -274,7 +289,7 @@ export function BoardColumn({ title, count, icon: Icon, children }: { title: str
       <h3 className="flex items-center gap-2 px-1 text-small font-medium">
         <Icon aria-hidden className="size-4 text-muted-foreground" />
         {title}
-        <span className="text-muted-foreground">{count}</span>
+        <span className="text-muted-foreground tabular-nums">{count}</span>
       </h3>
       <ul className="flex flex-col gap-2">{children}</ul>
     </section>
