@@ -115,6 +115,7 @@ describe("the sign-in actions", () => {
   };
 
   it("asks Supabase for a code without ever making an account, and answers the same for any email", async () => {
+    vi.stubEnv("SPECTOR_SITE_URL", "https://spector.example/");
     const next = await sendSignInCode({ step: "email" }, form({ email: " Sam@Example.com " }));
     expect(next).toEqual({ step: "code", email: "sam@example.com" });
     expect(auth.signInWithOtp).toHaveBeenCalledWith({
@@ -124,6 +125,27 @@ describe("the sign-in actions", () => {
     auth.signInWithOtp.mockResolvedValueOnce({ error: { status: 422 } });
     expect(await sendSignInCode({ step: "email" }, form({ email: "unknown@example.com" }))).toEqual({ step: "code", email: "unknown@example.com" });
     expect(await sendSignInCode({ step: "email" }, form({ email: "nope" }))).toMatchObject({ step: "email", error: expect.any(String) });
+    vi.stubEnv("SPECTOR_SITE_URL", "");
+  });
+
+  it("links only to SPECTOR_SITE_URL, never to the request's host; unset or unusable, Supabase's own Site URL", async () => {
+    // The request claims another host (mocked headers: spector.example); the link never follows it.
+    for (const [value, link] of [
+      ["https://app.example", "https://app.example/auth/confirm"],
+      ["", undefined],
+      ["http://app.example", undefined],
+      ["https://app.example/elsewhere", undefined],
+      ["not a url", undefined],
+    ] as const) {
+      vi.stubEnv("SPECTOR_SITE_URL", value);
+      auth.signInWithOtp.mockClear();
+      await sendSignInCode({ step: "email" }, form({ email: "sam@example.com" }));
+      expect(auth.signInWithOtp).toHaveBeenCalledWith({
+        email: "sam@example.com",
+        options: link ? { shouldCreateUser: false, emailRedirectTo: link } : { shouldCreateUser: false },
+      });
+    }
+    vi.stubEnv("SPECTOR_SITE_URL", "");
   });
 
   it("a right code signs a member in to the app (and records it); a wrong one says so", async () => {

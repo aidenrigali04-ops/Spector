@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { authCookieOptions } from "@/lib/auth-cookies";
 
 /**
  * Keeps a real sign-in fresh (@supabase/ssr's Next.js pattern): on each page or route request, Supabase Auth reads
@@ -16,6 +17,7 @@ export async function proxy(request: NextRequest) {
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(url, key, {
+    cookieOptions: authCookieOptions(env),
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(toSet, headers) {

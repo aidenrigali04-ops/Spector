@@ -2,6 +2,7 @@ import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+import { authCookieOptions } from "./auth-cookies";
 import { hostedDbAsked } from "./env";
 
 type Env = Record<string, string | undefined>;
@@ -31,6 +32,7 @@ export async function supabaseForRequest(env: Env = process.env): Promise<Supaba
   if (!keys) return null;
   const jar = await cookies();
   return createServerClient(keys.url, keys.key, {
+    cookieOptions: authCookieOptions(env),
     cookies: {
       getAll: () => jar.getAll(),
       setAll(toSet) {

@@ -64,6 +64,10 @@ export async function POST(request: Request) {
   }
   // Production: the hosted database, its run counter and its spend ledger with a cap, or no run starts.
   if ((await productionLiveRefusal(process.env)) !== null) return error(503, CHECKS_UNAVAILABLE_COPY);
+  // A member's or visitor's check is reached only through its history row: with no store for them (the hosted
+  // database, until checks move onto it), refuse before a run starts or the day's slot is spent.
+  const store = await storeForAccess(process.env, access);
+  if (!store && access.kind !== "open") return error(503, CHECKS_UNAVAILABLE_COPY);
 
   const parsed = await parseCheckRequest(request, {
     env: process.env,
@@ -94,7 +98,7 @@ export async function POST(request: Request) {
       },
     ]);
     try {
-      await recordStart(access, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+      await recordStart(access, store, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
     } catch (err) {
       // A run its runner could never stream, stop or delete (every route needs the row) is cancelled.
       await getRun(run.runId)
@@ -117,10 +121,10 @@ export async function POST(request: Request) {
  */
 async function recordStart(
   access: CheckAccess,
+  store: CheckStore | null,
   c: { id: string; documentName: string; mode: RunMode; ownerId: string | null },
 ): Promise<void> {
   try {
-    const store = await storeForAccess(process.env, access);
     if (!store && access.kind !== "open") throw new Error("No check store");
     await store?.add({
       id: c.id,

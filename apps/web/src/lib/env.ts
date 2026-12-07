@@ -65,6 +65,27 @@ export function hostedDatabaseUrl(env: Record<string, string | undefined>): stri
   return parsed.data;
 }
 
+const LOCAL_SITE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * This site's address (SPECTOR_SITE_URL), for the link in a sign-in email: https, or http on this computer only;
+ * its origin, without a path. Null when unset or unusable: never taken from a request's headers.
+ */
+export function siteUrl(env: Record<string, string | undefined>): string | null {
+  const raw = env.SPECTOR_SITE_URL?.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  const local = LOCAL_SITE_HOSTS.has(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) return null;
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return null;
+  return url.origin;
+}
+
 /** The hosted database is configured with a usable URL. */
 export function hostedDbConfigured(env: Record<string, string | undefined>): boolean {
   try {
@@ -91,9 +112,16 @@ const ServerEnv = z.object({
   SPECTOR_VERIFY_KEY: z.string().min(16).optional(),
   COURTLISTENER_API_TOKEN: z.string().min(1).optional(),
   /** The hosted firm database (Supabase's transaction pooler, port 6543). Server only. */
-  SPECTOR_DATABASE_URL: z.preprocess(unsetIfBlank, DatabaseUrl.optional()),
+  // An unusable value reads as unset (so /api/health names it missing, never fails); hostedDatabaseUrl and
+  // sessionSecret refuse it where it is used.
+  SPECTOR_DATABASE_URL: z.preprocess(unsetIfBlank, DatabaseUrl.optional()).catch(undefined),
   /** Signs the visitor cookie (and the local session). Required on a server: no secret file is written there. */
-  SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()),
+  SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()).catch(undefined),
+  /** This site's https address, for the sign-in email's link (`siteUrl`). */
+  SPECTOR_SITE_URL: z
+    .preprocess(unsetIfBlank, z.string().optional())
+    .transform((v) => (v === undefined ? undefined : (siteUrl({ SPECTOR_SITE_URL: v }) ?? undefined)))
+    .catch(undefined),
   ...ChecksEnv.shape,
 });
 
@@ -101,8 +129,13 @@ export type ServerEnv = z.infer<typeof ServerEnv>;
 
 let cached: ServerEnv | undefined;
 
+/** `env` read as the server's settings; an odd value reads as unset where that is safe, so it never throws for one. */
+export function readServerEnv(env: Record<string, string | undefined>): ServerEnv {
+  return ServerEnv.parse(env);
+}
+
 export function serverEnv(): ServerEnv {
-  cached ??= ServerEnv.parse(process.env);
+  cached ??= readServerEnv(process.env);
   return cached;
 }
 
@@ -117,6 +150,7 @@ const REQUIRED_IN_PRODUCTION = [
   "SPECTOR_VERIFY_KEY",
   "SPECTOR_DATABASE_URL",
   "SPECTOR_SESSION_SECRET",
+  "SPECTOR_SITE_URL",
 ] as const satisfies ReadonlyArray<keyof ServerEnv>;
 
 /** Names (never values) of required variables that are missing in production. */

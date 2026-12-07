@@ -37,6 +37,8 @@ const PRIYA: TestMember = { userId: "u-priya", firmId: "f1", firmName: "Marrow &
 const { memoryCheckStore } = await import("@/lib/check-store/memory");
 let store = memoryCheckStore();
 const added = vi.fn();
+/** No store for the person asking (a member or visitor with the hosted database, before checks move onto it). */
+let storeMissing = false;
 vi.mock("@/lib/check-store", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/check-store")>();
   const { mkdtempSync } = await import("node:fs");
@@ -64,7 +66,7 @@ vi.mock("@/lib/check-store", async (importActual) => {
   return {
     ...actual,
     checkStoreFromEnv: storeFromEnv,
-    checkStoreFor: async (env: Record<string, string | undefined>) => storeFromEnv(env),
+    checkStoreFor: async (env: Record<string, string | undefined>) => (storeMissing ? null : storeFromEnv(env)),
     serverCheckStore: async () => null,
     // No firm database here (it is covered by checks-firm-routes.test.ts): nothing is opened on disk.
     firmOwnsRun: async () => undefined,
@@ -72,6 +74,7 @@ vi.mock("@/lib/check-store", async (importActual) => {
 });
 
 const { POST, GET: LIST } = await import("@/app/api/checks/route");
+const { CHECKS_UNAVAILABLE_COPY } = await import("@/lib/check-viewer");
 const { GET } = await import("@/app/api/checks/[runId]/stream/route");
 const { GET: ONE, DELETE: REMOVE } = await import("@/app/api/checks/[runId]/route");
 const { POST: STOP } = await import("@/app/api/checks/[runId]/stop/route");
@@ -98,6 +101,7 @@ afterEach(() => {
   store = memoryCheckStore();
   foundation = false;
   member = null;
+  storeMissing = false;
   jar.clear();
 });
 
@@ -235,6 +239,26 @@ describe("members see only their own checks (firm database on)", () => {
     await store.add({ id: "wrun_priya", documentName: "priya.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T11:00:00.000Z", ownerId: PRIYA.userId });
     await store.add({ id: "wrun_old", documentName: "old.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:00:00.000Z", ownerId: null });
   }
+
+  it("with no store for the member or visitor: 503 before any run starts or the day's slot is spent", async () => {
+    await seed();
+    vi.stubEnv("SPECTOR_DAILY_RUN_CAP", "1");
+    storeMissing = true;
+    start.mockResolvedValue({ runId: "wrun_new" });
+    for (const who of [DANA, null]) {
+      member = who;
+      const res = await post();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: CHECKS_UNAVAILABLE_COPY });
+    }
+    expect(start).not.toHaveBeenCalled();
+    expect(added).not.toHaveBeenCalled();
+    expect(jar.has("spector_visitor")).toBe(false);
+    // The one run a day the cap allows is still there once a store is.
+    storeMissing = false;
+    member = DANA;
+    expect((await post()).status).toBe(200);
+  }, 30_000);
 
   it("lets a visitor with no cookie run a check, and sets a signed visitor cookie as it starts", async () => {
     await seed();

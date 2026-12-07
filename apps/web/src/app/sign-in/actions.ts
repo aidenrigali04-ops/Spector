@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } from "@/lib/check-store";
 import { firmDbFromEnv } from "@/lib/db";
+import { siteUrl } from "@/lib/env";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
 import { currentMember, localSignInAllowed, signedIn } from "@/lib/member";
 import { supabaseAuthOn, supabaseForRequest } from "@/lib/supabase-auth";
@@ -69,14 +70,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const SEND_FAILED_COPY = "The code couldn't be sent right now. Wait a minute and try again.";
 const BAD_CODE_COPY = "That code didn't work. Check it, or go back and send a new one.";
 
-/** This site's origin, for the link in the email (Supabase only sends to addresses on its allow list). */
-async function origin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "";
-  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.0.0.1") ? "http" : "https");
-  return `${proto}://${host}`;
-}
-
 /**
  * Sends a sign-in code (and link) to an email that already has an account; never makes one (no open sign-up).
  * The answer is the same whether or not the email has an account, so the form can't be used to test emails.
@@ -86,9 +79,12 @@ export async function sendSignInCode(_prev: CodeFormState, form: FormData): Prom
   if (!supabase) notFound();
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   if (!EMAIL.test(email)) return { step: "email", error: "Enter your work email." };
+  const site = siteUrl(process.env);
   const { error } = await supabase.auth.signInWithOtp({
     email,
-    options: { shouldCreateUser: false, emailRedirectTo: `${await origin()}/auth/confirm` },
+    // The link goes to SPECTOR_SITE_URL, never to an address taken from the request. Unset, Supabase uses its
+    // own Site URL setting.
+    options: { shouldCreateUser: false, ...(site ? { emailRedirectTo: `${site}/auth/confirm` } : {}) },
   });
   // Too many tries, or Auth down: say so. An email with no account is answered like any other.
   if (error && (error.status === 429 || (error.status ?? 500) >= 500)) return { step: "email", error: SEND_FAILED_COPY };
