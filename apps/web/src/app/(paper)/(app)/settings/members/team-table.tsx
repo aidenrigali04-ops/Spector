@@ -192,7 +192,7 @@ export function InviteButton({ roles }: { roles: RoleOption[] }) {
       }}
       trigger={<Button variant="primary">Invite someone</Button>}
       title="Invite someone"
-      description="They join the firm when they sign in. Someone new gets an email to set a password."
+      description="Someone new gets an email to set a password, then joins when they first sign in."
       footer={
         <>
           <DialogClose asChild>

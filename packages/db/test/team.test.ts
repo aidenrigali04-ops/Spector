@@ -201,23 +201,96 @@ describe("invites", () => {
     }
   });
 
-  it("signing in takes up the invite: a member with the invited role, logged as theirs", async () => {
-    await inviteTeamMember(db, admin(), { userId: OUTSIDER, role: "paralegal" });
-    try {
-      await signIn(OUTSIDER);
-      expect(await roleOf(firm, OUTSIDER)).toBe("paralegal");
-      expect(await invitedAs(firm, OUTSIDER)).toBeNull();
-      expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.joined", actor_id: OUTSIDER, detail: { role: "paralegal" } }));
-      expect((await listTeam(db, admin())).find((m) => m.userId === OUTSIDER)).toEqual(expect.objectContaining({ invited: false, name: "Oscar Outsider" }));
-    } finally {
-      await clear(firm, OUTSIDER);
-    }
+  describe("at sign-in", () => {
+    let n = 0;
+    /** A fresh account, as Supabase's invite makes one: never signed in. */
+    const fresh = async () => {
+      const id = `00000000-0000-4000-8000-0000000008${String(++n).padStart(2, "0")}`;
+      await createUser(pg, id, `fresh${n}@team.example`);
+      return id;
+    };
+
+    it("an invite that made the account becomes a membership at first sign-in, logged as theirs", async () => {
+      const NEW = await fresh();
+      await inviteTeamMember(db, admin(), { userId: NEW, role: "paralegal" });
+      await signIn(NEW);
+      expect(await roleOf(firm, NEW)).toBe("paralegal");
+      expect(await invitedAs(firm, NEW)).toBeNull();
+      expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.joined", actor_id: NEW, detail: { role: "paralegal" } }));
+      await clear(firm, NEW);
+    });
+
+    it("an account that already existed never joins by itself", async () => {
+      await inviteTeamMember(db, admin(), { userId: OUTSIDER, role: "paralegal" });
+      try {
+        await signIn(OUTSIDER);
+        expect(await roleOf(firm, OUTSIDER)).toBeNull();
+        expect(await invitedAs(firm, OUTSIDER)).toBe("paralegal");
+      } finally {
+        await clear(firm, OUTSIDER);
+      }
+    });
+
+    it("an invite over 7 days old doesn't join", async () => {
+      const NEW = await fresh();
+      await inviteTeamMember(db, admin(), { userId: NEW, role: "staff" });
+      await pg.query("update public.member_invites set invited_at = now() - interval '8 days' where user_id = $1", [NEW]);
+      await signIn(NEW);
+      expect(await roleOf(firm, NEW)).toBeNull();
+      expect(await invitedAs(firm, NEW)).toBe("staff");
+      await clear(firm, NEW);
+    });
+
+    it("an invite whose sender may no longer grant the role, or is gone, doesn't join", async () => {
+      // An admin demoted since.
+      const NEW = await fresh();
+      await inviteTeamMember(db, admin(), { userId: NEW, role: "staff" });
+      await pg.query("update public.workspace_members set role = 'attorney' where workspace_id = $1 and user_id = $2", [firm, ADMIN]);
+      try {
+        await signIn(NEW);
+        expect(await roleOf(firm, NEW)).toBeNull();
+      } finally {
+        await pg.query("update public.workspace_members set role = 'admin' where workspace_id = $1 and user_id = $2", [firm, ADMIN]);
+        await clear(firm, NEW);
+      }
+      // A sender who left the firm, and one whose account is gone (the invite is orphaned).
+      const LEFT_INVITEE = await fresh();
+      await pg.query("insert into public.member_invites (workspace_id, user_id, role, invited_by, auto_join) values ($1, $2, 'staff', $3, true)", [firm, LEFT_INVITEE, OUTSIDER]);
+      const ORPHAN = await fresh();
+      await pg.query("insert into public.member_invites (workspace_id, user_id, role, invited_by, auto_join) values ($1, $2, 'staff', null, true)", [firm, ORPHAN]);
+      await signIn(LEFT_INVITEE);
+      await signIn(ORPHAN);
+      expect(await roleOf(firm, LEFT_INVITEE)).toBeNull();
+      expect(await roleOf(firm, ORPHAN)).toBeNull();
+      expect(await invitedAs(firm, ORPHAN)).toBe("staff");
+      await clear(firm, LEFT_INVITEE);
+      await clear(firm, ORPHAN);
+    });
+
+    it("never stops a sign-in: if joining fails, the sign-in goes through and the invite stays", async () => {
+      const NEW = await fresh();
+      await inviteTeamMember(db, admin(), { userId: NEW, role: "staff" });
+      await pg.exec(`create function public.zz_test_refuse() returns trigger language plpgsql as $$ begin raise exception 'refused for the test'; end $$;
+        create trigger zz_test_refuse before insert on public.workspace_members for each row execute function public.zz_test_refuse();`);
+      try {
+        await expect(signIn(NEW)).resolves.toBeDefined();
+        const r = await pg.query<{ signed: boolean }>("select last_sign_in_at is not null as signed from auth.users where id = $1", [NEW]);
+        expect(r.rows[0]?.signed).toBe(true);
+        expect(await roleOf(firm, NEW)).toBeNull();
+        expect(await invitedAs(firm, NEW)).toBe("staff");
+      } finally {
+        await pg.exec("drop trigger zz_test_refuse on public.workspace_members; drop function public.zz_test_refuse();");
+        await clear(firm, NEW);
+      }
+    });
   });
 
   it("resends and cancels an invite, and logs both; not once they've joined", async () => {
     await inviteTeamMember(db, admin(), { userId: INVITEE, role: "staff" });
     await noteInviteResent(db, admin(), INVITEE);
-    expect(await lastEvent(firm)).toEqual(expect.objectContaining({ action: "member.invite_resent", target_id: INVITEE, detail: { role: "staff" } }));
+    expect(await lastEvent(firm)).toEqual(
+      expect.objectContaining({ action: "member.invite_resent", target_id: INVITEE, detail: { role: "staff" }, summary: "Renewed the invite for Invitee@Team.example" }),
+    );
     await expect(noteInviteResent(db, lawyer(), INVITEE)).rejects.toThrow(/Only owners and admins/);
 
     expect(await cancelTeamInvite(db, admin(), INVITEE)).toEqual({ deleteAccount: true });
@@ -257,6 +330,8 @@ describe("invites", () => {
     await expect(asAnon(pg, (tx) => tx.query("select * from public.firm_team($1)", [firm]))).rejects.toThrow(/Sign in first/);
     await expect(asAnon(pg, (tx) => tx.query("select public.remove_firm_member($1, $2)", [firm, LAWYER]))).rejects.toThrow(/Sign in first/);
     await expect(asUser(pg, LAWYER, (tx) => tx.query("select private.unused_account($1)", [INVITEE]))).rejects.toThrow(/only the server/);
+    await expect(asUser(pg, LAWYER, (tx) => tx.query("select private.lock_account($1)", [INVITEE]))).rejects.toThrow(/only the server/);
+    await expect(asUser(pg, LAWYER, (tx) => tx.query("select private.invite_still_good($1, $2)", [firm, INVITEE]))).rejects.toThrow(/only the server/);
   });
 
   it("finds an account by email in any case, and says whether it's already at the firm or invited", async () => {

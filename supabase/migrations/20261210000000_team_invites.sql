@@ -7,9 +7,11 @@
 --   2. A firm keeps at least one owner: the last owner can't be removed or demoted (a trigger, so the server's own
 --      writes keep it too). Deleting a whole firm, or an account, still takes its memberships with it.
 --   3. An invite is not a membership. public.member_invites holds it, readable by the firm's owners and admins and
---      written only by the functions below. It becomes a membership when the person next signs in (a trigger on
---      auth.users.last_sign_in_at), whether the account is new or already existed, so the firm sees the same thing
---      either way and nobody joins a firm without signing in to it.
+--      written only by the functions below; the firm sees the same row whether or not the email had an account. An
+--      invite that made the account (it was unused when invited) becomes a membership at the person's first sign-in
+--      (a trigger on auth.users.last_sign_in_at), if it is under 7 days old and whoever sent it may still grant that
+--      role. An invite to an account that already existed never joins by itself: the person has to accept it, and
+--      the screen for that isn't built yet (docs/OPEN-ITEMS.md). Joining never stops a sign-in.
 --   4. Removing someone keeps the firm's records. The foreign keys from clients, matters, tasks and mailboxes to
 --      workspace_members refused the delete (or, for mailboxes, deleted the mail with it). Each becomes a check on
 --      write (a new or changed value must be a member) plus a foreign key to the account: old values keep naming
@@ -119,6 +121,8 @@ create table public.member_invites (
   role public.member_role not null,
   invited_by uuid references auth.users (id) on delete set null,
   invited_at timestamptz not null default now(),
+  -- The account was made for this invite (unused when invited): it joins at first sign-in without asking.
+  auto_join boolean not null default false,
   primary key (workspace_id, user_id)
 );
 create index member_invites_user_idx on public.member_invites (user_id);
@@ -132,22 +136,55 @@ revoke insert, update, delete, truncate on public.member_invites from authentica
 create policy member_invites_select_admin on public.member_invites for select to authenticated
   using ((select private.is_workspace_admin(workspace_id)));
 
--- Signing in takes up every invite waiting for the person. Supabase Auth writes last_sign_in_at on each sign-in.
+-- Whether the invite to `person` at `ws` may still become a membership: under 7 days old, and its sender still at
+-- the firm with the right to grant that role (an owner for owner, an owner or admin otherwise).
+create or replace function private.invite_still_good(ws uuid, person uuid)
+returns boolean language plpgsql stable set search_path = '' as $$
+begin
+  -- Security invoker, refusing a member or visitor calling it directly (the sign-in trigger calls it as its definer).
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the server checks invites' using errcode = 'insufficient_privilege';
+  end if;
+  return exists (
+    select 1 from public.member_invites i
+    join public.workspace_members s on s.workspace_id = i.workspace_id and s.user_id = i.invited_by
+    where i.workspace_id = ws and i.user_id = person
+      and i.invited_at > now() - interval '7 days'
+      and (s.role = 'owner' or (s.role = 'admin' and i.role <> 'owner'))
+  );
+end;
+$$;
+revoke all on function private.invite_still_good(uuid, uuid) from public;
+grant execute on function private.invite_still_good(uuid, uuid) to anon, authenticated, service_role;
+
+-- A first sign-in takes up the invites that made the account and are still good. Runs inside Supabase's own sign-in
+-- update, so it never raises: an invite that can't be taken up stays, without a membership, and the sign-in goes on.
 create or replace function private.join_invited_firms()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   inv record;
 begin
   for inv in
-    delete from public.member_invites i where i.user_id = new.id and i.invited_at <= new.last_sign_in_at
-    returning i.workspace_id, i.role
+    select i.workspace_id, i.role from public.member_invites i
+    where i.user_id = new.id and i.auto_join and i.invited_at <= new.last_sign_in_at
   loop
-    perform set_config('spector.member_event', 'member.joined', true);
-    insert into public.workspace_members (workspace_id, user_id, role)
-    values (inv.workspace_id, new.id, inv.role)
-    on conflict (workspace_id, user_id) do nothing;
-    perform set_config('spector.member_event', '', true);
+    begin
+      if private.invite_still_good(inv.workspace_id, new.id) then
+        perform set_config('spector.member_event', 'member.joined', true);
+        insert into public.workspace_members (workspace_id, user_id, role)
+        values (inv.workspace_id, new.id, inv.role)
+        on conflict (workspace_id, user_id) do nothing;
+        delete from public.member_invites where workspace_id = inv.workspace_id and user_id = new.id;
+        perform set_config('spector.member_event', '', true);
+      end if;
+    exception when others then
+      perform set_config('spector.member_event', '', true);
+      raise warning 'spector: invite to % not taken up at sign-in: %', inv.workspace_id, sqlerrm;
+    end;
   end loop;
+  return null;
+exception when others then
+  raise warning 'spector: invites not taken up at sign-in: %', sqlerrm;
   return null;
 end;
 $$;
@@ -322,10 +359,17 @@ $$;
 revoke all on function private.team_refuse(text) from public;
 grant execute on function private.team_refuse(text) to anon, authenticated, service_role;
 
--- One change at a time to a person's place in any firm: an invite, a cancelled invite's account deletion.
+-- One change at a time to a person's place in any firm: an invite, a cancelled invite's account deletion. Security
+-- invoker, and refuses a member or visitor calling it directly (the functions here call it as their definer, the
+-- server as itself: postgres or service_role).
 create or replace function private.lock_account(person uuid)
-returns void language sql volatile set search_path = '' as $$
-  select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('account/' || person::text, 0));
+returns void language plpgsql volatile set search_path = '' as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    raise exception 'only the server locks accounts' using errcode = 'insufficient_privilege';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('account/' || person::text, 0));
+end;
 $$;
 revoke all on function private.lock_account(uuid) from public;
 grant execute on function private.lock_account(uuid) to anon, authenticated, service_role;
@@ -373,7 +417,8 @@ begin
     or exists (select 1 from public.member_invites i where i.workspace_id = ws and i.user_id = person) then
     raise exception 'They are already in the firm.' using errcode = 'unique_violation';
   end if;
-  insert into public.member_invites (workspace_id, user_id, role, invited_by) values (ws, person, new_role, me);
+  insert into public.member_invites (workspace_id, user_id, role, invited_by, auto_join)
+  values (ws, person, new_role, me, private.unused_account(person));
   select u.email into person_email from auth.users u where u.id = person;
   perform private.audit(ws, 'member.invited', format('Invited %s as %s', coalesce(person_email, 'someone'), new_role),
     'member', person::text, jsonb_build_object('role', new_role));
@@ -503,15 +548,18 @@ grant execute on function private.unused_account(uuid) to anon, authenticated, s
 revoke all on function public.cancel_member_invite(uuid, uuid) from public;
 grant execute on function public.cancel_member_invite(uuid, uuid) to anon, authenticated, service_role;
 
--- Logs an invite sent again (Supabase Auth sends it). Only for someone still invited.
+-- Renews an invite (the app has asked Supabase Auth to send it again, which it does for an account made by an
+-- invite): it counts from now, as from the caller. Only for someone still invited.
 create or replace function public.note_member_invite_resent(ws uuid, person uuid)
 returns void language plpgsql security definer set search_path = '' as $$
 declare
+  me uuid := private.team_caller();
   held public.member_role := private.managed_invite(ws, person, 'resend');
   person_email text;
 begin
+  update public.member_invites set invited_at = now(), invited_by = me where workspace_id = ws and user_id = person;
   select u.email into person_email from auth.users u where u.id = person;
-  perform private.audit(ws, 'member.invite_resent', format('Sent the invite to %s again', coalesce(person_email, 'someone')),
+  perform private.audit(ws, 'member.invite_resent', format('Renewed the invite for %s', coalesce(person_email, 'someone')),
     'member', person::text, jsonb_build_object('role', held));
 end;
 $$;

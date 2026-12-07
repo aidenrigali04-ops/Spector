@@ -99,7 +99,7 @@ describe("inviting", () => {
     expect(await lastAction()).toBe("member.invited");
   });
 
-  it("someone with an account gets the same answer and the same invite (no email can be sent them); they join on signing in", async () => {
+  it("someone with an account gets the same answer and the same invite (no email can be sent them), and doesn't join by signing in", async () => {
     await expect(actions.inviteMember({ email: "outside@example.com", role: "staff" })).resolves.toEqual({ ok: true, message: COPY.invited("outside@example.com") });
     expect(sent).toEqual([]);
     expect(await lastAction()).toBe("member.invited");
@@ -111,9 +111,9 @@ describe("inviting", () => {
     admin.inviteUserByEmail.mockResolvedValueOnce({ data: { user: null }, error: { message: "A user with this email address has already been registered", code: "email_exists" } });
     await expect(actions.resendInvite(OUTSIDE)).resolves.toEqual({ ok: true, message: COPY.resent("outside@example.com") });
     await q("update auth.users set last_sign_in_at = clock_timestamp() where id = $1", [OUTSIDE]);
-    expect(await roleOf(OUTSIDE)).toBe("staff");
-    expect(await invitedAs(OUTSIDE)).toBeNull();
-    await q("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [SEED.firmId, OUTSIDE]);
+    expect(await roleOf(OUTSIDE)).toBeNull();
+    expect(await invitedAs(OUTSIDE)).toBe("staff");
+    await q("delete from public.member_invites where workspace_id = $1 and user_id = $2", [SEED.firmId, OUTSIDE]);
   });
 
   it("checks the email and the role, and only an owner invites an owner", async () => {
