@@ -1,6 +1,5 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asAnon, asUser, createTestDb, createUser } from "./harness";
+import { asAnon, asUser, type TestPg, type TestTx, createTestDb, createUser } from "./harness";
 
 // Hale & Ortiz LLP, the synthetic firm. Every name and address is invented.
 const RACHEL = "00000000-0000-4000-8000-0000000000a1"; // owner
@@ -9,7 +8,7 @@ const PRIYA = "00000000-0000-4000-8000-0000000000a3"; // attorney
 const DANIEL = "00000000-0000-4000-8000-0000000000a4"; // paralegal
 const OUTSIDER = "00000000-0000-4000-8000-0000000000ff"; // another firm
 
-let db: PGlite;
+let db: TestPg;
 let firm: string;
 let otherFirm: string;
 let acme: string;
@@ -24,6 +23,9 @@ async function one<T>(sql: string, params: unknown[] = []): Promise<T> {
 
 beforeAll(async () => {
   db = await createTestDb();
+  // These suites test firm-wide records, so their matters are open to the firm. Walls on the
+  // new tables are tested in walls-crm.test.ts.
+  await db.query("alter table public.matters alter column access set default 'open'");
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, MARCUS, "marcus.ortiz@haleortiz.example");
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
@@ -87,9 +89,9 @@ beforeAll(async () => {
 }, 60_000);
 
 describe("firm roles", () => {
-  it("has the plan's six roles, in order", async () => {
+  it("has the firm's roles, in order", async () => {
     const r = await db.query<{ role: string }>("select unnest(enum_range(null::public.member_role))::text as role");
-    expect(r.rows.map((x) => x.role)).toEqual(["owner", "admin", "attorney", "paralegal", "staff", "billing"]);
+    expect(r.rows.map((x) => x.role)).toEqual(["owner", "admin", "member", "attorney", "paralegal", "staff", "billing"]);
   });
 
   it("the firm's creator is its owner", async () => {
@@ -218,25 +220,27 @@ describe("audit log", () => {
       { action: "member.added", actor_label: "Spector", summary: "Added Marcus Ortiz as admin" },
       { action: "member.added", actor_label: "Spector", summary: "Added Priya Shah as attorney" },
       { action: "member.added", actor_label: "Spector", summary: "Added daniel.kim as paralegal" },
-      { action: "client.created", actor_label: "Rachel Lee", summary: "Added the client Acme Corp" },
-      { action: "matter.opened", actor_label: "Rachel Lee", summary: "Opened Vendor NDA (2026-0101)" },
+      { action: "client_created", actor_label: "Rachel Lee", summary: "Added the client Acme Corp" },
+      { action: "matter_created", actor_label: "Rachel Lee", summary: "Added the matter Vendor NDA (2026-0101)" },
+      { action: "matter_team_added", actor_label: "Rachel Lee", summary: "Added Rachel Lee to the team on Vendor NDA (2026-0101)" },
     ]);
   });
 
-  it("owners and admins read the firm's log; members read only their own entries", async () => {
+  it("owners and admins read the firm's log; members read their own entries and those on records they can read", async () => {
     const count = (user: string) =>
       asUser(db, user, async (tx) => (await tx.query("select id from public.audit_events where workspace_id = $1", [firm])).rows.length);
     // The server records a sign-in for Priya.
     await db.query(
-      `insert into public.audit_events (workspace_id, actor_id, actor_label, actor_email, action, summary)
-       values ($1, $2, 'Priya Shah', 'priya.shah@haleortiz.example', 'auth.signed_in', 'Signed in with an email code')`,
+      `insert into public.audit_events (workspace_id, actor_id, actor_label, action, summary)
+       values ($1, $2, 'Priya Shah', 'auth.signed_in', 'Signed in with an email code')`,
       [firm, PRIYA],
     );
     const total = (await db.query("select id from public.audit_events where workspace_id = $1", [firm])).rows.length;
     expect(await count(RACHEL)).toBe(total);
     expect(await count(MARCUS)).toBe(total);
-    expect(await count(PRIYA)).toBe(1);
-    expect(await count(DANIEL)).toBe(0);
+    // Her sign-in, then the client, the (open) matter and its team, which every member can read.
+    expect(await count(PRIYA)).toBe(4);
+    expect(await count(DANIEL)).toBe(3);
     expect(await count(OUTSIDER)).toBe(0);
   });
 
@@ -249,7 +253,7 @@ describe("audit log", () => {
           [firm, RACHEL],
         ),
       ),
-    ).rejects.toThrow(/permission denied/);
+    ).rejects.toThrow(/row-level security/);
   });
 
   it("nobody can edit, delete or truncate an entry, the server included", async () => {
@@ -262,120 +266,6 @@ describe("audit log", () => {
     await expect(
       asUser(db, RACHEL, (tx) => tx.query("delete from public.workspaces where id = $1", [firm])),
     ).rejects.toThrow(/foreign key/);
-  });
-});
-
-describe("AI work log", () => {
-  const insertRun = (user: string, label: string, status = "succeeded") =>
-    one<{ id: string }>(
-      `insert into public.ai_runs
-         (workspace_id, user_id, user_label, feature, source, recording, status, requested_model, model, effort,
-          input_tokens, output_tokens, thinking_tokens, cost_usd, latency_ms, request)
-       values ($1, $2, $3, 'test_call', 'replay', 'test_call@1', $4, 'claude-opus-5-5', 'claude-opus-5-5', 'low',
-          1200, 300, 120, 0.0108, 840, 'Run a test call')
-       returning id`,
-      [firm, user, label, status],
-    );
-
-  it("every run is also an audit event attributed to the person who asked", async () => {
-    const run = await insertRun(PRIYA, "Priya Shah");
-    const event = await one<{ actor_label: string; summary: string; details: Record<string, unknown> }>(
-      "select actor_label, summary, details from public.audit_events where target_id = $1",
-      [run.id],
-    );
-    expect(event.actor_label).toBe("Priya Shah");
-    expect(event.summary).toBe("Ran test call");
-    expect(event.details).toMatchObject({ model: "claude-opus-5-5", source: "replay", status: "succeeded" });
-
-    const refused = await insertRun(PRIYA, "Priya Shah", "refused");
-    const refusedEvent = await one<{ summary: string }>("select summary from public.audit_events where target_id = $1", [
-      refused.id,
-    ]);
-    expect(refusedEvent.summary).toBe("Ran test call (refused)");
-  });
-
-  it("admins see every run; members see only theirs; nobody else sees any", async () => {
-    await insertRun(RACHEL, "Rachel Lee");
-    const seen = (user: string) =>
-      asUser(db, user, async (tx) => (await tx.query("select id from public.ai_runs")).rows.length);
-    const total = (await db.query("select id from public.ai_runs")).rows.length;
-    expect(await seen(MARCUS)).toBe(total);
-    expect(await seen(PRIYA)).toBe(2);
-    expect(await seen(DANIEL)).toBe(0);
-    expect(await seen(OUTSIDER)).toBe(0);
-  });
-
-  it("people cannot record runs; only the gateway, as the server, can", async () => {
-    await expect(
-      asUser(db, PRIYA, (tx) =>
-        tx.query(
-          `insert into public.ai_runs (workspace_id, user_id, user_label, feature, source, status, requested_model, model,
-             effort, latency_ms, request)
-           values ($1, $2, 'Priya Shah', 'test_call', 'live', 'succeeded', 'm', 'm', 'low', 1, 'x')`,
-          [firm, PRIYA],
-        ),
-      ),
-    ).rejects.toThrow(/permission denied/);
-  });
-
-  it("runs cannot be edited or deleted, the server included", async () => {
-    await expect(db.query("update public.ai_runs set cost_usd = 0")).rejects.toThrow(/append-only/);
-    await expect(db.query("delete from public.ai_runs")).rejects.toThrow(/append-only/);
-  });
-
-  it("a replay or sample names the recording it played back, and a live run doesn't", async () => {
-    const insert = (source: string, recording: string | null) =>
-      db.query(
-        `insert into public.ai_runs (workspace_id, user_id, user_label, feature, source, recording, status,
-           requested_model, model, effort, latency_ms, request)
-         values ($1, $2, 'Priya Shah', 'test_call', $3, $4, 'succeeded', 'm', 'm', 'low', 1, 'x')`,
-        [firm, PRIYA, source, recording],
-      );
-    await expect(insert("replay", null)).rejects.toThrow(/check constraint/);
-    await expect(insert("live", "test_call@1")).rejects.toThrow(/check constraint/);
-    await expect(insert("replay", "../secrets")).rejects.toThrow(/check constraint/);
-    await expect(insert("replay", "test_call@1-0123456789ab")).resolves.toBeDefined();
-    await expect(insert("live", null)).resolves.toBeDefined();
-    await expect(insert("sample", null)).rejects.toThrow(/check constraint/);
-    await expect(insert("sample", "test_call@1")).resolves.toBeDefined();
-  });
-
-  it("a sample carries no usage or cost, since no model produced it", async () => {
-    const insert = (column: string, value: number | string) =>
-      db.query(
-        `insert into public.ai_runs (workspace_id, user_id, user_label, feature, source, recording, status,
-           requested_model, model, effort, latency_ms, request, ${column})
-         values ($1, $2, 'Priya Shah', 'test_call', 'sample', 'test_call@1', 'succeeded', 'm', 'm', 'low', 1, 'x', $3)`,
-        [firm, PRIYA, value],
-      );
-    for (const column of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"])
-      await expect(insert(column, 5), column).rejects.toThrow(/check constraint/);
-    await expect(insert("cost_usd", 0.01)).rejects.toThrow(/check constraint/);
-    await expect(insert("attempts", '[{"model":"m"}]')).rejects.toThrow(/check constraint/);
-    await expect(insert("thinking_tokens", 0)).resolves.toBeDefined();
-  });
-
-  it("a run can only point at a matter of its own firm", async () => {
-    const insert = (workspace: string) =>
-      db.query(
-        `insert into public.ai_runs (workspace_id, user_id, user_label, feature, matter_id, source, status,
-           requested_model, model, effort, latency_ms, request)
-         values ($1, $2, 'Priya Shah', 'test_call', $3, 'live', 'succeeded', 'm', 'm', 'low', 1, 'x')`,
-        [workspace, PRIYA, nda],
-      );
-    await expect(insert(otherFirm)).rejects.toThrow(/foreign key/);
-    await expect(insert(firm)).resolves.toBeDefined();
-  });
-
-  it("thinking can never exceed output", async () => {
-    await expect(
-      db.query(
-        `insert into public.ai_runs (workspace_id, user_id, user_label, feature, source, status, requested_model, model,
-           effort, output_tokens, thinking_tokens, latency_ms, request)
-         values ($1, $2, 'Priya Shah', 'test_call', 'live', 'succeeded', 'm', 'm', 'low', 10, 11, 1, 'x')`,
-        [firm, PRIYA],
-      ),
-    ).rejects.toThrow(/check constraint/);
   });
 });
 
@@ -402,7 +292,7 @@ describe("clients and matters", () => {
           [firm, theirs.id, RACHEL],
         ),
       ),
-    ).rejects.toThrow(/foreign key/);
+    ).rejects.toThrow(/not in workspace/);
   });
 
   it("a matter's lead must be a member of the firm", async () => {
@@ -510,7 +400,7 @@ describe("synthetic mailbox", () => {
 
 describe("anonymous access", () => {
   it("anonymous visitors cannot read any of the new tables", async () => {
-    for (const table of ["audit_events", "ai_runs", "clients", "matters", "mailboxes", "mail_threads", "mail_messages"]) {
+    for (const table of ["audit_events", "clients", "matters", "mailboxes", "mail_threads", "mail_messages"]) {
       await expect(asAnon(db, (tx) => tx.query(`select * from public.${table}`))).rejects.toThrow(/permission denied/);
     }
   });

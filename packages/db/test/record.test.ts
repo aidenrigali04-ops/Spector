@@ -1,6 +1,5 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createUser } from "./harness";
+import { asUser, type TestPg, type TestTx, createTestDb, createUser } from "./harness";
 
 /*
  * M1 Clients and matters, slice 2: what a client's record relies on. Pins per record, who did what
@@ -12,7 +11,7 @@ const MARCUS = "00000000-0000-4000-8000-0000000000b2"; // admin
 const PRIYA = "00000000-0000-4000-8000-0000000000b3"; // attorney
 const OUTSIDER = "00000000-0000-4000-8000-0000000000bf"; // owner of another firm
 
-let db: PGlite;
+let db: TestPg;
 let firm: string;
 let otherFirm: string;
 let acme: string;
@@ -25,11 +24,11 @@ let otherMatter: string;
 let otherPerson: string;
 let mailbox: string;
 
-async function one<T>(sql: string, params: unknown[] = [], on: PGlite | Transaction = db): Promise<T> {
+async function one<T>(sql: string, params: unknown[] = [], on: TestPg | TestTx = db): Promise<T> {
   const r = await on.query<T>(sql, params);
   return r.rows[0]!;
 }
-const id = async (sql: string, params: unknown[], on: PGlite | Transaction = db) => (await one<{ id: string }>(sql, params, on)).id;
+const id = async (sql: string, params: unknown[], on: TestPg | TestTx = db) => (await one<{ id: string }>(sql, params, on)).id;
 
 /** A client made by the server for one test, so tests don't share what they change. */
 const newClient = (name: string, status = "lead") =>
@@ -40,18 +39,21 @@ const newClient = (name: string, status = "lead") =>
     RACHEL,
   ]);
 
-const note = (tx: Transaction, about: { client?: string; matter?: string; person?: string }, body: string) =>
+const note = (tx: TestTx, about: { client?: string; matter?: string; person?: string }, body: string) =>
   id(
     "insert into public.activities (workspace_id, kind, client_id, matter_id, person_id, body) values ($1, 'note', $2, $3, $4, $5) returning id",
     [firm, about.client ?? null, about.matter ?? null, about.person ?? null, body],
     tx,
   );
 
-const lastActivity = async (on: PGlite | Transaction, table: "clients" | "people", recordId: string) =>
+const lastActivity = async (on: TestPg | TestTx, table: "clients" | "people", recordId: string) =>
   (await one<{ at: string | null }>(`select last_activity_at::text as at from public.${table} where id = $1`, [recordId], on)).at;
 
 beforeAll(async () => {
   db = await createTestDb();
+  // These suites test firm-wide records, so their matters are open to the firm. Walls on the
+  // new tables are tested in walls-crm.test.ts.
+  await db.query("alter table public.matters alter column access set default 'open'");
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, MARCUS, "marcus.ortiz@haleortiz.example");
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
@@ -133,7 +135,7 @@ describe("pins", () => {
   });
 
   it("only a live note about the record can be pinned there, and pinning another replaces the pin", async () => {
-    const pin = (tx: Transaction, activity: string, record = acme) =>
+    const pin = (tx: TestTx, activity: string, record = acme) =>
       tx.query("insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, 'client', $2, $3)", [firm, record, activity]);
 
     // A call isn't a note.
@@ -247,7 +249,7 @@ describe("delete and restore", () => {
       "select action, actor_id from public.audit_events where target_id = $1 order by id",
       [lead],
     );
-    expect(events.rows.map((e) => e.action)).toEqual(["client.created", "client.deleted", "client.restored"]);
+    expect(events.rows.map((e) => e.action)).toEqual(["client_created", "client.deleted", "client.restored"]);
     expect(events.rows.slice(1).map((e) => e.actor_id)).toEqual([MARCUS, MARCUS]);
   });
 
@@ -506,7 +508,8 @@ describe("links stay in the firm", () => {
       ["person_id", otherPerson],
     ] as const) {
       const theirs = await refusal(column, target);
-      expect(theirs).toMatchObject({ code: "23503" });
+      // Refused by the link check (23503) or, for a matter, by the read wall before it (42501).
+      expect(["23503", "42501"]).toContain(theirs?.code);
       // Another firm's record is refused exactly as one that doesn't exist: nothing says it's there.
       expect(theirs).toEqual(await refusal(column, nobody));
       expect(JSON.stringify(theirs)).not.toContain(otherClient);
@@ -519,7 +522,7 @@ describe("timeline", () => {
   let client: string;
   let lena: string;
 
-  const page = (tx: Transaction, args: { object?: string; id?: string; kinds?: string[]; by?: string; before?: { at: string; key: string }; size?: number }) =>
+  const page = (tx: TestTx, args: { object?: string; id?: string; kinds?: string[]; by?: string; before?: { at: string; key: string }; size?: number }) =>
     tx
       .query<Row>(
         `select key, kind, at::text as at, by_name, title, body, matter_number, data
@@ -717,7 +720,7 @@ describe("editing a property", () => {
   type Saved = { saved: boolean; value?: unknown; reason?: string; by?: string | null; at?: string | null; conflicts?: { kind: string; record_id: string; name: string }[] };
 
   /** Runs update_property as whoever the transaction is signed in as. Values are JSON, as the app sends them. */
-  const edit = async (tx: Transaction, object: string, recordId: string, property: string, expected: unknown, value: unknown) =>
+  const edit = async (tx: TestTx, object: string, recordId: string, property: string, expected: unknown, value: unknown) =>
     (
       await one<{ r: Saved }>(
         "select public.update_property($1, $2, $3, $4::jsonb, $5::jsonb) as r",
@@ -726,7 +729,7 @@ describe("editing a property", () => {
       )
     ).r;
 
-  const signInAs = (tx: Transaction, userId: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+  const signInAs = (tx: TestTx, userId: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
 
   it("a matter's listed properties are edited the same way", async () => {
     const got = await asUser(db, RACHEL, async (tx) => {
@@ -848,7 +851,7 @@ describe("editing a property", () => {
       await tx.query("update public.clients set name = 'Bluefin Northwind' where id = $1", [northwind]);
       const events = (
         await tx.query<{ action: string; actor_id: string; target_id: string; details: { from: string; to: string; conflict_check: { query: string; hits: { kind: string; record_id: string; name: string }[] } } }>(
-          "select action, actor_id, target_id, details from public.audit_events where workspace_id = $1 and action = 'client.renamed' order by id",
+          "select action, actor_id, target_id, detail as details from public.audit_events where workspace_id = $1 and action = 'client.renamed' order by id",
           [firm],
         )
       ).rows;
@@ -892,12 +895,12 @@ describe("editing a property", () => {
 
 describe("mentions", () => {
   const nobody = "00000000-0000-4000-8000-00000000dead";
-  const mention = (tx: Transaction, mentions: string[]) =>
+  const mention = (tx: TestTx, mentions: string[]) =>
     id("insert into public.activities (workspace_id, kind, client_id, body, mentions) values ($1, 'note', $2, 'x', $3) returning id", [firm, acme, mentions], tx);
-  const remention = (tx: Transaction, activity: string, mentions: string[]) =>
+  const remention = (tx: TestTx, activity: string, mentions: string[]) =>
     tx.query("update public.activities set body = 'edited', mentions = $2 where id = $1", [activity, mentions]);
 
-  const mentionsOf = async (on: PGlite | Transaction, activity: string) =>
+  const mentionsOf = async (on: TestPg | TestTx, activity: string) =>
     (await one<{ mentions: string[] }>("select mentions from public.activities where id = $1", [activity], on)).mentions;
 
   it("mentions must be members of the firm", async () => {
@@ -1041,7 +1044,7 @@ describe("follows and recently deleted", () => {
     const ours = [recent, expired, live, person, elsewhere];
 
     type Row = { object: string; id: string; name: string; deleted_by_name: string | null; purge_on_time: boolean };
-    const list = (tx: Transaction) =>
+    const list = (tx: TestTx) =>
       tx.query<Row>(
         `select object, id, name, deleted_by_name, purge_after = deleted_at + interval '90 days' as purge_on_time
          from public.deleted_records where id = any($1) order by deleted_at desc`,

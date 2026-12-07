@@ -1,7 +1,6 @@
-import type { PGlite, Transaction } from "@electric-sql/pglite";
 import { CONFLICTS_STATUSES, ENGAGEMENT_STATUSES, FEE_TERMS, REQUIRABLE_PROPERTIES } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createTestDbBefore, createUser } from "./harness";
+import { asUser, type TestPg, type TestTx, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES } from "./harness";
 
 /*
  * M1 Clients and matters, slice 3: each matter's place in the firm's intake pipeline and, once it's
@@ -31,16 +30,16 @@ const WORK: Record<string, string[]> = {
   "Trusts & estates": ["Drafting", "Signing", "Funding", "Petition filed", "Administration", "Distribution"],
 };
 
-let db: PGlite;
+let db: TestPg;
 let firm: string;
 let otherFirm: string;
 let acme: string;
 
-async function one<T>(sql: string, params: unknown[] = [], on: PGlite | Transaction = db): Promise<T> {
+async function one<T>(sql: string, params: unknown[] = [], on: TestPg | TestTx = db): Promise<T> {
   const r = await on.query<T>(sql, params);
   return r.rows[0]!;
 }
-const id = async (sql: string, params: unknown[], on: PGlite | Transaction = db) => (await one<{ id: string }>(sql, params, on)).id;
+const id = async (sql: string, params: unknown[], on: TestPg | TestTx = db) => (await one<{ id: string }>(sql, params, on)).id;
 
 const stageId = (ws: string, pipeline: string, name: string) =>
   id(
@@ -80,7 +79,7 @@ interface Placement {
   intake_reset: boolean;
   work_reset: boolean | null;
 }
-const placement = (on: PGlite | Transaction, matter: string) =>
+const placement = (on: TestPg | TestTx, matter: string) =>
   one<Placement>(
     `select m.status, i.name as intake, w.name as work, m.opened_on::text as opened_on, m.closed_on::text as closed_on,
             m.intake_entered_at = now() as intake_reset, m.work_entered_at = now() as work_reset
@@ -93,10 +92,10 @@ const placement = (on: PGlite | Transaction, matter: string) =>
   );
 
 /** The firm's today, in New York. */
-const firmToday = async (on: PGlite | Transaction) => (await one<{ d: string }>("select (now() at time zone 'America/New_York')::date::text as d", [], on)).d;
+const firmToday = async (on: TestPg | TestTx) => (await one<{ d: string }>("select (now() at time zone 'America/New_York')::date::text as d", [], on)).d;
 
 /** Runs a write that should be refused, in a savepoint so the test's transaction carries on, and returns the error. */
-async function refused(tx: Transaction, write: () => Promise<unknown>): Promise<{ code?: string; message: string }> {
+async function refused(tx: TestTx, write: () => Promise<unknown>): Promise<{ code?: string; message: string }> {
   await tx.query("savepoint refused");
   try {
     await write();
@@ -110,6 +109,9 @@ async function refused(tx: Transaction, write: () => Promise<unknown>): Promise<
 
 beforeAll(async () => {
   db = await createTestDb();
+  // These suites test firm-wide records, so their matters are open to the firm. Walls on the
+  // new tables are tested in walls-crm.test.ts.
+  await db.query("alter table public.matters alter column access set default 'open'");
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, MARCUS, "marcus.ortiz@haleortiz.example");
   await createUser(db, PRIYA, "priya.shah@haleortiz.example");
@@ -295,7 +297,7 @@ describe("a matter's place", () => {
       };
       // Each change of status is in the audit log, though only the stage was written.
       const audited = await tx.query<{ details: { from: string; to: string } }>(
-        "select details from public.audit_events where action = 'matter.status_changed' and target_id = $1 order by id",
+        "select detail as details from public.audit_events where action = 'matter.status_changed' and target_id = $1 order by id",
         [matter],
       );
       return { ...moves, audited: audited.rows.map((e) => `${e.details.from} → ${e.details.to}`) };
@@ -327,10 +329,11 @@ describe("a matter's place", () => {
   it("an older write of status alone puts the matter in the matching stage", async () => {
     const consultation = await stageId(firm, "Intake", "Consultation");
     const got = await asUser(db, RACHEL, async (tx) => {
-      const matter = await id(
-        "insert into public.matters (workspace_id, client_id, number, name, lead_id) values ($1, $2, '2026-0900', 'Lease review', $3) returning id",
-        [firm, acme, RACHEL],
-        tx,
+      // No RETURNING: the new matter's read wall looks the row up, and the insert can't see itself yet.
+      const matter = "00000000-0000-4000-8000-00000000e900";
+      await tx.query(
+        "insert into public.matters (id, workspace_id, client_id, number, name, lead_id) values ($1, $2, $3, '2026-0900', 'Lease review', $4)",
+        [matter, firm, acme, RACHEL],
       );
       const inserted = await placement(tx, matter);
       await tx.query("update public.matters set status = 'closed' where id = $1", [matter]);
@@ -401,11 +404,11 @@ async function intakeStages(ws: string): Promise<(name: string) => string> {
   return (name) => rows.find((s) => s.name === name)!.id;
 }
 
-const move = async (tx: Transaction, matter: string, to: string, expected: string | null) =>
+const move = async (tx: TestTx, matter: string, to: string, expected: string | null) =>
   (await one<{ answer: Record<string, unknown> }>("select public.move_matter($1, $2, $3) as answer", [matter, to, expected], tx)).answer;
 
 /** Acts as another person for the rest of the transaction. */
-const actAs = (tx: Transaction, user: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user]);
+const actAs = (tx: TestTx, user: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user]);
 
 describe("moving a matter", () => {
   it("move_matter moves within a pipeline and answers each refusal", async () => {
@@ -474,16 +477,16 @@ describe("moving a matter", () => {
     expect(got.worked).toMatchObject({ status: "open", intake: "Open", work: "Discovery" });
   });
 
-  it("a matter added in intake is audited as added; one added open, as opened", async () => {
+  it("a matter is audited once as added, whatever stage it starts in", async () => {
     const lead = await newMatter({ name: "Fence dispute" });
     const opened = await newMatter({ name: "Lease review", status: "open", ...READY });
     const audits = await db.query<{ target_id: string; action: string; summary: string }>(
-      "select target_id, action, summary from public.audit_events where target_id = any($1::text[]) order by id",
+      "select target_id, action, summary from public.audit_events where target_id = any($1::text[]) and action like 'matter%created' order by id",
       [[lead, opened]],
     );
     expect(audits.rows.map((a) => [a.target_id === lead ? "lead" : "opened", a.action, a.summary.replace(/ \(.*\)$/, "")])).toEqual([
-      ["lead", "matter.added", "Added Fence dispute"],
-      ["opened", "matter.opened", "Opened Lease review"],
+      ["lead", "matter_created", "Added the matter Fence dispute"],
+      ["opened", "matter_created", "Added the matter Lease review"],
     ]);
   });
 
@@ -545,7 +548,7 @@ describe("a matter's conflicts", () => {
         [matter],
         tx,
       );
-      const audited = await tx.query<{ details: { hits: Hit[] } }>("select details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1", [
+      const audited = await tx.query<{ details: { hits: Hit[] } }>("select detail as details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1", [
         matter,
       ]);
       await actAs(tx, OUTSIDER);
@@ -578,7 +581,7 @@ describe("a matter's conflicts", () => {
       const checked = (await one<{ a: { hits: Hit[] } }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
       const saved = (await one<{ s: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"') as s`, [matter], tx)).s;
       const audit = await tx.query<{ summary: string; details: { hits: Hit[]; checked_at: string } }>(
-        "select summary, details from public.audit_events where action = 'matter.conflicts_cleared' and target_id = $1",
+        "select summary, detail as details from public.audit_events where action = 'matter.conflicts_cleared' and target_id = $1",
         [matter],
       );
       return { direct: direct.code, forged: forged.code, byProperty: byProperty.code, hits: checked.hits, saved, audit: audit.rows };
@@ -757,9 +760,9 @@ describe("the Matters index", () => {
   });
 });
 
-describe("the backfill", () => {
+describe.skipIf(ON_REAL_POSTGRES)("the backfill", () => {
   it("the backfill places every existing matter", async () => {
-    const { db: old, applyRest } = await createTestDbBefore("20261207001000_pipelines.sql");
+    const { db: old, applyRest } = await createTestDbBefore("20261209001400_pipelines.sql");
     await createUser(old, RACHEL, "rachel.lee@haleortiz.example");
     const ws = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Hale & Ortiz LLP', $1) returning id", [RACHEL], old);
     const client = await id(

@@ -1,11 +1,12 @@
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import type { Sql, TransactionSql } from "postgres";
 import { databaseTarget, sameDatabase, type DatabaseTarget } from "../src/connection-url";
 import { hostedSql, spectorDbOverSql } from "../src/hosted";
-import { applyMigrations } from "../src/migrate";
+import { applyMigrations, supabaseShimPath } from "../src/migrate";
 import { spectorDbOver } from "../src/local";
 import { seedLocalFirm } from "../src/seed";
 import type { SpectorDb } from "../src/types";
@@ -147,6 +148,31 @@ export async function createTestDb(): Promise<TestPg> {
   const db = await PGlite.create({ extensions: { vector } });
   await applyMigrations(db, MIGRATIONS_DIR);
   return db;
+}
+
+/**
+ * A database as it stood before the migration `file`, and a way to apply that one and the rest: to test a backfill
+ * on rows written the old way. PGlite only (a real Postgres has every migration applied by the CLI).
+ */
+export async function createTestDbBefore(file: string): Promise<{ db: TestPg & { close(): Promise<void> }; applyRest: () => Promise<void> }> {
+  const all = readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  const at = all.indexOf(file);
+  if (at < 0) throw new Error(`No migration named ${file}`);
+  const db = await PGlite.create({ extensions: { vector } });
+  await db.exec(readFileSync(supabaseShimPath(), "utf8"));
+  const apply = async (files: string[]) => {
+    for (const f of files) {
+      try {
+        await db.exec(readFileSync(join(MIGRATIONS_DIR, f), "utf8"));
+      } catch (err) {
+        throw new Error(`Migration ${f} failed: ${(err as Error).message}`, { cause: err });
+      }
+    }
+  };
+  await apply(all.slice(0, at));
+  return { db, applyRest: () => apply(all.slice(at)) };
 }
 
 /** `SpectorDb` over a test database: the local one over PGlite, the hosted one over real Postgres. Don't close it. */
