@@ -233,6 +233,31 @@ describe("the client index", () => {
     expect((await count(MARCUS)).rows[0]!.n).toBe(0);
   });
 
+  it("a client email a colleague has answered doesn't need attention, even when the reply came to the owner as a copy", async () => {
+    const r = await asUser(db, RACHEL, async (tx) => {
+      // As the server: Priya answered Helen and copied Rachel, so in Rachel's mailbox the reply is inbound.
+      await tx.exec("reset role");
+      await tx.query(
+        `insert into public.mail_messages (thread_id, workspace_id, direction, from_address, sent_at, body_text)
+         select id, workspace_id, 'inbound', 'Priya.Shah@haleortiz.example', now() - interval '2 days 20 hours', 'The 21st works.'
+         from public.mail_threads where client_id = $1`,
+        [greer],
+      );
+      await tx.exec("set local role authenticated");
+      return tx.query<{ n: number }>("select unanswered_emails::int as n from public.client_index where id = $1", [greer]);
+    });
+    expect(r.rows[0]!.n).toBe(0);
+  });
+
+  it("whether an address is a colleague's is only answered for the asker's own firm", async () => {
+    const ask = (user: string, address: string) =>
+      asUser(db, user, (tx) => tx.query<{ yes: boolean }>("select private.is_firm_address($1, $2) as yes", [firm, address]));
+    expect((await ask(MARCUS, "priya.shah@haleortiz.example")).rows[0]!.yes).toBe(true);
+    expect((await ask(MARCUS, " Rachel.Lee@HaleOrtiz.example ")).rows[0]!.yes).toBe(true);
+    expect((await ask(MARCUS, "hgreer@mail.example")).rows[0]!.yes).toBe(false);
+    expect((await ask(OUTSIDER, "priya.shah@haleortiz.example")).rows[0]!.yes).toBe(false);
+  });
+
   it("search_text folds case and accents: 'jose' matches José Álvarez", async () => {
     const found = await asUser(db, PRIYA, (tx) =>
       tx.query<{ name: string }>("select name from public.client_index where search_text like '%jose alvarez%'"),

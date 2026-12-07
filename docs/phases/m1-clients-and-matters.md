@@ -135,7 +135,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 
 - [ ] **Step 1: Write the failing e2e tests** (as Rachel):
   - `the index lists the firm's 150 clients, 25 to a page`: header "Clients 150", tabs All clients, My clients, Leads, Needs attention; "1–25 of 150"; the page-size menu offers 25, 50, 100.
-  - `search finds a client by name, email, phone or matter number, with accents folded`: "acme" → Acme Corp; "555-0142" → Acme Corp; "1018.003" → Smith Dental Group PLLC; "jose" → José Álvarez; "Smith, Jones & Co." → no error.
+  - `search finds a client by name, email, phone or matter number, with accents folded`: "acme" → Acme Corp; "555-0142" → Acme Corp; "1030.003" → Smith Dental Group PLLC; "jose" → José Álvarez; "Smith, Jones & Co." → no error.
   - `quick filters and tabs narrow the list, and the URL keeps them`: Attorney: Rachel Lee + Last activity: more than 30 days ago; reload keeps both; My clients equals Attorney: me.
   - `sorting by a header, and shift-click adds a second sort`.
   - `the keyboard works the table`: j and k move, x selects, Space previews, Enter opens.
@@ -174,7 +174,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 - Consumes `public.conflict_search`. `CreateClientInput { kind; name; email?; phone?; status; responsibleId?; practiceArea? }`, validated with zod on the server.
 - The audit event for the new client carries the conflict hits shown when it was saved.
 
-- [ ] **Step 1: Write the failing e2e tests:** typing "Jones" lists Robert Jones, adverse party on Smith v. Jones (1018.003); typing "Greer" lists Helen Greer, client; saving "Bluefin Cafe" as a lead creates it once even when Create client is double-clicked, shows "Client created", and opens its preview; the dialog passes axe and works by keyboard alone.
+- [ ] **Step 1: Write the failing e2e tests:** typing "Jones" lists Robert Jones, adverse party on Smith v. Jones (1030.003); typing "Greer" lists Helen Greer, client; saving "Bluefin Cafe" as a lead creates it once even when Create client is double-clicked, shows "Client created", and opens its preview; the dialog passes axe and works by keyboard alone.
 - [ ] **Step 2: Run** them and see them fail.
 - [ ] **Step 3: Implement.** The search runs 250 ms after typing stops, needs two characters, and shows "No matches in clients, former clients or parties" when clean. Create client stays enabled with hits: the lawyer decides, and the hits are kept as evidence.
 - [ ] **Step 4: Run** them and see them pass, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @specter/web e2e`.
