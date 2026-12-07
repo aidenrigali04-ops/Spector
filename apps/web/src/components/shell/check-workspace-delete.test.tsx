@@ -19,6 +19,8 @@ vi.mock("@/lib/use-check-session", () => ({
   useCheckSession: () => ({
     run: { id: "run 1", name: "Smith brief.docx", pasted: false, size: 10, mode: "quick" },
     ready: true,
+    // Started in this tab: the viewer ran it.
+    startedHere: true,
     phase: "done",
     starting: false,
     notice: null,

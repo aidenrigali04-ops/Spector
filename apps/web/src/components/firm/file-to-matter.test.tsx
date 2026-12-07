@@ -44,6 +44,16 @@ describe("File to a matter", () => {
     filingTargets.mockResolvedValue([DISPUTE, LEASE]);
     fileCheckAction.mockResolvedValue({ ok: true, matter: { id: DISPUTE.id, name: DISPUTE.name } });
     mount(<FileToMatter checkId="run_1" matter={null} canFile />);
+    // When the announcement fills, the dialog (which hides everything else from assistive tech) must be gone.
+    const status = document.querySelector('[role="status"]')!;
+    // Radix hides the rest of the page while the dialog is open: the text must arrive after it has closed.
+    const atClose: string[] = [];
+    let wasOpen = false;
+    new MutationObserver(() => {
+      const open = dialog() !== null;
+      if (wasOpen && !open) atClose.push(status.textContent ?? "");
+      wasOpen = open;
+    }).observe(document.body, { childList: true, subtree: true });
     act(() => button("File to a matter")!.click());
     await flush();
     const d = dialog()!;
@@ -63,7 +73,10 @@ describe("File to a matter", () => {
     const link = [...document.querySelectorAll("a")].find((a) => a.textContent === "Filed to Bellhaven contract dispute")!;
     expect(link.getAttribute("href")).toBe("/matters/m-dispute");
     expect(button("Move")).toBeDefined();
-    expect(document.querySelector('[role="status"]')!.textContent).toBe("Filed to Bellhaven contract dispute");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(status.textContent).toBe("Filed to Bellhaven contract dispute");
+    expect(atClose).toEqual([""]);
+    expect(status.closest('[aria-hidden="true"]')).toBeNull();
   });
 
   it("moves a filed check with its own title, preselecting nothing it is already on", async () => {

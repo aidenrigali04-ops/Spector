@@ -69,6 +69,8 @@ export interface CheckSession {
   ready: boolean;
   /** The run on screen (its id, name, size, mode and start time), or null for a new check. */
   run: RecentCheck | null;
+  /** The run on screen was started in this tab, so the viewer ran it. */
+  startedHere: boolean;
   /** The current document's name ("Pasted text" or the file name); null without a run. */
   documentName: string | null;
   /** The pasted text of the current run, from memory only; null for a file, or after a refresh. */
@@ -308,6 +310,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
   return {
     ready,
     run,
+    startedHere: run !== null && startedHere.some((r) => r.id === run.id),
     documentName: run?.name ?? null,
     documentText: source?.kind === "text" ? source.text : null,
     events: stream.events,

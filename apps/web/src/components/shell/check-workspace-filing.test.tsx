@@ -10,10 +10,11 @@ import { reduceRun } from "@spector/core";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/checks/run_1" }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./chat-column", () => ({ ChatColumn: ({ children, composer }: { children: ReactNode; composer: ReactNode }) => <>{composer}{children}</> }));
-const composerProps = vi.hoisted(() => ({ running: undefined as boolean | undefined }));
+const composerProps = vi.hoisted(() => ({ running: undefined as boolean | undefined, canStop: undefined as boolean | undefined }));
 vi.mock("@/components/composer/composer", () => ({
-  Composer: (p: { running: boolean }) => {
+  Composer: (p: { running: boolean; canStop?: boolean }) => {
     composerProps.running = p.running;
+    composerProps.canStop = p.canStop;
     return null;
   },
 }));
@@ -23,13 +24,14 @@ vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ 
 vi.mock("@/app/checks/actions", () => ({ fileCheckAction: vi.fn(), filingTargets: vi.fn(async () => []) }));
 const member = vi.hoisted(() => ({ current: null as null | { name: string } }));
 vi.mock("./member-block", () => ({ useMember: () => member.current }));
-const phase = vi.hoisted(() => ({ current: "done" as "done" | "checking" }));
+const phase = vi.hoisted(() => ({ current: "done" as "done" | "checking", startedHere: false }));
 const events = runEvents([cite("a", "verified")]);
 vi.mock("@/lib/use-check-session", () => ({
   useCheckSession: () => ({
     run: { id: "run_1", name: "Smith brief.docx", pasted: false, size: 10, mode: "quick" },
     ready: true,
     phase: phase.current,
+    startedHere: phase.startedHere,
     starting: false,
     notice: null,
     canRetry: false,
@@ -54,6 +56,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   member.current = null;
   phase.current = "done";
+  phase.startedHere = false;
 });
 
 const NAV = { checksOn: true, history: true, foundation: true, chatOn: false };
@@ -109,14 +112,35 @@ describe("filing from the check's action row", () => {
     expect(text("File to a matter")).toBeUndefined();
   });
 
-  it("a colleague's running check offers no Stop", () => {
+  it("a colleague's running check still shows as running, with no Stop", () => {
     member.current = { name: "Priya Natarajan" };
     phase.current = "checking";
     mount(record({ mine: false, state: "running", finishedAt: null }));
-    expect(composerProps.running).toBe(false);
+    expect(composerProps.running).toBe(true);
+    expect(composerProps.canStop).toBe(false);
     act(() => root!.unmount());
     root = undefined;
     mount(record({ mine: true, state: "running", finishedAt: null }));
     expect(composerProps.running).toBe(true);
+    expect(composerProps.canStop).toBe(true);
+  });
+
+  it("fails closed: a check the page did not open with, and did not start, offers no owner controls", () => {
+    member.current = { name: "Dana Okafor" };
+    mount(record({ id: "another_run", mine: true }));
+    expect(text("Delete")).toBeUndefined();
+    expect(text("File to a matter")).toBeUndefined();
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    mount();
+    expect(text("Delete")).toBeUndefined();
+  });
+
+  it("a check started in this tab is the viewer's own", () => {
+    member.current = { name: "Dana Okafor" };
+    phase.startedHere = true;
+    mount();
+    expect(text("Delete")).toBeDefined();
+    expect(text("File to a matter")).toBeDefined();
   });
 });

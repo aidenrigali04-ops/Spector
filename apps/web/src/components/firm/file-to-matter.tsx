@@ -53,6 +53,8 @@ export function FileToMatter({
   const [announcement, setAnnouncement] = useState("");
   /** Set at once on the first click, before React has re-rendered the button off. */
   const inFlight = useRef(false);
+  /** Said once the dialog has closed: while it is open, Radix hides the rest of the page from assistive tech. */
+  const toAnnounce = useRef<string | null>(null);
   const selectId = useId();
 
   async function load() {
@@ -85,7 +87,8 @@ export function FileToMatter({
       return;
     }
     setMatter(result.matter);
-    setAnnouncement(filedToLine(result.matter.name));
+    toAnnounce.current = filedToLine(result.matter.name);
+    setAnnouncement("");
     setOpen(false);
   }
 
@@ -127,6 +130,12 @@ export function FileToMatter({
           onEscapeKeyDown={(e) => busy && e.preventDefault()}
           onPointerDownOutside={(e) => busy && e.preventDefault()}
           onInteractOutside={(e) => busy && e.preventDefault()}
+          onCloseAutoFocus={() => {
+            const text = toAnnounce.current;
+            toAnnounce.current = null;
+            // The next frame: the page is no longer hidden, so the polite region is heard.
+            if (text) requestAnimationFrame(() => setAnnouncement(text));
+          }}
         >
           <DialogHeader>
             <DialogTitle>{matter ? MOVE_TITLE : FILE_TITLE}</DialogTitle>

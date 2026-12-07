@@ -201,4 +201,40 @@ describe("useChat, fact proposals (C5 screens)", () => {
     expect(ok).toBe(true);
     expect(chat.busy).toBe(true);
   });
+
+  it("a garbled line after final leaves the answer alone", async () => {
+    const first = feed();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(first.response));
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: "m-1" })));
+    first.push({ type: "answer", messageId: "m1", answer: ANSWER });
+    first.push({ type: "final", messageId: "m1" });
+    await flush();
+    await act(async () => {
+      first.push("{not json");
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(chat.turns[0]!.error ?? null).toBeNull();
+  });
+
+  it("a stream that fails after final leaves the finished answer alone: no error, no Try again", async () => {
+    const first = feed();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(first.response));
+    mount();
+    await act(async () => void (await chat.send({ text: "Q?", mode: "quick", document: null, matterId: "m-1" })));
+    first.push({ type: "answer", messageId: "m1", answer: ANSWER });
+    first.push({ type: "final", messageId: "m1" });
+    await flush();
+    // A cut-off line, the server's own error, then the connection drops: all after the answer was complete.
+    first.push({ type: "error", message: "The suggestions couldn't be made." });
+    await flush();
+    expect(chat.turns[0]!.error ?? null).toBeNull();
+    await act(async () => {
+      first.error(new TypeError("network down"));
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(chat.turns[0]!.error ?? null).toBeNull();
+    expect(chat.turns[0]!.reply).toMatchObject({ kind: "answer", final: true });
+    expect(chat.busy).toBe(false);
+  });
 });

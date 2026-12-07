@@ -50,7 +50,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   // The record the page opened with, while it is the check on screen; a check started in this tab has none.
   const record = initial && run && initial.id === run.id ? initial : null;
   // Only the person who ran a check may stop, delete or file it; a colleague's check is for reading (F6).
-  const mine = record?.mine !== false;
+  // Fails closed: a check counts as the viewer's only when the server said so or it was started in this tab.
+  const mine = session.startedHere || record?.mine === true;
   const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
 
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
@@ -133,7 +134,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             key={composerKey}
             onStart={start}
             starting={session.starting}
-            running={mine && (session.phase === "checking" || session.phase === "reconnecting")}
+            running={session.phase === "checking" || session.phase === "reconnecting"}
+            canStop={mine}
             stopping={session.stopping}
             // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
             onStop={session.stop}

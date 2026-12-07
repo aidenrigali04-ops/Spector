@@ -122,6 +122,8 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
   const stream = useCallback(
     async (turnId: string, ask: ChatAsk, controller: AbortController, retry: boolean) => {
       const update = (e: ChatEvent) => {
+        // Past `final` the answer is complete: a failure now loses only the fact suggestions, so it says nothing.
+        if (e.type === "error" && tails.current.has(controller)) return;
         setTurns((ts) => ts.map((t) => (t.id === turnId ? applyChatEvent(t, e) : t)));
         // The answer is done at `final`: the composer is free again, though the stream may stay open for `facts`.
         if (e.type === "final" && live.current === controller) {

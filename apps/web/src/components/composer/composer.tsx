@@ -63,6 +63,8 @@ export interface ComposerProps {
   stopping?: boolean;
   /** Stop the running check on the server (the session's `stop`); called once when the offer is confirmed. */
   onStop: () => void | Promise<void>;
+  /** The viewer may stop the running check (they ran it). False on a colleague's check: no Stop, and Esc offers nothing. Default true. */
+  canStop?: boolean;
   /** A new session: show the suggestion row under the composer. */
   firstRun?: boolean;
   /** Chat is on (C4): a typed question is answered. Left out: chat is off and nothing changes. */
@@ -100,7 +102,7 @@ function initWithChat(storedMode: string, chat: ComposerChat | undefined): Compo
  * context chips (one file or one pasted brief), the mode and the slash menu (`composerReducer`).
  * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
  */
-export function Composer({ onStart, starting, running, stopping = false, onStop, firstRun = false, chat }: ComposerProps) {
+export function Composer({ onStart, starting, running, stopping = false, onStop, canStop = true, firstRun = false, chat }: ComposerProps) {
   const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
   // Start in the remembered mode (the default while hydrating, then the effect below catches up).
   const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) => initWithChat(mode, chat));
@@ -214,7 +216,7 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
 
   // Esc anywhere in the composer, while a check runs (and isn't already stopping), offers to stop it.
   function onComposerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "Escape" || e.defaultPrevented || !running || stopping) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !running || !canStop || stopping) return;
     // Esc in a menu (portalled, but still bubbling through React) closes that menu only.
     if (!e.currentTarget.contains(e.target as Node)) return;
     e.preventDefault();
@@ -336,7 +338,7 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
                 }}
               />
               <div className="flex-1" />
-              {running ? (
+              {running && canStop ? (
                 <Button variant="outline" size="sm" className="h-9 rounded-full text-small" disabled={stopping} onClick={() => setConfirmStop(true)}>
                   <Square aria-hidden className="size-3.5" />
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
@@ -432,7 +434,7 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
 
       {/* Outside the composer's key handler: Esc inside the dialog must not reopen it. */}
       {/* Nothing to stop once the check is over. */}
-      <Dialog open={confirmStop && running && !stopping} onOpenChange={setConfirmStop}>
+      <Dialog open={confirmStop && running && canStop && !stopping} onOpenChange={setConfirmStop}>
         <DialogContent
           showClose={false}
           onCloseAutoFocus={(e) => {

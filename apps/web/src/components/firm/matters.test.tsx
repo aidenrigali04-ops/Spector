@@ -262,7 +262,7 @@ describe("Matter page", () => {
 });
 
 describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
-  it("lists the matter's facts and its filed checks with History's row; a colleague's check has no Delete", async () => {
+  it("lists the matter's facts and its filed checks with History's row, each marked whose it is", async () => {
     const { addCheckRun, addFact, fileCheck, settleCheckRun } = await import("@spector/db");
     const { localDbFromEnv } = await import("@/lib/local-db");
     const db = (await localDbFromEnv(process.env))!;
@@ -284,7 +284,12 @@ describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
     expect(html).not.toContain("No checks filed yet.");
     expect(html).toContain('href="/checks/run_filed_sam"');
     expect(html).toContain("Reply brief.docx");
+    // The matter page lists checks to open, never to delete (Delete lives on History and the check).
     expect(html).not.toContain('aria-label="Delete Reply brief.docx"');
+    // What the page passes its rows: Sam's check is not Dana's, and is Sam's.
+    const { matterChecks } = await import("@/lib/matter-checks");
+    expect((await matterChecks(db, DANA, matter)).find((c) => c.id === "run_filed_sam")).toMatchObject({ mine: false, matter: { id: matter } });
+    expect((await matterChecks(db, SAM, matter)).find((c) => c.id === "run_filed_sam")).toMatchObject({ mine: true });
     // The matter's own page doesn't repeat which matter each check is on.
     expect(html).not.toContain("Filed to Bellhaven contract dispute");
   });

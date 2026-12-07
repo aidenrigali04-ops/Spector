@@ -412,6 +412,15 @@ describe("the add menu and suggestions", () => {
 });
 
 describe("stopping", () => {
+  it("someone else's running check (canStop false): no Stop button, and Esc offers nothing", async () => {
+    const { onStop } = mount({ running: true, canStop: false });
+    expect(button("Stop check")).toBeUndefined();
+    press("Escape");
+    await flush();
+    expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
   it("Esc while a check runs offers to stop it, truthfully", async () => {
     const { onStop } = mount({ running: true });
     press("Escape");

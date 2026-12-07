@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useId, useRef, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { addFactAction, deleteFactAction, updateFactAction } from "@/app/matters/[id]/actions";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASSES, Input } from "@/components/ui/input";
@@ -11,11 +11,13 @@ import {
   DELETE_FACT_COPY,
   deleteFactLabel,
   EDIT_FACT_COPY,
+  FACT_FAILED_COPY,
   FACT_FIELD_LABELS,
   FACT_KIND_LABELS,
   FACT_KINDS,
   FACT_SHEET_EMPTY_COPY,
   FACT_SHEET_HEADING,
+  PROPOSAL_ADDED_COPY,
   type FactKind,
 } from "@/lib/fact-sheet-copy";
 import { ROW, ROW_ITEM, RowCard, SectionHeading } from "./firm-body";
@@ -34,21 +36,35 @@ export interface FactSheetRow {
 /** Where a proposal's quote is shown: it was quoted when the fact was approved, not verified document text. */
 export const QUOTED_WHEN_APPROVED = "Quoted when approved";
 
+/** What the fact sheet's live region says after a change; "Added to the fact sheet" is shared with chat. */
+export const FACT_CHANGED_COPY = "Changed on the fact sheet";
+export const FACT_REMOVED_COPY = "Removed from the fact sheet";
+
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
 /**
  * A form for a server action that keeps what was typed when the action answers an error (a form `action`
- * would reset it), and calls `onDone` when it succeeds.
+ * would reset it), and calls `onDone` when it succeeds. One submit at a time; a thrown action (the network
+ * dropped, a new deploy) answers FACT_FAILED_COPY in place rather than reaching the page's error boundary.
  */
 function useFactForm(run: Action, onDone: (form: HTMLFormElement) => void) {
+  /** Set at once on submit, before React has re-rendered the button off. */
+  const inFlight = useRef(false);
   const [state, dispatch, pending] = useActionState(async (prev: FormState, sent: { data: FormData; form: HTMLFormElement }) => {
-    const answer = await run(prev, sent.data);
+    let answer: FormState;
+    try {
+      answer = await run(prev, sent.data);
+    } catch {
+      answer = { error: FACT_FAILED_COPY };
+    }
+    inFlight.current = false;
     if (!answer) onDone(sent.form);
     return answer;
   }, undefined);
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (pending) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     const form = e.currentTarget;
     const data = new FormData(form);
     startTransition(() => dispatch({ data, form }));
@@ -109,7 +125,17 @@ function FactFields({ fact, state, idPrefix }: { fact?: FactSheetRow; state: For
 }
 
 /** One fact: its label, value and type, with Edit and Delete; Edit turns the row into its form. */
-function FactItem({ matterId, fact }: { matterId: string; fact: FactSheetRow }) {
+function FactItem({
+  matterId,
+  fact,
+  announce,
+  onRemoved,
+}: {
+  matterId: string;
+  fact: FactSheetRow;
+  announce: (text: string) => void;
+  onRemoved: (id: string) => void;
+}) {
   const [editing, setEditing] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const idPrefix = `fact-${useId()}`;
@@ -117,9 +143,15 @@ function FactItem({ matterId, fact }: { matterId: string; fact: FactSheetRow }) 
     setEditing(false);
     requestAnimationFrame(() => editButton.current?.focus());
   };
-  const edit = useFactForm(updateFactAction, close);
-  const [deleted, deleteAction, deleting] = useActionState(deleteFactAction, undefined);
-  const otherError = edit.state && !edit.state.field ? edit.state.error : deleted?.error;
+  const edit = useFactForm(updateFactAction, () => {
+    close();
+    announce(FACT_CHANGED_COPY);
+  });
+  const remove = useFactForm(deleteFactAction, () => {
+    announce(FACT_REMOVED_COPY);
+    onRemoved(fact.id);
+  });
+  const otherError = edit.state && !edit.state.field ? edit.state.error : remove.state?.error;
 
   return (
     <li className={cn("flex flex-col gap-3", ROW_ITEM, ROW)}>
@@ -150,13 +182,13 @@ function FactItem({ matterId, fact }: { matterId: string; fact: FactSheetRow }) 
             ) : null}
           </div>
           <div className="flex shrink-0 flex-wrap gap-1 sm:-mr-2">
-            <Button ref={editButton} variant="ghost" size="sm" aria-label={`${EDIT_FACT_COPY} ${fact.label}`} onClick={() => setEditing(true)}>
+            <Button ref={editButton} data-fact-edit={fact.id} variant="ghost" size="sm" aria-label={`${EDIT_FACT_COPY} ${fact.label}`} onClick={() => setEditing(true)}>
               {EDIT_FACT_COPY}
             </Button>
-            <form action={deleteAction}>
+            <form onSubmit={remove.onSubmit}>
               <input type="hidden" name="factId" value={fact.id} />
               <input type="hidden" name="matterId" value={matterId} />
-              <Button type="submit" variant="ghost" size="sm" disabled={deleting} aria-label={deleteFactLabel(fact.label)}>
+              <Button type="submit" variant="ghost" size="sm" disabled={remove.pending} aria-label={deleteFactLabel(fact.label)}>
                 {DELETE_FACT_COPY}
               </Button>
             </form>
@@ -174,17 +206,36 @@ function FactItem({ matterId, fact }: { matterId: string; fact: FactSheetRow }) 
  * delete a fact; the database decides.
  */
 export function FactSheet({ matterId, facts }: { matterId: string; facts: readonly FactSheetRow[] }) {
-  const add = useFactForm(addFactAction, (form) => form.reset());
+  const [announcement, setAnnouncement] = useState("");
+  const add = useFactForm(addFactAction, (form) => {
+    form.reset();
+    setAnnouncement(PROPOSAL_ADDED_COPY);
+  });
   const idPrefix = `fact-new-${useId()}`;
+  const section = useRef<HTMLElement>(null);
+  // After a delete, once the page has the new list: focus the next fact's Edit (else the one before), or Label.
+  const focusAfter = useRef<{ removed: string; next: string | null } | null>(null);
+  function removed(id: string) {
+    const at = facts.findIndex((f) => f.id === id);
+    focusAfter.current = { removed: id, next: (facts[at + 1] ?? facts[at - 1])?.id ?? null };
+  }
+  useEffect(() => {
+    const pending = focusAfter.current;
+    if (!pending || facts.some((f) => f.id === pending.removed)) return;
+    focusAfter.current = null;
+    const root = section.current;
+    const next = pending.next === null ? null : root?.querySelector<HTMLElement>(`[data-fact-edit="${CSS.escape(pending.next)}"]`);
+    (next ?? root?.querySelector<HTMLElement>(`#${CSS.escape(`${idPrefix}-label`)}`))?.focus();
+  }, [facts, idPrefix]);
   return (
-    <section aria-labelledby="matter-facts" className="flex flex-col gap-3">
+    <section ref={section} aria-labelledby="matter-facts" className="flex flex-col gap-3">
       <SectionHeading id="matter-facts">{FACT_SHEET_HEADING}</SectionHeading>
       {facts.length === 0 ? (
         <p className="text-body">{FACT_SHEET_EMPTY_COPY}</p>
       ) : (
         <RowCard>
           {facts.map((f) => (
-            <FactItem key={f.id} matterId={matterId} fact={f} />
+            <FactItem key={f.id} matterId={matterId} fact={f} announce={setAnnouncement} onRemoved={removed} />
           ))}
         </RowCard>
       )}
@@ -198,6 +249,10 @@ export function FactSheet({ matterId, facts }: { matterId: string; facts: readon
           </Button>
         </div>
       </form>
+      {/* Polite, and always present, so each change is announced when it fills. */}
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
     </section>
   );
 }

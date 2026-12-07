@@ -2,7 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { FACT_SHEET_EMPTY_COPY, FACT_VALUE_REQUIRED } from "@/lib/fact-sheet-copy";
+import { FACT_FAILED_COPY, FACT_SHEET_EMPTY_COPY, FACT_VALUE_REQUIRED } from "@/lib/fact-sheet-copy";
 
 const addFactAction = vi.fn();
 const updateFactAction = vi.fn();
@@ -128,5 +128,60 @@ describe("the fact sheet", () => {
 
     await submit(document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!);
     expect(Object.fromEntries(deleteFactAction.mock.calls[0]![1] as FormData)).toEqual({ factId: "f-1", matterId: MATTER });
+  });
+
+  it("a thrown action (the network dropped) shows the failed copy in place, never the page's error", async () => {
+    addFactAction.mockRejectedValue(new TypeError("Failed to fetch"));
+    deleteFactAction.mockRejectedValue(new TypeError("Failed to fetch"));
+    mount(<FactSheet matterId={MATTER} facts={[COURT]} />);
+    type(labelled("Label"), "Lease ends");
+    type(labelled("Value"), "31 March 2027");
+    await submit(labelled("Label").form!);
+    expect([...document.querySelectorAll('[role="alert"]')].map((a) => a.textContent)).toEqual([FACT_FAILED_COPY]);
+    expect((labelled("Label") as HTMLInputElement).value).toBe("Lease ends");
+    await submit(document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!);
+    expect(document.querySelector("ul > li")!.querySelector('[role="alert"]')!.textContent).toBe(FACT_FAILED_COPY);
+  });
+
+  it("a double submit adds the fact once", async () => {
+    let answer!: (v: undefined) => void;
+    addFactAction.mockReturnValue(new Promise((r) => (answer = r)));
+    mount(<FactSheet matterId={MATTER} facts={[]} />);
+    type(labelled("Label"), "Lease ends");
+    type(labelled("Value"), "31 March 2027");
+    const form = labelled("Label").form!;
+    await act(async () => {
+      form.requestSubmit();
+      form.requestSubmit();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await act(async () => {
+      answer(undefined);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(addFactAction).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Added to the fact sheet");
+  });
+
+  it("after Delete, focus goes to the next fact's Edit (else Label) and the change is announced; Save is announced", async () => {
+    deleteFactAction.mockResolvedValue(undefined);
+    updateFactAction.mockResolvedValue(undefined);
+    mount(<FactSheet matterId={MATTER} facts={[COURT, PARTY]} />);
+    await submit(document.querySelector<HTMLButtonElement>('button[aria-label="Delete Court"]')!.form!);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Removed from the fact sheet");
+    // The page revalidates and the row is gone.
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[PARTY]} />));
+    await flush();
+    expect(document.activeElement).toBe(button("Edit", document.querySelector("ul > li")!));
+
+    await submit(document.querySelector<HTMLButtonElement>('button[aria-label="Delete Buyer"]')!.form!);
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[]} />));
+    await flush();
+    expect(document.activeElement).toBe(labelled("Label"));
+
+    act(() => root!.render(<FactSheet matterId={MATTER} facts={[COURT]} />));
+    act(() => button("Edit")!.click());
+    await submit(labelled("Label", document.querySelector("ul > li")!).form!);
+    expect(document.querySelector('[role="status"]')!.textContent).toBe("Changed on the fact sheet");
   });
 });
