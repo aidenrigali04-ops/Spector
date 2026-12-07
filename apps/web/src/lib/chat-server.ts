@@ -29,6 +29,7 @@ import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
 import { localDbOn } from "./local-db";
 import { errorSummary } from "./error-summary";
+import { workLogged } from "./work-log";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -273,7 +274,8 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
   try {
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
-    const summary = await summarizeTurns(due.turns, model, { previous: due.previous });
+    const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
+    const summary = await summarizeTurns(due.turns, logged, { previous: due.previous });
     await saveSummary(db, member, conversationId, due, summary);
   } catch (err) {
     console.error("Summarizing a chat failed", err instanceof Error ? err.name : "unknown");
@@ -327,6 +329,10 @@ export async function* runTurn(opts: {
   onDone?: (finished: boolean) => void;
 }): AsyncGenerator<ChatEvent> {
   const { db, member, conversationId, turn, ctx } = opts;
+  // Every model call of the turn (the answer and its checks) goes in the AI work log; the chat's matter is the database's to set.
+  const ids = { firmId: member.firmId, memberId: member.userId, conversationId, matterId: ctx.matterId };
+  const model = workLogged(opts.model, db, ids);
+  const check = { ...opts.check, model: workLogged(opts.check.model, db, ids) };
   const remember = rememberText(turn);
   if (remember !== null) {
     try {
@@ -351,7 +357,7 @@ export async function* runTurn(opts: {
     });
     const events = converse(
       { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
-      { model: opts.model, check: opts.check, ...(opts.signal ? { signal: opts.signal } : {}) },
+      { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
     );
     for await (const e of events) {
       switch (e.type) {
