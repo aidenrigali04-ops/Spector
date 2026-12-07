@@ -175,6 +175,32 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await expect.poll(() => clientValues(id)).toMatchObject({ practice_area: "Real estate" });
   });
 
+  test("the tab keeps its title while saves refresh the record", async ({ page }) => {
+    const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
+    const about = await openRecord(page, id);
+    await expect(page).toHaveTitle(`${RECORD} · Specter`);
+    // Every change to the page is checked: the tab never falls back to the address, not for a frame.
+    await page.evaluate(() => {
+      const w = window as unknown as { untitled: number };
+      w.untitled = 0;
+      new MutationObserver(() => {
+        if (!document.title) w.untitled++;
+      }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+    });
+
+    for (const area of ["Tax", "Commercial", "Tax", "Commercial"]) {
+      await about.getByRole("button", { name: "Edit Practice area" }).click();
+      const practice = about.getByRole("combobox", { name: "Practice area" });
+      await practice.fill(area);
+      await practice.press("Enter");
+      await expect.poll(() => clientValues(id)).toMatchObject({ practice_area: area });
+      // The refresh after a save takes a moment; the title is watched through it.
+      await page.waitForTimeout(600);
+    }
+    expect(await page.evaluate(() => (window as unknown as { untitled: number }).untitled)).toBe(0);
+    await expect(page).toHaveTitle(`${RECORD} · Specter`);
+  });
+
   test("editing works by keyboard alone, and the record passes axe while editing", async ({ page }) => {
     const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
     const about = await openRecord(page, id);
@@ -202,11 +228,22 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await page.keyboard.press("Escape");
     await expect(historyButton).toBeFocused();
 
-    // A choice by keyboard: open, move, pick.
-    await about.getByRole("button", { name: "Edit Status" }).focus();
+    // A choice by keyboard. The list takes the keyboard on the current value, and Enter there
+    // closes it with nothing changed: the keyboard is back on the property, the list stays shut.
+    const editStatus = about.getByRole("button", { name: "Edit Status" });
+    await editStatus.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByRole("listbox")).toBeVisible();
+    await expect(page.getByRole("option", { name: "Client" })).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await expect(editStatus).toBeFocused();
+    await expect(field(about, "Status")).toHaveText("Client");
+
+    // Open, move, pick.
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: "Client" })).toBeFocused();
     await page.keyboard.press("ArrowDown");
+    await expect(page.getByRole("option", { name: "Former" })).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(field(about, "Status")).toHaveText("Former");
 
@@ -218,6 +255,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await name.fill(RENAMED);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(RENAMED);
+    await expect(page).toHaveTitle(`${RENAMED} · Specter`);
     const check = page.getByRole("region", { name: "Conflict check" });
     await expect(check).toContainText(/The new name matches \d+ records? in the conflict check/);
     await expect(check.getByRole("listitem").filter({ hasText: "Acme Corp" }).first()).toBeVisible();

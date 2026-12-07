@@ -7,11 +7,16 @@ import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
 
+/*
+ * A client's name titles the tab from the record itself (see Identity), not from here: metadata is
+ * replaced on every refresh, so each save in the record would blank the tab for a moment, and the
+ * record knows a new name the moment it's saved.
+ */
 export async function generateMetadata({ params }: PageProps<"/clients/[id]">): Promise<Metadata> {
   const { id } = await params;
   try {
     const record = await getClientRecord(id);
-    return { title: record ? record.client.name : "Client not found" };
+    return { title: record ? null : "Client not found" };
   } catch (error) {
     unstable_rethrow(error);
     return { title: "Client" };

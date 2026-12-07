@@ -344,6 +344,11 @@ export function ChoiceEditor({
           sideOffset={4}
           // The edit button takes the keyboard back; the trigger goes away as the list closes.
           onCloseAutoFocus={(e) => e.preventDefault()}
+          // Enter has picked by now. Its default would press the edit button, which has the keyboard
+          // again, and open the list a second time.
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.preventDefault();
+          }}
           className="z-[var(--z-palette)] max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-48 overflow-hidden rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise"
         >
           <RadixSelect.Viewport>

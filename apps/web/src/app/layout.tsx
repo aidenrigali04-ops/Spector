@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Sans, Source_Serif_4 } from "next/font/google";
+import { tabTitle } from "@/lib/title";
 import "./globals.css";
 
 /*
@@ -22,7 +23,7 @@ const serif = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Specter", template: "%s · Specter" },
+  title: { default: "Specter", template: tabTitle("%s") },
   description: "The AI workspace for law firms: ask, draft and review in one chat, with your clients' work beside it.",
 };
 

@@ -9,6 +9,7 @@ import { useId, useRef, useState } from "react";
 import type { ClientDetail, ClientRecord, MatterSummary, PersonSummary } from "@/server/crm/client-record";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
+import { tabTitle } from "@/lib/title";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
@@ -130,6 +131,8 @@ function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail
 
   return (
     <header className="border-b border-line px-4 pt-4 pb-4">
+      {/* The tab says whose record this is, renamed the moment the name is saved. */}
+      <title>{tabTitle(name)}</title>
       {/* In the top bar, as a chat shows its client: back to the list as it was left. */}
       <TopBarCrumbs>
         <li className="shrink-0">
@@ -142,7 +145,7 @@ function Identity({ client, choices, timeZone, onSaved }: { client: ClientDetail
           /
         </li>
         <li aria-current="page" className="min-w-0 truncate font-medium text-ink">
-          {client.name}
+          {name}
         </li>
       </TopBarCrumbs>
 
