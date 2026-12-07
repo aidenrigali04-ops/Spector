@@ -3,14 +3,18 @@ import {
   activityBounds,
   clientQueryToParams,
   DEFAULT_CLIENT_QUERY,
+  DEFAULT_MATTER_QUERY,
   DEFAULT_PERSON_QUERY,
   normalizeSearch,
+  matterQueryToParams,
   parseClientQuery,
+  parseMatterQuery,
   parsePersonQuery,
   personQueryToParams,
   toggleSort,
   type ClientQuery,
   type ClientSort,
+  type MatterQuery,
   type PersonQuery,
 } from "./index-query";
 
@@ -174,5 +178,67 @@ describe("the People index URL", () => {
     for (const page of ["abc", "0", "-2", "2.5", ""]) expect(parsePeople(`page=${page}`).page).toBe(1);
     expect(parsePeople("pageSize=30").pageSize).toBe(25);
     expect(parsePeople("q=%20%20jordan%20").q).toBe("jordan");
+  });
+});
+
+describe("the Matters index URL", () => {
+  const parseMatters = (search: string) => parseMatterQuery(new URLSearchParams(search));
+  const INTAKE = "00000000-0000-4000-8000-0000000000c1";
+
+  it("is plain for the default view, and an empty URL reads back as the default", () => {
+    expect(matterQueryToParams(DEFAULT_MATTER_QUERY).toString()).toBe("");
+    expect(parseMatters("")).toEqual(DEFAULT_MATTER_QUERY);
+    expect(DEFAULT_MATTER_QUERY).toEqual({
+      view: "all",
+      q: "",
+      lead: [],
+      practice: [],
+      status: [],
+      sort: [{ key: "number", dir: "asc" }],
+      page: 1,
+      pageSize: 25,
+      layout: "table",
+      pipeline: null,
+    });
+    expect(() => (DEFAULT_MATTER_QUERY.status as string[]).push("open")).toThrow();
+  });
+
+  it("round-trips every field", () => {
+    const query: MatterQuery = {
+      view: "stalled",
+      q: "O'Brien & Co, (NY) 1001.014",
+      lead: [RACHEL, MARCUS],
+      practice: ["Trusts & estates", "Litigation"],
+      status: ["intake", "closed"],
+      sort: [
+        { key: "last_activity", dir: "desc" },
+        { key: "client", dir: "asc" },
+      ],
+      page: 2,
+      pageSize: 50,
+      layout: "board",
+      pipeline: INTAKE,
+    };
+    expect(parseMatters(matterQueryToParams(query).toString())).toEqual(query);
+  });
+
+  it("falls back to the default for leads, statuses, layouts and pipelines it can't use", () => {
+    expect(parseMatters(`lead=not-a-member&lead=${RACHEL.toUpperCase()}&lead=${RACHEL}`).lead).toEqual([RACHEL]);
+    expect(parseMatters("status=won&status=open&status=open").status).toEqual(["open"]);
+    expect(parseMatters("layout=grid").layout).toBe("table");
+    expect(parseMatters("layout=board").layout).toBe("board");
+    expect(parseMatters("pipeline=x").pipeline).toBeNull();
+    expect(parseMatters(`pipeline=${INTAKE}`).pipeline).toBe(INTAKE);
+    expect(parseMatters("view=leads").view).toBe("all");
+    expect(parseMatters("view=intake").view).toBe("intake");
+    expect(parseMatters("sort=attorney").sort).toEqual(DEFAULT_MATTER_QUERY.sort);
+    expect(parseMatters("sort=-opened,name,client").sort).toEqual([
+      { key: "opened", dir: "desc" },
+      { key: "name", dir: "asc" },
+    ]);
+    for (const page of ["abc", "0", "-2", "2.5", ""]) expect(parseMatters(`page=${page}`).page).toBe(1);
+    expect(parseMatters("pageSize=30").pageSize).toBe(25);
+    expect(parseMatters("practice=%20&practice=Litigation").practice).toEqual(["Litigation"]);
+    expect(parseMatters("q=%20%201001.014%20").q).toBe("1001.014");
   });
 });

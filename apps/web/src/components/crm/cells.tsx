@@ -135,15 +135,20 @@ export function MattersCell({ open, intake }: { open: number; intake: number }) 
 }
 
 /** Why a client needs attention: overdue tasks, an email waiting on the firm. */
-export function AttentionCell({ overdueTasks, unansweredEmails }: { overdueTasks: number; unansweredEmails: number }) {
+export function AttentionCell({ overdueTasks, unansweredEmails, stalledMatters }: { overdueTasks: number; unansweredEmails: number; stalledMatters: number }) {
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-1.5">
       {overdueTasks ? (
         <Badge tone="warn">
           {overdueTasks} overdue {overdueTasks === 1 ? "task" : "tasks"}
         </Badge>
       ) : null}
       {unansweredEmails ? <Badge tone="blue">{unansweredEmails === 1 ? "Email waiting" : `${unansweredEmails} emails waiting`}</Badge> : null}
+      {stalledMatters ? (
+        <Badge tone="warn">
+          {stalledMatters} stalled {stalledMatters === 1 ? "matter" : "matters"}
+        </Badge>
+      ) : null}
     </span>
   );
 }

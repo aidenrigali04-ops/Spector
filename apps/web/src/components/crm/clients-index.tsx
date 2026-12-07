@@ -267,7 +267,7 @@ export function ClientsTable({
         header: "Why",
         width: 232,
         render: (r) => (
-          <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} />
+          <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />
         ),
       });
     }
@@ -392,7 +392,7 @@ function ClientsEmpty({
   if (query.view === "attention") {
     return (
       <EmptyState title="Nothing needs attention">
-        Clients with an overdue task, or an email waiting two days for a reply, show up here.
+        Clients with an overdue task, an email waiting two days for a reply, or a matter stalled in its stage show up here.
       </EmptyState>
     );
   }

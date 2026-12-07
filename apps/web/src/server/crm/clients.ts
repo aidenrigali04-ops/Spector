@@ -20,6 +20,8 @@ export interface ClientRow {
   intakeMatters: number;
   overdueTasks: number;
   unansweredEmails: number;
+  /** Its live matters that have sat in their stage past the stage's limit. */
+  stalledMatters: number;
   lastActivityAt: string | null;
   createdAt: string;
 }
@@ -30,7 +32,7 @@ export interface Option {
 }
 
 export const CLIENT_COLUMNS =
-  "id, kind, name, email, phone, status, responsible_id, responsible_name, practice_area, open_matters, intake_matters, overdue_tasks, unanswered_emails, last_activity_at, created_at";
+  "id, kind, name, email, phone, status, responsible_id, responsible_name, practice_area, open_matters, intake_matters, overdue_tasks, unanswered_emails, stalled_matters, last_activity_at, created_at";
 
 /** The view's column behind each sort. Names sort folded, so "Álvarez" sits with the A's. */
 const SORT_COLUMN: Record<ClientSortKey, string> = {
@@ -42,8 +44,8 @@ const SORT_COLUMN: Record<ClientSortKey, string> = {
   created: "created_at",
 };
 
-/** Overdue tasks, or a client email left unanswered for two days. */
-const NEEDS_ATTENTION = "overdue_tasks.gt.0,unanswered_emails.gt.0";
+/** Overdue tasks, a client email left unanswered for two days, or a matter stalled in its stage. */
+const NEEDS_ATTENTION = "overdue_tasks.gt.0,unanswered_emails.gt.0,stalled_matters.gt.0";
 
 export type IndexRow = {
   id: string | null;
@@ -59,6 +61,7 @@ export type IndexRow = {
   intake_matters: number | null;
   overdue_tasks: number | null;
   unanswered_emails: number | null;
+  stalled_matters: number | null;
   last_activity_at: string | null;
   created_at: string | null;
 };
@@ -78,6 +81,7 @@ export function toClientRow(r: IndexRow): ClientRow {
     intakeMatters: r.intake_matters ?? 0,
     overdueTasks: r.overdue_tasks ?? 0,
     unansweredEmails: r.unanswered_emails ?? 0,
+    stalledMatters: r.stalled_matters ?? 0,
     lastActivityAt: r.last_activity_at,
     createdAt: r.created_at!,
   };
@@ -173,6 +177,43 @@ export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; pract
   const practices = [...facets.data.practice_areas].sort((a, b) => a.localeCompare(b));
   return { attorneys, practices };
 });
+
+/** A client as Create matter's picker offers it: enough to suggest the new matter's number, area and lead. */
+export interface PickableClient {
+  id: string;
+  name: string;
+  kind: "organization" | "person";
+  status: ClientStatus;
+  practiceArea: string | null;
+  responsibleId: string | null;
+  /** Its matters' numbers, deleted ones too: the suggestion follows them and never repeats one. */
+  numbers: string[];
+}
+
+/** How many clients the picker lists at once; typing more narrows them. */
+const PICK_LIMIT = 8;
+
+/** The firm's live clients matching a search, A to Z; with no search, the first of them. */
+export async function pickableClients(q: string): Promise<PickableClient[]> {
+  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
+  let query = supabase
+    .from("client_index")
+    .select("id, kind, name, status, practice_area, responsible_id, matter_numbers")
+    .eq("workspace_id", viewer.firm.id);
+  const search = searchFilter(q.slice(0, 200));
+  if (search) query = query.or(search);
+  const { data, error } = await query.order("sort_name", { ascending: true }).order("id", { ascending: true }).limit(PICK_LIMIT);
+  if (error) throw error;
+  return data.map((c) => ({
+    id: c.id!,
+    name: c.name ?? "",
+    kind: c.kind ?? "organization",
+    status: c.status ?? "client",
+    practiceArea: c.practice_area,
+    responsibleId: c.responsible_id,
+    numbers: (c.matter_numbers ?? "").split(" ").filter(Boolean),
+  }));
+}
 
 /** What Create client offers: the firm's attorneys (you first), its practice areas, and who you are. */
 export interface CreateClientOptions {

@@ -93,6 +93,13 @@ export type Database = {
             foreignKeyName: "activities_matter_id_workspace_id_fkey"
             columns: ["matter_id", "workspace_id"]
             isOneToOne: false
+            referencedRelation: "matter_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "activities_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
             referencedRelation: "matters"
             referencedColumns: ["id", "workspace_id"]
           },
@@ -195,6 +202,13 @@ export type Database = {
           workspace_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "ai_runs_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "matter_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
           {
             foreignKeyName: "ai_runs_matter_id_workspace_id_fkey"
             columns: ["matter_id", "workspace_id"]
@@ -729,6 +743,13 @@ export type Database = {
             foreignKeyName: "mail_threads_matter_id_workspace_id_fkey"
             columns: ["matter_id", "workspace_id"]
             isOneToOne: false
+            referencedRelation: "matter_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "mail_threads_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
             referencedRelation: "matters"
             referencedColumns: ["id", "workspace_id"]
           },
@@ -835,6 +856,13 @@ export type Database = {
             foreignKeyName: "matter_parties_matter_id_workspace_id_fkey"
             columns: ["matter_id", "workspace_id"]
             isOneToOne: false
+            referencedRelation: "matter_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matter_parties_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
             referencedRelation: "matters"
             referencedColumns: ["id", "workspace_id"]
           },
@@ -873,10 +901,12 @@ export type Database = {
           jurisdiction: string | null
           lead_id: string | null
           name: string
+          name_folded: string | null
           number: string
           opened_on: string | null
           originating_id: string | null
           practice_area: string | null
+          search_text: string | null
           status: Database["public"]["Enums"]["matter_status"]
           updated_at: string
           work_entered_at: string | null
@@ -901,10 +931,12 @@ export type Database = {
           jurisdiction?: string | null
           lead_id?: string | null
           name: string
+          name_folded?: string | null
           number: string
           opened_on?: string | null
           originating_id?: string | null
           practice_area?: string | null
+          search_text?: string | null
           status?: Database["public"]["Enums"]["matter_status"]
           updated_at?: string
           work_entered_at?: string | null
@@ -929,10 +961,12 @@ export type Database = {
           jurisdiction?: string | null
           lead_id?: string | null
           name?: string
+          name_folded?: string | null
           number?: string
           opened_on?: string | null
           originating_id?: string | null
           practice_area?: string | null
+          search_text?: string | null
           status?: Database["public"]["Enums"]["matter_status"]
           updated_at?: string
           work_entered_at?: string | null
@@ -1617,6 +1651,13 @@ export type Database = {
             foreignKeyName: "tasks_matter_id_workspace_id_fkey"
             columns: ["matter_id", "workspace_id"]
             isOneToOne: false
+            referencedRelation: "matter_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "tasks_matter_id_workspace_id_fkey"
+            columns: ["matter_id", "workspace_id"]
+            isOneToOne: false
             referencedRelation: "matters"
             referencedColumns: ["id", "workspace_id"]
           },
@@ -1785,6 +1826,7 @@ export type Database = {
           search_text: string | null
           sort_name: string | null
           source: string | null
+          stalled_matters: number | null
           status: Database["public"]["Enums"]["client_status"] | null
           unanswered_emails: number | null
           updated_at: string | null
@@ -1844,6 +1886,7 @@ export type Database = {
           search_text: string | null
           sort_name: string | null
           source: string | null
+          stalled_matters: number | null
           status: Database["public"]["Enums"]["client_status"] | null
           unanswered_emails: number | null
           updated_at: string | null
@@ -1884,6 +1927,110 @@ export type Database = {
           workspace_id: string | null
         }
         Relationships: []
+      }
+      matter_index: {
+        Row: {
+          client_id: string | null
+          client_kind: Database["public"]["Enums"]["client_kind"] | null
+          client_name: string | null
+          client_sort_name: string | null
+          closed_on: string | null
+          conflicts_status:
+            | Database["public"]["Enums"]["conflicts_status"]
+            | null
+          created_at: string | null
+          engagement_status:
+            | Database["public"]["Enums"]["engagement_status"]
+            | null
+          fee_terms: Database["public"]["Enums"]["fee_terms"] | null
+          id: string | null
+          intake_entered_at: string | null
+          intake_stage: string | null
+          intake_stage_id: string | null
+          jurisdiction: string | null
+          last_activity_at: string | null
+          lead_id: string | null
+          lead_name: string | null
+          name: string | null
+          next_task_due: string | null
+          next_task_title: string | null
+          number: string | null
+          opened_on: string | null
+          originating_id: string | null
+          originating_name: string | null
+          practice_area: string | null
+          search_text: string | null
+          sort_name: string | null
+          stage_entered_at: string | null
+          stage_id: string | null
+          stage_name: string | null
+          stalled: boolean | null
+          stalled_after_days: number | null
+          status: Database["public"]["Enums"]["matter_status"] | null
+          updated_at: string | null
+          work_entered_at: string | null
+          work_stage: string | null
+          work_stage_id: string | null
+          workspace_id: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "matters_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_index"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "client_records"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_client_id_workspace_id_fkey"
+            columns: ["client_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_intake_stage_fkey"
+            columns: ["intake_stage_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_stages"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_originating_member"
+            columns: ["workspace_id", "originating_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "matters_work_stage_fkey"
+            columns: ["work_stage_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_stages"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "matters_workspace_id_lead_id_fkey"
+            columns: ["workspace_id", "lead_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+        ]
       }
       person_index: {
         Row: {
@@ -1944,6 +2091,13 @@ export type Database = {
           p_status?: Database["public"]["Enums"]["client_status"]
         }
         Returns: string
+      }
+      matter_facets: {
+        Args: { ws: string }
+        Returns: {
+          lead_ids: string[]
+          practice_areas: string[]
+        }[]
       }
       move_matter: {
         Args: { expected_stage: string; target: string; to_stage: string }

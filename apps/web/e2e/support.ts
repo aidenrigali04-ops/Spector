@@ -622,3 +622,16 @@ export async function setStageRequired(stage: IntakeStageName, required: string[
   must(await admin().from("pipeline_stages").update({ required }).eq("id", id).select("id"));
   return before;
 }
+
+/** How many of Hale & Ortiz's live matters have stalled today: the seed's stage dates age, so tests read it. */
+export async function stalledMatterCount(): Promise<number> {
+  const { count, error } = await admin().from("matter_index").select("id", { count: "exact", head: true }).eq("workspace_id", await firmId()).eq("stalled", true);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** A matter's lead attorney, by name, as the database keeps it. */
+export async function matterLeadName(id: string): Promise<string | null> {
+  const rows = must(await admin().from("matter_index").select("lead_name").eq("id", id));
+  return rows[0]?.lead_name ?? null;
+}

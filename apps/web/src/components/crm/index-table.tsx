@@ -39,14 +39,15 @@ const EDGE =
 const SELECT_WIDTH = 40;
 
 /**
- * The index table. The header row and the first two columns (select, name) stay in place while
- * the rest scrolls under them. As in HubSpot, a name is a link to the record and Preview beside it
+ * The index table. The header row and the first columns (select, an optional lead column such as a
+ * matter's number, and the name) stay in place while the rest scrolls under them. As in HubSpot, a name is a link to the record and Preview beside it
  * opens the panel. Keys: j and k (or the arrows) move, x selects, Space previews, Enter opens the
  * record. With the preview open, moving follows along in it.
  */
 export function IndexTable<R extends { id: string }>({
   label,
   rows,
+  lead,
   name,
   columns,
   sort,
@@ -60,6 +61,8 @@ export function IndexTable<R extends { id: string }>({
 }: {
   label: string;
   rows: R[];
+  /** A column before the name that stays in place with it: a matter's number. */
+  lead?: IndexColumn<R>;
   /** The name column: what it shows, the plain name for labels, and the record it links to. */
   name: {
     header: string;
@@ -150,7 +153,8 @@ export function IndexTable<R extends { id: string }>({
 
   const onHeaderSort = (key: string, first: SortDir, e: React.MouseEvent) => onSort(toggleSort(sort, key, first, e.shiftKey));
 
-  const width = SELECT_WIDTH + name.width + columns.reduce((sum, c) => sum + c.width, 0);
+  const nameLeft = SELECT_WIDTH + (lead?.width ?? 0);
+  const width = nameLeft + name.width + columns.reduce((sum, c) => sum + c.width, 0);
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const someSelected = rows.some((r) => selected.has(r.id));
 
@@ -172,13 +176,17 @@ export function IndexTable<R extends { id: string }>({
                 onCheckedChange={() => onSelectedChange(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
               />
             </th>
+            {lead ? (
+              <SortHeader label={lead.header} width={lead.width} left={SELECT_WIDTH} align={lead.align} spec={lead.sort} sort={sort} onSort={onHeaderSort} className="z-[4]" />
+            ) : null}
             <SortHeader
               label={name.header}
               width={name.width}
+              left={nameLeft}
               spec={name.sort}
               sort={sort}
               onSort={onHeaderSort}
-              className={clsx("left-10 z-[4]", EDGE)}
+              className={clsx("z-[4]", EDGE)}
             />
             {columns.map((c) => (
               <SortHeader key={c.key} label={c.header} width={c.width} align={c.align} spec={c.sort} sort={sort} onSort={onHeaderSort} className="z-[3]" />
@@ -188,7 +196,7 @@ export function IndexTable<R extends { id: string }>({
         <tbody ref={body} className={clsx("transition-opacity duration-[var(--dur-slow)]", pending && "opacity-55")}>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length + 2} className="p-0">
+              <td colSpan={columns.length + (lead ? 3 : 2)} className="p-0">
                 {/* As wide as what's visible, not as the whole table, so it stays centered. */}
                 <div className="sticky left-0 w-[100cqw]">{empty}</div>
               </td>
@@ -211,10 +219,12 @@ export function IndexTable<R extends { id: string }>({
                     <td className={clsx(CELL, "sticky left-0 z-[2] pr-0 pl-4 group-data-[open]/row:shadow-[inset_2px_0_0_var(--cta)]")}>
                       <Checkbox aria-label={`Select ${text}`} checked={isSelected} tabIndex={isActive ? 0 : -1} onCheckedChange={() => toggle(row.id)} />
                     </td>
-                    <td
-                      data-col="name"
-                      className={clsx(CELL, "sticky left-10 z-[2] py-0", EDGE)}
-                    >
+                    {lead ? (
+                      <td data-col={lead.key} style={{ left: SELECT_WIDTH }} className={clsx(CELL, DATA, "sticky z-[2] text-ink-2", lead.align === "right" && "text-right tabular-nums")}>
+                        {lead.render(row)}
+                      </td>
+                    ) : null}
+                    <td data-col="name" style={{ left: nameLeft }} className={clsx(CELL, "sticky z-[2] py-0", EDGE)}>
                       <Link
                         href={name.href(row)}
                         data-row-focus
@@ -265,6 +275,7 @@ export function IndexTable<R extends { id: string }>({
 function SortHeader({
   label,
   width,
+  left,
   align,
   spec,
   sort,
@@ -273,6 +284,8 @@ function SortHeader({
 }: {
   label: string;
   width: number;
+  /** Where a column that stays in place sits, from the table's left edge. */
+  left?: number;
   align?: "left" | "right";
   spec?: { key: string; first: SortDir };
   sort: SortSpec[];
@@ -286,7 +299,7 @@ function SortHeader({
       scope="col"
       aria-sort={rank === 1 ? (dir === "asc" ? "ascending" : "descending") : undefined}
       data-sort-rank={rank || undefined}
-      style={{ width }}
+      style={{ width, left }}
       className={clsx(HEAD, align === "right" && "text-right", className)}
     >
       {spec ? (
@@ -316,15 +329,17 @@ function SortHeader({
 
 /** Rows in the table's shape while the list loads: the same header and columns, the cells breathing. */
 export function IndexTableSkeleton({
+  lead,
   name,
   columns,
   rows = 12,
 }: {
+  lead?: { header: string; width: number };
   name: { header: string; width: number };
   columns: { key: string; header: string; width: number; align?: "left" | "right" }[];
   rows?: number;
 }) {
-  const width = SELECT_WIDTH + name.width + columns.reduce((sum, c) => sum + c.width, 0);
+  const width = SELECT_WIDTH + (lead?.width ?? 0) + name.width + columns.reduce((sum, c) => sum + c.width, 0);
   return (
     <div className="scroll-quiet min-h-0 flex-1 overflow-hidden" aria-busy="true">
       <p role="status" className="sr-only">
@@ -336,6 +351,11 @@ export function IndexTableSkeleton({
             <th style={{ width: SELECT_WIDTH }} className={clsx(HEAD, "pr-0 pl-4")}>
               <span className="block size-4 rounded-xs border border-line-strong" />
             </th>
+            {lead ? (
+              <th style={{ width: lead.width }} className={HEAD}>
+                {lead.header}
+              </th>
+            ) : null}
             <th style={{ width: name.width }} className={HEAD}>
               {name.header}
             </th>
@@ -352,6 +372,11 @@ export function IndexTableSkeleton({
               <td className={clsx(CELL, "pr-0 pl-4")}>
                 <span className="block size-4 rounded-xs border border-line" />
               </td>
+              {lead ? (
+                <td className={CELL}>
+                  <Skeleton className="h-3 w-14" />
+                </td>
+              ) : null}
               <td className={CELL}>
                 <span className="flex items-center gap-2.5">
                   <Skeleton className="size-5" />

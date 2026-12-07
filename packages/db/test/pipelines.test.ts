@@ -591,6 +591,159 @@ describe("a matter's conflicts", () => {
   });
 });
 
+describe("the Matters index", () => {
+  /** Noon in New York, so many days before the firm's today. */
+  const daysAgo = async (n: number) =>
+    (
+      await one<{ at: string }>(
+        "select ((((now() at time zone 'America/New_York')::date - $1::int) + time '12:00') at time zone 'America/New_York')::text as at",
+        [n],
+      )
+    ).at;
+
+  it("matter_index lists each live matter of the firm once, with its stage and whether it has stalled", async () => {
+    const conflictsStage = await stageId(firm, "Intake", "Conflicts");
+
+    const fresh = await newMatter({ name: "Fresh lead", intake_entered_at: await daysAgo(0) });
+    const onLimit = await newMatter({ name: "On its limit", intake_entered_at: await daysAgo(1) });
+    const pastLimit = await newMatter({ name: "Past its limit", intake_entered_at: await daysAgo(2) });
+    const inConflicts = await newMatter({ name: "In conflicts", intake_stage_id: conflictsStage, intake_entered_at: await daysAgo(4) });
+    const pleading = await newMatter({ name: "Pleading", status: "open", practice_area: "Litigation", ...READY, work_entered_at: await daysAgo(31) });
+    const untracked = await newMatter({ name: "Tax advice", status: "open", practice_area: "Tax", ...READY, intake_entered_at: await daysAgo(400) });
+    const done = await newMatter({ name: "Done", status: "closed", ...READY, opened_on: "2026-01-05", closed_on: "2026-03-02" });
+    const deleted = await newMatter({ name: "Deleted" });
+    await db.query("update public.matters set deleted_at = now(), deleted_by = $2 where id = $1", [deleted, RACHEL]);
+    const elsewhereClient = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Elsewhere Inc', 'client', $2) returning id",
+      [otherFirm, OUTSIDER],
+    );
+    const elsewhere = await newMatter({ workspace_id: otherFirm, client_id: elsewhereClient, lead_id: OUTSIDER, created_by: OUTSIDER, name: "Elsewhere" });
+
+    // The next task is the soonest one still open; a done one doesn't count, nor does a dateless one before a dated one.
+    const task = (matter: string, title: string, due: string | null, completed: string | null = null) =>
+      db.query(
+        "insert into public.tasks (workspace_id, title, due_at, assignee_id, matter_id, created_by, completed_at) values ($1, $2, $3, $4, $5, $4, $6)",
+        [firm, title, due, RACHEL, matter, completed],
+      );
+    await task(fresh, "Already done", await daysAgo(3), await daysAgo(3));
+    await task(fresh, "No date yet", null);
+    await task(fresh, "Chase the retainer", await daysAgo(-7));
+    await task(fresh, "Send the engagement letter", await daysAgo(-1));
+    // Last activity: the latest live note, call or meeting, or completed task, on the matter itself.
+    const activity = (matter: string, kind: string, at: string) =>
+      db.query<{ id: string }>("insert into public.activities (workspace_id, kind, matter_id, occurred_at, title, created_by) values ($1, $2, $3, $4, 'Logged', $5) returning id", [
+        firm,
+        kind,
+        matter,
+        at,
+        RACHEL,
+      ]);
+    await activity(inConflicts, "note", "2026-12-01T15:00:00Z");
+    await activity(inConflicts, "call", "2026-12-03T15:00:00Z");
+    const removed = await activity(inConflicts, "note", "2026-12-04T15:00:00Z");
+    await db.query("update public.activities set deleted_at = now() where id = $1", [removed.rows[0]!.id]);
+
+    const mine = [fresh, onLimit, pastLimit, inConflicts, pleading, untracked, done, deleted, elsewhere];
+    type Row = {
+      id: string;
+      name: string;
+      number: string;
+      client_name: string;
+      lead_name: string | null;
+      status: string;
+      intake_stage: string;
+      work_stage: string | null;
+      stage_name: string;
+      stage_entered_at: Date;
+      stalled: boolean;
+      next_task_title: string | null;
+      next_task_due: Date | null;
+      last_activity_at: Date | null;
+      search_text: string;
+    };
+    const read = (user: string) =>
+      asUser(db, user, async (tx) => (await tx.query<Row>("select * from public.matter_index where id = any($1) order by number", [mine])).rows);
+
+    const rows = await read(RACHEL);
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+    // Each live matter of the firm, once; not the deleted one, nor another firm's.
+    expect(rows.map((r) => r.name)).toEqual(["Fresh lead", "On its limit", "Past its limit", "In conflicts", "Pleading", "Tax advice", "Done"]);
+
+    const stages = rows.map((r) => [r.name, r.intake_stage, r.work_stage, r.stage_name, r.stalled]);
+    expect(stages).toEqual([
+      ["Fresh lead", "New lead", null, "New lead", false],
+      // New lead stalls after 1 day: on the limit's day it hasn't yet, and the day after it has.
+      ["On its limit", "New lead", null, "New lead", false],
+      ["Past its limit", "New lead", null, "New lead", true],
+      ["In conflicts", "Conflicts", null, "Conflicts", true],
+      // An open matter shows its work stage, which stalls after 30 days.
+      ["Pleading", "Open", "Pleadings", "Pleadings", true],
+      // Open, with no pipeline for its practice area: Open never stalls.
+      ["Tax advice", "Open", null, "Open", false],
+      ["Done", "Closed", null, "Closed", false],
+    ]);
+    expect(byId[pleading]!.stage_entered_at.toISOString()).toBe(new Date(await daysAgo(31)).toISOString());
+    expect(byId[inConflicts]!.stage_entered_at.toISOString()).toBe(new Date(await daysAgo(4)).toISOString());
+
+    expect(byId[fresh]).toMatchObject({ client_name: "Acme Corp", lead_name: "Rachel Lee", status: "intake", next_task_title: "Send the engagement letter" });
+    expect(byId[fresh]!.next_task_due!.toISOString()).toBe(new Date(await daysAgo(-1)).toISOString());
+    expect(byId[onLimit]).toMatchObject({ next_task_title: null, next_task_due: null, last_activity_at: null });
+    expect(byId[inConflicts]!.last_activity_at!.toISOString()).toBe("2026-12-03T15:00:00.000Z");
+    // A search finds a matter by its number, its name or its client's, folded.
+    expect(byId[pleading]!.search_text).toContain(byId[pleading]!.number);
+    expect(byId[pleading]!.search_text).toContain("pleading");
+    expect(byId[pleading]!.search_text).toContain("acme corp");
+
+    // The other firm sees its own matter, and none of these.
+    expect((await read(OUTSIDER)).map((r) => r.name)).toEqual(["Elsewhere"]);
+  });
+
+  it("matter_facets lists the practice areas and leads of the firm's live matters, once each", async () => {
+    await newMatter({ name: "Led by Marcus", lead_id: MARCUS, practice_area: "Zoning appeals" });
+    const gone = await newMatter({ name: "Deleted, led by Priya", lead_id: PRIYA, practice_area: "Maritime" });
+    await db.query("update public.matters set deleted_at = now(), deleted_by = $2 where id = $1", [gone, RACHEL]);
+
+    type Facets = { practice_areas: string[]; lead_ids: string[] };
+    const facets = (user: string, ws: string) =>
+      asUser(db, user, async (tx) => one<Facets>("select * from public.matter_facets($1)", [ws], tx));
+    const seen = await facets(RACHEL, firm);
+    expect(seen.practice_areas).toContain("Zoning appeals");
+    expect(seen.practice_areas).not.toContain("Maritime");
+    expect(seen.practice_areas).toEqual([...new Set(seen.practice_areas)].sort());
+    expect(seen.lead_ids).toContain(MARCUS);
+    expect(seen.lead_ids).toContain(RACHEL);
+    expect(seen.lead_ids).not.toContain(PRIYA);
+    // Another firm's member sees nothing of this firm's.
+    expect(await facets(OUTSIDER, firm)).toEqual({ practice_areas: [], lead_ids: [] });
+  });
+
+  it("client_index counts each client's live matters that have stalled, so Needs attention can show them", async () => {
+    const waiting = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Waiting Room LLC', 'client', $2) returning id",
+      [firm, RACHEL],
+    );
+    // A new lead stalls the day after its first.
+    await newMatter({ client_id: waiting, name: "Two days a new lead", intake_entered_at: await daysAgo(2) });
+    await newMatter({ client_id: waiting, name: "Five days a new lead", intake_entered_at: await daysAgo(5) });
+    await newMatter({ client_id: waiting, name: "New today", intake_entered_at: await daysAgo(0) });
+    await newMatter({ client_id: waiting, name: "Long done", status: "closed", ...READY, opened_on: "2026-01-05", closed_on: "2026-03-02" });
+    const gone = await newMatter({ client_id: waiting, name: "Deleted, nine days a new lead", intake_entered_at: await daysAgo(9) });
+    await db.query("update public.matters set deleted_at = now(), deleted_by = $2 where id = $1", [gone, RACHEL]);
+
+    const stalled = (user: string, client: string) =>
+      asUser(db, user, async (tx) => (await tx.query<{ n: number }>("select stalled_matters::int as n from public.client_index where id = $1", [client])).rows);
+    expect(await stalled(RACHEL, waiting)).toEqual([{ n: 2 }]);
+    // A client with nothing stalled counts none; another firm sees neither.
+    const calm = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Calm Waters Inc', 'client', $2) returning id",
+      [firm, RACHEL],
+    );
+    await newMatter({ client_id: calm, name: "Fresh", intake_entered_at: await daysAgo(0) });
+    expect(await stalled(RACHEL, calm)).toEqual([{ n: 0 }]);
+    expect(await stalled(OUTSIDER, waiting)).toEqual([]);
+  });
+});
+
 describe("the backfill", () => {
   it("the backfill places every existing matter", async () => {
     const { db: old, applyRest } = await createTestDbBefore("20261207001000_pipelines.sql");

@@ -8,7 +8,7 @@ import { startOfDayBefore } from "./time";
 
 export type ClientStatus = "lead" | "client" | "former";
 
-/** "attention": an overdue task, or a client email left unanswered for two days. */
+/** "attention": an overdue task, a client email left unanswered for two days, or a matter stalled in its stage. */
 export type ClientView = "all" | "mine" | "leads" | "attention";
 
 export type ClientSortKey = "name" | "attorney" | "status" | "matters" | "last_activity" | "created";
@@ -226,6 +226,88 @@ export function personQueryToParams(query: PersonQuery): URLSearchParams {
   if (sort && sort !== sortParam(DEFAULT_PERSON_QUERY.sort)) params.set("sort", sort);
   if (query.page > 1) params.set("page", String(query.page));
   if (query.pageSize !== 25) params.set("pageSize", String(query.pageSize));
+  return params;
+}
+
+/*
+ * The Matters index lives in its URL as well, with two more things: Table or Board, and which
+ * pipeline the board shows (none: the intake pipeline).
+ */
+
+export type MatterStatus = "intake" | "open" | "closed";
+/** Every matter; the ones I lead; those still in intake; those sitting in a stage past its limit. */
+export type MatterView = "all" | "mine" | "intake" | "stalled";
+export type MatterSortKey = "number" | "name" | "client" | "opened" | "last_activity";
+export type MatterLayout = "table" | "board";
+
+export interface MatterQuery {
+  view: MatterView;
+  q: string;
+  /** Lead attorneys, by user id. */
+  lead: string[];
+  practice: string[];
+  status: MatterStatus[];
+  /** One or two keys; the second breaks ties in the first. */
+  sort: SortSpec<MatterSortKey>[];
+  page: number;
+  pageSize: PageSize;
+  layout: MatterLayout;
+  /** The pipeline the board shows, by id; null for the intake pipeline. */
+  pipeline: string | null;
+}
+
+export const MATTER_VIEWS: readonly MatterView[] = ["all", "mine", "intake", "stalled"];
+export const MATTER_STATUSES: readonly MatterStatus[] = ["intake", "open", "closed"];
+export const MATTER_SORT_KEYS: readonly MatterSortKey[] = ["number", "name", "client", "opened", "last_activity"];
+export const MATTER_LAYOUTS: readonly MatterLayout[] = ["table", "board"];
+
+/** By number, the firm's own docket order: a client's matters together, oldest first. */
+export const DEFAULT_MATTER_QUERY: MatterQuery = frozen<MatterQuery>({
+  view: "all",
+  q: "",
+  lead: [],
+  practice: [],
+  status: [],
+  sort: [{ key: "number", dir: "asc" }],
+  page: 1,
+  pageSize: 25,
+  layout: "table",
+  pipeline: null,
+});
+
+const uuidOrNull = (value: string | null): string | null => {
+  const id = value?.trim() ?? "";
+  return UUID.test(id) ? id.toLowerCase() : null;
+};
+
+export function parseMatterQuery(params: URLSearchParams): MatterQuery {
+  return {
+    view: oneOf(MATTER_VIEWS, params.get("view")) ?? "all",
+    q: normalizeSearch(params.get("q") ?? ""),
+    lead: many(params, "lead", uuidOrNull),
+    practice: many(params, "practice", (v) => v.trim().slice(0, MAX_PRACTICE) || null),
+    status: many(params, "status", (v) => oneOf(MATTER_STATUSES, v)),
+    sort: parseSort(params, MATTER_SORT_KEYS, DEFAULT_MATTER_QUERY.sort),
+    page: parsePage(params.get("page")),
+    pageSize: parsePageSize(params.get("pageSize")),
+    layout: oneOf(MATTER_LAYOUTS, params.get("layout")) ?? "table",
+    pipeline: uuidOrNull(params.get("pipeline")),
+  };
+}
+
+export function matterQueryToParams(query: MatterQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.view !== "all") params.set("view", query.view);
+  if (query.q.trim()) params.set("q", query.q.trim());
+  for (const id of query.lead) params.append("lead", id);
+  for (const practice of query.practice) params.append("practice", practice);
+  for (const status of query.status) params.append("status", status);
+  const sort = sortParam(query.sort);
+  if (sort && sort !== sortParam(DEFAULT_MATTER_QUERY.sort)) params.set("sort", sort);
+  if (query.page > 1) params.set("page", String(query.page));
+  if (query.pageSize !== 25) params.set("pageSize", String(query.pageSize));
+  if (query.layout !== "table") params.set("layout", query.layout);
+  if (query.pipeline) params.set("pipeline", query.pipeline);
   return params;
 }
 

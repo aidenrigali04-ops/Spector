@@ -150,6 +150,15 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     await expect(table(page).locator('td[data-col="status"]').filter({ hasNotText: "Lead" })).toHaveCount(0);
   });
 
+  test("Needs attention lists a client whose matter has stalled, and says so", async ({ page }) => {
+    // Greystone's lawsuit has sat in Settlement talks past its limit; nothing else about Greystone is waiting.
+    await page.goto("/clients?view=attention&q=greystone");
+    await expect(range(page)).toHaveText("1–1 of 1");
+    const greystone = table(page).getByRole("row").filter({ has: page.getByRole("link", { name: "Greystone Construction Corp.", exact: true }) });
+    await expect(greystone.locator('td[data-col="attention"]')).toHaveText("1 stalled matter");
+    await expectAccessible(page);
+  });
+
   test("sorting by a header, and shift-click adds a second sort", async ({ page }) => {
     await page.goto("/clients");
     const header = (name: RegExp) => table(page).getByRole("columnheader", { name });
