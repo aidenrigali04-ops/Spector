@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { CACHE_READ_PRICE_FACTOR, CACHE_WRITE_PRICE_FACTOR, type ModelPrice } from "../profiles";
 import { SpendCapReached } from "./errors";
+import type { SpendStore } from "./store";
 
 type Env = Record<string, string | undefined>;
 type LedgerKey = ModelPrice["ledgerKey"];
@@ -127,7 +128,7 @@ function confirmed(env: Env, name: "SPEND_RESET_CONFIRMED" | "SPEND_CAP_CONFIRME
  * worst case before it is sent and replaces that with its actual cost after. The file is created, emptied and
  * given a higher cap only by confirmed commands; a missing or unreadable file refuses every live call.
  */
-export class SpendLedger {
+export class SpendLedger implements SpendStore {
   readonly file: string;
   /** SPECTOR_SPEND_CAP_USD for this process: required, and it can only lower the stored cap. */
   readonly envCapUsd: number | null;

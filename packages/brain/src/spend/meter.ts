@@ -9,7 +9,8 @@ import {
 } from "../profiles";
 import type { StructuredRequest } from "../providers/types";
 import { UnpricedModelError } from "./errors";
-import { defaultSpendLedger, usageCost, type SpendLedger, type SpendTokens } from "./ledger";
+import { usageCost, type SpendTokens } from "./ledger";
+import { processSpendStore, type SpendStore } from "./store";
 
 /**
  * Characters per token for the input estimate. English prose runs near 4; citation-dense legal text (reporters,
@@ -113,14 +114,14 @@ function reportSettled(s: SettledSpend): void {
  * the reservation; an answer in UNBILLED_STATUSES releases it; any other failure is charged at the worst case.
  */
 export async function meteredCall<R>(
-  ledger: SpendLedger | undefined,
+  ledger: SpendStore | undefined,
   call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal },
   send: () => Promise<R>,
   usageOf: (response: R) => AttemptUsage[],
 ): Promise<R> {
   const price = priceForModel(call.model, call.resolvedModel);
   if (!price) throw new UnpricedModelError();
-  const l = ledger ?? defaultSpendLedger();
+  const l = ledger ?? (await processSpendStore());
   const worst = worstCaseUsd(price, call.estimate);
   // Already aborted: nothing will be sent, so nothing is reserved.
   if (call.signal?.aborted) throw call.signal.reason ?? new Error("The request was aborted.");
