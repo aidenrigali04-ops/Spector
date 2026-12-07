@@ -64,6 +64,8 @@ export const GONE_AFTER_MS = 10 * 60_000;
 export interface RunLookup {
   status(id: string): Promise<string | null>;
   events(id: string): Promise<RunEvent[] | null>;
+  /** When the run ended, if the world says; a cancelled run's row is dated by it (as the stop route dates it). */
+  completedAt?(id: string): Promise<Date | undefined>;
 }
 
 /** The Workflow world as a `RunLookup`. */
@@ -74,6 +76,9 @@ export const workflowRuns: RunLookup = {
     return await run.status;
   },
   events: readRunEvents,
+  async completedAt(id) {
+    return await getRun(id).completedAt;
+  },
 };
 
 /**
@@ -102,7 +107,8 @@ export async function reconcile(
       settlement = { ...settlementFrom("failed", [], now)!, finishedAt: null, summary: "", gone: true };
     } else {
       if (status === "pending" || status === "running") return record;
-      settlement = settlementFrom(status, (await runs.events(record.id)) ?? [], now);
+      const endedAt = status === "cancelled" ? (await runs.completedAt?.(record.id).catch(() => undefined))?.toISOString() : undefined;
+      settlement = settlementFrom(status, (await runs.events(record.id)) ?? [], now, endedAt);
     }
     if (!settlement) return record;
     await store.settle(record.id, settlement);

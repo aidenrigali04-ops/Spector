@@ -8,8 +8,6 @@ import { STOP_REASON } from "@/lib/checks-server";
 /** What stopping a check asks of the world: the run lookups `reconcile` uses, and cancelling a run. */
 export interface StopRuns extends RunLookup {
   cancel(id: string, reason: string): Promise<void>;
-  /** When the run ended (read after the cancel); the stopped row and the stream's `run_stopped` carry this time. */
-  completedAt?(id: string): Promise<Date | undefined>;
 }
 
 export interface StopDeps {
@@ -82,8 +80,5 @@ export const workflowStopRuns: StopRuns = {
   ...workflowRuns,
   async cancel(id, reason) {
     await getRun(id).cancel({ cancelReason: reason });
-  },
-  async completedAt(id) {
-    return await getRun(id).completedAt;
   },
 };

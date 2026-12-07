@@ -90,6 +90,25 @@ describe("reconcile", () => {
   const gone = { status: async () => null, events: async () => null };
   const minutesAfterStart = (m: number) => new Date(Date.parse("2026-12-06T10:00:00.000Z") + m * 60_000);
 
+  it("settles a cancelled run's row by the run's completion time, as the stop route does", async () => {
+    const store = memoryCheckStore();
+    await store.add({ id: "wrun_1", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:59:00.000Z", ownerId: null });
+    const runs = {
+      status: async () => "cancelled",
+      events: async () => partial,
+      completedAt: async () => new Date("2026-12-06T10:05:00.000Z"),
+    };
+    const record = await reconcile(store, (await store.get("wrun_1"))!, runs, NOW);
+    expect(record).toMatchObject({ state: "stopped", finishedAt: "2026-12-06T10:05:00.000Z" });
+  });
+
+  it("a cancelled run with no completion time is dated by its last event", async () => {
+    const store = memoryCheckStore();
+    await store.add({ id: "wrun_1", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-06T09:59:00.000Z", ownerId: null });
+    const runs = { status: async () => "cancelled", events: async () => partial };
+    expect((await reconcile(store, (await store.get("wrun_1"))!, runs, NOW)).finishedAt).toBe(LAST);
+  });
+
   it("settles a run gone from the world for more than ten minutes to not finished, with no finish time", async () => {
     const { store, record } = await add();
     const settled = await reconcile(store, record, gone, minutesAfterStart(GONE_AFTER_MS / 60_000 + 1));
