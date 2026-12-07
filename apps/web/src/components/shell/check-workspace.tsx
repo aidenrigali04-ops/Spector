@@ -129,8 +129,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             onStart={start}
             starting={session.starting}
             running={session.phase === "checking" || session.phase === "reconnecting"}
-            // No cancel endpoint: the check finishes on the server; this session stops showing it.
-            onStop={session.reset}
+            // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
+            onStop={session.stop}
             firstRun={run === null}
             chat={chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined}
           />

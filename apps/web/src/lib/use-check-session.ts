@@ -11,6 +11,8 @@ import {
   postCheck,
   retryAction,
   sourceFor,
+  stopCheck,
+  stopFailedNotice,
   type CheckInput,
   type RecentCheck,
   type SessionNotice,
@@ -102,8 +104,15 @@ export interface CheckSession {
   retryUnavailable: string | null;
   /** Starts a check. Resolves true once the run has started. Ignored while another start is in flight. */
   start: (input: CheckInput) => Promise<boolean>;
-  /** Starts the failed start again, reopens a lost stream, or restarts a stopped run (see `retryAction`). */
+  /** Starts the failed start again, stops again after a failed stop, reopens a lost stream, or restarts a stopped run (see `retryAction`). */
   retry: () => void;
+  /** A stop request is in flight. */
+  stopping: boolean;
+  /**
+   * Asks the server to stop the run on screen. The stream then ends with `run_stopped`, which is what turns
+   * the view to Stopped. Ignored while a stop is in flight; a failure sets a notice with Retry.
+   */
+  stop: () => Promise<void>;
   /** Back to a new check at `/`. A start still in flight is aborted and its answer dropped. */
   reset: () => void;
 }
@@ -111,6 +120,7 @@ export interface CheckSession {
 /** Test seams: a fake start request and a fake stream client. Pass a stable object (module-level). */
 export interface CheckSessionDeps {
   postCheck?: typeof postCheck;
+  stopCheck?: typeof stopCheck;
   createStreamClient?: StreamClientFactory;
 }
 
@@ -133,6 +143,7 @@ const noop = () => () => {};
 export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): CheckSession {
   const { runId = null, initial } = options;
   const post = options.postCheck ?? postCheck;
+  const postStop = options.stopCheck ?? stopCheck;
   const deps = options;
   // False on the server and during hydration.
   const ready = useSyncExternalStore(noop, () => true, () => false);
@@ -193,7 +204,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
   const phase = run ? runPhase(view, live) : null;
   const incomplete = run !== null && isIncomplete(view, live);
   const problem = run ? runProblem(view, live) : null;
-  const over = view.status === "done" || view.status === "failed";
+  const over = view.status === "done" || view.status === "failed" || view.status === "stopped";
   const summary = run && over ? runSummary(view, checkedAt(stream.events) ?? "") : "";
   const source = run ? recallSource(run.id) : undefined;
   const canRestart = source !== undefined;
@@ -253,11 +264,29 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
     [write, post],
   );
 
-  const action = retryAction({ notice, problem, canRestart });
+  const [stopping, setStopping] = useState(false);
+  const stopBusy = useRef(false);
+  const stop = useCallback(async (): Promise<void> => {
+    const id = latest.current.current;
+    if (id === null || stopBusy.current) return;
+    stopBusy.current = true;
+    setStopping(true);
+    setNotice(null);
+    const result = await postStop(id);
+    stopBusy.current = false;
+    setStopping(false);
+    // The run's own stream shows how it ended, so a stop that found it finished has nothing to add.
+    if (result === "failed" && latest.current.current === id) setNotice(stopFailedNotice());
+  }, [postStop]);
+
+  // A failed stop is only worth saying while the check is still going.
+  const shownNotice = notice?.action === "stop" && phase !== "checking" && phase !== "reconnecting" ? null : notice;
+  const action = retryAction({ notice: shownNotice, problem, canRestart });
 
   const retryStream = stream.retry;
   function retry() {
     if (action === "start" && attempt.current) void start(attempt.current);
+    else if (action === "stop") void stop();
     else if (action === "reconnect") retryStream();
     else if (action === "restart" && run && source) {
       void start(source.kind === "file" ? { file: source.file, mode: run.mode } : { text: source.text, name: source.name, mode: run.mode });
@@ -284,13 +313,15 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
     incomplete,
     problem,
     summary,
-    announcement: run ? (problem ? problem.title : runAnnouncement(view, "live", live)) : "",
+    announcement: run ? (view.status === "stopped" || !problem ? runAnnouncement(view, "live", live) : problem.title) : "",
     starting,
-    notice,
+    notice: shownNotice,
     canRetry: action !== null,
     retryUnavailable: run && problem?.action === "restart" && !canRestart ? retryUnavailableCopy(run.pasted) : null,
     start,
     retry,
+    stopping,
+    stop,
     reset,
   };
 }

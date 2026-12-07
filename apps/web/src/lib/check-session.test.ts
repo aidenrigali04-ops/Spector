@@ -11,6 +11,7 @@ import {
   retryAction,
   sourceFor,
   stepsFromEvents,
+  stopCheck,
   type RecentCheck,
 } from "./check-session";
 
@@ -148,6 +149,10 @@ describe("retryAction", () => {
     expect(retryAction({ notice: null, problem: problem("restart"), canRestart: true })).toBe("restart");
     expect(retryAction({ notice: null, problem: problem("restart"), canRestart: false })).toBeNull();
   });
+  it("stops again after a stop that failed", () => {
+    expect(retryAction({ notice: { message: "m", retry: true, action: "stop" }, problem: null, canRestart: true })).toBe("stop");
+    expect(retryAction({ notice: { message: "m", retry: false, action: "stop" }, problem: null, canRestart: true })).toBeNull();
+  });
   it("has nothing to retry while a run is going", () => {
     expect(retryAction({ notice: null, problem: null, canRestart: true })).toBeNull();
   });
@@ -159,5 +164,25 @@ describe("postCheck abort", () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ runId: "r" }), { status: 200 }));
     await postCheck({ kind: "text", text: "x", name: "Pasted text" }, "quick", { fetch: fetchImpl, signal: controller.signal });
     expect((fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBe(controller.signal);
+  });
+});
+
+describe("stopCheck", () => {
+  const answer = (status: number, body: unknown = {}) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+
+  it("posts to the check's stop address with no body", async () => {
+    const fetchImpl = answer(200, { state: "stopped" });
+    expect(await stopCheck("run 1", { fetch: fetchImpl })).toBe("stopped");
+    expect(fetchImpl).toHaveBeenCalledWith("/api/checks/run%201/stop", { method: "POST" });
+  });
+
+  it("calls an already finished check done: nothing to retry", async () => {
+    expect(await stopCheck("r", { fetch: answer(409, { error: "This check has already finished." }) })).toBe("finished");
+  });
+
+  it("is a failure on 404, a server error and no connection", async () => {
+    expect(await stopCheck("r", { fetch: answer(404, { error: "This check wasn't found." }) })).toBe("failed");
+    expect(await stopCheck("r", { fetch: answer(503, { error: "x" }) })).toBe("failed");
+    expect(await stopCheck("r", { fetch: vi.fn(async () => Promise.reject(new TypeError("offline"))) })).toBe("failed");
   });
 });

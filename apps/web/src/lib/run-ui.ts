@@ -40,7 +40,7 @@ const withProgress = (lead: string, view: RunView) => [lead, progressText(view)]
 export function runStatusText(view: RunView, source: RunSource, live?: LiveState): string {
   if (source === "sample") return "Sample";
   if (view.status === "done") return `Done in ${((view.durationMs ?? 0) / 1000).toFixed(1)}s`;
-  if (view.status === "failed") return "Stopped · results incomplete";
+  if (view.status === "failed" || view.status === "stopped") return "Stopped · results incomplete";
   if (live?.connection === "closed") {
     if (live.ended === "missing") return "This check couldn't be found";
     return live.ended === "unreachable" ? "Connection lost · results incomplete" : "Ended early · results incomplete";
@@ -67,6 +67,7 @@ export function runPhase(view: RunView, live: LiveState): RunPhase {
  */
 export function runAnnouncement(view: RunView, source: RunSource, live?: LiveState): string {
   if (source === "sample") return view.status === "done" ? "Sample check finished" : "Playing a sample check";
+  if (view.status === "stopped") return "Check stopped";
   switch (runPhase(view, live ?? { connection: "open", ended: null })) {
     case "checking":
       return "Checking citations";
@@ -82,7 +83,7 @@ export function runAnnouncement(view: RunView, source: RunSource, live?: LiveSta
 /** The run is over but didn't finish: it failed, or its stream closed for good before `run_completed`. */
 export function isIncomplete(view: RunView, live: LiveState): boolean {
   if (view.status === "done") return false;
-  return view.status === "failed" || live.connection === "closed";
+  return view.status === "failed" || view.status === "stopped" || live.connection === "closed";
 }
 
 export interface RunProblem {
@@ -97,6 +98,13 @@ const KEPT_COPY = "The results so far are kept, marked incomplete.";
 /** What to tell the person when a live run can't go on, or null while it is going (or done). */
 export function runProblem(view: RunView, live: LiveState): RunProblem | null {
   if (view.status === "done") return null;
+  if (view.status === "stopped") {
+    return {
+      title: "Stopped",
+      detail: 'You stopped this check. The results so far are kept, marked "Not finished".',
+      action: "restart",
+    };
+  }
   if (view.status === "failed") {
     return {
       title: "This check stopped before it finished.",
@@ -147,6 +155,7 @@ export function retryUnavailableCopy(pasted: boolean): string {
   return pasted ? "To check it again, paste the text again." : "To check it again, add the file again.";
 }
 
+export const STOP_FAILED_COPY = "Spector couldn't stop the check. Please try again.";
 export const START_FAILED_COPY = "Spector couldn't start the check. Please try again.";
 export const NETWORK_ERROR_COPY = "Spector couldn't be reached. Check your connection, then try again.";
 

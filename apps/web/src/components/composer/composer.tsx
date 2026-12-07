@@ -19,7 +19,7 @@ import {
   statusLine,
   STOP_DESCRIPTION,
   STOP_LABEL,
-  STOP_RECENT_COPY,
+  STOP_KEEP_LABEL,
   STOP_TITLE,
   submission,
   TYPED_TEXT_NOT_SENT_COPY,
@@ -58,8 +58,8 @@ export interface ComposerProps {
   starting: boolean;
   /** A check is running in this session: Esc offers to stop following it. */
   running: boolean;
-  /** Stop following the running check. The server keeps running it; this only stops showing it here. */
-  onStop: () => void;
+  /** Stop the running check on the server (the session's `stop`); called once when the offer is confirmed. */
+  onStop: () => void | Promise<void>;
   /** A new session: show the suggestion row under the composer. */
   firstRun?: boolean;
   /** Chat is on (C4): a typed question is answered. Left out: chat is off and nothing changes. */
@@ -441,18 +441,16 @@ export function Composer({ onStart, starting, running, onStop, firstRun = false,
             <DialogTitle>{STOP_TITLE}</DialogTitle>
             <DialogDescription>
               {STOP_DESCRIPTION}
-              <br />
-              {STOP_RECENT_COPY}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose asChild>
-              <Button variant="outline">Keep following</Button>
+              <Button variant="outline">{STOP_KEEP_LABEL}</Button>
             </DialogClose>
             <Button
               onClick={() => {
                 setConfirmStop(false);
-                onStop();
+                void onStop();
               }}
             >
               {STOP_LABEL}

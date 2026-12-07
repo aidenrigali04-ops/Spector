@@ -1,5 +1,5 @@
 import { type RunMode, STEP_LABELS, type PipelineStep, type RunEvent } from "@spector/core";
-import { startErrorCopy, type RunProblem, type StartError } from "./run-ui";
+import { startErrorCopy, STOP_FAILED_COPY, type RunProblem, type StartError } from "./run-ui";
 import type { CheckSource } from "./start-check";
 
 /**
@@ -55,11 +55,33 @@ export async function postCheck(
   return { ok: false, error: startErrorCopy(res.ok ? 500 : res.status, typeof body?.error === "string" ? body.error : undefined) };
 }
 
-/** A start that didn't produce a run: what to say, and whether Retry can help. */
+/**
+ * `POST /api/checks/<id>/stop`: "stopped" once the server has stopped it; "finished" when it had already
+ * finished (409: nothing to stop, its own stream shows how it ended); "failed" for anything else, including
+ * no connection (the check is still running).
+ */
+export async function stopCheck(
+  runId: string,
+  { fetch: fetchImpl = (url, init) => fetch(url, init) }: { fetch?: FetchLike } = {},
+): Promise<"stopped" | "finished" | "failed"> {
+  try {
+    const res = await fetchImpl(`/api/checks/${encodeURIComponent(runId)}/stop`, { method: "POST" });
+    if (res.ok) return "stopped";
+    return res.status === 409 ? "finished" : "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Something the session says in the column, and whether Retry can help (and what it would redo). */
 export interface SessionNotice {
   message: string;
   retry: boolean;
+  /** What Retry redoes: the start (default) or the stop. */
+  action?: "stop";
 }
+
+export const stopFailedNotice = (): SessionNotice => ({ message: STOP_FAILED_COPY, retry: true, action: "stop" });
 
 export function noticeFor(error: StartError): SessionNotice {
   return error.kind === "disabled" ? { message: CHECKS_OFF_COPY, retry: false } : { message: error.message, retry: error.retry };
@@ -129,8 +151,8 @@ export function retryAction(s: {
   notice: SessionNotice | null;
   problem: RunProblem | null;
   canRestart: boolean;
-}): "start" | "reconnect" | "restart" | null {
-  if (s.notice) return s.notice.retry ? "start" : null;
+}): "start" | "stop" | "reconnect" | "restart" | null {
+  if (s.notice) return s.notice.retry ? (s.notice.action === "stop" ? "stop" : "start") : null;
   if (s.problem?.action === "reconnect") return "reconnect";
   if (s.problem?.action === "restart" && s.canRestart) return "restart";
   return null;

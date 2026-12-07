@@ -3,7 +3,7 @@ import type { RunEvent } from "@spector/core";
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PostCheckResult, postCheck } from "./check-session";
+import type { PostCheckResult, postCheck, stopCheck } from "./check-session";
 import type { RunStreamSnapshot } from "./run-stream-client";
 import { useCheckSession, type CheckSession, type CheckSessionDeps } from "./use-check-session";
 import type { CheckRecord } from "./check-record";
@@ -48,7 +48,14 @@ const fakeStream: StreamClientFactory = (runId, _from, onChange) => {
   return client;
 };
 
-const DEPS: CheckSessionDeps = { postCheck: fakePost, createStreamClient: fakeStream };
+interface PendingStop {
+  runId: string;
+  resolve: (r: "stopped" | "finished" | "failed") => void;
+}
+let stops: PendingStop[] = [];
+const fakeStop: typeof stopCheck = (runId) => new Promise((resolve) => stops.push({ runId, resolve }));
+
+const DEPS: CheckSessionDeps = { postCheck: fakePost, stopCheck: fakeStop, createStreamClient: fakeStream };
 
 let session: CheckSession;
 function Harness({ runId, initial }: { runId?: string | null; initial?: CheckRecord }) {
@@ -65,6 +72,7 @@ beforeAll(() => {
 });
 beforeEach(() => {
   posts = [];
+  stops = [];
   clients = [];
   sessionStorage.clear();
   localStorage.clear();
@@ -298,5 +306,64 @@ describe("useCheckSession", () => {
     expect(session.documentText).toBeNull();
     emit(clientFor("wrun_2"), { events: eventsFor("wrun_2", true), nextSeq: 6, connection: "closed", ended: "finished" });
     expect(session.phase).toBe("done");
+  });
+});
+
+describe("stopping a check", () => {
+  async function running() {
+    begin();
+    await answer(0, { ok: true, runId: "r1" });
+    emit(clientFor("r1"), { events: eventsFor("r1", false), nextSeq: 5 });
+  }
+  const settle = (i: number, r: "stopped" | "finished" | "failed") =>
+    act(async () => {
+      stops[i]!.resolve(r);
+      await Promise.resolve();
+    });
+
+  it("asks the server to stop this run, once, however often it is asked", async () => {
+    await running();
+    let first!: Promise<void>;
+    act(() => {
+      first = session.stop();
+      void session.stop();
+    });
+    expect(stops.map((s) => s.runId)).toEqual(["r1"]);
+    expect(session.stopping).toBe(true);
+    await settle(0, "stopped");
+    await first;
+    expect(session.stopping).toBe(false);
+    expect(session.notice).toBeNull();
+  });
+
+  it("shows the stopped view, announced, once the stream's run_stopped arrives", async () => {
+    await running();
+    const stoppedEvent = { runId: "r1", at, seq: 5, type: "run_stopped" } as RunEvent;
+    emit(clientFor("r1"), { events: [...eventsFor("r1", false), stoppedEvent], nextSeq: 6, connection: "closed", ended: "finished" });
+    expect(session.phase).toBe("incomplete");
+    expect(session.problem).toMatchObject({ title: "Stopped", action: "restart" });
+    expect(session.announcement).toBe("Check stopped");
+    expect(session.canRetry).toBe(true);
+  });
+
+  it("says it couldn't stop, with Retry that stops again and not a second start", async () => {
+    await running();
+    act(() => void session.stop());
+    await settle(0, "failed");
+    expect(session.notice).toEqual({ message: "Spector couldn't stop the check. Please try again.", retry: true, action: "stop" });
+    expect(session.canRetry).toBe(true);
+    act(() => session.retry());
+    expect(stops).toHaveLength(2);
+    expect(posts).toHaveLength(1);
+    expect(session.notice).toBeNull();
+    await settle(1, "stopped");
+    expect(session.notice).toBeNull();
+  });
+
+  it("treats a check that had already finished as nothing to report", async () => {
+    await running();
+    act(() => void session.stop());
+    await settle(0, "finished");
+    expect(session.notice).toBeNull();
   });
 });
