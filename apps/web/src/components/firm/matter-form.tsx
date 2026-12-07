@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
 import { createMatterAction } from "@/app/matters/actions";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASSES, Input } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { AccessOptions } from "./access-options";
 import { FieldError, LABEL, type FormState } from "./form-bits";
+import { useGuardedForm } from "./guarded-form";
+
+export const MATTER_FAILED_COPY = "The matter couldn't be created. Please try again.";
 
 /** "New matter": a name, one of the member's readable clients, and the access (Team only unless changed). */
 export function MatterForm({
@@ -19,7 +21,7 @@ export function MatterForm({
   clientId?: string;
   initial?: FormState;
 }) {
-  const [state, action, pending] = useActionState(createMatterAction, initial);
+  const { state, pending, onSubmit } = useGuardedForm(createMatterAction, MATTER_FAILED_COPY, undefined, initial);
   if (clients.length === 0) {
     return (
       <div className="flex flex-col items-start gap-4 py-8">
@@ -32,8 +34,9 @@ export function MatterForm({
   }
   const nameError = state?.field === "name" ? state.error : undefined;
   const clientError = state?.field === "client" ? state.error : undefined;
+  const formError = state?.error && !state.field ? state.error : undefined;
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <label htmlFor="matter-name" className={LABEL}>
           Name
@@ -72,6 +75,7 @@ export function MatterForm({
         <AccessOptions value="team" />
         <p className="px-3 text-caption text-muted-foreground">You are added to the team as lead.</p>
       </div>
+      {formError ? <FieldError id="matter-form-error">{formError}</FieldError> : null}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" variant="primary" size="lg" className="px-4 text-small" disabled={pending}>
           Create matter

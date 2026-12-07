@@ -1,8 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { deleteMemoryAction, savePreferencesAction, type RememberedItem } from "@/app/(modules)/settings/actions";
-import { FieldError, LABEL, type FormState } from "@/components/firm/form-bits";
+import { FieldError, LABEL } from "@/components/firm/form-bits";
+import { useGuardedForm } from "@/components/firm/guarded-form";
 import { SignInActions, signInToUse } from "@/components/shell/sign-in-prompt";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,40 +43,11 @@ export interface AnswerPreferences {
   citationStyle: CitationStyle;
 }
 
-type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
 const options = <T extends string>(labels: Record<T, string>): Option<T>[] =>
   (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 const LENGTHS = options(ANSWER_LENGTH_OPTIONS);
 const STYLES = options(CITATION_STYLE_OPTIONS);
-
-/**
- * A form for a server action: one submit at a time (a ref, set before React re-renders the button off), a
- * thrown action answers `failed` in place rather than reaching the page's error boundary, and `onDone`
- * runs on success.
- */
-function useGuardedForm(run: Action, failed: string, onDone: () => void) {
-  const inFlight = useRef(false);
-  const [state, dispatch, pending] = useActionState(async (prev: FormState, data: FormData) => {
-    let answer: FormState;
-    try {
-      answer = await run(prev, data);
-    } catch {
-      answer = { error: failed };
-    }
-    inFlight.current = false;
-    if (!answer) onDone();
-    return answer;
-  }, undefined);
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (inFlight.current) return;
-    inFlight.current = true;
-    const data = new FormData(e.currentTarget);
-    startTransition(() => dispatch(data));
-  }
-  return { state, pending, onSubmit };
-}
 
 /** "Answers": length, default jurisdiction and citation style, saved together with Save. */
 function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {

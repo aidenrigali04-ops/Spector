@@ -1,13 +1,15 @@
 "use client";
 
-import { useActionState } from "react";
 import { addToTeamAction, removeFromTeamAction } from "@/app/matters/actions";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASSES } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { ROW, ROW_ITEM, RowCard } from "./firm-body";
 import { FieldError, LABEL } from "./form-bits";
+import { useGuardedForm } from "./guarded-form";
 
+export const TEAM_ADD_FAILED_COPY = "They couldn't be added to the team. Please try again.";
+export const TEAM_REMOVE_FAILED_COPY = "They couldn't be removed from the team. Please try again.";
 
 /** A team row as the browser gets it: the id only when the member can manage the team. */
 export interface TeamRow {
@@ -34,8 +36,13 @@ export function TeamPanel({
   canManage: boolean;
   initialError?: string;
 }) {
-  const [removed, removeAction, removing] = useActionState(removeFromTeamAction, initialError ? { error: initialError } : undefined);
-  const [added, addAction, adding] = useActionState(addToTeamAction, undefined);
+  const { state: removed, pending: removing, onSubmit: onRemove } = useGuardedForm(
+    removeFromTeamAction,
+    TEAM_REMOVE_FAILED_COPY,
+    undefined,
+    initialError ? { error: initialError } : undefined,
+  );
+  const { state: added, pending: adding, onSubmit: onAdd } = useGuardedForm(addToTeamAction, TEAM_ADD_FAILED_COPY);
   const error = removed?.error ?? added?.error;
   // The only lead can't be removed (the database refuses it), so their row offers no Remove.
   const soleLead = team.filter((p) => p.lead).length === 1;
@@ -54,7 +61,7 @@ export function TeamPanel({
             {canManage && p.id && p.lead && soleLead ? (
               <span className="text-caption text-muted-foreground">A matter needs at least one lead.</span>
             ) : canManage && p.id ? (
-              <form action={removeAction}>
+              <form onSubmit={onRemove}>
                 <input type="hidden" name="matterId" value={matterId} />
                 <input type="hidden" name="userId" value={p.id} />
                 <Button type="submit" variant="ghost" size="sm" disabled={removing} aria-label={`Remove ${p.name} from the team`}>
@@ -67,7 +74,7 @@ export function TeamPanel({
       </RowCard>
       {error ? <FieldError id="team-error">{error}</FieldError> : null}
       {canManage && candidates.length > 0 ? (
-        <form action={addAction} className="flex flex-col gap-2">
+        <form onSubmit={onAdd} className="flex flex-col gap-2">
           <label htmlFor="team-add" className={LABEL}>
             Add someone
           </label>

@@ -1,17 +1,19 @@
 "use client";
 
 import type { MatterAccess } from "@spector/db";
-import { useActionState } from "react";
 import { setAccessAction } from "@/app/matters/actions";
 import { Button } from "@/components/ui/button";
 import { AccessOptions } from "./access-options";
 import { FieldError } from "./form-bits";
+import { useGuardedForm } from "./guarded-form";
+
+export const ACCESS_FAILED_COPY = "Access couldn't be saved. Please try again.";
 
 /** Changes who can see a matter. Shown only to someone who can manage it. */
 export function AccessForm({ matterId, access }: { matterId: string; access: MatterAccess }) {
-  const [state, action, pending] = useActionState(setAccessAction, undefined);
+  const { state, pending, onSubmit } = useGuardedForm(setAccessAction, ACCESS_FAILED_COPY);
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
       <input type="hidden" name="matterId" value={matterId} />
       {/* Remounts on a saved change, so the checked option follows the matter. */}
       <AccessOptions key={access} value={access} />

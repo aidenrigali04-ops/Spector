@@ -1,18 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
 import { createClientAction } from "@/app/clients/actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FieldError, LABEL, LEGEND, RadioRow, type FormState } from "./form-bits";
+import { useGuardedForm } from "./guarded-form";
 
-/** "New client": a name and a type. Errors sit under the field. */
+export const CLIENT_FAILED_COPY = "The client couldn't be created. Please try again.";
+
+/** "New client": a name and a type. Errors sit under the field; one submit at a time. */
 export function ClientForm({ initial }: { initial?: FormState } = {}) {
-  const [state, action, pending] = useActionState(createClientAction, initial);
+  const { state, pending, onSubmit } = useGuardedForm(createClientAction, CLIENT_FAILED_COPY, undefined, initial);
   const nameError = state?.field === "name" ? state.error : undefined;
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <label htmlFor="client-name" className={LABEL}>
           Name

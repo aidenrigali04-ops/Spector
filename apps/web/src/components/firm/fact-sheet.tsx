@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { addFactAction, deleteFactAction, updateFactAction } from "@/app/matters/[id]/actions";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASSES, Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import {
 } from "@/lib/fact-sheet-copy";
 import { ROW, ROW_ITEM, RowCard, SectionHeading } from "./firm-body";
 import { FieldError, LABEL, type FormState } from "./form-bits";
+import { useGuardedForm } from "./guarded-form";
 
 /** A fact as the browser gets it. */
 export interface FactSheetRow {
@@ -42,35 +43,8 @@ export const FACT_REMOVED_COPY = "Removed from the fact sheet";
 
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
-/**
- * A form for a server action that keeps what was typed when the action answers an error (a form `action`
- * would reset it), and calls `onDone` when it succeeds. One submit at a time; a thrown action (the network
- * dropped, a new deploy) answers FACT_FAILED_COPY in place rather than reaching the page's error boundary.
- */
-function useFactForm(run: Action, onDone: (form: HTMLFormElement) => void) {
-  /** Set at once on submit, before React has re-rendered the button off. */
-  const inFlight = useRef(false);
-  const [state, dispatch, pending] = useActionState(async (prev: FormState, sent: { data: FormData; form: HTMLFormElement }) => {
-    let answer: FormState;
-    try {
-      answer = await run(prev, sent.data);
-    } catch {
-      answer = { error: FACT_FAILED_COPY };
-    }
-    inFlight.current = false;
-    if (!answer) onDone(sent.form);
-    return answer;
-  }, undefined);
-  function onSubmit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (inFlight.current) return;
-    inFlight.current = true;
-    const form = e.currentTarget;
-    const data = new FormData(form);
-    startTransition(() => dispatch({ data, form }));
-  }
-  return { state, pending, onSubmit };
-}
+/** The fact sheet's forms: guarded, answering FACT_FAILED_COPY when the action throws. */
+const useFactForm = (run: Action, onDone: (form: HTMLFormElement) => void) => useGuardedForm(run, FACT_FAILED_COPY, onDone);
 
 /** Label, Value and Type, with each field's error under it. */
 function FactFields({ fact, state, idPrefix }: { fact?: FactSheetRow; state: FormState; idPrefix: string }) {
