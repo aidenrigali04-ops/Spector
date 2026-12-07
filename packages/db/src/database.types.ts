@@ -431,6 +431,7 @@ export type Database = {
           kind: Database["public"]["Enums"]["client_kind"]
           last_activity_at: string | null
           name: string
+          name_folded: string | null
           originating_id: string | null
           phone: string | null
           practice_area: string | null
@@ -457,6 +458,7 @@ export type Database = {
           kind: Database["public"]["Enums"]["client_kind"]
           last_activity_at?: string | null
           name: string
+          name_folded?: string | null
           originating_id?: string | null
           phone?: string | null
           practice_area?: string | null
@@ -483,6 +485,7 @@ export type Database = {
           kind?: Database["public"]["Enums"]["client_kind"]
           last_activity_at?: string | null
           name?: string
+          name_folded?: string | null
           originating_id?: string | null
           phone?: string | null
           practice_area?: string | null
@@ -725,6 +728,7 @@ export type Database = {
           matter_id: string
           note: string | null
           organization: string | null
+          organization_folded: string | null
           person_id: string | null
           role: Database["public"]["Enums"]["party_role"]
           workspace_id: string
@@ -737,6 +741,7 @@ export type Database = {
           matter_id: string
           note?: string | null
           organization?: string | null
+          organization_folded?: string | null
           person_id?: string | null
           role: Database["public"]["Enums"]["party_role"]
           workspace_id: string
@@ -749,6 +754,7 @@ export type Database = {
           matter_id?: string
           note?: string | null
           organization?: string | null
+          organization_folded?: string | null
           person_id?: string | null
           role?: Database["public"]["Enums"]["party_role"]
           workspace_id?: string
@@ -981,6 +987,7 @@ export type Database = {
           id: string
           last_activity_at: string | null
           last_name: string | null
+          name_folded: string | null
           phone: string | null
           properties: Json
           search_text: string | null
@@ -1001,6 +1008,7 @@ export type Database = {
           id?: string
           last_activity_at?: string | null
           last_name?: string | null
+          name_folded?: string | null
           phone?: string | null
           properties?: Json
           search_text?: string | null
@@ -1021,6 +1029,7 @@ export type Database = {
           id?: string
           last_activity_at?: string | null
           last_name?: string | null
+          name_folded?: string | null
           phone?: string | null
           properties?: Json
           search_text?: string | null
@@ -1542,6 +1551,13 @@ export type Database = {
       }
     }
     Functions: {
+      client_facets: {
+        Args: { ws: string }
+        Returns: {
+          practice_areas: string[]
+          responsible_ids: string[]
+        }[]
+      }
       conflict_search: {
         Args: { q: string; ws: string }
         Returns: {

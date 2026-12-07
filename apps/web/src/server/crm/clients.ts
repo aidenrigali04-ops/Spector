@@ -152,14 +152,15 @@ export const clientCounts = cache(async (): Promise<{ total: number; attention: 
  */
 export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; practices: string[] }> => {
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const [members, clients] = await Promise.all([
+  const [members, facets] = await Promise.all([
     supabase.from("workspace_members").select("user_id, role").eq("workspace_id", viewer.firm.id),
-    supabase.from("clients").select("responsible_id, practice_area").eq("workspace_id", viewer.firm.id).is("deleted_at", null),
+    // One row however large the firm: a plain read of every client stops at PostgREST's 1,000 rows.
+    supabase.rpc("client_facets", { ws: viewer.firm.id }).single(),
   ]);
   if (members.error) throw members.error;
-  if (clients.error) throw clients.error;
+  if (facets.error) throw facets.error;
 
-  const responsible = new Set(clients.data.flatMap((c) => (c.responsible_id ? [c.responsible_id] : [])));
+  const responsible = new Set(facets.data.responsible_ids);
   const ids = members.data
     .filter((m) => m.role === "owner" || m.role === "admin" || m.role === "attorney" || responsible.has(m.user_id))
     .map((m) => m.user_id);
@@ -169,7 +170,7 @@ export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; pract
   const attorneys = profiles.data
     .map((p) => ({ value: p.id, label: p.display_name || p.email || "Former member" }))
     .sort((a, b) => Number(b.value === viewer.id) - Number(a.value === viewer.id) || a.label.localeCompare(b.label));
-  const practices = [...new Set(clients.data.flatMap((c) => (c.practice_area ? [c.practice_area] : [])))].sort((a, b) => a.localeCompare(b));
+  const practices = [...facets.data.practice_areas].sort((a, b) => a.localeCompare(b));
   return { attorneys, practices };
 });
 

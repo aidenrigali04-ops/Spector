@@ -566,6 +566,97 @@ describe("conflict search", () => {
   });
 });
 
+describe("at a firm's scale", () => {
+  const ROLLBACK = Symbol("rollback");
+  /** Seeds a firm of `clients` clients (two matters each) and twice as many people, then runs `fn` as its owner; rolls back. */
+  async function atScale<T>(clients: number, fn: (tx: Transaction, ws: string) => Promise<T>): Promise<T> {
+    let result!: T;
+    await db
+      .transaction(async (tx) => {
+        const ws = (
+          await tx.query<{ id: string }>("insert into public.workspaces (kind, name, created_by) values ('org', 'Big Firm LLP', $1) returning id", [RACHEL])
+        ).rows[0]!.id;
+        await tx.query(
+          `insert into public.clients (workspace_id, kind, name, status, created_by)
+           select $1, 'organization', 'Client ' || i || ' ' || md5(i::text), 'client', $2 from generate_series(1, $3) i`,
+          [ws, RACHEL, clients],
+        );
+        await tx.query(
+          `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
+           select $1, c.id, 'M' || row_number() over () || '.' || g, 'Matter ' || g, 'open', $2, $2
+           from public.clients c, generate_series(1, 2) g where c.workspace_id = $1`,
+          [ws, RACHEL],
+        );
+        await tx.query(
+          `insert into public.people (workspace_id, first_name, last_name, created_by)
+           select $1, 'First' || i, 'Last' || md5(i::text), $2 from generate_series(1, $3) i`,
+          [ws, RACHEL, clients * 2],
+        );
+        await tx.exec("analyze");
+        await tx.exec("set local role authenticated");
+        await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [RACHEL]);
+        result = await fn(tx, ws);
+        throw ROLLBACK;
+      })
+      .catch((err) => {
+        if (err !== ROLLBACK) throw err;
+      });
+    return result;
+  }
+
+  it("the conflict search answers in well under a second at 2,000 clients and 4,000 people", async () => {
+    // Folding every name for every word of every search took 18 seconds at 10,000 clients.
+    const ms = await atScale(2000, async (tx, ws) => {
+      const search = () => tx.query("select * from public.conflict_search($1, $2)", ["Client 12 Bakery", ws]);
+      await search();
+      const start = performance.now();
+      const found = await search();
+      expect(found.rows.length).toBeGreaterThan(0);
+      return performance.now() - start;
+    });
+    expect(ms).toBeLessThan(1000);
+  }, 60_000);
+
+  it("the index's default order (folded name, then id) can be read from an index, a page at a time", async () => {
+    const plan = await atScale(200, async (tx, ws) => {
+      await tx.exec("set local enable_sort = off");
+      const explained = await tx.query<{ "QUERY PLAN": string }>(
+        "explain (costs off) select id from public.client_index where workspace_id = $1 order by sort_name asc nulls last, id limit 25",
+        [ws],
+      );
+      return explained.rows.map((r) => r["QUERY PLAN"]).join("\n");
+    });
+    expect(plan).not.toMatch(/\bSort\b/);
+  }, 60_000);
+});
+
+describe("client_facets", () => {
+  it("gives the firm's practice areas and responsible members once each, in one row, and nothing of another firm's", async () => {
+    const facets = await asUser(db, PRIYA, async (tx) => {
+      const add = (ws: string, name: string, practice: string | null, responsible: string | null, deleted = false) =>
+        tx.query(
+          `insert into public.clients (workspace_id, kind, name, status, created_by, practice_area, responsible_id, deleted_at)
+           values ($1, 'organization', $2, 'client', $3, $4, $5, $6)`,
+          [ws, name, PRIYA, practice, responsible, deleted ? new Date().toISOString() : null],
+        );
+      await tx.query("update public.clients set practice_area = null, responsible_id = null where workspace_id = $1", [firm]);
+      await add(firm, "Facet One", "Litigation", MARCUS);
+      await add(firm, "Facet Two", "Commercial", PRIYA);
+      await add(firm, "Facet Three", "Commercial", MARCUS);
+      await add(firm, "Facet Removed", "Tax", RACHEL, true);
+      return tx.query<{ practice_areas: string[]; responsible_ids: string[] }>("select * from public.client_facets($1)", [firm]);
+    });
+    expect(facets.rows).toHaveLength(1);
+    expect(facets.rows[0]!.practice_areas).toEqual(["Commercial", "Litigation"]);
+    expect([...facets.rows[0]!.responsible_ids].sort()).toEqual([MARCUS, PRIYA].sort());
+
+    const elsewhere = await asUser(db, PRIYA, (tx) =>
+      tx.query<{ practice_areas: string[]; responsible_ids: string[] }>("select * from public.client_facets($1)", [otherFirm]),
+    );
+    expect(elsewhere.rows).toEqual([{ practice_areas: [], responsible_ids: [] }]);
+  });
+});
+
 describe("create_client", () => {
   const KEY = "00000000-0000-4000-8000-00000000c001";
   type Event = { action: string; actor_id: string; details: { conflict_check?: { query: string; hits: Array<Record<string, unknown>> } } };
