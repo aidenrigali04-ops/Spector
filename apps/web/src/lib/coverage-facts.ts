@@ -15,9 +15,9 @@ export interface CoverageFacts {
   days: number;
   /** Fixture mode: runs use recorded data. */
   fixture: boolean;
-  /** A local check store (and so History) can exist here; false on a deployment, which keeps no local copy. */
+  /** A local check store (and so History) can exist here; false on a deployment. */
   history: boolean;
-  /** Members' check records (never the text) are kept in the hosted firm database, with History for members. */
+  /** Members' checks are kept for History: their records in the hosted firm database, their text and results with the run. */
   membersKept: boolean;
 }
 

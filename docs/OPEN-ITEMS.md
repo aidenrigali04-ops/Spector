@@ -279,6 +279,8 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
 - Three failed status reads in a row end a running check (fails closed).
 - Only the person who ran a check can stop, delete or file it; matter leads cannot yet.
+- The retention purge runs only when someone uses checks (a request to /api/checks, at most hourly per server), so a check can outlive the retention period when nobody does. Recommended: a scheduled purge (a Vercel cron calling a protected route that runs `purgeExpiredFromEnv`). "What Spector checks" words the period to match.
+- On a deployment without the hosted database, a check's run (its text and results) has no History row, so nothing ever deletes or purges it. "What Spector checks" says so.
 
 ### Spend ledger
 - A microsecond window exists between reading and writing the ledger file on one machine.
