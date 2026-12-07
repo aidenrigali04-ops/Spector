@@ -12,6 +12,7 @@ vi.mock("@/app/(modules)/settings/actions", () => ({
 }));
 
 const { AnswerSettings, AnswerSettingsSignIn } = await import("./answer-settings");
+const { MemberProvider } = await import("@/components/shell/member-block");
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -244,7 +245,12 @@ describe("Settings: Remembered", () => {
 
 describe("Settings for a visitor", () => {
   it("names both sections and offers the usual ways in, with nothing to save", () => {
-    mount(<AnswerSettingsSignIn />);
+    // Local testing's sign-in opts in to Create account; real sign-in has none (components/shell/sign-in-entry.test.tsx).
+    mount(
+      <MemberProvider member={null} signUp>
+        <AnswerSettingsSignIn />
+      </MemberProvider>,
+    );
     expect(document.body.textContent).toContain("Sign in to use Answers and Remembered.");
     const links = [...document.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
     expect(links).toEqual([

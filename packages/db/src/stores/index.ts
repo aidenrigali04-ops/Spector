@@ -15,3 +15,10 @@ export {
 } from "./spend-ledger";
 export { COUNT_RUN_SQL, PostgresDailyRunCounter } from "./run-counter";
 export { PostgresSourceCache, SOURCE_CACHE_MAX_VALUE_BYTES, type SourceCacheEntry } from "./source-cache";
+export {
+  COUNT_ATTEMPT_SQL,
+  PostgresAttemptLimiter,
+  PRUNE_ATTEMPTS_SQL,
+  type AttemptLimit,
+  type AuthAttemptStep,
+} from "./attempt-limiter";

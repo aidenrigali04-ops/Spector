@@ -29,7 +29,10 @@ function need(name: string): string {
   return v;
 }
 
-/** Makes a confirmed sign-in account with Supabase Auth's admin API. No email is sent; they sign in with a code. */
+/**
+ * Makes a confirmed sign-in account with Supabase Auth's admin API, with no password. No email is sent; the person
+ * sets a password at /sign-in/password (an emailed code), then signs in with it and a code.
+ */
 const createAuthUser: CreateAuthUser = async (email) => {
   const admin = createClient(need("NEXT_PUBLIC_SUPABASE_URL"), need("SUPABASE_SECRET_KEY"), {
     auth: { autoRefreshToken: false, persistSession: false },

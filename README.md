@@ -60,6 +60,19 @@ The web build stops with "the clean install did not run" if that install was ski
 
 Rollout order, once: switch the project's Root Directory from `apps/web` to the repository root, push the branch, read the branch preview's build log (the `web` install runs `rm -rf` and `pnpm install --frozen-lockfile`; `/api/health` is ok; `/v1/extract` on the preview URL is 404), then merge with no other pushes to `main` in between.
 
+## Sign-in (hosted)
+
+With the hosted database, people sign in with their email and password, then a 6 to 10 digit code that Supabase Auth emails them. Setting or resetting a password (`/sign-in/password`) is an email, then the emailed code with the new password (at least 12 characters). Accounts are made only by the owner's command (`pnpm --filter @spector/db owner add-member ...`); a new member has no password and sets one at `/sign-in/password`. There is no open sign-up.
+
+The sign-in email carries a code only, never a link: firms' link scanners open every link on delivery and would use up the code. In Supabase, Authentication, Emails, Templates, set **Magic Link** to a body like:
+
+```
+Your Spector sign-in code is {{ .Token }}
+It expires soon. If you didn't ask for it, ignore this email.
+```
+
+Spector also limits the password, code and send steps per visitor address and per email (`auth_attempt_counts`). Set `SUPABASE_SECRET_KEY` (an `sb_secret_...` key) on the web service and turn on IP address forwarding in Supabase's rate-limit settings so Supabase's own limits count the visitor, not the server.
+
 ## Rules that protect the product
 
 1. **The model is a reasoner, never a source.** Legal statements cite evidence-ledger passages only.

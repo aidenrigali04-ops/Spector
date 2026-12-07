@@ -1,6 +1,6 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { authCookieOptions } from "./auth-cookies";
 import { hostedDbAsked } from "./env";
@@ -43,6 +43,27 @@ export async function supabaseForRequest(env: Env = process.env): Promise<Supaba
         }
       },
     },
+  });
+}
+
+/**
+ * Supabase Auth for one sign-in call, keeping nothing: no cookies, no storage, no refresh. A session it gets lives
+ * only in this object (so a password check leaves nothing behind once it is revoked), and the code step copies one
+ * into the request's cookies itself (`supabaseForRequest(...).auth.setSession`).
+ *
+ * With a secret key (`SUPABASE_SECRET_KEY`, `sb_secret_...`) it also forwards the visitor's address in
+ * `Sb-Forwarded-For`, so Supabase's per-address limits count the visitor, not this server (Supabase honours the header
+ * only with a secret key, and only once "IP address forwarding" is on in its rate-limit settings). Without one it
+ * uses the publishable key and forwards nothing. Null when real sign-in is off or not configured.
+ */
+export function supabaseAuthCall(env: Env, ip: string): SupabaseClient | null {
+  const keys = supabaseAuthOn(env) ? supabaseAuthKeys(env) : null;
+  if (!keys) return null;
+  const secret = env.SUPABASE_SECRET_KEY?.trim();
+  const forward = secret?.startsWith("sb_secret_") && ip !== "local" && ip !== "unknown";
+  return createClient(keys.url, forward ? secret! : keys.key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    ...(forward ? { global: { headers: { "sb-forwarded-for": ip } } } : {}),
   });
 }
 

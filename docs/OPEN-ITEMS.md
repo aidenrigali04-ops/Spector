@@ -42,6 +42,16 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 - The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
 - Forkserver behaviour across a Fluid instance freeze and thaw is untested.
 
+## Sign-in with password and code (2026-12-07)
+
+Left over from the review of the sign-in change (lane I).
+
+- The code step's answer time isn't padded: Supabase may answer a code for an unknown email faster than a wrong code for a real one. The code step only follows a passed password for that email in this browser, so it can't be reached by probing alone.
+- Setting a password from an email alone is a way in for anyone who can read that email (as with any reset). A notice to the person when their password changes is not sent.
+- Spector's attempt windows are fixed (15 minutes, an hour), so up to twice a limit can land across a window's edge.
+- Supabase's own per-address limits count the visitor only with `SUPABASE_SECRET_KEY` set and IP address forwarding on in Supabase; without them, Supabase counts the server's address for every visitor and Spector's limits are the only per-visitor ones.
+- A check moved from a visitor to a member on sign-in (local "Sign in as" does this) doesn't happen with real sign-in yet.
+
 ## Parked: did not pass review within the limit
 
 *(None yet.)*

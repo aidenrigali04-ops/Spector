@@ -131,7 +131,8 @@ describe("sidebar foot, signed out (owner, 2026-12-06)", () => {
     act(() =>
       root!.render(
         <TooltipProvider>
-          <MemberProvider member={null}>
+          {/* Local testing's sign-in opts in to Create account (the default is off: real sign-in has no open sign-up). */}
+          <MemberProvider member={null} signUp>
             <Sidebar items={items} collapsed={collapsed} accounts={accounts} />
           </MemberProvider>
         </TooltipProvider>,

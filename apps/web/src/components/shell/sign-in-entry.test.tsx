@@ -146,6 +146,20 @@ describe("a firm area's ways in", () => {
     expect(html).toContain(ACCESS_COPY.replace("'", "&#x27;"));
   });
 
+  it("with no provider, or a provider that doesn't say, Create account is never offered", () => {
+    for (const html of [
+      renderToString(<SignInActions />),
+      renderToString(
+        <MemberProvider member={null}>
+          <SignInActions />
+        </MemberProvider>,
+      ),
+    ]) {
+      expect(html).not.toContain("/sign-up");
+      expect(html).toMatch(/<a[^>]*href="\/sign-in"[^>]*>Sign in<\/a>/);
+    }
+  });
+
   it("the server turns sign-up off exactly when real sign-in is on", async () => {
     expect(signUpOn(HOSTED)).toBe(false);
     expect(signUpOn({})).toBe(true);

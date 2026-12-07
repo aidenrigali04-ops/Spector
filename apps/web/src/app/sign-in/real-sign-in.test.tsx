@@ -4,26 +4,46 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { renderToString } from "react-dom/server";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Real sign-in (Supabase Auth) with the hosted database: who the signed-in auth user is decides what they see.
- * Supabase Auth is stood in for (its verified user id, and its sign-in calls); the hosted database is played by a
- * local Postgres on disk. Nothing here connects to a hosted project.
+ * Real sign-in (Supabase Auth) with the hosted database: email and password, then an emailed code; setting or
+ * resetting a password with a code. Supabase Auth is stood in for (the keep-nothing client each step calls, and the
+ * cookie client that holds the browser's session); the hosted database, with Spector's attempt limits, is played by
+ * a local Postgres on disk. Nothing here connects to a hosted project.
  */
 
-const auth = {
+type Err = { status: number; code?: string } | null;
+const SESSION = (id: string) => ({ access_token: `at-${id}`, refresh_token: `rt-${id}`, user: { id } });
+/** The keep-nothing client a step calls (`supabaseAuthCall`). */
+const call = {
+  signInWithPassword: vi.fn<(p: unknown) => Promise<{ data: { session: unknown }; error: Err }>>(async () => ({ data: { session: null }, error: { status: 400, code: "invalid_credentials" } })),
+  signOut: vi.fn<(p: unknown) => Promise<{ error: Err }>>(async () => ({ error: null })),
+  signInWithOtp: vi.fn<(p: unknown) => Promise<{ error: Err }>>(async () => ({ error: null })),
+  verifyOtp: vi.fn<(p: unknown) => Promise<{ data: { session: unknown }; error: Err }>>(async () => ({ data: { session: null }, error: { status: 403, code: "otp_expired" } })),
+  updateUser: vi.fn<(p: unknown) => Promise<{ error: Err }>>(async () => ({ error: null })),
+  getSession: vi.fn(async () => ({ data: { session: null } })),
+};
+/** The browser's session (`supabaseForRequest`): signed in only by `setSession`. */
+const browser = {
   userId: null as string | null,
-  signInWithOtp: vi.fn<(params: unknown) => Promise<{ error: null | { status: number; code?: string } }>>(async () => ({ error: null })),
-  verifyOtp: vi.fn<(params: unknown) => Promise<{ data: { user: null | { id: string } }; error: unknown }>>(async () => ({ data: { user: null }, error: null })),
+  setSession: vi.fn<(p: unknown) => Promise<{ error: Err }>>(async () => ({ error: null })),
   signOut: vi.fn(async () => ({ error: null })),
 };
+const jar = new Map<string, string>();
+const requestHeaders = new Headers({ host: "spector.example" });
 let db: SpectorDb | null = null;
+let dbOn = true;
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined, getAll: () => [], set: () => {}, delete: () => {} }),
-  headers: async () => new Headers({ host: "spector.example" }),
+  cookies: async () => ({
+    get: (name: string) => (jar.has(name) ? { name, value: jar.get(name)! } : undefined),
+    getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+    set: (name: string, value: string) => void jar.set(name, value),
+    delete: (name: string) => void jar.delete(name),
+  }),
+  headers: async () => requestHeaders,
 }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -35,19 +55,23 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase-auth", () => ({
   supabaseAuthOn: (env: Record<string, string | undefined>) => Boolean(env.SPECTOR_DATABASE_URL),
-  signedInUserId: async () => auth.userId,
-  supabaseForRequest: async () => ({ auth }),
+  signedInUserId: async () => browser.userId,
+  supabaseForRequest: async () => ({ auth: browser }),
+  supabaseAuthCall: () => ({ auth: call }),
 }));
-vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => (dbOn ? db : null) }));
 
 const { currentMember, signedIn } = await import("@/lib/member");
-const { SignInGate } = await import("./screens");
-const { resendSignInCode, sendSignInCode, verifySignInCode, signOut } = await import("./actions");
+const { SignInGate, PasswordGate } = await import("./screens");
+const { signOut } = await import("./actions");
+const actions = await import("./real-actions");
 const copy = await import("./sign-in-copy");
 const { ACCESS_COPY } = await import("@/components/shell/account-copy");
+const { AUTH_LIMITS, AUTH_TIMING } = await import("@/lib/auth-limits");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
 const NOBODY = "0b5e0000-0000-4000-8000-00000000b0d1";
+const PASSED = "spector_password_ok";
 let dir: string;
 
 beforeAll(async () => {
@@ -56,11 +80,24 @@ beforeAll(async () => {
   await seedLocalFirm(db);
   await db.asServer((q) => q.query("insert into auth.users (id, email) values ($1, 'nobody@example.com')", [NOBODY]));
   vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://user:password@db.invalid:6543/postgres");
+  vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
 }, 60_000);
 
-afterEach(() => {
-  auth.userId = null;
+beforeEach(() => {
+  AUTH_TIMING.passwordMs = 0;
+  AUTH_TIMING.sendMs = 0;
+});
+
+afterEach(async () => {
+  browser.userId = null;
+  dbOn = true;
+  jar.clear();
+  requestHeaders.delete("x-real-ip");
+  vi.unstubAllEnvs();
+  vi.stubEnv("SPECTOR_DATABASE_URL", "postgresql://user:password@db.invalid:6543/postgres");
+  vi.stubEnv("SPECTOR_SESSION_SECRET", "s".repeat(40));
   vi.clearAllMocks();
+  await db!.asServer((q) => q.query("delete from public.auth_attempt_counts"));
 });
 
 afterAll(async () => {
@@ -70,164 +107,291 @@ afterAll(async () => {
 });
 
 const render = async () => renderToString(await SignInGate());
+const form = (fields: Record<string, string>) => {
+  const f = new FormData();
+  for (const [k, v] of Object.entries(fields)) f.set(k, v);
+  return f;
+};
+const rightPassword = () => call.signInWithPassword.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.sam) }, error: null });
+const signInFor = (email: string, password = "correct horse battery") => actions.checkPassword({ step: "password" }, form({ email, password }));
+const codeStep = (email = "sam@example.com") => ({ step: "code" as const, email, sent: 1 });
 
 describe("who is signed in", () => {
   it("a member of a firm is that member", async () => {
-    auth.userId = SEED.people.sam;
+    browser.userId = SEED.people.sam;
     expect(await signedIn()).toEqual({ kind: "member", member: expect.objectContaining({ firmId: SEED.firmId, role: "attorney" }) });
     expect((await currentMember())?.userId).toBe(SEED.people.sam);
   });
 
   it("someone in no firm is no member, and nobody signed in is nobody", async () => {
-    auth.userId = NOBODY;
+    browser.userId = NOBODY;
     expect(await signedIn()).toEqual({ kind: "no-firm" });
     expect(await currentMember()).toBeNull();
-    auth.userId = null;
+    browser.userId = null;
     expect(await signedIn()).toEqual({ kind: "signed-out" });
   });
 });
 
-describe("/sign-in", () => {
-  it("shows the email-code form to nobody, and no local 'Sign in as' list", async () => {
+describe("/sign-in and /sign-in/password", () => {
+  it("shows the email and password form to nobody, with the way to set a password, and no local list", async () => {
     const html = await render();
-    expect(html).toContain("Email me a code");
+    expect(html).toContain('autoComplete="current-password"');
+    expect(html).toMatch(/type="password"/);
+    expect(html).toContain("Continue");
+    expect(html).toMatch(/<a[^>]*href="\/sign-in\/password"[^>]*>Set or reset password<\/a>/);
     expect(html).not.toContain("Local testing");
     expect(html).not.toContain("Create account");
-    // A cold visit learns how to get access, and has a way back to the free dashboard.
     expect(html).toContain(ACCESS_COPY.replace("'", "&#x27;"));
     expect(html).toMatch(/<a[^>]*href="\/"[^>]*>Back to Spector<\/a>/);
   });
 
-  it("says so when the emailed link didn't work, above the form", async () => {
-    const html = renderToString(await SignInGate({ searchParams: Promise.resolve({ link: "failed" }) }));
-    expect(html).toContain("That sign-in link didn&#x27;t work.");
+  it("an old emailed link's visit says how to sign in now", async () => {
+    const html = renderToString(await SignInGate({ searchParams: Promise.resolve({ link: "retired" }) }));
+    expect(html).toContain("Sign-in links aren&#x27;t used any more.");
+    expect(await render()).not.toContain("Sign-in links");
+  });
+
+  it("the password page asks for an email and shows the rule up front; not found without real sign-in", async () => {
+    const html = renderToString(await PasswordGate());
+    expect(html).toContain("Set or reset your password");
+    expect(html).toContain("At least 12 characters.");
     expect(html).toContain("Email me a code");
-    expect(await render()).not.toContain("sign-in link didn");
+    vi.stubEnv("SPECTOR_DATABASE_URL", "");
+    await expect(PasswordGate()).rejects.toThrow("not-found");
   });
 
   it("shows someone in no firm only the note to ask their firm's owner, and sign out", async () => {
-    auth.userId = NOBODY;
+    browser.userId = NOBODY;
     const html = await render();
     expect(html).toContain("Ask your firm&#x27;s owner to add you");
-    expect(html).not.toContain("Email me a code");
     expect(html).toContain("owner or an admin");
     expect(html).toContain("Sign out");
+    expect(html).not.toContain("Continue");
   });
 
   it("sends a member on to the app", async () => {
-    auth.userId = SEED.people.dana;
+    browser.userId = SEED.people.dana;
     await expect(render()).rejects.toThrow("redirect:/");
   });
 });
 
-describe("the sign-in actions", () => {
-  const form = (fields: Record<string, string>) => {
-    const f = new FormData();
-    for (const [k, v] of Object.entries(fields)) f.set(k, v);
-    return f;
-  };
-
-  it("asks Supabase for a code without ever making an account, and answers the same for any email", async () => {
-    vi.stubEnv("SPECTOR_SITE_URL", "https://spector.example/");
-    const next = await sendSignInCode({ step: "email" }, form({ email: " Sam@Example.com " }));
-    expect(next).toEqual({ step: "code", email: "sam@example.com", sent: 1 });
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({
-      email: "sam@example.com",
-      options: { shouldCreateUser: false, emailRedirectTo: "https://spector.example/auth/confirm" },
-    });
-    auth.signInWithOtp.mockResolvedValueOnce({ error: { status: 422 } });
-    expect(await sendSignInCode({ step: "email" }, form({ email: "unknown@example.com" }))).toEqual({ step: "code", email: "unknown@example.com", sent: 1 });
-    expect(await sendSignInCode({ step: "email" }, form({ email: "nope" }))).toMatchObject({ step: "email", error: expect.any(String) });
-    vi.stubEnv("SPECTOR_SITE_URL", "");
+describe("signing in: the password step", () => {
+  it("a wrong password, an unknown email and a person with no password get the same answer, and nothing is sent or kept", async () => {
+    // Supabase answers all three with the same 400.
+    const answers = [];
+    for (const email of ["sam@example.com", "unknown@example.com", "nopassword@example.com"]) answers.push(await signInFor(email, "wrong password here"));
+    expect(answers).toEqual([
+      { step: "password", email: "sam@example.com", error: copy.WRONG_PASSWORD_COPY },
+      { step: "password", email: "unknown@example.com", error: copy.WRONG_PASSWORD_COPY },
+      { step: "password", email: "nopassword@example.com", error: copy.WRONG_PASSWORD_COPY },
+    ]);
+    expect(call.signInWithOtp).not.toHaveBeenCalled();
+    expect(browser.setSession).not.toHaveBeenCalled();
+    expect(jar.size).toBe(0);
   });
 
-  it("links only to SPECTOR_SITE_URL, never to the request's host; unset or unusable, Supabase's own Site URL", async () => {
-    // The request claims another host (mocked headers: spector.example); the link never follows it.
-    for (const [value, link] of [
-      ["https://app.example", "https://app.example/auth/confirm"],
-      ["", undefined],
-      ["http://app.example", undefined],
-      ["https://app.example/elsewhere", undefined],
-      ["not a url", undefined],
-    ] as const) {
-      vi.stubEnv("SPECTOR_SITE_URL", value);
-      auth.signInWithOtp.mockClear();
-      await sendSignInCode({ step: "email" }, form({ email: "sam@example.com" }));
-      expect(auth.signInWithOtp).toHaveBeenCalledWith({
-        email: "sam@example.com",
-        options: link ? { shouldCreateUser: false, emailRedirectTo: link } : { shouldCreateUser: false },
-      });
+  it("answers no sooner than the minimum time, whatever the answer", async () => {
+    AUTH_TIMING.passwordMs = 60;
+    for (const email of ["sam@example.com", "unknown@example.com"]) {
+      const start = Date.now();
+      await signInFor(email);
+      expect(Date.now() - start, email).toBeGreaterThanOrEqual(55);
     }
-    vi.stubEnv("SPECTOR_SITE_URL", "");
   });
 
-  it("a right code signs a member in to the app (and records it); a wrong one says so", async () => {
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: { status: 403 } });
-    expect(await verifySignInCode({ step: "code", email: "sam@example.com", sent: 1 }, form({ code: "123456" }))).toMatchObject({ error: expect.any(String) });
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: { id: SEED.people.sam } }, error: null });
-    await expect(verifySignInCode({ step: "code", email: "sam@example.com", sent: 1 }, form({ code: "123 456" }))).rejects.toThrow("redirect:/");
-    expect(auth.verifyOtp).toHaveBeenLastCalledWith({ email: "sam@example.com", token: "123456", type: "email" });
-    const last = await db!.asServer((q) => q.query<{ action: string; actor: string }>("select action, actor_id::text as actor from public.audit_events order by id desc limit 1"));
-    expect(last.rows[0]).toEqual({ action: "signed_in", actor: SEED.people.sam });
+  it("a right password: its session is revoked at once (never the browser's), a code is emailed, and the code step opens", async () => {
+    rightPassword();
+    expect(await signInFor(" Sam@Example.com ")).toEqual(codeStep());
+    expect(call.signInWithPassword).toHaveBeenCalledWith({ email: "sam@example.com", password: "correct horse battery" });
+    expect(call.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(call.signOut.mock.invocationCallOrder[0]!).toBeLessThan(call.signInWithOtp.mock.invocationCallOrder[0]!);
+    expect(call.signInWithOtp).toHaveBeenCalledWith({ email: "sam@example.com", options: { shouldCreateUser: false } });
+    expect(browser.setSession).not.toHaveBeenCalled();
+    // Only the signed proof for the code step: no session cookie.
+    expect([...jar.keys()]).toEqual([PASSED]);
   });
 
-  it("a right code for someone in no firm goes to /sign-in (its note)", async () => {
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: { id: NOBODY } }, error: null });
-    await expect(verifySignInCode({ step: "code", email: "nobody@example.com", sent: 1 }, form({ code: "654321" }))).rejects.toThrow("redirect:/sign-in");
+  it("if the check's session can't be revoked, nothing goes further", async () => {
+    rightPassword();
+    call.signOut.mockResolvedValueOnce({ error: { status: 500 } });
+    expect(await signInFor("sam@example.com")).toEqual({ step: "password", email: "sam@example.com", error: copy.UNAVAILABLE_COPY });
+    expect(call.signInWithOtp).not.toHaveBeenCalled();
+    expect(jar.size).toBe(0);
   });
 
-  it("signs out of Supabase and goes to /sign-in", async () => {
-    auth.userId = SEED.people.sam;
-    await expect(signOut()).rejects.toThrow("redirect:/sign-in");
-    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  it("a right password whose code can't be sent says so (the person has shown they hold the account)", async () => {
+    rightPassword();
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 429, code: "over_email_send_rate_limit" } });
+    expect(await signInFor("sam@example.com")).toEqual({ ...codeStep(), error: copy.SEND_FAILED_COPY });
   });
 
-  it("reads Supabase's refusals without saying whether an email has an account", async () => {
-    const send = (error: { status: number; code?: string } | null) => {
-      auth.signInWithOtp.mockResolvedValueOnce({ error });
-      return sendSignInCode({ step: "email" }, form({ email: "who@example.com" }));
-    };
-    const sent = { step: "code", email: "who@example.com", sent: 1 };
-    // No account (422) and an account emailed too recently (only an account can be): both read as sent.
-    expect(await send({ status: 422, code: "otp_disabled" })).toEqual(sent);
-    expect(await send({ status: 429, code: "over_email_send_rate_limit" })).toEqual(sent);
-    // Refusals that say nothing about the email: too many requests from here, or Auth down. The email stays typed.
-    const failed = { step: "email", email: "who@example.com", error: copy.SEND_FAILED_COPY };
-    expect(await send({ status: 429, code: "over_request_rate_limit" })).toEqual(failed);
-    expect(await send({ status: 500 })).toEqual(failed);
-    expect(await sendSignInCode({ step: "email" }, form({ email: "who@" }))).toEqual({ step: "email", email: "who@", error: copy.EMAIL_COPY });
+  it("checks the email and that a password was typed before asking anyone", async () => {
+    expect(await signInFor("sam@")).toEqual({ step: "password", email: "sam@", error: copy.EMAIL_COPY });
+    expect(await signInFor("sam@example.com", "")).toEqual({ step: "password", email: "sam@example.com", error: copy.PASSWORD_MISSING_COPY });
+    expect(call.signInWithPassword).not.toHaveBeenCalled();
   });
+});
 
-  it("sends a new code to the same email, and says so", async () => {
-    const prev = { step: "code" as const, email: "sam@example.com", sent: 1 };
-    expect(await resendSignInCode(prev)).toEqual({ step: "code", email: "sam@example.com", sent: 2, notice: copy.NEW_CODE_COPY });
-    expect(auth.signInWithOtp).toHaveBeenLastCalledWith(expect.objectContaining({ email: "sam@example.com" }));
-    auth.signInWithOtp.mockResolvedValueOnce({ error: { status: 503 } });
-    expect(await resendSignInCode({ ...prev, notice: copy.NEW_CODE_COPY })).toEqual({ ...prev, notice: undefined, error: copy.SEND_FAILED_COPY });
-    await expect(resendSignInCode({ step: "email" })).rejects.toThrow("not-found");
+describe("signing in: the code step", () => {
+  async function passed(email = "sam@example.com") {
+    rightPassword();
+    await signInFor(email);
+    vi.clearAllMocks();
+  }
+
+  it("is refused without this browser's password step for that email, before any code is tried", async () => {
+    expect(await actions.verifySignInCode(codeStep(), form({ code: "123456" }))).toEqual({ step: "password", email: "sam@example.com", error: copy.SIGN_IN_EXPIRED_COPY });
+    await passed("dana@example.com");
+    expect(await actions.verifySignInCode(codeStep("sam@example.com"), form({ code: "123456" }))).toMatchObject({ step: "password", error: copy.SIGN_IN_EXPIRED_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
   });
 
   it("takes a 6 to 10 digit code, pasted with spaces or dashes; anything else is asked for again without a try", async () => {
-    const prev = { step: "code" as const, email: "sam@example.com", sent: 1 };
+    await passed();
     for (const code of ["12345", "12345678901", "12ab56", ""]) {
-      expect(await verifySignInCode(prev, form({ code }))).toMatchObject({ error: copy.CODE_FORMAT_COPY });
+      expect(await actions.verifySignInCode(codeStep(), form({ code }))).toMatchObject({ error: copy.CODE_FORMAT_COPY });
     }
-    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(call.verifyOtp).not.toHaveBeenCalled();
     for (const [code, token] of [
       ["123-456", "123456"],
       [" 1234 5678 ", "12345678"],
       ["1234567890", "1234567890"],
     ]) {
-      await verifySignInCode(prev, form({ code }));
-      expect(auth.verifyOtp).toHaveBeenLastCalledWith({ email: "sam@example.com", token, type: "email" });
+      await actions.verifySignInCode(codeStep(), form({ code }));
+      expect(call.verifyOtp).toHaveBeenLastCalledWith({ email: "sam@example.com", token, type: "email" });
     }
   });
 
-  it("a wrong or expired code reads the same for any email; too many tries says to wait", async () => {
-    const prev = { step: "code" as const, email: "unknown@example.com", sent: 1 };
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: { status: 403, code: "otp_expired" } });
-    expect(await verifySignInCode(prev, form({ code: "123456" }))).toEqual({ ...prev, notice: undefined, error: copy.BAD_CODE_COPY });
-    auth.verifyOtp.mockResolvedValueOnce({ data: { user: null }, error: { status: 429, code: "over_request_rate_limit" } });
-    expect(await verifySignInCode(prev, form({ code: "123456" }))).toEqual({ ...prev, notice: undefined, error: copy.TOO_MANY_TRIES_COPY });
+  it("a wrong or expired code says so; too many tries at Supabase says to wait", async () => {
+    await passed();
+    expect(await actions.verifySignInCode(codeStep(), form({ code: "123456" }))).toEqual({ ...codeStep(), notice: undefined, error: copy.BAD_CODE_COPY });
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: { status: 429, code: "over_request_rate_limit" } });
+    expect(await actions.verifySignInCode(codeStep(), form({ code: "123456" }))).toEqual({ ...codeStep(), notice: undefined, error: copy.TOO_MANY_COPY });
+    expect(browser.setSession).not.toHaveBeenCalled();
+  });
+
+  it("a right code makes the browser's session (only now), records the sign-in and goes to the app", async () => {
+    await passed();
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.sam) }, error: null });
+    await expect(actions.verifySignInCode(codeStep(), form({ code: "123 456" }))).rejects.toThrow("redirect:/");
+    expect(browser.setSession).toHaveBeenCalledWith({ access_token: `at-${SEED.people.sam}`, refresh_token: `rt-${SEED.people.sam}` });
+    expect(jar.has(PASSED)).toBe(false);
+    const last = await db!.asServer((q) => q.query<{ action: string; actor: string }>("select action, actor_id::text as actor from public.audit_events order by id desc limit 1"));
+    expect(last.rows[0]).toEqual({ action: "signed_in", actor: SEED.people.sam });
+  });
+
+  it("a right code for someone in no firm goes to /sign-in (its note)", async () => {
+    await passed("nobody@example.com");
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(NOBODY) }, error: null });
+    await expect(actions.verifySignInCode(codeStep("nobody@example.com"), form({ code: "654321" }))).rejects.toThrow("redirect:/sign-in");
+  });
+
+  it("sends a new code only after the password step, and says truly whether it went", async () => {
+    expect(await actions.resendSignInCode(codeStep())).toMatchObject({ step: "password", error: copy.SIGN_IN_EXPIRED_COPY });
+    await passed();
+    expect(await actions.resendSignInCode(codeStep())).toEqual({ ...codeStep(), sent: 2, notice: copy.NEW_CODE_COPY });
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 429, code: "over_email_send_rate_limit" } });
+    expect(await actions.resendSignInCode({ ...codeStep(), notice: copy.NEW_CODE_COPY })).toEqual({ ...codeStep(), notice: undefined, error: copy.SEND_FAILED_COPY });
+    await expect(actions.resendSignInCode({ step: "password" })).rejects.toThrow("not-found");
+  });
+});
+
+describe("Spector's attempt limits", () => {
+  it("per email: past the limit every email reads the same, and Supabase isn't asked", async () => {
+    const max = AUTH_LIMITS.password.email.max;
+    for (const email of ["sam@example.com", "unknown@example.com"]) {
+      for (let i = 0; i < max; i++) await signInFor(email, "wrong password here");
+    }
+    vi.clearAllMocks();
+    expect(await signInFor("sam@example.com")).toEqual({ step: "password", email: "sam@example.com", error: copy.TOO_MANY_COPY });
+    expect(await signInFor("unknown@example.com")).toEqual({ step: "password", email: "unknown@example.com", error: copy.TOO_MANY_COPY });
+    expect(call.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("per visitor address (Vercel's x-real-ip): one visitor can't spread guesses over many emails; another visitor still can sign in", async () => {
+    vi.stubEnv("VERCEL", "1");
+    requestHeaders.set("x-real-ip", "203.0.113.7");
+    const max = AUTH_LIMITS.password.ip.max;
+    for (let i = 0; i < max; i++) await signInFor(`guess${i}@example.com`, "wrong password here");
+    expect(await signInFor("another@example.com")).toMatchObject({ error: copy.TOO_MANY_COPY });
+    requestHeaders.set("x-real-ip", "198.51.100.9");
+    expect(await signInFor("another@example.com")).toMatchObject({ error: copy.WRONG_PASSWORD_COPY });
+  });
+
+  it("codes are limited too: past the limit no code is tried", async () => {
+    rightPassword();
+    await signInFor("sam@example.com");
+    for (let i = 0; i < AUTH_LIMITS.code.email.max; i++) await actions.verifySignInCode(codeStep(), form({ code: "111111" }));
+    call.verifyOtp.mockClear();
+    expect(await actions.verifySignInCode(codeStep(), form({ code: "222222" }))).toMatchObject({ error: copy.TOO_MANY_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("a store that can't be reached refuses the attempt (never lets it through)", async () => {
+    dbOn = false;
+    expect(await signInFor("sam@example.com")).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+    expect(call.signInWithPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("setting or resetting a password", () => {
+  const sendFor = (email: string) => actions.sendPasswordCode({ step: "email" }, form({ email }));
+  const withCode = (fields: Record<string, string>, email = "sam@example.com") => actions.setPasswordWithCode(codeStep(email), form(fields));
+  const NEW = "a long new pass phrase";
+
+  it("asks for a code without a password, and answers the same whatever Supabase says, after the minimum time", async () => {
+    AUTH_TIMING.sendMs = 40;
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 422, code: "otp_disabled" } }).mockResolvedValueOnce({ error: { status: 500 } });
+    for (const email of ["sam@example.com", "unknown@example.com", "broken@example.com"]) {
+      const start = Date.now();
+      expect(await sendFor(email)).toEqual(codeStep(email));
+      expect(Date.now() - start).toBeGreaterThanOrEqual(35);
+    }
+    expect(call.signInWithOtp).toHaveBeenCalledWith({ email: "sam@example.com", options: { shouldCreateUser: false } });
+    expect(call.signInWithPassword).not.toHaveBeenCalled();
+    expect(await sendFor("who@")).toEqual({ step: "email", email: "who@", error: copy.EMAIL_COPY });
+  });
+
+  it("a new code is confirmed without saying whether the email has an account", async () => {
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 422, code: "otp_disabled" } });
+    expect(await actions.resendPasswordCode(codeStep("unknown@example.com"))).toEqual({ ...codeStep("unknown@example.com"), sent: 2, notice: copy.RESET_NEW_CODE_COPY });
+  });
+
+  it("refuses a password under 12 or over 72 characters before the code is used", async () => {
+    expect(await withCode({ code: "123456", password: "short pass" })).toMatchObject({ error: copy.PASSWORD_SHORT_COPY });
+    expect(await withCode({ code: "123456", password: "x".repeat(73) })).toMatchObject({ error: copy.PASSWORD_LONG_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("a right code sets the password on the checked session, then signs the browser in", async () => {
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.priya) }, error: null });
+    await expect(withCode({ code: "123456", password: NEW }, "priya@example.com")).rejects.toThrow("redirect:/");
+    expect(call.updateUser).toHaveBeenCalledWith({ password: NEW });
+    expect(call.updateUser.mock.invocationCallOrder[0]!).toBeLessThan(browser.setSession.mock.invocationCallOrder[0]!);
+    expect(browser.setSession).toHaveBeenCalledWith({ access_token: `at-${SEED.people.priya}`, refresh_token: `rt-${SEED.people.priya}` });
+  });
+
+  it("a password Supabase refuses revokes the checked session and asks for a new code; nothing reaches the browser", async () => {
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.priya) }, error: null });
+    call.updateUser.mockResolvedValueOnce({ error: { status: 422, code: "weak_password" } });
+    expect(await withCode({ code: "123456", password: NEW })).toMatchObject({ error: copy.WEAK_PASSWORD_COPY });
+    expect(call.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(browser.setSession).not.toHaveBeenCalled();
+  });
+
+  it("the same password again still signs in; a wrong code changes nothing", async () => {
+    expect(await withCode({ code: "123456", password: NEW })).toMatchObject({ error: copy.BAD_CODE_COPY });
+    expect(call.updateUser).not.toHaveBeenCalled();
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.priya) }, error: null });
+    call.updateUser.mockResolvedValueOnce({ error: { status: 422, code: "same_password" } });
+    await expect(withCode({ code: "123456", password: NEW })).rejects.toThrow("redirect:/");
+  });
+});
+
+describe("signing out", () => {
+  it("signs out of Supabase and goes to /sign-in", async () => {
+    browser.userId = SEED.people.sam;
+    await expect(signOut()).rejects.toThrow("redirect:/sign-in");
+    expect(browser.signOut).toHaveBeenCalledTimes(1);
   });
 });

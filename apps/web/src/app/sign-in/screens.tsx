@@ -2,6 +2,7 @@ import { listSeedMembers, type MemberRow } from "@spector/db";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
 import { ACCESS_COPY } from "@/components/shell/account-copy";
@@ -10,8 +11,9 @@ import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { signOut } from "./actions";
-import { EmailCodeForm } from "./email-code-form";
-import { LINK_FAILED_COPY } from "./sign-in-copy";
+import { PasswordForm } from "./password-form";
+import { SignInForm } from "./sign-in-form";
+import { LINK_RETIRED_COPY } from "./sign-in-copy";
 import { SignInList } from "./sign-in-list";
 
 /*
@@ -22,9 +24,9 @@ import { SignInList } from "./sign-in-list";
  */
 
 /**
- * /sign-in's content. With the hosted database, real sign-in: the email-code form; a member goes to the app; a
- * signed-in person with no firm sees only the note to ask their firm's owner. Otherwise not found unless local
- * sign-in is allowed here.
+ * /sign-in's content. With the hosted database, real sign-in: email and password, then an emailed code; a member goes
+ * to the app; a signed-in person with no firm sees only the note to ask their firm's owner. Otherwise not found unless
+ * local sign-in is allowed here.
  */
 export async function SignInGate({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const env = process.env;
@@ -32,7 +34,7 @@ export async function SignInGate({ searchParams }: { searchParams?: Promise<Reco
     const state = await signedIn(env);
     if (state.kind === "member") redirect("/");
     if (state.kind === "no-firm") return <NoFirmScreen />;
-    return <RealSignInScreen linkFailed={(await searchParams)?.link === "failed"} />;
+    return <RealSignInScreen linkRetired={(await searchParams)?.link !== undefined} />;
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   const db = await localDbFromEnv(env);
@@ -111,23 +113,50 @@ export function SignInScreen({ members }: { members: MemberRow[] }) {
   );
 }
 
-/** Real sign-in: an emailed code or link. Accounts are made by the firm's owner or an admin, never here. */
-export function RealSignInScreen({ linkFailed = false }: { linkFailed?: boolean }) {
+/**
+ * Real sign-in: email and password, then an emailed code. Accounts are made by the firm's owner or an admin, never
+ * here. `linkRetired`: arrived from an old emailed sign-in link (/auth/confirm), which no longer signs anyone in.
+ */
+export function RealSignInScreen({ linkRetired = false }: { linkRetired?: boolean }) {
   return (
     <AuthCard title="Sign in to Spector">
-      {linkFailed ? (
-        <p role="alert" className="rounded-control border border-border bg-muted px-3 py-2 text-small">
-          {LINK_FAILED_COPY}
+      {linkRetired ? (
+        <p role="status" className="rounded-control border border-border bg-muted px-3 py-2 text-small">
+          {LINK_RETIRED_COPY}
         </p>
       ) : null}
-      <EmailCodeForm />
-      <div className="flex flex-col gap-2 border-t border-border pt-4 text-small text-muted-foreground">
-        <p>{ACCESS_COPY}</p>
-        <Link href="/" className={LINK}>
-          Back to Spector
-        </Link>
-      </div>
+      <SignInForm />
+      <AccessFoot />
     </AuthCard>
+  );
+}
+
+/** /sign-in/password's content: with real sign-in only (local testing has no passwords). Request-time, like /sign-in. */
+export async function PasswordGate() {
+  await connection();
+  if (!supabaseAuthOn(process.env)) notFound();
+  return <PasswordScreen />;
+}
+
+/** Set or reset a password: also how a new member sets their first one. */
+export function PasswordScreen() {
+  return (
+    <AuthCard title="Set or reset your password">
+      <PasswordForm />
+      <AccessFoot />
+    </AuthCard>
+  );
+}
+
+/** Under both real forms: how to get an account, and the way back to the free dashboard. */
+function AccessFoot() {
+  return (
+    <div className="flex flex-col gap-2 border-t border-border pt-4 text-small text-muted-foreground">
+      <p>{ACCESS_COPY}</p>
+      <Link href="/" className={LINK}>
+        Back to Spector
+      </Link>
+    </div>
   );
 }
 

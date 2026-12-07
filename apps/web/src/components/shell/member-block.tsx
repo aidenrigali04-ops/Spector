@@ -29,14 +29,15 @@ const ROLE_LABELS: Record<FirmRole, string> = {
   staff: "Staff",
 };
 
-const MemberContext = createContext<{ member: MemberSummary | null; signUp: boolean }>({ member: null, signUp: true });
+const MemberContext = createContext<{ member: MemberSummary | null; signUp: boolean }>({ member: null, signUp: false });
 
 /**
  * Puts the signed-in person in reach of the sidebar. The page sets it from `requireMember()`. `signUp` says
- * whether "Create account" may be offered: only with local testing's sign-in; with real sign-in there is no open
- * sign-up (a firm's owner or an admin adds people), so the server passes false.
+ * whether "Create account" may be offered: only with local testing's sign-in, which opts in (`signUpOn(env)`). Off by
+ * default, here and with no provider at all: with real sign-in there is no open sign-up (a firm's owner or an admin
+ * adds people) and /sign-up is not found, so a page that forgets to say never links to it.
  */
-export function MemberProvider({ member, signUp = true, children }: { member: MemberSummary | null; signUp?: boolean; children: ReactNode }) {
+export function MemberProvider({ member, signUp = false, children }: { member: MemberSummary | null; signUp?: boolean; children: ReactNode }) {
   return <MemberContext.Provider value={{ member, signUp }}>{children}</MemberContext.Provider>;
 }
 
