@@ -5,7 +5,7 @@ import { AnthropicModel, FIXED_ROLES, SpendLedger } from "@spector/brain";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { FixtureFetch, loadFixtureStore } from "./fixture-fetch";
-import { casesHash, collectIssues, meteredModel, observedVerify, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, writeAtomic, type RecordedCall } from "./run-store";
+import { casesHash, collectIssues, MAX_RATE_LIMIT_WAITS, meteredModel, observedVerify, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, writeAtomic, type RecordedCall } from "./run-store";
 import { existsSync, readdirSync } from "node:fs";
 import type { CaseRecord } from "./live-report";
 
@@ -152,7 +152,8 @@ describe("outage notes", () => {
       if (url.endsWith("/gone")) throw new TypeError("fetch failed");
       return Response.json({});
     }) as typeof fetch;
-    const rec = new SourceRecorder(dir, live);
+    const slept: number[] = [];
+    const rec = new SourceRecorder(dir, live, { sleep: async (ms) => void slept.push(ms) });
     const { issues } = await collectIssues(async () => {
       await rec.fetch("https://x/ok");
       await rec.fetch("https://x/down");
@@ -165,6 +166,28 @@ describe("outage notes", () => {
       { text: "a source did not answer", transient: true },
     ]);
     expect((await collectIssues(async () => rec.fetch("https://x/ok"))).issues).toEqual([]);
+    // The limit that was noted outlasted every wait.
+    expect(slept.length).toBeGreaterThanOrEqual(MAX_RATE_LIMIT_WAITS);
+  });
+
+  it("waits out a source's rate limit and asks again: a limit that clears is not held against the case", async () => {
+    const dir = `${mkdtempSync(join(tmpdir(), "spector-wait-"))}/`;
+    let calls = 0;
+    const live = (async () => {
+      calls += 1;
+      if (calls === 1) return Response.json({ error_message: "Too many requests", wait_until: new Date(Date.now() + 30_000).toISOString() }, { status: 429 });
+      return Response.json({ ok: true });
+    }) as typeof fetch;
+    const slept: number[] = [];
+    const rec = new SourceRecorder(dir, live, { sleep: async (ms) => void slept.push(ms) });
+    const { value, issues } = await collectIssues(async () => rec.fetch("https://y/lookup"));
+    expect(value.status).toBe(200);
+    expect(issues).toEqual([]);
+    expect(calls).toBe(2);
+    // It waited for the time the source named (30s plus a second), not a guess.
+    expect(slept).toHaveLength(1);
+    expect(slept[0]).toBeGreaterThan(29_000);
+    expect(slept[0]).toBeLessThanOrEqual(31_000);
   });
 
   it("notes a model or reader failure, but not a spend refusal (a cap stop is handled apart)", async () => {

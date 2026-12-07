@@ -313,14 +313,48 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
  * gzipped body, citation lookups as per-citation hits. Credentials travel in headers and are never recorded.
  * `flush` writes the manifest and the lookup map; call it after each case.
  */
+/** How many times one request waits out a rate limit before the limit is noted against its case. */
+export const MAX_RATE_LIMIT_WAITS = 3;
+const DEFAULT_RATE_LIMIT_WAIT_MS = 60_000;
+const MAX_RATE_LIMIT_WAIT_MS = 120_000;
+
+/**
+ * How long a 429 asks the run to wait: a `wait_until` time in a JSON body (CourtListener; its docs spell it
+ * `wait_util`), else a Retry-After header, else a minute. One second is added, and the wait is capped.
+ */
+async function rateLimitWaitMs(res: Response): Promise<number> {
+  let until = Number.NaN;
+  try {
+    const body = (await res.clone().json()) as Record<string, unknown> | null;
+    const raw = body?.wait_until ?? body?.wait_util;
+    if (typeof raw === "string") until = Date.parse(raw);
+  } catch {
+    // Not JSON: fall through to the header.
+  }
+  if (!Number.isFinite(until)) {
+    const header = res.headers.get("retry-after");
+    const seconds = header === null ? Number.NaN : Number(header);
+    if (Number.isFinite(seconds)) until = Date.now() + seconds * 1000;
+    else if (header) until = Date.parse(header);
+  }
+  const ms = Number.isFinite(until) ? until - Date.now() + 1000 : DEFAULT_RATE_LIMIT_WAIT_MS;
+  return Math.min(Math.max(ms, 1000), MAX_RATE_LIMIT_WAIT_MS);
+}
+
 export class SourceRecorder {
   readonly #responses: FixtureManifest["responses"];
   readonly #lookup: Record<string, RawLookupHit>;
 
+  /** Per host: the time before which a rate-limited source asked not to be called again. */
+  readonly #blockedUntil = new Map<string, number>();
+  readonly #sleep: (ms: number) => Promise<void>;
+
   constructor(
     private readonly dir: string,
     private readonly inner: typeof fetch,
+    opts: { sleep?: (ms: number) => Promise<void> } = {},
   ) {
+    this.#sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     mkdirSync(join(dir, "bodies"), { recursive: true });
     const manifest = existsSync(`${dir}manifest.json`)
       ? (JSON.parse(readFileSync(`${dir}manifest.json`, "utf8")) as FixtureManifest)
@@ -332,16 +366,28 @@ export class SourceRecorder {
   }
 
   readonly fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    let res: Response;
-    try {
-      res = await this.inner(input, init);
-    } catch (err) {
-      noteIssue("a source did not answer");
-      throw err;
-    }
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const host = hostOf(url);
+    // A source's rate limit is a wait, not an answer: a paid case must not be thrown away (or scored on a
+    // degraded look-up) because the run asked too fast. Every request to a limited host waits for the time the
+    // source names, then asks again; only a limit that outlasts the waits is noted against the case.
+    let res: Response;
+    for (let waits = 0; ; waits++) {
+      const blocked = (this.#blockedUntil.get(host) ?? 0) - Date.now();
+      if (blocked > 0) await this.#sleep(blocked);
+      try {
+        res = await this.inner(input instanceof Request ? input.clone() : input, init);
+      } catch (err) {
+        noteIssue("a source did not answer");
+        throw err;
+      }
+      if (res.status !== 429 || waits >= MAX_RATE_LIMIT_WAITS) break;
+      const waitMs = await rateLimitWaitMs(res);
+      this.#blockedUntil.set(host, Math.max(this.#blockedUntil.get(host) ?? 0, Date.now() + waitMs));
+      console.log(`  ${host} is limiting requests: waiting ${Math.ceil(waitMs / 1000)}s, then asking again.`);
+    }
     // The host says which source to wait for; it is a public legal source, never a secret.
-    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429, ${hostOf(url)})`);
+    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429, ${host})`);
     else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const method = (init?.method ?? "GET").toUpperCase();
     try {
