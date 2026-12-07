@@ -16,11 +16,15 @@ describe("stopCheck", () => {
   ];
 
   /** A world holding run `wrun_1` in `status`; `cancel` moves a live run to cancelled, as the SDK does. */
-  function world(status: string | null, opts: { cancelFails?: boolean; cancelledStatus?: string } = {}) {
+  function world(
+    status: string | null,
+    opts: { cancelFails?: boolean; cancelledStatus?: string; events?: RunEvent[]; completedAt?: Date | undefined } = {},
+  ) {
     const state = { status, cancels: [] as Array<[string, string]> };
     const runs = {
+      completedAt: async () => opts.completedAt,
       status: async () => state.status,
-      events: async () => (state.status === null ? null : evs()),
+      events: async () => (state.status === null ? null : (opts.events ?? evs())),
       cancel: async (id: string, reason: string) => {
         state.cancels.push([id, reason]);
         if (opts.cancelFails) throw new Error("the world is down");
@@ -119,6 +123,46 @@ describe("stopCheck", () => {
     };
     expect(await stopCheck("wrun_1", { store, runs, now: NOW })).toBe("stopped");
     expect((await store.get("wrun_1"))?.state).toBe("stopped");
+  });
+
+  const at = (e: RunEvent, seq: number) => ({ ...e, seq });
+  const terminal = (type: "run_completed" | "run_failed"): RunEvent =>
+    RunEvent.parse(
+      type === "run_completed"
+        ? { runId: "wrun_1", seq: 2, at: "2026-12-06T10:00:09.000Z", type, durationMs: 9 }
+        : { runId: "wrun_1", seq: 2, at: "2026-12-06T10:00:09.000Z", type, error: "Something went wrong. Please try again." },
+    );
+
+  it("a run whose events already hold run_completed is settled finished, not stopped, and is not cancelled", async () => {
+    const { state, runs } = world("running", { events: [...evs(), terminal("run_completed")] });
+    const store = await seeded();
+    expect(await stopCheck("wrun_1", { store, runs, now: NOW })).toBe("finished");
+    expect(state.cancels).toEqual([]);
+    expect(await store.get("wrun_1")).toMatchObject({ state: "finished", finishedAt: "2026-12-06T10:00:09.000Z" });
+  });
+
+  it("a run whose events already hold run_failed is settled not finished, and is not cancelled", async () => {
+    const { state, runs } = world("running", { events: [...evs(), terminal("run_failed")] });
+    const store = await seeded();
+    expect(await stopCheck("wrun_1", { store, runs, now: NOW })).toBe("finished");
+    expect(state.cancels).toEqual([]);
+    expect((await store.get("wrun_1"))?.state).toBe("not_finished");
+  });
+
+  it("the stopped row's finishedAt is the run's completedAt, the time run_stopped carries", async () => {
+    const completedAt = new Date("2026-12-06T10:05:00.000Z");
+    const { runs } = world("running", { completedAt });
+    const store = await seeded();
+    expect(await stopCheck("wrun_1", { store, runs, now: NOW })).toBe("stopped");
+    expect(await store.get("wrun_1")).toMatchObject({ state: "stopped", finishedAt: "2026-12-06T10:05:00.000Z" });
+  });
+
+  it("with no completedAt the stopped row is dated by the last event, as before", async () => {
+    const { runs } = world("running", { completedAt: undefined });
+    const store = await seeded();
+    await stopCheck("wrun_1", { store, runs, now: NOW });
+    expect((await store.get("wrun_1"))?.finishedAt).toBe("2026-12-06T10:00:01.000Z");
+    void at;
   });
 
   it("has the agreed copy", () => {

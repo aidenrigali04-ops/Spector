@@ -8,6 +8,8 @@ import { STOP_REASON } from "@/lib/checks-server";
 /** What stopping a check asks of the world: the run lookups `reconcile` uses, and cancelling a run. */
 export interface StopRuns extends RunLookup {
   cancel(id: string, reason: string): Promise<void>;
+  /** When the run ended (read after the cancel); the stopped row and the stream's `run_stopped` carry this time. */
+  completedAt?(id: string): Promise<Date | undefined>;
 }
 
 export interface StopDeps {
@@ -22,7 +24,9 @@ const ENDED = new Set(["completed", "failed", "cancelled"]);
 
 /**
  * Stops one running check: cancels its run once, then settles its history row as stopped (counted as if a
- * `run_stopped` came after the last event, never as failed).
+ * `run_stopped` came after the last event, never as failed), dated by the run's completion time. Cancelling
+ * also stops new work: the steps ask the run's status before each citation and model call (`deps.stopped`).
+ * A run whose events already hold `run_completed` or `run_failed` is settled as that and not cancelled.
  * - `not_found`: no such check, one the viewer can't see, or a run the world doesn't have. Nothing is cancelled.
  * - `finished`: the check had already ended (finished, stopped or not finished), or its run ended while the
  *   cancel was going in. Nothing more is cancelled.
@@ -39,6 +43,16 @@ export async function stopCheck(id: string, deps: StopDeps): Promise<"stopped" |
   if (record.state !== "running") return "finished";
   if ((await runs.status(id)) === null) return "not_found";
 
+  // A run that has already written its own last event is finishing by itself: it is settled as that, never
+  // as stopped, and is not cancelled.
+  const written = (await runs.events(id).catch(() => null)) ?? [];
+  const ended = written.find((e) => e.type === "run_completed" || e.type === "run_failed");
+  if (ended) {
+    const settlement = settlementFrom(ended.type === "run_completed" ? "completed" : "failed", written, now);
+    if (settlement) await store.settle(id, settlement).catch(() => false);
+    return "finished";
+  }
+
   try {
     await runs.cancel(id, STOP_REASON);
   } catch (err) {
@@ -52,8 +66,9 @@ export async function stopCheck(id: string, deps: StopDeps): Promise<"stopped" |
   }
 
   try {
-    const events = (await runs.events(id).catch(() => null)) ?? [];
-    const settlement = settlementFrom("cancelled", events, now);
+    const events = (await runs.events(id).catch(() => null)) ?? written;
+    const completed = await runs.completedAt?.(id).catch(() => undefined);
+    const settlement = settlementFrom("cancelled", events, now, completed?.toISOString());
     if (settlement) await store.settle(id, settlement);
   } catch {
     // The run is cancelled; reading the check settles it later.
@@ -66,5 +81,8 @@ export const workflowStopRuns: StopRuns = {
   ...workflowRuns,
   async cancel(id, reason) {
     await getRun(id).cancel({ cancelReason: reason });
+  },
+  async completedAt(id) {
+    return await getRun(id).completedAt;
   },
 };

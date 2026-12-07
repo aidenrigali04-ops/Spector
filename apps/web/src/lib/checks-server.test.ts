@@ -572,6 +572,20 @@ describe("a cancelled run's stream", () => {
     expect(dataOf(out[1]!).at).toBe("2026-12-06T10:00:00.000Z");
   });
 
+  it("a resume past the stop's seq answers 204 however the stop is dated or the run's events were written", async () => {
+    // No completedAt, a completedAt that throws, no events at all, and a resume far past the end.
+    const variants = [
+      { completedAt: async () => undefined, items: [batch(ev(0), ev(1))], from: 2 + 1 },
+      { completedAt: async () => Promise.reject(new Error("world")), items: [batch(ev(0), ev(1))], from: 3 },
+      { completedAt: async () => new Date(AT), items: [] as string[], from: 1 },
+      { completedAt: async () => new Date(AT), items: [batch(ev(0))], from: 50 },
+    ];
+    for (const v of variants) {
+      const res = await streamResponse({ ...base, completedAt: v.completedAt, from: v.from, open: () => open(v.items, v.items.length - 1) });
+      expect(res.status).toBe(204);
+    }
+  });
+
   it("a run that already wrote its own terminal event gets no run_stopped after it", async () => {
     const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1, "run_completed"))]) }));
     expect(seqsOf(out)).toEqual([0, 1]);

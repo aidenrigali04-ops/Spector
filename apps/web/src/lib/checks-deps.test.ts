@@ -1,9 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "@/workflows/orchestrate";
 
+const statuses = new Map<string, string | Error>();
+vi.mock("workflow/api", () => ({
+  getRun: (id: string) => ({
+    get status() {
+      const s = statuses.get(id);
+      return s instanceof Error ? Promise.reject(s) : Promise.resolve(s ?? "running");
+    },
+  }),
+}));
+
 const { citeCheckDeps, fixtureDelayMs } = await import("./checks-deps");
 
-const ctx = { spectorModel: "auto", maxCitations: 10, treatmentWaitCapSeconds: 0, today: "2026-12-06" } as unknown as RunContext;
+const ctx = { runId: "wrun_1", spectorModel: "auto", maxCitations: 10, treatmentWaitCapSeconds: 0, today: "2026-12-06" } as unknown as RunContext;
 const FIXTURE = { SPECTOR_FIXTURE_MODE: "true", SPECTOR_VERIFY_URL: "http://127.0.0.1:8787" };
 const LIVE = {
   SPECTOR_VERIFY_URL: "http://127.0.0.1:8787",
@@ -45,5 +55,25 @@ describe("SPECTOR_FIXTURE_DELAY_MS", () => {
     vi.useFakeTimers();
     const deps = await citeCheckDeps(ctx, { ...LIVE, SPECTOR_FIXTURE_DELAY_MS: "5000" });
     expect(deps.today).toBe("2026-12-06");
+  });
+});
+
+describe("a stopped check starts no new work", () => {
+  it("deps.stopped is true once the run is cancelled, in fixture mode and live", async () => {
+    for (const env of [FIXTURE, LIVE]) {
+      const deps = await citeCheckDeps(ctx, { ...env });
+      statuses.set("wrun_1", "running");
+      expect(await deps.stopped!()).toBe(false);
+      statuses.set("wrun_1", "cancelled");
+      expect(await deps.stopped!()).toBe(true);
+    }
+  });
+
+  it("is false for a finished run, and when the run can't be read (a read error is never a stop)", async () => {
+    const deps = await citeCheckDeps(ctx, { ...FIXTURE });
+    statuses.set("wrun_1", "completed");
+    expect(await deps.stopped!()).toBe(false);
+    statuses.set("wrun_1", new Error("world down"));
+    expect(await deps.stopped!()).toBe(false);
   });
 });

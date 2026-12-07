@@ -676,7 +676,8 @@ describe("stopping a check", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ state: "stopped" });
     expect(cancels).toEqual([{ id: "wrun_1", options: { cancelReason: "Stopped in Spector" } }]);
-    expect(await store.get("wrun_1")).toMatchObject({ state: "stopped" });
+    // Dated by the run's completedAt, the time its stream's run_stopped carries.
+    expect(await store.get("wrun_1")).toMatchObject({ state: "stopped", finishedAt: "2026-12-06T10:05:00.000Z" });
     expect(((await (await one("wrun_1")).json()) as { check: { state: string } }).check.state).toBe("stopped");
   });
 
