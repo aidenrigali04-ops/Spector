@@ -61,7 +61,7 @@ const { ActivityList } = await import("./activity-list");
 const { TeamPanel } = await import("./team-panel");
 const { personName } = await import("./person-name");
 const { MattersScreen, MatterScreen, NewMatterScreen, MattersLoading, MatterLoading, MatterNotFound } = await import("./matter-screens");
-const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/matters/actions");
+const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/(classic)/matters/actions");
 
 beforeEach(() => {
   me = DANA;
@@ -415,7 +415,7 @@ describe("walls on every surface", () => {
 
   it("a matter for a client the attorney can't read answers exactly like a missing client", async () => {
     me = DANA;
-    const { createClientAction } = await import("@/app/clients/actions");
+    const { createClientAction } = await import("@/app/(classic)/clients/actions");
     const data = new FormData();
     data.set("name", "Northgate Salvage Ltd.");
     data.set("kind", "organization");

@@ -1,6 +1,6 @@
 "use client";
 
-import { fileCheckAction, filingTargets } from "@/app/checks/actions";
+import { fileCheckAction, filingTargets } from "@/app/(classic)/checks/actions";
 import { Button } from "@/components/ui-classic/button";
 import {
   Dialog,

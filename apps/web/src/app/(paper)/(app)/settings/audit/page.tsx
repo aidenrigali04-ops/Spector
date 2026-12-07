@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { EmptyState, TBody, TD, TH, THead, Table } from "@/components/ui";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, rows } from "@/server/sql";
 import { administers, getViewer } from "@/server/viewer";
 import { SettingsHeader, TableSkeleton, formatWhen } from "../settings-ui";
 
@@ -25,26 +25,26 @@ export default function AuditLogPage() {
 async function AuditLog() {
   const viewer = await getViewer();
   const admin = administers(viewer.role);
-  const supabase = await createSupabase();
-  const events = await supabase
-    .from("audit_events")
-    .select("id, created_at, actor_label, actor_email, action, summary, ip")
-    .eq("workspace_id", viewer.firm.id)
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(200);
-  if (events.error) throw events.error;
+  // Members read their own entries and those about records they can read; owners and admins the firm's.
+  const events = await asViewer((q) =>
+    rows<{ id: number; at: string; actor_label: string | null; action: string; summary: string | null }>(
+      q,
+      `select id, at, actor_label, action, summary from public.audit_events
+       where workspace_id = $1 order by at desc, id desc limit 200`,
+      [viewer.firm.id],
+    ),
+  );
 
   return (
     <>
       <SettingsHeader title="Audit log">
         {admin
-          ? "Who did what at the firm, and when: sign-ins, members and roles, AI runs, filed email. Nobody can edit or delete an entry."
+          ? "Who did what at the firm, and when: sign-ins, members and roles, clients and matters, walls, filed email. Nobody can edit or delete an entry."
           : "What you've done at the firm, and when. Nobody can edit or delete an entry."}
       </SettingsHeader>
-      {events.data.length === 0 ? (
+      {events.length === 0 ? (
         <div className="rounded-lg border border-line bg-card">
-          <EmptyState title="Nothing logged yet">Sign-ins, changes and AI runs show up here as they happen.</EmptyState>
+          <EmptyState title="Nothing logged yet">Sign-ins and changes show up here as they happen.</EmptyState>
         </div>
       ) : (
         <div className="rounded-lg border border-line bg-card">
@@ -54,21 +54,19 @@ async function AuditLog() {
                 <TH>When</TH>
                 <TH>Who</TH>
                 <TH>What happened</TH>
-                <TH>From</TH>
               </tr>
             </THead>
             <TBody>
-              {events.data.map((e) => (
+              {events.map((e) => (
                 <tr key={e.id}>
-                  <TD className="whitespace-nowrap text-ink-2">{formatWhen(e.created_at, viewer.firm.timezone)}</TD>
+                  <TD className="whitespace-nowrap text-ink-2">{formatWhen(e.at, viewer.firm.timezone)}</TD>
                   <TD className="whitespace-nowrap">
-                    <span title={e.actor_email ?? undefined}>{e.actor_label}</span>
+                    {e.actor_label ?? "Former member"}
                   </TD>
                   <TD>
                     <span className="text-ink">{e.summary}</span>
                     <span className="ml-2 font-mono text-xs text-muted">{e.action}</span>
                   </TD>
-                  <TD className="whitespace-nowrap text-ink-2">{typeof e.ip === "string" ? e.ip : "—"}</TD>
                 </tr>
               ))}
             </TBody>

@@ -1,9 +1,10 @@
 import "server-only";
 import { parseMatterQuery, type MatterQuery, type RequirableProperty } from "@spector/core";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import type { Queryable } from "@spector/db";
+import { asViewer, row as oneRow, rows } from "@/server/sql";
 import type { StageKind } from "./matter-record";
 import { matterFacets, narrowMatters, type PipelineChoice } from "./matters";
+import { UUID } from "./timeline";
 
 /*
  * Matters as HubSpot's deals board: a column for each stage of one pipeline, with how many matters
@@ -124,37 +125,48 @@ const toStage = (s: StageRow): BoardStage => ({
  * where nothing waits, the latest to open or close comes first.
  */
 async function columnCards(query: MatterQuery, stage: BoardStage, kind: "intake" | "work", offset: number) {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const entered = kind === "work" ? "work_entered_at" : "intake_entered_at";
-  let q = narrowMatters(supabase.from("matter_index").select(CARD_COLUMNS, { count: "exact" }), query, viewer);
-  q = kind === "work" ? q.eq("work_stage_id", stage.id) : q.eq("intake_stage_id", stage.id);
-  const { data, count, error } = await q
-    .order(entered, { ascending: stage.kind === "active" })
-    .order("number", { ascending: true })
-    .order("id", { ascending: true })
-    .range(offset, offset + BOARD_PAGE - 1);
-  // Past the end of a column that shrank meanwhile: nothing more to show.
-  if (error?.code === "PGRST103") return { cards: [], count: count ?? 0 };
-  if (error) throw error;
-  return { cards: (data as CardRow[]).map((r) => toCard(r, kind)), count: count ?? 0 };
+  return asViewer(async (q, viewer) => {
+    const entered = kind === "work" ? "work_entered_at" : "intake_entered_at";
+    const where = narrowMatters(query, viewer);
+    where.and(`${kind === "work" ? "work_stage_id" : "intake_stage_id"} = ${where.p(stage.id)}`);
+    const got = await rows<CardRow & { total_count: number }>(
+      q,
+      `select ${CARD_COLUMNS}, count(*) over () as total_count from public.matter_index ${where}
+       order by ${entered} ${stage.kind === "active" ? "asc" : "desc"}, number asc, id asc
+       limit ${BOARD_PAGE} offset ${where.p(offset)}`,
+      where.params,
+    );
+    // Past the end of a column that shrank meanwhile: nothing more to show, and the count comes from a count.
+    const count = got.length ? Number(got[0]!.total_count) : offset > 0 ? await countOfColumn(q, query, viewer, kind, stage.id) : 0;
+    return { cards: got.map((r) => toCard(r, kind)), count };
+  });
+}
+
+async function countOfColumn(
+  q: Queryable,
+  query: MatterQuery,
+  viewer: { id: string; firm: { id: string } },
+  kind: "intake" | "work",
+  stageId: string,
+): Promise<number> {
+  const where = narrowMatters(query, viewer);
+  where.and(`${kind === "work" ? "work_stage_id" : "intake_stage_id"} = ${where.p(stageId)}`);
+  const r = await q.query<{ n: number }>(`select count(*)::int as n from public.matter_index ${where}`, where.params);
+  return r.rows[0]?.n ?? 0;
 }
 
 /** The board for the address: its pipeline (Intake unless a practice area's is asked for), and each stage's column. */
 export async function getBoard(query: MatterQuery): Promise<Board> {
-  const [{ pipelines }, supabase] = await Promise.all([matterFacets(), createSupabase()]);
+  const { pipelines } = await matterFacets();
   const intake = pipelines.find((p) => p.kind === "intake");
   if (!intake) throw new Error("The firm has no intake pipeline.");
   const pipeline = pipelines.find((p) => p.id === query.pipeline) ?? intake;
 
-  const stages = await supabase
-    .from("pipeline_stages")
-    .select("id, name, kind, stalled_after_days, required")
-    .eq("pipeline_id", pipeline.id)
-    .order("position");
-  if (stages.error) throw stages.error;
-
+  const stages = await asViewer((q) =>
+    rows<StageRow>(q, "select id, name, kind, stalled_after_days, required from public.pipeline_stages where pipeline_id = $1 order by position", [pipeline.id]),
+  );
   const columns = await Promise.all(
-    (stages.data as StageRow[]).map(async (row) => {
+    stages.map(async (row) => {
       const stage = toStage(row);
       const { cards, count } = await columnCards(query, stage, pipeline.kind, 0);
       return { stage, count, cards };
@@ -168,15 +180,17 @@ export async function getBoard(query: MatterQuery): Promise<Board> {
  * address's query string). Null when the stage isn't one the reader can see.
  */
 export async function moreColumnCards(search: string, stageId: string, offset: number): Promise<{ cards: Card[]; count: number } | null> {
+  if (!UUID.test(stageId)) return null;
   const query = parseMatterQuery(new URLSearchParams(search));
-  const supabase = await createSupabase();
-  const { data, error } = await supabase
-    .from("pipeline_stages")
-    .select("id, name, kind, stalled_after_days, required, pipelines!inner(kind)")
-    .eq("id", stageId)
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return null;
-  const { pipelines, ...row } = data as StageRow & { pipelines: { kind: "intake" | "work" } };
-  return columnCards(query, toStage(row), pipelines.kind, offset);
+  const found = await asViewer((q) =>
+    oneRow<StageRow & { pipeline_kind: "intake" | "work" }>(
+      q,
+      `select s.id, s.name, s.kind, s.stalled_after_days, s.required, p.kind as pipeline_kind
+       from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id where s.id = $1`,
+      [stageId],
+    ),
+  );
+  if (!found) return null;
+  const { pipeline_kind, ...row } = found;
+  return columnCards(query, toStage(row), pipeline_kind, offset);
 }

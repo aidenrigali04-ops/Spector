@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthPage, SignUpGate } from "@/app/sign-in/screens";
+import { AuthPage, SignUpGate } from "@/app/(classic)/sign-in/screens";
 
 export const metadata: Metadata = { title: "Create account" };
 

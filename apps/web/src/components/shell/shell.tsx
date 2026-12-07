@@ -113,6 +113,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     (text = "", refs: ContextRef[] = []) => {
       setSeed({ text, refs, key: Date.now() });
       setDrawer(false);
+      // Chat is the chat screen's own frame (a separate root layout): Next loads it in full, and the seed doesn't cross it.
       if (window.location.pathname !== "/") router.push("/");
       requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
     },

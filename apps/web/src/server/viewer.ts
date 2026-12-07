@@ -1,11 +1,9 @@
 import "server-only";
-import type { Enums } from "@spector/db";
-import { redirect } from "next/navigation";
 import { cache } from "react";
-import { isSignedIn } from "@/lib/dev-sign-in";
-import { createSupabase } from "./supabase";
+import { firmDbFromEnv } from "@/lib/db";
+import { requireMember } from "@/lib/member";
 
-export type FirmRole = Enums<"member_role">;
+export type FirmRole = "owner" | "admin" | "member" | "attorney" | "paralegal" | "staff" | "billing";
 
 /** The signed-in person and the firm they're working in: what every signed-in screen may show. */
 export interface Viewer {
@@ -25,53 +23,49 @@ export interface Viewer {
 export const ROLE_LABELS: Record<FirmRole, string> = {
   owner: "Owner",
   admin: "Admin",
+  member: "Member",
   attorney: "Attorney",
   paralegal: "Paralegal",
   staff: "Staff",
   billing: "Billing",
 };
 
-/** Owners and admins run the firm's settings and read its whole audit and AI work logs. */
+/** Owners and admins run the firm's settings and read its whole audit log. */
 export const administers = (role: FirmRole) => role === "owner" || role === "admin";
 
 /**
- * The signed-in person, checked: a verified session at the second factor (aal2), and a firm to
- * work in. Anyone else goes to sign-in. One read per request, however many components ask.
+ * The signed-in person at their firm (the app's sign-in: email, password and an emailed code; or "Sign in as" in
+ * local development). Anyone else goes to sign-in. One read per request, however many components ask.
  */
 export const getViewer = cache(async (): Promise<Viewer> => {
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  // Both factors, or the first alone when local development skips signing in (lib/dev-sign-in.ts).
-  if (error || !claims || !isSignedIn(claims.aal)) redirect("/sign-in");
-  const userId = claims.sub;
-
-  const [profile, memberships] = await Promise.all([
-    supabase.from("profiles").select("display_name, email, title").eq("id", userId).maybeSingle(),
-    supabase
-      .from("workspace_members")
-      .select("role, created_at, workspace:workspaces!inner(id, name, kind, timezone)")
-      .eq("user_id", userId)
-      .order("created_at", { ascending: true }),
-  ]);
-  if (profile.error) throw profile.error;
-  if (memberships.error) throw memberships.error;
-
-  // The oldest firm membership is the current firm until the switcher can change it (Phase 1).
-  const firm = memberships.data.find((m) => m.workspace.kind === "org");
-  if (!firm) redirect("/no-firm");
-
-  const email = profile.data?.email ?? (typeof claims.email === "string" ? claims.email : "");
+  const member = await requireMember();
+  const db = await firmDbFromEnv();
+  if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
+  const { title, timezone, others } = await db.asMember(member.userId, async (q) => {
+    const me = await q.query<{ title: string | null; timezone: string }>(
+      `select p.title, w.timezone
+       from public.workspaces w left join public.profiles p on p.id = $1
+       where w.id = $2`,
+      [member.userId, member.firmId],
+    );
+    const ws = await q.query<{ id: string; name: string; kind: string }>(
+      `select w.id, w.name, w.kind::text as kind
+       from public.workspace_members m join public.workspaces w on w.id = m.workspace_id
+       where m.user_id = $1 and w.id <> $2
+       order by m.created_at`,
+      [member.userId, member.firmId],
+    );
+    return { title: me.rows[0]?.title ?? null, timezone: me.rows[0]?.timezone ?? "America/New_York", others: ws.rows };
+  });
+  const role = member.role as FirmRole;
   return {
-    id: userId,
-    name: profile.data?.display_name || email,
-    email,
-    title: profile.data?.title ?? null,
-    firm: { id: firm.workspace.id, name: firm.workspace.name, timezone: firm.workspace.timezone },
-    role: firm.role,
-    roleLabel: ROLE_LABELS[firm.role],
-    otherWorkspaces: memberships.data
-      .filter((m) => m.workspace.id !== firm.workspace.id)
-      .map((m) => ({ id: m.workspace.id, name: m.workspace.kind === "personal" ? "Personal workspace" : m.workspace.name })),
+    id: member.userId,
+    name: member.name || member.email,
+    email: member.email,
+    title,
+    firm: { id: member.firmId, name: member.firmName, timezone },
+    role,
+    roleLabel: ROLE_LABELS[role] ?? role,
+    otherWorkspaces: others.map((w) => ({ id: w.id, name: w.kind === "personal" ? "Personal workspace" : w.name })),
   };
 });

@@ -1,10 +1,9 @@
 "use server";
 
 import { checkProperty, isEditable, type EditableObject, type PropertyValue } from "@spector/core";
-import type { Json } from "@spector/db";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, call, pgCode } from "@/server/sql";
 
 /** What happened to a change: saved; refused because someone else changed it first; or not saved. */
 export type SaveResult =
@@ -51,30 +50,36 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   const checked = checkProperty(object, property, input.value);
   if (!checked.ok) return { ok: false, reason: "invalid", message: checked.message };
 
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.rpc("update_property", {
-    target_object: object,
-    target_id: id,
-    property,
-    expected: (input.expected ?? null) as Json,
-    value: checked.value as Json,
-  });
-  if (error) {
-    if (error.code === "23503") return { ok: false, reason: "invalid", message: "Choose someone in your firm." };
+  let answer: Answer;
+  try {
+    answer = await asViewer((q) =>
+      call<Answer>(q, "public.update_property(target_object => $1, target_id => $2, property => $3, expected => $4::jsonb, value => $5::jsonb)", [
+        object,
+        id,
+        property,
+        JSON.stringify(input.expected ?? null),
+        JSON.stringify(checked.value ?? null),
+      ]),
+    );
+  } catch (error) {
+    const code = pgCode(error);
+    if (code === "23503") return { ok: false, reason: "invalid", message: "Choose someone in your firm." };
     // Matter numbers are the firm's filing system: each is used once.
-    if (error.code === "23505" && object === "matter" && property === "number") {
+    if (code === "23505" && object === "matter" && property === "number") {
       return { ok: false, reason: "invalid", message: `Matter ${String(checked.value)} already exists. Use another number.` };
     }
+    if (code === "23505" && object === "client" && property === "name") {
+      return { ok: false, reason: "invalid", message: "A client with this name already exists." };
+    }
     // Clearing conflicts is the record of a search: there has to be one.
-    if (error.code === "23514" && object === "matter" && property === "conflicts_status") {
+    if (code === "23514" && object === "matter" && property === "conflicts_status") {
       return { ok: false, reason: "invalid", message: "Run a conflict search before clearing conflicts." };
     }
-    if (error.code && BAD_VALUE.has(error.code)) return { ok: false, reason: "invalid", message: "That value can't be saved. Check it and try again." };
+    if (code && BAD_VALUE.has(code)) return { ok: false, reason: "invalid", message: "That value can't be saved. Check it and try again." };
     console.error("[spector] Could not save a property", error);
     return { ok: false, reason: "failed", message: "Couldn't save. Try again." };
   }
 
-  const answer = data as Answer;
   if (answer.saved) {
     return answer.conflicts ? { ok: true, value: answer.value, conflicts: answer.conflicts.map(toConflictHit) } : { ok: true, value: answer.value };
   }

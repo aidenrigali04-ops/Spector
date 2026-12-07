@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FACT_FAILED_COPY } from "@/lib/fact-sheet-copy";
 
 const approveFactAction = vi.fn();
-vi.mock("@/app/matters/[id]/actions", () => ({ approveFactAction: (...a: unknown[]) => approveFactAction(...a) }));
+vi.mock("@/app/(classic)/matters/[id]/actions", () => ({ approveFactAction: (...a: unknown[]) => approveFactAction(...a) }));
 
 const { FactProposals } = await import("./fact-proposals");
 

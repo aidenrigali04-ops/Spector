@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { deleteMemoryAction, savePreferencesAction, type RememberedItem } from "@/app/(modules)/settings/actions";
+import { deleteMemoryAction, savePreferencesAction, type RememberedItem } from "@/app/(classic)/(modules)/preferences/actions";
 import { FieldError, LABEL } from "@/components/firm/form-bits";
 import { useGuardedForm } from "@/components/firm/guarded-form";
 import { SignInActions, signInToUse } from "@/components/shell/sign-in-prompt";

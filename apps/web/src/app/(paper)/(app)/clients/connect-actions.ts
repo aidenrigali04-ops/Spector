@@ -1,9 +1,11 @@
 "use server";
 
-import { CONTACT_ROLES, searchFilter } from "@spector/core";
+import { randomUUID } from "node:crypto";
+import { CONTACT_ROLES } from "@spector/core";
+import type { Queryable } from "@spector/db";
 import { z } from "zod";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { Where } from "@/server/crm/query";
+import { asViewer, row, rows, tryAsViewer } from "@/server/sql";
 
 /*
  * A client's connected records, changed from its cards as in HubSpot: someone added to People
@@ -61,10 +63,8 @@ const ordered = (roles: readonly ContactRole[]) => CONTACT_ROLES.filter((r) => r
 const Roles = z.array(z.enum(CONTACT_ROLES)).max(CONTACT_ROLES.length);
 
 /** The client, if it's still there for this person. */
-async function liveClient(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, id: string) {
-  const { data, error } = await supabase.from("clients").select("id, name").eq("workspace_id", firm).eq("id", id).is("deleted_at", null).maybeSingle();
-  if (error) throw error;
-  return data;
+async function liveClient(q: Queryable, firm: string, id: string) {
+  return row<{ id: string; name: string }>(q, "select id, name from public.clients where workspace_id = $1 and id = $2 and deleted_at is null", [firm, id]);
 }
 
 /**
@@ -73,19 +73,19 @@ async function liveClient(supabase: Awaited<ReturnType<typeof createSupabase>>, 
  * put in People is the likeliest to be wanted next).
  */
 export async function findPeople(query: string): Promise<FoundPerson[]> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  let request = supabase
-    .from("person_index")
-    .select("id, name, title, company, email")
-    .eq("workspace_id", viewer.firm.id)
-    .eq("record", "person")
-    .is("client_id", null)
-    .limit(8);
-  const filter = searchFilter(String(query).slice(0, 200), { matterNumbers: false });
-  request = filter ? request.or(filter).order("sort_name").order("id") : request.order("created_at", { ascending: false }).order("id");
-  const { data, error } = await request;
-  if (error) throw error;
-  return data.map((p) => ({ id: p.id!, name: p.name!, title: p.title, company: p.company, email: p.email }));
+  return asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`).and("record = 'person'").and("client_id is null");
+    const searching = where.params.length;
+    where.search(String(query).slice(0, 200), { matterNumbers: false });
+    const order = where.params.length > searching ? "sort_name, id" : "created_at desc, id";
+    const data = await rows<{ id: string; name: string; title: string | null; company: string | null; email: string | null }>(
+      q,
+      `select id, name, title, company, email from public.person_index ${where} order by ${order} limit 8`,
+      where.params,
+    );
+    return data.map((p) => ({ id: p.id, name: p.name, title: p.title, company: p.company, email: p.email }));
+  });
 }
 
 const Person = z.object({
@@ -114,62 +114,47 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
     return PERSON_FIELDS.has(field) ? { ok: false, message: issue.message, field: field as PersonField } : { ok: false, message: CANT_SAVE };
   }
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-  if (!(await liveClient(supabase, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
-
-  if (v.email) {
-    const same = await sameEmail(supabase, firm, v.email);
-    if (same) return { ok: false, field: "email", message: await whereTheyAre(supabase, firm, same, v.clientId) };
-  }
-
-  const { data, error } = await supabase
-    .from("people")
-    .insert({
-      workspace_id: firm,
-      client_id: v.clientId,
-      first_name: v.firstName,
-      last_name: v.lastName || null,
-      email: v.email || null,
-      phone: v.phone || null,
-      title: v.title || null,
-      client_roles: ordered(v.roles),
-    })
-    .select("id")
-    .single();
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<PersonResult> => {
+    const firm = viewer.firm.id;
+    if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
+    if (v.email) {
+      const same = await sameEmail(q, firm, v.email);
+      if (same) return { ok: false, field: "email", message: await whereTheyAre(q, firm, same, v.clientId) };
+    }
+    const r = await q.query<{ id: string }>(
+      `insert into public.people (workspace_id, client_id, first_name, last_name, email, phone, title, client_roles)
+       values ($1, $2, $3, $4, $5, $6, $7, $8::text[]) returning id`,
+      [firm, v.clientId, v.firstName, v.lastName || null, v.email || null, v.phone || null, v.title || null, ordered(v.roles)],
+    );
+    return { ok: true, id: r.rows[0]!.id };
+  });
   if (error) {
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
     console.error("[spector] Could not add a person", error);
     return { ok: false, message: "Couldn't add the person. Try again." };
   }
-  return { ok: true, id: data.id };
+  return data;
 }
 
 type Someone = { first_name: string; last_name: string | null; client_id: string | null };
 
 /** Someone in People with this email, whatever its case. */
-async function sameEmail(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, email: string): Promise<Someone | null> {
-  // ilike narrows (PostgREST reads * as %), and the exact match is checked here.
-  const pattern = email.replace(/[\\%_]/g, (c) => `\\${c}`);
-  const { data, error } = await supabase
-    .from("people")
-    .select("first_name, last_name, client_id, email")
-    .eq("workspace_id", firm)
-    .is("deleted_at", null)
-    .ilike("email", pattern)
-    .limit(5);
-  if (error) throw error;
-  return data.find((p) => p.email?.toLowerCase() === email.toLowerCase()) ?? null;
+async function sameEmail(q: Queryable, firm: string, email: string): Promise<Someone | null> {
+  return row<Someone>(
+    q,
+    "select first_name, last_name, client_id from public.people where workspace_id = $1 and deleted_at is null and lower(email) = lower($2) limit 1",
+    [firm, email],
+  );
 }
 
 /**
  * Where someone already is, said so the person adding them knows what to do instead. A deleted
  * client is never named: they're at no client, as People lists them, and can be found above.
  */
-async function whereTheyAre(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, someone: Someone, clientId: string): Promise<string> {
+async function whereTheyAre(q: Queryable, firm: string, someone: Someone, clientId: string): Promise<string> {
   const name = fullName(someone.first_name, someone.last_name);
   if (someone.client_id === clientId) return `${name} is already a contact here, with this email.`;
-  const at = someone.client_id ? await liveClient(supabase, firm, someone.client_id) : null;
+  const at = someone.client_id ? await liveClient(q, firm, someone.client_id) : null;
   if (!at) return `${name} is already in People with this email. Find them above to add them.`;
   return `${name} has this email, and is a contact at ${at.name}.`;
 }
@@ -180,16 +165,13 @@ const Link = z.object({ clientId: z.uuid(), personId: z.uuid(), roles: Roles });
  * Moves someone to `clientId` if they're still at `from` (null: at no client), and says whether
  * they moved. Comparing with what was read means two people adding the same person can't both win.
  */
-async function moveFrom(supabase: Awaited<ReturnType<typeof createSupabase>>, firm: string, v: z.infer<typeof Link>, from: string | null): Promise<boolean> {
-  const request = supabase
-    .from("people")
-    .update({ client_id: v.clientId, client_roles: ordered(v.roles) })
-    .eq("workspace_id", firm)
-    .eq("id", v.personId)
-    .is("deleted_at", null);
-  const { data, error } = await (from ? request.eq("client_id", from) : request.is("client_id", null)).select("id");
-  if (error) throw error;
-  return data.length > 0;
+async function moveFrom(q: Queryable, firm: string, v: z.infer<typeof Link>, from: string | null): Promise<boolean> {
+  const r = await q.query(
+    `update public.people set client_id = $3, client_roles = $4::text[]
+     where workspace_id = $1 and id = $2 and deleted_at is null and ${from ? "client_id = $5" : "client_id is null"}`,
+    [firm, v.personId, v.clientId, ordered(v.roles), ...(from ? [from] : [])],
+  );
+  return (r.affectedRows ?? 0) > 0;
 }
 
 /**
@@ -200,24 +182,24 @@ export async function linkPerson(input: { clientId: string; personId: string; ro
   const parsed = Link.safeParse(input);
   if (!parsed.success) return { ok: false, message: CANT_SAVE };
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-  if (!(await liveClient(supabase, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
-  try {
-    if (await moveFrom(supabase, firm, v, null)) return { ok: true };
-
-    const { data: person, error } = await supabase.from("people").select("first_name, last_name, client_id, deleted_at").eq("workspace_id", firm).eq("id", v.personId).maybeSingle();
-    if (error) throw error;
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<Done | null> => {
+    const firm = viewer.firm.id;
+    if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
+    if (await moveFrom(q, firm, v, null)) return { ok: true };
+    const person = await row<Someone & { deleted_at: string | null }>(
+      q,
+      "select first_name, last_name, client_id, deleted_at from public.people where workspace_id = $1 and id = $2",
+      [firm, v.personId],
+    );
     if (!person || person.deleted_at) return { ok: false, message: PERSON_GONE };
     if (person.client_id === v.clientId) return { ok: true };
-    const at = person.client_id ? await liveClient(supabase, firm, person.client_id) : null;
+    const at = person.client_id ? await liveClient(q, firm, person.client_id) : null;
     if (at) return { ok: false, message: `${fullName(person.first_name, person.last_name)} is already a contact at ${at.name}.` };
     // Their client was deleted, or they were taken off one a moment ago: move them from where they were read.
-    if (await moveFrom(supabase, firm, v, person.client_id)) return { ok: true };
-  } catch (error) {
-    console.error("[spector] Could not add a person to a client", error);
-  }
-  return { ok: false, message: "Couldn't add the person. Try again." };
+    return (await moveFrom(q, firm, v, person.client_id)) ? { ok: true } : null;
+  });
+  if (error) console.error("[spector] Could not add a person to a client", error);
+  return data ?? { ok: false, message: "Couldn't add the person. Try again." };
 }
 
 const RolesChange = z.object({ clientId: z.uuid(), personId: z.uuid(), roles: Roles });
@@ -227,20 +209,19 @@ export async function setContactRoles(input: { clientId: string; personId: strin
   const parsed = RolesChange.safeParse(input);
   if (!parsed.success) return { ok: false, message: CANT_SAVE };
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("people")
-    .update({ client_roles: ordered(v.roles) })
-    .eq("workspace_id", viewer.firm.id)
-    .eq("id", v.personId)
-    .eq("client_id", v.clientId)
-    .is("deleted_at", null)
-    .select("id");
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query(
+      `update public.people set client_roles = $4::text[]
+       where workspace_id = $1 and id = $2 and client_id = $3 and deleted_at is null`,
+      [viewer.firm.id, v.personId, v.clientId, ordered(v.roles)],
+    );
+    return r.affectedRows ?? 0;
+  });
   if (error) {
     console.error("[spector] Could not set a contact's roles", error);
     return { ok: false, message: "Couldn't change their roles. Try again." };
   }
-  return data.length ? { ok: true } : { ok: false, message: "This person is no longer a contact at this client." };
+  return data ? { ok: true } : { ok: false, message: "This person is no longer a contact at this client." };
 }
 
 const Unlink = z.object({ clientId: z.uuid(), personId: z.uuid() });
@@ -250,19 +231,19 @@ export async function unlinkPerson(input: { clientId: string; personId: string }
   const parsed = Unlink.safeParse(input);
   if (!parsed.success) return { ok: false, message: CANT_SAVE };
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("people")
-    .update({ client_id: null, client_roles: [] })
-    .eq("workspace_id", viewer.firm.id)
-    .eq("id", v.personId)
-    .eq("client_id", v.clientId)
-    .select("id");
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query("update public.people set client_id = null, client_roles = '{}' where workspace_id = $1 and id = $2 and client_id = $3", [
+      viewer.firm.id,
+      v.personId,
+      v.clientId,
+    ]);
+    return r.affectedRows ?? 0;
+  });
   if (error) {
     console.error("[spector] Could not take a person off a client", error);
     return { ok: false, message: "Couldn't remove them. Try again." };
   }
-  return data.length ? { ok: true } : { ok: false, message: "This person is no longer a contact at this client." };
+  return data ? { ok: true } : { ok: false, message: "This person is no longer a contact at this client." };
 }
 
 const Matter = z.object({
@@ -280,7 +261,10 @@ const Matter = z.object({
 
 const MATTER_FIELDS = new Set<string>(["name", "number", "leadId"]);
 
-/** Adds a matter for the client, in intake. It has an opened date once it enters Open. */
+/**
+ * Adds a matter for the client, in intake. It has an opened date once it enters Open. Its creator is on its team
+ * (the database adds them), and it starts open to the team only, as every matter does: Facts, team and access widen it.
+ */
 export async function createMatter(input: NewMatter): Promise<MatterResult> {
   const parsed = Matter.safeParse(input);
   if (!parsed.success) {
@@ -289,30 +273,27 @@ export async function createMatter(input: NewMatter): Promise<MatterResult> {
     return MATTER_FIELDS.has(field) ? { ok: false, message: issue.message, field: field as MatterField } : { ok: false, message: CANT_SAVE };
   }
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-  if (!(await liveClient(supabase, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
-  const { data, error } = await supabase
-    .from("matters")
-    .insert({
-      workspace_id: firm,
-      client_id: v.clientId,
-      name: v.name,
-      number: v.number,
-      practice_area: v.practiceArea || null,
-      lead_id: v.leadId,
-      status: "intake",
-    })
-    .select("id")
-    .single();
+  // No RETURNING: the new matter's read wall looks the row up, and the insert can't see itself yet.
+  const id = randomUUID();
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<MatterResult> => {
+    const firm = viewer.firm.id;
+    if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
+    await q.query(
+      `insert into public.matters (id, workspace_id, client_id, name, number, practice_area, lead_id, status)
+       values ($1, $2, $3, $4, $5, $6, $7, 'intake')`,
+      [id, firm, v.clientId, v.name, v.number, v.practiceArea || null, v.leadId],
+    );
+    return { ok: true, id };
+  });
   if (error) {
     if (error.code === "23505") return { ok: false, field: "number", message: `Matter ${v.number} already exists. Use another number.` };
-    if (error.code === "23503" && `${error.message} ${error.details}`.includes("lead_id")) {
+    if (error.code === "23503" && `${error.message} ${error.detail ?? ""} ${error.constraint ?? ""}`.includes("lead_id")) {
       return { ok: false, field: "leadId", message: "That colleague is no longer at the firm. Choose another lead." };
     }
     if (error.code === "23503") return { ok: false, message: CLIENT_GONE };
+    if (error.code === "42501") return { ok: false, message: "Your role can't add matters. Ask an attorney, an admin or the owner." };
     console.error("[spector] Could not create a matter", error);
     return { ok: false, message: "Couldn't create the matter. Try again." };
   }
-  return { ok: true, id: data.id };
+  return data;
 }

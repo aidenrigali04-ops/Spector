@@ -3,8 +3,7 @@
 import { reminderAt, type Reminder } from "@spector/core";
 import { z } from "zod";
 import type { RecordRef } from "@/server/crm/timeline";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { tryAsViewer } from "@/server/sql";
 
 /*
  * Tasks on a client, a person or a matter, as HubSpot's: a title, when it's due and when to remind (both on
@@ -79,21 +78,29 @@ export async function createTask(input: TaskInput): Promise<TaskResult> {
   const checked = check(input);
   if (!checked.ok) return checked;
   const v = checked.value;
-  if (!v.target) return { ok: false, message: "That can't be saved. Check it and try again." };
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("tasks")
-    .insert({
-      workspace_id: viewer.firm.id,
-      ...fields(v, viewer.firm.timezone),
-      client_id: v.target.object === "client" ? v.target.id : null,
-      person_id: v.target.object === "person" ? v.target.id : null,
-      matter_id: v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
-    })
-    .select("id")
-    .single();
+  const target = v.target;
+  if (!target) return { ok: false, message: "That can't be saved. Check it and try again." };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const f = fields(v, viewer.firm.timezone);
+    const r = await q.query<{ id: string }>(
+      `insert into public.tasks (workspace_id, title, notes, due_at, remind_at, assignee_id, client_id, person_id, matter_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+      [
+        viewer.firm.id,
+        f.title,
+        f.notes,
+        f.due_at,
+        f.remind_at,
+        f.assignee_id,
+        target.object === "client" ? target.id : null,
+        target.object === "person" ? target.id : null,
+        target.object === "matter" ? target.id : (v.matterId ?? null),
+      ],
+    );
+    return r.rows[0]!.id;
+  });
   if (error) return { ok: false, message: refusal(error, "Couldn't create the task. Try again.") };
-  return { ok: true, id: data.id };
+  return { ok: true, id: data };
 }
 
 /** Saves changes to a task: its title, due time, reminder, who does it, its matter and notes. */
@@ -102,36 +109,41 @@ export async function editTask(id: string, input: TaskInput): Promise<TaskResult
   if (!checked.ok) return checked;
   if (!z.uuid().safeParse(id).success) return { ok: false, message: GONE };
   const v = checked.value;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("tasks")
-    .update({ ...fields(v, viewer.firm.timezone), ...(v.matterId !== undefined ? { matter_id: v.matterId } : {}) })
-    .eq("id", id)
-    .is("deleted_at", null)
-    .select("id");
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const f = fields(v, viewer.firm.timezone);
+    const setMatter = v.matterId !== undefined;
+    const r = await q.query(
+      `update public.tasks set title = $2, notes = $3, due_at = $4, remind_at = $5, assignee_id = $6
+         ${setMatter ? ", matter_id = $7" : ""}
+       where id = $1 and deleted_at is null`,
+      [id, f.title, f.notes, f.due_at, f.remind_at, f.assignee_id, ...(setMatter ? [v.matterId ?? null] : [])],
+    );
+    return r.affectedRows ?? 0;
+  });
   if (error) return { ok: false, message: refusal(error, "Couldn't save the task. Try again.") };
-  if (!data.length) return { ok: false, message: GONE };
+  if (!data) return { ok: false, message: GONE };
   return { ok: true, id };
 }
 
 /** Checks a task off, which logs it on the timeline, or reopens it. Already so is fine. */
 export async function setTaskDone(id: string, done: boolean): Promise<Done> {
   if (!z.uuid().safeParse(id).success) return { ok: false, message: GONE };
-  const supabase = await createSupabase();
-  const query = supabase
-    .from("tasks")
-    .update({ completed_at: done ? new Date().toISOString() : null })
-    .eq("id", id)
-    .is("deleted_at", null);
-  const { data, error } = await (done ? query.is("completed_at", null) : query.not("completed_at", "is", null)).select("id");
+  const { data, error } = await tryAsViewer(async (q) => {
+    const r = await q.query(
+      `update public.tasks set completed_at = ${done ? "now()" : "null"}
+       where id = $1 and deleted_at is null and completed_at is ${done ? "null" : "not null"}`,
+      [id],
+    );
+    if (r.affectedRows) return true;
+    // Nothing changed: it was already so (a second tab, a double click), or it's gone.
+    const now = await q.query<{ done: boolean }>("select completed_at is not null as done from public.tasks where id = $1 and deleted_at is null", [id]);
+    return now.rows[0] !== undefined && now.rows[0].done === done;
+  });
   if (error) {
     console.error("[spector] Could not complete or reopen a task", error);
     return { ok: false, message: done ? "Couldn't complete the task. Try again." : "Couldn't reopen the task. Try again." };
   }
-  if (data.length) return { ok: true };
-  // Nothing changed: it was already so (a second tab, a double click), or it's gone.
-  const now = await supabase.from("tasks").select("completed_at").eq("id", id).is("deleted_at", null).maybeSingle();
-  return now.data && (now.data.completed_at !== null) === done ? { ok: true } : { ok: false, message: GONE };
+  return data ? { ok: true } : { ok: false, message: GONE };
 }
 
 /** Deletes a task. Undo restores it. */
@@ -146,16 +158,17 @@ export async function restoreTask(id: string): Promise<Done> {
 
 async function setDeleted(id: string, deleted: boolean): Promise<Done> {
   if (!z.uuid().safeParse(id).success) return { ok: false, message: "That task can't be found." };
-  const supabase = await createSupabase();
-  const query = supabase
-    .from("tasks")
-    .update({ deleted_at: deleted ? new Date().toISOString() : null })
-    .eq("id", id);
-  const { data, error } = await (deleted ? query.is("deleted_at", null) : query.not("deleted_at", "is", null)).select("id");
+  const { data, error } = await tryAsViewer(async (q) => {
+    const r = await q.query(
+      `update public.tasks set deleted_at = ${deleted ? "now()" : "null"} where id = $1 and deleted_at is ${deleted ? "null" : "not null"}`,
+      [id],
+    );
+    return r.affectedRows ?? 0;
+  });
   if (error) {
     console.error("[spector] Could not delete or restore a task", error);
     return { ok: false, message: deleted ? "Couldn't delete the task. Try again." : "Couldn't restore the task. Try again." };
   }
-  if (!data.length) return { ok: false, message: deleted ? "It was already deleted, or you no longer have access to it." : "It was already restored." };
+  if (!data) return { ok: false, message: deleted ? "It was already deleted, or you no longer have access to it." : "It was already restored." };
   return { ok: true };
 }

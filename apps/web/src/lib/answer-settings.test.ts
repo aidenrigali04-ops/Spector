@@ -63,7 +63,7 @@ vi.mock("@/lib/checks-deps", () => ({
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
 const { runTurn, scheduleSummary, turnContext } = await import("./chat-server");
 const { readChatStream } = await import("./chat-stream-client");
-const { deleteMemoryAction, getPreferencesAction, listMemoriesAction, savePreferencesAction } = await import("@/app/(modules)/settings/actions");
+const { deleteMemoryAction, getPreferencesAction, listMemoriesAction, savePreferencesAction } = await import("@/app/(classic)/(modules)/preferences/actions");
 const copy = await import("./answer-settings-copy");
 
 const TRUST = "Is a grantor who keeps control of a short-term trust taxed on its income?";

@@ -7,7 +7,7 @@ import { FACT_FAILED_COPY, FACT_SHEET_EMPTY_COPY, FACT_VALUE_REQUIRED } from "@/
 const addFactAction = vi.fn();
 const updateFactAction = vi.fn();
 const deleteFactAction = vi.fn();
-vi.mock("@/app/matters/[id]/actions", () => ({
+vi.mock("@/app/(classic)/matters/[id]/actions", () => ({
   addFactAction: (...a: unknown[]) => addFactAction(...a),
   updateFactAction: (...a: unknown[]) => updateFactAction(...a),
   deleteFactAction: (...a: unknown[]) => deleteFactAction(...a),

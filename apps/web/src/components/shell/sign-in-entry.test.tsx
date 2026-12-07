@@ -21,7 +21,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("@/app/sign-in/actions", () => ({ signOut: vi.fn() }));
+vi.mock("@/app/(classic)/sign-in/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/lib/member", () => ({ foundationOn: () => true, currentMember: async () => null }));
 vi.mock("@/lib/chat-server", () => ({ chatOn: () => false }));
 

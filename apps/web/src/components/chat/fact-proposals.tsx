@@ -1,6 +1,6 @@
 "use client";
 
-import { approveFactAction } from "@/app/matters/[id]/actions";
+import { approveFactAction } from "@/app/(classic)/matters/[id]/actions";
 import { Button } from "@/components/ui-classic/button";
 import {
   ADD_PROPOSAL_COPY,

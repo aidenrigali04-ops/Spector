@@ -1,10 +1,18 @@
 import "server-only";
 import type { ClientStatus } from "@spector/core";
-import type { Enums } from "@spector/db";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { asViewer, rows } from "@/server/sql";
 
-export type PartyRole = Enums<"party_role">;
+/** public.party_role. */
+export type PartyRole =
+  | "billing_contact"
+  | "decision_maker"
+  | "adverse_party"
+  | "opposing_counsel"
+  | "co_counsel"
+  | "related_party"
+  | "witness"
+  | "expert"
+  | "referral_source";
 
 /** A name the conflict search found, and why it matters: a client's status, or a role on a matter. */
 export interface ConflictHit {
@@ -34,9 +42,7 @@ const MAX_QUERY = 200;
 export async function searchConflicts(q: string): Promise<ConflictHit[]> {
   const query = q.trim().slice(0, MAX_QUERY);
   if (query.length < 2) return [];
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase.rpc("conflict_search", { q: query, ws: viewer.firm.id });
-  if (error) throw error;
+  const data = await asViewer((q, viewer) => rows<ConflictRow>(q, "select * from public.conflict_search($1, $2)", [query, viewer.firm.id]));
   return data.map(toConflictHit);
 }
 

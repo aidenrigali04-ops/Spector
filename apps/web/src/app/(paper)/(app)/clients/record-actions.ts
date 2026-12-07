@@ -2,8 +2,7 @@
 
 import { z } from "zod";
 import type { RecordRef } from "@/server/crm/timeline";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { rows, tryAsViewer } from "@/server/sql";
 
 /*
  * What a record's Actions menu does, as in HubSpot: follow it, delete it (with Undo) and restore it.
@@ -35,12 +34,15 @@ export async function setFollowing(target: FollowTarget, on: boolean): Promise<D
   const parsed = Followable.safeParse(target);
   if (!parsed.success) return { ok: false, message: "That can't be followed." };
   const { object, id } = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { error } = on
-    ? await supabase
-        .from("follows")
-        .upsert({ workspace_id: viewer.firm.id, object, record_id: id }, { onConflict: "user_id,object,record_id", ignoreDuplicates: true })
-    : await supabase.from("follows").delete().eq("user_id", viewer.id).eq("object", object).eq("record_id", id);
+  const { error } = await tryAsViewer((q, viewer) =>
+    on
+      ? q.query(
+          `insert into public.follows (workspace_id, object, record_id) values ($1, $2, $3)
+           on conflict (user_id, object, record_id) do nothing`,
+          [viewer.firm.id, object, id],
+        )
+      : q.query("delete from public.follows where user_id = $1 and object = $2 and record_id = $3", [viewer.id, object, id]),
+  );
   if (error) {
     if (error.code === "23503") return { ok: false, message: `This ${NOUN[object]} was deleted, or you no longer have access to it.` };
     console.error("[spector] Could not follow or unfollow a record", error);
@@ -57,33 +59,27 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   const parsed = Deletable.safeParse(target);
   if (!parsed.success) return { ok: false, reason: "failed" };
   const { object, id } = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-  const stamp = { deleted_at: new Date().toISOString() };
-
-  let name: string | undefined;
-  let failure: { code?: string; message: string } | null;
-  if (object === "client") {
-    const { data, error } = await supabase.from("clients").update(stamp).eq("workspace_id", firm).eq("id", id).is("deleted_at", null).select("name");
-    failure = error;
-    name = data?.[0]?.name;
-  } else {
-    const { data, error } = await supabase
-      .from("people")
-      .update(stamp)
-      .eq("workspace_id", firm)
-      .eq("id", id)
-      .is("deleted_at", null)
-      .select("first_name, last_name");
-    failure = error;
-    const row = data?.[0];
-    name = row ? fullName(row.first_name, row.last_name) : undefined;
-  }
+  const { data: name, error: failure } = await tryAsViewer(async (q, viewer) => {
+    if (object === "client") {
+      const r = await rows<{ name: string }>(
+        q,
+        "update public.clients set deleted_at = now() where workspace_id = $1 and id = $2 and deleted_at is null returning name",
+        [viewer.firm.id, id],
+      );
+      return r[0]?.name;
+    }
+    const r = await rows<{ first_name: string; last_name: string | null }>(
+      q,
+      "update public.people set deleted_at = now() where workspace_id = $1 and id = $2 and deleted_at is null returning first_name, last_name",
+      [viewer.firm.id, id],
+    );
+    return r[0] ? fullName(r[0].first_name, r[0].last_name) : undefined;
+  });
 
   if (failure) {
     if (failure.code === "P0001" && KEPT.has(failure.message)) {
       const reason = failure.message as "has_matters" | "is_party";
-      return { ok: false, reason, count: await keptBy(reason, object, id, firm) };
+      return { ok: false, reason, count: await keptBy(reason, object, id) };
     }
     console.error("[spector] Could not delete a record", failure);
     return { ok: false, reason: "failed" };
@@ -94,18 +90,18 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
 }
 
 /** How many matters keep a record: the client's own, or those it's a party on. Undefined if unknown. */
-async function keptBy(reason: "has_matters" | "is_party", object: "client" | "person", id: string, firm: string): Promise<number | undefined> {
-  const supabase = await createSupabase();
-  if (reason === "has_matters") {
-    const { count, error } = await supabase.from("matters").select("id", { count: "exact", head: true }).eq("workspace_id", firm).eq("client_id", id);
-    return error || !count ? undefined : count;
-  }
-  const { data, error } = await supabase
-    .from("matter_parties")
-    .select("matter_id")
-    .eq("workspace_id", firm)
-    .eq(object === "client" ? "client_id" : "person_id", id);
-  return error || !data.length ? undefined : new Set(data.map((p) => p.matter_id)).size;
+async function keptBy(reason: "has_matters" | "is_party", object: "client" | "person", id: string): Promise<number | undefined> {
+  const { data } = await tryAsViewer(async (q, viewer) => {
+    const r =
+      reason === "has_matters"
+        ? await q.query<{ n: number }>("select count(*)::int as n from public.matters where workspace_id = $1 and client_id = $2", [viewer.firm.id, id])
+        : await q.query<{ n: number }>(
+            `select count(distinct matter_id)::int as n from public.matter_parties where workspace_id = $1 and ${object === "client" ? "client_id" : "person_id"} = $2`,
+            [viewer.firm.id, id],
+          );
+    return r.rows[0]?.n ?? 0;
+  });
+  return data || undefined;
 }
 
 /** Brings back a deleted client or person, as they were. Done if it's already back. */
@@ -113,22 +109,21 @@ export async function restoreRecord(target: RecordRef): Promise<RestoreResult> {
   const parsed = Deletable.safeParse(target);
   if (!parsed.success) return { ok: false, reason: "failed" };
   const { object, id } = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   const table = object === "client" ? "clients" : "people";
-  const { data, error } = await supabase
-    .from(table)
-    .update({ deleted_at: null })
-    .eq("workspace_id", viewer.firm.id)
-    .eq("id", id)
-    .not("deleted_at", "is", null)
-    .select("id");
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const restored = await q.query(`update public.${table} set deleted_at = null where workspace_id = $1 and id = $2 and deleted_at is not null`, [
+      viewer.firm.id,
+      id,
+    ]);
+    if (restored.affectedRows) return true;
+    // Nothing to restore: an Undo pressed twice finds it already back, which is what was asked.
+    const live = await q.query(`select id from public.${table} where workspace_id = $1 and id = $2 and deleted_at is null`, [viewer.firm.id, id]);
+    return live.rows.length > 0;
+  });
   if (error) {
     if (error.code === "P0001" && error.message === "restore_expired") return { ok: false, reason: "restore_expired" };
     console.error("[spector] Could not restore a record", error);
     return { ok: false, reason: "failed" };
   }
-  if (data.length) return { ok: true };
-  // Nothing to restore: an Undo pressed twice finds it already back, which is what was asked.
-  const live = await supabase.from(table).select("id").eq("workspace_id", viewer.firm.id).eq("id", id).is("deleted_at", null);
-  return live.data?.length ? { ok: true } : { ok: false, reason: "failed" };
+  return data ? { ok: true } : { ok: false, reason: "failed" };
 }

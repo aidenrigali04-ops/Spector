@@ -2,8 +2,7 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { asViewer, call, pgCode } from "@/server/sql";
 
 /** A plain check that catches typos; the address is the client's to get right. */
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -46,22 +45,22 @@ export async function createClient(input: CreateClientInput): Promise<CreateClie
     return FIELDS.has(field) ? { error: issue.message, field: field as CreateClientField } : { error: "Couldn't create the client. Try again." };
   }
   const v = parsed.data;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase.rpc("create_client", {
-    p_id: v.id,
-    p_firm: viewer.firm.id,
-    p_kind: v.kind,
-    p_name: v.name,
-    p_status: v.status,
-    p_email: v.email,
-    p_phone: v.phone,
-    p_responsible: v.responsibleId ?? undefined,
-    p_practice_area: v.practiceArea,
-  });
-  if (error) {
-    console.error("[spector] Could not create a client", error);
+  let id: string;
+  try {
+    id = await asViewer((q, viewer) =>
+      call<string>(
+        q,
+        `public.create_client(p_id => $1, p_firm => $2, p_kind => $3::public.client_kind, p_name => $4, p_status => $5::public.client_status,
+                              p_email => $6, p_phone => $7, p_responsible => $8::uuid, p_practice_area => $9)`,
+        [v.id, viewer.firm.id, v.kind, v.name, v.status, v.email ?? null, v.phone ?? null, v.responsibleId ?? null, v.practiceArea ?? null],
+      ),
+    );
+  } catch (err) {
+    // The firm's client names are unique among the clients you can read (a walled one is never confirmed).
+    if (pgCode(err) === "23505") return { error: "A client with this name already exists.", field: "name" };
+    console.error("[spector] Could not create a client", err);
     return { error: "Couldn't create the client. Try again." };
   }
   refresh();
-  return { id: data };
+  return { id };
 }

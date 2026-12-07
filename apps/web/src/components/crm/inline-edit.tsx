@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Check } from "lucide-react";
 import { Select as RadixSelect } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
-import { saveProperty, type SaveResult } from "@/app/(app)/clients/property-actions";
+import { saveProperty, type SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import { Button, Checkbox, fieldClass } from "../ui";
 

@@ -1,6 +1,5 @@
 import "server-only";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { asViewer, rows } from "@/server/sql";
 
 /*
  * Recently deleted, as HubSpot's restore list: the firm's clients and people deleted in the last 90
@@ -22,14 +21,14 @@ export interface DeletedRecord {
 export const DELETED_LIMIT = 500;
 
 export async function listDeleted(): Promise<DeletedRecord[]> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { data, error } = await supabase
-    .from("deleted_records")
-    .select("object, id, name, deleted_at, deleted_by_name, purge_after")
-    .eq("workspace_id", viewer.firm.id)
-    .order("deleted_at", { ascending: false })
-    .limit(DELETED_LIMIT);
-  if (error) throw error;
+  const data = await asViewer((q, viewer) =>
+    rows<{ object: string | null; id: string | null; name: string | null; deleted_at: string | null; deleted_by_name: string | null; purge_after: string | null }>(
+      q,
+      `select object, id, name, deleted_at, deleted_by_name, purge_after from public.deleted_records
+       where workspace_id = $1 order by deleted_at desc limit ${DELETED_LIMIT}`,
+      [viewer.firm.id],
+    ),
+  );
   // A view's columns all read as nullable; these never are.
   return data.flatMap((r) =>
     r.id && r.deleted_at && r.purge_after && (r.object === "client" || r.object === "person")

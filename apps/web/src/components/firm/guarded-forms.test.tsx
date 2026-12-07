@@ -12,8 +12,8 @@ const actions = {
   addToTeamAction: vi.fn(),
   removeFromTeamAction: vi.fn(),
 };
-vi.mock("@/app/clients/actions", () => ({ createClientAction: (...a: unknown[]) => actions.createClientAction(...a) }));
-vi.mock("@/app/matters/actions", () => ({
+vi.mock("@/app/(classic)/clients/actions", () => ({ createClientAction: (...a: unknown[]) => actions.createClientAction(...a) }));
+vi.mock("@/app/(classic)/matters/actions", () => ({
   createMatterAction: (...a: unknown[]) => actions.createMatterAction(...a),
   setAccessAction: (...a: unknown[]) => actions.setAccessAction(...a),
   addToTeamAction: (...a: unknown[]) => actions.addToTeamAction(...a),

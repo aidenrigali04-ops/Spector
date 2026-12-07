@@ -576,7 +576,7 @@ describe("a check's address", () => {
   it("History opens for a visitor, with no member in the sidebar", async () => {
     vi.stubEnv("SPECTOR_CHECKS_ENABLED", "true");
     foundation = true;
-    const { default: HistoryPage } = await import("@/app/checks/page");
+    const { default: HistoryPage } = await import("@/app/(classic)/checks/page");
     const { WithMember, SignedIn } = await import("./signed-in");
     const page = HistoryPage() as { props: { children: { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } } } };
     const inner = page.props.children.props.children;

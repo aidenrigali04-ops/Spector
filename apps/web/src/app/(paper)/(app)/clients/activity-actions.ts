@@ -4,8 +4,7 @@ import { mentionsIn, type Mentionable } from "@spector/core";
 import { z } from "zod";
 import { firmMembers } from "@/server/crm/members";
 import type { CallOutcome, RecordRef } from "@/server/crm/timeline";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { rows, tryAsViewer } from "@/server/sql";
 
 /*
  * Notes, calls and meetings, logged on a client, a person or a matter as the signed-in person (one
@@ -106,24 +105,33 @@ export async function logActivity(input: ActivityInput): Promise<ActivityResult>
   const checked = check(input);
   if (!checked.ok) return checked;
   const v = checked.value;
-  const [viewer, supabase, members] = await Promise.all([getViewer(), createSupabase(), firmMembers()]);
-  const fields = written(v);
-  const { data, error } = await supabase
-    .from("activities")
-    .insert({
-      workspace_id: viewer.firm.id,
-      kind: v.kind,
-      client_id: v.target.object === "client" ? v.target.id : null,
-      person_id: v.target.object === "person" ? v.target.id : (v.personId ?? null),
-      matter_id: v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
-      ...(v.occurredAt ? { occurred_at: v.occurredAt } : {}),
-      ...fields,
-      mentions: mentionsIn(fields.body, members),
-    })
-    .select("id")
-    .single();
+  const members = await firmMembers();
+  const f = written(v);
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query<{ id: string }>(
+      `insert into public.activities
+         (workspace_id, kind, client_id, person_id, matter_id, occurred_at, title, body, direction, outcome, duration_minutes, mentions)
+       values ($1, $2::public.activity_kind, $3, $4, $5, coalesce($6::timestamptz, now()), $7, $8, $9, $10, $11, $12::uuid[])
+       returning id`,
+      [
+        viewer.firm.id,
+        v.kind,
+        v.target.object === "client" ? v.target.id : null,
+        v.target.object === "person" ? v.target.id : (v.personId ?? null),
+        v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
+        v.occurredAt ?? null,
+        f.title,
+        f.body,
+        f.direction,
+        f.outcome,
+        f.duration_minutes,
+        mentionsIn(f.body, members),
+      ],
+    );
+    return r.rows[0]!.id;
+  });
   if (error) return { ok: false, message: refusal(error, v.kind) };
-  return { ok: true, id: data.id };
+  return { ok: true, id: data };
 }
 
 /**
@@ -135,36 +143,46 @@ export async function editActivity(id: string, input: ActivityInput): Promise<Ac
   if (!checked.ok) return checked;
   if (!z.uuid().safeParse(id).success) return { ok: false, message: "That can't be saved. Check it and try again." };
   const v = checked.value;
-  const [viewer, supabase, members] = await Promise.all([getViewer(), createSupabase(), firmMembers()]);
+  const members = await firmMembers();
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<"gone" | "not_author" | "saved"> => {
+    const current = (
+      await rows<{ kind: string; mentions: string[]; created_by: string }>(
+        q,
+        "select kind, mentions, created_by from public.activities where id = $1 and deleted_at is null",
+        [id],
+      )
+    )[0];
+    if (!current || current.kind !== v.kind) return "gone";
+    if (current.created_by !== viewer.id) return "not_author";
 
-  const current = await supabase.from("activities").select("kind, mentions, created_by").eq("id", id).is("deleted_at", null).maybeSingle();
-  if (current.error) return { ok: false, message: refusal(current.error, v.kind) };
-  if (!current.data || current.data.kind !== v.kind) return { ok: false, message: `This ${NOUN[v.kind]} was deleted, or you no longer have access to it.` };
-  if (current.data.created_by !== viewer.id) return { ok: false, message: `Only the colleague who logged this ${NOUN[v.kind]} can change it.` };
+    const named: Mentionable[] = [...members];
+    const former = current.mentions.filter((m) => !members.some((member) => member.id === m));
+    if (former.length) {
+      const profiles = await rows<{ id: string; name: string | null }>(
+        q,
+        "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])",
+        [former],
+      );
+      for (const p of profiles) named.push({ id: p.id, name: p.name ?? "" });
+    }
 
-  const named: Mentionable[] = [...members];
-  const former = current.data.mentions.filter((m) => !members.some((member) => member.id === m));
-  if (former.length) {
-    const profiles = await supabase.from("profiles").select("id, display_name, email").in("id", former);
-    for (const p of profiles.data ?? []) named.push({ id: p.id, name: p.display_name || p.email || "" });
-  }
-
-  const fields = written(v);
-  const { data, error } = await supabase
-    .from("activities")
-    .update({
-      ...fields,
-      ...(v.occurredAt ? { occurred_at: v.occurredAt } : {}),
-      // What's logged on a matter stays on it.
-      ...(v.matterId !== undefined && v.target.object !== "matter" ? { matter_id: v.matterId } : {}),
-      ...(v.personId !== undefined && v.target.object !== "person" ? { person_id: v.personId } : {}),
-      mentions: mentionsIn(fields.body, named),
-    })
-    .eq("id", id)
-    .is("deleted_at", null)
-    .select("id");
+    const f = written(v);
+    const sets = ["title = $2", "body = $3", "direction = $4", "outcome = $5", "duration_minutes = $6", "mentions = $7::uuid[]"];
+    const params: unknown[] = [id, f.title, f.body, f.direction, f.outcome, f.duration_minutes, mentionsIn(f.body, named)];
+    const set = (column: string, value: unknown) => {
+      params.push(value);
+      sets.push(`${column} = $${params.length}`);
+    };
+    if (v.occurredAt) set("occurred_at", v.occurredAt);
+    // What's logged on a matter stays on it.
+    if (v.matterId !== undefined && v.target.object !== "matter") set("matter_id", v.matterId);
+    if (v.personId !== undefined && v.target.object !== "person") set("person_id", v.personId);
+    const r = await q.query(`update public.activities set ${sets.join(", ")} where id = $1 and deleted_at is null`, params);
+    return r.affectedRows ? "saved" : "gone";
+  });
   if (error) return { ok: false, message: refusal(error, v.kind) };
-  if (!data.length) return { ok: false, message: `This ${NOUN[v.kind]} was deleted, or you no longer have access to it.` };
+  if (data === "not_author") return { ok: false, message: `Only the colleague who logged this ${NOUN[v.kind]} can change it.` };
+  if (data === "gone") return { ok: false, message: `This ${NOUN[v.kind]} was deleted, or you no longer have access to it.` };
   return { ok: true, id };
 }
 
@@ -180,18 +198,19 @@ export async function restoreActivity(id: string): Promise<Done> {
 
 async function setDeleted(id: string, deleted: boolean): Promise<Done> {
   if (!z.uuid().safeParse(id).success) return { ok: false, message: "That can't be found." };
-  const supabase = await createSupabase();
-  const query = supabase
-    .from("activities")
-    .update({ deleted_at: deleted ? new Date().toISOString() : null })
-    .eq("id", id);
-  const { data, error } = await (deleted ? query.is("deleted_at", null) : query.not("deleted_at", "is", null)).select("id");
+  const { data, error } = await tryAsViewer(async (q) => {
+    const r = await q.query(
+      `update public.activities set deleted_at = ${deleted ? "now()" : "null"} where id = $1 and deleted_at is ${deleted ? "null" : "not null"}`,
+      [id],
+    );
+    return r.affectedRows ?? 0;
+  });
   if (error) {
     if (error.code === "42501") return { ok: false, message: `Only the colleague who logged it can ${deleted ? "delete" : "restore"} it.` };
     console.error("[spector] Could not delete or restore an activity", error);
     return { ok: false, message: deleted ? "Couldn't delete it. Try again." : "Couldn't restore it. Try again." };
   }
-  if (!data.length) return { ok: false, message: deleted ? "It was already deleted, or you no longer have access to it." : "It was already restored." };
+  if (!data) return { ok: false, message: deleted ? "It was already deleted, or you no longer have access to it." : "It was already restored." };
   return { ok: true };
 }
 
@@ -199,12 +218,16 @@ async function setDeleted(id: string, deleted: boolean): Promise<Done> {
 export async function pinNote(target: RecordRef, activityId: string): Promise<Done> {
   const parsed = Target.safeParse(target);
   if (!parsed.success || !z.uuid().safeParse(activityId).success) return { ok: false, message: "That note can't be pinned." };
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { error } = await supabase
-    .from("record_pins")
-    .upsert({ workspace_id: viewer.firm.id, object: parsed.data.object, record_id: parsed.data.id, activity_id: activityId }, { onConflict: "object,record_id" });
+  const { object, id } = parsed.data;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query(
+      `insert into public.record_pins (workspace_id, object, record_id, activity_id) values ($1, $2, $3, $4)
+       on conflict (object, record_id) do update set workspace_id = excluded.workspace_id, activity_id = excluded.activity_id`,
+      [viewer.firm.id, object, id, activityId],
+    ),
+  );
   if (error) {
-    if (error.code === "23514") return { ok: false, message: `Only a note about this ${parsed.data.object} can be pinned here.` };
+    if (error.code === "23514") return { ok: false, message: `Only a note about this ${object} can be pinned here.` };
     console.error("[spector] Could not pin a note", error);
     return { ok: false, message: "Couldn't pin the note. Try again." };
   }
@@ -215,8 +238,8 @@ export async function pinNote(target: RecordRef, activityId: string): Promise<Do
 export async function unpinNote(target: RecordRef): Promise<Done> {
   const parsed = Target.safeParse(target);
   if (!parsed.success) return { ok: false, message: "That note can't be unpinned." };
-  const supabase = await createSupabase();
-  const { error } = await supabase.from("record_pins").delete().eq("object", parsed.data.object).eq("record_id", parsed.data.id);
+  const { object, id } = parsed.data;
+  const { error } = await tryAsViewer((q) => q.query("delete from public.record_pins where object = $1 and record_id = $2", [object, id]));
   if (error) {
     console.error("[spector] Could not unpin a note", error);
     return { ok: false, message: "Couldn't unpin the note. Try again." };

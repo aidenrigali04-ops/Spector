@@ -4,7 +4,7 @@ import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyVal
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { moreColumnCards, type Card } from "@/server/crm/board";
-import { createSupabase } from "@/server/supabase";
+import { call, tryAsViewer } from "@/server/sql";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
 
 /*
@@ -34,13 +34,13 @@ type MoveAnswer =
   | { moved: false; reason: "required"; missing: RequirableProperty[] };
 
 async function move(input: z.infer<typeof Move>): Promise<MoveResult> {
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.rpc("move_matter", { target: input.id, to_stage: input.stageId, expected_stage: input.expectedStageId as string });
+  const { data: answer, error } = await tryAsViewer((q) =>
+    call<MoveAnswer>(q, "public.move_matter(target => $1, to_stage => $2, expected_stage => $3)", [input.id, input.stageId, input.expectedStageId ?? null]),
+  );
   if (error) {
     console.error("[spector] Could not move a matter", error);
     return { ok: false, reason: "failed" };
   }
-  const answer = data as MoveAnswer;
   if (answer.moved) return { ok: true };
   switch (answer.reason) {
     case "changed":
@@ -127,13 +127,13 @@ export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "mi
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.rpc("check_matter_conflicts", { target: id });
+  const { data: answer, error } = await tryAsViewer((q) =>
+    call<{ checked: true; hits: unknown[] } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
+  );
   if (error) {
     console.error("[spector] Could not run a matter's conflict search", error);
     return { ok: false, reason: "failed" };
   }
-  const answer = data as { checked: true; hits: unknown[] } | { checked: false };
   if (!answer.checked) return { ok: false, reason: "missing" };
   refresh();
   return { ok: true, hits: answer.hits.length };

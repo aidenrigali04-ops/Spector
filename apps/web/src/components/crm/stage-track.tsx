@@ -4,7 +4,7 @@ import { changedAgo, daysInStage, isStalled, REQUIRABLE_PROPERTIES, type Requira
 import { clsx } from "clsx";
 import { Check, X } from "lucide-react";
 import { useOptimistic, useRef, useState, useTransition } from "react";
-import { moveMatter, type MoveResult } from "@/app/(app)/matters/actions";
+import { moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import type { MatterDetail, Pipeline, Stage } from "@/server/crm/matter-record";
 import { Badge, Button, IconButton, Spinner, Tip } from "../ui";
 import { useAnnounce, type PropertyChoices } from "./properties";

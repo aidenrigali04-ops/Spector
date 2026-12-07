@@ -1,7 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { asViewer, rows } from "@/server/sql";
 
 /*
  * My tasks: what's assigned to the signed-in person on any client, open or done, with the client
@@ -22,28 +21,41 @@ export interface MyTask {
 /** How many completed tasks My tasks shows: the latest. */
 const DONE_LIMIT = 100;
 
-/** Ids go in the address, which servers cap at a few kilobytes: 100 at a time stays under 4. */
-const ID_BATCH = 100;
-
 /** Open tasks soonest due first (no due date last); completed ones latest first. */
 export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[]> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  // The client and matter come with each task, however many clients the tasks are on.
-  const base = supabase
-    .from("tasks")
-    .select(
-      "id, title, notes, due_at, remind_at, completed_at, client_id, client:clients!tasks_client_id_workspace_id_fkey(id, name, deleted_at), matter:matters!tasks_matter_id_workspace_id_fkey(id, number, name)",
-    )
-    .eq("workspace_id", viewer.firm.id)
-    .eq("assignee_id", viewer.id)
-    .is("deleted_at", null);
-  const { data, error } = await (state === "open"
-    ? base.is("completed_at", null).order("due_at", { ascending: true, nullsFirst: false }).order("created_at")
-    : base.not("completed_at", "is", null).order("completed_at", { ascending: false }).limit(DONE_LIMIT));
-  if (error) throw error;
-
+  const data = await asViewer((q, viewer) =>
+    rows<{
+      id: string;
+      title: string;
+      notes: string | null;
+      due_at: string | null;
+      remind_at: string | null;
+      completed_at: string | null;
+      client_id: string | null;
+      client_name: string | null;
+      client_deleted: boolean | null;
+      matter_id: string | null;
+      matter_number: string | null;
+      matter_name: string | null;
+    }>(
+      q,
+      `select t.id, t.title, t.notes, t.due_at, t.remind_at, t.completed_at, t.client_id,
+              c.name as client_name, c.deleted_at is not null as client_deleted,
+              m.id as matter_id, m.number as matter_number, m.name as matter_name
+       from public.tasks t
+       left join public.clients c on c.id = t.client_id and c.workspace_id = t.workspace_id
+       left join public.matters m on m.id = t.matter_id and m.workspace_id = t.workspace_id
+       where t.workspace_id = $1 and t.assignee_id = $2 and t.deleted_at is null and ${
+         state === "open"
+           ? "t.completed_at is null order by t.due_at asc nulls last, t.created_at"
+           : `t.completed_at is not null order by t.completed_at desc limit ${DONE_LIMIT}`
+       }`,
+      [viewer.firm.id, viewer.id],
+    ),
+  );
+  // A task on a deleted client (or one the reader can't see) waits until the client is back.
   return data
-    .filter((t) => t.client_id === null || (t.client !== null && t.client.deleted_at === null))
+    .filter((t) => t.client_id === null || (t.client_name !== null && !t.client_deleted))
     .map((t) => ({
       id: t.id,
       title: t.title,
@@ -51,24 +63,22 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
       dueAt: t.due_at,
       remindAt: t.remind_at,
       completedAt: t.completed_at,
-      client: t.client ? { id: t.client.id, name: t.client.name } : null,
-      matter: t.matter ? { id: t.matter.id, number: t.matter.number, name: t.matter.name } : null,
+      client: t.client_id && t.client_name ? { id: t.client_id, name: t.client_name } : null,
+      matter: t.matter_id && t.matter_number ? { id: t.matter_id, number: t.matter_number, name: t.matter_name ?? "" } : null,
     }));
 });
 
 /** Every matter of these clients, for a task sheet's About, by client. */
 export async function mattersByClient(clientIds: string[]): Promise<Record<string, { id: string; number: string; name: string }[]>> {
   if (!clientIds.length) return {};
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const batches = Array.from({ length: Math.ceil(clientIds.length / ID_BATCH) }, (_, i) => clientIds.slice(i * ID_BATCH, (i + 1) * ID_BATCH));
-  const read = await Promise.all(
-    batches.map((ids) => supabase.from("matters").select("id, number, name, client_id").eq("workspace_id", viewer.firm.id).in("client_id", ids).order("number")),
+  const data = await asViewer((q, viewer) =>
+    rows<{ id: string; number: string; name: string; client_id: string }>(
+      q,
+      "select id, number, name, client_id from public.matters where workspace_id = $1 and client_id = any($2::uuid[]) order by number",
+      [viewer.firm.id, clientIds],
+    ),
   );
-  // A client is in one batch, so each one's matters stay in number order.
   const out: Record<string, { id: string; number: string; name: string }[]> = {};
-  for (const { data, error } of read) {
-    if (error) throw error;
-    for (const m of data) (out[m.client_id] ??= []).push({ id: m.id, number: m.number, name: m.name });
-  }
+  for (const m of data) (out[m.client_id] ??= []).push({ id: m.id, number: m.number, name: m.name });
   return out;
 }

@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createClient, type CreateClientField } from "@/app/(app)/clients/actions";
+import { createClient, type CreateClientField } from "@/app/(paper)/(app)/clients/actions";
 import type { CreateClientOptions } from "@/server/crm/clients";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import { useShell } from "../shell/shell-context";

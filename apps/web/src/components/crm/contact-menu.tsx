@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Check, MoreHorizontal } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
-import { linkPerson, setContactRoles, unlinkPerson, type ContactRole, type Done } from "@/app/(app)/clients/connect-actions";
+import { linkPerson, setContactRoles, unlinkPerson, type ContactRole, type Done } from "@/app/(paper)/(app)/clients/connect-actions";
 import type { PersonSummary } from "@/server/crm/client-record";
 import { useShell } from "../shell/shell-context";
 import { floating, menuItem, menuItemDanger, menuLabel, menuSeparator, Tip } from "../ui";

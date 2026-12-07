@@ -6,7 +6,7 @@ import { ArrowRightLeft, Check, ListTodo, X } from "lucide-react";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
-import { moreCards, moveMatter, type MoveResult } from "@/app/(app)/matters/actions";
+import { moreCards, moveMatter, type MoveResult } from "@/app/(paper)/(app)/matters/actions";
 import type { Board, BoardStage, Card } from "@/server/crm/board";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Badge, Button, buttonClass, floating, IconButton, menuItem, menuLabel, Skeleton, Spinner, Tip } from "../ui";

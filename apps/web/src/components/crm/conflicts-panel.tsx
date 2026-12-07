@@ -4,8 +4,8 @@ import { changedAgo, CONFLICTS_STATUSES, exactTime, type ConflictsStatus } from 
 import { clsx } from "clsx";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
-import { checkConflicts, decideConflicts, type SearchResult } from "@/app/(app)/matters/actions";
-import type { SaveResult } from "@/app/(app)/clients/property-actions";
+import { checkConflicts, decideConflicts, type SearchResult } from "@/app/(paper)/(app)/matters/actions";
+import type { SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
 import { Badge, Button, type BadgeTone } from "../ui";
 import { ConflictHitItem } from "./conflict-hits";

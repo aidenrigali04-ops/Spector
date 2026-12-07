@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { createMatterAction } from "@/app/matters/actions";
+import { createMatterAction } from "@/app/(classic)/matters/actions";
 import { Button } from "@/components/ui-classic/button";
 import { FIELD_CLASSES, Input } from "@/components/ui-classic/input";
 import { cn } from "@/lib/cn";

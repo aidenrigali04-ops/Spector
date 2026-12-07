@@ -1,6 +1,6 @@
 "use client";
 
-import { addToTeamAction, removeFromTeamAction } from "@/app/matters/actions";
+import { addToTeamAction, removeFromTeamAction } from "@/app/(classic)/matters/actions";
 import { Button } from "@/components/ui-classic/button";
 import { FIELD_CLASSES } from "@/components/ui-classic/input";
 import { cn } from "@/lib/cn";

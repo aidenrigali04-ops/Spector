@@ -1,9 +1,10 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { searchFilter, type MatterQuery, type MatterSortKey, type MatterStatus } from "@spector/core";
+import { type MatterQuery, type MatterSortKey, type MatterStatus } from "@spector/core";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
+import { countOf, orderBy, pageOf, Where } from "./query";
 import type { LogChoices, TaskItem } from "./client-record";
 import type { Option } from "./clients";
 import { getMatterRecord, type MatterDetail, type MatterParty, type MatterRecord } from "./matter-record";
@@ -95,25 +96,18 @@ function toMatterRow(r: IndexRow): MatterRow {
   };
 }
 
-/** What `narrowMatters` needs of a read of matter_index: the board and the table narrow theirs alike. */
-interface Narrowable<Q> {
-  eq(column: string, value: string | boolean): Q;
-  or(filters: string): Q;
-  in(column: string, values: readonly string[]): Q;
-}
-
-/** A read of matter_index, narrowed to the reader's firm and the address's view, search and filters. */
-export function narrowMatters<Q extends Narrowable<Q>>(read: Q, query: MatterQuery, viewer: { id: string; firm: { id: string } }): Q {
-  let q = read.eq("workspace_id", viewer.firm.id);
-  if (query.view === "mine") q = q.eq("lead_id", viewer.id);
-  else if (query.view === "intake") q = q.eq("status", "intake");
-  else if (query.view === "stalled") q = q.eq("stalled", true);
-  const search = searchFilter(query.q, { matterNumbers: false });
-  if (search) q = q.or(search);
-  if (query.lead.length) q = q.in("lead_id", query.lead);
-  if (query.practice.length) q = q.in("practice_area", query.practice);
-  if (query.status.length) q = q.in("status", query.status);
-  return q;
+/** The conditions on matter_index for the reader's firm and the address's view, search and filters. */
+export function narrowMatters(query: MatterQuery, viewer: { id: string; firm: { id: string } }): Where {
+  const where = new Where();
+  where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+  if (query.view === "mine") where.and(`lead_id = ${where.p(viewer.id)}`);
+  else if (query.view === "intake") where.and("status = 'intake'");
+  else if (query.view === "stalled") where.and("stalled");
+  where.search(query.q, { matterNumbers: false });
+  if (query.lead.length) where.and(`lead_id = any(${where.p(query.lead)}::uuid[])`);
+  if (query.practice.length) where.and(`practice_area = any(${where.p(query.practice)}::text[])`);
+  if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
+  return where;
 }
 
 /**
@@ -121,45 +115,35 @@ export function narrowMatters<Q extends Narrowable<Q>>(read: Q, query: MatterQue
  * end (a hand-edited URL, or a filter that shrank the list) shows the last page instead.
  */
 export async function listMatters(query: MatterQuery): Promise<{ rows: MatterRow[]; total: number; page: number }> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-
-  /** The view's rows that match, counted; `head` counts without fetching them. */
-  const matching = (head = false) => narrowMatters(supabase.from("matter_index").select(MATTER_COLUMNS, { count: "exact", head }), query, viewer);
-
-  const fetchPage = (page: number) => {
-    let q = matching();
-    // Empty values sort last whichever way, as in HubSpot; then by number, then by id, so pages never overlap.
-    for (const s of query.sort) q = q.order(SORT_COLUMN[s.key], { ascending: s.dir === "asc", nullsFirst: false });
-    if (!query.sort.some((s) => s.key === "number")) q = q.order("number", { ascending: true });
-    const from = (page - 1) * query.pageSize;
-    return q.order("id", { ascending: true }).range(from, from + query.pageSize - 1);
-  };
-
-  let page = query.page;
-  let result = await fetchPage(page);
-  const pastTheEnd = result.error?.code === "PGRST103" || (!result.error && result.data.length === 0 && page > 1);
-  if (pastTheEnd) {
-    const counted = await matching(true);
-    if (counted.error) throw counted.error;
-    page = Math.max(1, Math.ceil((counted.count ?? 0) / query.pageSize));
-    result = await fetchPage(page);
-  }
-  if (result.error) throw result.error;
-  return { rows: (result.data as IndexRow[]).map(toMatterRow), total: result.count ?? 0, page };
+  return asViewer(async (q, viewer) => {
+    // Then by number, then by id, so pages never overlap.
+    const order = [
+      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
+      ...(query.sort.some((s) => s.key === "number") ? [] : ["number asc"]),
+      "id asc",
+    ].join(", ");
+    const got = await pageOf<IndexRow>(q, {
+      from: "public.matter_index",
+      columns: MATTER_COLUMNS,
+      where: narrowMatters(query, viewer),
+      order,
+      page: query.page,
+      pageSize: query.pageSize,
+    });
+    return { rows: got.rows.map(toMatterRow), total: got.total, page: got.page };
+  });
 }
 
 /** How many live matters the firm has, and how many have stalled: the header and the tab show them. */
-export const mattersCount = cache(async (): Promise<{ total: number; stalled: number }> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const count = (stalled: boolean) => {
-    const q = supabase.from("matter_index").select("id", { count: "exact", head: true }).eq("workspace_id", viewer.firm.id);
-    return stalled ? q.eq("stalled", true) : q;
-  };
-  const [all, stalled] = await Promise.all([count(false), count(true)]);
-  if (all.error) throw all.error;
-  if (stalled.error) throw stalled.error;
-  return { total: all.count ?? 0, stalled: stalled.count ?? 0 };
-});
+export const mattersCount = cache(async (): Promise<{ total: number; stalled: number }> =>
+  asViewer(async (q, viewer) => {
+    const all = new Where();
+    all.and(`workspace_id = ${all.p(viewer.firm.id)}`);
+    const stalled = new Where();
+    stalled.and(`workspace_id = ${stalled.p(viewer.firm.id)}`).and("stalled");
+    return { total: await countOf(q, "public.matter_index", all), stalled: await countOf(q, "public.matter_index", stalled) };
+  }),
+);
 
 export interface PipelineChoice {
   id: string;
@@ -174,29 +158,32 @@ export interface PipelineChoice {
  * pipeline; and the firm's pipelines, intake first.
  */
 export const matterFacets = cache(async (): Promise<{ leads: Option[]; practices: string[]; pipelines: PipelineChoice[] }> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const [members, facets, pipelines] = await Promise.all([
-    supabase.from("workspace_members").select("user_id, role").eq("workspace_id", viewer.firm.id),
-    supabase.rpc("matter_facets", { ws: viewer.firm.id }).single(),
-    supabase.from("pipelines").select("id, name, kind, practice_area").eq("workspace_id", viewer.firm.id).order("position"),
-  ]);
-  if (members.error) throw members.error;
-  if (facets.error) throw facets.error;
-  if (pipelines.error) throw pipelines.error;
+  const { viewerId, leads: people, facets, pipelines } = await asViewer(async (q, viewer) => {
+    const facets = (await rows<{ practice_areas: string[]; lead_ids: string[] }>(q, "select * from public.matter_facets($1)", [viewer.firm.id]))[0] ?? {
+      practice_areas: [],
+      lead_ids: [],
+    };
+    const pipelines = await rows<{ id: string; name: string; kind: "intake" | "work"; practice_area: string | null }>(
+      q,
+      "select id, name, kind, practice_area from public.pipelines where workspace_id = $1 order by position",
+      [viewer.firm.id],
+    );
+    const leads = await rows<{ id: string; label: string }>(
+      q,
+      `select m.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as label
+       from public.workspace_members m left join public.profiles p on p.id = m.user_id
+       where m.workspace_id = $1 and (m.role in ('owner', 'admin', 'attorney') or m.user_id = any($2::uuid[]))`,
+      [viewer.firm.id, facets.lead_ids],
+    );
+    return { viewerId: viewer.id, leads, facets, pipelines };
+  });
 
-  const leading = new Set(facets.data.lead_ids);
-  const ids = members.data
-    .filter((m) => m.role === "owner" || m.role === "admin" || m.role === "attorney" || leading.has(m.user_id))
-    .map((m) => m.user_id);
-  const profiles = ids.length ? await supabase.from("profiles").select("id, display_name, email").in("id", ids) : { data: [], error: null };
-  if (profiles.error) throw profiles.error;
-
-  const leads = profiles.data
-    .map((p) => ({ value: p.id, label: p.display_name || p.email || "Former member" }))
-    .sort((a, b) => Number(b.value === viewer.id) - Number(a.value === viewer.id) || a.label.localeCompare(b.label));
-  const areas = pipelines.data.flatMap((p) => (p.kind === "work" && p.practice_area ? [p.practice_area] : []));
-  const practices = [...new Set([...facets.data.practice_areas, ...areas])].sort((a, b) => a.localeCompare(b));
-  const choices = pipelines.data
+  const leads = people
+    .map((p) => ({ value: p.id, label: p.label }))
+    .sort((a, b) => Number(b.value === viewerId) - Number(a.value === viewerId) || a.label.localeCompare(b.label));
+  const areas = pipelines.flatMap((p) => (p.kind === "work" && p.practice_area ? [p.practice_area] : []));
+  const practices = [...new Set([...facets.practice_areas, ...areas])].sort((a, b) => a.localeCompare(b));
+  const choices = pipelines
     .map((p) => ({ id: p.id, name: p.name, kind: p.kind }))
     .sort((a, b) => Number(b.kind === "intake") - Number(a.kind === "intake"));
   return { leads, practices, pipelines: choices };

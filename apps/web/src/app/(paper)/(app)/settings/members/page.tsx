@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Avatar, Badge, TBody, TD, TH, THead, Table } from "@/components/ui";
-import { createSupabase } from "@/server/supabase";
-import { ROLE_LABELS, getViewer } from "@/server/viewer";
+import { asViewer, rows } from "@/server/sql";
+import { ROLE_LABELS, getViewer, type FirmRole } from "@/server/viewer";
 import { SettingsHeader, TableSkeleton } from "../settings-ui";
 
 export const metadata: Metadata = { title: "Members" };
@@ -20,22 +20,16 @@ export default function MembersPage() {
 
 async function Members() {
   const viewer = await getViewer();
-  const supabase = await createSupabase();
-  const members = await supabase
-    .from("workspace_members")
-    .select("user_id, role, created_at")
-    .eq("workspace_id", viewer.firm.id)
-    .order("created_at", { ascending: true });
-  if (members.error) throw members.error;
-  const profiles = await supabase
-    .from("profiles")
-    .select("id, display_name, email, title")
-    .in(
-      "id",
-      members.data.map((m) => m.user_id),
-    );
-  if (profiles.error) throw profiles.error;
-  const byId = new Map(profiles.data.map((p) => [p.id, p]));
+  const members = await asViewer((q) =>
+    rows<{ user_id: string; role: FirmRole; display_name: string | null; email: string | null; title: string | null }>(
+      q,
+      `select m.user_id, m.role, p.display_name, p.email, p.title
+       from public.workspace_members m left join public.profiles p on p.id = m.user_id
+       where m.workspace_id = $1 order by m.created_at`,
+      [viewer.firm.id],
+    ),
+  );
+  const byId = new Map(members.map((m) => [m.user_id, m]));
 
   return (
     <div className="rounded-lg border border-line bg-card">
@@ -48,7 +42,7 @@ async function Members() {
           </tr>
         </THead>
         <TBody>
-          {members.data.map((m) => {
+          {members.map((m) => {
             const p = byId.get(m.user_id);
             const name = p?.display_name || p?.email || "Former member";
             return (

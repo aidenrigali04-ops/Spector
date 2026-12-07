@@ -6,7 +6,7 @@ import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { editTask } from "@/app/(app)/clients/task-actions";
+import { editTask } from "@/app/(paper)/(app)/clients/task-actions";
 import type { MyTask } from "@/server/crm/tasks";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";

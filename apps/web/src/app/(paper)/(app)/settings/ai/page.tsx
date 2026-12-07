@@ -1,51 +1,51 @@
-import { modelName } from "@spector/brain";
-import type { Json } from "@spector/db";
+import { listWork } from "@spector/db";
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { Badge, Callout, EmptyState, TBody, TD, TH, THead, Table, type BadgeTone } from "@/components/ui";
-import { aiMode } from "@/server/ai";
-import { createSupabase } from "@/server/supabase";
+import { Badge, EmptyState, TBody, TD, TH, THead, Table, type BadgeTone } from "@/components/ui";
+import { firmDbFromEnv } from "@/lib/db";
+import { firmMembers } from "@/server/crm/members";
 import { administers, getViewer } from "@/server/viewer";
 import { SettingsHeader, TableSkeleton, formatWhen } from "../settings-ui";
 import { formatUsd, monthStart } from "./format";
-import { RunDetails, type RunView } from "./run-details";
-import { TestCall } from "./test-call";
 
 export const metadata: Metadata = { title: "AI work log" };
 
-/** Plain names for features in the log. A feature not listed shows its name in words. */
-const FEATURES: Record<string, string> = { test_call: "Test call" };
-const featureLabel = (name: string) => FEATURES[name] ?? name.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase());
-
-/** A run's answer as the details show it: the text itself when it is a single piece of text. */
-function outputView(output: Json | null): RunView["output"] {
-  if (output === null) return null;
-  if (typeof output === "string") return { text: output, structured: false };
-  if (typeof output === "object" && !Array.isArray(output)) {
-    const values = Object.values(output);
-    if (values.length === 1 && typeof values[0] === "string") return { text: values[0], structured: false };
-  }
-  return { text: JSON.stringify(output, null, 2), structured: true };
-}
-
-const SOURCE: Record<RunView["source"], { label: string; tone: BadgeTone }> = {
-  live: { label: "Live", tone: "blue" },
-  replay: { label: "Replay", tone: "neutral" },
-  sample: { label: "Sample", tone: "warn" },
+/** What each model call was for, in words. A purpose not listed shows its name in words. */
+const PURPOSES: Record<string, string> = {
+  route: "Reading the question",
+  compose: "Writing an answer",
+  chat_general: "Chat",
+  summarize: "Summary",
+  propose_facts: "Suggesting matter facts",
+  support_audit: "Checking support",
+  support_tiebreak: "Second look at support",
+  treatment_classify: "Checking later treatment",
+  unspecified: "Other",
 };
+const purposeLabel = (name: string) => PURPOSES[name] ?? name.replaceAll("_", " ").replace(/^\w/, (c) => c.toUpperCase());
 
-const STATUS: Record<RunView["status"], { label: string; tone: BadgeTone }> = {
-  succeeded: { label: "Answered", tone: "ok" },
-  refused: { label: "Declined", tone: "warn" },
-  failed: { label: "Failed", tone: "danger" },
+const OUTCOMES: Record<string, { label: string; tone: BadgeTone }> = {
+  ok: { label: "Answered", tone: "ok" },
+  refusal: { label: "Declined", tone: "warn" },
+  truncated: { label: "Cut short", tone: "warn" },
+  unparseable: { label: "Unreadable answer", tone: "danger" },
+  config: { label: "Not set up", tone: "danger" },
+  provider: { label: "AI unavailable", tone: "danger" },
+  spend_cap: { label: "Spend cap reached", tone: "warn" },
+  stopped: { label: "Stopped", tone: "neutral" },
+  error: { label: "Failed", tone: "danger" },
 };
+const outcome = (o: string) => OUTCOMES[o] ?? { label: "Other", tone: "neutral" as BadgeTone };
+
+/** How many calls the page lists: the latest. */
+const LIMIT = 100;
 
 export default function AiWorkLogPage() {
   return (
     <Suspense
       fallback={
         <>
-          <SettingsHeader title="AI work log">Every AI run at the firm: who asked, which model answered and what it cost.</SettingsHeader>
+          <SettingsHeader title="AI work log">Every AI call at the firm: who asked, what for and what it cost.</SettingsHeader>
           <TableSkeleton />
         </>
       }
@@ -55,78 +55,30 @@ export default function AiWorkLogPage() {
   );
 }
 
+/**
+ * The AI work log (ai_work_log), read as the signed-in person: an owner or admin sees the firm's calls, anyone
+ * else their own. It names what a call was for and what it cost, never the model or its provider.
+ */
 async function WorkLog() {
-  const viewer = await getViewer();
+  const [viewer, members, db] = await Promise.all([getViewer(), firmMembers(), firmDbFromEnv()]);
+  if (!db) throw new Error("There is no firm database.");
   const admin = administers(viewer.role);
-  const supabase = await createSupabase();
+  const actor = { userId: viewer.id, firmId: viewer.firm.id };
+  const scope = admin ? ("firm" as const) : ("mine" as const);
   const [runs, month] = await Promise.all([
-    supabase
-      .from("ai_runs")
-      .select(
-        "id, created_at, user_label, feature, source, recording, status, requested_model, model, effort, input_tokens, output_tokens, thinking_tokens, cache_read_tokens, cache_write_tokens, cost_usd, latency_ms, fell_back, attempts, request, output, error",
-      )
-      .eq("workspace_id", viewer.firm.id)
-      .order("created_at", { ascending: false })
-      .limit(100),
-    supabase
-      .from("ai_runs")
-      .select("cost_usd")
-      .eq("workspace_id", viewer.firm.id)
-      .eq("source", "live")
-      .gte("created_at", monthStart(viewer.firm.timezone).toISOString()),
+    listWork(db, actor, { scope, limit: LIMIT }),
+    listWork(db, actor, { scope, since: monthStart(viewer.firm.timezone).toISOString(), limit: 500 }),
   ]);
-  if (runs.error) throw runs.error;
-  if (month.error) throw month.error;
-
-  const mode = aiMode();
-  const spent = month.data.reduce((sum, r) => sum + Number(r.cost_usd), 0);
-  const views: RunView[] = runs.data.map((r) => ({
-    id: r.id,
-    when: formatWhen(r.created_at, viewer.firm.timezone),
-    who: r.user_label,
-    feature: featureLabel(r.feature),
-    model: modelName(r.model),
-    requestedModel: modelName(r.requested_model),
-    effort: r.effort,
-    source: r.source,
-    recording: r.recording,
-    status: r.status,
-    inputTokens: r.input_tokens,
-    outputTokens: r.output_tokens,
-    thinkingTokens: r.thinking_tokens,
-    cacheReadTokens: r.cache_read_tokens,
-    cacheWriteTokens: r.cache_write_tokens,
-    cost: formatUsd(Number(r.cost_usd)),
-    latency: r.latency_ms < 1000 ? `${r.latency_ms} ms` : `${(r.latency_ms / 1000).toFixed(1)} s`,
-    fellBack: r.fell_back,
-    attempts: (Array.isArray(r.attempts) ? r.attempts : []).map((a) => {
-      const att = a as { model?: string; costUsd?: number | null; billed?: boolean | null };
-      return {
-        model: modelName(att.model ?? "unknown"),
-        cost: att.costUsd == null ? "Unknown" : formatUsd(att.costUsd),
-        billed: att.billed ?? null,
-      };
-    }),
-    request: r.request,
-    output: outputView(r.output),
-    error: r.error,
-  }));
+  const names = new Map(members.map((m) => [m.id, m.name]));
+  const spent = month.reduce((sum, r) => sum + r.costUsd, 0);
 
   return (
     <>
-      <SettingsHeader title="AI work log" action={admin ? <TestCall /> : undefined}>
+      <SettingsHeader title="AI work log">
         {admin
-          ? "Every AI run at the firm: who asked, which model answered and what it cost. Nobody can edit or delete a run."
-          : "Your AI runs: which model answered and what it cost. Nobody can edit or delete a run."}
+          ? "Every AI call at the firm: who asked, what for and what it cost. Nobody can edit or delete an entry."
+          : "Your AI calls: what for and what they cost. Nobody can edit or delete an entry."}
       </SettingsHeader>
-
-      {admin && mode.mode === "replay" ? (
-        <Callout tone="info" title="Replaying, not calling Claude" className="mb-5">
-          {mode.why}, so runs play back recorded replies and nothing is charged. To call Claude, sign in with{" "}
-          <code className="font-mono text-[0.95em]">ant auth login</code> or set{" "}
-          <code className="font-mono text-[0.95em]">ANTHROPIC_API_KEY</code>, then restart Spector.
-        </Callout>
-      ) : null}
 
       <dl className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:max-w-md">
         <div className="bg-card px-4 py-3">
@@ -134,16 +86,14 @@ async function WorkLog() {
           <dd className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{formatUsd(spent)}</dd>
         </div>
         <div className="bg-card px-4 py-3">
-          <dt className="text-xs text-muted">Live runs this month</dt>
-          <dd className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{month.data.length}</dd>
+          <dt className="text-xs text-muted">Calls this month</dt>
+          <dd className="mt-0.5 text-lg font-semibold text-ink tabular-nums">{month.length}</dd>
         </div>
       </dl>
 
-      {views.length === 0 ? (
+      {runs.length === 0 ? (
         <div className="rounded-lg border border-line bg-card">
-          <EmptyState title="No AI runs yet">
-            {admin ? "Run a test call to check that Spector can reach the AI. It shows up here with its cost." : "Your AI runs show up here."}
-          </EmptyState>
+          <EmptyState title="No AI calls yet">Chats and checks show up here with their cost.</EmptyState>
         </div>
       ) : (
         <div className="rounded-lg border border-line bg-card">
@@ -152,37 +102,29 @@ async function WorkLog() {
               <tr>
                 <TH>When</TH>
                 <TH>Person</TH>
-                <TH>Feature</TH>
-                <TH>Model</TH>
-                <TH>Source</TH>
+                <TH>For</TH>
                 <TH>Outcome</TH>
                 <TH align="right">Tokens</TH>
+                <TH align="right">Time</TH>
                 <TH align="right">Cost</TH>
-                <TH>
-                  <span className="sr-only">Details</span>
-                </TH>
               </tr>
             </THead>
             <TBody>
-              {views.map((r) => (
+              {runs.map((r) => (
                 <tr key={r.id}>
-                  <TD className="whitespace-nowrap text-ink-2">{r.when}</TD>
-                  <TD className="whitespace-nowrap">{r.who}</TD>
-                  <TD className="whitespace-nowrap">{r.feature}</TD>
-                  <TD className="whitespace-nowrap text-ink-2">{r.source === "sample" ? "None (sample)" : r.model}</TD>
+                  <TD className="whitespace-nowrap text-ink-2">{formatWhen(r.at, viewer.firm.timezone)}</TD>
+                  <TD className="whitespace-nowrap">{(r.memberId && names.get(r.memberId)) || "Former member"}</TD>
+                  <TD className="whitespace-nowrap">{purposeLabel(r.purpose)}</TD>
                   <TD>
-                    <Badge tone={SOURCE[r.source].tone}>{SOURCE[r.source].label}</Badge>
-                  </TD>
-                  <TD>
-                    <Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>
+                    <Badge tone={outcome(r.outcome).tone}>{outcome(r.outcome).label}</Badge>
                   </TD>
                   <TD numeric className="text-ink-2">
-                    {(r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens).toLocaleString("en-US")}
+                    {(r.inputTokens + r.cacheReadTokens + r.outputTokens).toLocaleString("en-US")}
                   </TD>
-                  <TD numeric>{r.cost}</TD>
-                  <TD align="right">
-                    <RunDetails run={r} />
+                  <TD numeric className="text-ink-2">
+                    {r.durationMs < 1000 ? `${r.durationMs} ms` : `${(r.durationMs / 1000).toFixed(1)} s`}
                   </TD>
+                  <TD numeric>{formatUsd(r.costUsd)}</TD>
                 </tr>
               ))}
             </TBody>

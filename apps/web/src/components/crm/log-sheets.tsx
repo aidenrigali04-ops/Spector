@@ -15,7 +15,7 @@ import {
   type ActivityField,
   type ActivityInput,
   type ActivityKind,
-} from "@/app/(app)/clients/activity-actions";
+} from "@/app/(paper)/(app)/clients/activity-actions";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { CallOutcome, RecordRef, TimelineItem } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";

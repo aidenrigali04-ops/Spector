@@ -107,12 +107,9 @@ describe("B pages: firm areas ask a visitor to sign in", () => {
   });
 
   const pages: Array<[string, string, () => Promise<{ default: (p: never) => ReactNode }>, Record<string, unknown>]> = [
-    ["/clients", "Clients", () => import("@/app/clients/page"), {}],
-    ["/clients/new", "Clients", () => import("@/app/clients/new/page"), {}],
-    ["/clients/[id]", "Clients", () => import("@/app/clients/[id]/page"), { id: true }],
-    ["/matters", "Matters", () => import("@/app/matters/page"), {}],
-    ["/matters/new", "Matters", () => import("@/app/matters/new/page"), { searchParams: Promise.resolve({}) }],
-    ["/matters/[id]", "Matters", () => import("@/app/matters/[id]/page"), { id: true }],
+    // The shell's Clients and Matters screens sit behind its own layout; the matter's file (facts, team, access) is the
+    // backend's screen.
+    ["/matters/[id]/file", "Matters", () => import("@/app/(classic)/matters/[id]/file/page"), { id: true }],
   ];
 
   it.each(pages)("%s signed out: the same prompt for any id, and no database read", async (_route, area, load, extra) => {
@@ -132,7 +129,7 @@ describe("B pages: firm areas ask a visitor to sign in", () => {
   });
 
   it("/chats/[id] signed out: the same prompt for any id, and no database read", async () => {
-    const { default: ChatPage } = await import("@/app/chats/[id]/page");
+    const { default: ChatPage } = await import("@/app/(classic)/chats/[id]/page");
     const render = async (id: string) => {
       const suspense = [...walk(ChatPage({ params: Promise.resolve({ id }) } as never))].find(
         (el) => typeof el.type === "function" && (el.type as { name?: string }).name === "ChatScreen",
@@ -149,9 +146,8 @@ describe("B pages: firm areas ask a visitor to sign in", () => {
 
   it("the area not-found screens ask a visitor to sign in too", async () => {
     for (const [load, area] of [
-      [() => import("@/app/clients/[id]/not-found"), "Clients"],
-      [() => import("@/app/matters/[id]/not-found"), "Matters"],
-      [() => import("@/app/chats/[id]/not-found"), "Chats"],
+      [() => import("@/app/(classic)/matters/[id]/file/not-found"), "Matters"],
+      [() => import("@/app/(classic)/chats/[id]/not-found"), "Chats"],
     ] as const) {
       const { default: Screen } = await load();
       const gate = find((Screen as () => ReactNode)(), SignedIn)!;

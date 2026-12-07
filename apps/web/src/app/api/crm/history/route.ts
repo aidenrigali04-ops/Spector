@@ -2,7 +2,7 @@ import { isEditable, type PropertyValue } from "@spector/core";
 import { unstable_rethrow } from "next/navigation";
 import { firmMembers } from "@/server/crm/members";
 import { recordExists, UUID, type RecordObject } from "@/server/crm/timeline";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, rows } from "@/server/sql";
 
 /** Private to the person who asked: no shared cache may keep it. */
 const PRIVATE = { "Cache-Control": "private, no-store" };
@@ -36,20 +36,17 @@ export async function GET(request: Request) {
 
   try {
     if (!(await recordExists({ object, id }))) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });
-    const supabase = await createSupabase();
-    const [{ data, error }, members] = await Promise.all([
-      supabase
-        .from("property_changes")
-        .select("old_value, new_value, changed_by, changed_by_name, source, changed_at")
-        .eq("object", object)
-        .eq("record_id", id)
-        .eq("property", property)
-        .order("changed_at", { ascending: false })
-        .order("id", { ascending: false })
-        .limit(LIMIT),
+    const [data, members] = await Promise.all([
+      asViewer((q) =>
+        rows<{ old_value: unknown; new_value: unknown; changed_by: string | null; changed_by_name: string | null; source: string; changed_at: string }>(
+          q,
+          `select old_value, new_value, changed_by, changed_by_name, source, changed_at from public.property_changes
+           where object = $1 and record_id = $2 and property = $3 order by changed_at desc, id desc limit ${LIMIT}`,
+          [object, id, property],
+        ),
+      ),
       firmMembers(),
     ]);
-    if (error) throw error;
     const nameOf = new Map(members.map((m) => [m.id, m.name]));
     const changes: PropertyChange[] = data.map((c) => ({
       from: c.old_value as PropertyValue,

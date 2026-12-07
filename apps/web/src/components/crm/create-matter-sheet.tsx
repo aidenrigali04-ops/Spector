@@ -4,7 +4,7 @@ import { nextMatterNumber, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { useRouter } from "next/navigation";
 import { createContext, Suspense, use, useContext, useEffect, useId, useRef, useState } from "react";
-import { createMatter, type MatterField } from "@/app/(app)/clients/connect-actions";
+import { createMatter, type MatterField } from "@/app/(paper)/(app)/clients/connect-actions";
 import type { PickableClient } from "@/server/crm/clients";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, DialogClose, Field, floating, Input, Monogram, Select, Sheet, Spinner } from "../ui";

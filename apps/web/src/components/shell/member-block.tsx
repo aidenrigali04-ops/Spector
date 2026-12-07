@@ -5,7 +5,7 @@ import { ChevronDown, LogIn, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useTransition, type ReactNode } from "react";
-import { signOut } from "@/app/sign-in/actions";
+import { signOut } from "@/app/(classic)/sign-in/actions";
 import { Button } from "@/components/ui-classic/button";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui-classic/menu";
 import { FOCUS_RING } from "@/components/ui-classic/scope";

@@ -69,7 +69,7 @@ const copy = await import("./sign-in-copy");
 const { ACCESS_COPY } = await import("@/components/shell/account-copy");
 const { AUTH_LIMITS, AUTH_TIMING } = await import("@/lib/auth-limits");
 
-const MIGRATIONS = fileURLToPath(new URL("../../../../../supabase/migrations/", import.meta.url));
+const MIGRATIONS = fileURLToPath(new URL("../../../../../../supabase/migrations/", import.meta.url));
 const NOBODY = "0b5e0000-0000-4000-8000-00000000b0d1";
 const PASSED = "spector_password_ok";
 let dir: string;

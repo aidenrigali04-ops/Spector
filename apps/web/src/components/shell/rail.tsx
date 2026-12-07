@@ -8,7 +8,7 @@ import { DropdownMenu } from "radix-ui";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
-import { CHATS, SAMPLE_TODAY } from "@/lib/sample-data";
+import { SAMPLE_TODAY } from "@/lib/sample-data";
 import { Avatar, IconButton, Kbd, Monogram, Skeleton, Tip, floating, menuItem, menuLabel, menuSeparator } from "../ui";
 import { useViewer } from "../viewer";
 import { useShell } from "./shell-context";
@@ -135,9 +135,8 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
       {narrow ? null : (
         <>
           <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats</h2>
-          {CHATS.map((c) => (
-            <RailLink key={c.id} href={`/c/${c.id}`} label={c.railTitle} narrow={false} active={pathname === `/c/${c.id}`} />
-          ))}
+          {/* Chats and checks live on the chat screens (their own frame); the list is there. */}
+          <RailLink href="/checks" label="Chats and checks" narrow={false} active={false} />
         </>
       )}
     </div>

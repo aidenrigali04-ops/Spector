@@ -9,7 +9,7 @@ import { ChatThread } from "./chat-thread";
 import { contextLineText } from "./context-line";
 
 const push = vi.fn();
-vi.mock("@/app/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
+vi.mock("@/app/(classic)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
 
 beforeAll(() => {

@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { Check, MoreHorizontal } from "lucide-react";
 import { Checkbox as RadixCheckbox, DropdownMenu } from "radix-ui";
 import { createContext, useContext, useId, useRef, useState } from "react";
-import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput } from "@/app/(app)/clients/task-actions";
+import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput } from "@/app/(paper)/(app)/clients/task-actions";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, DialogClose, Field, floating, Input, menuItem, menuItemDanger, menuSeparator, Select, Sheet, Textarea, Tip } from "../ui";

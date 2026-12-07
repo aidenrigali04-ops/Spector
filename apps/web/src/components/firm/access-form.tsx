@@ -1,7 +1,7 @@
 "use client";
 
 import type { MatterAccess } from "@spector/db";
-import { setAccessAction } from "@/app/matters/actions";
+import { setAccessAction } from "@/app/(classic)/matters/actions";
 import { Button } from "@/components/ui-classic/button";
 import { AccessOptions } from "./access-options";
 import { FieldError } from "./form-bits";

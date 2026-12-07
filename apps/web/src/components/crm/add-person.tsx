@@ -10,7 +10,7 @@ import {
   type ContactRole,
   type FoundPerson,
   type PersonField,
-} from "@/app/(app)/clients/connect-actions";
+} from "@/app/(paper)/(app)/clients/connect-actions";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, Checkbox, DialogClose, Field, Input, Sheet } from "../ui";
 import { ROLE_LABEL } from "./record-parts";

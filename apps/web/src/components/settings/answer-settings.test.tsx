@@ -2,11 +2,11 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { RememberedItem } from "@/app/(modules)/settings/actions";
+import type { RememberedItem } from "@/app/(classic)/(modules)/preferences/actions";
 
 const savePreferencesAction = vi.fn();
 const deleteMemoryAction = vi.fn();
-vi.mock("@/app/(modules)/settings/actions", () => ({
+vi.mock("@/app/(classic)/(modules)/preferences/actions", () => ({
   savePreferencesAction: (...a: unknown[]) => savePreferencesAction(...a),
   deleteMemoryAction: (...a: unknown[]) => deleteMemoryAction(...a),
 }));

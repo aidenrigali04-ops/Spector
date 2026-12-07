@@ -1,12 +1,11 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Briefcase, Building2, CornerDownLeft, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CornerDownLeft, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { useMemo, useRef, useState } from "react";
 import { MODULES } from "@/lib/modules";
-import { CHATS, CLIENTS, MATTERS, clientById } from "@/lib/sample-data";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
 import { useShell } from "./shell-context";
@@ -43,7 +42,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
 function PaletteBody({ close }: { close: () => void }) {
   const router = useRouter();
-  const { startChat, openRecord } = useShell();
+  const { startChat } = useShell();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
@@ -53,26 +52,9 @@ function PaletteBody({ close }: { close: () => void }) {
       { id: "new", group: "Actions", label: "New chat", art: <SquarePen />, shortcut: "⌘⇧O", run: () => startChat() },
       { id: "draft", group: "Actions", label: "Draft a document", art: <PenLine />, run: () => startChat("Draft ") },
       { id: "cite", group: "Actions", label: "Check the citations in a brief", art: <Scale />, run: () => startChat("Check the citations in ") },
-      ...CHATS.map<Command>((c) => ({ id: `chat-${c.id}`, group: "Chats", label: c.railTitle, art: <MessageSquare />, run: () => router.push(`/c/${c.id}`) })),
-      ...CLIENTS.map<Command>((c) => ({
-        id: `client-${c.id}`,
-        group: "Clients",
-        label: c.name,
-        detail: c.contact.name,
-        art: <Building2 />,
-        run: () => openRecord({ kind: "client", id: c.id, label: c.name }),
-      })),
-      ...MATTERS.map<Command>((m) => ({
-        id: `matter-${m.id}`,
-        group: "Matters",
-        label: m.title,
-        detail: clientById(m.clientId)?.name,
-        art: <Briefcase />,
-        run: () => openRecord({ kind: "matter", id: m.id, label: m.title }),
-      })),
       ...MODULES.map<Command>((m) => ({ id: `go-${m.slug}`, group: "Go to", label: m.label, art: <ProductLogo product={m.product} size={18} />, run: () => router.push(`/${m.slug}`) })),
     ],
-    [openRecord, router, startChat],
+    [router, startChat],
   );
 
   const results = useMemo(() => {

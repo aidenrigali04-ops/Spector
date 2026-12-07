@@ -1,7 +1,6 @@
 import "server-only";
-import type { Database } from "@spector/db";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import type { Queryable } from "@spector/db";
+import { asViewer, row as oneRow, rows as allRows } from "@/server/sql";
 import { firmMembers } from "./members";
 
 /*
@@ -94,7 +93,36 @@ export interface TimelinePage {
   next: string | null;
 }
 
-type Row = Database["public"]["Functions"]["timeline"]["Returns"][number];
+type Row = {
+  key: string;
+  kind: string;
+  id: string;
+  at: string;
+  by_id: string | null;
+  by_name: string | null;
+  title: string | null;
+  body: string;
+  matter_id: string | null;
+  matter_number: string | null;
+  person_id: string | null;
+  data: unknown;
+  pinned: boolean;
+};
+
+/** Rows of public.timeline for a record, read as the signed-in person (the walls apply). */
+async function timelineRows(
+  q: Queryable,
+  target: RecordRef,
+  args: { kinds?: readonly string[]; by?: string; beforeAt?: string; beforeKey?: string; size: number; pinnedOnly?: boolean },
+): Promise<Row[]> {
+  return allRows<Row>(
+    q,
+    `select * from public.timeline(
+       target_object => $1, target_id => $2, kinds => $3::text[], by_member => $4::uuid,
+       before_at => $5::timestamptz, before_key => $6, size => $7, pinned_only => $8)`,
+    [target.object, target.id, args.kinds ? [...args.kinds] : null, args.by ?? null, args.beforeAt ?? null, args.beforeKey ?? null, args.size, args.pinnedOnly ?? false],
+  );
+}
 
 interface Cursor {
   at: string;
@@ -188,12 +216,14 @@ async function memberNames(): Promise<Map<string, string>> {
 }
 
 /** The names of the people the rows were with, deleted ones too: what happened with them still did. */
-async function personNames(rows: Row[]): Promise<Map<string, string>> {
+async function personNames(q: Queryable, rows: Row[]): Promise<Map<string, string>> {
   const ids = [...new Set(rows.flatMap((r) => (r.person_id ? [r.person_id] : [])))];
   if (!ids.length) return new Map();
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.from("people").select("id, first_name, last_name").in("id", ids);
-  if (error) throw error;
+  const data = await allRows<{ id: string; first_name: string; last_name: string | null }>(
+    q,
+    "select id, first_name, last_name from public.people where id = any($1::uuid[])",
+    [ids],
+  );
   return new Map(data.map((p) => [p.id, p.last_name ? `${p.first_name} ${p.last_name}` : p.first_name]));
 }
 
@@ -205,43 +235,44 @@ async function personNames(rows: Row[]): Promise<Map<string, string>> {
 export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}, before?: string | null): Promise<TimelinePage> {
   const cursor = before ? decodeCursor(before) : null;
   if (before && !cursor) return { items: [], next: null };
-  const [supabase, names] = await Promise.all([createSupabase(), memberNames()]);
-  const { data, error } = await supabase.rpc("timeline", {
-    target_object: target.object,
-    target_id: target.id,
-    kinds: filter.kind ? [filter.kind] : undefined,
-    by_member: filter.by,
-    before_at: cursor?.at,
-    before_key: cursor?.key,
-    // One more than a page: if it comes back, there's an older page.
-    size: TIMELINE_PAGE + 1,
-  });
-  if (error) throw error;
-  const rows = data ?? [];
-  const page = rows.slice(0, TIMELINE_PAGE);
-  const last = page.at(-1);
-  const people = await personNames(page);
+  const [names, read] = await Promise.all([
+    memberNames(),
+    asViewer(async (q) => {
+      const rows = await timelineRows(q, target, {
+        kinds: filter.kind ? [filter.kind] : undefined,
+        by: filter.by,
+        beforeAt: cursor?.at,
+        beforeKey: cursor?.key,
+        // One more than a page: if it comes back, there's an older page.
+        size: TIMELINE_PAGE + 1,
+      });
+      const page = rows.slice(0, TIMELINE_PAGE);
+      return { rows, page, people: await personNames(q, page) };
+    }),
+  ]);
+  const last = read.page.at(-1);
   return {
-    items: page.map((row) => toItem(row, names, people)),
-    next: rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null,
+    items: read.page.map((row) => toItem(row, names, read.people)),
+    next: read.rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null,
   };
 }
 
 /** When something was last done on a record (a note, call, meeting, email or finished task), or null. */
 export async function lastActivityAt(target: RecordRef): Promise<string | null> {
-  const supabase = await createSupabase();
-  const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, kinds: [...ACTIVITY_KINDS], size: 1 });
-  if (error) throw error;
-  return data?.[0]?.at ?? null;
+  const rows = await asViewer((q) => timelineRows(q, target, { kinds: ACTIVITY_KINDS, size: 1 }));
+  return rows[0]?.at ?? null;
 }
 
 /** The record's pinned note, however old, or null. */
 export async function getPinned(target: RecordRef): Promise<TimelineItem | null> {
-  const [supabase, names] = await Promise.all([createSupabase(), memberNames()]);
-  const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, pinned_only: true, size: 1 });
-  if (error) throw error;
-  const row = data?.[0];
-  return row ? toItem(row, names, await personNames([row])) : null;
+  const [names, read] = await Promise.all([
+    memberNames(),
+    asViewer(async (q) => {
+      const row = (await timelineRows(q, target, { pinnedOnly: true, size: 1 }))[0];
+      return row ? { row, people: await personNames(q, [row]) } : null;
+    }),
+  ]);
+  return read ? toItem(read.row, names, read.people) : null;
 }
 
 const TABLE = { client: "clients", person: "people", matter: "matters" } as const;
@@ -249,9 +280,7 @@ const TABLE = { client: "clients", person: "people", matter: "matters" } as cons
 /** Whether the signed-in person's firm has this record (deleted ones included): the route's 404 check. */
 export async function recordExists(target: RecordRef): Promise<boolean> {
   if (!UUID.test(target.id)) return false;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
   const table = TABLE[target.object];
-  const { data, error } = await supabase.from(table).select("id").eq("workspace_id", viewer.firm.id).eq("id", target.id).maybeSingle();
-  if (error) throw error;
-  return data !== null;
+  const found = await asViewer((q, viewer) => oneRow(q, `select id from public.${table} where workspace_id = $1 and id = $2`, [viewer.firm.id, target.id]));
+  return found !== null;
 }

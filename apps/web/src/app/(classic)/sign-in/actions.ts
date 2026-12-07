@@ -4,11 +4,10 @@ import { isSeedPerson, memberOf, recordSession, SEED } from "@spector/db";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } from "@/lib/check-store";
-import { firmDbFromEnv } from "@/lib/db";
 import { localDataDir, localDbFromEnv } from "@/lib/local-db";
-import { currentMember, localSignInAllowed, signedIn } from "@/lib/member";
-import { supabaseAuthOn, supabaseForRequest } from "@/lib/supabase-auth";
+import { localSignInAllowed } from "@/lib/member";
 import { SESSION_COOKIE, SESSION_COOKIE_OPTIONS, SESSION_MAX_AGE_SECONDS, sessionSecret, signSession } from "@/lib/session";
+import { endSession } from "@/lib/end-session";
 import { clearVisitor, currentVisitor } from "@/lib/visitor";
 
 type Env = Record<string, string | undefined>;
@@ -61,20 +60,6 @@ async function claimVisitorChecks(env: Env, member: { userId: string; firmId: st
 
 /** Signs out: records it, ends the session (Supabase's, or the local cookie) and goes to /sign-in. */
 export async function signOut(): Promise<void> {
-  const env = process.env;
-  if (supabaseAuthOn(env)) {
-    const state = await signedIn(env).catch(() => null);
-    if (state?.kind === "member") {
-      const db = await firmDbFromEnv(env);
-      if (db) await recordSession(db, state.member, "signed_out").catch(() => undefined);
-    }
-    await (await supabaseForRequest(env))?.auth.signOut();
-    redirect("/sign-in");
-  }
-  if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
-  const member = await currentMember();
-  const db = await localDbFromEnv(env);
-  if (member && db) await recordSession(db, member, "signed_out");
-  (await cookies()).delete(SESSION_COOKIE);
+  if (!(await endSession())) notFound();
   redirect("/sign-in");
 }

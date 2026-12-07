@@ -1,8 +1,7 @@
 import "server-only";
 import type { ClientStatus, ConflictsStatus, EngagementStatus, FeeTerms, RequirableProperty } from "@spector/core";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
-import { getViewer } from "@/server/viewer";
+import { asViewer, row as oneRow, rows } from "@/server/sql";
 import type { MatterStatus, TaskItem } from "./client-record";
 import { toConflictHit, type ConflictHit, type ConflictRow, type PartyRole } from "./conflicts";
 import { getPinned, getTimeline, lastActivityAt, UUID, type TimelineItem } from "./timeline";
@@ -130,64 +129,114 @@ const toHit = (row: ConflictRow & { query?: string; as?: string }): MatterConfli
  */
 export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | null> => {
   if (!UUID.test(id)) return null;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-
   const target = { object: "matter", id } as const;
-  const [matter, pipelines, parties, tasks, firstPage, pinned, follow, lastActivity] = await Promise.all([
-    supabase
-      .from("matters")
-      .select(
-        "id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status, conflicts_status, conflicts_checked_at, conflicts_hits, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at, opened_on, closed_on, created_at, deleted_at",
-      )
-      .eq("workspace_id", firm)
-      .eq("id", id)
-      .maybeSingle(),
-    supabase.from("pipelines").select("id, name, kind, position, practice_area, pipeline_stages(id, name, position, kind, stalled_after_days, required)").eq("workspace_id", firm).order("position"),
-    supabase
-      .from("matter_parties")
-      .select("id, role, organization, client_id, person_id, clients(name, status), people(first_name, last_name, title, company)")
-      .eq("workspace_id", firm)
-      .eq("matter_id", id)
-      .order("created_at"),
-    // Open tasks: the finished ones are on the timeline.
-    supabase
-      .from("tasks")
-      .select("id, title, notes, due_at, remind_at, assignee_id, matter_id")
-      .eq("workspace_id", firm)
-      .eq("matter_id", id)
-      .is("deleted_at", null)
-      .is("completed_at", null),
+  type PartyRow = {
+    id: string;
+    role: PartyRole;
+    organization: string | null;
+    client_id: string | null;
+    person_id: string | null;
+    clients: { name: string; status: ClientStatus } | null;
+    people: { first_name: string; last_name: string | null; title: string | null; company: string | null } | null;
+  };
+  const [read, firstPage, pinned, lastActivity] = await Promise.all([
+    asViewer(async (q, viewer) => {
+      const firm = viewer.firm.id;
+      const row = await oneRow<{
+        id: string;
+        client_id: string;
+        number: string;
+        name: string;
+        status: MatterStatus;
+        practice_area: string | null;
+        jurisdiction: string | null;
+        fee_terms: FeeTerms | null;
+        lead_id: string | null;
+        originating_id: string | null;
+        engagement_status: EngagementStatus;
+        conflicts_status: ConflictsStatus;
+        conflicts_checked_at: string | null;
+        conflicts_hits: unknown;
+        intake_stage_id: string;
+        intake_entered_at: string;
+        work_stage_id: string | null;
+        work_entered_at: string | null;
+        opened_on: string | null;
+        closed_on: string | null;
+        created_at: string;
+        deleted_at: string | null;
+      }>(
+        q,
+        `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
+                conflicts_status, conflicts_checked_at, conflicts_hits, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
+                opened_on, closed_on, created_at, deleted_at
+         from public.matters where workspace_id = $1 and id = $2`,
+        [firm, id],
+      );
+      // A deleted matter is gone for its readers until it can be restored from its record (Task 24).
+      if (!row || row.deleted_at) return null;
+      const pipelines = await rows<{ id: string; name: string; kind: "intake" | "work"; position: number; practice_area: string | null; pipeline_stages: StageRow[] }>(
+        q,
+        `select p.id, p.name, p.kind, p.position, p.practice_area,
+                coalesce((select json_agg(json_build_object('id', s.id, 'name', s.name, 'position', s.position, 'kind', s.kind,
+                                                           'stalled_after_days', s.stalled_after_days, 'required', s.required))
+                          from public.pipeline_stages s where s.pipeline_id = p.id), '[]'::json) as pipeline_stages
+         from public.pipelines p where p.workspace_id = $1 order by p.position`,
+        [firm],
+      );
+      const parties = await rows<PartyRow>(
+        q,
+        `select mp.id, mp.role, mp.organization, mp.client_id, mp.person_id,
+                case when c.id is null then null else json_build_object('name', c.name, 'status', c.status) end as clients,
+                case when pe.id is null then null
+                     else json_build_object('first_name', pe.first_name, 'last_name', pe.last_name, 'title', pe.title, 'company', pe.company) end as people
+         from public.matter_parties mp
+         left join public.clients c on c.id = mp.client_id
+         left join public.people pe on pe.id = mp.person_id
+         where mp.workspace_id = $1 and mp.matter_id = $2 order by mp.created_at`,
+        [firm, id],
+      );
+      // Open tasks: the finished ones are on the timeline.
+      const tasks = await rows<{ id: string; title: string; notes: string | null; due_at: string | null; remind_at: string | null; assignee_id: string; matter_id: string | null }>(
+        q,
+        `select id, title, notes, due_at, remind_at, assignee_id, matter_id from public.tasks
+         where workspace_id = $1 and matter_id = $2 and deleted_at is null and completed_at is null`,
+        [firm, id],
+      );
+      const follow = await oneRow(q, "select record_id from public.follows where user_id = $1 and object = 'matter' and record_id = $2", [viewer.id, id]);
+      // Its client, who's at the client (for a call's With), and the names of the matter's people.
+      const client = await oneRow<{ id: string; name: string; status: ClientStatus; phone: string | null }>(
+        q,
+        "select id, name, status, phone from public.clients where workspace_id = $1 and id = $2",
+        [firm, row.client_id],
+      );
+      const contacts = await rows<{ id: string; first_name: string; last_name: string | null; phone: string | null }>(
+        q,
+        "select id, first_name, last_name, phone from public.people where workspace_id = $1 and client_id = $2 and deleted_at is null",
+        [firm, row.client_id],
+      );
+      const userIds = [...new Set([row.lead_id, row.originating_id, ...tasks.map((t) => t.assignee_id)].filter((u): u is string => Boolean(u)))];
+      const profiles = userIds.length
+        ? await rows<{ id: string; name: string | null }>(q, "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])", [userIds])
+        : [];
+      return { row, pipelines, parties, tasks, following: follow !== null, client, contacts, profiles };
+    }),
     getTimeline(target),
     getPinned(target),
-    supabase.from("follows").select("record_id").eq("user_id", viewer.id).eq("object", "matter").eq("record_id", id).maybeSingle(),
     lastActivityAt(target),
   ]);
-  for (const r of [matter, pipelines, parties, tasks, follow]) if (r.error) throw r.error;
-  const row = matter.data;
-  // A deleted matter is gone for its readers until it can be restored from its record (Task 24).
-  if (!row || row.deleted_at) return null;
-
-  // Its client, who's at the client (for a call's With), and the names of the matter's people.
-  const userIds = new Set<string>();
-  for (const u of [row.lead_id, row.originating_id]) if (u) userIds.add(u);
-  for (const t of tasks.data ?? []) userIds.add(t.assignee_id);
-  const [client, contacts, profiles] = await Promise.all([
-    supabase.from("clients").select("id, name, status, phone").eq("workspace_id", firm).eq("id", row.client_id).maybeSingle(),
-    supabase.from("people").select("id, first_name, last_name, phone").eq("workspace_id", firm).eq("client_id", row.client_id).is("deleted_at", null),
-    userIds.size ? supabase.from("profiles").select("id, display_name, email").in("id", [...userIds]) : null,
-  ]);
-  for (const r of [client, contacts, profiles]) if (r?.error) throw r.error;
-  if (!client.data) return null;
-  const names = new Map((profiles?.data ?? []).map((p) => [p.id, p.display_name || p.email || "Former member"]));
+  if (!read || !read.client) return null;
+  const { row, tasks, parties, contacts } = read;
+  const client = read.client;
+  const names = new Map(read.profiles.map((p) => [p.id, p.name || "Former member"]));
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? "Former member") : null);
 
-  const all = (pipelines.data ?? []).map((p) => ({ ...toPipeline(p as Parameters<typeof toPipeline>[0]), practiceArea: p.practice_area }));
+  const all = read.pipelines.map((p) => ({ ...toPipeline(p), practiceArea: p.practice_area }));
   const intake = all.find((p) => p.kind === "intake");
   if (!intake) throw new Error("The firm has no intake pipeline.");
   const work = row.work_stage_id ? (all.find((p) => p.kind === "work" && p.stages.some((s) => s.id === row.work_stage_id)) ?? null) : null;
 
-  const partyList: MatterParty[] = (parties.data ?? []).map((p) => {
+  const partyList: MatterParty[] = parties.map((p) => {
     if (p.client_id && p.clients) {
       return { id: p.id, role: p.role, kind: "client", recordId: p.client_id, name: p.clients.name, detail: STATUS_WORD[p.clients.status] };
     }
@@ -200,8 +249,8 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
 
   // A call on the matter can be with anyone at the client, or anyone on the matter.
   const people = new Map<string, { id: string; name: string; phone: string | null }>();
-  for (const c of contacts.data ?? []) people.set(c.id, { id: c.id, name: fullName(c.first_name, c.last_name), phone: c.phone });
-  for (const p of parties.data ?? []) {
+  for (const c of contacts) people.set(c.id, { id: c.id, name: fullName(c.first_name, c.last_name), phone: c.phone });
+  for (const p of parties) {
     if (p.person_id && p.people && !people.has(p.person_id)) people.set(p.person_id, { id: p.person_id, name: fullName(p.people.first_name, p.people.last_name), phone: null });
   }
 
@@ -231,12 +280,12 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       createdAt: row.created_at,
       lastActivityAt: lastActivity,
     },
-    client: { id: client.data.id, name: client.data.name, status: client.data.status, phone: client.data.phone },
+    client: { id: client.id, name: client.name, status: client.status, phone: client.phone },
     intake,
     work,
     parties: partyList,
     people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    upcoming: (tasks.data ?? [])
+    upcoming: tasks
       .sort((x, y) => (x.due_at ?? "9999").localeCompare(y.due_at ?? "9999"))
       .map((t) => ({
         id: t.id,
@@ -253,7 +302,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
     timeline: firstPage.items,
     timelineNext: firstPage.next,
     pinned,
-    following: follow.data !== null,
+    following: read.following,
     practiceAreas: all.flatMap((p) => (p.kind === "work" && p.practiceArea ? [p.practiceArea] : [])).sort((a, b) => a.localeCompare(b)),
   };
 });

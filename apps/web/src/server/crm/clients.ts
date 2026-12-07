@@ -1,9 +1,10 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { activityBounds, searchFilter, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
+import { activityBounds, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
+import { countOf, orderBy, pageOf, Where } from "./query";
 
 /** One client as the index shows it: a row of `client_index`, the firm's live clients. */
 export interface ClientRow {
@@ -45,7 +46,7 @@ const SORT_COLUMN: Record<ClientSortKey, string> = {
 };
 
 /** Overdue tasks, a client email left unanswered for two days, or a matter stalled in its stage. */
-const NEEDS_ATTENTION = "overdue_tasks.gt.0,unanswered_emails.gt.0,stalled_matters.gt.0";
+const NEEDS_ATTENTION = "overdue_tasks > 0 or unanswered_emails > 0 or stalled_matters > 0";
 
 export type IndexRow = {
   id: string | null;
@@ -92,91 +93,67 @@ export function toClientRow(r: IndexRow): ClientRow {
  * end (a hand-edited URL, or a filter that shrank the list) shows the last page instead.
  */
 export async function listClients(query: ClientQuery): Promise<{ rows: ClientRow[]; total: number; page: number }> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const now = new Date();
-
-  /** The view's rows that match, counted; `head` counts without fetching them. */
-  const matching = (head = false) => {
-    let q = supabase.from("client_index").select(CLIENT_COLUMNS, { count: "exact", head }).eq("workspace_id", viewer.firm.id);
-    if (query.view === "mine") q = q.eq("responsible_id", viewer.id);
-    else if (query.view === "leads") q = q.eq("status", "lead");
-    else if (query.view === "attention") q = q.or(NEEDS_ATTENTION);
-    const search = searchFilter(query.q);
-    if (search) q = q.or(search);
-    if (query.attorney.length) q = q.in("responsible_id", query.attorney);
-    if (query.status.length) q = q.in("status", query.status);
-    if (query.practice.length) q = q.in("practice_area", query.practice);
+  return asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+    if (query.view === "mine") where.and(`responsible_id = ${where.p(viewer.id)}`);
+    else if (query.view === "leads") where.and("status = 'lead'");
+    else if (query.view === "attention") where.and(NEEDS_ATTENTION);
+    where.search(query.q);
+    if (query.attorney.length) where.and(`responsible_id = any(${where.p(query.attorney)}::uuid[])`);
+    if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
+    if (query.practice.length) where.and(`practice_area = any(${where.p(query.practice)}::text[])`);
     if (query.activity) {
-      const bounds = activityBounds(query.activity, now, viewer.firm.timezone);
-      if ("after" in bounds) q = q.gte("last_activity_at", bounds.after);
-      else if ("before" in bounds) q = q.lt("last_activity_at", bounds.before);
-      else q = q.is("last_activity_at", null);
+      const bounds = activityBounds(query.activity, new Date(), viewer.firm.timezone);
+      if ("after" in bounds) where.and(`last_activity_at >= ${where.p(bounds.after)}::timestamptz`);
+      else if ("before" in bounds) where.and(`last_activity_at < ${where.p(bounds.before)}::timestamptz`);
+      else where.and("last_activity_at is null");
     }
-    return q;
-  };
-
-  const fetchPage = (page: number) => {
-    let q = matching();
-    // Empty values sort last whichever way, as in HubSpot; then by name, then by id, so pages never overlap.
-    for (const s of query.sort) q = q.order(SORT_COLUMN[s.key], { ascending: s.dir === "asc", nullsFirst: false });
-    if (!query.sort.some((s) => s.key === "name")) q = q.order("sort_name", { ascending: true });
-    const from = (page - 1) * query.pageSize;
-    return q.order("id", { ascending: true }).range(from, from + query.pageSize - 1);
-  };
-
-  let page = query.page;
-  let result = await fetchPage(page);
-  const pastTheEnd = result.error?.code === "PGRST103" || (!result.error && result.data.length === 0 && page > 1);
-  if (pastTheEnd) {
-    const counted = await matching(true);
-    if (counted.error) throw counted.error;
-    page = Math.max(1, Math.ceil((counted.count ?? 0) / query.pageSize));
-    result = await fetchPage(page);
-  }
-  if (result.error) throw result.error;
-  return { rows: (result.data as IndexRow[]).map(toClientRow), total: result.count ?? 0, page };
+    // Then by name, then by id, so pages never overlap.
+    const order = [
+      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
+      ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]),
+      "id asc",
+    ].join(", ");
+    const got = await pageOf<IndexRow>(q, { from: "public.client_index", columns: CLIENT_COLUMNS, where, order, page: query.page, pageSize: query.pageSize });
+    return { rows: got.rows.map(toClientRow), total: got.total, page: got.page };
+  });
 }
 
 /** How many clients the firm has, and how many need attention: the header and the tab show them. */
-export const clientCounts = cache(async (): Promise<{ total: number; attention: number }> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const count = (attention: boolean) => {
-    const q = supabase.from("client_index").select("id", { count: "exact", head: true }).eq("workspace_id", viewer.firm.id);
-    return attention ? q.or(NEEDS_ATTENTION) : q;
-  };
-  const [all, attention] = await Promise.all([count(false), count(true)]);
-  if (all.error) throw all.error;
-  if (attention.error) throw attention.error;
-  return { total: all.count ?? 0, attention: attention.count ?? 0 };
-});
+export const clientCounts = cache(async (): Promise<{ total: number; attention: number }> =>
+  asViewer(async (q, viewer) => {
+    const all = new Where();
+    all.and(`workspace_id = ${all.p(viewer.firm.id)}`);
+    const attention = new Where();
+    attention.and(`workspace_id = ${attention.p(viewer.firm.id)}`).and(NEEDS_ATTENTION);
+    return { total: await countOf(q, "public.client_index", all), attention: await countOf(q, "public.client_index", attention) };
+  }),
+);
 
 /**
  * What the quick filters offer: the firm's attorneys (owners, admins, attorneys, and anyone else
  * already responsible for a client), you first; and the practice areas the firm's clients are in.
  */
-export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; practices: string[] }> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const [members, facets] = await Promise.all([
-    supabase.from("workspace_members").select("user_id, role").eq("workspace_id", viewer.firm.id),
-    // One row however large the firm: a plain read of every client stops at PostgREST's 1,000 rows.
-    supabase.rpc("client_facets", { ws: viewer.firm.id }).single(),
-  ]);
-  if (members.error) throw members.error;
-  if (facets.error) throw facets.error;
-
-  const responsible = new Set(facets.data.responsible_ids);
-  const ids = members.data
-    .filter((m) => m.role === "owner" || m.role === "admin" || m.role === "attorney" || responsible.has(m.user_id))
-    .map((m) => m.user_id);
-  const profiles = ids.length ? await supabase.from("profiles").select("id, display_name, email").in("id", ids) : { data: [], error: null };
-  if (profiles.error) throw profiles.error;
-
-  const attorneys = profiles.data
-    .map((p) => ({ value: p.id, label: p.display_name || p.email || "Former member" }))
-    .sort((a, b) => Number(b.value === viewer.id) - Number(a.value === viewer.id) || a.label.localeCompare(b.label));
-  const practices = [...facets.data.practice_areas].sort((a, b) => a.localeCompare(b));
-  return { attorneys, practices };
-});
+export const clientFacets = cache(async (): Promise<{ attorneys: Option[]; practices: string[] }> =>
+  asViewer(async (q, viewer) => {
+    const facets = (
+      await rows<{ practice_areas: string[]; responsible_ids: string[] }>(q, "select * from public.client_facets($1)", [viewer.firm.id])
+    )[0] ?? { practice_areas: [], responsible_ids: [] };
+    const people = await rows<{ id: string; label: string }>(
+      q,
+      `select m.user_id as id, coalesce(nullif(p.display_name, ''), p.email, 'Former member') as label
+       from public.workspace_members m left join public.profiles p on p.id = m.user_id
+       where m.workspace_id = $1 and (m.role in ('owner', 'admin', 'attorney') or m.user_id = any($2::uuid[]))`,
+      [viewer.firm.id, facets.responsible_ids],
+    );
+    const attorneys = people
+      .map((p) => ({ value: p.id, label: p.label }))
+      .sort((a, b) => Number(b.value === viewer.id) - Number(a.value === viewer.id) || a.label.localeCompare(b.label));
+    const practices = [...facets.practice_areas].sort((a, b) => a.localeCompare(b));
+    return { attorneys, practices };
+  }),
+);
 
 /** A client as Create matter's picker offers it: enough to suggest the new matter's number, area and lead. */
 export interface PickableClient {
@@ -194,25 +171,34 @@ export interface PickableClient {
 const PICK_LIMIT = 8;
 
 /** The firm's live clients matching a search, A to Z; with no search, the first of them. */
-export async function pickableClients(q: string): Promise<PickableClient[]> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  let query = supabase
-    .from("client_index")
-    .select("id, kind, name, status, practice_area, responsible_id, matter_numbers")
-    .eq("workspace_id", viewer.firm.id);
-  const search = searchFilter(q.slice(0, 200));
-  if (search) query = query.or(search);
-  const { data, error } = await query.order("sort_name", { ascending: true }).order("id", { ascending: true }).limit(PICK_LIMIT);
-  if (error) throw error;
-  return data.map((c) => ({
-    id: c.id!,
-    name: c.name ?? "",
-    kind: c.kind ?? "organization",
-    status: c.status ?? "client",
-    practiceArea: c.practice_area,
-    responsibleId: c.responsible_id,
-    numbers: (c.matter_numbers ?? "").split(" ").filter(Boolean),
-  }));
+export async function pickableClients(search: string): Promise<PickableClient[]> {
+  return asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`).search(search.slice(0, 200));
+    const data = await rows<{
+      id: string;
+      kind: "organization" | "person" | null;
+      name: string | null;
+      status: ClientStatus | null;
+      practice_area: string | null;
+      responsible_id: string | null;
+      matter_numbers: string | null;
+    }>(
+      q,
+      `select id, kind, name, status, practice_area, responsible_id, matter_numbers from public.client_index ${where}
+       order by sort_name asc, id asc limit ${PICK_LIMIT}`,
+      where.params,
+    );
+    return data.map((c) => ({
+      id: c.id,
+      name: c.name ?? "",
+      kind: c.kind ?? "organization",
+      status: c.status ?? "client",
+      practiceArea: c.practice_area,
+      responsibleId: c.responsible_id,
+      numbers: (c.matter_numbers ?? "").split(" ").filter(Boolean),
+    }));
+  });
 }
 
 /** What Create client offers: the firm's attorneys (you first), its practice areas, and who you are. */

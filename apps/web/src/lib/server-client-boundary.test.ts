@@ -76,7 +76,7 @@ describe("server modules and client modules", () => {
   })();
 
   it("follows the server side past the server-only files: pages, layouts and the plain modules they import", () => {
-    expect(reachable.some((f) => f.endsWith("app/sign-in/screens.tsx"))).toBe(true);
+    expect(reachable.some((f) => f.endsWith("app/(classic)/sign-in/screens.tsx"))).toBe(true);
     expect(reachable.some((f) => f.endsWith("components/modules/shared.tsx"))).toBe(true);
     expect(reachable.length).toBeGreaterThan(serverFiles.length);
   });

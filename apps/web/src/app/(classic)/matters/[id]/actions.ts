@@ -1,0 +1,111 @@
+"use server";
+
+import { FactKind, FactProposal } from "@spector/core";
+import { addFact, deleteFact, FACT_LABEL_MAX, FACT_VALUE_MAX, isUuid, updateFact, type FactChange } from "@spector/db";
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import type { FormState } from "@/components/firm/form-bits";
+import {
+  FACT_FAILED_COPY,
+  FACT_LABEL_REQUIRED,
+  FACT_LABEL_TOO_LONG,
+  FACT_NOT_FOUND_COPY,
+  FACT_VALUE_REQUIRED,
+  FACT_VALUE_TOO_LONG,
+  type ApproveFactResult,
+} from "@/lib/fact-sheet-copy";
+import { firmContext } from "@/lib/firm";
+import { errorSummary } from "@/lib/error-summary";
+
+/**
+ * The matter fact sheet's writes (C5). Each runs as the signed-in member; the database decides who may
+ * change what and writes the matter's activity line. A fact or matter the member can't read (walled) and
+ * a missing one answer the same FACT_NOT_FOUND_COPY. Signed out: /sign-in; firm database off: not found.
+ */
+
+const Id = z.string().refine(isUuid);
+const Label = z.string().trim().min(1, FACT_LABEL_REQUIRED).max(FACT_LABEL_MAX, FACT_LABEL_TOO_LONG);
+const Value = z.string().trim().min(1, FACT_VALUE_REQUIRED).max(FACT_VALUE_MAX, FACT_VALUE_TOO_LONG);
+const Fields = z.object({ kind: FactKind, label: Label, value: Value });
+
+const field = (data: FormData, name: string) => {
+  const v = data.get(name);
+  return typeof v === "string" ? v : "";
+};
+
+/** The first field error as the form shows it; a bad id or kind is not something the person typed. */
+function fieldError(err: z.ZodError): FormState {
+  const issue = err.issues[0];
+  const at = issue?.path[0];
+  if (issue && (at === "label" || at === "value")) return { error: issue.message, field: at };
+  return { error: FACT_NOT_FOUND_COPY };
+}
+
+async function change(matterId: string, run: () => Promise<FactChange>): Promise<FormState> {
+  try {
+    if ((await run()) !== "ok") return { error: FACT_NOT_FOUND_COPY };
+  } catch (err) {
+    console.error("Changing the fact sheet failed", errorSummary(err));
+    return { error: FACT_FAILED_COPY };
+  }
+  revalidatePath(`/matters/${matterId}`, "layout");
+  return undefined;
+}
+
+/** "Add a fact": fields `matterId`, `kind`, `label`, `value`. The member is its approver. */
+export async function addFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const { db, member } = await firmContext();
+  const parsed = Fields.extend({ matterId: Id }).safeParse({
+    matterId: field(data, "matterId"),
+    kind: field(data, "kind"),
+    label: field(data, "label"),
+    value: field(data, "value"),
+  });
+  if (!parsed.success) return fieldError(parsed.error);
+  const { matterId, ...input } = parsed.data;
+  return change(matterId, () => addFact(db, member, matterId, input));
+}
+
+/** "Edit": fields `factId`, `matterId` (the page to refresh), `kind`, `label`, `value`. */
+export async function updateFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const { db, member } = await firmContext();
+  const parsed = Fields.extend({ factId: Id, matterId: Id }).safeParse({
+    factId: field(data, "factId"),
+    matterId: field(data, "matterId"),
+    kind: field(data, "kind"),
+    label: field(data, "label"),
+    value: field(data, "value"),
+  });
+  if (!parsed.success) return fieldError(parsed.error);
+  const { factId, matterId, ...input } = parsed.data;
+  return change(matterId, () => updateFact(db, member, factId, input));
+}
+
+/** "Delete": fields `factId`, `matterId` (the page to refresh). */
+export async function deleteFactAction(_prev: FormState, data: FormData): Promise<FormState> {
+  const { db, member } = await firmContext();
+  const parsed = z.object({ factId: Id, matterId: Id }).safeParse({ factId: field(data, "factId"), matterId: field(data, "matterId") });
+  if (!parsed.success) return { error: FACT_NOT_FOUND_COPY };
+  return change(parsed.data.matterId, () => deleteFact(db, member, parsed.data.factId));
+}
+
+/**
+ * "Add" on a proposal under a matter chat's answer: the member approves it, and only now is it stored, with
+ * its quote. Announce PROPOSAL_ADDED_COPY on `{ ok: true }`.
+ */
+export async function approveFactAction(matterId: string, proposal: FactProposal): Promise<ApproveFactResult> {
+  const { db, member } = await firmContext();
+  const parsed = z
+    .object({ matterId: Id, proposal: FactProposal.extend({ label: Label, value: Value, quote: z.string().trim().max(FACT_VALUE_MAX * 4) }) })
+    .safeParse({ matterId, proposal });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    const at = issue?.path[1];
+    return { ok: false, error: issue && (at === "label" || at === "value") ? issue.message : FACT_NOT_FOUND_COPY };
+  }
+  const { kind, label, value, quote } = parsed.data.proposal;
+  const state = await change(parsed.data.matterId, () =>
+    addFact(db, member, parsed.data.matterId, { kind, label, value, sourceQuote: quote || null }),
+  );
+  return state?.error ? { ok: false, error: state.error } : { ok: true };
+}
