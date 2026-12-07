@@ -288,8 +288,11 @@ describe("placement pages", () => {
       expect(document.querySelector("h1")?.textContent).toBe(p.label);
       expect(document.querySelector("nav")).not.toBeNull();
       expect(document.querySelector("aside")).toBeNull();
-      // A shown screen when one exists, else the placeholder.
-      if (!MODULE_SCREENS[slug]) {
+      // A built page (Settings) shows its form; a shown screen when one exists; else the placeholder.
+      if (slug === "settings") {
+        expect(document.querySelector("[data-module-placeholder]")).toBeNull();
+        expect(document.querySelectorAll('[role="radiogroup"]')).toHaveLength(2);
+      } else if (!MODULE_SCREENS[slug]) {
         expect(placeholderRegion().textContent).toContain(MODULE_LINES[p.href]);
         expect(placeholderRegion().textContent).toContain("Not built yet.");
       }

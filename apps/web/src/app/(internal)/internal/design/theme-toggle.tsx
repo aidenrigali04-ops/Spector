@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { applyTheme, parseTheme, THEME_KEY } from "@/lib/theme";
 
 type Theme = "system" | "light" | "dark";
 
@@ -13,10 +14,15 @@ export function ThemeToggle() {
   const [theme, setTheme] = useState<Theme>("system");
 
   useEffect(() => {
-    const html = document.documentElement;
-    html.classList.remove("light", "dark");
-    if (theme !== "system") html.classList.add(theme);
-    return () => html.classList.remove("light", "dark");
+    applyTheme(theme, document.documentElement);
+    // Leaving the page puts back the theme chosen in Settings, not the device's.
+    return () => {
+      let stored: string | null = null;
+      try {
+        stored = localStorage.getItem(THEME_KEY);
+      } catch {}
+      applyTheme(parseTheme(stored), document.documentElement);
+    };
   }, [theme]);
 
   return (

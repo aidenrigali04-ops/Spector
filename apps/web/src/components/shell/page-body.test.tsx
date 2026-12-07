@@ -7,6 +7,7 @@ import { FirmLoadError } from "@/components/firm/firm-body";
 import { MatterList } from "@/components/firm/matter-list";
 import { HistoryList } from "@/components/history/history-list";
 import { MODULE_SCREENS } from "@/components/modules";
+import { SettingsForm } from "@/components/settings/settings-form";
 import type { CheckRecord } from "@/lib/check-record";
 import { MODULE_LINES, ModulePlaceholder } from "./module-placeholder";
 
@@ -38,7 +39,7 @@ const PAGES: [string, ReactElement][] = [
   ["matters", <MatterList key="ml" matters={[matter]} canCreate />],
   ["matters, empty", <MatterList key="me" matters={[]} canCreate={false} />],
   ["a firm page that couldn't load", <FirmLoadError key="fe" line="Couldn't load matters." />],
-  ["settings", <ModulePlaceholder key="s" line={MODULE_LINES["/settings"]!} />],
+  ["settings", <SettingsForm key="s" />],
   ["coverage", <ModulePlaceholder key="c" line={MODULE_LINES["/coverage"]!} />],
 ];
 
@@ -68,7 +69,7 @@ describe("inner pages share one container and one header pattern", () => {
   });
 
   it("gives placeholders an empty state with no button", () => {
-    const root = render(PAGES.find(([n]) => n === "settings")![1]);
+    const root = render(PAGES.find(([n]) => n === "coverage")![1]);
     expect(root.querySelector("[data-module-placeholder]")?.textContent).toContain("Not built yet.");
     expect(root.querySelectorAll("a, button")).toHaveLength(0);
   });
