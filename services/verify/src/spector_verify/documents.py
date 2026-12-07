@@ -145,19 +145,36 @@ def _w(tag: str) -> str:
 _SKIPPED_NOTE_TYPES = {"separator", "continuationSeparator", "continuationNotice"}
 
 
+_SKIPPED_SUBTREES = (_w("del"), _w("moveFrom"))
+_FALLBACK_SUFFIX = "}Fallback"
+
+
+def _is_skipped(el: etree._Element) -> bool:
+    tag = el.tag
+    return tag in _SKIPPED_SUBTREES or (
+        isinstance(tag, str) and tag.endswith(_FALLBACK_SUFFIX)
+    )
+
+
 def _paragraph(p: etree._Element) -> tuple[str, list[str]]:
     """Text of one paragraph and the note ids it references, in order.
 
-    Tracked insertions count; tracked deletions and moved-away text do not.
+    Tracked insertions count; tracked deletions and moved-away text do not. One walk of the
+    paragraph's tree that does not enter skipped subtrees, so cost is the element count no
+    matter how deeply the markup nests.
     """
     out: list[str] = []
     refs: list[str] = []
-    for el in p.iter():
-        if any(a.tag in (_w("del"), _w("moveFrom")) for a in el.iterancestors()):
+    # A paragraph that itself sits inside a skipped subtree contributes nothing.
+    if any(_is_skipped(a) for a in p.iterancestors()):
+        return "", refs
+    stack = [p]
+    while stack:
+        el = stack.pop()
+        if _is_skipped(el):
             continue
-        # mc:AlternateContent carries each text box twice (Choice and Fallback).
-        if any(a.tag.endswith("}Fallback") for a in el.iterancestors()):
-            continue
+        # mc:AlternateContent carries each text box twice (Choice and Fallback); _is_skipped
+        # drops the Fallback copy, and w:del / w:moveFrom are tracked deletions.
         if el.tag == _w("t") and el.text:
             out.append(el.text)
         elif el.tag == _w("tab"):
@@ -168,6 +185,7 @@ def _paragraph(p: etree._Element) -> tuple[str, list[str]]:
             ref = el.get(_w("id"))
             if ref is not None:
                 refs.append(f"{'f' if el.tag == _w('footnoteReference') else 'e'}{ref}")
+        stack.extend(reversed(el))
     return "".join(out), refs
 
 

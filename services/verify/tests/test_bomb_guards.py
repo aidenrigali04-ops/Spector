@@ -200,6 +200,93 @@ def test_the_checks_do_not_change_the_text_of_a_good_file(brief_docx):
     assert text.split("\n")[0] == "Brown v. Board of Education, 347 U.S. 483 (1954)."
 
 
+def test_the_read_time_cap_stops_a_bomb_through_the_real_docx_path(monkeypatch):
+    """With the declared-size check switched off, only the cap applied while python-docx reads
+    can stop a part that really expands past the limit.
+
+    (zipfile itself stops an *understated* header with a CRC error, so a lie that low cannot
+    get past it; this covers the case where the header is honest but the check was skipped.)
+    """
+    monkeypatch.setattr(documents, "_check_docx_zip", lambda _data: None)
+    monkeypatch.setattr(documents, "MAX_DOCX_XML_BYTES", 100_000)
+    data = _good_docx_with({"word/styles.xml": b"<s>" + b" " * 2_000_000 + b"</s>"})
+    with pytest.raises(UnreadableDocument, match="too large"):
+        documents._BoundedZipFile(io.BytesIO(data)).read("word/styles.xml")
+    big_doc = make_docx_xml("<w:p><w:r><w:t>a</w:t></w:r></w:p>" * 10_000)
+    with zipfile.ZipFile(io.BytesIO(big_doc)) as z:
+        compressed = _zip_with({n: z.read(n) for n in z.namelist()})
+    with pytest.raises(UnreadableDocument, match="too large"):
+        _read_docx(compressed)
+
+
+def test_a_normal_docx_is_read_through_the_swapped_zip_class(monkeypatch, brief_docx):
+    assert documents._phys_pkg.ZipFile is documents._BoundedZipFile
+    reads: list[str] = []
+    real = documents._BoundedZipFile.read
+
+    def spy(self, name, pwd=None):
+        reads.append(str(name))
+        return real(self, name, pwd)
+
+    monkeypatch.setattr(documents._BoundedZipFile, "read", spy)
+    assert "Brown v. Board of Education" in _read_docx(brief_docx)
+    assert "word/document.xml" in reads
+
+
+# ---- paragraph walk ----
+
+
+def _nested_runs_docx(depth: int, runs: int) -> bytes:
+    body = (
+        "<w:p>"
+        + '<w:ins w:id="1" w:author="a">' * depth
+        + "<w:r><w:t>a</w:t></w:r>" * runs
+        + "</w:ins>" * depth
+        + "</w:p>"
+    )
+    with zipfile.ZipFile(io.BytesIO(make_docx_xml(body))) as z:
+        return _zip_with({n: z.read(n) for n in z.namelist()})
+
+
+def test_deeply_nested_tracked_insertions_are_read_in_linear_time():
+    """One paragraph, 240 nested insertions, thousands of runs: cost must not multiply."""
+    import time
+
+    data = _nested_runs_docx(depth=240, runs=5000)
+    started = time.monotonic()
+    text = _read_docx(data)
+    assert time.monotonic() - started < 1.5
+    assert text == "a" * 5000
+
+
+def test_deleted_and_moved_text_is_excluded_at_any_depth():
+    wrap = '<w:ins w:id="1" w:author="a">'
+    depth = 40
+    inner = (
+        "<w:r><w:t>keep1 </w:t></w:r>"
+        '<w:del w:id="2" w:author="a"><w:r><w:t>gone-del </w:t></w:r></w:del>'
+        '<w:moveFrom w:id="3" w:author="a"><w:r><w:t>gone-move </w:t></w:r></w:moveFrom>'
+        '<w:moveTo w:id="4" w:author="a"><w:r><w:t>keep2 </w:t></w:r></w:moveTo>'
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        "<mc:Choice><w:r><w:t>keep3 </w:t></w:r></mc:Choice>"
+        "<mc:Fallback><w:r><w:t>gone-fallback </w:t></w:r></mc:Fallback>"
+        "</mc:AlternateContent>"
+        '<w:del w:id="5" w:author="a">'
+        + wrap * depth
+        + "<w:r><w:t>gone-deep </w:t></w:r>"
+        + "</w:ins>" * depth
+        + "</w:del>"
+        + "<w:r><w:t>end</w:t></w:r>"
+    )
+    body = "<w:p>" + wrap * depth + inner + "</w:ins>" * depth + "</w:p>"
+    text = _docx_from_body(body)
+    assert text == "keep1 keep2 keep3 end"
+
+
+def _docx_from_body(body: str) -> str:
+    return _read_docx(make_docx_xml(body))
+
+
 # ---- PDF ----
 
 

@@ -195,3 +195,49 @@ def test_workers_get_a_memory_limit_on_linux_only(monkeypatch):
     isolation._limit_memory()
     limit = isolation.WORKER_MEMORY_LIMIT_BYTES
     assert calls == [(isolation.resource.RLIMIT_AS, (limit, limit))]
+
+
+def test_a_pipe_that_cannot_be_created_does_not_leak_the_slot(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(isolation, "_slots", slots)
+    real = isolation._ctx
+
+    def broken_pipe(*_a, **_k):
+        raise OSError("too many open files")
+
+    boom = type("Ctx", (), {"Pipe": staticmethod(broken_pipe), "Process": real.Process})
+    monkeypatch.setattr(isolation, "_ctx", boom)
+    with pytest.raises(IsolatedCrash):
+        asyncio.run(run_isolated(conftest.return_pid, timeout=20))
+    assert slots.acquire(blocking=False)  # the slot came back
+    slots.release()
+    monkeypatch.setattr(isolation, "_ctx", real)
+    assert asyncio.run(run_isolated(conftest.return_pid, timeout=20)) != os.getpid()
+
+
+def test_a_request_cancelled_while_queued_gives_its_slot_back(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    slots = threading.BoundedSemaphore(1)
+    gate = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1)
+    pool.submit(gate.wait)  # the only supervisor thread is busy, so our item queues
+    monkeypatch.setattr(isolation, "_slots", slots)
+    monkeypatch.setattr(isolation, "_supervisors", pool)
+
+    async def main() -> None:
+        task = asyncio.create_task(run_isolated(conftest.return_pid, timeout=20))
+        await asyncio.sleep(0.3)
+        assert not slots.acquire(blocking=False)  # held by the queued request
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        await asyncio.sleep(0.1)
+
+    asyncio.run(main())
+    gate.set()
+    pool.shutdown(wait=True)
+    assert slots.acquire(blocking=False)
+    with pytest.raises(ValueError):  # and it was released exactly once
+        slots.release()
+        slots.release()

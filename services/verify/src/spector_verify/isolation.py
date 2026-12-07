@@ -16,7 +16,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from multiprocessing.connection import Connection
 from typing import Any
 
@@ -94,12 +94,14 @@ def _run_blocking(
 ) -> Any:
     """Runs in a supervisor thread; owns one slot until the worker is gone."""
     deadline = time.monotonic() + timeout
-    reader, writer = _ctx.Pipe(duplex=False)
+    reader: Connection | None = None
+    writer: Connection | None = None
     try:
-        proc = _ctx.Process(target=_worker, args=(writer, fn, args), daemon=True)
         try:
+            reader, writer = _ctx.Pipe(duplex=False)
+            proc = _ctx.Process(target=_worker, args=(writer, fn, args), daemon=True)
             proc.start()
-        except OSError as e:
+        except OSError as e:  # out of file descriptors, processes or memory
             raise IsolatedCrash("the worker could not be started") from e
         writer.close()
         try:
@@ -119,8 +121,10 @@ def _run_blocking(
                 proc.kill()
             proc.join(5)
     finally:
-        writer.close()
-        reader.close()
+        # Every exit path closes what was opened and gives the slot back.
+        for end in (writer, reader):
+            if end is not None:
+                end.close()
         slots.release()
 
 
@@ -139,10 +143,15 @@ async def run_isolated(fn: Callable[..., Any], *args: Any, timeout: float) -> An
             raise ServiceBusy("every parse slot is in use")
         await asyncio.sleep(0.05)
     try:
-        future = loop.run_in_executor(
-            _supervisors, _run_blocking, fn, args, timeout, slots
-        )
+        work = _supervisors.submit(_run_blocking, fn, args, timeout, slots)
     except BaseException:
         slots.release()
         raise
-    return await future
+
+    def give_back_if_never_run(f: Future[Any]) -> None:
+        # A work item cancelled while still queued never reaches _run_blocking's release.
+        if f.cancelled():
+            slots.release()
+
+    work.add_done_callback(give_back_if_never_run)
+    return await asyncio.wrap_future(work, loop=loop)
