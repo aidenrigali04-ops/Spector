@@ -6,15 +6,15 @@ The build plan, architecture and quality gates are in [docs/PLAN.md](docs/PLAN.m
 
 ## Repository
 
-| Path | What it is |
-|---|---|
-| `apps/web` | Next.js app (App Router, Tailwind). The product UI and API routes. |
-| `packages/core` | Shared types and rules: checks, trust badges, citations, RunEvents, the public Spector model catalog. Browser-safe. |
-| `packages/brain` | The Spector Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
-| `packages/db` | Database tests: runs every migration in an in-process Postgres (PGlite) and checks row-level security. |
-| `packages/evals` | Eval datasets, metrics and release gates. |
-| `services/verify` | Python service: citation extraction (eyecite) and exact quote matching. |
-| `supabase/migrations` | The database schema. Applied to Supabase as-is. |
+| Path                  | What it is                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`            | Next.js app (App Router, Tailwind). The product UI and API routes.                                                         |
+| `packages/core`       | Shared types and rules: checks, trust badges, citations, RunEvents, the public Spector model catalog. Browser-safe.        |
+| `packages/brain`      | The Spector Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
+| `packages/db`         | Database tests: runs every migration in an in-process Postgres (PGlite) and checks row-level security.                     |
+| `packages/evals`      | Eval datasets, metrics and release gates.                                                                                  |
+| `services/verify`     | Python service: citation extraction (eyecite) and exact quote matching.                                                    |
+| `supabase/migrations` | The database schema. Applied to Supabase as-is.                                                                            |
 
 ## Getting started
 
@@ -54,7 +54,7 @@ CI runs all of the above on every pull request.
 
 ## Deploys
 
-Vercel project `spector` (team tradsy) builds `apps/web` on every push: pull requests get a preview, `main` goes to production. Each build installs dependencies from scratch against the lockfile ([apps/web/vercel.json](apps/web/vercel.json)), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
+Vercel project `spector` (team tradsy) deploys two services from [vercel.json](vercel.json) on every push: `web` (`apps/web`, public) and `verify` (`services/verify`, private; the web app reaches it through a service binding that sets `SPECTOR_VERIFY_URL`). Pull requests get a preview, `main` goes to production. Each web build installs dependencies from scratch against the lockfile (the `web` service's `installCommand`), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
 
 ## Rules that protect the product
 

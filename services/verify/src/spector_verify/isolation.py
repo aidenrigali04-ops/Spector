@@ -20,15 +20,18 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from multiprocessing.connection import Connection
 from typing import Any
 
-MAX_CONCURRENT_PARSES = 4
-"""Worker processes alive at once. All slots busy means new uploads wait, then are refused."""
+MAX_CONCURRENT_PARSES = 2
+"""Worker processes alive at once. All slots busy means new uploads wait, then are refused.
+Sized for a 2 GiB hosted instance (Vercel's standard function size) that serves several requests at
+once: MAX_CONCURRENT_PARSES * WORKER_MEMORY_LIMIT_BYTES must stay within it."""
 
 SLOT_WAIT_SECONDS = 3.0
 """How long a request waits for a free slot before it is told the service is busy. Waiting plus
 the parse limit (20 s in app.py) plus the kill stays under the web client's 30 s timeout."""
 
-WORKER_MEMORY_LIMIT_BYTES = 2 * 1024**3
-"""Address-space cap for a worker (Linux only); a runaway parse dies alone instead of the host."""
+WORKER_MEMORY_LIMIT_BYTES = 1024**3
+"""Address-space cap for a worker (Linux only); a runaway parse dies alone instead of the host.
+Address space counts mapped libraries, so it sits well above the memory a parse really uses."""
 
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_PARSES)
 

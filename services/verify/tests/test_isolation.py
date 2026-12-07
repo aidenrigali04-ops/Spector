@@ -197,6 +197,13 @@ def test_workers_get_a_memory_limit_on_linux_only(monkeypatch):
     assert calls == [(isolation.resource.RLIMIT_AS, (limit, limit))]
 
 
+def test_all_workers_at_their_cap_fit_a_2_gib_hosted_instance():
+    assert (
+        isolation.MAX_CONCURRENT_PARSES * isolation.WORKER_MEMORY_LIMIT_BYTES
+        <= 2 * 1024**3
+    )
+
+
 def test_a_pipe_that_cannot_be_created_does_not_leak_the_slot(monkeypatch):
     slots = threading.BoundedSemaphore(1)
     monkeypatch.setattr(isolation, "_slots", slots)
