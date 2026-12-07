@@ -1,6 +1,6 @@
 "use client";
 
-import { JURISDICTIONS, type JurisdictionId } from "@spector/core";
+import { JURISDICTIONS, type JurisdictionId } from "@specter/core";
 import { clsx } from "clsx";
 import {
   AtSign,

@@ -1,5 +1,5 @@
-import { MemoryCache, OVERRULED_CURRENT_THROUGH, overruledBy, type OpinionText, type SourceDeps } from "@spector/sources";
-import type { SourceResult, TreatmentSnippet } from "@spector/sources";
+import { MemoryCache, OVERRULED_CURRENT_THROUGH, overruledBy, type OpinionText, type SourceDeps } from "@specter/sources";
+import type { SourceResult, TreatmentSnippet } from "@specter/sources";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClaimAudit } from "../src/contracts";
 import { findIdentityLeaks } from "../src/identity";
@@ -9,8 +9,8 @@ import { FIXED_ROLES } from "../src/profiles";
 import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
 
 const sources = vi.hoisted(() => ({ findNegativeTreatment: vi.fn() }));
-vi.mock("@spector/sources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@spector/sources")>()),
+vi.mock("@specter/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@specter/sources")>()),
   findNegativeTreatment: sources.findNegativeTreatment,
 }));
 

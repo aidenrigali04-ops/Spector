@@ -1,4 +1,4 @@
-import type { Badge, RunView } from "@spector/core";
+import type { Badge, RunView } from "@specter/core";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { BADGE_UI } from "./trust-badge";

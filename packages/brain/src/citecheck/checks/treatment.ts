@@ -1,11 +1,11 @@
-import type { CheckResult } from "@spector/core";
+import type { CheckResult } from "@specter/core";
 import {
   findNegativeTreatment,
   OVERRULED_CURRENT_THROUGH,
   overruledBy,
   type SourceDeps,
   type TreatmentSnippet,
-} from "@spector/sources";
+} from "@specter/sources";
 import { scrubIdentityLeaks } from "../../identity";
 import { FIXED_ROLES } from "../../profiles";
 import { BrainError, type StructuredModel } from "../../providers/types";

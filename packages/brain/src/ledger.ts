@@ -1,4 +1,4 @@
-import { Passage } from "@spector/core";
+import { Passage } from "@specter/core";
 
 /**
  * The Evidence Ledger (PLAN.md §3.2 step ④): every passage the researcher retrieved in a run.

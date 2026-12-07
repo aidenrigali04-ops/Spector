@@ -1,4 +1,4 @@
-import type { OpinionPage } from "@spector/sources";
+import type { OpinionPage } from "@specter/sources";
 import { z } from "zod";
 import type { FoundCitationRaw, QuoteMatchResult, VerifyClient } from "./types";
 
@@ -31,7 +31,7 @@ export interface VerifyClientOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
-const KEY_HEADER = "x-spector-internal-key";
+const KEY_HEADER = "x-specter-internal-key";
 
 const span = z.object({ start: z.number().int(), end: z.number().int() });
 const optionalText = z

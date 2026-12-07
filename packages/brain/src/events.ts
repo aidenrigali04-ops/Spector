@@ -1,4 +1,4 @@
-import { RunEvent, type RunEventInput } from "@spector/core";
+import { RunEvent, type RunEventInput } from "@specter/core";
 
 export interface RunEventSink {
   write(event: RunEvent): void | Promise<void>;

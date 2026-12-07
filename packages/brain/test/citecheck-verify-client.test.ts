@@ -53,7 +53,7 @@ describe("createVerifyClient", () => {
     const out = await client.extract("some text");
 
     expect(calls[0]?.url).toBe("http://verify.test/v1/extract");
-    expect(headersOf(calls[0]!.init).get("x-spector-internal-key")).toBe("k-123");
+    expect(headersOf(calls[0]!.init).get("x-specter-internal-key")).toBe("k-123");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ text: "some text" });
     expect(out).toEqual([
       {
@@ -87,7 +87,7 @@ describe("createVerifyClient", () => {
 
     expect(out).toEqual({ text: "hello", kind: "docx", warnings: ["page 2 is blank"] });
     expect(calls[0]?.url).toBe("http://verify.test/v1/documents/text");
-    expect(headersOf(calls[0]!.init).get("x-spector-internal-key")).toBe("k");
+    expect(headersOf(calls[0]!.init).get("x-specter-internal-key")).toBe("k");
     const body = calls[0]!.init.body;
     expect(body).toBeInstanceOf(FormData);
     expect((body as FormData).get("file")).toBeInstanceOf(Blob);

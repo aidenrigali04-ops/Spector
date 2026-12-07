@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { MemoryCache, type SourceDeps } from "@spector/sources";
+import { MemoryCache, type SourceDeps } from "@specter/sources";
 import { describe, expect, it } from "vitest";
 import { lookUpAll, type LookupOutcome } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";

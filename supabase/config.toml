@@ -2,7 +2,7 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "Spector"
+project_id = "Specter"
 
 [api]
 enabled = true
@@ -377,8 +377,8 @@ enabled = false
 # `per_worker` (default) — enables hot reload during local development.
 # `oneshot` — fallback mode if hot reload causes issues (e.g. in large repos or with symlinks).
 policy = "per_worker"
-# Port to attach the Chrome inspector for debugging edge functions.
-inspector_port = 8083
+# Port to attach the Chrome inspecter for debugging edge functions.
+inspecter_port = 8083
 # The Deno major version to use.
 deno_version = 2
 

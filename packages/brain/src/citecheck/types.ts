@@ -1,5 +1,5 @@
-import type { AuthorityKind } from "@spector/core";
-import type { OpinionPage } from "@spector/sources";
+import type { AuthorityKind } from "@specter/core";
+import type { OpinionPage } from "@specter/sources";
 
 export interface Span {
   start: number;

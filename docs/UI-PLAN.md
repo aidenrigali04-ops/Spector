@@ -1,8 +1,8 @@
-# Spector — Interface Plan
+# Specter — Interface Plan
 
 Status: draft for approval · Last updated: 2026-12-04 · Companion to [PLAN.md](PLAN.md)
 
-This is the layout, component and interaction spec for every Spector surface. It takes the patterns from the reference platforms (Gemini, Claude, ChatGPT, the Manus live display, Google Docs/Sheets/Slides, PandaDoc, Miro, Monday.com, CRM tools), keeps what serves Spector's promise ("the AI that checks the AI"), and drops what adds friction.
+This is the layout, component and interaction spec for every Specter surface. It takes the patterns from the reference platforms (Gemini, Claude, ChatGPT, the Manus live display, Google Docs/Sheets/Slides, PandaDoc, Miro, Monday.com, CRM tools), keeps what serves Specter's promise ("the AI that checks the AI"), and drops what adds friction.
 
 **The test for every decision:** does it shorten the path from "I have a legal question or a brief" to "I can trust this answer"? Trust must be visible at all times, not discovered later.
 
@@ -23,7 +23,7 @@ This is the layout, component and interaction spec for every Spector surface. It
 | Reference | Take | Leave behind |
 |---|---|---|
 | **Gemini** | Centered greeting and pill on the empty home; mode picker inside the composer; **editable research plan before a Deep run** | Open-web citations; long tool menus |
-| **Claude** | Reading column and typography; unbubbled assistant answers; **artifact side panel** becomes our canvas; collapsible reasoning | — (closest to Spector's tone) |
+| **Claude** | Reading column and typography; unbubbled assistant answers; **artifact side panel** becomes our canvas; collapsible reasoning | — (closest to Specter's tone) |
 | **ChatGPT** | Branching edits (`‹ 2/3 ›`); Projects become Spaces; composer `+` menu | Model sprawl in the picker; memory shared across everything (confidentiality risk) |
 | **Manus** | **Live side panel** that follows the agent; step timeline with scrubber and "Jump to live"; replay and share | Raw terminal and browser views (lawyers need passages, not shells) |
 | **Cursor** | Branded model picker (name, one-line purpose, speed/depth), Auto as the default | Exposing provider names |
@@ -90,7 +90,7 @@ Implemented in [globals.css](../apps/web/src/app/globals.css); this section is t
 
 **Elevation:** two levels only. Resting cards use a 1px border and no shadow; floating layers (pill, menus, hover cards) use one soft shadow. No nested cards beyond two levels.
 
-**Color (Ink & Glass):** white `--bg` and `--surface`, ink `--text` (#0B0F1C), and one brand color, Spector Blue #3366EE (#7EA2FF in dark mode), taken from the logo. Spector Blue is the accent and appears only on the primary action and when Spector is working (send, live, thinking). No gradients anywhere. The logo is the flat Spector Blue hexagon with its ribs as a subtle texture; ink and white versions are in `apps/web/public/brand/`. Trust colors: Verified green, Check amber, Problem red, Not covered grey, each always paired with an icon and a word, never color alone. Dark mode mirrors every token.
+**Color (Ink & Glass):** white `--bg` and `--surface`, ink `--text` (#0B0F1C), and one brand color, Specter Blue #3366EE (#7EA2FF in dark mode), taken from the logo. Specter Blue is the accent and appears only on the primary action and when Specter is working (send, live, thinking). No gradients anywhere. The logo is the flat Specter Blue hexagon with its ribs as a subtle texture; ink and white versions are in `apps/web/public/brand/`. Trust colors: Verified green, Check amber, Problem red, Not covered grey, each always paired with an icon and a word, never color alone. Dark mode mirrors every token.
 
 **Motion:** 150ms for hover and press, 200ms for panels (ease-out), a shimmer only on "thinking" text. Everything respects `prefers-reduced-motion`.
 
@@ -185,7 +185,7 @@ All four share the same citation chip, hover card and badge rules, so trust look
 
 | Surface | Reference | Layout | Key interactions |
 |---|---|---|---|
-| **Doc canvas** (Phase 3) | Google Docs + PandaDoc | Outline on the left (collapsible), page at 720px max, comments in the right margin; expands to full width ("Focus") | Spector's edits arrive as **suggestions** (insertions underlined, deletions struck, both with an author tag); accept/reject each, or **Accept all verified**. A selection toolbar replaces the ribbon: *Ask · Check · Rewrite · Cite*. Smart chips for cases, dates and people |
+| **Doc canvas** (Phase 3) | Google Docs + PandaDoc | Outline on the left (collapsible), page at 720px max, comments in the right margin; expands to full width ("Focus") | Specter's edits arrive as **suggestions** (insertions underlined, deletions struck, both with an author tag); accept/reject each, or **Accept all verified**. A selection toolbar replaces the ribbon: *Ask · Check · Rewrite · Cite*. Smart chips for cases, dates and people |
 | **Export gate** (Phase 5) | PandaDoc approvals | The Export button shows its state: `Export · 2 problems` | Clicking it lists the problems first, each with Fix. A red citation needs an explicit "Export anyway (marked unverified)". In org workspaces a supervising attorney's approval is the last step |
 | **Review Table** (Phase 5) | Sheets + Hebbia matrix | Rows = documents, columns = questions; frozen header and first column; 36px rows (compact) or 44px (comfortable) | Each cell is an answer plus a badge dot; clicking a cell opens its passage. Add a column by typing a question. Arrow keys move between cells; Enter opens one |
 | **Tracker** (Phase 4) | Monday.com | Table by default, with Kanban and Calendar as alternate views | Syllabus upload builds the reading tracker (one row per class date). Statuses use neutral tones, never trust colors |
@@ -206,7 +206,7 @@ The **free citation checker** (Phase 2) is the launch product, so its path is tu
 | Keep it | "Download report (PDF)" or "Save" (sign up only here, Google/Microsoft SSO or email link) | sign-up only after value |
 | Trust the privacy | Inline line under the pill: *"Not stored. Closing this tab deletes it."* | always visible |
 
-**Student: cold-call prep.** Open a Course Space → chip "Cold-call me" → Spector suggests tomorrow's assigned case from the tracker → one question at a time → rubric score at the end with "Try another". Target: first question within 2 clicks of opening the Space.
+**Student: cold-call prep.** Open a Course Space → chip "Cold-call me" → Specter suggests tomorrow's assigned case from the tracker → one question at a time → rubric score at the end with "Try another". Target: first question within 2 clicks of opening the Space.
 
 **Lawyer: verify before filing.** Drop the brief anywhere → "Check 41 citations?" → live panel → fix problems inline (each has *Replace with suggested cite* or *Open source*) → Export (gate) → report with certification text. Target: no screen change between upload and report.
 

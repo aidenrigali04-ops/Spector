@@ -40,13 +40,13 @@ export function publicErrorMessage(err: unknown): string {
   if (err instanceof BrainError) {
     switch (err.code) {
       case "refusal":
-        return "Spector couldn't complete this request. Try rephrasing it.";
+        return "Specter couldn't complete this request. Try rephrasing it.";
       case "truncated":
         return "The answer was too long to finish. Try narrowing the question.";
       case "config":
-        return "Spector is not fully configured yet.";
+        return "Specter is not fully configured yet.";
       default:
-        return "Spector hit a problem generating this answer. Please try again.";
+        return "Specter hit a problem generating this answer. Please try again.";
     }
   }
   return "Something went wrong. Please try again.";

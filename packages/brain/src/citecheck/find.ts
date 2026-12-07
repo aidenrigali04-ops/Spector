@@ -1,4 +1,4 @@
-import type { AuthorityKind } from "@spector/core";
+import type { AuthorityKind } from "@specter/core";
 import { CONTEXT_WINDOW, citationContext } from "./context";
 import type { FoundCitation, FoundCitationRaw, Span, VerifyClient } from "./types";
 

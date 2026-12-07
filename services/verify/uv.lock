@@ -1517,7 +1517,7 @@ wheels = [
 ]
 
 [[package]]
-name = "spector-verify"
+name = "specter-verify"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

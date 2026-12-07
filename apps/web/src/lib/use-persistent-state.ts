@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-const EVENT = "spector:storage";
+const EVENT = "specter:storage";
 
 function subscribe(onChange: () => void) {
   window.addEventListener("storage", onChange);

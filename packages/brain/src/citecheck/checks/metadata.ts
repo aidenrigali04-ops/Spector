@@ -1,5 +1,5 @@
-import type { CheckResult } from "@spector/core";
-import { courtInfo } from "@spector/sources";
+import type { CheckResult } from "@specter/core";
+import { courtInfo } from "@specter/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
 import { caseNamesMatch, normalizeCaseName } from "./names";

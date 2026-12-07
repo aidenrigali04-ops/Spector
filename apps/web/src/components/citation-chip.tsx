@@ -1,6 +1,6 @@
 "use client";
 
-import type { CitationView } from "@spector/core";
+import type { CitationView } from "@specter/core";
 import { clsx } from "clsx";
 import { CircleDashed, PanelRight } from "lucide-react";
 import { Popover } from "radix-ui";

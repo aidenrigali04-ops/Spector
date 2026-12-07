@@ -12,7 +12,7 @@ import {
   type ClLookupHit,
   type SourceDeps,
   type SourceResult,
-} from "@spector/sources";
+} from "@specter/sources";
 import type { FoundCitation, Span } from "./types";
 
 const COURTLISTENER = "CourtListener" as const;

@@ -1,4 +1,4 @@
-import type { Mode, SpectorModelId } from "@spector/core";
+import type { Mode, SpecterModelId } from "@specter/core";
 import { CONSTITUTION } from "./constitution";
 import { identityLayer } from "./identity";
 
@@ -23,14 +23,14 @@ The user is a professional under time pressure. Lead with the answer, then the s
  */
 export function buildSystemLayers(params: {
   rolePlaybook: string;
-  spectorModel: SpectorModelId;
+  specterModel: SpecterModelId;
   mode: Mode;
   jurisdiction: string | null;
 }): SystemLayer[] {
   return [
     { name: "constitution", text: CONSTITUTION, cache: false },
     { name: "role", text: params.rolePlaybook, cache: true },
-    { name: "identity", text: identityLayer(params.spectorModel), cache: false },
+    { name: "identity", text: identityLayer(params.specterModel), cache: false },
     { name: "mode", text: MODE_LAYERS[params.mode], cache: false },
     {
       name: "jurisdiction",

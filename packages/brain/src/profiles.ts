@@ -1,7 +1,7 @@
-import type { SpectorModelId } from "@spector/core";
+import type { SpecterModelId } from "@specter/core";
 
 /**
- * SERVER-ONLY mapping from Spector models to provider models (PLAN.md §3.3, §3.8).
+ * SERVER-ONLY mapping from Specter models to provider models (PLAN.md §3.3, §3.8).
  * Nothing in this file may be sent to the browser.
  */
 
@@ -24,7 +24,7 @@ export const PROVIDER_MODELS = {
   geminiAuditor: "env:GEMINI_AUDITOR_MODEL",
 } as const;
 
-/** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
+/** Roles that are fixed for every Specter model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
   router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
   extractor: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
@@ -38,7 +38,7 @@ export const FIXED_ROLES = {
 export type Depth = "quick" | "standard" | "deep" | "deep_plus";
 
 export interface BrainProfile {
-  id: Exclude<SpectorModelId, "auto">;
+  id: Exclude<SpecterModelId, "auto">;
   depth: Depth;
   /** Writes the answer (and plans/critiques at deep depths). */
   composer: ModelBinding;
@@ -106,7 +106,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
 /** Complexity signal from the router; "auto" maps it to a profile. Auto never picks Anton 3 (metered). */
 export type Complexity = "simple" | "moderate" | "complex";
 
-export function resolveProfile(model: SpectorModelId, complexity: Complexity = "moderate"): BrainProfile {
+export function resolveProfile(model: SpecterModelId, complexity: Complexity = "moderate"): BrainProfile {
   if (model !== "auto") return BRAIN_PROFILES[model];
   if (complexity === "simple") return BRAIN_PROFILES.lyxe;
   if (complexity === "complex") return BRAIN_PROFILES.sylis;

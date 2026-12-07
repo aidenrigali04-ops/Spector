@@ -8,7 +8,7 @@ import {
   type CitationView,
   type RunEvent,
   type RunTick,
-} from "@spector/core";
+} from "@specter/core";
 import { clsx } from "clsx";
 import { ChevronDown, CircleDashed, Radio, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";

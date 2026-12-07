@@ -27,7 +27,7 @@ beforeAll(async () => {
 
   // Seed a verification run in Alice's workspace as the server (superuser, like service_role).
   const run = await db.query<{ id: string }>(
-    `insert into public.verification_runs (workspace_id, task, spector_model, created_by)
+    `insert into public.verification_runs (workspace_id, task, specter_model, created_by)
      values ($1, 'cite_check', 'anton-3', $2) returning id`,
     [aliceWs, ALICE],
   );
@@ -206,13 +206,13 @@ describe("shared legal sources and anonymous access", () => {
     await expect(asAnon(db, (tx) => tx.query("select * from public.workspaces"))).rejects.toThrow(/permission denied/);
   });
 
-  it("only Spector model names can be stored, never provider names", async () => {
+  it("only Specter model names can be stored, never provider names", async () => {
     await expect(
       db.query(
-        "insert into public.verification_runs (workspace_id, task, spector_model, created_by) values ($1, 'answer', 'claude-opus-5-5', $2)",
+        "insert into public.verification_runs (workspace_id, task, specter_model, created_by) values ($1, 'answer', 'claude-opus-5-5', $2)",
         [aliceWs, ALICE],
       ),
-    ).rejects.toThrow(/spector_model/);
+    ).rejects.toThrow(/specter_model/);
   });
 });
 

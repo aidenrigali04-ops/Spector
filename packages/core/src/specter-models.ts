@@ -1,20 +1,20 @@
 import { z } from "zod";
 
 /**
- * PUBLIC catalog of Spector-branded models (PLAN.md §3.8). Safe for the browser.
+ * PUBLIC catalog of Specter-branded models (PLAN.md §3.8). Safe for the browser.
  *
  * This file must never mention an underlying provider or provider model.
- * The mapping from a Spector model to provider models lives server-side in @spector/brain.
+ * The mapping from a Specter model to provider models lives server-side in @specter/brain.
  * A test enforces this.
  */
-export const SPECTOR_MODEL_IDS = ["auto", "lyxe", "fyse", "sylis", "anton-3"] as const;
-export const SpectorModelId = z.enum(SPECTOR_MODEL_IDS);
-export type SpectorModelId = z.infer<typeof SpectorModelId>;
+export const SPECTER_MODEL_IDS = ["auto", "lyxe", "fyse", "sylis", "anton-3"] as const;
+export const SpecterModelId = z.enum(SPECTER_MODEL_IDS);
+export type SpecterModelId = z.infer<typeof SpecterModelId>;
 
 export type PlanTier = "free" | "pro";
 
-export interface SpectorModelDescriptor {
-  id: SpectorModelId;
+export interface SpecterModelDescriptor {
+  id: SpecterModelId;
   name: string;
   tagline: string;
   bestFor: string[];
@@ -27,11 +27,11 @@ export interface SpectorModelDescriptor {
   metered: boolean;
 }
 
-export const SPECTOR_MODELS: Readonly<Record<SpectorModelId, SpectorModelDescriptor>> = {
+export const SPECTER_MODELS: Readonly<Record<SpecterModelId, SpecterModelDescriptor>> = {
   auto: {
     id: "auto",
     name: "Auto",
-    tagline: "Spector picks the right model for each question",
+    tagline: "Specter picks the right model for each question",
     bestFor: ["Everything — the default"],
     speed: 3,
     rigor: 3,
@@ -80,8 +80,8 @@ export const SPECTOR_MODELS: Readonly<Record<SpectorModelId, SpectorModelDescrip
   },
 };
 
-export const DEFAULT_SPECTOR_MODEL: SpectorModelId = "auto";
+export const DEFAULT_SPECTER_MODEL: SpecterModelId = "auto";
 
 /** Every model runs the same verification; the picker changes speed and depth, never safety. */
 export const VERIFICATION_NOTICE =
-  "Every Spector model runs the same citation verification. Models differ in speed and depth, never in safety.";
+  "Every Specter model runs the same citation verification. Models differ in speed and depth, never in safety.";

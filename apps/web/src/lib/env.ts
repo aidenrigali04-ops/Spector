@@ -7,15 +7,15 @@ import { z } from "zod";
  */
 const ServerEnv = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  SPECTOR_ENV: z.enum(["development", "preview", "production"]).default("development"),
+  SPECTER_ENV: z.enum(["development", "preview", "production"]).default("development"),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_AUDITOR_MODEL: z.string().min(1).optional(),
-  SPECTOR_VERIFY_URL: z.string().url().optional(),
-  SPECTOR_VERIFY_KEY: z.string().min(16).optional(),
+  SPECTER_VERIFY_URL: z.string().url().optional(),
+  SPECTER_VERIFY_KEY: z.string().min(16).optional(),
   COURTLISTENER_API_TOKEN: z.string().min(1).optional(),
 });
 
@@ -35,12 +35,12 @@ const REQUIRED_IN_PRODUCTION = [
   "ANTHROPIC_API_KEY",
   "GEMINI_API_KEY",
   "GEMINI_AUDITOR_MODEL",
-  "SPECTOR_VERIFY_URL",
-  "SPECTOR_VERIFY_KEY",
+  "SPECTER_VERIFY_URL",
+  "SPECTER_VERIFY_KEY",
 ] as const satisfies ReadonlyArray<keyof ServerEnv>;
 
 /** Names (never values) of required variables that are missing in production. */
 export function missingProductionEnv(env: ServerEnv = serverEnv()): string[] {
-  if (env.SPECTOR_ENV !== "production") return [];
+  if (env.SPECTER_ENV !== "production") return [];
   return REQUIRED_IN_PRODUCTION.filter((k) => !env[k]);
 }

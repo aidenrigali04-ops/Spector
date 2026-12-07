@@ -8,7 +8,7 @@ import { CHECK_KINDS, type CheckKind, type CheckOutcome, type CheckResult } from
  * - verified:        green — every check passed. Copy: "Verified · no negative treatment found (as of DATE)"
  * - caution:         amber — verified but limited, negative treatment, or uncertain
  * - unverified:      red   — could not verify, or a check failed
- * - out_of_coverage: grey  — outside Spector's verified coverage; NOT a claim that the case is fake
+ * - out_of_coverage: grey  — outside Specter's verified coverage; NOT a claim that the case is fake
  */
 export const Badge = z.enum(["verified", "caution", "unverified", "out_of_coverage"]);
 export type Badge = z.infer<typeof Badge>;

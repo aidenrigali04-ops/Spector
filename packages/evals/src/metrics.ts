@@ -1,4 +1,4 @@
-import type { Badge } from "@spector/core";
+import type { Badge } from "@specter/core";
 import type { CiteCheckCase } from "./schema";
 
 export interface CiteCheckOutcome {

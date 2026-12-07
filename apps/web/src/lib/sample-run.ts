@@ -1,4 +1,4 @@
-import { RunEvent, type Badge, type CheckKind, type CheckOutcome, type RunEventInput } from "@spector/core";
+import { RunEvent, type Badge, type CheckKind, type CheckOutcome, type RunEventInput } from "@specter/core";
 
 /**
  * A SAMPLE verification run, shown only where the UI labels it as a sample ("Watch a sample
@@ -108,7 +108,7 @@ const CITATIONS: SampleCitation[] = [
 
 function buildInputs(): RunEventInput[] {
   const inputs: RunEventInput[] = [
-    { type: "run_started", task: "Sample brief: 5 citations", spectorModel: "auto" },
+    { type: "run_started", task: "Sample brief: 5 citations", specterModel: "auto" },
     { type: "step_started", step: "verify" },
   ];
   for (const c of CITATIONS) inputs.push({ type: "citation_extracted", citationId: c.id, rawText: c.rawText });

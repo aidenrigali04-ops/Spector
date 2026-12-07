@@ -1,6 +1,6 @@
 "use client";
 
-import { detectJurisdiction } from "@spector/core";
+import { detectJurisdiction } from "@specter/core";
 import { clsx } from "clsx";
 import {
   ArrowUp,

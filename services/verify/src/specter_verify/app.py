@@ -1,6 +1,6 @@
-"""Spector verify service: deterministic citation extraction and quote matching.
+"""Specter verify service: deterministic citation extraction and quote matching.
 
-Internal service: called only by the Spector web app, authenticated with a shared key.
+Internal service: called only by the Specter web app, authenticated with a shared key.
 """
 
 from __future__ import annotations
@@ -25,22 +25,22 @@ from .quotes import Page, QuoteMatch, match_quote, match_quote_in_pages
 # Briefs and opinions are long, but a single request above this is almost certainly a mistake.
 MAX_TEXT_CHARS = 2_000_000
 
-app = FastAPI(title="Spector Verify", version="0.1.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="Specter Verify", version="0.1.0", docs_url=None, redoc_url=None)
 
 
 def require_internal_key(
-    x_spector_internal_key: Annotated[str | None, Header()] = None,
+    x_specter_internal_key: Annotated[str | None, Header()] = None,
 ) -> None:
-    """Shared-key auth. Required whenever SPECTOR_VERIFY_KEY is set (always, in production)."""
-    expected = os.environ.get("SPECTOR_VERIFY_KEY")
+    """Shared-key auth. Required whenever SPECTER_VERIFY_KEY is set (always, in production)."""
+    expected = os.environ.get("SPECTER_VERIFY_KEY")
     if not expected:
-        if os.environ.get("SPECTOR_ENV", "development") == "production":
+        if os.environ.get("SPECTER_ENV", "development") == "production":
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, "verify service is not configured"
             )
         return
-    if not x_spector_internal_key or not hmac.compare_digest(
-        x_spector_internal_key, expected
+    if not x_specter_internal_key or not hmac.compare_digest(
+        x_specter_internal_key, expected
     ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid internal key")
 

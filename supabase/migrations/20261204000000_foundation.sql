@@ -1,4 +1,4 @@
--- Spector foundation schema (PLAN.md §5).
+-- Specter foundation schema (PLAN.md §5).
 --
 -- Tenancy model: every user row lives in a workspace (personal or org). Row-level security is
 -- enabled on every table from the first migration. Child tables carry a denormalized workspace_id,
@@ -32,8 +32,8 @@ create type public.source_kind as enum (
   'opinion', 'statute', 'regulation', 'court_rule', 'user_document', 'record'
 );
 
--- Spector-branded model ids only. Provider model names never reach the database.
-create domain public.spector_model as text
+-- Specter-branded model ids only. Provider model names never reach the database.
+create domain public.specter_model as text
   check (value in ('auto', 'lyxe', 'fyse', 'sylis', 'anton-3'));
 
 -- ───────────────────────────── helpers ─────────────────────────────
@@ -151,7 +151,7 @@ create table public.conversations (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   space_id uuid references public.spaces (id) on delete set null,
   title text,
-  spector_model public.spector_model not null default 'auto',
+  specter_model public.specter_model not null default 'auto',
   mode public.study_mode not null default 'work',
   created_by uuid not null default auth.uid() references auth.users (id),
   created_at timestamptz not null default now(),
@@ -190,7 +190,7 @@ create table public.messages (
   parent_id uuid references public.messages (id) on delete cascade,
   role public.message_role not null,
   content jsonb not null,
-  spector_model public.spector_model,
+  specter_model public.specter_model,
   run_id uuid,
   created_by uuid default auth.uid() references auth.users (id),
   created_at timestamptz not null default now()
@@ -235,7 +235,7 @@ create table public.verification_runs (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   space_id uuid references public.spaces (id) on delete set null,
   task text not null check (task in ('cite_check', 'answer', 'research', 'draft', 'brief', 'grade')),
-  spector_model public.spector_model not null,
+  specter_model public.specter_model not null,
   status public.run_status not null default 'queued',
   document_name text,
   summary jsonb,

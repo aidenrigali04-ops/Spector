@@ -230,7 +230,7 @@ const OUTCOME_SEVERITY: Record<CheckOutcome, number> = {
 };
 
 /**
- * Grey, but everything Spector could check passed: the case exists, its name, court and year match,
+ * Grey, but everything Specter could check passed: the case exists, its name, court and year match,
  * and the cited point is supported. Nothing failed or is in doubt; one check is just outside coverage.
  */
 export function isPartlyVerified(c: CitationView): boolean {

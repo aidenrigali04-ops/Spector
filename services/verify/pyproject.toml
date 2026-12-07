@@ -1,5 +1,5 @@
 [project]
-name = "spector-verify"
+name = "specter-verify"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"

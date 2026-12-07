@@ -6,7 +6,7 @@ The Product Development Plan's first phase. It ends with a demo, a passed accept
 
 **What gets built:** the repository and local stack (Docker, Supabase), design tokens and base components, the app shell, sign-in, the firm workspace, the audit log, the AI gateway and work log, seed data with a synthetic mailbox, and the test setup.
 
-## What already exists (from the Spector repo)
+## What already exists (from the Specter repo)
 
 | Part | State before Phase 0 |
 |---|---|
@@ -44,7 +44,7 @@ The Product Development Plan's first phase. It ends with a demo, a passed accept
 ### E. Audit log and AI work log
 1. `audit_events`: append-only, written by the database on sensitive changes and by the app on sign-ins and AI runs. Nobody can edit or delete a row.
 2. `ai_runs`: every AI call with feature, model, effort, tokens, cost, latency, status, and whether it ran live or replayed a recording.
-3. The AI gateway in `@spector/brain`: one entry point that checks the caller, calls Claude through the Anthropic provider (or replays a recording when no API key is set), prices the run, and records it.
+3. The AI gateway in `@specter/brain`: one entry point that checks the caller, calls Claude through the Anthropic provider (or replays a recording when no API key is set), prices the run, and records it.
 4. One AI call from the app ("Run a test call") that lands in the work log with its cost.
 
 ### F. Seed data and the synthetic mailbox

@@ -1,4 +1,4 @@
-import { SPECTOR_MODEL_IDS } from "@spector/core";
+import { SPECTER_MODEL_IDS } from "@specter/core";
 import { describe, expect, it } from "vitest";
 import { findIdentityLeaks, identityLayer, scrubIdentityLeaks } from "../src/identity";
 import { BRAIN_PROFILES, FIXED_ROLES, resolveProfile } from "../src/profiles";
@@ -7,8 +7,8 @@ import { publicErrorMessage, BrainError } from "../src/providers/types";
 const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku/i;
 
 describe("Brain profiles", () => {
-  it("resolves every Spector model to a profile", () => {
-    for (const id of SPECTOR_MODEL_IDS) expect(resolveProfile(id)).toBeDefined();
+  it("resolves every Specter model to a profile", () => {
+    for (const id of SPECTER_MODEL_IDS) expect(resolveProfile(id)).toBeDefined();
   });
 
   it("uses a different model family for the auditor than for any composer", () => {
@@ -32,7 +32,7 @@ describe("Brain profiles", () => {
 
 describe("identity", () => {
   it("never names a provider in the persona layer", () => {
-    for (const id of SPECTOR_MODEL_IDS) expect(identityLayer(id)).not.toMatch(PROVIDER_TERMS);
+    for (const id of SPECTER_MODEL_IDS) expect(identityLayer(id)).not.toMatch(PROVIDER_TERMS);
   });
 
   it("detects and scrubs identity leaks", () => {

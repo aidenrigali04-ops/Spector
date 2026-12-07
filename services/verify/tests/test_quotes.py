@@ -1,4 +1,4 @@
-from spector_verify.quotes import match_quote
+from specter_verify.quotes import match_quote
 
 PALSGRAF = (
     "The risk reasonably to be perceived defines the duty to be obeyed, and risk imports relation; "
@@ -78,7 +78,7 @@ def test_empty_quote_is_not_found():
 def _client():
     from fastapi.testclient import TestClient
 
-    from spector_verify.app import app
+    from specter_verify.app import app
 
     return TestClient(app)
 
@@ -94,7 +94,7 @@ TWO_PAGES = [
 
 
 def test_quote_match_returns_page():
-    from spector_verify.quotes import Page, match_quote_in_pages
+    from specter_verify.quotes import Page, match_quote_in_pages
 
     r = match_quote_in_pages(
         "We conclude that separate is inherently unequal.",
@@ -105,7 +105,7 @@ def test_quote_match_returns_page():
 
 
 def test_quote_spanning_pages_reports_both():
-    from spector_verify.quotes import Page, match_quote_in_pages
+    from specter_verify.quotes import Page, match_quote_in_pages
 
     r = match_quote_in_pages(
         "Education is perhaps the most important function of state",
@@ -155,7 +155,7 @@ def test_exactly_one_of_source_text_or_pages_is_required():
 
 
 def test_mismatch_on_pages_reports_page_of_closest_passage():
-    from spector_verify.quotes import Page, match_quote_in_pages
+    from specter_verify.quotes import Page, match_quote_in_pages
 
     r = match_quote_in_pages(
         "We conclude that separate is inherently equal.",
@@ -166,7 +166,7 @@ def test_mismatch_on_pages_reports_page_of_closest_passage():
 
 
 def test_not_found_has_no_page():
-    from spector_verify.quotes import Page, match_quote_in_pages
+    from specter_verify.quotes import Page, match_quote_in_pages
 
     r = match_quote_in_pages(
         "Completely unrelated sentence about contracts.",

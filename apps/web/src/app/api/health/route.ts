@@ -20,17 +20,17 @@ async function verifyService(url: string | undefined): Promise<ServiceState> {
 export async function GET() {
   await connection();
   const env = serverEnv();
-  const verify = await verifyService(env.SPECTOR_VERIFY_URL);
+  const verify = await verifyService(env.SPECTER_VERIFY_URL);
   const missing = missingProductionEnv(env);
   const status = missing.length === 0 && verify !== "unreachable" ? "ok" : "degraded";
 
-  if (env.SPECTOR_ENV === "production") {
+  if (env.SPECTER_ENV === "production") {
     return Response.json({ status }, { status: status === "ok" ? 200 : 503 });
   }
 
   return Response.json({
     status,
-    environment: env.SPECTOR_ENV,
+    environment: env.SPECTER_ENV,
     services: { verify },
     configured: {
       database: Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY),

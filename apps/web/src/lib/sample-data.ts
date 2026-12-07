@@ -3,7 +3,7 @@
  * are invented. Nothing here comes from a real firm or client. The two cases cited in the
  * Smith research are real New York Court of Appeals decisions.
  *
- * When the database arrives, these shapes move to `@spector/core` and the data to seed files.
+ * When the database arrives, these shapes move to `@specter/core` and the data to seed files.
  */
 
 export type RefKind = "client" | "matter" | "file" | "email" | "template" | "action";

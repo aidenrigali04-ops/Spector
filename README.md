@@ -1,4 +1,4 @@
-# Spector
+# Specter
 
 The AI that checks the AI — and teaches you to think like a lawyer.
 
@@ -9,8 +9,8 @@ The build plan, architecture and quality gates are in [docs/PLAN.md](docs/PLAN.m
 | Path | What it is |
 |---|---|
 | `apps/web` | Next.js app (App Router, Tailwind). The product UI and API routes. |
-| `packages/core` | Shared types and rules: checks, trust badges, citations, RunEvents, the public Spector model catalog. Browser-safe. |
-| `packages/brain` | The Spector Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
+| `packages/core` | Shared types and rules: checks, trust badges, citations, RunEvents, the public Specter model catalog. Browser-safe. |
+| `packages/brain` | The Specter Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
 | `packages/db` | Database tests: runs every migration in an in-process Postgres (PGlite) and checks row-level security. |
 | `packages/evals` | Eval datasets, metrics and release gates. |
 | `services/verify` | Python service: citation extraction (eyecite) and exact quote matching. |
@@ -54,12 +54,12 @@ CI runs all of the above on every pull request.
 
 ## Deploys
 
-Vercel project `spector` (team tradsy) builds `apps/web` on every push: pull requests get a preview, `main` goes to production. Each build installs dependencies from scratch against the lockfile ([apps/web/vercel.json](apps/web/vercel.json)), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
+Vercel project `specter` (team tradsy) builds `apps/web` on every push: pull requests get a preview, `main` goes to production. Each build installs dependencies from scratch against the lockfile ([apps/web/vercel.json](apps/web/vercel.json)), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
 
 ## Rules that protect the product
 
 1. **The model is a reasoner, never a source.** Legal statements cite evidence-ledger passages only.
 2. **Uncertain rounds down.** Nothing is green unless every check ran and passed.
-3. **Provider names never reach the browser or the database.** Users see Spector models only (Auto, Lyxe, Fyse, Sylis, Anton 3).
+3. **Provider names never reach the browser or the database.** Users see Specter models only (Auto, Lyxe, Fyse, Sylis, Anton 3).
 4. **Prompts and model changes ship only when evals don't regress.**
 5. **Row-level security on every table, tested.** Personal and org data never mix.

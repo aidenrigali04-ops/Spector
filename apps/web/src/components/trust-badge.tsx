@@ -1,4 +1,4 @@
-import type { Badge } from "@spector/core";
+import type { Badge } from "@specter/core";
 import { ShieldAlert, ShieldCheck, ShieldQuestionMark, ShieldX, type LucideIcon } from "lucide-react";
 import { clsx } from "clsx";
 

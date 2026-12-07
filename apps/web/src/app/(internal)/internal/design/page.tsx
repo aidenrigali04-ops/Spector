@@ -5,7 +5,7 @@ import { RunPanel } from "@/components/run-panel";
 import { BADGE_DESCRIPTIONS, TrustBadge } from "@/components/trust-badge";
 import { VerificationStrip } from "@/components/verification-strip";
 import { sampleRunEvents } from "@/lib/sample-run";
-import { Badge, reduceRun } from "@spector/core";
+import { Badge, reduceRun } from "@specter/core";
 import type { Metadata } from "next";
 import { ComponentGallery } from "./demo";
 

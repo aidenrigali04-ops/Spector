@@ -1,4 +1,4 @@
-import { Badge } from "@spector/core";
+import { Badge } from "@specter/core";
 import { z } from "zod";
 
 /**
@@ -13,7 +13,7 @@ const provenance = {
   notes: z.string().optional(),
 };
 
-/** Cite-check cases: a citation as it appears in a brief, and what Spector must conclude. */
+/** Cite-check cases: a citation as it appears in a brief, and what Specter must conclude. */
 export const CiteCheckCase = z.object({
   ...provenance,
   category: z.enum(["fabricated", "real", "misquote", "unsupported_proposition", "negative_treatment", "out_of_coverage"]),

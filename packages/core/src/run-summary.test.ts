@@ -10,7 +10,7 @@ interface Spec {
 }
 
 function runWith(specs: Array<Badge | Spec>, finish: "done" | "failed" | "running" = "done") {
-  const inputs: RunEventInput[] = [{ type: "run_started", task: "t", spectorModel: "auto" }];
+  const inputs: RunEventInput[] = [{ type: "run_started", task: "t", specterModel: "auto" }];
   specs.forEach((spec, i) => {
     const { badge, kind } = typeof spec === "string" ? { badge: spec, kind: undefined } : spec;
     inputs.push({ type: "citation_extracted", citationId: `c${i}`, rawText: `${i} U.S. 1`, ...(kind ? { authorityKind: kind } : {}) });

@@ -9,7 +9,7 @@ function log(inputs: RunEventInput[]): RunEvent[] {
 }
 
 const EVENTS = log([
-  { type: "run_started", task: "Check citations", spectorModel: "auto" },
+  { type: "run_started", task: "Check citations", specterModel: "auto" },
   { type: "step_started", step: "verify" },
   { type: "citation_extracted", citationId: "c1", rawText: "248 N.Y. 339" },
   { type: "citation_extracted", citationId: "c2", rawText: "925 F.3d 1339" },
@@ -115,7 +115,7 @@ describe("displayCitations", () => {
 
   it("also sorts a failed run", () => {
     const failed = log([
-      { type: "run_started", task: "t", spectorModel: "auto" },
+      { type: "run_started", task: "t", specterModel: "auto" },
       { type: "citation_extracted", citationId: "a", rawText: "A" },
       { type: "citation_extracted", citationId: "b", rawText: "B" },
       { type: "badge_assigned", citationId: "a", badge: "verified" },
@@ -134,7 +134,7 @@ describe("isPartlyVerified", () => {
     { type: "check_completed", citationId: "c1", kind: "treatment", outcome: "out_of_coverage", reason: "Treatment checks cover federal cases first" },
   ] satisfies RunEventInput[];
   const start: RunEventInput[] = [
-    { type: "run_started", task: "t", spectorModel: "auto" },
+    { type: "run_started", task: "t", specterModel: "auto" },
     { type: "citation_extracted", citationId: "c1", rawText: "248 N.Y. 339" },
   ];
   const first = (inputs: RunEventInput[]) => reduceRun(log(inputs)).citations[0]!;
@@ -161,7 +161,7 @@ describe("isPartlyVerified", () => {
 
 describe("decidingReason", () => {
   const run = (inputs: RunEventInput[]) =>
-    reduceRun(log([{ type: "run_started", task: "t", spectorModel: "auto" }, { type: "citation_extracted", citationId: "c1", rawText: "X" }, ...inputs]))
+    reduceRun(log([{ type: "run_started", task: "t", specterModel: "auto" }, { type: "citation_extracted", citationId: "c1", rawText: "X" }, ...inputs]))
       .citations[0]!;
   const check = (kind: "existence" | "metadata" | "pin_cite" | "quote_fidelity" | "proposition_support" | "treatment", outcome: "pass" | "not_applicable" | "warn" | "uncertain" | "fail" | "out_of_coverage", reason: string): RunEventInput => ({
     type: "check_completed",
@@ -253,7 +253,7 @@ describe("labels and new event fields", () => {
     const base = { runId: "r1", seq: 0, at: "2026-12-04T00:00:00.000Z" };
     expect(RunEvent.parse({ ...base, type: "step_started", step: "read_document" }).type).toBe("step_started");
     expect(RunEvent.parse({ ...base, type: "step_completed", step: "look_up", durationMs: 5 }).type).toBe("step_completed");
-    expect(RunEvent.parse({ ...base, type: "run_started", task: "t", spectorModel: "auto", documentName: "brief.pdf", citationLimit: 150 })).toMatchObject({
+    expect(RunEvent.parse({ ...base, type: "run_started", task: "t", specterModel: "auto", documentName: "brief.pdf", citationLimit: 150 })).toMatchObject({
       documentName: "brief.pdf",
       citationLimit: 150,
     });
@@ -275,7 +275,7 @@ describe("labels and new event fields", () => {
   it("copies the new citation fields onto the view", () => {
     const v = reduceRun(
       log([
-        { type: "run_started", task: "t", spectorModel: "auto" },
+        { type: "run_started", task: "t", specterModel: "auto" },
         { type: "citation_extracted", citationId: "c1", rawText: "347 U.S. 483", proposition: "P", quotedText: "Q", authorityKind: "case" },
       ]),
     );

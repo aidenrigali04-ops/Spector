@@ -1,5 +1,5 @@
 // Reporter slugs served by static.case.law (from its ReportersMetadata.json, recorded 2026-12-04).
-// Regenerate with `pnpm --filter @spector/sources exec tsx scripts/record-fixture.ts` style tooling if CAP adds reporters.
+// Regenerate with `pnpm --filter @specter/sources exec tsx scripts/record-fixture.ts` style tooling if CAP adds reporters.
 export const CAP_REPORTER_SLUGS: ReadonlySet<string> = new Set([
   "a2d",
   "a3d",

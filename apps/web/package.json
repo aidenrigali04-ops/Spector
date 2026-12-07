@@ -1,5 +1,5 @@
 {
-  "name": "@spector/web",
+  "name": "@specter/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -10,7 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@spector/core": "workspace:*",
+    "@specter/core": "workspace:*",
     "clsx": "^2.1.1",
     "lucide-react": "^1.87.0",
     "next": "16.5.0",

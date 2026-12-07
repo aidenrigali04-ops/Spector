@@ -1,5 +1,5 @@
-import type { CheckResult } from "@spector/core";
-import type { OpinionText } from "@spector/sources";
+import type { CheckResult } from "@specter/core";
+import type { OpinionText } from "@specter/sources";
 import { propositionSupportCheck } from "../../calibrate";
 import { ClaimAudit } from "../../contracts";
 import { scrubIdentityLeaks } from "../../identity";
