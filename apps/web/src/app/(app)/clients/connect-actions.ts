@@ -1,6 +1,6 @@
 "use server";
 
-import { CONTACT_ROLES, searchFilter, zonedParts } from "@specter/core";
+import { CONTACT_ROLES, searchFilter } from "@specter/core";
 import { z } from "zod";
 import { createSupabase } from "@/server/supabase";
 import { getViewer } from "@/server/viewer";
@@ -280,7 +280,7 @@ const Matter = z.object({
 
 const MATTER_FIELDS = new Set<string>(["name", "number", "leadId"]);
 
-/** Opens a matter for the client, in intake, on today's date in the firm's time zone. */
+/** Adds a matter for the client, in intake. It has an opened date once it enters Open. */
 export async function createMatter(input: NewMatter): Promise<MatterResult> {
   const parsed = Matter.safeParse(input);
   if (!parsed.success) {
@@ -302,7 +302,6 @@ export async function createMatter(input: NewMatter): Promise<MatterResult> {
       practice_area: v.practiceArea || null,
       lead_id: v.leadId,
       status: "intake",
-      opened_on: zonedParts(new Date(), viewer.firm.timezone).date,
     })
     .select("id")
     .single();

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { zonedParts } from "@specter/core";
 import {
   addMatter,
   addPerson,
@@ -22,8 +21,6 @@ import {
  * contact's menu sets their roles or takes them off the client, and + Add on Matters opens a
  * matter with the next number. Every client and person here is made for the test, and removed.
  */
-
-const NY = "America/New_York";
 
 const CREATED = "Wexford Ceramics";
 const LINKED = "Halberd Freight";
@@ -220,7 +217,7 @@ test.describe("a client's cards, as Rachel Lee", () => {
     await expect(sheet).toHaveCount(0);
     const row = mattersCard(page).getByRole("listitem").filter({ hasText: "9402.015" });
     await expect(row).toContainText("Asset purchase");
-    await expect(row).toContainText("Intake");
+    await expect(row).toContainText("Intake · New lead");
     const rachel = await memberId("rachel.lee@haleortiz.example");
     expect((await mattersOn(id)).at(-1)).toEqual({
       number: "9402.015",
@@ -228,7 +225,8 @@ test.describe("a client's cards, as Rachel Lee", () => {
       status: "intake",
       practice_area: "Commercial",
       lead_id: rachel,
-      opened_on: zonedParts(new Date(), NY).date,
+      // Opened means opened: a matter in intake has no opened date yet.
+      opened_on: null,
       created_by: rachel,
     });
   });

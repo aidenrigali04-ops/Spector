@@ -60,8 +60,8 @@ beforeAll(async () => {
   ).id;
   nda = (
     await one<{ id: string }>(
-      `insert into public.matters (workspace_id, client_id, number, name, status, stage, lead_id, created_by)
-       values ($1, $2, '2026-0101', 'Vendor NDA', 'open', 'Drafting', $3, $3) returning id`,
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
+       values ($1, $2, '2026-0101', 'Vendor NDA', 'open', $3, $3) returning id`,
       [firm, acme, RACHEL],
     )
   ).id;
@@ -425,9 +425,22 @@ describe("clients and matters", () => {
     ).rejects.toThrow(/foreign key/);
   });
 
-  it("a closed matter needs a closing date", async () => {
+  it("a closed matter always has a closing date: closing it dates it, and the date can't be cleared", async () => {
+    const closed = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("update public.matters set status = 'closed' where id = $1", [nda]);
+      const r = await tx.query<{ closed_on: string; today: string }>(
+        "select closed_on::text as closed_on, (now() at time zone 'America/New_York')::date::text as today from public.matters where id = $1",
+        [nda],
+      );
+      return r.rows[0]!;
+    });
+    expect(closed.closed_on).toBe(closed.today);
+
     await expect(
-      asUser(db, RACHEL, (tx) => tx.query("update public.matters set status = 'closed' where id = $1", [nda])),
+      asUser(db, RACHEL, async (tx) => {
+        await tx.query("update public.matters set status = 'closed' where id = $1", [nda]);
+        await tx.query("update public.matters set closed_on = null where id = $1", [nda]);
+      }),
     ).rejects.toThrow(/check constraint/);
   });
 

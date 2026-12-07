@@ -858,49 +858,79 @@ export type Database = {
         Row: {
           client_id: string
           closed_on: string | null
+          conflicts_checked_at: string | null
+          conflicts_hits: Json
+          conflicts_status: Database["public"]["Enums"]["conflicts_status"]
           created_at: string
           created_by: string | null
+          engagement_status: Database["public"]["Enums"]["engagement_status"]
+          fee_terms: Database["public"]["Enums"]["fee_terms"] | null
           id: string
+          intake_entered_at: string
+          intake_stage_id: string
+          jurisdiction: string | null
           lead_id: string | null
           name: string
           number: string
-          opened_on: string
+          opened_on: string | null
+          originating_id: string | null
           practice_area: string | null
-          stage: string | null
           status: Database["public"]["Enums"]["matter_status"]
           updated_at: string
+          work_entered_at: string | null
+          work_stage_id: string | null
           workspace_id: string
         }
         Insert: {
           client_id: string
           closed_on?: string | null
+          conflicts_checked_at?: string | null
+          conflicts_hits?: Json
+          conflicts_status?: Database["public"]["Enums"]["conflicts_status"]
           created_at?: string
           created_by?: string | null
+          engagement_status?: Database["public"]["Enums"]["engagement_status"]
+          fee_terms?: Database["public"]["Enums"]["fee_terms"] | null
           id?: string
+          intake_entered_at?: string
+          intake_stage_id?: string
+          jurisdiction?: string | null
           lead_id?: string | null
           name: string
           number: string
-          opened_on?: string
+          opened_on?: string | null
+          originating_id?: string | null
           practice_area?: string | null
-          stage?: string | null
           status?: Database["public"]["Enums"]["matter_status"]
           updated_at?: string
+          work_entered_at?: string | null
+          work_stage_id?: string | null
           workspace_id: string
         }
         Update: {
           client_id?: string
           closed_on?: string | null
+          conflicts_checked_at?: string | null
+          conflicts_hits?: Json
+          conflicts_status?: Database["public"]["Enums"]["conflicts_status"]
           created_at?: string
           created_by?: string | null
+          engagement_status?: Database["public"]["Enums"]["engagement_status"]
+          fee_terms?: Database["public"]["Enums"]["fee_terms"] | null
           id?: string
+          intake_entered_at?: string
+          intake_stage_id?: string
+          jurisdiction?: string | null
           lead_id?: string | null
           name?: string
           number?: string
-          opened_on?: string
+          opened_on?: string | null
+          originating_id?: string | null
           practice_area?: string | null
-          stage?: string | null
           status?: Database["public"]["Enums"]["matter_status"]
           updated_at?: string
+          work_entered_at?: string | null
+          work_stage_id?: string | null
           workspace_id?: string
         }
         Relationships: [
@@ -923,6 +953,27 @@ export type Database = {
             columns: ["client_id", "workspace_id"]
             isOneToOne: false
             referencedRelation: "clients"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_intake_stage_fkey"
+            columns: ["intake_stage_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_stages"
+            referencedColumns: ["id", "workspace_id"]
+          },
+          {
+            foreignKeyName: "matters_originating_member"
+            columns: ["workspace_id", "originating_id"]
+            isOneToOne: false
+            referencedRelation: "workspace_members"
+            referencedColumns: ["workspace_id", "user_id"]
+          },
+          {
+            foreignKeyName: "matters_work_stage_fkey"
+            columns: ["work_stage_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "pipeline_stages"
             referencedColumns: ["id", "workspace_id"]
           },
           {
@@ -1125,6 +1176,94 @@ export type Database = {
           },
           {
             foreignKeyName: "people_workspace_id_fkey"
+            columns: ["workspace_id"]
+            isOneToOne: false
+            referencedRelation: "workspaces"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      pipeline_stages: {
+        Row: {
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["stage_kind"]
+          name: string
+          pipeline_id: string
+          position: number
+          required: string[]
+          stalled_after_days: number | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["stage_kind"]
+          name: string
+          pipeline_id: string
+          position: number
+          required?: string[]
+          stalled_after_days?: number | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["stage_kind"]
+          name?: string
+          pipeline_id?: string
+          position?: number
+          required?: string[]
+          stalled_after_days?: number | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pipeline_stages_pipeline_id_workspace_id_fkey"
+            columns: ["pipeline_id", "workspace_id"]
+            isOneToOne: false
+            referencedRelation: "pipelines"
+            referencedColumns: ["id", "workspace_id"]
+          },
+        ]
+      }
+      pipelines: {
+        Row: {
+          created_at: string
+          id: string
+          kind: Database["public"]["Enums"]["pipeline_kind"]
+          name: string
+          position: number
+          practice_area: string | null
+          updated_at: string
+          workspace_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind: Database["public"]["Enums"]["pipeline_kind"]
+          name: string
+          position: number
+          practice_area?: string | null
+          updated_at?: string
+          workspace_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: Database["public"]["Enums"]["pipeline_kind"]
+          name?: string
+          position?: number
+          practice_area?: string | null
+          updated_at?: string
+          workspace_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pipelines_workspace_id_fkey"
             columns: ["workspace_id"]
             isOneToOne: false
             referencedRelation: "workspaces"
@@ -1863,6 +2002,9 @@ export type Database = {
         | "treatment_graph"
       client_kind: "person" | "organization"
       client_status: "lead" | "client" | "former"
+      conflicts_status: "not_started" | "in_review" | "cleared" | "conflict"
+      engagement_status: "not_sent" | "sent" | "signed" | "declined"
+      fee_terms: "hourly" | "flat_fee" | "contingency" | "retainer" | "pro_bono"
       matter_status: "intake" | "open" | "closed"
       member_role:
         | "owner"
@@ -1883,6 +2025,7 @@ export type Database = {
         | "expert"
         | "referral_source"
       persona: "student" | "lawyer"
+      pipeline_kind: "intake" | "work"
       run_status: "queued" | "running" | "completed" | "failed"
       source_kind:
         | "opinion"
@@ -1892,6 +2035,7 @@ export type Database = {
         | "user_document"
         | "record"
       space_kind: "course" | "matter"
+      stage_kind: "active" | "open" | "closed"
       study_mode: "learn" | "work"
       workspace_kind: "personal" | "org"
     }
@@ -2049,6 +2193,9 @@ export const Constants = {
       ],
       client_kind: ["person", "organization"],
       client_status: ["lead", "client", "former"],
+      conflicts_status: ["not_started", "in_review", "cleared", "conflict"],
+      engagement_status: ["not_sent", "sent", "signed", "declined"],
+      fee_terms: ["hourly", "flat_fee", "contingency", "retainer", "pro_bono"],
       matter_status: ["intake", "open", "closed"],
       member_role: [
         "owner",
@@ -2071,6 +2218,7 @@ export const Constants = {
         "referral_source",
       ],
       persona: ["student", "lawyer"],
+      pipeline_kind: ["intake", "work"],
       run_status: ["queued", "running", "completed", "failed"],
       source_kind: [
         "opinion",
@@ -2081,6 +2229,7 @@ export const Constants = {
         "record",
       ],
       space_kind: ["course", "matter"],
+      stage_kind: ["active", "open", "closed"],
       study_mode: ["learn", "work"],
       workspace_kind: ["personal", "org"],
     },

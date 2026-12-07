@@ -181,7 +181,7 @@ export function ClientRecordView({
       />
       <CreateMatterSheet
         client={{ id: client.id, name: client.name, practiceArea: client.practiceArea, responsibleId: client.responsibleId }}
-        numbers={[...matters].sort((a, b) => a.openedOn.localeCompare(b.openedOn) || a.number.localeCompare(b.number)).map((m) => m.number)}
+        numbers={[...matters].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.number.localeCompare(b.number)).map((m) => m.number)}
         attorneys={choices.attorneys}
         practices={choices.practices}
         viewerId={logChoices.viewerId}
@@ -459,7 +459,7 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
             <TD>{MATTER_STATUS[m.status]}</TD>
             <TD>{m.stage ?? <EmptyCell />}</TD>
             <TD className="whitespace-nowrap">{m.leadName ?? <EmptyCell />}</TD>
-            <TD className="whitespace-nowrap tabular-nums">{dateOnly(m.openedOn)}</TD>
+            <TD className="whitespace-nowrap tabular-nums">{m.openedOn ? dateOnly(m.openedOn) : <EmptyCell />}</TD>
           </tr>
         ))}
       </TBody>

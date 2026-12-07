@@ -6,3 +6,4 @@ export * from "./properties";
 export * from "./mentions";
 export * from "./due";
 export * from "./matter-number";
+export * from "./pipeline";

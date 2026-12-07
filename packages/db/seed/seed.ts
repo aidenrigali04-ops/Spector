@@ -11,6 +11,7 @@
  * that stopped halfway can simply be run again. It refuses to run against anything but the local
  * stack: it creates users with the server's key.
  */
+import { fold } from "@specter/core";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "../src/database.types";
 import { generateFirm, HAND_MADE, newYork, SEED_NOW, type MemberKey, type SyntheticFirm } from "./generate";
@@ -635,6 +636,20 @@ async function seedMatters(
       )
     ).map((m) => [m.number, m.id]),
   );
+  // An open matter goes to the stage of its practice area's pipeline with its stage's name; the database
+  // starts it at the first stage when there's none. Open and closed matters were cleared and engaged.
+  const stages = new Map(
+    must(
+      await db.from("pipeline_stages").select("id, name, pipelines!inner(kind, practice_area)").eq("workspace_id", firmId).eq("pipelines.kind", "work"),
+      "read the pipelines",
+    ).map((s) => [`${fold(s.pipelines.practice_area ?? "")}|${fold(s.name)}`, s.id]),
+  );
+  // Every row names every column: in a bulk insert, a column one row leaves out is null, not its default.
+  const place = (status: Enums["matter_status"], practice: string, stage: string | null) => ({
+    conflicts_status: status === "intake" ? ("not_started" as const) : ("cleared" as const),
+    engagement_status: status === "intake" ? ("not_sent" as const) : ("signed" as const),
+    work_stage_id: status === "open" && stage ? (stages.get(`${fold(practice)}|${fold(stage)}`) ?? null) : null,
+  });
   const rows: TablesInsert<"matters">[] = [];
   for (const number of Object.keys(MATTERS) as MatterNumber[]) {
     if (ids.has(number)) continue;
@@ -646,7 +661,7 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practice,
       status: m.status,
-      stage: m.stage,
+      ...place(m.status, m.practice, m.stage),
       lead_id: people[m.lead],
       opened_on: m.opened,
       created_by: people[m.lead],
@@ -662,7 +677,7 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practiceArea,
       status: m.status,
-      stage: m.stage,
+      ...place(m.status, m.practiceArea, m.stage),
       lead_id: people[m.lead],
       opened_on: m.openedOn,
       closed_on: m.closedOn,

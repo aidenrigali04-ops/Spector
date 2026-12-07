@@ -47,12 +47,14 @@ export interface MatterSummary {
   number: string;
   name: string;
   status: MatterStatus;
+  /** Where it stands: its intake stage while in intake, its practice area's stage once open. */
   stage: string | null;
   practiceArea: string | null;
   leadName: string | null;
-  /** Calendar dates. */
-  openedOn: string;
+  /** Calendar dates. A matter that never opened has no opened date. */
+  openedOn: string | null;
   closedOn: string | null;
+  createdAt: string;
 }
 
 export type ContactRole = "primary_contact" | "billing_contact" | "decision_maker";
@@ -116,7 +118,9 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     supabase.from("client_records").select(DETAIL_COLUMNS).eq("workspace_id", firm).eq("id", id).maybeSingle(),
     supabase
       .from("matters")
-      .select("id, number, name, status, stage, practice_area, lead_id, opened_on, closed_on")
+      .select(
+        "id, number, name, status, practice_area, lead_id, opened_on, closed_on, created_at, intake_stage:pipeline_stages!matters_intake_stage_fkey(name), work_stage:pipeline_stages!matters_work_stage_fkey(name)",
+      )
       .eq("workspace_id", firm)
       .eq("client_id", id),
     supabase
@@ -194,11 +198,12 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         number: m.number,
         name: m.name,
         status: m.status,
-        stage: m.stage,
+        stage: m.status === "open" ? (m.work_stage?.name ?? null) : m.status === "intake" ? (m.intake_stage?.name ?? null) : null,
         practiceArea: m.practice_area,
         leadName: nameOf(m.lead_id),
         openedOn: m.opened_on,
         closedOn: m.closed_on,
+        createdAt: m.created_at,
       }))
       .sort((x, y) => STATUS_ORDER[x.status] - STATUS_ORDER[y.status] || x.number.localeCompare(y.number, "en", { numeric: true })),
     // The primary contact first, then decision makers and billing, then everyone else, A to Z.

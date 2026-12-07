@@ -6,13 +6,12 @@ import { vector } from "@electric-sql/pglite-pgvector";
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
 const SHIM = fileURLToPath(new URL("./supabase-shim.sql", import.meta.url));
 
-/** A fresh in-memory Postgres with the Supabase shim and every migration applied, in order. */
-export async function createTestDb(): Promise<PGlite> {
-  const db = await PGlite.create({ extensions: { vector } });
-  await db.exec(readFileSync(SHIM, "utf8"));
-  const files = readdirSync(MIGRATIONS_DIR)
+const migrations = () =>
+  readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
     .sort();
+
+async function apply(db: PGlite, files: string[]): Promise<void> {
   for (const file of files) {
     try {
       await db.exec(readFileSync(MIGRATIONS_DIR + file, "utf8"));
@@ -20,7 +19,28 @@ export async function createTestDb(): Promise<PGlite> {
       throw new Error(`Migration ${file} failed: ${(err as Error).message}`, { cause: err });
     }
   }
+}
+
+/** A fresh in-memory Postgres with the Supabase shim and every migration applied, in order. */
+export async function createTestDb(): Promise<PGlite> {
+  const db = await PGlite.create({ extensions: { vector } });
+  await db.exec(readFileSync(SHIM, "utf8"));
+  await apply(db, migrations());
   return db;
+}
+
+/**
+ * A database as it stood before the migration `file`, and a way to apply that one and the rest: to
+ * test a backfill on rows written the old way.
+ */
+export async function createTestDbBefore(file: string): Promise<{ db: PGlite; applyRest: () => Promise<void> }> {
+  const all = migrations();
+  const at = all.indexOf(file);
+  if (at < 0) throw new Error(`No migration named ${file}`);
+  const db = await PGlite.create({ extensions: { vector } });
+  await db.exec(readFileSync(SHIM, "utf8"));
+  await apply(db, all.slice(0, at));
+  return { db, applyRest: () => apply(db, all.slice(at)) };
 }
 
 /** Creates a user the way Supabase Auth does (fires the on_auth_user_created trigger). */
