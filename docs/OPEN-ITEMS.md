@@ -55,6 +55,19 @@ Left over from the review of the sign-in change (lane I).
 - Supabase's own per-address limits count the visitor only with `SUPABASE_SECRET_KEY` set and IP address forwarding on in Supabase; without them, Supabase counts the server's address for every visitor and Spector's limits are the only per-visitor ones.
 - A check moved from a visitor to a member on sign-in (local "Sign in as" does this) doesn't happen with real sign-in yet.
 
+## Team invites (2026-12-07)
+
+Settings, Team (`/settings/members`): owners and admins invite people (Supabase Auth's Invite email; no link, the person sets a password at `/sign-in/password`), change roles, resend or cancel an invite, and remove people. Migration `20261210000000_team_invites.sql`. Left open:
+
+- Owner steps: apply `20261210000000` to the hosted database, and make sure `SUPABASE_SECRET_KEY` (`sb_secret_...`) is set for the web service on Vercel (production and preview). Without it the Team screen says invites aren't set up; role changes and removals still work.
+- Not yet run against a real Supabase project: re-inviting someone who hasn't joined relies on Supabase sending the Invite email again for an unconfirmed account.
+- Owners can now make, change and remove owners from the Team screen (the old roster policy forbade any owner change through the API). Admins still can't touch an owner. A firm always keeps one owner.
+- A removed member's open tasks stay assigned to them (shown as a former member) until someone reassigns them; matters they lead and clients they are responsible for keep their name. Whether removal should hand open tasks to someone is the owner's call.
+- A removed member's places on matter teams stay. They give no access while the person is out of the firm, but they come back if the person is added again.
+- Local development can't send invites: only people already in the local database can be added. Locally everyone shows as active (the local stand-in for Supabase's `auth.users` has no sign-in time).
+- The migration replaces `private.audit_membership` (20261209000100) and turns every foreign key to `workspace_members` that refused a delete into a check on write, found in the catalog. If the 20261209 migrations change again (they are being edited in place on another branch), re-run the db tests: a new such key would block removal again, and an edit to that audit function would be overridden.
+- Adding an email that already has an account says "Added" rather than "Invited", as designed; that tells the inviter the email has a Spector account (not which firm).
+
 ## Parked: did not pass review within the limit
 
 _(None yet.)_

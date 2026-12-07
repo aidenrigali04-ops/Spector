@@ -129,6 +129,33 @@ async function countAll(env: Env, buckets: [string, AttemptLimit][]): Promise<At
   }
 }
 
+/**
+ * Team invites (the decided design, 2026-12-07): a firm sends at most 50 a day, one inviter 20 an hour, and an
+ * invite is sent again at most 3 times a day per person. Counted before Supabase is asked, whether or not the email
+ * has an account.
+ */
+export const TEAM_LIMITS = {
+  inviteFirm: { max: 50, windowSeconds: 86_400 },
+  inviteMember: { max: 20, windowSeconds: 3600 },
+  resendPerson: { max: 3, windowSeconds: 86_400 },
+} satisfies Record<string, AttemptLimit>;
+
+const firmBucket = (env: Env, step: string, firmId: string) => `${step}:firm:${authHash(env, `firm:${firmId}`)}`;
+const memberBucket = (env: Env, step: string, firmId: string, userId: string) => `${step}:member:${authHash(env, `member:${firmId}|${userId}`)}`;
+
+/** An invite: per firm (a day) and per inviter (an hour). */
+export function countInvite(env: Env, firmId: string, inviterId: string): Promise<AttemptAnswer> {
+  return countAll(env, [
+    [firmBucket(env, "invite", firmId), TEAM_LIMITS.inviteFirm],
+    [memberBucket(env, "invite", firmId, inviterId), TEAM_LIMITS.inviteMember],
+  ]);
+}
+
+/** An invite sent again: per invited person (a day). */
+export function countResend(env: Env, firmId: string, userId: string): Promise<AttemptAnswer> {
+  return countAll(env, [[memberBucket(env, "invite_resend", firmId, userId), TEAM_LIMITS.resendPerson]]);
+}
+
 /** A password attempt: per address, and per email with address (never per email alone; see AUTH_LIMITS). */
 export function countPasswordAttempt(env: Env, ip: string, email: string): Promise<AttemptAnswer> {
   return countAll(env, [
