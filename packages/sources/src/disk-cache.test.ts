@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DiskCache } from "./disk-cache";
+import { DiskCache, SOURCE_CACHE_SCHEMA } from "./disk-cache";
 
 let root: string;
 beforeEach(() => {
@@ -12,7 +12,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const fileFor = (key: string) => {
-  const hex = createHash("sha256").update(key).digest("hex");
+  const hex = createHash("sha256").update(`${SOURCE_CACHE_SCHEMA}\n${key}`).digest("hex");
   return join(root, hex.slice(0, 2), hex);
 };
 
@@ -23,6 +23,12 @@ describe("DiskCache", () => {
     const file = fileFor("cl:opinion:1");
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ v: 1, expiresAt: 11_000, value: { text: "x" } });
     expect(readFileSync(file, "utf8")).not.toContain("cl:opinion:1");
+  });
+
+  it("the file name hashes the value schema with the key, so a schema bump never reads old shapes", async () => {
+    await new DiskCache(root).set("k", 1);
+    expect(existsSync(fileFor("k"))).toBe(true);
+    expect(await new DiskCache(root, { schema: `${SOURCE_CACHE_SCHEMA}-next` }).get("k")).toBeUndefined();
   });
 
   it("reads back what it wrote, with its expiry", async () => {

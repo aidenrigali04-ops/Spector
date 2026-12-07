@@ -105,7 +105,7 @@ const blockKey = (url: string) =>
   url === LOOKUP_URL ? "cl:blocked-until:citation-lookup" : "cl:blocked-until:api";
 
 /**
- * A CourtListener request. A 429 is remembered (until its retry time, at most an hour) so the next request
+ * A CourtListener request. With `deps.rememberRateLimits`, a 429 is remembered (until its retry time, at most an hour) so the next request
  * to the same endpoint group answers `rate_limited` with that time instead of spending a request to learn it.
  */
 async function clJson(
@@ -114,9 +114,13 @@ async function clJson(
   headers: Record<string, string>,
   init?: RequestInit,
 ): Promise<SourceResult<unknown>> {
+  const remember = deps.rememberRateLimits === true;
   const key = blockKey(url);
   const now = (deps.now ?? (() => new Date()))().getTime();
-  const blockedUntil = await Promise.resolve()
+  // The value is the block's end, compared with deps.now; the cache's own TTL only cleans it up.
+  const blockedUntil = !remember
+    ? undefined
+    : await Promise.resolve()
     .then(() => deps.cache.get<string>(key))
     .catch(() => undefined);
   if (typeof blockedUntil === "string" && Date.parse(blockedUntil) > now) {
@@ -128,7 +132,7 @@ async function clJson(
     { ...init, headers: { ...headers, ...(init?.headers as Record<string, string> | undefined) } },
     REQUEST_OPTIONS,
   );
-  if (!res.ok && res.reason === "rate_limited" && res.retryAt) {
+  if (remember && !res.ok && res.reason === "rate_limited" && res.retryAt) {
     const until = Math.min(Date.parse(res.retryAt), now + MAX_BLOCK_MS);
     if (until > now) {
       await Promise.resolve()

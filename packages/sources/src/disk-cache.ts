@@ -3,6 +3,12 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import type { CacheEntry, SourceCache } from "./cache";
 
+/**
+ * The shape of the values sources cache (`ClCluster`, `OpinionText`, `CapCaseMeta`, ...). It is hashed into
+ * every file name, so bump it whenever a cached value type changes and old files are simply never read.
+ */
+export const SOURCE_CACHE_SCHEMA = "sources-1";
+
 const VERSION = 1;
 const TMP_SUFFIX = ".tmp";
 /** A temp file younger than this may be another process's write in flight, so `prune` leaves it. */
@@ -26,26 +32,29 @@ function isEnvelope(x: unknown): x is Envelope {
 
 /**
  * A cache on local disk that outlives the process and is shared by every process using the same root: one
- * JSON file per key, `<root>/<sha256[0..2]>/<sha256>`, holding `{ v: 1, expiresAt, value }` and not the key.
+ * JSON file per key, `<root>/<sha256[0..2]>/<sha256>` (the hash of the schema and the key), holding `{ v: 1, expiresAt, value }` and not the key.
  * Writes are atomic (temp file, then rename). It never fails a look-up: any read, parse, version or write
  * error is a miss or a no-op, and a corrupt, wrong-version or expired file is removed when read.
  */
 export class DiskCache implements SourceCache {
   private readonly now: () => number;
+  private readonly schema: string;
 
   constructor(
     private readonly root: string,
-    options: { now?: () => number } = {},
+    options: { now?: () => number; schema?: string } = {},
   ) {
     this.now = options.now ?? Date.now;
+    this.schema = options.schema ?? SOURCE_CACHE_SCHEMA;
   }
 
   private pathFor(key: string): { dir: string; file: string } {
-    const hex = createHash("sha256").update(key).digest("hex");
+    const hex = createHash("sha256").update(`${this.schema}\n${key}`).digest("hex");
     const dir = join(this.root, hex.slice(0, 2));
     return { dir, file: join(dir, hex) };
   }
 
+  // A file another process renames into place between our read and our rm can be removed: only a miss.
   /** The entry in `file`; removes the file (and says so) if it is unreadable as an entry or has expired. */
   private async read(file: string): Promise<CacheEntry<unknown> | "missing" | "removed"> {
     let text: string;

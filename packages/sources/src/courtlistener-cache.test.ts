@@ -13,7 +13,7 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** One clock for the source and its cache; `advance` moves both. */
-function setup(handler: (url: string) => Response) {
+function setup(handler: (url: string) => Response, extra: Partial<SourceDeps> = { rememberRateLimits: true }) {
   let t = T0;
   const urls: string[] = [];
   const deps: SourceDeps = {
@@ -24,6 +24,7 @@ function setup(handler: (url: string) => Response) {
     cache: new MemoryCache({ now: () => t }),
     courtListenerToken: "test-token",
     now: () => new Date(t),
+    ...extra,
   };
   return { deps, urls, advance: (ms: number) => (t += ms) };
 }
@@ -114,6 +115,39 @@ describe("a known CourtListener rate limit is not re-tested", () => {
     throttle = false;
     advance(10 * 60_000);
     expect((await searchCaseByName({ caseName: "Doe v. Bolton" }, deps)).ok).toBe(true);
+    expect(urls).toHaveLength(2);
+  });
+
+  it("is off unless rememberRateLimits is set: a 429 is followed by a real request on the next call", async () => {
+    const { deps, urls } = setup(() => throttled(T0 + 10 * 60_000), {});
+    await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
+    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({ reason: "rate_limited", detail: "HTTP 429" });
+    expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toMatchObject({ detail: "HTTP 429" });
+    expect(urls).toHaveLength(3);
+    expect(await deps.cache.get("cl:blocked-until:api")).toBeUndefined();
+  });
+
+  it("the block is honoured and released by deps.now alone, whatever the cache's own clock says", async () => {
+    let t = T0;
+    let throttle = true;
+    const urls: string[] = [];
+    const deps: SourceDeps = {
+      fetch: (async (input: string | URL | Request) => {
+        urls.push(String(input));
+        return throttle ? throttled(T0 + 10 * 60_000) : json(SEARCH_HIT);
+      }) as typeof fetch,
+      cache: new MemoryCache(), // the real clock, days after T0: its TTL is cleanup only
+      courtListenerToken: "test-token",
+      now: () => new Date(t),
+      rememberRateLimits: true,
+    };
+    await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
+    t = T0 + 10 * 60_000 - 1;
+    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({ reason: "rate_limited" });
+    expect(urls).toHaveLength(1);
+    throttle = false;
+    t = T0 + 10 * 60_000;
+    expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
     expect(urls).toHaveLength(2);
   });
 

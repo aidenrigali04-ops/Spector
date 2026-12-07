@@ -15,6 +15,11 @@ export interface MemoryCacheOptions {
   now?: () => number;
   /** Most entries kept; the least recently used is dropped first. Unbounded when absent. */
   maxEntries?: number;
+  /**
+   * Approximate most bytes kept, measured once per `set` as the value's JSON length; the least recently used
+   * go first, and a value larger than the whole budget is not stored. Unbounded when absent.
+   */
+  maxBytes?: number;
 }
 
 /** In-process cache. Fine for one run or a test, or (bounded) as the front of a `LayeredCache`. */
@@ -22,18 +27,38 @@ export class MemoryCache implements SourceCache {
   private readonly entries = new Map<string, CacheEntry<unknown>>();
   private readonly now: () => number;
   private readonly maxEntries: number;
+  private readonly maxBytes: number;
+  private readonly sizes = new Map<string, number>();
+  private bytes = 0;
 
   constructor(options: (() => number) | MemoryCacheOptions = {}) {
     const opts = typeof options === "function" ? { now: options } : options;
     this.now = opts.now ?? Date.now;
     this.maxEntries = opts.maxEntries ?? Infinity;
+    this.maxBytes = opts.maxBytes ?? Infinity;
+  }
+
+  private remove(key: string): void {
+    this.entries.delete(key);
+    this.bytes -= this.sizes.get(key) ?? 0;
+    this.sizes.delete(key);
+  }
+
+  /** The value's JSON length, or Infinity if it cannot be measured; 0 when there is no byte bound. */
+  private sizeOf(value: unknown): number {
+    if (this.maxBytes === Infinity) return 0;
+    try {
+      return JSON.stringify(value)?.length ?? 0;
+    } catch {
+      return Infinity;
+    }
   }
 
   async getEntry<T>(key: string): Promise<CacheEntry<T> | undefined> {
     const entry = this.entries.get(key);
     if (!entry) return undefined;
     if (entry.expiresAt !== null && entry.expiresAt <= this.now()) {
-      this.entries.delete(key);
+      this.remove(key);
       return undefined;
     }
     // Map order is insertion order: re-inserting marks the entry most recently used.
@@ -47,14 +72,17 @@ export class MemoryCache implements SourceCache {
   }
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
-    this.entries.delete(key);
+    this.remove(key);
+    const size = this.sizeOf(value);
+    if (size > this.maxBytes) return;
     this.entries.set(key, {
       value,
       expiresAt: ttlSeconds === undefined ? null : this.now() + ttlSeconds * 1000,
     });
-    while (this.entries.size > this.maxEntries) {
-      const oldest = this.entries.keys().next().value as string;
-      this.entries.delete(oldest);
+    this.sizes.set(key, size);
+    this.bytes += size;
+    while (this.entries.size > this.maxEntries || this.bytes > this.maxBytes) {
+      this.remove(this.entries.keys().next().value as string);
     }
   }
 }

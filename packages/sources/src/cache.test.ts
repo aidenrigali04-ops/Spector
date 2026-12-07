@@ -37,6 +37,44 @@ describe("MemoryCache", () => {
     expect(await cache.get("b")).toBe(3);
   });
 
+  it("with maxBytes drops the least recently used entries until the JSON size fits", async () => {
+    const cache = new MemoryCache({ maxBytes: 30 });
+    const ten = "x".repeat(8); // JSON.stringify gives 10 characters
+    await cache.set("a", ten);
+    await cache.set("b", ten);
+    await cache.set("c", ten);
+    expect(await cache.get("a")).toBe(ten); // a is now the most recently used
+    await cache.set("d", ten);
+    expect(await cache.get("b")).toBeUndefined();
+    expect(await cache.get("a")).toBe(ten);
+    expect(await cache.get("c")).toBe(ten);
+    expect(await cache.get("d")).toBe(ten);
+  });
+
+  it("an entry larger than the whole byte budget is skipped without error and evicts nothing", async () => {
+    const cache = new MemoryCache({ maxBytes: 30 });
+    await cache.set("a", "small");
+    await cache.set("a2", "old value");
+    await expect(cache.set("a2", "y".repeat(100))).resolves.toBeUndefined();
+    expect(await cache.get("a2")).toBeUndefined();
+    expect(await cache.get("a")).toBe("small");
+  });
+
+  it("an overwrite frees the old value's bytes", async () => {
+    const cache = new MemoryCache({ maxBytes: 25 });
+    await cache.set("a", "x".repeat(8));
+    for (let i = 0; i < 5; i++) await cache.set("b", "y".repeat(8));
+    expect(await cache.get("a")).toBe("x".repeat(8));
+  });
+
+  it("bounds by count and size together", async () => {
+    const cache = new MemoryCache({ maxEntries: 2, maxBytes: 1000 });
+    await cache.set("a", 1);
+    await cache.set("b", 2);
+    await cache.set("c", 3);
+    expect(await cache.get("a")).toBeUndefined();
+  });
+
   it("getEntry reports the expiry", async () => {
     const cache = new MemoryCache({ now: () => 1_000 });
     await cache.set("a", "x", 5);
