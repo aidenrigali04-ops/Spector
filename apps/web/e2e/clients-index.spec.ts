@@ -90,6 +90,27 @@ test.describe("at a firm with 150 clients, as Rachel Lee", () => {
     await expectAccessible(page);
   });
 
+  test("a search typed while the list is still loading hydrates cleanly, and the pager follows it", async ({ page }) => {
+    const mismatches: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error" && /hydrated but some attributes/.test(m.text())) mismatches.push(m.text());
+    });
+    // A slow machine: the rows hydrate well after the search box does, so the search lands in between.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 12 });
+    await page.goto("/clients");
+    const search = page.getByRole("searchbox", { name: "Search clients" });
+    await expectHydrated(search);
+    await search.fill("an");
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+    await expect.poll(() => param(page, "q")).toBe("an");
+    await expect(table(page)).not.toHaveAttribute("aria-busy", "true");
+    await expect(range(page)).toHaveText(/^1–25 of \d+$/);
+    await expect(page.getByRole("link", { name: "Next page" })).toHaveAttribute("href", "/clients?q=an&page=2");
+    expect(mismatches).toEqual([]);
+  });
+
   test("quick filters and tabs narrow the list, and the URL keeps them", async ({ page }) => {
     await page.goto("/clients");
     await expect(range(page)).toHaveText("1–25 of 150");

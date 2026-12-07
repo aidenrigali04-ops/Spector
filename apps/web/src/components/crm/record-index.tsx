@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useMemo, useOptimistic, useTransition } from "react";
+import { createContext, useCallback, useContext, useMemo, useOptimistic, useSyncExternalStore, useTransition } from "react";
 
 /*
  * The frame every record index shares (Clients now; People and Matters later), modeled on
@@ -56,7 +56,22 @@ interface IndexState<Q> {
   navigate: (next: Q, params: URLSearchParams, history?: "replace" | "push") => void;
 }
 
-const IndexStateContext = createContext<IndexState<unknown> | null>(null);
+/** The index's state, and the query the server rendered with: what a part shows while it hydrates. */
+const IndexStateContext = createContext<(IndexState<unknown> & { served: unknown }) | null>(null);
+
+const noSubscription = () => () => {};
+
+/**
+ * False while this component hydrates and true from then on (and from the start for one that mounts
+ * in the browser): what it renders before hydrating must be what the server sent.
+ */
+export function useHydrated(): boolean {
+  return useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+}
 
 /**
  * Holds an index's query. Changes show at once (optimistically) and the address follows; the
@@ -81,13 +96,18 @@ export function IndexStateProvider<Q>({ query, children }: { query: Q; children:
     [pathname, router, setOptimistic],
   );
 
-  const value = useMemo(() => ({ query: optimistic, pending, navigate }), [optimistic, pending, navigate]);
-  return <IndexStateContext.Provider value={value as IndexState<unknown>}>{children}</IndexStateContext.Provider>;
+  const value = useMemo(() => ({ query: optimistic, served: query, pending, navigate }), [optimistic, query, pending, navigate]);
+  return <IndexStateContext.Provider value={value as IndexState<unknown> & { served: unknown }}>{children}</IndexStateContext.Provider>;
 }
 
 export function useIndexState<Q>(): IndexState<Q> {
   const state = useContext(IndexStateContext);
+  const hydrated = useHydrated();
   if (!state) throw new Error("useIndexState must be used inside <IndexStateProvider>");
+  // A part of the page that hydrates after a search or filter was already asked for (the rows stream
+  // in after the toolbar) renders once as the server did, then shows the change. React keeps the
+  // server's attributes where hydration disagrees, so the pager would point at the old list for good.
+  if (!hydrated) return { query: state.served as Q, pending: false, navigate: state.navigate };
   return state as IndexState<Q>;
 }
 
