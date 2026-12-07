@@ -1,5 +1,6 @@
 "use client";
 
+import { DeleteCheck } from "@/components/history/delete-check";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { NewCheckLink } from "@/components/shell/page-frame";
 import { Card } from "@/components/ui/card";
@@ -13,9 +14,14 @@ import { CHECKS_OFF_COPY } from "@/lib/check-session";
 import { CHECK_STATE_WORDS, MODE_LABELS, type CheckState } from "@spector/core";
 import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, RotateCcw, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export const HISTORY_LIMIT = 50;
+export const DEFAULT_RETENTION_DAYS = 30;
+
+/** "Kept on this computer for 30 days. The latest 50 checks." */
+export const historyLine = (days: number) =>
+  `Kept on this computer for ${days} ${days === 1 ? "day" : "days"}. The latest ${HISTORY_LIMIT} checks.`;
 
 /** Each state's icon: the word always goes with it, never the icon alone. */
 const STATE_ICONS: Record<CheckState, LucideIcon> = {
@@ -50,6 +56,8 @@ export function HistoryList({
   ready = true,
   failed = false,
   onRetry,
+  retentionDays = DEFAULT_RETENTION_DAYS,
+  onDeleted,
 }: {
   checks: CheckRecord[];
   checksOn: boolean;
@@ -57,7 +65,29 @@ export function HistoryList({
   /** The list couldn't be loaded: say so, with Try again; never the empty state. */
   failed?: boolean;
   onRetry?: () => void;
+  /** How many days a finished check is kept (the server's `retentionDays`). */
+  retentionDays?: number;
+  /** A check was deleted: drop its row. */
+  onDeleted?: (id: string) => void;
 }) {
+  const sorted = [...checks].sort(newestFirst);
+  // After a delete, focus goes to the row that took its place (else the one before it), or to the empty state.
+  const list = useRef<HTMLUListElement>(null);
+  const empty = useRef<HTMLDivElement>(null);
+  const focusAfter = useRef<{ id: string | null } | null>(null);
+  useEffect(() => {
+    const pending = focusAfter.current;
+    if (!pending) return;
+    focusAfter.current = null;
+    const row = pending.id === null ? null : [...(list.current?.querySelectorAll<HTMLElement>("a[href]") ?? [])].find((a) => a.getAttribute("href") === `/checks/${encodeURIComponent(pending.id!)}`);
+    (row ?? empty.current)?.focus();
+  }, [checks]);
+  function deleted(id: string) {
+    const at = sorted.findIndex((c) => c.id === id);
+    focusAfter.current = { id: (sorted[at + 1] ?? sorted[at - 1])?.id ?? null };
+    onDeleted?.(id);
+  }
+
   return (
     <PageBody>
       {!checksOn ? (
@@ -78,25 +108,25 @@ export function HistoryList({
           </Button>
         </div>
       ) : checks.length === 0 ? (
-        <div className="flex flex-col items-start gap-4">
+        <div ref={empty} tabIndex={-1} className="flex flex-col items-start gap-4 outline-none">
           <p className="text-body">Checks you run appear here.</p>
           <NewCheckLink />
         </div>
       ) : (
         <>
-          <PageIntro description={`Kept on this computer. The latest ${HISTORY_LIMIT} checks.`} action={<NewCheckLink />} />
+          <PageIntro description={historyLine(retentionDays)} action={<NewCheckLink />} />
           {/* The same card and row padding as the tables on the other pages (16px, 24px from 640px; 12px tall). */}
           <Card className="overflow-hidden">
-            <ul className="flex flex-col">
-              {[...checks].sort(newestFirst).map((check) => {
+            <ul ref={list} className="flex flex-col">
+              {sorted.map((check) => {
                 const Icon = STATE_ICONS[check.state];
                 const counts = rowCounts(check);
                 return (
-                  <li key={check.id} className="border-b border-border last:border-b-0">
+                  <li key={check.id} className="flex items-stretch border-b border-border last:border-b-0">
                     <Link
                       href={`/checks/${encodeURIComponent(check.id)}`}
                       className={cn(
-                        "flex min-h-11 min-w-0 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
+                        "flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
                         FOCUS_RING,
                         "focus-visible:outline-offset-[-2px]",
                       )}
@@ -119,6 +149,12 @@ export function HistoryList({
                         ) : null}
                       </span>
                     </Link>
+                    {/* A running check must be stopped first: the server would refuse, so no Delete is offered. */}
+                    {check.state !== "running" && onDeleted ? (
+                      <div className="flex items-center pr-2 sm:pr-4">
+                        <DeleteCheck checkId={check.id} name={check.documentName} onDeleted={deleted} />
+                      </div>
+                    ) : null}
                   </li>
                 );
               })}
@@ -131,7 +167,7 @@ export function HistoryList({
 }
 
 /** The History screen's body: the latest checks from `GET /api/checks?limit=50`, or why they couldn't load. */
-export function HistoryScreen({ checksOn }: { checksOn: boolean }) {
+export function HistoryScreen({ checksOn, retentionDays }: { checksOn: boolean; retentionDays?: number }) {
   const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean; failed: boolean }>({ checks: [], ready: false, failed: false });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -148,5 +184,16 @@ export function HistoryScreen({ checksOn }: { checksOn: boolean }) {
     setState({ checks: [], ready: false, failed: false });
     setAttempt((n) => n + 1);
   };
-  return <HistoryList checks={state.checks} checksOn={checksOn} ready={state.ready} failed={state.failed} onRetry={retry} />;
+  const remove = (id: string) => setState((s) => ({ ...s, checks: s.checks.filter((c) => c.id !== id) }));
+  return (
+    <HistoryList
+      checks={state.checks}
+      checksOn={checksOn}
+      ready={state.ready}
+      failed={state.failed}
+      onRetry={retry}
+      retentionDays={retentionDays}
+      onDeleted={remove}
+    />
+  );
 }

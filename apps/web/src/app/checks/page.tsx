@@ -6,6 +6,7 @@ import { HistoryScreen } from "@/components/history/history-list";
 import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
+import { retentionDays } from "@/lib/check-retention";
 import { navFeatures } from "@/lib/checks-server";
 
 export const metadata: Metadata = { title: "History" };
@@ -30,7 +31,7 @@ async function History() {
   return (
     <WithMember>
       <PageFrame title="History" nav={nav}>
-        <HistoryScreen checksOn={nav.checksOn} />
+        <HistoryScreen checksOn={nav.checksOn} retentionDays={retentionDays(process.env)} />
       </PageFrame>
     </WithMember>
   );

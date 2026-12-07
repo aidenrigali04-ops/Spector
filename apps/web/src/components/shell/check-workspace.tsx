@@ -7,6 +7,7 @@ import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
+import { DeleteCheck } from "@/components/history/delete-check";
 import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
 import type { CheckInput } from "@/lib/check-session";
@@ -175,7 +176,12 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                   // record is settled with the last event's time.
                   checkedAt: initial?.finishedAt ?? session.events.at(-1)?.at ?? null,
                 })}
-              />
+              >
+                {/* Delete is for a finished or stopped check that a store holds; a running one is stopped first. */}
+                {nav?.checksOn === true ? (
+                  <DeleteCheck checkId={run.id} onDeleted={() => router.push(nav.history ? "/checks" : "/")} />
+                ) : null}
+              </ReportRow>
             ) : null}
             {chatOn && currentDocument ? (
               <div>

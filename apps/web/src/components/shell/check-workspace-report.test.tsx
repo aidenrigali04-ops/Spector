@@ -59,5 +59,21 @@ describe("the quiet row under the answer", () => {
     phase = "checking";
     const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
     expect(html).not.toContain("Copy summary");
+    expect(html).not.toContain("Delete");
+  });
+
+  it("puts a quiet Delete beside them once the check is over, finished or stopped", () => {
+    for (const p of ["done", "incomplete"]) {
+      phase = p;
+      const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
+      expect(html).toContain("Delete");
+      expect(html.indexOf("Copy summary")).toBeLessThan(html.indexOf("Delete"));
+    }
+  });
+
+  it("offers no Delete where there is no store to delete from", () => {
+    phase = "done";
+    const html = renderToString(<CheckWorkspace runId="run_1" nav={{ ...nav, checksOn: false, history: false }} />);
+    expect(html).not.toContain("Delete");
   });
 });

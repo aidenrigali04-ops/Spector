@@ -96,7 +96,142 @@ describe("HistoryList", () => {
 
   it("says where checks are kept", () => {
     mount(<HistoryList checksOn checks={[record("a")]} />);
-    expect(document.body.textContent).toContain("Kept on this computer. The latest 50 checks.");
+    expect(document.body.textContent).toContain("Kept on this computer for 30 days. The latest 50 checks.");
+  });
+
+  it("says the retention it is given, in days", () => {
+    mount(<HistoryList checksOn checks={[record("a")]} retentionDays={7} />);
+    expect(document.body.textContent).toContain("Kept on this computer for 7 days. The latest 50 checks.");
+    act(() => root?.unmount());
+    mount(<HistoryList checksOn checks={[record("a")]} retentionDays={1} />);
+    expect(document.body.textContent).toContain("Kept on this computer for 1 day. The latest 50 checks.");
+  });
+});
+
+describe("deleting a check from History", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+  const buttonByText = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+  const dialog = () => document.querySelector('[role="dialog"]');
+
+  /** GET lists `checks`; DELETE answers with `deleteAnswers` in turn (the last repeats). */
+  function serve(checks: CheckRecord[], ...deleteAnswers: Array<[number, unknown?]>) {
+    const calls: string[] = [];
+    let n = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        calls.push(`DELETE ${url}`);
+        const [status, body] = deleteAnswers[Math.min(n++, deleteAnswers.length - 1)]!;
+        return status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body ?? {}), { status });
+      }
+      return new Response(JSON.stringify({ checks }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return calls;
+  }
+
+  async function open(id: string) {
+    const row = rows().find((li) => li.querySelector(`a[href="/checks/${id}"]`))!;
+    act(() => buttonByText(row, "Delete")!.click());
+    await flush();
+    return row;
+  }
+
+  it("puts a quiet Delete on each finished or stopped row, never on a running one", async () => {
+    serve([record("done"), record("halted", { state: "stopped" }), record("live", { state: "running", finishedAt: null, counts: null, summary: null })]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    const has = (id: string) => buttonByText(rows().find((li) => li.querySelector(`a[href="/checks/${id}"]`))!, "Delete") !== undefined;
+    expect([has("done"), has("halted"), has("live")]).toEqual([true, true, false]);
+    // A quiet action: no primary button in a row, and the row's link is still the whole link.
+    expect(rows()[0]!.querySelector("button")!.className).not.toContain("bg-primary");
+  });
+
+  it("asks first, in the plan's words, with Delete and Cancel", async () => {
+    const calls = serve([record("a")], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    const d = dialog()!;
+    expect(d.textContent).toContain("Delete this check?");
+    expect(d.textContent).toContain("The brief's text and its results are removed from this computer. This can't be undone.");
+    expect(buttonByText(d, "Delete")).toBeDefined();
+    expect(buttonByText(d, "Cancel")).toBeDefined();
+    expect(calls).toEqual([]);
+  });
+
+  it("Cancel deletes nothing and returns focus to that row's Delete", async () => {
+    const calls = serve([record("a"), record("b")], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    const row = await open("a");
+    act(() => buttonByText(dialog()!, "Cancel")!.click());
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(calls).toEqual([]);
+    expect(rows()).toHaveLength(2);
+    expect(document.activeElement).toBe(buttonByText(row, "Delete"));
+  });
+
+  it("deletes, removes the row, and returns focus to the list", async () => {
+    const calls = serve([record("a", { startedAt: "2026-12-06T10:00:00.000Z" }), record("b", { startedAt: "2026-12-05T10:00:00.000Z" })], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    act(() => buttonByText(dialog()!, "Delete")!.click());
+    await flush();
+    await flush();
+    expect(calls).toEqual(["DELETE /api/checks/a"]);
+    expect(dialog()).toBeNull();
+    expect(rows().map((li) => li.querySelector("a")!.getAttribute("href"))).toEqual(["/checks/b"]);
+    // Focus lands on the row that took its place, never on the page body.
+    expect(document.activeElement).toBe(rows()[0]!.querySelector("a"));
+  });
+
+  it("shows the empty state, focused, after the last check goes", async () => {
+    serve([record("only")], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("only");
+    act(() => buttonByText(dialog()!, "Delete")!.click());
+    await flush();
+    await flush();
+    expect(document.body.textContent).toContain("Checks you run appear here.");
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.querySelector("main, [data-page-body]")!.contains(document.activeElement)).toBe(true);
+  });
+
+  it("on 503 keeps the row and the dialog, says why, and Try again deletes", async () => {
+    const calls = serve([record("a")], [503, { error: "This check couldn't be deleted. Please try again." }], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    act(() => buttonByText(dialog()!, "Delete")!.click());
+    await flush();
+    const d = dialog()!;
+    expect(d.querySelector('[role="alert"]')?.textContent).toBe("Spector couldn't delete this check right now. Please try again.");
+    expect(rows()).toHaveLength(1);
+    act(() => buttonByText(d, "Try again")!.click());
+    await flush();
+    await flush();
+    expect(calls).toEqual(["DELETE /api/checks/a", "DELETE /api/checks/a"]);
+    expect(document.body.textContent).toContain("Checks you run appear here.");
+  });
+
+  it("on 409 says to stop it first and offers no Delete", async () => {
+    serve([record("a", { state: "stopped" })], [409, { error: "still running" }]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    act(() => buttonByText(dialog()!, "Delete")!.click());
+    await flush();
+    const d = dialog()!;
+    expect(d.querySelector('[role="alert"]')?.textContent).toBe("This check is still running. Stop it first.");
+    expect(buttonByText(d, "Delete")).toBeUndefined();
+    expect(buttonByText(d, "Try again")).toBeUndefined();
+    expect(buttonByText(d, "Cancel")).toBeDefined();
+    expect(rows()).toHaveLength(1);
   });
 });
 

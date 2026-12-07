@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { SUMMARY_COPIED_COPY, SUMMARY_COPY_BY_HAND_COPY, SUMMARY_COPY_FAILED_COPY } from "@/lib/report";
 import { Copy, FileText } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 /**
  * "Copy summary": writes the report text to the clipboard and says whether it worked (announced, not a
@@ -51,9 +51,20 @@ export function CopySummary({ text, reportOn = true }: { text: string; reportOn?
 
 /**
  * The quiet row under a finished check's answer: the printable report (a link, where History is on to
- * open it from) and the copied summary. Two ghost actions; the answer card keeps the page's one primary.
+ * open it from) and the copied summary, then any more quiet actions. All ghost; the answer card keeps the page's one primary.
  */
-export function ReportRow({ checkId, text, reportOn }: { checkId: string; text: string; reportOn: boolean }) {
+export function ReportRow({
+  checkId,
+  text,
+  reportOn,
+  children,
+}: {
+  checkId: string;
+  text: string;
+  reportOn: boolean;
+  /** More quiet actions after these two (the check page's Delete). */
+  children?: ReactNode;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       {reportOn ? (
@@ -65,6 +76,7 @@ export function ReportRow({ checkId, text, reportOn }: { checkId: string; text: 
         </Button>
       ) : null}
       <CopySummary text={text} reportOn={reportOn} />
+      {children}
     </div>
   );
 }
