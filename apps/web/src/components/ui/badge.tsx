@@ -28,36 +28,42 @@ export type StatusKind = (typeof STATUS_KINDS)[number];
  * existence check failed, otherwise mismatch; `out_of_coverage` → unchecked. Not found and Mismatch
  * share red, so they differ by word and icon.
  */
-export const STATUS_UI: Record<StatusKind, { label: string; Icon: LucideIcon; tone: string; dot: string }> = {
+/** `text`: the status colour for words and icons on the page (e.g. the run card's count per result). */
+export const STATUS_UI: Record<StatusKind, { label: string; Icon: LucideIcon; tone: string; dot: string; text: string }> = {
   verified: {
     label: "Verified",
     Icon: CircleCheck,
     tone: "bg-status-verified-bg text-status-verified-fg",
     dot: "bg-status-verified",
+    text: "text-status-verified-fg",
   },
   review: {
     label: "Needs review",
     Icon: TriangleAlert,
     tone: "bg-status-review-bg text-status-review-fg",
     dot: "bg-status-review",
+    text: "text-status-review-fg",
   },
   not_found: {
     label: "Not found",
     Icon: SearchX,
     tone: "bg-status-problem-bg text-status-problem-fg",
     dot: "bg-status-problem",
+    text: "text-status-problem-fg",
   },
   mismatch: {
     label: "Mismatch",
     Icon: EqualNot,
     tone: "bg-status-problem-bg text-status-problem-fg",
     dot: "bg-status-problem",
+    text: "text-status-problem-fg",
   },
   unchecked: {
     label: "Unchecked",
     Icon: CircleDashed,
     tone: "bg-status-unchecked-bg text-status-unchecked-fg",
     dot: "bg-status-unchecked",
+    text: "text-status-unchecked-fg",
   },
 };
 

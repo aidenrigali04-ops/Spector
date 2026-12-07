@@ -1,4 +1,5 @@
 import type { StatusKind } from "@/components/ui/badge";
+import type { RunPhase } from "@/lib/run-ui";
 import {
   CHECK_KINDS,
   citationStatusWord,
@@ -105,6 +106,34 @@ export function attentionCitations(view: RunView): CitationView[] {
     .sort((a, b) => a.rank - b.rank || a.i - b.i)
     .map((x) => x.c);
 }
+
+/** The result strip's order: problems first, most serious first, then Unchecked, then Verified. */
+export const STRIP_ORDER: readonly StatusKind[] = ["not_found", "mismatch", "review", "unchecked", "verified"];
+
+export interface ResultStrip {
+  total: number;
+  /** One per status that has a count, in `STRIP_ORDER`. */
+  items: { kind: StatusKind; count: number }[];
+  /** Citations without a result: "checking" while the run goes, "not finished" once it is over. */
+  pending: { count: number; word: "checking" | "not finished" } | null;
+  /** The strip in one sentence, for the bar's label: "11 citations: 2 Not found, 6 Verified, 3 checking". */
+  text: string;
+}
+
+/** The count per result for the run card's strip and bar, using the status words as they are. */
+export function resultStrip(view: RunView, phase: RunPhase): ResultStrip {
+  const over = phase === "done" || phase === "incomplete";
+  const kinds = view.citations.map((c) => resultStatus(c, over).kind);
+  const total = kinds.length;
+  const items = STRIP_ORDER.map((kind) => ({ kind, count: kinds.filter((k) => k === kind).length })).filter((i) => i.count > 0);
+  const waiting = kinds.filter((k) => k === "pending" || k === "unfinished").length;
+  const pending = waiting > 0 ? { count: waiting, word: over ? ("not finished" as const) : ("checking" as const) } : null;
+  const parts = [...items.map((i) => `${i.count} ${STATUS_LABEL[i.kind]}`), ...(pending ? [`${pending.count} ${pending.word}`] : [])];
+  const head = `${total} ${plural(total, "citation", "citations")}`;
+  return { total, items, pending, text: parts.length ? `${head}: ${parts.join(", ")}` : head };
+}
+
+const STATUS_LABEL = Object.fromEntries(Object.entries(KIND_OF_WORD).map(([word, kind]) => [kind, word])) as Record<StatusKind, StatusWord>;
 
 /** How many problems the answer card lists before "More". */
 export const ATTENTION_SHOWN = 3;

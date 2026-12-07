@@ -77,6 +77,10 @@ export interface TreatmentRetryPlan {
  * The next treatment attempt. Sleeps until the earliest `retryAt`, but never past the wait cap counted from
  * when waiting started. The attempt is final once the earliest `retryAt` reaches the cap, or on the
  * fifth attempt. A `retryAt` that is past or unreadable is due now.
+ *
+ * When the source's earliest `retryAt` is at or past the cap, waiting cannot help: the source has said it will
+ * still be limiting when the cap runs out. The final attempt then runs now, so the run finishes (with those
+ * citations marked as not checked) instead of holding for the whole cap first.
  */
 export function planTreatmentRetry(input: {
   pending: ReadonlyArray<{ id: string; retryAt: string }>;
@@ -93,7 +97,7 @@ export function planTreatmentRetry(input: {
   const earliest = times.length > 0 ? Math.min(...times.map((t) => t.at)) : now;
   const deadline = input.waitStartedAt + input.capSeconds * 1000;
   const finalAttempt = earliest >= deadline || input.attempt >= MAX_TREATMENT_ATTEMPTS;
-  const sleepUntil = Math.max(now, Math.min(earliest, deadline));
+  const sleepUntil = earliest >= deadline ? now : Math.max(now, earliest);
   const due = finalAttempt ? times.map((t) => t.id) : times.filter((t) => t.at <= sleepUntil).map((t) => t.id);
   return { sleepUntil, finalAttempt, due };
 }

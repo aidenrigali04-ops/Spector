@@ -64,9 +64,10 @@ describe("planTreatmentRetry", () => {
     expect(plan).toEqual({ sleepUntil: T0 + 60_000, finalAttempt: false, due: ["c0"] });
   });
 
-  it("is the final attempt, for everything, once the earliest retryAt reaches the cap", () => {
+  it("is the final attempt, for everything and with no wait, once the earliest retryAt reaches the cap", () => {
+    // The source says it is limiting past the cap: holding the run until the cap would change nothing.
     const plan = planTreatmentRetry({ pending: pending(700, 900), now: T0, waitStartedAt: T0, capSeconds: 600, attempt: 1 });
-    expect(plan).toEqual({ sleepUntil: T0 + 600_000, finalAttempt: true, due: ["c0", "c1"] });
+    expect(plan).toEqual({ sleepUntil: T0, finalAttempt: true, due: ["c0", "c1"] });
   });
 
   it("counts the wait from when waiting started", () => {
@@ -74,7 +75,7 @@ describe("planTreatmentRetry", () => {
     const plan = planTreatmentRetry({ pending: pending(560), now, waitStartedAt: T0, capSeconds: 600, attempt: 2 });
     expect(plan.finalAttempt).toBe(false);
     const late = planTreatmentRetry({ pending: pending(640), now, waitStartedAt: T0, capSeconds: 600, attempt: 2 });
-    expect(late).toMatchObject({ sleepUntil: T0 + 600_000, finalAttempt: true });
+    expect(late).toMatchObject({ sleepUntil: now, finalAttempt: true });
   });
 
   it("a cap of 0 makes the first attempt final, with no wait", () => {

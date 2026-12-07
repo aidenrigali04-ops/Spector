@@ -94,6 +94,11 @@ export const RunEvent = z.discriminatedUnion("type", [
   z.object({ ...base, type: z.literal("claim_removed"), claimId: z.string(), reason: z.string() }),
   z.object({ ...base, type: z.literal("run_completed"), durationMs: z.number().nonnegative() }),
   z.object({ ...base, type: z.literal("run_failed"), error: z.string() }),
+  /**
+   * The run is waiting for a source's request limit to clear before it can finish some citations. `until` is
+   * when it asks again (ISO-8601); `citations` is how many are still waiting on it.
+   */
+  z.object({ ...base, type: z.literal("source_waiting"), until: z.string(), citations: z.number().int().positive() }),
   /** The user stopped the run. The step in flight finishes; nothing after it runs. */
   z.object({ ...base, type: z.literal("run_stopped") }),
 ]);

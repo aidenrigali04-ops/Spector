@@ -59,8 +59,8 @@ describe("runStatusText", () => {
     expect(runStatusText(reduceRun(log([START, { type: "run_completed", durationMs: 4000 }])), "sample")).toBe("Sample");
   });
 
-  it("reads 'Checking · N of M checked' while a live run is going", () => {
-    expect(runStatusText(reduceRun(RUNNING), "live", OPEN)).toBe("Checking · 2 of 3 checked");
+  it("reads 'Checking · N of M citations checked' while a live run is going", () => {
+    expect(runStatusText(reduceRun(RUNNING), "live", OPEN)).toBe("Checking · 2 of 3 citations checked");
   });
 
   it("reads 'Checking' before any citation is found", () => {
@@ -70,7 +70,7 @@ describe("runStatusText", () => {
 
   it("keeps the last known progress while reconnecting", () => {
     expect(runStatusText(reduceRun(RUNNING), "live", { connection: "error", ended: null })).toBe(
-      "Reconnecting… · 2 of 3 checked",
+      "Reconnecting… · 2 of 3 citations checked",
     );
     expect(runStatusText(reduceRun([]), "live", { connection: "error", ended: null })).toBe("Reconnecting…");
   });
