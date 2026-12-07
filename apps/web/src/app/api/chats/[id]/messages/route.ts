@@ -14,8 +14,8 @@ import {
 } from "@/lib/chat-server";
 import { citeCheckDeps, verifyClientFromEnv } from "@/lib/checks-deps";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
+import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
-import { localDbFromEnv } from "@/lib/local-db";
 import { currentMember } from "@/lib/member";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -34,7 +34,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   if (!member) return error(401, SIGN_IN_TO_ASK_COPY);
   const { id } = await ctx.params;
   if (!isUuid(id)) return error(404, CHAT_NOT_FOUND_COPY);
-  const db = await localDbFromEnv(process.env);
+  const db = await firmDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
 
   // The member and the chat first: a file is never read for a chat they can't use.

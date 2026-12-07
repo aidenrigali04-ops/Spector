@@ -1,24 +1,26 @@
 import "server-only";
-import { memberOf, type MemberRow, type SpectorDb } from "@spector/db";
+import { firmsOf, memberOf, type MemberRow, type SpectorDb } from "@spector/db";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { firmDbFromEnv, firmDbOn } from "./db";
 import { localDataDir, localDbFromEnv, localDbOn } from "./local-db";
 import { readSession, SESSION_COOKIE, sessionSecret } from "./session";
+import { signedInUserId, supabaseAuthOn } from "./supabase-auth";
 
 type Env = Record<string, string | undefined>;
 
-/** The signed-in person. Phase B's Supabase Auth returns the same shape. */
+/** The signed-in person, at their firm. */
 export type Member = MemberRow;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * The foundation (local firm database, sign-in, clients and matters) is on exactly when the local
- * database is. A2 N4's `navFeatures(env).foundation` should read this.
+ * The foundation (firm database, sign-in, clients and matters) is on exactly when there is a firm database: the
+ * hosted one (with real sign-in) or the local one (with "Sign in as"). `navFeatures(env).foundation` matches it.
  */
 export function foundationOn(env: Env): boolean {
-  return localDbOn(env);
+  return firmDbOn(env);
 }
 
 /** The member a session cookie names, or null: bad or expired cookie, or a person no longer in the firm. */
@@ -33,9 +35,30 @@ export async function memberFromToken(
   return memberOf(db, claims.uid, claims.fid);
 }
 
-/** The signed-in member, or null (signed out, or the local database is off). */
+/**
+ * Who is signed in with real sign-in: nobody, a person with no firm (they see only "Ask your firm's owner to add
+ * you"), or a member at their firm (their oldest membership, when they have several).
+ */
+export type SignedIn = { kind: "signed-out" } | { kind: "no-firm" } | { kind: "member"; member: Member };
+
+/** Real sign-in's answer for this request (Supabase Auth, mapped to a firm membership in the hosted database). */
+export async function signedIn(env: Env = process.env): Promise<SignedIn> {
+  if (!supabaseAuthOn(env)) return { kind: "signed-out" };
+  const userId = await signedInUserId(env);
+  if (!userId) return { kind: "signed-out" };
+  const db = await firmDbFromEnv(env);
+  if (!db) return { kind: "signed-out" };
+  const [member] = await firmsOf(db, userId);
+  return member ? { kind: "member", member } : { kind: "no-firm" };
+}
+
+/** The signed-in member, or null (signed out, no firm, or no firm database). */
 export async function currentMember(): Promise<Member | null> {
   const env = process.env;
+  if (supabaseAuthOn(env)) {
+    const state = await signedIn(env);
+    return state.kind === "member" ? state.member : null;
+  }
   if (!localDbOn(env)) return null;
   // The cookie first: it makes the caller request-time, so the database is never opened while prerendering.
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -65,7 +88,7 @@ function hostName(host: string): string {
 }
 
 /**
- * "Sign in as" works only with the local database on (the development server, never `next start`), and, as a
+ * "Sign in as" works only with the local database on (never with the hosted one, so never with real sign-in) (the development server, never `next start`), and, as a
  * second layer, only when the Host is this computer. The dev server also listens on 127.0.0.1 only.
  */
 export function localSignInAllowed(env: Env, host: string | null): boolean {

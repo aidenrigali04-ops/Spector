@@ -7,7 +7,7 @@ import { ChatThread } from "@/components/chat/chat-thread";
 import { MemberProvider } from "@/components/shell/member-block";
 import { chatOn } from "@/lib/chat-server";
 import { navFeatures } from "@/lib/checks-server";
-import { localDbFromEnv } from "@/lib/local-db";
+import { firmDbFromEnv } from "@/lib/db";
 import { SignInPrompt } from "@/components/shell/sign-in-prompt";
 import { currentMember } from "@/lib/member";
 
@@ -37,7 +37,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   if (!member) return <SignInPrompt area="Chats" nav={navFeatures(env)} />;
   const { id } = await params;
   if (!isUuid(id)) notFound();
-  const db = await localDbFromEnv(env);
+  const db = await firmDbFromEnv(env);
   if (!db) notFound();
   const chat = await getConversation(db, member, id);
   if (!chat) notFound();

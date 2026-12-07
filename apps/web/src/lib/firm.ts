@@ -1,7 +1,7 @@
 import "server-only";
 import type { SpectorDb } from "@spector/db";
 import { notFound } from "next/navigation";
-import { localDbFromEnv } from "./local-db";
+import { firmDbFromEnv } from "./db";
 import { foundationOn, requireMember, type Member } from "./member";
 import { errorSummary } from "./error-summary";
 
@@ -12,7 +12,7 @@ import { errorSummary } from "./error-summary";
 export async function firmContext(env: Record<string, string | undefined> = process.env): Promise<{ db: SpectorDb; member: Member }> {
   if (!foundationOn(env)) notFound();
   const member = await requireMember();
-  const db = await localDbFromEnv(env);
+  const db = await firmDbFromEnv(env);
   if (!db) notFound();
   return { db, member };
 }

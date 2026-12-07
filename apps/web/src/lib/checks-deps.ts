@@ -15,7 +15,7 @@ import { fixtureModeEnabled } from "./checks-server";
 import { runWorkLog } from "./work-log";
 import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
-import { pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable, chooseAppSpendStore } from "./shared-stores";
+import { chooseAppSpendStore, productionLiveRefusal, pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable } from "./shared-stores";
 
 type Env = Record<string, string | undefined>;
 
@@ -104,8 +104,8 @@ export function createLiveSourceCache(env: Env = process.env): SourceCache {
 const liveCaches = new Map<string, SourceCache>();
 
 /**
- * The live cache for every step; the first use also prunes expired entries, in the background. With
- * SPECTOR_SOURCE_CACHE=database and the firm database on, memory in front of the database cache instead.
+ * The live cache for every step; the first use also prunes expired entries, in the background. With the hosted
+ * database, or SPECTOR_SOURCE_CACHE=database and the local firm database on, memory in front of the database cache.
  */
 function liveSourceCache(env: Env): SourceCache {
   const shared = sourceCacheQueryable(env);
@@ -205,8 +205,11 @@ export async function citeCheckDeps(
       },
     };
   }
+  // Production: no live step without the hosted database, its run counter and its spend ledger with a cap.
+  const refusal = await productionLiveRefusal(env);
+  if (refusal) throw notConfigured(refusal);
   const token = env.COURTLISTENER_API_TOKEN?.trim();
-  // Live model calls reserve in the spend ledger SPECTOR_SPEND_STORE chooses (the file ledger by default).
+  // Live model calls reserve in the spend ledger `spendStoreFor` picks (the hosted database's when it is set).
   chooseAppSpendStore(env);
   return {
     ...base,

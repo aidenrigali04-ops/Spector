@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { createConversation, listConversations } from "@spector/db";
 import { CHAT_NOT_FOUND_COPY, chatOn, CreateChatBody, SIGN_IN_TO_ASK_COPY } from "@/lib/chat-server";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
-import { localDbFromEnv } from "@/lib/local-db";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (!member) return error(401, SIGN_IN_TO_ASK_COPY);
   const body = CreateChatBody.safeParse(await request.json().catch(() => null));
   if (!body.success) return error(400, "The request couldn't be read.");
-  const db = await localDbFromEnv(process.env);
+  const db = await firmDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
   let made: Awaited<ReturnType<typeof createConversation>>;
   try {
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   if (!chatOn(process.env)) return error(404, NOT_FOUND_COPY);
   const member = await currentMember();
   if (!member) return error(401, SIGN_IN_TO_ASK_COPY);
-  const db = await localDbFromEnv(process.env);
+  const db = await firmDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
   const raw = Number(new URL(request.url).searchParams.get("limit"));
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 50) : 8;

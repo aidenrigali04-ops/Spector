@@ -3,16 +3,18 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openLocalDb, seedLocalFirm, type SpectorDb } from "@spector/db";
 import { isProductionDeployment } from "./checks-server";
+import { hostedDbAsked } from "./env";
 
 type Env = Record<string, string | undefined>;
 
 /**
  * The local firm database is for the development server on this computer only: refused by any production
  * server (`next start` anywhere, so a Host header can never open it), in a production deployment and anywhere
- * on Vercel (preview included). When it is off, every foundation surface is absent.
+ * on Vercel (preview included). It is also off whenever the hosted database is asked for (SPECTOR_DATABASE_URL):
+ * a process has one firm database, never two. The app's firm database is `firmDbFromEnv` (lib/db.ts).
  */
 export function localDbOn(env: Env): boolean {
-  return env.NODE_ENV !== "production" && !isProductionDeployment(env) && !env.VERCEL;
+  return env.NODE_ENV !== "production" && !isProductionDeployment(env) && !env.VERCEL && !hostedDbAsked(env);
 }
 
 /** Where local run data lives: `SPECTOR_DATA_DIR`, else `<cwd>/.spector-data` (ignored by git). */

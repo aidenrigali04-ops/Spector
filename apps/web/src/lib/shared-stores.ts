@@ -9,23 +9,23 @@ import {
 } from "@spector/brain";
 import { PostgresDailyRunCounter, PostgresSourceCache, PostgresSpendLedger, serverQueryable, type Queryable } from "@spector/db";
 import { LayeredCache, SOURCE_CACHE_SCHEMA, type SourceCache } from "@spector/sources";
-import { memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
-import { localDbFromEnv } from "./local-db";
-import { foundationOn } from "./member";
+import { isProductionDeployment, memoryDailyRunCounter, type DailyRunCounter } from "./checks-server";
+import { firmDbFromEnv, firmDbOn } from "./db";
+import { hostedDbAsked, hostedDbConfigured } from "./env";
 
 /**
  * Which store holds the spend ledger, the daily run count and the source cache. Each `…For` function picks from
- * what it is given: a `Queryable` (a database every instance shares) or none (this machine's store). Today the
- * only database is the local firm database, so this exercises the shared path on this computer; a hosted
- * database is a go-live step. Production refusals are unchanged: `durableRunCounter` stays null there, and the
- * spend ledger in a production deployment is still the file ledger unless the database is chosen and present.
+ * what it is given: a `Queryable` (a database every instance shares) or none (this machine's store). The database
+ * is the app's firm database (`firmDbFromEnv`): the hosted one when SPECTOR_DATABASE_URL is set, and then all three
+ * stores are on it; otherwise the local one in development. In a production deployment only the hosted database
+ * will do: without it the ledger and the run counter refuse (and `checksEnabled` keeps checks off).
  */
 
 type Env = Record<string, string | undefined>;
 
-/** The local firm database as a server `Queryable`, opened on first use; null when it is off. */
+/** The firm database as a server `Queryable`, opened on first use; null when there is none. */
 function firmQueryable(env: Env): Queryable | null {
-  return foundationOn(env) ? serverQueryable(() => localDbFromEnv(env)) : null;
+  return firmDbOn(env) ? serverQueryable(() => firmDbFromEnv(env)) : null;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -61,12 +61,21 @@ function refusingSpendStore(why: string, env: Env): SpendStore {
 }
 
 /**
- * The spend ledger. SPECTOR_SPEND_STORE unset (or "file"): the file ledger, shared today with the evals runner
- * and every worktree, and the default. "database": the database ledger on `q`; with no database, or any other
- * value, every call is refused (never a quiet fall back to another total).
+ * The spend ledger. With the hosted database (SPECTOR_DATABASE_URL), the database ledger on `q`, and
+ * SPECTOR_SPEND_STORE may only be unset or "database". Otherwise SPECTOR_SPEND_STORE unset (or "file"): the file
+ * ledger, shared with the evals runner and every worktree; "database": the database ledger on `q`. In a production
+ * deployment only the hosted database's ledger will do. Anything else refuses every call (never a quiet fall back
+ * to another total).
  */
 export function spendStoreFor(q: Queryable | null, env: Env = process.env): SpendStore {
-  const choice = env.SPECTOR_SPEND_STORE?.trim() ?? "";
+  const asked = env.SPECTOR_SPEND_STORE?.trim() ?? "";
+  if (isProductionDeployment(env) && !hostedDbConfigured(env)) {
+    return refusingSpendStore("a production deployment keeps its ledger in the hosted database, and none is configured.", env);
+  }
+  if (hostedDbAsked(env) && asked !== "" && asked !== "database") {
+    return refusingSpendStore('the hosted database holds the ledger, so SPECTOR_SPEND_STORE must be unset or "database".', env);
+  }
+  const choice = hostedDbAsked(env) ? "database" : asked;
   if (choice === "" || choice === "file") return defaultSpendLedger(env);
   if (choice !== "database") return refusingSpendStore('SPECTOR_SPEND_STORE must be "file" or "database".', env);
   if (!q) return refusingSpendStore('SPECTOR_SPEND_STORE is "database" but no database is configured.', env);
@@ -76,9 +85,15 @@ export function spendStoreFor(q: Queryable | null, env: Env = process.env): Spen
   });
 }
 
+/** The store `spendStoreFor` picks for this environment: the firm database's ledger when it is the one asked for. */
+function appSpendStore(env: Env): SpendStore {
+  const database = hostedDbAsked(env) || env.SPECTOR_SPEND_STORE?.trim() === "database";
+  return spendStoreFor(database ? firmQueryable(env) : null, env);
+}
+
 /** Makes every model call in this process that has no ledger of its own reserve in `spendStoreFor`'s choice. */
 export function chooseAppSpendStore(env: Env = process.env): void {
-  chooseProcessSpendStore(() => spendStoreFor(env.SPECTOR_SPEND_STORE?.trim() === "database" ? firmQueryable(env) : null, env));
+  chooseProcessSpendStore(() => appSpendStore(env));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -89,8 +104,19 @@ export function runCounterFor(q: Queryable | null, cap: number): DailyRunCounter
   return q ? new PostgresDailyRunCounter(q, { cap }) : memoryDailyRunCounter(cap);
 }
 
-/** The app's counter: on the local firm database when it is on. A database it cannot reach refuses the run (throws). */
+/** A counter that refuses every run: a production deployment with no shared counter. */
+const refusingRunCounter: DailyRunCounter = {
+  tryStart: async () => {
+    throw new Error("No run counter every instance shares is configured.");
+  },
+};
+
+/**
+ * The app's counter: on the firm database when there is one (the hosted database's in production). A database it
+ * cannot reach refuses the run (throws), and so does a production deployment without the hosted database.
+ */
 export function appRunCounter(cap: number, env: Env = process.env): DailyRunCounter {
+  if (isProductionDeployment(env) && !hostedDbConfigured(env)) return refusingRunCounter;
   return runCounterFor(firmQueryable(env), cap);
 }
 
@@ -103,11 +129,36 @@ export function sourceCacheFor(q: Queryable | null, front: () => SourceCache, lo
 }
 
 /**
- * The database for the app's source cache: the local firm database when it is on and SPECTOR_SOURCE_CACHE is
- * "database"; otherwise none, and the cache stays memory plus local disk.
+ * The database for the app's source cache: the hosted database whenever it is configured; the local firm database
+ * when it is on and SPECTOR_SOURCE_CACHE is "database"; otherwise none, and the cache stays memory plus local disk.
  */
 export function sourceCacheQueryable(env: Env = process.env): Queryable | null {
-  return env.SPECTOR_SOURCE_CACHE?.trim() === "database" ? firmQueryable(env) : null;
+  return hostedDbAsked(env) || env.SPECTOR_SOURCE_CACHE?.trim() === "database" ? firmQueryable(env) : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Production gate
+
+/**
+ * Why live model calls and checks may not run in this production deployment, or null when they may (and always
+ * outside a production deployment). All must hold: the hosted database is configured, the run counter is its
+ * counter, and its spend ledger exists with a cap (stored, and SPECTOR_SPEND_CAP_USD). Read on each run start.
+ */
+export async function productionLiveRefusal(env: Env = process.env): Promise<string | null> {
+  if (!isProductionDeployment(env)) return null;
+  if (!hostedDbConfigured(env)) return "the hosted database is not configured";
+  if (!(appRunCounter(1, env) instanceof PostgresDailyRunCounter)) return "the run counter is not the database's";
+  const store = appSpendStore(env);
+  if (!(store instanceof PostgresSpendLedger)) return "the spend ledger is not the database's";
+  try {
+    const s = await store.status();
+    if (s.damaged) return "the spend ledger is unusable";
+    if (!s.initialized) return "the spend ledger does not exist";
+    if (s.capUsd === null) return "the spend ledger has no cap";
+  } catch {
+    return "the spend ledger could not be read";
+  }
+  return null;
 }
 
 /** Deletes expired database cache rows in the background; never fails. */

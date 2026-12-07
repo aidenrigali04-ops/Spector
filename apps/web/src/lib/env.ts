@@ -42,6 +42,38 @@ export const ChecksEnv = z.object({
 
 export type ChecksEnv = z.infer<typeof ChecksEnv>;
 
+/** A postgres:// or postgresql:// URL (the hosted firm database). Never a NEXT_PUBLIC_ variable: it holds a password. */
+const DatabaseUrl = z
+  .string()
+  .trim()
+  .url()
+  .refine((v) => /^postgres(ql)?:\/\//i.test(v));
+
+/** SPECTOR_DATABASE_URL is set (not blank). Set, the hosted database is the firm database and the local one is off. */
+export function hostedDbAsked(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.SPECTOR_DATABASE_URL?.trim());
+}
+
+/**
+ * The hosted firm database's URL, or null when SPECTOR_DATABASE_URL is unset. A value that is not a postgres URL
+ * throws (never a quiet fall back to the local database); the message never repeats the value.
+ */
+export function hostedDatabaseUrl(env: Record<string, string | undefined>): string | null {
+  if (!hostedDbAsked(env)) return null;
+  const parsed = DatabaseUrl.safeParse(env.SPECTOR_DATABASE_URL);
+  if (!parsed.success) throw new Error("SPECTOR_DATABASE_URL is not a postgres:// URL.");
+  return parsed.data;
+}
+
+/** The hosted database is configured with a usable URL. */
+export function hostedDbConfigured(env: Record<string, string | undefined>): boolean {
+  try {
+    return hostedDatabaseUrl(env) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Server environment, validated once. Every variable is optional in development so the app boots
  * without keys; production requirements are enforced by `assertProductionEnv`.
@@ -58,6 +90,10 @@ const ServerEnv = z.object({
   SPECTOR_VERIFY_URL: z.string().url().optional(),
   SPECTOR_VERIFY_KEY: z.string().min(16).optional(),
   COURTLISTENER_API_TOKEN: z.string().min(1).optional(),
+  /** The hosted firm database (Supabase's transaction pooler, port 6543). Server only. */
+  SPECTOR_DATABASE_URL: z.preprocess(unsetIfBlank, DatabaseUrl.optional()),
+  /** Signs the visitor cookie (and the local session). Required on a server: no secret file is written there. */
+  SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()),
   ...ChecksEnv.shape,
 });
 
@@ -79,6 +115,8 @@ const REQUIRED_IN_PRODUCTION = [
   "GEMINI_AUDITOR_MODEL",
   "SPECTOR_VERIFY_URL",
   "SPECTOR_VERIFY_KEY",
+  "SPECTOR_DATABASE_URL",
+  "SPECTOR_SESSION_SECRET",
 ] as const satisfies ReadonlyArray<keyof ServerEnv>;
 
 /** Names (never values) of required variables that are missing in production. */

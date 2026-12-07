@@ -1,7 +1,7 @@
 import "server-only";
 import { profileForMode, VerifyRejectedError, type BrainProfile } from "@spector/brain";
 import { DEFAULT_RUN_MODE, isTerminalEvent, modeFromSpectorModel, RunEvent, RunMode, SpectorModelId } from "@spector/core";
-import { flagOn } from "./env";
+import { flagOn, hostedDbAsked, hostedDbConfigured } from "./env";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./run-ui";
 
 /**
@@ -49,22 +49,24 @@ export function checkStoreAllowed(env: Env): boolean {
  * give a store; it is worked out from env alone, so rendering a page never opens the store's file.
  */
 export function navFeatures(env: Env): { checksOn: boolean; history: boolean; foundation: boolean; chatOn: boolean } {
-  // `foundation` is `localDbOn(env)` (lib/local-db imports this file, so it is spelled out here; a test pins them equal).
-  const foundation = env.NODE_ENV !== "production" && checkStoreAllowed(env);
-  // `chatOn` is chat-server's `chatOn(env)`: the firm database and the recorded replies (a test pins them equal).
-  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env), foundation, chatOn: foundation && flagOn(env.SPECTOR_FIXTURE_MODE) };
+  // `local` is `localDbOn(env)` and `foundation` is lib/db's `firmDbOn(env)` (they import this file, so both are
+  // spelled out here; tests pin them equal).
+  const local = env.NODE_ENV !== "production" && checkStoreAllowed(env) && !hostedDbAsked(env);
+  const foundation = local || hostedDbAsked(env);
+  // `chatOn` is chat-server's `chatOn(env)`: the local firm database and the recorded replies (a test pins them equal).
+  return { checksOn: checksEnabled(env), history: checkStoreAllowed(env), foundation, chatOn: local && flagOn(env.SPECTOR_FIXTURE_MODE) };
 }
 
 /**
  * Checks run only when SPECTOR_CHECKS_ENABLED is "true" (any case, spaces ignored); otherwise the routes
  * answer 404 and the UI keeps the sample run.
  *
- * Production gate: there are no accounts yet, so the only limit on paid runs is the daily cap. A cap kept
- * in one server instance's memory is no limit across instances, so in a production deployment checks stay
- * off until a durable run counter is configured (Task 15; `durableRunCounter`). Preview and development
- * are unaffected.
+ * Production gate: a cap kept in one server instance's memory is no limit across instances, so in a production
+ * deployment checks stay off until the durable run counter is configured (`durableRunCounterConfigured`: the
+ * hosted database's). Each run start then also needs the hosted spend ledger with a cap (shared-stores'
+ * `productionLiveRefusal`). Preview and development are unaffected.
  */
-export function checksEnabled(env: Env, hasDurableCounter: boolean = durableRunCounter(env) !== null): boolean {
+export function checksEnabled(env: Env, hasDurableCounter: boolean = durableRunCounterConfigured(env)): boolean {
   if (!flagOn(env.SPECTOR_CHECKS_ENABLED)) return false;
   if (isProductionDeployment(env) && !hasDurableCounter) return false;
   return true;
@@ -186,8 +188,8 @@ export async function parseCheckRequest(req: Request, opts: ParseCheckRequestOpt
 // Daily run cap
 
 /**
- * Counts runs started per UTC day. Task 15 backs this with Supabase (per user, shared by every instance);
- * until there are accounts, the default counts in memory per server instance.
+ * Counts runs started per UTC day: in the firm database (shared by every instance) when there is one, else in
+ * memory per server instance (development and preview only).
  */
 export interface DailyRunCounter {
   /** Counts a run and answers true, or answers false when today's cap is reached. */
@@ -195,12 +197,11 @@ export interface DailyRunCounter {
 }
 
 /**
- * The durable run counter, shared by every instance. Task 15 implements it with Supabase; until then there
- * is none, which keeps checks off in production (`checksEnabled`).
+ * Whether the durable run counter, shared by every instance, is configured: the hosted database's
+ * `daily_run_counts` (shared-stores' `appRunCounter` uses it). Without it checks stay off in production.
  */
-export function durableRunCounter(env: Env): DailyRunCounter | null {
-  void env;
-  return null;
+export function durableRunCounterConfigured(env: Env): boolean {
+  return hostedDbConfigured(env);
 }
 
 /** The in-memory counter: per server instance, so for development and preview only. */

@@ -1,0 +1,59 @@
+import "server-only";
+import { createServerClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { cookies } from "next/headers";
+import { hostedDbAsked } from "./env";
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * Real sign-in (Supabase Auth, an emailed one-time code or link) is on exactly when the hosted firm database is:
+ * the people it signs in are that database's users. The local "sign in as" is never on at the same time.
+ */
+export function supabaseAuthOn(env: Env): boolean {
+  return hostedDbAsked(env);
+}
+
+/** The project URL and publishable key, or null when either is missing (sign-in then signs no one in). */
+export function supabaseAuthKeys(env: Env): { url: string; key: string } | null {
+  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  return url && key ? { url, key } : null;
+}
+
+/**
+ * Supabase Auth for this request, reading and writing its session cookies; null when real sign-in is off or
+ * not configured. A Server Component cannot set cookies: the write is skipped there, and proxy.ts refreshes the
+ * session on the next request (as @supabase/ssr's Next.js pattern does).
+ */
+export async function supabaseForRequest(env: Env = process.env): Promise<SupabaseClient | null> {
+  const keys = supabaseAuthOn(env) ? supabaseAuthKeys(env) : null;
+  if (!keys) return null;
+  const jar = await cookies();
+  return createServerClient(keys.url, keys.key, {
+    cookies: {
+      getAll: () => jar.getAll(),
+      setAll(toSet) {
+        try {
+          for (const { name, value, options } of toSet) jar.set(name, value, options);
+        } catch {
+          // A Server Component render: proxy.ts writes refreshed cookies instead.
+        }
+      },
+    },
+  });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The signed-in person's auth user id, from a verified session (`getClaims` checks the token's signature and
+ * expiry), or null.
+ */
+export async function signedInUserId(env: Env = process.env): Promise<string | null> {
+  const supabase = await supabaseForRequest(env);
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getClaims();
+  const sub = data?.claims?.sub;
+  return !error && typeof sub === "string" && UUID.test(sub) ? sub : null;
+}

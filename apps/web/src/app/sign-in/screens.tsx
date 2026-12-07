@@ -1,12 +1,15 @@
 import { listSeedMembers, type MemberRow } from "@spector/db";
 import { headers } from "next/headers";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
 import { Card } from "@/components/ui/card";
 import { localDbFromEnv } from "@/lib/local-db";
-import { localSignInAllowed } from "@/lib/member";
+import { localSignInAllowed, signedIn } from "@/lib/member";
+import { supabaseAuthOn } from "@/lib/supabase-auth";
+import { signOut } from "./actions";
+import { EmailCodeForm } from "./email-code-form";
 import { SignInList } from "./sign-in-list";
 
 /*
@@ -16,16 +19,25 @@ import { SignInList } from "./sign-in-list";
  * testing. Both screens are not found wherever local sign-in isn't allowed (production, another host).
  */
 
-/** /sign-in's content: not found unless local sign-in is allowed here. */
+/**
+ * /sign-in's content. With the hosted database, real sign-in: the email-code form; a member goes to the app; a
+ * signed-in person with no firm sees only the note to ask their firm's owner. Otherwise not found unless local
+ * sign-in is allowed here.
+ */
 export async function SignInGate() {
   const env = process.env;
+  if (supabaseAuthOn(env)) {
+    const state = await signedIn(env);
+    if (state.kind === "member") redirect("/");
+    return state.kind === "no-firm" ? <NoFirmScreen /> : <RealSignInScreen />;
+  }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   const db = await localDbFromEnv(env);
   if (!db) notFound();
   return <SignInScreen members={await listSeedMembers(db)} />;
 }
 
-/** /sign-up's content: the same rule as /sign-in. */
+/** /sign-up's content: local only (there is no open sign-up with real sign-in). */
 export async function SignUpGate() {
   if (!localSignInAllowed(process.env, (await headers()).get("host"))) notFound();
   return <SignUpScreen />;
@@ -92,6 +104,28 @@ export function SignInScreen({ members }: { members: MemberRow[] }) {
         </h2>
         <SignInList members={members} />
       </section>
+    </AuthCard>
+  );
+}
+
+/** Real sign-in: an emailed code or link. Accounts are made by the firm's owner, never here. */
+export function RealSignInScreen() {
+  return (
+    <AuthCard title="Sign in">
+      <EmailCodeForm />
+    </AuthCard>
+  );
+}
+
+/** Signed in, but in no firm: this note and a way to sign out, nothing else. */
+export function NoFirmScreen() {
+  return (
+    <AuthCard title="Ask your firm's owner to add you">
+      <form action={signOut}>
+        <button type="submit" className={LINK}>
+          Sign out
+        </button>
+      </form>
     </AuthCard>
   );
 }

@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { recordFeedback } from "@/lib/chat-feedback";
 import { SIGN_IN_TO_ASK_COPY } from "@/lib/chat-server";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
-import { localDbFromEnv } from "@/lib/local-db";
+import { firmDbFromEnv } from "@/lib/db";
 import { currentMember } from "@/lib/member";
 
 /**
@@ -14,7 +14,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   await connection();
   const member = await currentMember();
   if (!member) return Response.json({ error: SIGN_IN_TO_ASK_COPY }, { status: 401 });
-  const db = await localDbFromEnv(process.env);
+  const db = await firmDbFromEnv(process.env);
   if (!db) return Response.json({ error: NOT_FOUND_COPY }, { status: 404 });
   const { id } = await ctx.params;
   return recordFeedback(db, member, id, request);

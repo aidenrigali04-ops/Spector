@@ -10,7 +10,7 @@ vi.mock("@/workflows/cite-check", () => ({ citeCheckWorkflow: {} }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined, set: () => undefined, delete: () => undefined }) }));
 vi.mock("@/lib/member", () => ({ foundationOn: () => false, currentMember: async () => null }));
 const tryStart = vi.fn<() => Promise<boolean>>();
-vi.mock("@/lib/shared-stores", () => ({ appRunCounter: () => ({ tryStart }) }));
+vi.mock("@/lib/shared-stores", () => ({ appRunCounter: () => ({ tryStart }), productionLiveRefusal: async () => null }));
 
 const { POST } = await import("@/app/api/checks/route");
 
