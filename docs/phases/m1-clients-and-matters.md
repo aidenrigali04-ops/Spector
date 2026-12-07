@@ -34,12 +34,12 @@
 
 ## Slices
 
-M1 is extra-large, so it ships in seven slices. Each ends with working software, green tests and a local commit. This document details the slice being built; the rest are outlined and get their tasks when they start.
+M1 is extra-large, so it ships in seven slices. Each ends with working software, green tests and a local commit. This document details the slices built so far; the rest are outlined and get their tasks when they start.
 
 | Slice | What you can do at the end |
 |---|---|
 | **1. The clients index** | Open Clients in a 150-client firm and work the HubSpot-style index: view tabs, search, quick filters, sorting, pagination, keyboard, preview, and Create client with a conflict search |
-| 2. The client record | Open a client's three-column record: properties edited in place with history, the timeline, notes, tasks, calls and meetings, connected records, delete and restore. People get the same index and record |
+| **2. The client record** | Open a client's three-column record: properties edited in place with history, the timeline, notes, tasks, calls and meetings, connected records, delete and restore. People get the same index and record |
 | 3. Matters and pipelines | Work matters as a table or a board per pipeline; drag a matter between stages, refused with the reason when it isn't ready to open; see stalled matters; admins edit stages |
 | 4. Views and bulk work | Build AND/OR filters, save and share views as tabs, select across pages, run bulk actions with Undo, keep segments, and export |
 | 5. Import and clean data | Import CSV or Excel with mapping and a dry run that catches duplicates, undo a run, merge duplicates side by side, add custom properties and arrange record layouts |
@@ -205,9 +205,400 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
 
 ---
 
-## Slices 2 to 7 (outlined; each gets its tasks when it starts)
+## Slice 2: the client record
 
-**2. The client record.** The read-only record (Task 5) gains the rest: the Note, Task, Log call and Meeting quick actions, Add on each connected-records card, and inline edit on the record and in index cells (Esc cancels), with optimistic save, "Couldn't save" with Retry, and "Marcus Ortiz changed Status a moment ago" when someone else saved first (compare `updated_at`). Property history per property. Notes with @mentions and one pin, tasks with due dates and My tasks, logged calls and meetings, a timeline filtered by type or person. Delete with Undo for 5 seconds and a Restore banner for 90 days. Follow. The People index and record on the same frame, through a `person_index` view that includes individual clients.
+**At the end:** a client's three-column record works like HubSpot's. Properties are edited in place, in the record and in the index, each with its history. You can log notes (with @mentions and a pin), calls and meetings, create tasks and work through My tasks, page and filter the timeline, and add people and matters from the cards. You can follow a client, delete it with Undo, and restore it for 90 days. People get the same record and index.
+
+### Calls made for this slice
+
+- **Conflicts are per property, not per record.** A save carries the value the person saw, and the database saves it only if the property still holds that value. If Marcus changes Practice area, Rachel can still save Status. If Marcus changes Status first, Rachel sees "Marcus Ortiz changed Status a moment ago" and his value. Nothing is overwritten silently. The outline said to compare `updated_at`, which would refuse saves that conflicted with nothing.
+- **A client who had matters can't be deleted.** The firm keeps every client it has represented so conflict checks can find them. Delete is for mistakes and for leads that went nowhere. The refusal explains why and offers Mark as former. The same holds for a person who is a party on a matter.
+- **Delete has no confirmation dialog.** Undo for 5 seconds (also Z) and Restore for 90 days cover a mistake. After 90 days a record can't be restored. Purging the rows is a scheduled job that arrives with hosting.
+- **Pins are per record.** A note about a matter also shows on its client's timeline, but pinning it on the client doesn't pin it on the matter. Each record has one pin, as in HubSpot. This replaces `activities.pinned` (Slice 1's minor 7).
+- **Notifications wait for Slice 7.** Mentions, task assignments, reminders and follows are stored now and delivered when notifications arrive. Until then nothing claims a notification was sent.
+- **"Filter by person" means the colleague who logged the item,** like HubSpot's Users filter. The menu lists the firm's members.
+- **A matter added from a card starts in intake,** with a name, a number and a lead. Pipelines, stages and parties arrive in Slice 3.
+- **People live under Clients.** Every Clients page has the same switcher at its top: Clients · People · My tasks. The addresses are `/clients/people`, `/clients/people/<id>` and `/clients/tasks`. An individual client appears in People but opens its client record, so there is one record per person.
+- **Logging opens a sheet, as Create client does.** Each action keeps its verb from button to toast:
+  - Create note → "Note created"
+  - Log call → "Call logged"
+  - Log meeting → "Meeting logged"
+  - Create task → "Task created"
+- **Call opens Log call.** The sheet starts with the client's number as a phone link, so the lawyer dials and then logs the call in the same place. Email stays a mail link until Messages (M3) can write one.
+- **A saved cell keeps its row in place.** A row that no longer matches the filters stays until the list next loads, as in HubSpot, so nothing jumps under the pointer.
+
+### Review focus (Slice 2)
+
+1. **Two people edit the same property.** The second save is refused and shows who changed the property, when, and to what. Use mine then saves over it on purpose. Pinned in Task 10, in the database and end to end.
+2. **A save fails** (network or server). The old value comes back with "Couldn't save." and Retry, and the typed value isn't lost. Pinned in Task 10.
+3. **The timeline is paged over equal times and private mail.** No item appears twice or is skipped, and another member's mail never appears. Pinned in Task 9.
+4. **An @ that isn't a mention:** an email address, a lone `@`, or a mention edited out of the text. The mentions stored are exactly the members still named in the note. Pinned in Task 11.
+5. **Due dates use the firm's time zone.** "Tomorrow, 9:00 AM" is New York's tomorrow even in a browser set to Los Angeles. Pinned in Task 12.
+
+---
+
+### Task 8: Records keep their history straight (database)
+
+**Files:**
+- Create: `supabase/migrations/20261207000300_record_integrity.sql`
+- Create: `packages/db/test/record.test.ts`
+- Modify: `packages/db/src/database.types.ts` (regenerated), `packages/db/seed/seed.ts` (Acme's pin becomes a `record_pins` row), `apps/web/src/server/crm/client-record.ts` (reads the pin from `record_pins`)
+
+**Interfaces:**
+- Produces `public.record_pins`:
+  - Columns: `workspace_id`, `object text` ('client' | 'person' | 'matter'), `record_id uuid`, `activity_id` (references activities, on delete cascade), `pinned_by default auth.uid()`, `pinned_at`; primary key `(object, record_id)`.
+  - RLS: member_all plus insert as self.
+  - A trigger refuses a pin unless the activity is a live note of the same firm about that record (its `client_id`, `person_id` or `matter_id`).
+  - Existing pins move to client pins, then `activities.pinned` and its index are dropped.
+- Produces update guards on clients, people, activities, tasks and matter_parties. Members can't rewrite `workspace_id`, `created_by`, `completed_by` (except as completing sets it) or `deleted_by`. The database stamps `deleted_by` itself: `auth.uid()` when `deleted_at` is set, null when it's cleared. A guarded rewrite raises `42501` "Who created, completed or deleted a record, and its firm, can't be changed."
+- Produces delete rules on clients and people, each raising `P0001`:
+  - `has_matters`: setting `deleted_at` on a client with any matter.
+  - `is_party`: setting it on a person who is a party on a matter.
+  - `restore_expired`: clearing it more than 90 days after it was set.
+  - Each delete and restore writes an audit event: `client.deleted`, `client.restored`, `person.deleted` or `person.restored`.
+- Produces `private.recompute_client_activity(uuid)` and `private.recompute_person_activity(uuid)`. They run when an activity is deleted, restored or moved; a task is uncompleted, deleted or moved; or a thread is unfiled or refiled. Last activity becomes the latest live activity, completed task or filed thread, or null when there is none.
+- Fixes `private.link_to_client`: it looks the matter or person up in the row's own firm, and another firm's raises `23503`.
+
+- [ ] **Step 1: Write the failing tests** in `packages/db/test/record.test.ts`. Fixture: Hale & Ortiz (Rachel owner, Marcus admin, Priya attorney); Acme Corp with matter 1001.009 and contact Jordan Park; Bluefin Cafe, a lead with nothing; and an outsider's firm with a matter and a person.
+  - `each record pins one note of its own: a note on Acme's matter pinned on Acme leaves the matter's pin free`
+  - `only a live note about the record can be pinned there, and pinning another replaces the pin`
+  - `who created, completed or deleted a record, and its firm, can't be rewritten by a member`
+  - `deleting stamps who deleted it, restoring clears it, and the audit log keeps both`
+  - `a client with matters, or a person who is a party, can't be deleted`
+  - `a record deleted more than 90 days ago can't be restored`
+  - `deleting the latest call moves the client's and person's last activity back, and deleting the only one empties it`
+  - `uncompleting a task and unfiling a thread move last activity back too`
+  - `an activity can't be linked to another firm's matter or person`
+- [ ] **Step 2: Run** `pnpm --filter @specter/db test -- record`. Expected: FAIL (no `record_pins`).
+- [ ] **Step 3: Implement** the migration, regenerate the types, move the seed's pin, and read the pin in `getClientRecord`.
+- [ ] **Step 4: Run** `pnpm --filter @specter/db test` and the record e2e (`client-record.spec.ts`) after reseeding. Expected: PASS, with Acme's note still pinned.
+- [ ] **Step 5: Commit** `feat(db): pins per record, kept attribution, delete rules, and last activity that moves back`.
+
+### Task 9: One timeline, paged, filtered by type or colleague
+
+**Files:**
+- Create: `supabase/migrations/20261207000400_timeline.sql`, `apps/web/src/server/crm/timeline.ts`, `apps/web/src/server/crm/members.ts`, `apps/web/src/app/api/crm/timeline/route.ts`
+- Modify: `apps/web/src/server/crm/client-record.ts` (first page from `timeline()`), `apps/web/src/components/crm/timeline.tsx`, `apps/web/src/components/crm/client-record.tsx` (Activities tab)
+- Test: `packages/db/test/record.test.ts`, `apps/web/e2e/client-record.spec.ts`
+
+**Interfaces:**
+- Produces `public.timeline(target_object text, target_id uuid, kinds text[] default null, by_member uuid default null, before_at timestamptz default null, before_key text default null, size int default 50)`:
+  - Returns `table (key text, kind text, id uuid, at timestamptz, by_id uuid, title text, body text, matter_id uuid, person_id uuid, data jsonb)`, newest first by `(at, key)`. `key` is `kind || ':' || id`.
+  - Security invoker. Sources: live activities, completed live tasks, and threads filed to the client (the caller's own mailbox, by RLS).
+  - `data` by kind: a call has `direction`, `outcome` and `duration_minutes`; a meeting has `duration_minutes`; a note has `mentions`; an email has `messages`, `last_from`, `last_inbound` and `last_body`.
+  - `target_object` is 'client' (matches `client_id`) or 'person' (matches `person_id`).
+- Produces in `timeline.ts`:
+  - `type RecordRef = { object: "client" | "person"; id: string }`
+  - `getTimeline(target: RecordRef, filter: { kind?: TimelineKind; by?: string }, before?: string): Promise<{ items: TimelineItem[]; next: string | null }>`. A page is 50 items. `before` and `next` are opaque cursors (base64url of `{at, key}`, validated); `next` is null at the end.
+- Produces in `members.ts`: `firmMembers(): Promise<Member[]>`, cached, with `Member = { id: string; name: string; email: string | null; role: string }`. You come first, then everyone else by name.
+- Produces `GET /api/crm/timeline?object=&id=&kind=&by=&before=`, returning `{ items, next }`. A record the caller can't see gets 404. Responses are `private, no-store`.
+- `ClientRecord` gains `timelineNext: string | null` and `pinned: TimelineItem | null`; `timeline` stays the first page.
+
+- [ ] **Step 1: Write the failing db tests:**
+  - `the timeline lists a client's notes, calls, meetings, completed tasks and the caller's filed threads, newest first`
+  - `pages never repeat or skip an item, even when items share a time`
+  - `it filters by kind and by the colleague who logged the item`
+  - `another member's filed threads never appear, and another firm's record gives nothing`
+- [ ] **Step 2: Run** them. Expected: FAIL (no `timeline`).
+- [ ] **Step 3: Implement** the migration and regenerate the types.
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Write the failing e2e test** `the Activities tab filters by colleague, and Show older activity pages back to the first item`. A test client gets 60 notes (40 by Rachel, 20 by Marcus) through a support helper.
+  - The first view shows 50 notes, then "Show older activity". Pressing it shows all 60, then "No older activity".
+  - Choosing Colleague → "Marcus Ortiz" shows exactly 20.
+- [ ] **Step 6: Implement.**
+  - Activities gets the type control plus a Colleague menu ("Anyone", then each member).
+  - Changing a filter loads page one through the route. While it loads, the list stays, dimmed, with `aria-busy`.
+  - "Show older activity" shows "Loading…" while it works. On failure: "Couldn't load older activity." with Try again.
+  - Overview keeps the three latest items.
+- [ ] **Step 7: Run** `pnpm --filter @specter/web e2e client-record`. Expected: PASS.
+- [ ] **Step 8: Commit** `feat(clients): page the timeline and filter it by colleague`.
+
+### Task 10: Edit in place, with history
+
+**Files:**
+- Create: `supabase/migrations/20261207000500_update_property.sql`, `packages/core/src/crm/changed.ts` (+ test), `apps/web/src/app/(app)/clients/property-actions.ts`, `apps/web/src/app/api/crm/history/route.ts`, `apps/web/src/components/crm/properties.tsx`, `apps/web/src/components/crm/inline-edit.tsx`, `apps/web/e2e/client-edit.spec.ts`
+- Modify: `client-record.tsx` (About and the name edit in place), `clients-index.tsx` and `cells.tsx` (Status, Attorney, Practice area, Email and Phone cells edit in place), `apps/web/e2e/support.ts` (`asMember`, `createTestClient`, `deleteTestClients`)
+
+**Interfaces:**
+- Produces `public.update_property(target_object text, target_id uuid, property text, expected jsonb, value jsonb) returns jsonb`, security invoker.
+  - Editable on a client: name, email, phone, status, responsible_id, originating_id, practice_area, domain, industry, address, source, ai_consent, client_since.
+  - Editable on a person: first_name, last_name, email, phone, title, company, client_roles.
+  - Returns:
+    - `{"saved": true, "value": …}`.
+    - `{"saved": false, "reason": "changed", "value": <current>, "by": <name or null>, "at": <time or null>}` when the property no longer holds `expected`.
+    - `{"saved": false, "reason": "missing"}` when the caller can't see the record, or it's deleted.
+  - Any other property raises `22023`.
+  - Renaming a client writes `client.renamed` to the audit log with `{from, to, conflict_check: {query, hits}}`: the conflict search on the new name, with the client itself left out. The hits also come back as `"conflicts"`.
+- Produces `changedAgo(at: Date, now: Date, timeZone: string): string` in `@specter/core`. It says "a moment ago" (under a minute), "3 minutes ago", "2 hours ago" (under a day), "yesterday", "on Dec 4", or "on Dec 4, 2025" (another year).
+- Produces `saveProperty(input: { object: "client" | "person"; id: string; property: string; expected: Json; value: Json }): Promise<SaveResult>`.
+  - `SaveResult` is one of:
+    - `{ ok: true; value: Json; conflicts?: ConflictHit[] }`
+    - `{ ok: false; reason: "changed"; value: Json; by: string | null; at: string | null }`
+    - `{ ok: false; reason: "missing" | "invalid" | "failed"; message: string }`
+  - Each property is validated with zod: email shape, text lengths, member ids, `yyyy-mm-dd` dates.
+- Produces `GET /api/crm/history?object=&id=&property=`, returning `{ changes: { from: Json; to: Json; by: string | null; at: string; source: "app" | "import" | "merge" | "ai" | "system" }[] }`, newest first, at most 50.
+- Produces in `properties.tsx`:
+  - `PROPERTIES: Record<"client" | "person", PropertyDef[]>`, with `PropertyDef = { key; label; input: "text" | "email" | "phone" | "textarea" | "choice" | "member" | "date" | "consent" | "roles"; options? }`.
+  - `<EditableProperty>` and `<EditableCell>`, built on `useInlineSave({ object, id, property, value })`. The hook returns:
+    - `shown` and `state` (`"idle" | "editing" | "saving" | "saved" | "failed" | "changed"`)
+    - `start`, `cancel`, `save(next)`, `retry`, `useMine`, `keepTheirs`
+    - `changed: { by; at; value } | null`
+- Behavior and exact copy:
+  - **Hover and edit.** Hovering a property shows a pencil. Clicking it, or Enter on it, edits in place.
+  - **Saving text.** Enter saves (Cmd/Ctrl+Enter in Address), and so does leaving the field. Esc cancels and puts the keyboard back on the property.
+  - **Saving a choice.** A choice saves when picked.
+  - **While saving,** the new value shows with a small spinner, then a check for a moment.
+  - **Failed:** the old value returns, with "Couldn't save." and Retry, which sends the same change again.
+  - **Someone else saved first:** their value shows, with "Marcus Ortiz changed Status a moment ago." and "Your change, Former, wasn't saved." Use mine saves over theirs; Keep theirs dismisses the note.
+  - **History:** a clock button beside each property, on hover and focus, opens "Status history". It lists each change newest first as "Client → Former" with who and when (the exact time on hover). Changes from outside the app are labeled Import, Merge, AI or System. With no changes: "No changes since this client was added."
+  - **A rename that matches the conflict search:** under the name, "The new name matches 2 records in the conflict check", listing them as Create client does.
+
+- [ ] **Step 1: Write the failing tests.**
+  - db:
+    - `update_property saves when the property still holds what the person saw`
+    - `it refuses when someone else changed the property first, saying who, when and to what`
+    - `a change to another property doesn't block the save`
+    - `nothing is saved to a deleted client or another firm's`
+    - `renaming a client keeps the conflict search on the new name as evidence`
+    - `only listed properties can be edited`
+  - core: `changedAgo` cases for each phrase above, in New York time.
+  - e2e:
+    - `a property edited in the record saves, and its history shows who changed it and the earlier value`
+    - `Esc cancels an edit and leaves the value as it was`
+    - `a cell in the index edits in place and the row stays where it is`
+    - `when Marcus Ortiz saved first, Rachel sees his change and nothing is overwritten`. Marcus's save goes through `asMember` with `update_property`.
+    - `a save that fails returns the old value with Couldn't save and Retry`. The server action's POST is answered 500.
+    - `editing works by keyboard alone, and the record passes axe while editing`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement** the migration (then regenerate the types), `changedAgo`, the action, the route and the components.
+- [ ] **Step 4: Run** the db, core and web e2e tests. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): edit properties in place, with history and conflicts`.
+
+### Task 11: Notes, calls and meetings
+
+**Files:**
+- Create: `packages/core/src/crm/mentions.ts` (+ test), `supabase/migrations/20261207000600_activity_rules.sql`, `apps/web/src/app/(app)/clients/activity-actions.ts`, `apps/web/src/components/crm/log-sheets.tsx`, `apps/web/src/components/crm/mention-field.tsx`, `apps/web/e2e/client-activity.spec.ts`
+- Modify: `apps/web/src/components/shell/{shell,toasts,shell-context}.tsx` (toasts with Undo), `client-record.tsx` (quick actions), `client-preview.tsx` (Note, Log call and Task in the preview), `timeline.tsx` (a card's menu)
+
+**Interfaces:**
+- Produces `mentionsIn(text: string, members: { id: string; name: string }[]): string[]`. It returns the ids of members named as `@Full Name` at the start of a word, matching the longest name first and listing each member once. An `@` inside an email address isn't a mention.
+- Produces a database rule: every id in `activities.mentions` must be a member of the activity's firm (`23503`).
+- Produces these server actions:
+  - `logActivity(input: ActivityInput): Promise<{ ok: true; id: string } | { ok: false; message: string }>`. `ActivityInput = { kind: "note" | "call" | "meeting"; target: RecordRef; matterId?: string | null; personId?: string | null; occurredAt?: string; title?: string | null; body: string; direction?: "inbound" | "outbound"; outcome?: CallOutcome | null; durationMinutes?: number | null }`. Mentions are worked out on the server from the body and `firmMembers()`.
+  - `editActivity(id, input)`, `deleteActivity(id)`, `restoreActivity(id)`
+  - `pinNote(target: RecordRef, activityId)`, `unpinNote(target)`
+- Changes `notify` to `notify(text: string, options?: { tone?: Toast["tone"]; undo?: { run: () => Promise<boolean>; done: string } })`. With `undo`:
+  - The toast shows Undo, with Z as its shortcut, for 5 seconds. Hovering or focusing the toast holds it.
+  - Z undoes it unless the keyboard is in a text field.
+  - Once undone, the toast becomes `done` (for example "Note restored").
+- Sheets and copy:
+  - **Create note:** a note field ("Write a note. Type @ to mention a colleague.") and an About choice: the client, or one of its matters by number and name. Submit with Create note or Cmd/Ctrl+Enter.
+  - **Log call:** starts with "Call (212) 555-0142" as a phone link. Fields: Person (the client's people, or "Not recorded"), Direction (Outbound, Inbound), Outcome (Connected, Left voicemail, No answer, Busy, Wrong number), When (now, in the firm's time zone), Duration in minutes, Notes (with mentions) and About.
+  - **Log meeting:** Title, When, Duration, With (a person), Notes and About.
+  - **Mentions in the note field:** typing `@` lists the firm's members. Arrow keys move through the list, Enter or Tab picks one, and Esc closes the list but not the sheet. A mention shows in the timeline as `@Marcus Ortiz` in blue.
+  - **A timeline card's menu** (⋯, on hover and focus) offers Pin to top or Unpin (notes only), Edit and Delete. Delete shows "Note deleted" with Undo. Edit opens the same sheet as "Edit note", which saves with "Save note" → "Note saved".
+  - **Quick actions:** the identity row becomes Note, Email, Call, Task, Meeting, New chat. The preview adds Note, Log call and Task beside Open record.
+
+- [ ] **Step 1: Write the failing tests.**
+  - core:
+    - `finds @Full Name at the start of a word`
+    - `an email address or a lone @ isn't a mention`
+    - `the longest name wins`
+    - `each member once`
+    - `a name edited out isn't kept`
+  - db: `mentions must be members of the firm`
+  - e2e:
+    - `a note with an @mention is created from the record and leads the timeline`
+    - `a call is logged from the preview without leaving the list`
+    - `pinning a note puts it on top, and pinning another replaces it`
+    - `deleting a note shows Undo for 5 seconds, and Undo brings it back`
+    - `Esc closes a sheet without saving, and the sheets pass axe`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): notes with mentions and a pin, calls and meetings`.
+
+### Task 12: Tasks and My tasks
+
+**Files:**
+- Create: `packages/core/src/crm/due.ts` (+ test), `apps/web/src/app/(app)/clients/task-actions.ts`, `apps/web/src/components/crm/task-sheet.tsx`, `apps/web/src/server/crm/tasks.ts`, `apps/web/src/app/(app)/clients/tasks/page.tsx`, `apps/web/src/components/crm/my-tasks.tsx`, `apps/web/src/components/crm/crm-nav.tsx`, `apps/web/e2e/tasks.spec.ts`
+- Modify: `client-record.tsx`, `record-parts.tsx` (`UpcomingTask` gets a checkbox), `client-preview.tsx`, `apps/web/src/app/(app)/clients/page.tsx` (`CrmNav`)
+
+**Interfaces:**
+- Produces in `@specter/core`:
+  - `dueChoices(now: Date, timeZone: string): DueChoice[]`. The choices are Today (5:00 PM), Tomorrow (9:00 AM), In 3 business days (9:00 AM, the default, as in HubSpot), Next week (Monday 9:00 AM), Custom and No due date. Each has `{ key, label, at: string | null }`.
+  - `zonedTime(date: string, time: string, timeZone: string): string`. The date and time fields are the firm's, not the browser's.
+  - `reminderAt(dueAt: string, reminder: "none" | "at_due" | "hour_before" | "day_before"): string | null`
+  - `dueGroup(dueAt: string | null, now: Date, timeZone: string): "overdue" | "today" | "tomorrow" | "this_week" | "later" | "none"`
+- Produces these server actions:
+  - `createTask(input: TaskInput)` and `editTask(id, input)`, with `TaskInput = { title; dueAt: string | null; reminder; assigneeId; target: RecordRef; matterId?: string | null; notes?: string }`
+  - `setTaskDone(id, done: boolean)`
+  - `deleteTask(id)` and `restoreTask(id)`
+- Produces `listMyTasks(state: "open" | "done"): Promise<MyTask[]>`, with `MyTask = { id; title; notes; dueAt; remindAt; completedAt; client: { id; name } | null; matter: { id; number; name } | null }`.
+- Produces `<CrmNav current="clients" | "people" | "tasks" />`.
+- Copy and behavior:
+  - **Create task sheet:**
+    - Fields: Title (required), Due (a menu of choices, with date and time fields under Custom), Reminder (None, At the due time, 1 hour before, 1 day before), Assigned to (members, you first), About (the client or a matter) and Notes.
+    - "Create task" → "Task created".
+  - **Upcoming rows:** each has a checkbox labeled "Complete <title>". Checking it strikes the task through and logs it on the timeline. Unchecking it reopens the task.
+  - **My tasks:**
+    - The page shows the switcher, then "My tasks" with a count, and tabs Open and Completed.
+    - Open tasks are grouped Overdue, Today, Tomorrow, This week, Later and No due date.
+    - Each row has a checkbox, the title, the client (a link) and matter number, and when it's due, with the exact time on hover.
+    - Start works through them one at a time: "Task 2 of 7", the task, and the client's preview. The buttons are Complete and next, Skip, and Tomorrow, which moves it to tomorrow at 9:00 AM.
+    - The end says "All caught up." with Back to My tasks.
+    - With nothing open: "No open tasks. Tasks assigned to you on any client show here."
+
+- [ ] **Step 1: Write the failing tests.**
+  - core:
+    - `due choices fall at 9:00 AM in the firm's zone`
+    - `In 3 business days skips the weekend`
+    - `a custom date and time are the firm's, whatever the browser's zone`
+    - `reminders count back from the due time`
+    - `dueGroup puts a task due last night in Overdue and one due at 11:30 pm tonight in Today`
+  - e2e:
+    - `a task created from the record shows in Upcoming and in My tasks`
+    - `completing a task from Upcoming checks it off and logs it on the timeline`
+    - `My tasks works through tasks one at a time`
+    - `a task assigned to Marcus Ortiz isn't in Rachel's My tasks`
+    - `the sheet's dates are New York's in a browser set to Los Angeles`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): tasks with due dates and reminders, and My tasks`.
+
+### Task 13: Add people and matters from the cards
+
+**Files:**
+- Create: `packages/core/src/crm/matter-number.ts` (+ test), `apps/web/src/app/(app)/clients/connect-actions.ts`, `apps/web/src/components/crm/add-person.tsx`, `apps/web/src/components/crm/create-matter-sheet.tsx`, `apps/web/e2e/client-connected.spec.ts`
+- Modify: `client-record.tsx` (each card gets + Add, and a contact row gets a menu)
+
+**Interfaces:**
+- Produces `nextMatterNumber(numbers: string[]): string | null`. `["1001.009", "1001.014"]` gives `"1001.015"`, keeping the zero padding. It gives null when there are no numbers or no pattern to follow.
+- Produces these server actions:
+  - `addPerson({ clientId, firstName, lastName?, email?, phone?, title?, roles: ContactRole[] })`
+  - `linkPerson({ clientId, personId, roles })`. It refuses a person who is already another client's contact: "Jordan Park is already a contact at Acme Corp."
+  - `setContactRoles({ personId, roles })`
+  - `unlinkPerson(personId)`. This clears `client_id`; the person stays in People.
+  - `createMatter({ clientId, name, number, practiceArea, leadId })`. The matter starts in intake, opened today in the firm's time zone.
+- Copy:
+  - **People card, + Add:** opens "Add person". Search ("Find someone in People") lists people with no client, each with Add. Below it, "Create person" has First name, Last name, Email, Phone, Title and the contact roles. Either way the toast is "Person added".
+  - **A contact row's menu:** checkboxes for Primary contact, Billing contact and Decision maker, then "Remove from Acme Corp". Remove shows "Removed from Acme Corp" with Undo.
+  - **Matters card, + Add:** opens "Create matter" with Name, Number (the next one suggested), Practice area (the client's) and Lead (the responsible attorney). "Create matter" → "Matter created".
+
+- [ ] **Step 1: Write the failing tests.**
+  - core: `nextMatterNumber` cases (padding, mixed patterns, none).
+  - e2e:
+    - `Add on the People card creates a contact with roles`
+    - `someone in People with no client can be added`
+    - `a contact's roles change from the card, and Remove takes them off with Undo`
+    - `Create matter suggests the next number and adds the matter in intake`
+    - `the card dialogs work by keyboard and pass axe`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): add people and matters from a client's cards`.
+
+### Task 14: Follow, delete with Undo, and restore
+
+**Files:**
+- Create: `supabase/migrations/20261207000700_follows_and_deleted.sql`, `apps/web/src/app/(app)/clients/record-actions.ts`, `apps/web/src/components/crm/record-actions.tsx`, `apps/web/src/app/(app)/clients/deleted/page.tsx`, `apps/web/src/components/crm/recently-deleted.tsx`, `apps/web/e2e/client-delete.spec.ts`
+- Modify: `apps/web/src/server/crm/client-record.ts` (a deleted client is readable for 90 days), `client-record.tsx`, `apps/web/src/app/(app)/clients/[id]/page.tsx`, `clients-index.tsx` (a "Recently deleted" link in the header's menu)
+- Test: `packages/db/test/record.test.ts`
+
+**Interfaces:**
+- Produces `public.follows (workspace_id, user_id default auth.uid(), object text, record_id uuid, created_at, primary key (user_id, object, record_id))`. RLS lets a member read, add and remove only their own follows.
+- Produces `public.deleted_records`, a security-invoker view of the clients and people the firm deleted in the last 90 days. Columns: `object, id, workspace_id, name, deleted_at, deleted_by_name, purge_after`.
+- `getClientRecord` returns a client deleted in the last 90 days, read-only, with `client.deleted: { at; byName; restoreBy } | null`. `ClientRecord` gains `following: boolean`.
+- Produces these server actions:
+  - `setFollowing(target: RecordRef, on: boolean)`
+  - `deleteRecord(target): Promise<{ ok: true; name: string } | { ok: false; reason: "has_matters" | "is_party" | "failed"; count?: number }>`
+  - `restoreRecord(target): Promise<{ ok: true } | { ok: false; reason: "restore_expired" | "failed" }>`
+- Copy and behavior:
+  - **The Actions menu** sits at the top of the left column. It offers Follow (a check when on; toasts "Following Acme Corp" and "Stopped following Acme Corp"), Copy link and Delete.
+  - **Delete** goes back to the list as it was left. It shows "Bluefin Cafe deleted" with Undo; Undo shows "Bluefin Cafe restored" and the row returns.
+  - **Refused:** a dialog, "Acme Corp can't be deleted", with the text "It has 2 matters. Specter keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead." Buttons: Cancel and Mark as former.
+  - **A deleted client's address** shows a banner on the record: "Rachel Lee deleted this client on Dec 7. Restore it by Mar 7, 2027. After that it's removed for good." It has a Restore button, and the rest of the record is read-only.
+  - **Recently deleted** (`/clients/deleted`) has the columns Name, Type, Deleted by, Deleted and Removed for good on, plus Restore on each row. With nothing in it: "Nothing deleted in the last 90 days."
+
+- [ ] **Step 1: Write the failing tests.**
+  - db:
+    - `a member follows and unfollows a client, and sees only their own follows`
+    - `deleted_records lists the firm's clients and people deleted in the last 90 days`
+  - e2e:
+    - `Follow in Actions marks the client followed, and pressing it again stops`
+    - `deleting a client returns to the list with Undo, and Undo brings it back`
+    - `Z undoes while the toast shows`
+    - `a deleted client's address shows the banner, and Restore brings the record back`
+    - `a client with matters can't be deleted, and Mark as former is offered`
+    - `Recently deleted lists the client with Restore`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): follow, delete with Undo, and restore for 90 days`.
+
+### Task 15: The person record
+
+**Files:**
+- Create: `apps/web/src/server/crm/person-record.ts`, `apps/web/src/app/(app)/clients/people/[id]/page.tsx`, `apps/web/src/components/crm/person-record.tsx`, `apps/web/src/components/crm/record-frame.tsx` (the parts both records share), `apps/web/e2e/person-record.spec.ts`
+- Modify: `client-record.tsx` (People card rows open the person; shared parts move to `record-frame.tsx`)
+
+**Interfaces:**
+- Produces `getPersonRecord(id: string): Promise<PersonRecord | null>`. `PersonRecord` is `{ person: PersonDetail; client: { id; name; status } | null; matters: { id; number; name; status; role: PartyRole }[]; upcoming: TaskItem[]; timeline; timelineNext; pinned; following; deleted }`.
+- An individual client has no person record; `/clients/people/<id>` for one redirects to `/clients/<id>`.
+- Layout:
+  - **Left:** the name, "General counsel at Acme Corp", the email and phone with copy, and the quick actions Note, Email, Call, Task and Meeting. Below them, About this person, all editable: First name, Last name, Email, Phone, Title, Company and Contact roles.
+  - **Middle:** tabs Overview (Upcoming and Recent activity) and Activities (the timeline about this person).
+  - **Right:** cards Client (a link) and Matters (where they're a party, with the role).
+  - **Actions:** Follow, Copy link and Delete. Delete is refused for a party on a matter.
+
+- [ ] **Step 1: Write the failing e2e tests:**
+  - `a contact on Acme's People card opens their record in three columns`
+  - `a property edited on a person saves, with history`
+  - `a call logged on a person shows on the person's timeline and Acme's`
+  - `deleting a contact goes back to their client, with Undo`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(clients): a record for each person`.
+
+### Task 16: The People index
+
+**Files:**
+- Create: `supabase/migrations/20261207000800_person_index.sql`, `apps/web/src/server/crm/people.ts`, `apps/web/src/app/(app)/clients/people/page.tsx`, `apps/web/src/components/crm/people-index.tsx`, `apps/web/src/components/crm/person-preview.tsx`, `apps/web/src/app/api/crm/people/[id]/route.ts`, `apps/web/e2e/people-index.spec.ts`
+- Modify: `packages/core/src/crm/index-query.ts` (+ tests), `crm-nav.tsx` (the People link), `apps/web/src/components/shell/preview-views.tsx` and the `ContextRef` kinds (a person can be previewed)
+- Test: `packages/db/test/record.test.ts`
+
+**Interfaces:**
+- Produces `public.person_index`, a security-invoker view with one row per live person and per live individual client.
+  - Columns: `id, record ('person' | 'client'), workspace_id, name, sort_name, email, phone, title, company, client_id, client_name, contact_roles text[], party_roles text[], last_activity_at, created_at, search_text`.
+- Produces `PersonQuery = { view: "all" | "contacts" | "individuals" | "parties"; q: string; role: string[]; sort: SortSpec<"name" | "client" | "last_activity" | "created">[]; page: number; pageSize: 25 | 50 | 100 }` and `parsePersonQuery(params: URLSearchParams): PersonQuery`, with the same fallbacks as `parseClientQuery`.
+- Produces `listPeople(query): Promise<{ rows: PersonRow[]; total: number; page: number }>` and `getPersonSummary(id)`.
+- Behavior:
+  - **Tabs:** All people, Client contacts, Individual clients, Parties and counsel.
+  - **Columns:** Name, Email, Phone, Client, Roles, Last activity, Created.
+  - **Search** covers name, email, phone and client; a Role filter narrows the list.
+  - **Preview** shows the person's details, client, matters with roles, and recent activity.
+  - **Opening a row:** an individual client opens their client record, and a contact opens the person record.
+
+- [ ] **Step 1: Write the failing tests.**
+  - db: `person_index lists each person and individual client once, and nothing deleted or of another firm`
+  - core: `parsePersonQuery` defaults and fallbacks.
+  - e2e:
+    - `People lists contacts, individual clients and parties, 25 to a page`
+    - `the tabs and Role filter narrow the list, and the URL keeps them`
+    - `search finds a person by name, email or client`
+    - `a contact opens their record and an individual client opens the client's`
+    - `Preview shows a person beside the list`
+    - `the People index works by keyboard and passes axe`
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @specter/web e2e`. Expected: all PASS.
+- [ ] **Step 5: Commit** `feat(clients): the People index`.
+
+---
+
+## Slices 3 to 7 (outlined; each gets its tasks when it starts)
 
 **3. Matters and pipelines.** Tables `pipelines` and `pipeline_stages` (intake: New lead, Consultation, Conflicts, Engagement, Open, Closed; a work pipeline per practice area), matter properties (jurisdiction, fee terms, originating attorney, conflicts status, engagement status, stage and the time it was entered). The database refuses to open a matter until conflicts are cleared and the engagement is signed; the board keeps the card in place and says why. Days in stage on stalled cards, a count per column, a keyboard way to move a card, the matters table, the matter record, roles on matter parties, and an admin stage editor with required properties per stage.
 
