@@ -397,6 +397,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - `private.audit_client_rename` runs the conflict search as the definer when a rename doesn't come through `update_property`, so its stored evidence could include walled matters. The app renames only through `update_property`, so this path isn't reachable today.
   - A conflict check's audit line keeps the hits the searcher could see. Anyone who can read that client or matter later reads those hits, even ones on matters walled off from them. Store hit ids only, or filter hits on read.
   - The new `profiles.email` is readable by firm colleagues (applied `profiles_select_firm`).
+  - A conflict search is marked by `spector.conflicts_search`, a setting any caller can set. A member who sets it can write a matter's search time and hits ("searched, nothing found") without running the search. They still can't clear the conflicts; only In review is theirs. Recording the search inside a security-definer step would close this.
 
 ## Not started
 

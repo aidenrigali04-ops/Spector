@@ -27,7 +27,9 @@ create trigger matters_audit_deletion after update of deleted_at on public.matte
 -- cleared before searches were kept have no search on record, and a constraint would refuse every
 -- later write to them. So the rule is on the change to Cleared.
 -- Clearing conflicts (or finding one) and signing the engagement are a lawyer's calls: the firm's owners,
--- admins and attorneys. Anyone who can read the matter may run the search, which puts it In review.
+-- admins and attorneys. Anyone who can read the matter may run the search, which puts it In review. The
+-- search's marker (spector.conflicts_search) is a setting any caller can set, so it never lets a non-lawyer
+-- set any other status: with or without it, only In review is theirs to write.
 create or replace function private.guard_matter_conflicts()
 returns trigger language plpgsql set search_path = '' as $$
 begin
@@ -35,7 +37,8 @@ begin
        (tg_op = 'INSERT' and (new.conflicts_status <> 'not_started' or new.engagement_status = 'signed'))
        or (tg_op = 'UPDATE' and (
          (new.conflicts_status is distinct from old.conflicts_status
-          and coalesce(current_setting('spector.conflicts_search', true), '') = '')
+          and not (new.conflicts_status = 'in_review'
+                   and coalesce(current_setting('spector.conflicts_search', true), '') <> ''))
          or (new.engagement_status is distinct from old.engagement_status
              and 'signed' in (new.engagement_status, old.engagement_status))))) then
     raise exception 'Only the firm''s attorneys, admins and owners clear conflicts or sign an engagement.'

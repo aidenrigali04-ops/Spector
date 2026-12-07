@@ -596,12 +596,12 @@ describe("at a firm's scale", () => {
   }
 
   it("the conflict search answers in under a second (two on a shared CI runner) at 2,000 clients and 4,000 people", async () => {
-    // Folding every name for every word of every search took 18 seconds at 10,000 clients.
+    // Folding every name for every word of every search took 18 seconds at 10,000 clients, about 3.5 at 2,000.
     const ms = await atScale(2000, async (tx, ws) => {
       const search = () => tx.query("select * from public.conflict_search($1, $2)", ["Client 12 Bakery", ws]);
       // Warmed up, then the best of five: the gate runs every package's tests at once, and CI shares its
       // runner, so one slow turn of the scheduler isn't the search. The regression this guards against
-      // (18 seconds at 10,000 clients) is slow every time.
+      // (about 3.5 seconds at this size) is slow every time.
       await search();
       await search();
       let best = Infinity;
@@ -613,7 +613,7 @@ describe("at a firm's scale", () => {
       }
       return best;
     });
-    // About 0.4s on a laptop; a shared CI runner is slower. Either budget is far below the regression.
+    // About 0.4s on a laptop; a shared CI runner is slower. The CI budget leaves less than 2x to the regression.
     expect(ms).toBeLessThan(process.env.CI ? 2000 : 1000);
     // Building 2,000 clients, 4,000 matters and 4,000 people is most of the time; under a full gate it nears a minute.
   }, 180_000);

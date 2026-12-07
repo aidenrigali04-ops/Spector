@@ -236,14 +236,15 @@ describe("the audit log, email and people behind the walls", () => {
   it("a member can't write a sign-in line that says something else, or in someone else's name", async () => {
     const row = await asUser(db, TEAM, async (tx) =>
       (
-        await tx.query<{ summary: string; actor_label: string; target_type: string | null }>(
-          `insert into public.audit_events (workspace_id, actor_id, action, summary, actor_label, target_type, target_id)
-           values ($1, $2, 'signed_in', 'Removed Jane', 'The Owner', 'member', 'x') returning summary, actor_label, target_type`,
+        await tx.query<{ summary: string; actor_label: string; target_type: string | null; detail: unknown; now: boolean }>(
+          `insert into public.audit_events (workspace_id, actor_id, action, summary, actor_label, target_type, target_id, detail, at)
+           values ($1, $2, 'signed_in', 'Removed Jane', 'The Owner', 'member', 'x', '{"by":"forged"}', '2020-01-01')
+           returning summary, actor_label, target_type, detail, at > now() - interval '1 minute' as now`,
           [firm, TEAM],
         )
       ).rows[0]!,
     );
-    expect(row).toEqual({ summary: "Signed in", actor_label: "team", target_type: null });
+    expect(row).toEqual({ summary: "Signed in", actor_label: "team", target_type: null, detail: {}, now: true });
   });
 });
 
@@ -258,6 +259,10 @@ describe("a matter's lawyer's calls, and deleting it", () => {
     expect(await as(PARA, search)).toBe("ok");
     expect(await as(PARA, search, "update public.matters set conflicts_status = 'cleared' where id = $1")).toBe("42501");
     expect(await as(PARA, search, "update public.matters set conflicts_status = 'conflict' where id = $1")).toBe("42501");
+    // The search's marker is a setting anyone can set: it still lets a non-lawyer write only In review.
+    const marked = "select set_config('spector.conflicts_search', '{\"queries\":[]}', true) where $1::uuid is not null";
+    expect(await as(PARA, search, marked, "update public.matters set conflicts_status = 'cleared' where id = $1")).toBe("42501");
+    expect(await as(PARA, marked, "update public.matters set conflicts_status = 'in_review' where id = $1")).toBe("ok");
     expect(await as(PARA, "update public.matters set engagement_status = 'signed' where id = $1")).toBe("42501");
     expect(await as(PARA, "update public.matters set engagement_status = 'sent' where id = $1")).toBe("ok");
     expect(

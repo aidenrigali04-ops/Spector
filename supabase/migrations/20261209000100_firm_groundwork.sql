@@ -106,6 +106,11 @@ begin
     new.actor_label := null;
     new.target_type := null;
     new.target_id := null;
+    -- A member's own line carries no detail of their choosing, and happened now.
+    if (select auth.uid()) is not null then
+      new.detail := '{}'::jsonb;
+      new.at := now();
+    end if;
   end if;
   if new.actor_label is null then
     select coalesce(nullif(p.display_name, ''), p.email) into new.actor_label from public.profiles p where p.id = new.actor_id;
