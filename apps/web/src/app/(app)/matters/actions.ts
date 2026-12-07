@@ -3,6 +3,7 @@
 import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyValue, type RequirableProperty } from "@specter/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
+import { moreColumnCards, type Card } from "@/server/crm/board";
 import { createSupabase } from "@/server/supabase";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
 
@@ -143,4 +144,24 @@ export async function decideConflicts(input: { id: string; expected: ConflictsSt
   const result = await saveProperty({ object: "matter", id: input.id, property: "conflicts_status", expected: input.expected, value: input.value });
   if (result.ok || result.reason === "changed") refresh();
   return result;
+}
+
+export type MoreResult = { ok: true; cards: Card[]; count: number } | { ok: false; reason: "missing" | "failed" };
+
+const More = z.object({ search: z.string().max(4000), stageId: z.uuid(), offset: z.number().int().min(0).max(100_000) });
+
+/**
+ * The next cards of one board column, after the `offset` already shown, for the board at `search`
+ * (the address's query string, read as the page reads it). Reads only; nothing is refreshed.
+ */
+export async function moreCards(input: { search: string; stageId: string; offset: number }): Promise<MoreResult> {
+  const parsed = More.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "missing" };
+  try {
+    const page = await moreColumnCards(parsed.data.search, parsed.data.stageId, parsed.data.offset);
+    return page ? { ok: true, ...page } : { ok: false, reason: "missing" };
+  } catch (error) {
+    console.error("[specter] Could not read more of a board column", error);
+    return { ok: false, reason: "failed" };
+  }
 }

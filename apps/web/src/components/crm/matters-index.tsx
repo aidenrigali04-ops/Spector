@@ -1,14 +1,27 @@
 "use client";
 
-import { daysInStage, DEFAULT_MATTER_QUERY, matterQueryToParams, PAGE_SIZES, type MatterQuery, type MatterStatus, type MatterView, type PageSize } from "@specter/core";
+import {
+  daysInStage,
+  DEFAULT_MATTER_QUERY,
+  matterQueryToParams,
+  PAGE_SIZES,
+  type MatterLayout,
+  type MatterQuery,
+  type MatterStatus,
+  type MatterView,
+  type PageSize,
+} from "@specter/core";
+import { clsx } from "clsx";
+import { Check, ChevronDown, Kanban, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DropdownMenu } from "radix-ui";
 import { useEffect, useMemo, useState } from "react";
 import type { Option } from "@/server/crm/clients";
-import type { MatterRow } from "@/server/crm/matters";
+import type { MatterRow, PipelineChoice } from "@/server/crm/matters";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Button, EmptyState, Monogram, Tip } from "../ui";
+import { Avatar, Button, EmptyState, floating, menuItem, menuLabel, Monogram, Segmented, Skeleton, Tip } from "../ui";
 import { EmptyCell, TimeCell } from "./cells";
 import { IndexMenu } from "./clients-index";
 import { CreateMatterButton } from "./create-matter-sheet";
@@ -16,7 +29,7 @@ import { IndexTable, IndexTableSkeleton, useRow, type IndexColumn } from "./inde
 import { rememberList } from "./list-memory";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
-import { FilterMenu, SearchBox } from "./quick-filters";
+import { FilterMenu, pill, SearchBox } from "./quick-filters";
 import { IndexToolbar, useIndexState } from "./record-index";
 import { dateOnly, MATTER_STATUS } from "./record-parts";
 import { ViewTabs } from "./view-tabs";
@@ -80,15 +93,43 @@ export function MatterViewTabs({ stalled }: { stalled: number }) {
   );
 }
 
-export function MatterToolbar({ leads, practices }: { leads: Option[]; practices: string[] }) {
+const LAYOUTS: { value: MatterLayout; label: React.ReactNode }[] = [
+  {
+    value: "table",
+    label: (
+      <>
+        <Table2 aria-hidden />
+        Table
+      </>
+    ),
+  },
+  {
+    value: "board",
+    label: (
+      <>
+        <Kanban aria-hidden />
+        Board
+      </>
+    ),
+  },
+];
+
+export function MatterToolbar({ leads, practices, pipelines }: { leads: Option[]; practices: string[]; pipelines: PipelineChoice[] }) {
   const { query, navigate } = useIndexState<MatterQuery>();
   const update = (patch: Partial<MatterQuery>) => {
     const next: MatterQuery = { ...query, ...patch, page: 1 };
     navigate(next, matterQueryToParams(next));
   };
+  /** The board's pipeline and the layout are where you are, not a filter: Back returns from them. */
+  const go = (patch: Partial<MatterQuery>) => {
+    const next: MatterQuery = { ...query, ...patch, page: 1 };
+    navigate(next, matterQueryToParams(next), "push");
+  };
   return (
     <IndexToolbar>
-      <div role="search" aria-label="Filter matters" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      {query.layout === "board" ? <PipelineMenu pipelines={pipelines} current={query.pipeline} onPick={(pipeline) => go({ pipeline })} /> : null}
+      {/* On a phone the filters take a row of their own, under the pipeline and the layout. */}
+      <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 md:order-none md:basis-0">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
         <FilterMenu label="Lead attorney" options={leads} selected={query.lead} onChange={(lead) => update({ lead })} emptyText="No attorneys yet" />
         <FilterMenu
@@ -105,7 +146,53 @@ export function MatterToolbar({ leads, practices }: { leads: Option[]; practices
           </Button>
         ) : null}
       </div>
+      <Segmented aria-label="Layout" value={query.layout} options={LAYOUTS} onValueChange={(layout) => go({ layout })} className="ml-auto" />
     </IndexToolbar>
+  );
+}
+
+/** Which pipeline the board shows: Intake, or a practice area's work. HubSpot's deals board has the same. */
+function PipelineMenu({ pipelines, current, onPick }: { pipelines: PipelineChoice[]; current: string | null; onPick: (pipeline: string | null) => void }) {
+  const intake = pipelines.find((p) => p.kind === "intake");
+  // An address naming a pipeline that's gone shows intake, as the board does.
+  const shown = pipelines.find((p) => p.id === current) ?? intake;
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger className={clsx(pill, "border-line-strong bg-card text-ink shadow-button hover:bg-surface data-[state=open]:bg-surface")}>
+        <span className="truncate">
+          <span className="text-muted">Pipeline:</span> {shown?.name ?? "Intake"}
+        </span>
+        <ChevronDown aria-hidden />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          className={clsx(floating, "max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-60 overflow-y-auto")}
+        >
+          <DropdownMenu.Label className={menuLabel}>Pipeline</DropdownMenu.Label>
+          <DropdownMenu.RadioGroup
+            value={shown?.id ?? ""}
+            onValueChange={(id) => {
+              if (id === shown?.id) return;
+              onPick(id === intake?.id ? null : id);
+            }}
+          >
+            {pipelines.map((p) => (
+              <DropdownMenu.RadioItem key={p.id} value={p.id} className={clsx(menuItem, "relative pr-2 pl-8")}>
+                <span className="absolute left-2 flex size-4 items-center justify-center">
+                  <DropdownMenu.ItemIndicator>
+                    <Check aria-hidden className="size-4 text-cta" />
+                  </DropdownMenu.ItemIndicator>
+                </span>
+                <span className="truncate">{p.name}</span>
+              </DropdownMenu.RadioItem>
+            ))}
+          </DropdownMenu.RadioGroup>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
@@ -336,12 +423,14 @@ export function MattersIndexFallback() {
         tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: v.key === "all" ? "/matters" : `/matters?view=${v.key}` }))}
       />
       <IndexToolbar>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+        <div className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 md:order-none md:basis-0">
           <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           {["Lead attorney", "Practice area", "Status"].map((label) => (
             <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />
           ))}
         </div>
+        {/* Where the layout switch will be: the address, still unread, says which layout. */}
+        <Skeleton className="ml-auto h-8 w-40" />
       </IndexToolbar>
       <MatterResultsSkeleton />
     </>

@@ -635,3 +635,14 @@ export async function matterLeadName(id: string): Promise<string | null> {
   const rows = must(await admin().from("matter_index").select("lead_name").eq("id", id));
   return rows[0]?.lead_name ?? null;
 }
+
+/** Clears a matter's conflicts after a search and signs its engagement: what Open waits for. */
+export async function makeReadyToOpen(id: string): Promise<void> {
+  must(
+    await admin()
+      .from("matters")
+      .update({ conflicts_status: "cleared", conflicts_checked_at: new Date().toISOString(), engagement_status: "signed" })
+      .eq("id", id)
+      .select("id"),
+  );
+}

@@ -118,7 +118,8 @@ export interface FilterOption {
   label: string;
 }
 
-const pill =
+/** A quick filter's button; the board's pipeline menu wears it too. */
+export const pill =
   "inline-flex h-8 max-w-64 items-center gap-1.5 rounded-md border px-2.5 text-sm font-medium whitespace-nowrap transition-colors duration-[var(--dur-fast)] disabled:pointer-events-none disabled:opacity-50 [&>svg]:size-3.5 [&>svg]:shrink-0";
 
 /**

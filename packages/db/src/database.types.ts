@@ -1935,6 +1935,7 @@ export type Database = {
           client_name: string | null
           client_sort_name: string | null
           closed_on: string | null
+          conflicts_hit_count: number | null
           conflicts_status:
             | Database["public"]["Enums"]["conflicts_status"]
             | null

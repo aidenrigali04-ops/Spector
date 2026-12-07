@@ -95,6 +95,27 @@ function toMatterRow(r: IndexRow): MatterRow {
   };
 }
 
+/** What `narrowMatters` needs of a read of matter_index: the board and the table narrow theirs alike. */
+interface Narrowable<Q> {
+  eq(column: string, value: string | boolean): Q;
+  or(filters: string): Q;
+  in(column: string, values: readonly string[]): Q;
+}
+
+/** A read of matter_index, narrowed to the reader's firm and the address's view, search and filters. */
+export function narrowMatters<Q extends Narrowable<Q>>(read: Q, query: MatterQuery, viewer: { id: string; firm: { id: string } }): Q {
+  let q = read.eq("workspace_id", viewer.firm.id);
+  if (query.view === "mine") q = q.eq("lead_id", viewer.id);
+  else if (query.view === "intake") q = q.eq("status", "intake");
+  else if (query.view === "stalled") q = q.eq("stalled", true);
+  const search = searchFilter(query.q, { matterNumbers: false });
+  if (search) q = q.or(search);
+  if (query.lead.length) q = q.in("lead_id", query.lead);
+  if (query.practice.length) q = q.in("practice_area", query.practice);
+  if (query.status.length) q = q.in("status", query.status);
+  return q;
+}
+
 /**
  * One page of the firm's matters for the index's view, search, filters and sort. A page past the
  * end (a hand-edited URL, or a filter that shrank the list) shows the last page instead.
@@ -103,18 +124,7 @@ export async function listMatters(query: MatterQuery): Promise<{ rows: MatterRow
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
 
   /** The view's rows that match, counted; `head` counts without fetching them. */
-  const matching = (head = false) => {
-    let q = supabase.from("matter_index").select(MATTER_COLUMNS, { count: "exact", head }).eq("workspace_id", viewer.firm.id);
-    if (query.view === "mine") q = q.eq("lead_id", viewer.id);
-    else if (query.view === "intake") q = q.eq("status", "intake");
-    else if (query.view === "stalled") q = q.eq("stalled", true);
-    const search = searchFilter(query.q, { matterNumbers: false });
-    if (search) q = q.or(search);
-    if (query.lead.length) q = q.in("lead_id", query.lead);
-    if (query.practice.length) q = q.in("practice_area", query.practice);
-    if (query.status.length) q = q.in("status", query.status);
-    return q;
-  };
+  const matching = (head = false) => narrowMatters(supabase.from("matter_index").select(MATTER_COLUMNS, { count: "exact", head }), query, viewer);
 
   const fetchPage = (page: number) => {
     let q = matching();

@@ -21,7 +21,8 @@ import { RequiredDialog, type Refused, type RequiredAsk } from "./required-dialo
 type Track = "intake" | "work";
 export type Blocker = "conflicts" | "engagement";
 
-type Refusal =
+/** Why a move didn't happen, as the track and the board say it. */
+export type Refusal =
   | { reason: "not_ready" }
   | { reason: "changed"; stage: string | null; by: string | null; at: string | null; seen: string }
   | { reason: "taken"; property: RequirableProperty; by: string | null; at: string | null; seen: string }
@@ -29,7 +30,7 @@ type Refusal =
 
 const LABEL = Object.fromEntries(REQUIRABLE_PROPERTIES.map((p) => [p.value, p.label.toLowerCase()])) as Record<RequirableProperty, string>;
 
-function toRefusal(result: Exclude<MoveResult, { ok: true } | { reason: "required" }> | Refused): Refusal {
+export function toRefusal(result: Exclude<MoveResult, { ok: true } | { reason: "required" }> | Refused): Refusal {
   const seen = new Date().toISOString();
   switch (result.reason) {
     case "not_ready":

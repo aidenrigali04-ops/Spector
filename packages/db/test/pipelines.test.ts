@@ -717,6 +717,19 @@ describe("the Matters index", () => {
     expect(await facets(OUTSIDER, firm)).toEqual({ practice_areas: [], lead_ids: [] });
   });
 
+  it("matter_index counts the names a matter's last conflict search found, for the board's cards", async () => {
+    const searched = await newMatter({ name: "Searched, two hits", conflicts_status: "in_review", conflicts_checked_at: "2026-12-01T15:00:00Z" });
+    await db.query(
+      `update public.matters set conflicts_hits = '[{"name":"Beacon Pharmacy Inc."},{"name":"Beacon Holdings"}]'::jsonb where id = $1`,
+      [searched],
+    );
+    const fresh = await newMatter({ name: "Never searched" });
+    const counts = await asUser(db, RACHEL, async (tx) =>
+      (await tx.query<{ id: string; n: number }>("select id, conflicts_hit_count::int as n from public.matter_index where id = any($1)", [[searched, fresh]])).rows,
+    );
+    expect(Object.fromEntries(counts.map((r) => [r.id, r.n]))).toEqual({ [searched]: 2, [fresh]: 0 });
+  });
+
   it("client_index counts each client's live matters that have stalled, so Needs attention can show them", async () => {
     const waiting = await id(
       "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Waiting Room LLC', 'client', $2) returning id",

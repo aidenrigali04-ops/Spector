@@ -1,9 +1,10 @@
-import { parseMatterQuery, type MatterQuery } from "@specter/core";
+import { matterQueryToParams, parseMatterQuery, type MatterQuery } from "@specter/core";
 import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { ProductLogo } from "@/components/brand/logos";
 import { CreateMatterProvider } from "@/components/crm/create-matter-sheet";
+import { MatterBoardSkeleton, MattersBoard } from "@/components/crm/matters-board";
 import {
   MatterActions,
   MatterResultsSkeleton,
@@ -15,6 +16,7 @@ import {
 } from "@/components/crm/matters-index";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
 import { toSearchParams } from "@/lib/search-params";
+import { getBoard } from "@/server/crm/board";
 import type { Option } from "@/server/crm/clients";
 import { createMatterOptions, listMatters, matterFacets, mattersCount } from "@/server/crm/matters";
 import { getViewer } from "@/server/viewer";
@@ -59,10 +61,17 @@ async function MattersIndex({ searchParams }: { searchParams: PageProps<"/matter
   return (
     <IndexStateProvider query={query}>
       <MatterViewTabs stalled={counts.stalled} />
-      <MatterToolbar leads={facets.leads} practices={facets.practices} />
-      <Suspense fallback={<MatterResultsSkeleton />}>
-        <MatterResults query={query} firmIsEmpty={counts.total === 0} choices={{ attorneys: facets.leads, practices: facets.practices }} />
-      </Suspense>
+      <MatterToolbar leads={facets.leads} practices={facets.practices} pipelines={facets.pipelines} />
+      {/* Keyed apart, so switching layouts shows the other's shape at once rather than holding the old one. */}
+      {query.layout === "board" ? (
+        <Suspense key="board" fallback={<MatterBoardSkeleton />}>
+          <BoardResults query={query} choices={{ attorneys: facets.leads, practices: facets.practices }} />
+        </Suspense>
+      ) : (
+        <Suspense key="table" fallback={<MatterResultsSkeleton />}>
+          <MatterResults query={query} firmIsEmpty={counts.total === 0} choices={{ attorneys: facets.leads, practices: facets.practices }} />
+        </Suspense>
+      )}
     </IndexStateProvider>
   );
 }
@@ -95,6 +104,29 @@ async function MatterResults({
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
       firmIsEmpty={firmIsEmpty}
+      choices={choices}
+    />
+  );
+}
+
+/** The board: a column for each stage of the pipeline the address names, with the index's filters. */
+async function BoardResults({ query, choices }: { query: MatterQuery; choices: { attorneys: Option[]; practices: string[] } }) {
+  let loaded: [Awaited<ReturnType<typeof getBoard>>, Awaited<ReturnType<typeof getViewer>>];
+  try {
+    loaded = await Promise.all([getBoard(query), getViewer()]);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Couldn't load the board:", error);
+    return <MattersLoadError />;
+  }
+  const [board, viewer] = loaded;
+  return (
+    <MattersBoard
+      // Another pipeline or filter is another board: what this one loaded and moved starts over.
+      key={matterQueryToParams(query).toString()}
+      board={board}
+      now={new Date().toISOString()}
+      timeZone={viewer.firm.timezone}
       choices={choices}
     />
   );
