@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import type { NavFeatures } from "./nav";
 import { ACCESS_COPY } from "./account-copy";
 import { useSignUp } from "./member-block";

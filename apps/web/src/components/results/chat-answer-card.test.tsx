@@ -13,7 +13,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import { ChatAnswerCard } from "./chat-answer-card";
 

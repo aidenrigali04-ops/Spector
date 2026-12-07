@@ -6,10 +6,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useTransition, type ReactNode } from "react";
 import { signOut } from "@/app/sign-in/actions";
-import { Button } from "@/components/ui/button";
-import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
-import { FOCUS_RING } from "@/components/ui/scope";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui-classic/button";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "@/components/ui-classic/menu";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-classic/tooltip";
 import { cn } from "@/lib/cn";
 import { isCurrent, type NavItem } from "./nav";
 

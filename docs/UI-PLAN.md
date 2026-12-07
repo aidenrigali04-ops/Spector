@@ -2,9 +2,13 @@
 
 Status: current as of the Phase A UI pass (2026-12-06) · Companion to [PLAN.md](PLAN.md)
 
-The look and behaviour of every screen. The values here are read from `apps/web/src/app/globals.css`, and the live reference is the internal page `/internal/design` (tokens, type and spacing scales, base components, the status badges). When this file and the code disagree, fix whichever is wrong in the same change.
+The look and behaviour of the chat and check screens (the `(classic)` route group). The values here are read from `apps/web/src/app/(classic)/classic.css`, and the live reference is the internal page `/internal/design-classic` (tokens, type and spacing scales, base components, the status badges). When this file and the code disagree, fix whichever is wrong in the same change.
 
 The test for every decision: does it shorten the path from "I have a brief" to "I can trust this answer"? Trust is on screen at all times, never discovered later.
+
+## Two systems while the shell lands (2026-12-07)
+
+The firm screens (clients, people, matters, pipelines, board, tasks, notes, timeline, firm settings) came from the UI engineer's shell branch and use its "ink and paper" system: tokens in `apps/web/src/app/(paper)/globals.css`, components in `apps/web/src/components/ui`, reference page `/internal/design`, intent in [phases/m1-clients-and-matters.md](phases/m1-clients-and-matters.md). The chat and check screens keep the system below (`components/ui-classic`). Each group has its own root layout, so neither stylesheet reaches the other's screens; moving from one to the other is a full page load. Bringing the chat screens into the shell's frame is an open item (docs/OPEN-ITEMS.md) because the composer and the other Phase A forms are locked.
 
 ## Rules for every screen
 

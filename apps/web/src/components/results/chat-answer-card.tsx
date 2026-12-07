@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Button } from "@/components/ui-classic/button";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";

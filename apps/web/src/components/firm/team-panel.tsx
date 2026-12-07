@@ -1,8 +1,8 @@
 "use client";
 
 import { addToTeamAction, removeFromTeamAction } from "@/app/matters/actions";
-import { Button } from "@/components/ui/button";
-import { FIELD_CLASSES } from "@/components/ui/input";
+import { Button } from "@/components/ui-classic/button";
+import { FIELD_CLASSES } from "@/components/ui-classic/input";
 import { cn } from "@/lib/cn";
 import { ROW, ROW_ITEM, RowCard } from "./firm-body";
 import { FieldError, LABEL } from "./form-bits";

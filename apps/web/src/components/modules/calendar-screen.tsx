@@ -1,4 +1,4 @@
-import { Chip } from "@/components/ui/chip";
+import { Chip } from "@/components/ui-classic/chip";
 import { cn } from "@/lib/cn";
 import { CalendarCheck, ChevronLeft, ChevronRight, Copy, Flag, Gavel, Link2, Plus, Users, type LucideIcon } from "lucide-react";
 import { BOOKING, CALENDAR_EVENTS, type EventKind } from "./sample-data";

@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Button } from "@/components/ui-classic/button";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { CHECK_KINDS, CHECK_LABELS, NOT_A_CITATOR, type CheckKind, type CheckOutcome, type DiffPart, type RunView } from "@spector/core";

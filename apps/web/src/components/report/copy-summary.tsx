@@ -1,7 +1,7 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui-classic/button";
+import { Textarea } from "@/components/ui-classic/textarea";
 import { SUMMARY_COPIED_COPY, SUMMARY_COPY_BY_HAND_COPY, SUMMARY_COPY_FAILED_COPY } from "@/lib/report";
 import { Copy, FileText } from "lucide-react";
 import Link from "next/link";

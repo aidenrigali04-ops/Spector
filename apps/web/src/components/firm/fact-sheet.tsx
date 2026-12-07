@@ -2,9 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { addFactAction, deleteFactAction, updateFactAction } from "@/app/matters/[id]/actions";
-import { Button } from "@/components/ui/button";
-import { FIELD_CLASSES, Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui-classic/button";
+import { FIELD_CLASSES, Input } from "@/components/ui-classic/input";
+import { Textarea } from "@/components/ui-classic/textarea";
 import { cn } from "@/lib/cn";
 import {
   ADD_FACT_COPY,

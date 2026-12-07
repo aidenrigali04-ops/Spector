@@ -1,6 +1,6 @@
 import type { MatterAccess } from "@spector/db";
 import { Lock, UserCheck, Users, type LucideIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@/components/ui-classic/badge";
 
 /** The words for each access level, the same on every surface. */
 export const ACCESS_WORDS: Record<MatterAccess, string> = {

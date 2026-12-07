@@ -1,0 +1,40 @@
+import type { Metadata, Viewport } from "next";
+import { Instrument_Sans, Source_Serif_4 } from "next/font/google";
+import { tabTitle } from "@/lib/title";
+import "./globals.css";
+
+/*
+ * Instrument Sans for the interface: crisp and slightly narrow, so dense legal screens fit more on
+ * a line, with clean tabular figures for money and dates. Chosen over Inter, Geist, Public Sans,
+ * IBM Plex Sans, Plus Jakarta Sans, Schibsted Grotesk and Hanken Grotesk in a side-by-side test.
+ */
+const sans = Instrument_Sans({ variable: "--font-instrument", subsets: ["latin"], axes: ["wdth"] });
+
+/*
+ * Source Serif 4 for legal work product (documents, quotes, case names), so a contract reads like
+ * one. Its optical sizes keep body text sturdy and headings refined. Chosen over Literata, Spectral
+ * and Newsreader.
+ */
+const serif = Source_Serif_4({
+  variable: "--font-source-serif",
+  subsets: ["latin"],
+  style: ["normal", "italic"],
+  axes: ["opsz"],
+});
+
+export const metadata: Metadata = {
+  title: { default: "Spector", template: tabTitle("%s") },
+  description: "The AI workspace for law firms: ask, draft and review in one chat, with your clients' work beside it.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#f3f4f7",
+};
+
+export default function RootLayout({ children }: LayoutProps<"/">) {
+  return (
+    <html lang="en" className={`${sans.variable} ${serif.variable} h-full antialiased`}>
+      <body className="min-h-full bg-paper font-sans text-sm text-ink">{children}</body>
+    </html>
+  );
+}

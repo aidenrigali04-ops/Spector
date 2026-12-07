@@ -7,10 +7,12 @@ import { localWorldEnv } from "./src/lib/local-world";
 Object.assign(process.env, localWorldEnv(process.env, process.cwd()));
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
-  // The dev badge sits bottom-right: bottom-left is the sidebar's account row.
-  devIndicators: { position: "bottom-right" },
+  // End-to-end tests run their own dev server beside yours, in their own build folder.
+  ...(process.env.SPECTOR_NEXT_DIST_DIR ? { distDir: process.env.SPECTOR_NEXT_DIST_DIR } : {}),
+  // No idle badge: bottom left it covers the account menu, bottom right the primary button of every
+  // side sheet. Compile errors, runtime errors and issues still show theirs.
+  devIndicators: false,
   partialPrefetching: true,
   turbopack: {
     rules: {

@@ -3,9 +3,9 @@
 import { cn } from "@/lib/cn";
 import { MODE_LABELS, RunMode } from "@spector/core";
 import { ChevronDown } from "lucide-react";
-import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuTrigger } from "@/components/ui/menu";
-import { Meter } from "@/components/ui/meter";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuTrigger } from "@/components/ui-classic/menu";
+import { Meter } from "@/components/ui-classic/meter";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 
 const MODES = RunMode.options;
 

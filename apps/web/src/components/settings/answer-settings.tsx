@@ -5,8 +5,8 @@ import { deleteMemoryAction, savePreferencesAction, type RememberedItem } from "
 import { FieldError, LABEL } from "@/components/firm/form-bits";
 import { useGuardedForm } from "@/components/firm/guarded-form";
 import { SignInActions, signInToUse } from "@/components/shell/sign-in-prompt";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui-classic/button";
+import { Input } from "@/components/ui-classic/input";
 import {
   ANSWERS_DESCRIPTION,
   ANSWER_LENGTH_LABEL,

@@ -1,4 +1,4 @@
-import { Badge, StatusBadge } from "@/components/ui/badge";
+import { Badge, StatusBadge } from "@/components/ui-classic/badge";
 import { CircleDashed, Clock3, LoaderCircle } from "lucide-react";
 import type { ResultStatus } from "./results";
 

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer, MODE_KEY } from "@/components/composer/composer";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { readTheme, setTheme, THEME_KEY } from "@/lib/theme";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { SettingsForm } from "./settings-form";

@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { createClientAction } from "@/app/clients/actions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui-classic/button";
+import { Input } from "@/components/ui-classic/input";
 import { FieldError, LABEL, LEGEND, RadioRow, type FormState } from "./form-bits";
 import { useGuardedForm } from "./guarded-form";
 

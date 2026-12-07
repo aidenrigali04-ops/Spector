@@ -11,7 +11,7 @@ import { localDbOn } from "@/lib/local-db";
 import { mergeNav, navItems, PLACEMENTS, type NavItem } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { FOLDED_KEY, Sidebar } from "./sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import NotFound from "@/app/not-found";
 import CheckNotFound from "@/app/checks/[id]/not-found";

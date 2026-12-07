@@ -1,8 +1,8 @@
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { ResultBadge } from "@/components/results/result-badge";
 import { UNFINISHED_WORD, type ResultStatus } from "@/components/results/results";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatusBadge, type StatusKind } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui-classic/card";
+import { StatusBadge, type StatusKind } from "@/components/ui-classic/badge";
 import type { CoverageFacts } from "@/lib/coverage-facts";
 import { NOT_A_CITATOR } from "@spector/core";
 import { Info } from "lucide-react";

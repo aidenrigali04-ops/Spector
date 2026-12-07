@@ -1,6 +1,6 @@
 import { ResultBadge } from "@/components/results/result-badge";
 import { resultStatus } from "@/components/results/results";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import {
   REPORT_FIXTURE_COPY,
   REPORT_NOT_READY_COPY,

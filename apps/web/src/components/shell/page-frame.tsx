@@ -1,7 +1,7 @@
 "use client";
 
 import { MODULE_SCREENS } from "@/components/modules";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { SquarePen } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";

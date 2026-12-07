@@ -1,8 +1,12 @@
 pnpm-lock.yaml
 .next
+.next-e2e
+apps/web/test-results
+apps/web/playwright-report
 .turbo
 node_modules
 services/verify/.venv
 supabase/migrations
 packages/evals/datasets
 packages/sources/test/fixtures
+packages/db/src/database.types.ts
