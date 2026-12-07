@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import type { Sql, TransactionSql } from "postgres";
+import { databaseTarget, sameDatabase, type DatabaseTarget } from "../src/connection-url";
 import { hostedSql, spectorDbOverSql } from "../src/hosted";
 import { applyMigrations } from "../src/migrate";
 import { spectorDbOver } from "../src/local";
@@ -20,24 +21,31 @@ export const MIGRATIONS_DIR = fileURLToPath(new URL("../../../supabase/migration
 const REAL_URL = process.env.SPECTOR_TEST_DATABASE_URL?.trim() || null;
 export const ON_REAL_POSTGRES = REAL_URL !== null;
 
-const LOCAL_TEST_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
 /**
- * The suite empties every table of the database it is given, so it refuses one that could be real: only a
- * database on this machine, or one the caller marks throwaway with `SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes` (CI
- * does), and never the app's own `SPECTOR_DATABASE_URL`.
+ * The suite empties every table of the database it is given, so it refuses one that could be real. The host is the
+ * one postgres.js will connect to (`databaseTarget` refuses `?host=`/`?port=` and the like): a database on this
+ * machine, or one the caller marks throwaway with `SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes` (CI does). Never the
+ * app's own database (`SPECTOR_DATABASE_URL`: the same host, port and name, or the same Supabase project), opt-in
+ * or not.
  */
 export function assertDisposableTestDatabase(url: string, env: NodeJS.ProcessEnv = process.env): void {
-  let host: string;
+  let target: DatabaseTarget;
   try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    throw new Error("SPECTOR_TEST_DATABASE_URL could not be read.");
+    target = databaseTarget(url);
+  } catch (err) {
+    throw new Error(`SPECTOR_TEST_DATABASE_URL refused: ${(err as Error).message}`);
   }
-  if (env.SPECTOR_DATABASE_URL?.trim() === url.trim()) {
-    throw new Error("SPECTOR_TEST_DATABASE_URL is the app's database. The tests empty it; refusing.");
+  const app = env.SPECTOR_DATABASE_URL?.trim();
+  if (app) {
+    let same: boolean;
+    try {
+      same = sameDatabase(target, databaseTarget(app));
+    } catch {
+      same = app === url.trim();
+    }
+    if (same) throw new Error("SPECTOR_TEST_DATABASE_URL is the app's database. The tests empty it; refusing.");
   }
-  if (!LOCAL_TEST_HOSTS.has(host) && env.SPECTOR_TEST_DATABASE_DESTRUCTIVE !== "yes") {
+  if (!target.local && env.SPECTOR_TEST_DATABASE_DESTRUCTIVE !== "yes") {
     throw new Error(
       "SPECTOR_TEST_DATABASE_URL is not on this machine. The tests empty it; set SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes only for a throwaway database.",
     );

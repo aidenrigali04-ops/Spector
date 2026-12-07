@@ -1,4 +1,5 @@
 import postgres, { type Sql, type TransactionSql } from "postgres";
+import { databaseTarget, type DatabaseTarget } from "./connection-url";
 import type { Queryable, SpectorDb } from "./types";
 
 /**
@@ -39,25 +40,22 @@ export interface HostedDbOptions {
   connectTimeoutSeconds?: number;
 }
 
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
-
-/** The URL's own TLS settings: when any is given, postgres.js reads them from the URL and nothing overrides them. */
-const URL_TLS_PARAMS = ["sslmode", "ssl", "sslrootcert"];
-
 /**
- * TLS for the pool. The URL's own `sslmode`/`sslrootcert` win (e.g. `sslmode=verify-full&sslrootcert=<CA file>`
- * verifies the server); without them, TLS without verification for every host but this computer (the CI and local
+ * TLS for the pool, decided about the host postgres.js will really connect to (`databaseTarget`, which refuses a
+ * URL that moves it with `?host=`/`?port=`). A non-blank `sslmode`/`sslrootcert` in the URL wins (e.g.
+ * `sslmode=verify-full&sslrootcert=<CA file>` verifies the server; a mode that allows plaintext to a host off this
+ * computer is refused). Without them: TLS without verification for every host but this computer (the CI and local
  * Supabase stacks listen on 127.0.0.1 without TLS).
  */
 function sslFor(url: string): false | "require" | undefined {
-  let parsed: URL;
+  let target: DatabaseTarget;
   try {
-    parsed = new URL(url);
-  } catch {
-    throw new Error("The database URL could not be read. Check SPECTOR_DATABASE_URL.");
+    target = databaseTarget(url);
+  } catch (err) {
+    throw new Error(`${(err as Error).message} Check SPECTOR_DATABASE_URL.`);
   }
-  if (URL_TLS_PARAMS.some((k) => parsed.searchParams.has(k))) return undefined;
-  return LOCAL_HOSTS.has(parsed.hostname.toLowerCase()) ? false : "require";
+  if (target.sslmode !== null || target.sslrootcert) return undefined;
+  return target.local ? false : "require";
 }
 
 /**

@@ -88,15 +88,33 @@ describe("the hosted pool's settings", () => {
     expect(options("postgresql://u:p@127.0.0.1:54322/postgres").ssl).toBe(false);
   });
 
-  it("keeps the URL's own TLS settings: verify-full checks the server, disable turns TLS off", () => {
+  it("keeps the URL's own TLS settings: verify-full checks the server; plaintext only on this computer", () => {
     expect(options("postgresql://u:p@db.example.com:6543/postgres?sslmode=verify-full").ssl).toBe("verify-full");
     expect(options("postgresql://u:p@db.example.com:6543/postgres?sslrootcert=system").ssl).toBe("verify-full");
-    expect(options("postgresql://u:p@db.example.com:6543/postgres?sslmode=disable").ssl).toBe(false);
     expect(options("postgresql://u:p@127.0.0.1:54322/postgres?sslmode=require").ssl).toBe("require");
+    expect(options("postgresql://u:p@127.0.0.1:54322/postgres?sslmode=disable").ssl).toBe(false);
+    for (const mode of ["disable", "allow", "prefer"]) {
+      expect(() => hostedSql(`postgresql://u:p@db.example.com:6543/postgres?sslmode=${mode}`)).toThrow(/without TLS/);
+    }
+    expect(() => hostedSql("postgresql://u:p@db.example.com:6543/postgres?sslmode=bogus")).toThrow(/not a known mode/);
+  });
+
+  it("a blank sslmode or sslrootcert is no setting: the default TLS stays on", () => {
+    for (const q of ["sslmode=", "sslrootcert=", "sslmode=&sslrootcert="]) {
+      expect(options(`postgresql://u:p@db.example.com:6543/postgres?${q}`).ssl, q).toBe("require");
+    }
+  });
+
+  it("refuses a URL whose parameters would move it to another host or port, or name several hosts", () => {
+    for (const q of ["host=db.example.com", "hostaddr=10.0.0.1", "hostname=x", "port=6543", "dbname=x", "ssl="]) {
+      expect(() => hostedSql(`postgresql://u:p@localhost:5432/postgres?${q}`), q).toThrow(/may not set/);
+    }
+    expect(() => hostedSql("postgresql://u:p@localhost,db.example.com/postgres")).toThrow(/more than one host/);
+    expect(() => hostedSql("postgresql://u:p@/postgres")).toThrow(/no host/);
   });
 
   it("refuses an unreadable URL without echoing it", () => {
-    expect(() => hostedSql("not a url secret-ish")).toThrow(/^The database URL could not be read/);
+    expect(() => hostedSql("not a url secret-ish")).toThrow(/^The database URL is not a postgres:\/\/ URL/);
     expect(() => hostedSql("not a url secret-ish")).not.toThrow(/secret/);
   });
 });
@@ -104,23 +122,42 @@ describe("the hosted pool's settings", () => {
 describe("the test database guard", () => {
   const local = "postgresql://postgres@127.0.0.1:54322/postgres";
   const remote = "postgresql://u:p@db.example.com:6543/postgres";
+  const yes = { SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes" };
 
   it("allows a database on this machine", () => {
     expect(() => assertDisposableTestDatabase(local, {})).not.toThrow();
     expect(() => assertDisposableTestDatabase("postgresql://postgres@localhost/postgres", {})).not.toThrow();
+    expect(() => assertDisposableTestDatabase("postgresql://postgres@[::1]:54322/postgres", {})).not.toThrow();
   });
 
-  it("refuses any other host unless it is marked throwaway, and never the app's own database", () => {
+  it("refuses any other host unless it is marked throwaway", () => {
     expect(() => assertDisposableTestDatabase(remote, {})).toThrow(/SPECTOR_TEST_DATABASE_DESTRUCTIVE=yes/);
     expect(() => assertDisposableTestDatabase(remote, { SPECTOR_TEST_DATABASE_DESTRUCTIVE: "true" })).toThrow();
-    expect(() => assertDisposableTestDatabase(remote, { SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes" })).not.toThrow();
+    expect(() => assertDisposableTestDatabase(remote, yes)).not.toThrow();
+  });
+
+  it("judges the host postgres.js will use: a local-looking URL that moves elsewhere is refused", () => {
+    for (const q of ["host=db.example.com", "hostaddr=10.0.0.1", "port=6543"]) {
+      expect(() => assertDisposableTestDatabase(`postgresql://u:p@localhost/postgres?${q}`, {}), q).toThrow(/may not set/);
+      expect(() => assertDisposableTestDatabase(`postgresql://u:p@localhost/postgres?${q}`, yes), q).toThrow(/may not set/);
+    }
+  });
+
+  it("never the app's own database, opt-in or not: the same host, port and name, or the same Supabase project", () => {
     expect(() => assertDisposableTestDatabase(local, { SPECTOR_DATABASE_URL: local })).toThrow(/the app's database/);
-    expect(() => assertDisposableTestDatabase(remote, { SPECTOR_DATABASE_URL: remote, SPECTOR_TEST_DATABASE_DESTRUCTIVE: "yes" })).toThrow(
-      /the app's database/,
-    );
+    const cases: Array<[string, string]> = [
+      [remote, "postgres://other:pw@DB.EXAMPLE.COM:6543/postgres?sslmode=require"],
+      ["postgresql://u:p@db.example.com/postgres", "postgresql://u:p@db.example.com:5432/postgres"],
+      ["postgresql://postgres:p@db.abcref.supabase.co:5432/postgres", "postgresql://postgres.abcref:p@aws-0-us-east-1.pooler.supabase.com:6543/postgres"],
+    ];
+    for (const [test, app] of cases) {
+      expect(() => assertDisposableTestDatabase(test, { ...yes, SPECTOR_DATABASE_URL: app }), test).toThrow(/the app's database/);
+    }
+    expect(() => assertDisposableTestDatabase(remote, { ...yes, SPECTOR_DATABASE_URL: "postgresql://u:p@db.example.com:6543/other" })).not.toThrow();
   });
 
   it("never echoes the URL", () => {
     expect(() => assertDisposableTestDatabase("postgresql://u:hunter2@db.example.com/postgres", {})).not.toThrow(/hunter2/);
+    expect(() => assertDisposableTestDatabase("postgresql://u:hunter2@localhost/postgres?host=x", {})).not.toThrow(/hunter2/);
   });
 });

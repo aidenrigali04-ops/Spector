@@ -71,6 +71,10 @@ jobs:
       - run: bash supabase/tests/client-name-race.sh
       # Two real connections: the spend ledger's confirmed reset against a reservation in flight.
       - run: bash supabase/tests/spend-reset-race.sh
+      # Diagnostic only: which call shape crashed this image's backend on private.record_work (signal 11, 2026-12-07).
+      - name: record_work crash probe
+        continue-on-error: true
+        run: bash supabase/tests/record-work-crash-probe.sh
       # The whole packages/db suite on this Postgres, through the hosted database (openHostedDb), one file at a time.
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
