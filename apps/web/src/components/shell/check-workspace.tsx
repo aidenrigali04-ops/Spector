@@ -5,7 +5,7 @@ import { DocumentView } from "@/components/results/document-view";
 import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";

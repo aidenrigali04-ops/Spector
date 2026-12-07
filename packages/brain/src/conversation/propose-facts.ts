@@ -69,6 +69,7 @@ export async function proposeFacts(
       user: factsUserTurn(question, documents),
       schema: RawProposals,
       maxTokens: FACTS_MAX_TOKENS,
+      context: { purpose: "propose_facts" },
     }));
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return [];

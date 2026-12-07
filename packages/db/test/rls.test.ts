@@ -1,11 +1,10 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asAnon, asUser, createTestDb, createUser } from "./harness";
+import { asAnon, asUser, createTestDb, createUser, type TestPg } from "./harness";
 
 const ALICE = "00000000-0000-4000-8000-00000000a11c";
 const BOB = "00000000-0000-4000-8000-000000000b0b";
 
-let db: PGlite;
+let db: TestPg;
 let aliceWs: string;
 let bobWs: string;
 let aliceRun: string;
@@ -213,6 +212,24 @@ describe("shared legal sources and anonymous access", () => {
         [aliceWs, ALICE],
       ),
     ).rejects.toThrow(/spector_model/);
+  });
+});
+
+describe("function grants (Supabase Postgres 17)", () => {
+  // On the Postgres 17 image a signed-in member calling a function they may not execute crashed the server
+  // (20261207500000_refuse_inside_record_work). So no function in a schema members can use is closed by a
+  // missing EXECUTE grant: each is granted, and refuses inside. Trigger functions aren't EXECUTE-checked.
+  it("members may execute every non-trigger function in public and private", async () => {
+    const { rows } = await db.query<{ fn: string }>(`
+      select n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as fn
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname in ('public', 'private') and p.prokind = 'f'
+        and p.prorettype <> 'trigger'::regtype
+        and not exists (select 1 from pg_depend d where d.objid = p.oid and d.deptype = 'e')
+        and not has_function_privilege('authenticated', p.oid, 'execute')
+      order by 1`);
+    expect(rows).toEqual([]);
   });
 });
 

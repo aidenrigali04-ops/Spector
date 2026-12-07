@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageBody } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";

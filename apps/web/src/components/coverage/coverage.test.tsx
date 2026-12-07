@@ -2,9 +2,9 @@
 import { NOT_A_CITATOR } from "@spector/core";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { CoverageBody, FIXTURE_LINE, FIXTURE_TEXT_LINE } from "./coverage-body";
+import { CoverageBody, FIXTURE_LINE, FIXTURE_TEXT_LINE, NO_HISTORY_LINE } from "./coverage-body";
 
-const FACTS = { max: 150, cap: 50, days: 30, fixture: false, history: true };
+const FACTS = { max: 150, cap: 50, days: 30, fixture: false, history: true, membersKept: false };
 
 function render(facts = FACTS): HTMLElement {
   const root = document.createElement("div");
@@ -64,10 +64,10 @@ describe("What Spector checks", () => {
 
   it("shows the configured limits as numbers", () => {
     for (const [max, cap, days] of [[150, 50, 30], [40, 7, 90]] as const) {
-      const text = render({ max, cap, days, fixture: false, history: true }).textContent!;
+      const text = render({ max, cap, days, fixture: false, history: true, membersKept: false }).textContent!;
       expect(text).toContain(`Up to ${max} citations per check. The rest are marked Unchecked.`);
       expect(text).toContain(`Up to ${cap} checks a day.`);
-      expect(text).toContain(`or for ${days} days.`);
+      expect(text).toContain(`more than ${days} days old`);
     }
     expect(render().textContent).toContain("Files up to 4 MB: PDF, Word or plain text.");
     expect(render().textContent).toContain("it has not been measured.");
@@ -75,26 +75,45 @@ describe("What Spector checks", () => {
   });
 
   it("uses the singular for a limit of one", () => {
-    const text = render({ max: 1, cap: 1, days: 1, fixture: false, history: true }).textContent!;
+    const text = render({ max: 1, cap: 1, days: 1, fixture: false, history: true, membersKept: false }).textContent!;
     expect(text).toContain("Up to 1 citation per check.");
     expect(text).toContain("Up to 1 check a day.");
-    expect(text).toContain("or for 1 day.");
+    expect(text).toContain("more than 1 day old");
   });
 
   it("says where the text goes, by role, outside fixture mode", () => {
     const text = render().textContent!;
     expect(text).toContain("To look up each citation, Spector sends the citation and case name to a public case-law database.");
     expect(text).toContain("it sends the sentences that cite each case, with passages from those opinions, to AI model providers.");
-    expect(text).toContain("A copy of each check stays on this computer for History until you delete it, or for 30 days.");
+    expect(text).toContain(
+      "A copy of each check, with the document's text and its results, stays on this computer for History. It stays until you delete it, or is removed once it is more than 30 days old, the next time checks are used.",
+    );
     expect(text).not.toContain(FIXTURE_TEXT_LINE);
     expect(text).not.toContain(FIXTURE_LINE);
   });
 
-  it("where there is no check store (the published site), says no copy is kept instead of History", () => {
+  it("where there is no check store, says there is no History and that the text and results are kept where the check ran", () => {
     const text = render({ ...FACTS, history: false }).textContent!;
-    expect(text).toContain("This site keeps no copy of your text and has no History yet.");
+    expect(text).toContain("This site has no History yet. Each check's text and results are kept where the check ran, and Spector doesn't delete them yet.");
     expect(text).not.toContain("stays on this computer");
     expect(text).toContain("public case-law database");
+  });
+
+  it("with the hosted database, says a member's check is kept with its text and results, and when it is removed", () => {
+    const text = render({ ...FACTS, history: false, membersKept: true }).textContent!;
+    expect(text).toContain(
+      "When you're signed in, each check you run is kept, with the document's text and its results, so you can open it in History. It stays until you delete it, or is removed once it is more than 30 days old, the next time checks are used.",
+    );
+    expect(text).not.toContain(NO_HISTORY_LINE);
+    expect(text).not.toContain("stays on this computer");
+    expect(render({ ...FACTS, days: 1, history: false, membersKept: true }).textContent).toContain("more than 1 day old");
+  });
+
+  it("never claims the text isn't kept, in any case", () => {
+    for (const facts of [FACTS, { ...FACTS, history: false }, { ...FACTS, history: false, membersKept: true }]) {
+      const text = render(facts).textContent!;
+      expect(text).not.toMatch(/never its text|no copy of your text/);
+    }
   });
 
   it("in fixture mode, says so first and replaces the text section", () => {

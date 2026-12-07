@@ -4,8 +4,8 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * The local session: a stateless cookie, HMAC-SHA256 signed, 12 hours. Local only; Phase B replaces it
- * with Supabase Auth behind `currentMember()`.
+ * The local session: a stateless cookie, HMAC-SHA256 signed, 12 hours. Local only: with the hosted database,
+ * Supabase Auth's session is used instead (`currentMember()`). The secret also signs the visitor cookie.
  */
 export const SESSION_COOKIE = "spector_session";
 export const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
@@ -78,12 +78,16 @@ const SECRET_FILE = "session-secret";
 const MIN_SECRET_LENGTH = 32;
 
 /**
- * The signing secret: `SPECTOR_SESSION_SECRET` when it is at least 32 characters, else a random secret
- * written once to `<dataDir>/session-secret` (mode 0600, in the ignored data folder) and read from then on.
+ * The signing secret: `SPECTOR_SESSION_SECRET` when it is at least 32 characters, else (on this computer only) a
+ * random secret written once to `<dataDir>/session-secret` (mode 0600, in the ignored data folder) and read from
+ * then on. A production server or Vercel never writes one: there the variable is required, and its absence throws.
  */
 export function sessionSecret(env: Env, dataDir: string): string {
   const fromEnv = env.SPECTOR_SESSION_SECRET?.trim();
   if (fromEnv && fromEnv.length >= MIN_SECRET_LENGTH) return fromEnv;
+  if (env.NODE_ENV === "production" || env.VERCEL) {
+    throw new Error(`SPECTOR_SESSION_SECRET (at least ${MIN_SECRET_LENGTH} characters) is required on a server.`);
+  }
   const file = join(dataDir, SECRET_FILE);
   mkdirSync(dataDir, { recursive: true });
   try {

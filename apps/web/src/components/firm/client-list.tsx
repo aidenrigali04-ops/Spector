@@ -1,7 +1,7 @@
 import type { ClientKind, ClientRow, MatterRow } from "@spector/db";
 import { Briefcase, Building2, Plus, User, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { AccessLabel } from "./access-label";
 import { ROW_ITEM, ROW_LINK_WITH_ICON, RowCard, RowIcon, SectionHeading } from "./firm-body";

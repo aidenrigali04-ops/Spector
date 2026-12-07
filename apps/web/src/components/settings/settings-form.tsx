@@ -1,8 +1,8 @@
 "use client";
 
 import { LEGEND } from "@/components/firm/form-bits";
-import { FOCUS_RING } from "@/components/ui/scope";
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui-classic/card";
 import { MODE_KEY } from "@/components/composer/composer";
 import { MODE_USES } from "@/components/composer/mode-select";
 import { PageBody, PageIntro } from "@/components/shell/page-body";

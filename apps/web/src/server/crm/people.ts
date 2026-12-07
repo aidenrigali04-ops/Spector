@@ -1,0 +1,164 @@
+import "server-only";
+import { type ClientStatus, type PersonQuery, type PersonSortKey } from "@spector/core";
+import { cache } from "react";
+import { asViewer } from "@/server/sql";
+import { getViewer } from "@/server/viewer";
+import { countOf, orderBy, pageOf, Where } from "./query";
+import type { ContactRole, LogChoices, TaskItem } from "./client-record";
+import type { PartyRole } from "./conflicts";
+import { firmMembers } from "./members";
+import { getPersonRecord, toPersonLogChoices, type PersonDetail, type PersonMatter, type PersonRecord } from "./person-record";
+import type { TimelineItem } from "./timeline";
+
+/*
+ * People, as HubSpot's contacts index: a row of `person_index` for each live person (a contact at a
+ * client, or a party or counsel on a matter) and each live individual client, who opens as a client.
+ * Read as the signed-in person, so the firm's walls apply.
+ */
+
+export interface PersonRow {
+  id: string;
+  /** "client" for an individual client: their name opens the client's record, not a person's. */
+  record: "person" | "client";
+  name: string;
+  email: string | null;
+  phone: string | null;
+  title: string | null;
+  company: string | null;
+  /** The live client a person is a contact at; none for an individual client. */
+  clientId: string | null;
+  clientName: string | null;
+  /** Where an individual client stands; null for a person. */
+  status: ClientStatus | null;
+  /** Their roles at their client. */
+  contactRoles: ContactRole[];
+  /** Their roles on the firm's matters, each once. */
+  partyRoles: PartyRole[];
+  lastActivityAt: string | null;
+  createdAt: string;
+}
+
+const PERSON_COLUMNS =
+  "id, record, name, email, phone, title, company, client_id, client_name, status, contact_roles, party_roles, last_activity_at, created_at";
+
+/** The view's column behind each sort. Names sort folded, so "Álvarez" sits with the A's. */
+const SORT_COLUMN: Record<PersonSortKey, string> = {
+  name: "sort_name",
+  client: "client_name",
+  last_activity: "last_activity_at",
+  created: "created_at",
+};
+
+type IndexRow = {
+  id: string | null;
+  record: string | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  title: string | null;
+  company: string | null;
+  client_id: string | null;
+  client_name: string | null;
+  status: ClientStatus | null;
+  contact_roles: string[] | null;
+  party_roles: string[] | null;
+  last_activity_at: string | null;
+  created_at: string | null;
+};
+
+function toPersonRow(r: IndexRow): PersonRow {
+  return {
+    id: r.id!,
+    record: r.record === "client" ? "client" : "person",
+    name: r.name ?? "",
+    email: r.email,
+    phone: r.phone,
+    title: r.title,
+    company: r.company,
+    clientId: r.client_id,
+    clientName: r.client_name,
+    status: r.status,
+    contactRoles: (r.contact_roles ?? []) as ContactRole[],
+    partyRoles: (r.party_roles ?? []) as PartyRole[],
+    lastActivityAt: r.last_activity_at,
+    createdAt: r.created_at!,
+  };
+}
+
+/**
+ * One page of People for the view, search, roles and sort. A page past the end (a hand-edited
+ * URL, or a filter that shrank the list) shows the last page instead.
+ */
+export async function listPeople(query: PersonQuery): Promise<{ rows: PersonRow[]; total: number; page: number }> {
+  return asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+    if (query.view === "contacts") where.and("record = 'person' and client_id is not null");
+    else if (query.view === "individuals") where.and("record = 'client'");
+    else if (query.view === "parties") where.and("party_roles <> '{}'");
+    where.search(query.q, { matterNumbers: false });
+    if (query.role.length) {
+      const roles = where.p(query.role);
+      where.and(`contact_roles::text[] && ${roles}::text[] or party_roles::text[] && ${roles}::text[]`);
+    }
+    // Then by name, then by id, so pages never overlap.
+    const order = [
+      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
+      ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]),
+      "id asc",
+    ].join(", ");
+    const got = await pageOf<IndexRow>(q, { from: "public.person_index", columns: PERSON_COLUMNS, where, order, page: query.page, pageSize: query.pageSize });
+    return { rows: got.rows.map(toPersonRow), total: got.total, page: got.page };
+  });
+}
+
+/** How many people the firm has, individual clients included: the header shows it. */
+export const peopleCount = cache(async (): Promise<number> =>
+  asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+    return countOf(q, "public.person_index", where);
+  }),
+);
+
+/** How many matters and open tasks the preview lists; the record has the rest. */
+const SUMMARY_LIMIT = 5;
+/** The latest activity the preview shows, after the pinned note. */
+const RECENT_LIMIT = 3;
+
+/** What the preview beside People shows: the top of the person's record, trimmed to fit a side panel. */
+export interface PersonSummary {
+  person: PersonDetail;
+  client: PersonRecord["client"];
+  /** One row per matter and role, as on the record. */
+  matters: PersonMatter[];
+  matterCount: number;
+  upcoming: TaskItem[];
+  upcomingCount: number;
+  /** The pinned note first, then the latest activity. */
+  recent: TimelineItem[];
+  /** When it was read, and the firm's time zone: "Due today" and every time are read against these. */
+  asOf: string;
+  timeZone: string;
+  /** For Note, Log call and Task in the preview. */
+  choices: LogChoices;
+}
+
+/** The preview's summary of a person, or null when the reader can't see them or they were deleted. */
+export async function getPersonSummary(id: string): Promise<PersonSummary | null> {
+  const [record, viewer, members] = await Promise.all([getPersonRecord(id), getViewer(), firmMembers()]);
+  if (!record || record.deleted) return null;
+  const latest = record.timeline.filter((i) => !(i.kind === "note" && i.pinned)).slice(0, RECENT_LIMIT);
+  return {
+    person: record.person,
+    client: record.client,
+    matters: record.matters.slice(0, SUMMARY_LIMIT),
+    matterCount: record.matters.length,
+    upcoming: record.upcoming.slice(0, SUMMARY_LIMIT),
+    upcomingCount: record.upcoming.length,
+    recent: record.pinned ? [record.pinned, ...latest] : latest,
+    asOf: new Date().toISOString(),
+    timeZone: viewer.firm.timezone,
+    choices: toPersonLogChoices(record, members, viewer.id),
+  };
+}

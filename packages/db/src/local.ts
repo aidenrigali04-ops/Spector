@@ -1,6 +1,5 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
 import type { PGlite, Transaction } from "@electric-sql/pglite";
+import { acquireLock } from "./lock";
 import { applyMigrations } from "./migrate";
 import type { Queryable, SpectorDb } from "./types";
 
@@ -48,46 +47,14 @@ async function loadPGlite() {
   return { PGlite, vector };
 }
 
-/** True when a process with this pid is running (a pid we may not signal is running too). */
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-function heldBy(lockPath: string): number | null {
-  try {
-    const pid = Number.parseInt(readFileSync(lockPath, "utf8").trim(), 10);
-    return Number.isInteger(pid) && pid > 0 ? pid : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Opens (creating if needed) the local Postgres in `dataDir` and applies the migrations in `migrationsDir`.
  * PGlite is one process: `<dataDir>.lock` holds the opener's pid, and a second opener is refused while
- * that process is alive (in this process too). A lock left by a process that has gone is replaced.
+ * that process is alive (in this process too). Taking the lock is one atomic step (see `acquireLock`); a
+ * lock left by a process that has gone is replaced.
  */
 export async function openLocalDb(dataDir: string, migrationsDir: string): Promise<LocalDb> {
-  const lockPath = `${dataDir}.lock`;
-  mkdirSync(dirname(dataDir), { recursive: true });
-  const holder = heldBy(lockPath);
-  if (holder !== null && alive(holder)) {
-    throw new Error(`Another Spector server is using the local database (pid ${holder}). Stop it first.`);
-  }
-  writeFileSync(lockPath, String(process.pid));
-
-  const release = () => {
-    try {
-      if (heldBy(lockPath) === process.pid) unlinkSync(lockPath);
-    } catch {
-      // Already gone.
-    }
-  };
+  const release = acquireLock(`${dataDir}.lock`);
   process.once("exit", release);
 
   let pg: PGlite;

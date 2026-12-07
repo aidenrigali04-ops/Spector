@@ -1,17 +1,21 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Button } from "@/components/ui-classic/button";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import {
+  GENERAL_ANSWER_LABEL,
+  GENERAL_STOPPED_COPY,
+  isGeneralAnswer,
   MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
   TEXT_NOT_CHECKED_COPY,
-  type Answer,
   type AnswerField,
+  type ChatAnswer,
+  type GeneralAnswer,
   type QuoteResult,
   type SourceRef,
 } from "@spector/core";
@@ -63,7 +67,7 @@ function sourceStatus(source: SourceRef, state: SourceState | undefined, final: 
  * might be missing, three shown and the rest under "More (n)"; the next step. Under it, how many sources are
  * being or were checked, and the citator statement once a case was checked. Citations written in the text
  * are marked in place once their result arrives (`mentions`). Frameless: plain text on the page, no card,
- * with quiet labels 24px above each part.
+ * with quiet labels 24px above each part. A general answer is its text, under GENERAL_ANSWER_LABEL.
  */
 export function ChatAnswerCard({
   answer,
@@ -74,7 +78,7 @@ export function ChatAnswerCard({
   interrupted = false,
   onOpenQuote,
 }: {
-  answer: Answer;
+  answer: ChatAnswer;
   /** Each checked source's result, keyed `sourceKey(item, index)`; absent until its event arrives. */
   sources: Record<string, SourceState>;
   /** The checks are over. */
@@ -86,6 +90,9 @@ export function ChatAnswerCard({
   /** Opens the Document tab at a quoted passage. Without it, the tab opens. */
   onOpenQuote?: (quote: string) => void;
 }) {
+  if (isGeneralAnswer(answer)) {
+    return <GeneralAnswerText answer={answer} final={final} mentions={mentions} textUnchecked={textUnchecked} interrupted={interrupted} />;
+  }
   // Three reasons at most (core's `normalizeAnswer` caps them; a stored or streamed answer is held to it here too).
   const why = answer.why.slice(0, MAX_ANSWER_ITEMS);
   const items = [
@@ -150,6 +157,51 @@ export function ChatAnswerCard({
           {final && results > 0 ? <p>{plural(results, "source", "sources")} checked</p> : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
           {final && caseChecked ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A general answer (chat phase 1, minimum wiring): the label, then the text as written (shown as it streams),
+ * each citation in it marked with its status once its check arrives. The checks' foot as for any answer.
+ */
+function GeneralAnswerText({
+  answer,
+  final,
+  mentions,
+  textUnchecked,
+  interrupted,
+}: {
+  answer: GeneralAnswer;
+  final: boolean;
+  mentions: Mention[];
+  textUnchecked: boolean;
+  interrupted: boolean;
+}) {
+  const citations = answer.citations.length;
+  return (
+    <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
+      {/* Every general answer carries the label, whatever its flag says. */}
+      <p data-testid="general-label" className="text-caption font-medium text-muted-foreground">
+        {GENERAL_ANSWER_LABEL}
+      </p>
+      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-body">
+        {marked(answer.text, mentions.filter((m) => m.field === "text"), final)}
+      </div>
+      {interrupted ? (
+        // Stopped before it finished (while written, or while checked): none of it counts as checked.
+        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-small text-muted-foreground">
+          <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
+          <span>{GENERAL_STOPPED_COPY}</span>
+        </div>
+      ) : null}
+      {!interrupted && (citations > 0 || textUnchecked) ? (
+        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-caption text-muted-foreground">
+          {!final && citations > 0 ? <p>Checking {plural(citations, "citation", "citations")}</p> : null}
+          {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
+          {final && mentions.length > 0 ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
         </div>
       ) : null}
     </div>

@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import { notFound, unstable_rethrow } from "next/navigation";
+import { Suspense } from "react";
+import { MatterRecordView } from "@/components/crm/matter-record";
+import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
+import { clientFacets } from "@/server/crm/clients";
+import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
+import { firmMembers, type Member } from "@/server/crm/members";
+import { getViewer } from "@/server/viewer";
+
+/*
+ * A matter's number and name title the tab from the record itself (see Identity), not from here:
+ * metadata is replaced on every refresh, so each save would blank the tab for a moment.
+ */
+export async function generateMetadata({ params }: PageProps<"/matters/[id]">): Promise<Metadata> {
+  const { id } = await params;
+  try {
+    const record = await getMatterRecord(id);
+    return { title: record ? null : "Matter not available" };
+  } catch (error) {
+    unstable_rethrow(error);
+    return { title: "Matter" };
+  }
+}
+
+/** A matter's record. The frame is the same for every matter, so its shape shows at once. */
+export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
+  return (
+    <Suspense fallback={<RecordSkeleton tabs={2} />}>
+      <MatterRecordLoader params={params} />
+    </Suspense>
+  );
+}
+
+async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
+  const { id } = await params;
+  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>];
+  try {
+    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets()]);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Couldn't load a matter's record:", error);
+    return <RecordLoadError what="matter" />;
+  }
+  const [record, viewer, members, facets] = loaded;
+  if (!record) notFound();
+  // The practice areas the firm uses, and those with a pipeline of their own.
+  const practices = [...new Set([...facets.practices, ...record.practiceAreas])].sort((a, b) => a.localeCompare(b));
+  return (
+    <MatterRecordView
+      record={record}
+      members={members}
+      choices={{ attorneys: facets.attorneys, practices }}
+      logChoices={{
+        matters: [],
+        people: record.people,
+        members: members.map((m) => ({ id: m.id, name: m.name })),
+        viewerId: viewer.id,
+      }}
+      now={new Date().toISOString()}
+      timeZone={viewer.firm.timezone}
+    />
+  );
+}

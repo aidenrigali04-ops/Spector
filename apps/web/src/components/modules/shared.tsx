@@ -1,9 +1,9 @@
 import { PageBody, PageIntro } from "@/components/shell/page-body";
-import { Badge } from "@/components/ui/badge";
-import { Button, type ButtonProps } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { pillClasses } from "@/components/ui/chip-classes";
-import { Input, type InputProps } from "@/components/ui/input";
+import { Badge } from "@/components/ui-classic/badge";
+import { Button, type ButtonProps } from "@/components/ui-classic/button";
+import { Card } from "@/components/ui-classic/card";
+import { pillClasses } from "@/components/ui-classic/chip-classes";
+import { Input, type InputProps } from "@/components/ui-classic/input";
 import { cn } from "@/lib/cn";
 import { ArrowUpRight, Check, Info, MoveHorizontal, Search, type LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";

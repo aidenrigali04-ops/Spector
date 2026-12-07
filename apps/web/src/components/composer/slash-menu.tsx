@@ -1,6 +1,6 @@
 "use client";
 
-import { MENU_ROW, MENU_SURFACE } from "@/components/ui/menu";
+import { MENU_ROW, MENU_SURFACE } from "@/components/ui-classic/menu";
 import { cn } from "@/lib/cn";
 import type { SlashCommand } from "@/lib/composer-state";
 

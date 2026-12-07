@@ -30,8 +30,40 @@ export const Answer = z.object({
 });
 export type Answer = z.infer<typeof Answer>;
 
-export const Intent = z.enum(["cite_check", "document_question", "case_law_question", "app_question", "out_of_scope"]);
+/**
+ * What the router decided a message is. `general`: answered from general knowledge as free text (writing,
+ * explaining, brainstorming, small talk). `out_of_scope`: a request Spector refuses for safety, nothing else.
+ */
+export const Intent = z.enum(["cite_check", "document_question", "case_law_question", "app_question", "general", "out_of_scope"]);
 export type Intent = z.infer<typeof Intent>;
+
+/** A quotation in a general answer (quotation marks of any style, or a blockquote), compared in code with what the member gave Spector. */
+export const QuotedPassage = z.object({ text: z.string(), found: z.boolean() });
+export type QuotedPassage = z.infer<typeof QuotedPassage>;
+
+/**
+ * A free-text answer (markdown) from general knowledge. `general` shows GENERAL_ANSWER_LABEL with it.
+ * `citations`: the citations the finder found in `text`, each checked like any other (its `mention` events).
+ * `quotes`: its quotations; one not found in the member's own words (their message, earlier messages and
+ * notes) is marked in `text` with UNVERIFIED_QUOTE_MARK, never silently kept. A general answer never sees a
+ * document: a message sent with one is answered on the document path.
+ */
+export const GeneralAnswer = z.object({
+  kind: z.literal("general"),
+  text: z.string(),
+  general: z.boolean(),
+  citations: z.array(z.string()),
+  quotes: z.array(QuotedPassage),
+});
+export type GeneralAnswer = z.infer<typeof GeneralAnswer>;
+
+/** Any answer a chat turn gives: the fixed-order `Answer`, or a `GeneralAnswer`. Stored answers without `kind` are `Answer`. */
+export const ChatAnswer = z.union([GeneralAnswer, Answer]);
+export type ChatAnswer = z.infer<typeof ChatAnswer>;
+
+export function isGeneralAnswer(a: ChatAnswer): a is GeneralAnswer {
+  return "kind" in a && a.kind === "general";
+}
 
 /** The most reasons and the most missing items an answer shows. */
 export const MAX_ANSWER_ITEMS = 3;
@@ -75,8 +107,8 @@ export function normalizeAnswer(a: Answer): Answer {
  */
 export type QuoteResult = "exact" | "exact_with_alterations" | "mismatch" | "not_found";
 
-/** A text field of an answer. `index` is null for `bottomLine` and `nextStep`. */
-export type AnswerField = "bottomLine" | "why" | "missing" | "nextStep";
+/** A text field of an answer. `index` is null for `bottomLine`, `nextStep` and a general answer's `text`. */
+export type AnswerField = "bottomLine" | "why" | "missing" | "nextStep" | "text";
 
 /** The kinds of fact on a matter's fact sheet, in the order the "Type" select lists them. */
 export const FACT_KINDS = ["party", "court", "jurisdiction", "key_date", "position", "other"] as const;
@@ -104,7 +136,12 @@ export type ChatEvent =
   | { type: "routed"; intent: Intent }
   | { type: "clarify"; question: string }
   | { type: "start_check" }
-  | { type: "answer"; messageId: string; answer: Answer }
+  /**
+   * Part of a general answer's text, as it is written. `reset`: drop what arrived before this part (the
+   * answer was started again). The `answer` event that follows holds the whole text and replaces the parts.
+   */
+  | { type: "text_delta"; text: string; reset?: boolean }
+  | { type: "answer"; messageId: string; answer: ChatAnswer }
   | {
       type: "source";
       item: "why" | "missing";
@@ -131,8 +168,17 @@ export type ChatEvent =
   | { type: "error"; message: string };
 
 export const NOT_IN_RECORD_COPY = "Not from the record";
-export const OUT_OF_SCOPE_COPY =
-  "Spector answers questions about your documents, your matters and case law. This one is outside that.";
+/** The reply to a request Spector refuses for safety (the only out-of-scope requests). */
+export const OUT_OF_SCOPE_COPY = "Spector can't help with this request.";
+/** Shown with every general answer. */
+export const GENERAL_ANSWER_LABEL = "General answer, not checked against sources";
+/** Written after a general answer's quotation that the member's own words don't hold. */
+export const UNVERIFIED_QUOTE_MARK = "[quote not checked]";
+/**
+ * Under a general answer that stopped before it finished (Stop, or a failure while it was written or checked):
+ * what arrived stays on screen, and none of it counts as checked.
+ */
+export const GENERAL_STOPPED_COPY = "Stopped before it finished. Not checked.";
 export const ASK_JURISDICTION_COPY = "Which court or state is this for?";
 export const TEXT_NOT_CHECKED_COPY = "Citations in this answer's text were not checked.";
 export const ASK_DOCUMENT_COPY = "Which document? Add it with + or paste it.";

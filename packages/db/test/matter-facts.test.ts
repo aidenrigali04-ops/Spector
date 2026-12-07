@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addFact,
@@ -11,7 +10,7 @@ import {
   updateFact,
   type SpectorDb,
 } from "../src";
-import { asUser, createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { asUser, createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * C5: the matter fact sheet. A fact follows its matter's wall: Priya, walled off from Ridgeway, can't read,
@@ -27,7 +26,7 @@ const ridgeway = SEED.matters.ridgewayAcquisition;
 const dispute = SEED.matters.contractDispute;
 const MISSING = "0badc0de-0000-4000-8000-000000000000";
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 let ridgewayFact: string;
 let disputeFact: string;

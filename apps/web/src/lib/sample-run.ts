@@ -108,7 +108,7 @@ const CITATIONS: SampleCitation[] = [
 
 function buildInputs(): RunEventInput[] {
   const inputs: RunEventInput[] = [
-    { type: "run_started", task: "Sample brief: 5 citations" },
+    { type: "run_started", task: "Sample brief: 5 citations", spectorModel: "auto" },
     { type: "step_started", step: "verify" },
   ];
   for (const c of CITATIONS) inputs.push({ type: "citation_extracted", citationId: c.id, rawText: c.rawText });

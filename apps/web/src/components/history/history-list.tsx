@@ -3,11 +3,11 @@
 import { DeleteCheck } from "@/components/history/delete-check";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { NewCheckLink } from "@/components/shell/page-frame";
-import { Card } from "@/components/ui/card";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Card } from "@/components/ui-classic/card";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { cn } from "@/lib/cn";
-import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui-classic/button";
+import { Skeleton } from "@/components/ui-classic/skeleton";
 import { countsLine, type CheckRecord } from "@/lib/check-record";
 import { filedToLine } from "@/lib/check-filing";
 import { fetchChecks, LOAD_FAILED_COPY } from "@/lib/use-recent-checks";

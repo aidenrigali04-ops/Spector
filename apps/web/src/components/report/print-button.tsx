@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { Printer } from "lucide-react";
 
 /** "Print or save as PDF" on the report: the browser's print dialog, which also saves a PDF. Not in print. */

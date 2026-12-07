@@ -60,7 +60,7 @@ const { AccessLabel } = await import("./access-label");
 const { ClientList } = await import("./client-list");
 const { ClientForm } = await import("./client-form");
 const { ClientsScreen, ClientScreen, NewClientScreen, ClientsLoading, ClientLoading, ClientNotFound } = await import("./client-screens");
-const { createClientAction } = await import("@/app/clients/actions");
+const { createClientAction } = await import("@/app/(classic)/clients/actions");
 
 beforeEach(() => {
   me = DANA;

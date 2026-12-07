@@ -5,7 +5,8 @@ import type { CheckState, RunMode, StatusCounts } from "@spector/core";
 import { checkRunExists, importLocalCheckRuns, SEED, type Actor, type SpectorDb } from "@spector/db";
 import { MAX_LIST_LIMIT, type CheckRecord } from "@/lib/check-record";
 import { checkStoreAllowed } from "@/lib/checks-server";
-import { localDbFromEnv } from "@/lib/local-db";
+import { firmDbFromEnv } from "@/lib/db";
+import { hostedDbAsked } from "@/lib/env";
 import { isVisitorOwnerId } from "./owner";
 import { pgCheckStore } from "./pg";
 import { sqliteCheckStore } from "./sqlite";
@@ -123,17 +124,20 @@ export function checkStoreFromEnv(env: Env, cwd: string = process.cwd()): CheckS
 
 /**
  * The store for whoever is asking (F6, with the owner's 2026-12-06 decision that checks are free):
- * - a signed-in member, with the local firm database on: the firm database (`pgCheckStore`), behind
- *   `can_read_run`. The first time, the old local history is imported into the firm (`importLocalChecks`);
+ * - a signed-in member, with a firm database on (`firmDbFromEnv`: the hosted one when SPECTOR_DATABASE_URL is
+ *   set, else the local one): the firm database (`pgCheckStore`), behind `can_read_run`. With the local one, the
+ *   first time, the old local history is imported into the firm (`importLocalChecks`);
  * - anyone else (a visitor, or the firm database off): `checkStoreFromEnv(env)`, exactly as before.
- * Null where there is no store (a production deployment, Vercel). Throws when the firm database can't open.
+ * Null where there is no store for them (a visitor, or anyone with the firm database off, in a production
+ * deployment or on Vercel). Throws when the firm database can't open.
  */
 export async function checkStoreFor(env: Env, member: Actor | null, cwd: string = process.cwd()): Promise<CheckStore | null> {
   if (member) {
-    const db = await localDbFromEnv(env, cwd);
+    const db = await firmDbFromEnv(env, cwd);
     if (db) {
-      // The local history belongs to the one local firm (the seed's); a member of any other firm never takes it.
-      if (member.firmId === SEED.firmId) await importLocalChecks(env, db, member.firmId, cwd);
+      // The local history belongs to the one local firm (the seed's): never imported into a hosted firm, and a
+      // member of any other firm never takes it.
+      if (!hostedDbAsked(env) && member.firmId === SEED.firmId) await importLocalChecks(env, db, member.firmId, cwd);
       return pgCheckStore(db, member);
     }
   }
@@ -144,7 +148,7 @@ const serverStores = new WeakMap<SpectorDb, CheckStore>();
 
 /** The firm database's store as the server (any owner's checks), for the retention purge only. Null when it is off. */
 export async function serverCheckStore(env: Env, cwd: string = process.cwd()): Promise<CheckStore | null> {
-  const db = await localDbFromEnv(env, cwd);
+  const db = await firmDbFromEnv(env, cwd);
   if (!db) return null;
   let store = serverStores.get(db);
   if (!store) {
@@ -215,7 +219,7 @@ export async function moveVisitorChecks(from: CheckStore, to: CheckStore, visito
 export async function firmOwnsRun(env: Env, cwd: string = process.cwd()): Promise<((id: string) => Promise<boolean>) | undefined> {
   let db: SpectorDb | null;
   try {
-    db = await localDbFromEnv(env, cwd);
+    db = await firmDbFromEnv(env, cwd);
   } catch {
     // Can't tell: refuse. The local delete answers 503 and the purge keeps the row for its next pass, so a
     // run's data is never left on disk with no row pointing at it.

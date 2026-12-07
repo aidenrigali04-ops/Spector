@@ -1,4 +1,4 @@
-import { Chip } from "@/components/ui/chip";
+import { Chip } from "@/components/ui-classic/chip";
 import { CircleCheck, CircleDashed, Clock3, FileText, GitBranch, Plus } from "lucide-react";
 import { OPEN_TEMPLATE, PRACTICE_AREAS, TEMPLATES, type TemplateStatus } from "./sample-data";
 import { EmptyState, InertButton, ListRow, ModuleScreen, PageHeader, Panel, PillGroup, SearchField, StatusTag, type Tone } from "./shared";

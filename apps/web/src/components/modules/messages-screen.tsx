@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { StatusBadge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui-classic/badge";
 import { ArrowUp, FileText, Hash, Lock, MessageSquarePlus, User } from "lucide-react";
 import type { ReactNode } from "react";
 import { CHANNEL_GROUPS, THREAD, type Person } from "./sample-data";

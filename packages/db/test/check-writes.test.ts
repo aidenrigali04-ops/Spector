@@ -1,7 +1,6 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { addCheckRun, checkRunExists, deleteCheckRun, fileCheck, getCheckRun, SEED, settleCheckRun, type SpectorDb } from "../src";
-import { createTestDb, seedTestFirm, testSpectorDb } from "./harness";
+import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * F6 fix round 1: reading a check never grants changing it. Only the member who ran a check updates or
@@ -18,7 +17,7 @@ const lease = SEED.matters.leaseRenewal; // Dana and Priya; Sam can't read it (t
 const MISSING = "0badc0de-0000-4000-8000-000000000000";
 const counts = { Verified: 1, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 const newRun = (runRef: string) => ({ runRef, documentName: `${runRef}.pdf`, pasted: false, mode: "quick" as const, startedAt: "2026-12-06T10:00:00.000Z" });

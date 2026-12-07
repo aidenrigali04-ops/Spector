@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { effectiveTheme, readTheme, setTheme, subscribeTheme } from "@/lib/theme";
 import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";

@@ -1,6 +1,8 @@
 # Spector — Build Plan
 
-Status: draft for approval · Last updated: 2026-12-04
+Status: Phase 0 built, awaiting approval · Last updated: 2026-12-06
+
+**The product plan is the [Spector Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL).** On 2026-12-06 it widened Spector from a cite-check-first launch into a ChatGPT for lawyers that is also the platform a firm runs its clients on, with each module modeled on a product lawyers already know. Its build phases are in §6. Each module's blueprint (layouts, jobs to be done, features, AI, acceptance list) is in that doc's "Module blueprints" tab: read it before starting the module. This file stays the engineering source of truth: architecture, phases and gates. Where an older section below disagrees with §6, §6 wins.
 
 This plan turns the product doc (thesis, solutions, GTM) into an engineering plan. It covers the decisions already made, the stack, the **Spector Brain** (the reasoning and quality system behind every feature), the trust engine, the data model, and the phased build with quality gates.
 
@@ -10,13 +12,15 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 
 | Decision | Choice |
 |---|---|
-| Launch product | Cite Check, shipped first as the free "Is this case real?" checker |
+| Product | A ChatGPT built for lawyers that is also the platform a firm runs its clients on. Cite Check lives on as **Verify** (Phase 2) |
 | Platform | Vercel + Next.js (fixed) |
-| CRM / prospecting | No in-house CRM. A light **Matter** object that syncs with Clio/MyCase (later phase) |
+| Where it runs | **Locally until go-live**: the Supabase CLI stack in Docker, synthetic data only. Hosted Supabase and Vercel come at go-live, by the owner's decision |
+| Clients and matters | **In-house**, modeled on HubSpot (M1). Intake, onboarding and the client portal in Phase 3. Clio/MyCase sync later |
+| Modules | Each opens on its own working surface, modeled on its reference product: Clients and Matters on HubSpot, Calendar on Google Calendar, Messages on Slack, Docs on Google Docs, Agreements on PandaDoc, Meetings on Granola. All share one core (records, access, walls, audit log) and the chat reaches every one |
 | Coverage | **Basic** checks nationwide (every published opinion in CourtListener). **Deep** checks (treatment, statutes, rules, published benchmark) for Federal first, then NY and CA |
 | Badge states | Green · Amber · Red · **Grey ("outside verified coverage")** |
 | Green wording | "Verified · no negative treatment found (as of DATE)". Never "good law" |
-| Model picker | Spector-branded models only (Auto, Lyxe, Fyse, Sylis, Anton 3). Provider names never shown in the product (see §3.8) |
+| Model picker | Spector-branded models only (Auto, Lyxe, Fyse, Sylis, Anton 3), see §3.8. The Product Development Plan moves the chat to modes (Quick, Thorough) rather than model names; Phase 2 settles the picker. Everyday screens never name a provider. The one exception is the AI work log, which names the model behind each run so partners can answer clients and courts about AI use |
 | Interface | Split view: conversation + Manus-style live panel; per-message controls (model, jurisdiction) live in the prompt pill. Full spec in [UI-PLAN.md](UI-PLAN.md) |
 | Kill metric fix | Fabricated citations shown green = **0**. Fake-citation recall ≥ 99.5%. Real covered citations wrongly red ≤ 2% |
 
@@ -36,8 +40,8 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 | Case law | CourtListener API (looked up per citation, cached on first use) → bulk import for Deep-coverage jurisdictions. Caselaw Access Project, GovInfo, eCFR |
 | Editor | Tiptap (canvas, tracked-change suggestions) |
 | Tests | Vitest, Playwright, pytest, plus the eval suite (§3.7) running in CI |
-| Local database | Supabase CLI local stack on Docker (OrbStack or Docker Desktop). CI runs every migration against the real Supabase Postgres image; fast RLS tests run in PGlite |
-| Hosting | Vercel project `spector` (team tradsy), root `apps/web`, Node 24. Secrets are set in Vercel, never in the repo |
+| Local database | Supabase CLI local stack on Docker (Colima here; OrbStack or Docker Desktop work too). The CLI is a dev dependency, so `pnpm db:start` needs no global install. CI runs every migration against the real Supabase Postgres image; fast RLS tests run in PGlite |
+| Hosting | Vercel project `spector` (team tradsy), root `apps/web`, Node 24. `main` deploys to production, so until go-live work stays on branches. Secrets are set in Vercel, never in the repo |
 | Abuse protection | Vercel BotID + rate limits on the free checker |
 | Billing | Stripe with .edu verification (later) |
 
@@ -244,23 +248,47 @@ Workspace (Personal | Org)
      └─ RunEvent log (typed, append-only, replayable)
 ```
 
+Phase 0 added the firm layer (migrations `20261206000100_firm_roles` and `20261206000200_firm_groundwork`): an org workspace is a firm, with members in six roles (owner, admin, attorney, paralegal, staff, billing), `clients`, `matters`, a synthetic `mailboxes` → `mail_threads` → `mail_messages` mailbox whose threads are filed to a client or matter, and two append-only logs: `audit_events` (sensitive changes, sign-ins, AI runs) and `ai_runs` (every AI call with tokens, cost and whether it ran live or replayed). Each module phase extends this core rather than starting its own.
+
 Row-level security from the first migration, with tests for it. Personal and org data never mix.
 
 ---
 
 ## 6. Phases and gates
 
-### Phase 0: Foundations (week 1)
-Monorepo, CI, Supabase schema + RLS tests, model clients (Claude + Gemini) behind one `packages/brain` interface, the Spector model profile registry (§3.8, server-only), RunEvent log, eval runner skeleton, design tokens.
-**Gate:** CI runs lint, types, tests, and an eval smoke test.
+Nine phases plus a parallel site track, in order (from the Product Development Plan). Each ends with a demo, a passed acceptance list and the owner's approval before the next starts, and each starts with a task-by-task plan in `docs/phases/`. Sizes are relative to Phase 0.
 
-**Status (2026-12-04): built.** Monorepo, CI, schema + RLS (16 tests, run in PGlite since Docker isn't installed locally), Brain foundations (constitution, Spector model profiles, Claude + Gemini providers, evidence ledger, ledger guards, sycophancy lint, identity scrubbing, proposition-support calibration, RunEvent emitter: 34 tests), badge rules (14 tests), verify service (eyecite extraction + exact quote matching: 14 tests), eval schema, metrics, gates and 24 seed cases, and the web shell with trust badges and `/api/health`.
-Pending: Supabase cloud project (adds ~$10/month to the existing Pro org; awaiting approval), API keys in Vercel, verify-service deployment.
+| Phase | What you can do at the end | Size |
+|---|---|---|
+| **0. Groundwork** | Sign in at a fictional firm, see the app shell and run one AI call. Find it in the AI work log with its cost | M |
+| **M1. Clients and matters (HubSpot)** | Work a 150-client firm in a HubSpot-style index, record and board: save and share a filtered view, import a CSV that catches its duplicates, and log a call from rough notes | XL |
+| **M2. Calendar (Google Calendar)** | Open a week grid that looks like Google Calendar, even for a new firm; create, drag and resize events by mouse and keyboard; turn a scheduling order into approved deadlines | L |
+| **M3. Messages (Slack)** | Chat in real time in a matter's channel from two browsers, reply in threads, and ask @Spector to summarize a 30-reply thread | L |
+| **M4. Docs (Google Docs)** | Start a contract from a template or with Draft with AI, comment and suggest, accept the changes, and restore a named version | XL |
+| **1. Firm setup, access and documents** | Set up a firm with its brand kit, invite a team, create clients and matters, and search 20 uploaded documents. A walled colleague sees nothing, not even in search | L |
+| **2. Chat, preview and Verify** | Name a client in the composer and get cited answers, with documents opening in the preview. Upload a brief with planted fake citations and see each one flagged | XL |
+| **3. CRM, client onboarding and portal** | A web inquiry books a consultation, becomes a lead and clears conflicts; the client signs an engagement letter on a phone in the firm's brand, pays a retainer through the fake provider, and the matter opens | XL |
+| **4. Docs and templates** | Two browsers co-edit a contract, and the redlined file opens in Word with the same tracked changes. A firm's Word letter becomes a template with merge fields | XL |
+| **5. Agents and review tables** | Start a research memo and walk away; it finishes with every citation verified. Build a 50-document review table and export it to Excel | L |
+| **6. Agreements, invoicing and calendar** | Bulk-send fee agreements with reminders; turn a week of logged work into an approved invoice and take a test payment; see every matter deadline on the firm calendar | XL |
+| **7. Meetings and messages** | Record a test consultation after consent and get notes, tasks and a time entry on the matter; discuss it in the matter's channel and ask @Spector for a summary | L |
+| **8. Word and Outlook add-ins** | In Word, verify a brief's citations and apply an AI edit as a tracked change | M |
+| **S. Site and SEO engine** (alongside 1 to 3) | Browse the site and all 188 page shells locally, with Lighthouse SEO at 100 | L |
+| **Go-live** (when the owner decides) | Spector runs on the internet for a pilot firm: hosted Supabase, Vercel, a production AI account with zero data retention, a security review, real connectors and payments | M |
+
+M1 to M4 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Spector writes is marked unchecked.
+
+**Done, for every phase:** the acceptance list passes in a demo; unit, database, integration and end-to-end tests are green; AI evaluations meet their targets with results saved; no known security issue is open and walls are tested; the owner approves before the next phase starts.
+
+### Phase 0: Groundwork (built 2026-12-06, awaiting approval)
+Plan and acceptance list: [phases/phase-0-groundwork.md](phases/phase-0-groundwork.md). The local stack, design system, app shell, email-code and authenticator sign-in, the Hale & Ortiz LLP seed with a synthetic mailbox, the audit log, the AI gateway with its work log, and the test setup (database, unit and Playwright end-to-end with axe accessibility checks).
+
+Built earlier and carried forward: the monorepo and CI, the foundation schema with RLS, the Brain core and the cite-check engine (the earlier plan's Phase 1, PR #4), the verify service and the eval runner. Phase 2 puts the cite-check engine in front of people as Verify.
 
 ### Brain improvement runs ("environment tests")
 Spector does not fine-tune a model. The Brain improves by **eval-driven iteration**: change one thing (a prompt, a role's model or effort, a pipeline rule), re-run the evals, keep it only if the scores go up and no gate regresses.
-- **When:** start in **Phase 1, week 3**, once three things exist: (1) the cite-check pipeline runs end to end, (2) CourtListener lookups work, (3) attorneys have reviewed the first ~100 benchmark cases. Running earlier optimizes against unreviewed labels, which teaches the Brain the wrong lessons.
-- **Where:** a separate git worktree / branch per experiment, run in isolated sandboxes (Vercel Sandbox), so experiments never touch `main`. Results are written to `packages/evals/reports/`.
+- **When:** once Verify runs end to end on reviewed benchmark cases (Phase 2). Running earlier optimizes against unreviewed labels, which teaches the Brain the wrong lessons.
+- **Where:** a separate git worktree / branch per experiment, so experiments never touch `main`. Results are written to `packages/evals/reports/`.
 - **Rules:** a held-out test split is scored every round but never tuned on. A change ships only through a normal PR with its eval report attached.
 
 ### Phase 1: Brain core + Cite Check engine (weeks 1–4)
@@ -286,11 +314,13 @@ Research & Drafting with firm style, Verify Before Filing (full report + certifi
 ### Later
 Voice, Outlook, argument maps / citation graph view, deck export, e-signature integration, Spector API, Agent mode.
 
+With billing: plans sold as checks per month, applied automatically from Stripe, and a usage screen that shows usage only (no dollars). See [docs/superpowers/specs/2026-12-07-plan-usage-design.md](superpowers/specs/2026-12-07-plan-usage-design.md).
+
 ---
 
 ## 7. Open items
 
-1. Supabase cloud project: approve the ~$10/month compute add-on in the Pro org, then apply the migration and generate types.
-2. API keys: added by the team in Vercel (Anthropic, Gemini + auditor model id, CourtListener, verify-service key).
-3. Budget for expert labelers (law students + 1–2 attorneys) starting in Phase 1 (revisit).
-4. Install Docker locally (OrbStack recommended on Mac) to run the full Supabase stack with `pnpm db:start`.
+1. Go-live infrastructure (hosted Supabase, Vercel environment, production AI account with zero data retention): when the owner decides.
+2. Claude for development: `ant auth login` on this Mac, or `ANTHROPIC_API_KEY` in `apps/web/.env.local`. Without either, AI calls replay recordings at no charge.
+3. Budget for expert labelers (law students + 1–2 attorneys) before Verify's benchmark is reviewed (revisit).
+4. Profile and Security settings (Phase 0 task C.2) move to Phase 1, with invitations and roles.

@@ -1,42 +1,51 @@
 "use client";
 
-import { cn } from "@/lib/cn";
-import { Tabs as TabsPrimitive } from "radix-ui";
-import type { ComponentProps } from "react";
-import { FOCUS_RING } from "./scope";
+import { clsx } from "clsx";
+import { Tabs as RadixTabs } from "radix-ui";
 
-/** Tabs. Arrow keys move between tabs; the selected one shows its panel. */
-export function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>) {
-  return <TabsPrimitive.Root className={cn("flex flex-col gap-3", className)} {...props} />;
-}
-
-/** The row of tabs. Give it an aria-label when no heading names it. */
-export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
+/**
+ * Tabs switch between views of one record (Overview, Matters, Activity). The current tab is
+ * underlined in blue; counts sit beside the label in muted figures.
+ */
+export function Tabs<T extends string>({
+  value,
+  onValueChange,
+  tabs,
+  children,
+  className,
+  "aria-label": ariaLabel,
+}: {
+  value: T;
+  onValueChange: (value: T) => void;
+  tabs: Array<{ value: T; label: React.ReactNode; count?: number }>;
+  children?: React.ReactNode;
+  className?: string;
+  "aria-label"?: string;
+}) {
   return (
-    <TabsPrimitive.List
-      className={cn("inline-flex w-fit items-center gap-1 rounded-control bg-muted p-1", className)}
-      {...props}
-    />
+    <RadixTabs.Root value={value} onValueChange={(v) => onValueChange(v as T)} className={className}>
+      <RadixTabs.List aria-label={ariaLabel} className="flex items-center gap-5 border-b border-line">
+        {tabs.map((t) => (
+          <RadixTabs.Trigger
+            key={t.value}
+            value={t.value}
+            className={clsx(
+              "relative -mb-px inline-flex h-9 items-center gap-1.5 border-b-2 border-transparent text-sm font-medium text-muted transition-colors duration-[var(--dur-fast)] outline-offset-0 hover:text-ink",
+              "data-[state=active]:border-cta data-[state=active]:text-ink",
+            )}
+          >
+            {t.label}
+            {t.count !== undefined ? <span className="text-xs text-muted tabular-nums">{t.count}</span> : null}
+          </RadixTabs.Trigger>
+        ))}
+      </RadixTabs.List>
+      {children}
+    </RadixTabs.Root>
   );
 }
 
-export function TabsTrigger({ className, ...props }: ComponentProps<typeof TabsPrimitive.Trigger>) {
-  return (
-    <TabsPrimitive.Trigger
-      className={cn(
-        "tap-target inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-[7px] px-3 text-sm font-medium whitespace-nowrap",
-        "text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
-        "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-[0_0_0_1px_var(--border)]",
-        // Forced-colours mode drops the card fill and the shadow; an outline keeps the selected tab visible.
-        "forced-colors:data-[state=active]:outline-2 forced-colors:data-[state=active]:outline-solid forced-colors:data-[state=active]:outline-[Highlight]",
-        FOCUS_RING,
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export function TabsContent({ className, ...props }: ComponentProps<typeof TabsPrimitive.Content>) {
-  return <TabsPrimitive.Content className={cn("rounded-control", FOCUS_RING, className)} {...props} />;
-}
+export const TabPanel = ({ value, className, children }: { value: string; className?: string; children: React.ReactNode }) => (
+  <RadixTabs.Content value={value} className={clsx("outline-none", className)}>
+    {children}
+  </RadixTabs.Content>
+);

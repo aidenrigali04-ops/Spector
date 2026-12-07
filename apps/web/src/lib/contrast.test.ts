@@ -28,7 +28,7 @@ describe("contrastRatio", () => {
   });
 });
 
-const css = readFileSync(fileURLToPath(new URL("../app/globals.css", import.meta.url)), "utf8");
+const css = readFileSync(fileURLToPath(new URL("../app/(classic)/classic.css", import.meta.url)), "utf8");
 const tokens = parseDesignTokens(css);
 
 /** Text pairs: [text token, background token]. WCAG 2.2 AA body text needs 4.5:1. */

@@ -1,8 +1,8 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { Button } from "@/components/ui-classic/button";
+import { Card } from "@/components/ui-classic/card";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { buildTimeline, clockText, durationText, runStartedAt, runTotalMs, stepsSummary, type TimelineStep } from "@/lib/run-timeline";

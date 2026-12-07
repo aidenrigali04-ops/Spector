@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { DiskCache, getCapVolume, LayeredCache, MemoryCache } from "@spector/sources";
 import type { RunContext } from "@/workflows/orchestrate";
 
 const statuses = new Map<string, string | Error>();
@@ -11,7 +15,7 @@ vi.mock("workflow/api", () => ({
   }),
 }));
 
-const { citeCheckDeps, fixtureDelayMs, runStopped } = await import("./checks-deps");
+const { citeCheckDeps, createLiveSourceCache, fixtureDelayMs, runStopped } = await import("./checks-deps");
 
 const ctx = { runId: "wrun_1", spectorModel: "auto", maxCitations: 10, treatmentWaitCapSeconds: 0, today: "2026-12-06" } as unknown as RunContext;
 const FIXTURE = { SPECTOR_FIXTURE_MODE: "true", SPECTOR_VERIFY_URL: "http://127.0.0.1:8787" };
@@ -109,5 +113,74 @@ describe("a stopped check starts no new work", () => {
       expect(await deps.stopped!()).toBe(false);
     }
     log.mockRestore();
+  });
+});
+
+describe("the source cache", () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "spector-checks-deps-"));
+  const cacheDir = join(dataDir, "source-cache");
+  afterEach(() => vi.restoreAllMocks());
+  afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  it("live: one process-wide cache, memory in front of disk under <data dir>/source-cache, reused by every step", async () => {
+    const env = { ...LIVE, SPECTOR_DATA_DIR: dataDir };
+    const a = await citeCheckDeps(ctx, env);
+    const b = await citeCheckDeps(ctx, env);
+    expect(a.sources.cache).toBe(b.sources.cache);
+    expect(a.sources.cache).toBeInstanceOf(LayeredCache);
+    await a.sources.cache.set("cl:test", "kept", 60);
+    expect(readdirSync(cacheDir).length).toBeGreaterThan(0);
+    expect(await new DiskCache(cacheDir).get("cl:test")).toBe("kept");
+  });
+
+  it("live mode remembers CourtListener rate limits; fixture mode does not", async () => {
+    expect((await citeCheckDeps(ctx, { ...LIVE, SPECTOR_DATA_DIR: dataDir })).sources.rememberRateLimits).toBe(true);
+    expect((await citeCheckDeps(ctx, { ...FIXTURE, SPECTOR_DATA_DIR: dataDir })).sources.rememberRateLimits).toBeUndefined();
+  });
+
+  it("a real fixture-mode look-up stays in the step's own cache: the disk cache stays empty and the live cache never sees it", async () => {
+    rmSync(cacheDir, { recursive: true, force: true });
+    const set = vi.spyOn(DiskCache.prototype, "set");
+    const fixture = await citeCheckDeps(ctx, { ...FIXTURE, SPECTOR_DATA_DIR: dataDir });
+    const res = await getCapVolume("U.S.", "309", fixture.sources);
+    expect(res.ok && res.value.length).toBeGreaterThan(0);
+    expect(await fixture.sources.cache.get("cap:vol:us:309")).toBeDefined();
+    expect(set).not.toHaveBeenCalled();
+    expect(existsSync(cacheDir) ? readdirSync(cacheDir) : []).toEqual([]);
+    const live = await citeCheckDeps(ctx, { ...LIVE, SPECTOR_DATA_DIR: dataDir });
+    expect(await live.sources.cache.get("cap:vol:us:309")).toBeUndefined();
+  });
+
+  it("on Vercel or in production there is no durable disk: a bounded memory cache only", async () => {
+    for (const env of [{ VERCEL: "1", SPECTOR_DATA_DIR: dataDir }, { NODE_ENV: "production", SPECTOR_DATA_DIR: dataDir }]) {
+      const cache = createLiveSourceCache(env);
+      expect(cache).toBeInstanceOf(MemoryCache);
+      for (let i = 0; i < 2001; i++) await cache.set(`k${i}`, i);
+      expect(await cache.get("k0")).toBeUndefined();
+      expect(await cache.get("k2000")).toBe(2000);
+      await cache.set("huge", "x".repeat(65 * 1024 * 1024)); // over the ~64 MB budget: skipped
+      expect(await cache.get("huge")).toBeUndefined();
+      expect(await cache.get("k2000")).toBe(2000);
+    }
+  });
+
+  it("fixture mode keeps a fresh memory cache per step and never touches the live or disk cache", async () => {
+    rmSync(cacheDir, { recursive: true, force: true });
+    const touched = (["get", "getEntry", "set", "prune"] as const).map((m) => vi.spyOn(DiskCache.prototype, m));
+    const env = { ...FIXTURE, SPECTOR_DATA_DIR: dataDir };
+    const a = await citeCheckDeps(ctx, env);
+    const b = await citeCheckDeps(ctx, env);
+    expect(a.sources.cache).toBeInstanceOf(MemoryCache);
+    expect(a.sources.cache).not.toBe(b.sources.cache);
+    await a.sources.cache.set("cl:recorded", "fixture answer", 60);
+    expect(await b.sources.cache.get("cl:recorded")).toBeUndefined();
+    const live = await citeCheckDeps(ctx, { ...LIVE, SPECTOR_DATA_DIR: dataDir });
+    expect(live.sources.cache).not.toBe(a.sources.cache);
+    expect(await live.sources.cache.get("cl:recorded")).toBeUndefined();
+    touched.forEach((spy) => spy.mockClear());
+    await a.sources.cache.set("cl:recorded-2", "fixture answer", 60);
+    await a.sources.cache.get("cl:recorded-2");
+    for (const spy of touched) expect(spy).not.toHaveBeenCalled();
+    expect(existsSync(cacheDir)).toBe(false);
   });
 });

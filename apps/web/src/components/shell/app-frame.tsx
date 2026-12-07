@@ -1,8 +1,8 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui/dialog";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui-classic/button";
+import { Sheet, SheetClose, SheetContent, SheetTitle } from "@/components/ui-classic/dialog";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { RECENT_LIMIT, useRecentChecks } from "@/lib/use-recent-checks";
@@ -10,7 +10,7 @@ import { useRecentChats } from "@/lib/use-recent-chats";
 import { Menu, PanelRight, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { PREVIEW_FOCUS_SELECTOR, PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./preview-panel";
+import { PREVIEW_FOCUS_SELECTOR, PREVIEW_TITLE_SELECTOR, PreviewPanel, type PreviewContent } from "./check-preview-panel";
 import { PreviewContext, type PreviewState } from "./preview-state";
 import { clampWidth, ResizeHandle } from "./resize-handle";
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_KEY, SIDEBAR_WIDTH } from "./layout-constants";

@@ -1,6 +1,6 @@
 "use client";
 
-import { Chip } from "@/components/ui/chip";
+import { Chip } from "@/components/ui-classic/chip";
 import type { ComposerChip } from "@/lib/composer-state";
 import { Briefcase, ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";

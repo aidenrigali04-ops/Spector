@@ -1,0 +1,71 @@
+import "server-only";
+import { cache } from "react";
+import { firmDbFromEnv } from "@/lib/db";
+import { requireMember } from "@/lib/member";
+
+export type FirmRole = "owner" | "admin" | "member" | "attorney" | "paralegal" | "staff" | "billing";
+
+/** The signed-in person and the firm they're working in: what every signed-in screen may show. */
+export interface Viewer {
+  id: string;
+  name: string;
+  email: string;
+  title: string | null;
+  firm: { id: string; name: string; timezone: string };
+  role: FirmRole;
+  /** The role as the screen says it: Owner, Attorney… */
+  roleLabel: string;
+  /** Their other workspaces, for the switcher. */
+  otherWorkspaces: { id: string; name: string }[];
+}
+
+/** What each firm role is called on screen. */
+export const ROLE_LABELS: Record<FirmRole, string> = {
+  owner: "Owner",
+  admin: "Admin",
+  member: "Member",
+  attorney: "Attorney",
+  paralegal: "Paralegal",
+  staff: "Staff",
+  billing: "Billing",
+};
+
+/** Owners and admins run the firm's settings and read its whole audit log. */
+export const administers = (role: FirmRole) => role === "owner" || role === "admin";
+
+/**
+ * The signed-in person at their firm (the app's sign-in: email, password and an emailed code; or "Sign in as" in
+ * local development). Anyone else goes to sign-in. One read per request, however many components ask.
+ */
+export const getViewer = cache(async (): Promise<Viewer> => {
+  const member = await requireMember();
+  const db = await firmDbFromEnv();
+  if (!db) throw new Error("There is no firm database (set SPECTOR_DATABASE_URL).");
+  const { title, timezone, others } = await db.asMember(member.userId, async (q) => {
+    const me = await q.query<{ title: string | null; timezone: string }>(
+      `select p.title, w.timezone
+       from public.workspaces w left join public.profiles p on p.id = $1
+       where w.id = $2`,
+      [member.userId, member.firmId],
+    );
+    const ws = await q.query<{ id: string; name: string; kind: string }>(
+      `select w.id, w.name, w.kind::text as kind
+       from public.workspace_members m join public.workspaces w on w.id = m.workspace_id
+       where m.user_id = $1 and w.id <> $2
+       order by m.created_at`,
+      [member.userId, member.firmId],
+    );
+    return { title: me.rows[0]?.title ?? null, timezone: me.rows[0]?.timezone ?? "America/New_York", others: ws.rows };
+  });
+  const role = member.role as FirmRole;
+  return {
+    id: member.userId,
+    name: member.name || member.email,
+    email: member.email,
+    title,
+    firm: { id: member.firmId, name: member.firmName, timezone },
+    role,
+    roleLabel: ROLE_LABELS[role] ?? role,
+    otherWorkspaces: others.map((w) => ({ id: w.id, name: w.kind === "personal" ? "Personal workspace" : w.name })),
+  };
+});

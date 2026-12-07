@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { createMatterAction } from "@/app/matters/actions";
-import { Button } from "@/components/ui/button";
-import { FIELD_CLASSES, Input } from "@/components/ui/input";
+import { createMatterAction } from "@/app/(classic)/matters/actions";
+import { Button } from "@/components/ui-classic/button";
+import { FIELD_CLASSES, Input } from "@/components/ui-classic/input";
 import { cn } from "@/lib/cn";
 import { AccessOptions } from "./access-options";
 import { FieldError, LABEL, type FormState } from "./form-bits";

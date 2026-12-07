@@ -1,7 +1,6 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED, type SpectorDb } from "../src";
-import { asAnon, createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
+import { asAnon, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * Fix round 2: a walled matter's id must fail exactly like a missing one (same SQLSTATE, same message),
@@ -16,7 +15,7 @@ const SAM_ON_DISPUTE = "77a11ed0-0000-4000-8000-0000000000c1";
 const SAM_MESSAGE = "77a11ed0-0000-4000-8000-0000000000d1";
 const PRIYA_CONVO = "77a11ed0-0000-4000-8000-0000000000c2";
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 beforeAll(async () => {

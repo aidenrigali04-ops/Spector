@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": "apps/web",
+      "framework": "nextjs",
+      "installCommand": "cd ../.. && rm -f apps/web/.clean-install-ok && rm -rf node_modules apps/*/node_modules packages/*/node_modules && pnpm install --frozen-lockfile && touch apps/web/.clean-install-ok",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "verify",
+          "format": "url",
+          "env": "SPECTOR_VERIFY_URL"
+        }
+      ]
+    },
+    "verify": {
+      "root": "services/verify",
+      "framework": "fastapi",
+      "entrypoint": "main:app"
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": { "service": "web" } }],
+  "regions": ["pdx1"]
+}

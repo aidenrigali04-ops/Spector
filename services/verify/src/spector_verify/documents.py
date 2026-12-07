@@ -7,15 +7,44 @@ guessing with OCR.
 from __future__ import annotations
 
 import io
-from typing import Literal
+import zipfile
+from collections.abc import Iterable
+from typing import Any, Literal
 
 from docx import Document
+from docx.opc import phys_pkg as _phys_pkg
 from lxml import etree
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
 MAX_UPLOAD_BYTES = 4 * 1024 * 1024
 """Vercel's request body cap is 4.5 MB; leave room for multipart framing."""
+
+# Bomb guards. A real 4 MB brief clears all of these by a wide margin; a hostile file does not.
+MAX_PDF_PAGES = 1000
+"""Court briefs and opinions run to a few hundred pages; beyond this is not a brief."""
+
+MAX_PDF_CHARS = 2_000_000
+"""Matches the text the rest of the service accepts (MAX_TEXT_CHARS in app.py); more is refused."""
+
+MAX_DOCX_ENTRIES = 1000
+"""A Word file is a few dozen parts, a few hundred with many images or styles."""
+
+MAX_DOCX_ENTRY_BYTES = 50 * 1024 * 1024
+"""One non-XML part (an image, say), unpacked. Images are already compressed."""
+
+MAX_DOCX_XML_BYTES = 10 * 1024 * 1024
+"""One XML part, unpacked. These are parsed into memory and walked, so a small upload full of
+repeated paragraphs costs real CPU and RAM (52 MB took over a minute). Word markup is about 5x
+the text it carries, so 10 MiB holds a brief near the 2M-character cap below."""
+
+MAX_DOCX_CHARS = MAX_PDF_CHARS
+"""Same text cap as PDFs, enforced while the paragraphs are read."""
+
+MAX_DOCX_TOTAL_BYTES = 100 * 1024 * 1024
+"""All parts, unpacked. The upload is at most 4 MB, so this allows about 25x expansion."""
+
+_CHUNK = 64 * 1024
 
 NO_TEXT_LAYER = "This PDF has no text layer. Scanned documents aren't supported yet."
 
@@ -80,7 +109,22 @@ def _blank_pages_warning(blank: list[int]) -> str:
 def _pdf_text(data: bytes) -> DocumentText:
     try:
         reader = PdfReader(io.BytesIO(data))
-        page_texts = [(page.extract_text() or "").strip() for page in reader.pages]
+        page_texts: list[str] = []
+        total = 0
+        for n, page in enumerate(reader.pages):
+            # Checked as we go, so a hostile file stops here instead of after the last page.
+            if n >= MAX_PDF_PAGES:
+                raise UnreadableDocument(
+                    f"This PDF has more than {MAX_PDF_PAGES} pages, "
+                    "which is more than we can read."
+                )
+            text = (page.extract_text() or "").strip()
+            total += len(text)
+            if total > MAX_PDF_CHARS:
+                raise UnreadableDocument("This PDF has too much text to read.")
+            page_texts.append(text)
+    except UnreadableDocument:
+        raise
     except Exception as e:
         raise UnreadableDocument("This PDF could not be read.") from e
     text = "\n\n".join(t for t in page_texts if t)
@@ -101,19 +145,36 @@ def _w(tag: str) -> str:
 _SKIPPED_NOTE_TYPES = {"separator", "continuationSeparator", "continuationNotice"}
 
 
+_SKIPPED_SUBTREES = (_w("del"), _w("moveFrom"))
+_FALLBACK_SUFFIX = "}Fallback"
+
+
+def _is_skipped(el: etree._Element) -> bool:
+    tag = el.tag
+    return tag in _SKIPPED_SUBTREES or (
+        isinstance(tag, str) and tag.endswith(_FALLBACK_SUFFIX)
+    )
+
+
 def _paragraph(p: etree._Element) -> tuple[str, list[str]]:
     """Text of one paragraph and the note ids it references, in order.
 
-    Tracked insertions count; tracked deletions and moved-away text do not.
+    Tracked insertions count; tracked deletions and moved-away text do not. One walk of the
+    paragraph's tree that does not enter skipped subtrees, so cost is the element count no
+    matter how deeply the markup nests.
     """
     out: list[str] = []
     refs: list[str] = []
-    for el in p.iter():
-        if any(a.tag in (_w("del"), _w("moveFrom")) for a in el.iterancestors()):
+    # A paragraph that itself sits inside a skipped subtree contributes nothing.
+    if any(_is_skipped(a) for a in p.iterancestors()):
+        return "", refs
+    stack = [p]
+    while stack:
+        el = stack.pop()
+        if _is_skipped(el):
             continue
-        # mc:AlternateContent carries each text box twice (Choice and Fallback).
-        if any(a.tag.endswith("}Fallback") for a in el.iterancestors()):
-            continue
+        # mc:AlternateContent carries each text box twice (Choice and Fallback); _is_skipped
+        # drops the Fallback copy, and w:del / w:moveFrom are tracked deletions.
         if el.tag == _w("t") and el.text:
             out.append(el.text)
         elif el.tag == _w("tab"):
@@ -124,6 +185,7 @@ def _paragraph(p: etree._Element) -> tuple[str, list[str]]:
             ref = el.get(_w("id"))
             if ref is not None:
                 refs.append(f"{'f' if el.tag == _w('footnoteReference') else 'e'}{ref}")
+        stack.extend(reversed(el))
     return "".join(out), refs
 
 
@@ -166,14 +228,93 @@ def _notes(doc: Document, rel_suffix: str, prefix: str, tag: str) -> dict[str, s
     return notes
 
 
+_DOCX_TOO_LARGE = "This Word file is too large to read once unpacked."
+
+
+def _is_xml_part(name: str) -> bool:
+    return name.endswith((".xml", ".rels"))
+
+
+def _entry_cap(name: str) -> int:
+    return MAX_DOCX_XML_BYTES if _is_xml_part(name) else MAX_DOCX_ENTRY_BYTES
+
+
+class _BoundedZipFile(zipfile.ZipFile):
+    """A ZipFile whose reads stop the moment a size cap is passed.
+
+    python-docx reads each part it needs through ZipFile.read, so this enforces the caps on
+    the bytes actually produced (declared sizes can lie), only for parts that are read, in
+    the one decompression the parser does anyway.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._unpacked = 0
+
+    def read(self, name: str | zipfile.ZipInfo, pwd: bytes | None = None) -> bytes:
+        info = name if isinstance(name, zipfile.ZipInfo) else self.getinfo(name)
+        cap = _entry_cap(info.filename)
+        out = bytearray()
+        with self.open(info, "r", pwd) as f:
+            while chunk := f.read(_CHUNK):
+                out += chunk
+                self._unpacked += len(chunk)
+                if len(out) > cap or self._unpacked > MAX_DOCX_TOTAL_BYTES:
+                    raise UnreadableDocument(_DOCX_TOO_LARGE)
+        return bytes(out)
+
+
+# python-docx opens the package with the ZipFile name in its own module; point it at ours.
+_phys_pkg.ZipFile = _BoundedZipFile  # type: ignore[misc]
+
+
+def _check_docx_zip(data: bytes) -> None:
+    """Refuse a zip bomb from the declared sizes, before python-docx unpacks anything."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+            if len(infos) > MAX_DOCX_ENTRIES:
+                raise UnreadableDocument("This Word file has too many parts to read.")
+            if (
+                any(i.file_size > _entry_cap(i.filename) for i in infos)
+                or sum(i.file_size for i in infos) > MAX_DOCX_TOTAL_BYTES
+            ):
+                raise UnreadableDocument(_DOCX_TOO_LARGE)
+    except UnreadableDocument:
+        raise
+    except Exception as e:
+        raise UnreadableDocument("This Word file could not be read.") from e
+
+
+class _CappedLines(list[str]):
+    """Collected paragraph text that refuses to grow past the character cap."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._chars = 0
+
+    def append(self, line: str) -> None:
+        self._chars += len(line)
+        if self._chars > MAX_DOCX_CHARS:
+            raise UnreadableDocument("This Word file has too much text to read.")
+        super().append(line)
+
+    def extend(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.append(line)
+
+
 def _docx_text(data: bytes) -> DocumentText:
+    _check_docx_zip(data)
     try:
         doc = Document(io.BytesIO(data))
         notes = _notes(doc, "/footnotes", "f", "footnote") | _notes(
             doc, "/endnotes", "e", "endnote"
         )
-        lines: list[str] = []
+        lines = _CappedLines()
         _blocks(doc.element.body, notes, lines)
+    except UnreadableDocument:
+        raise
     except Exception as e:
         raise UnreadableDocument("This Word file could not be read.") from e
     text = "\n".join(lines)
@@ -190,6 +331,13 @@ def _txt_text(data: bytes) -> DocumentText:
     if not text.strip():
         raise UnreadableDocument("This document has no text.")
     return DocumentText(text=text, pages=None, kind="txt")
+
+
+def require_supported(filename: str | None, content_type: str | None) -> DocumentKind:
+    kind = detect_kind(filename, content_type)
+    if kind is None:
+        raise UnsupportedDocument("Upload a PDF, Word or text file.")
+    return kind
 
 
 def extract_document_text(

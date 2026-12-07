@@ -20,6 +20,7 @@ import {
 import type { RunEvent } from "@spector/core";
 import { getStepMetadata, getWritable } from "workflow";
 import { citeCheckDeps, runStopped } from "@/lib/checks-deps";
+import { flushWorkLog } from "@/lib/work-log";
 import type { BatchResult, RunContext, StepResult } from "./orchestrate";
 import { batchChunk, carriedStore, chunk, type CarriedTreatment } from "./plan";
 
@@ -44,6 +45,10 @@ function lastAttempt(): boolean {
   }
 }
 
+/**
+ * One stage with fresh deps. Before it returns (or throws) its AI work-log rows are written, waiting at most
+ * WORK_LOG_FLUSH_MS: a step's process may be frozen as soon as it returns.
+ */
 async function runStage<T>(
   ctx: RunContext,
   seq: number,
@@ -51,12 +56,16 @@ async function runStage<T>(
 ): Promise<StepResult<T>> {
   const sink = new MemorySink();
   const emitter = new RunEmitter(ctx.runId, [sink], undefined, { startSeq: seq });
+  let deps: CiteCheckDeps | undefined;
   try {
-    const value = await fn(emitter, await citeCheckDeps(ctx, process.env, { stopped: runStopped(ctx.runId) }));
+    deps = await citeCheckDeps(ctx, process.env, { stopped: runStopped(ctx.runId) });
+    const value = await fn(emitter, deps);
     return { ok: true, nextSeq: emitter.nextSeq, events: sink.events, value };
   } catch (err) {
     if (err instanceof BrainError || lastAttempt()) return { ok: false, error: publicErrorMessage(err) };
     throw err;
+  } finally {
+    if (deps) await flushWorkLog(deps.model);
   }
 }
 

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { cn } from "@/lib/cn";
 
 /** What a firm form's action answers: nothing, or an error, under `field` when it belongs to one. */

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { z } from "zod";
 import {
   CACHE_WRITE_PRICE_FACTOR,
@@ -8,7 +9,8 @@ import {
 } from "../profiles";
 import type { StructuredRequest } from "../providers/types";
 import { UnpricedModelError } from "./errors";
-import { defaultSpendLedger, usageCost, type SpendLedger, type SpendTokens } from "./ledger";
+import { usageCost, type SpendTokens } from "./ledger";
+import { processSpendStore, type SpendStore } from "./store";
 
 /**
  * Characters per token for the input estimate. English prose runs near 4; citation-dense legal text (reporters,
@@ -81,6 +83,27 @@ export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
   return worstCase(price, e) + e.fallbackAttempts * worstCase(highestModelPrice(), e);
 }
 
+/** What the choke point settled for one call: the ledger key and the dollars it recorded (0 when released). */
+export type SettledSpend = SpendTokens & { key: ModelPrice["ledgerKey"]; usd: number };
+
+const settlementWatch = new AsyncLocalStorage<(s: SettledSpend) => void>();
+
+/**
+ * Runs `fn` with `onSettled` told what each `meteredCall` inside it settled (the work log's cost), so the cost
+ * logged is the ledger's own number. A watcher that throws is ignored: it never changes a call.
+ */
+export function watchSettlements<T>(onSettled: (s: SettledSpend) => void, fn: () => Promise<T>): Promise<T> {
+  return settlementWatch.run(onSettled, fn);
+}
+
+function reportSettled(s: SettledSpend): void {
+  try {
+    settlementWatch.getStore()?.(s);
+  } catch {
+    // Observation only.
+  }
+}
+
 /**
  * THE CHOKE POINT. Every live provider request goes through here and nowhere else (enforced by
  * test/spend-choke-points.test.ts): price check, worst-case reservation, the request, then the actual cost.
@@ -91,14 +114,14 @@ export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
  * the reservation; an answer in UNBILLED_STATUSES releases it; any other failure is charged at the worst case.
  */
 export async function meteredCall<R>(
-  ledger: SpendLedger | undefined,
+  ledger: SpendStore | undefined,
   call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal },
   send: () => Promise<R>,
   usageOf: (response: R) => AttemptUsage[],
 ): Promise<R> {
   const price = priceForModel(call.model, call.resolvedModel);
   if (!price) throw new UnpricedModelError();
-  const l = ledger ?? defaultSpendLedger();
+  const l = ledger ?? (await processSpendStore());
   const worst = worstCaseUsd(price, call.estimate);
   // Already aborted: nothing will be sent, so nothing is reserved.
   if (call.signal?.aborted) throw call.signal.reason ?? new Error("The request was aborted.");
@@ -108,10 +131,14 @@ export async function meteredCall<R>(
   try {
     response = await send();
   } catch (err) {
-    await (certainlyNotBilled(err)
-      ? l.release(reservation)
-      : l.settle(reservation, { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 })
-    ).catch(() => undefined); // A ledger that can't be written keeps the reservation counted.
+    const unbilled = certainlyNotBilled(err);
+    const charged = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    // A ledger that can't be written keeps the reservation counted: the worst case is what it holds.
+    const released = await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).then(
+      () => unbilled,
+      () => false,
+    );
+    reportSettled(released ? { ...charged, usd: 0 } : charged);
     throw err;
   }
 
@@ -130,6 +157,11 @@ export async function meteredCall<R>(
     actual = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   }
   // The money is spent either way: if the ledger can't be written the reservation stays counted (fail closed).
-  await l.settle(reservation, actual).catch(() => undefined);
+  const settled = await l.settle(reservation, actual).then(
+    () => true,
+    () => false,
+  );
+  // Reported: what the ledger holds for this call (the worst-case reservation when the settle write failed).
+  reportSettled(settled ? actual : { ...actual, usd: worst });
   return response;
 }

@@ -3,11 +3,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 
 const signOut = vi.fn(async () => undefined);
-vi.mock("@/app/sign-in/actions", () => ({ signOut }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/settings" }));
+vi.mock("@/app/(classic)/sign-in/actions", () => ({ signOut }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/preferences" }));
 
 const { MemberBlock, MemberProvider, initials } = await import("./member-block");
 const { Sidebar } = await import("./sidebar");
@@ -79,7 +79,7 @@ describe("account row", () => {
 
   it("moves the foot links into the menu: no Settings row in the sidebar itself", () => {
     mount();
-    expect(host!.querySelector('a[href="/settings"]')).toBeNull();
+    expect(host!.querySelector('a[href="/preferences"]')).toBeNull();
     expect(host!.querySelector('a[href="/coverage"]')).toBeNull();
   });
 
@@ -89,7 +89,7 @@ describe("account row", () => {
     expect(menu.getAttribute("data-side")).toBe("top");
     expect(menu.textContent).toBe("Marrow & Lisle LLPSettingsWhat Spector checksSign out");
     const links = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/settings", "/coverage"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/preferences", "/coverage"]);
     expect(links[0]!.getAttribute("aria-current")).toBe("page");
     expect(links[1]!.hasAttribute("aria-current")).toBe(false);
   });
@@ -118,7 +118,7 @@ describe("account row", () => {
       </TooltipProvider>,
     );
     expect(html).not.toContain("Sign out");
-    expect(html).toContain('href="/settings"');
+    expect(html).toContain('href="/preferences"');
     expect(html).toContain('href="/coverage"');
   });
 });
@@ -131,7 +131,8 @@ describe("sidebar foot, signed out (owner, 2026-12-06)", () => {
     act(() =>
       root!.render(
         <TooltipProvider>
-          <MemberProvider member={null}>
+          {/* Local testing's sign-in opts in to Create account (the default is off: real sign-in has no open sign-up). */}
+          <MemberProvider member={null} signUp>
             <Sidebar items={items} collapsed={collapsed} accounts={accounts} />
           </MemberProvider>
         </TooltipProvider>,
@@ -150,7 +151,7 @@ describe("sidebar foot, signed out (owner, 2026-12-06)", () => {
     expect(links[0]!.className).toContain("border");
     expect(links[1]!.className).not.toContain("border-border");
     // The foot links stay above, as rows.
-    const settings = host!.querySelector('a[href="/settings"]')!;
+    const settings = host!.querySelector('a[href="/preferences"]')!;
     expect(settings.compareDocumentPosition(foot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host!.querySelector('a[href="/coverage"]')).not.toBeNull();
     expect(host!.querySelector('button[aria-haspopup="menu"]')).toBeNull();

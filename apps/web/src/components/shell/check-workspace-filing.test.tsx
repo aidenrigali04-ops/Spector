@@ -21,7 +21,7 @@ vi.mock("@/components/composer/composer", () => ({
 vi.mock("@/components/results/answer-card", () => ({ AnswerCard: () => <p>answer</p> }));
 vi.mock("@/components/results/sent-line", () => ({ SentLine: () => null }));
 vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ ok: false, message: "" }) }));
-vi.mock("@/app/checks/actions", () => ({ fileCheckAction: vi.fn(), filingTargets: vi.fn(async () => []) }));
+vi.mock("@/app/(classic)/checks/actions", () => ({ fileCheckAction: vi.fn(), filingTargets: vi.fn(async () => []) }));
 const member = vi.hoisted(() => ({ current: null as null | { name: string } }));
 vi.mock("./member-block", () => ({ useMember: () => member.current }));
 const phase = vi.hoisted(() => ({ current: "done" as "done" | "checking", startedHere: false }));

@@ -3,7 +3,7 @@ import type { RunEvent } from "@spector/core";
 import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PostCheckResult, postCheck, stopCheck } from "./check-session";
+import { postCheck as realPostCheck, type PostCheckResult, type postCheck, type stopCheck } from "./check-session";
 import type { RunStreamSnapshot } from "./run-stream-client";
 import { useCheckSession, type CheckSession, type CheckSessionDeps } from "./use-check-session";
 import type { CheckRecord } from "./check-record";
@@ -230,6 +230,17 @@ describe("useCheckSession", () => {
     await answer(0, { ok: false, error: { kind: "disabled" } });
     expect(session.notice?.retry).toBe(false);
     expect(session.canRetry).toBe(false);
+  });
+
+  it("a visitor refused with 401 sees the server's sign-in copy, with no Retry", async () => {
+    begin();
+    const refused = await realPostCheck({ kind: "text", text: BRIEF, name: "Pasted text" }, "quick", {
+      fetch: async () => new Response(JSON.stringify({ error: "Sign in to run a check." }), { status: 401 }),
+    });
+    await answer(0, refused);
+    expect(session.notice).toEqual({ message: "Sign in to run a check.", retry: false });
+    expect(session.canRetry).toBe(false);
+    expect(session.run).toBeNull();
   });
 
   it("reconnects a dropped connection to the same run", async () => {

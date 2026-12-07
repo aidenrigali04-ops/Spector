@@ -6,7 +6,9 @@ import {
   publicErrorMessage,
   summarizeTurns,
   VerifyRejectedError,
+  type ChatModel,
   type CiteCheckDeps,
+  type ConversationModel,
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
@@ -26,9 +28,12 @@ import {
 import { z } from "zod";
 import { REMEMBER_EMPTY_COPY, REMEMBER_FAILED_COPY, REMEMBER_TOO_LONG_COPY, REMEMBERED_COPY } from "./answer-settings-copy";
 import { ChatEventSchema } from "./chat-stream-client";
-import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
+import { chatLiveConfigured, TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "./checks-server";
+import { ChatEnv } from "./env";
 import { localDbOn } from "./local-db";
+import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
 import { errorSummary } from "./error-summary";
+import { flushWorkLog, workLogged } from "./work-log";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -49,17 +54,65 @@ const VERIFY_DOWN_COPY = "Spector couldn't read the file right now. Please try a
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 
 /**
- * The model chat runs on: the recorded replies (fixture mode, development only), or null. Live answers are
- * refused here whatever SPECTOR_CHAT_LIVE says: nothing in this slice may make a paid call.
+ * The model chat runs on, or null (chat off):
+ * - the local firm database (development): the recorded replies when fixture mode is on; never live, whatever
+ *   SPECTOR_CHAT_LIVE says;
+ * - the hosted firm database: live answers (paid) only when `chatLiveConfigured` holds (SPECTOR_CHAT_LIVE=true,
+ *   fixture mode off, the hosted ledger asked for with a cap). Every call reserves in the spend ledger first.
+ * Fixture mode never reaches a hosted or production chat: there it keeps chat off.
  */
-export function chatModel(env: Env): StructuredModel | null {
-  if (!localDbOn(env)) return null;
-  return chatModelFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+export function chatModel(env: Env): ChatModel | null {
+  if (localDbOn(env)) return chatModelFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+  if (!chatLiveConfigured(env)) return null;
+  return chatModelFromEnv({ ...env, SPECTOR_FIXTURE_MODE: undefined });
 }
 
-/** Chat is on: the local firm database is on (so a member signs in) and the recorded replies are. */
+/** Chat is on: the local firm database with the recorded replies, or the hosted one with live answers configured. */
 export function chatOn(env: Env): boolean {
   return chatModel(env) !== null;
+}
+
+/** Chat answers live (paid) here: the hosted path of `chatModel`. */
+export function chatLive(env: Env): boolean {
+  return !localDbOn(env) && chatLiveConfigured(env);
+}
+
+export const CHAT_DAILY_LIMIT_COPY = "You've asked today's limit of questions. Try again tomorrow.";
+export const CHAT_UNAVAILABLE_COPY = "Chat isn't available right now. Please try again later.";
+
+export interface TurnGateDeps {
+  /** Why a live turn may not start, or null (`liveChatRefusal`). */
+  liveRefusal?: (env: Env) => Promise<string | null>;
+  /** The member's daily question counter (`chatTurnCounter`). */
+  counter?: (cap: number) => DailyRunCounter;
+}
+
+/**
+ * Whether a member's question may go to the model, checked before any model call, so nothing is spent on a refused
+ * turn: a live chat needs its hosted ledger with a cap (503 otherwise), and then the question is counted against the
+ * member's daily limit (SPECTOR_CHAT_DAILY_TURNS, default 200) in the firm database: 429 at the limit, 503 when the
+ * count can't be made. Null when it may go. A `/remember` never reaches the model and is not counted (the route
+ * skips this for it).
+ */
+export async function turnRefusal(
+  env: Env,
+  member: Pick<Actor, "userId">,
+  deps: TurnGateDeps = {},
+): Promise<{ status: number; message: string } | null> {
+  if (chatLive(env)) {
+    const why = await (deps.liveRefusal ?? liveChatRefusal)(env).catch(() => "the live chat gate could not be read");
+    if (why !== null) {
+      // The reason names settings only, never a value.
+      console.error("A live chat turn was refused:", why);
+      return { status: 503, message: CHAT_UNAVAILABLE_COPY };
+    }
+  }
+  const cap = ChatEnv.parse(env).SPECTOR_CHAT_DAILY_TURNS;
+  const started = await Promise.resolve()
+    .then(() => (deps.counter ? deps.counter(cap) : chatTurnCounter(member, cap, env)).tryStart())
+    .catch(() => null);
+  if (started === null) return { status: 503, message: CHAT_UNAVAILABLE_COPY };
+  return started ? null : { status: 429, message: CHAT_DAILY_LIMIT_COPY };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -273,7 +326,13 @@ export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationI
   try {
     const due = await summaryDue(db, member, conversationId);
     if (!due) return;
-    const summary = await summarizeTurns(due.turns, model, { previous: due.previous });
+    const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
+    let summary: Awaited<ReturnType<typeof summarizeTurns>>;
+    try {
+      summary = await summarizeTurns(due.turns, logged, { previous: due.previous });
+    } finally {
+      await flushWorkLog(logged);
+    }
     await saveSummary(db, member, conversationId, due, summary);
   } catch (err) {
     console.error("Summarizing a chat failed", err instanceof Error ? err.name : "unknown");
@@ -320,13 +379,17 @@ export async function* runTurn(opts: {
   conversationId: string;
   turn: Turn;
   ctx: ConversationContext;
-  model: StructuredModel;
+  model: ConversationModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
   /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
   onDone?: (finished: boolean) => void;
 }): AsyncGenerator<ChatEvent> {
   const { db, member, conversationId, turn, ctx } = opts;
+  // Every model call of the turn (the answer and its checks) goes in the AI work log; the chat's matter is the database's to set.
+  const ids = { firmId: member.firmId, memberId: member.userId, conversationId, matterId: ctx.matterId };
+  const model = workLogged(opts.model, db, ids);
+  const check = { ...opts.check, model: workLogged(opts.check.model, db, ids) };
   const remember = rememberText(turn);
   if (remember !== null) {
     try {
@@ -351,7 +414,7 @@ export async function* runTurn(opts: {
     });
     const events = converse(
       { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
-      { model: opts.model, check: opts.check, ...(opts.signal ? { signal: opts.signal } : {}) },
+      { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
     );
     for await (const e of events) {
       switch (e.type) {
@@ -392,6 +455,8 @@ export async function* runTurn(opts: {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
+    // The turn's work-log rows are written before it ends (bounded: the log never holds a turn up for long).
+    await Promise.all([flushWorkLog(model), flushWorkLog(check.model)]);
     if (opts.onDone) opts.onDone(finished);
     else if (finished) void summarizeIfDue(db, member, conversationId, opts.model);
   }

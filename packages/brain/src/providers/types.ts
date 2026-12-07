@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { ModelBinding } from "../profiles";
 import type { SystemLayer } from "../prompt";
+import type { CallContext } from "../worklog/purposes";
 
 export interface StructuredRequest<T> {
   binding: ModelBinding;
@@ -10,6 +11,8 @@ export interface StructuredRequest<T> {
   schema: z.ZodType<T>;
   maxTokens?: number;
   signal?: AbortSignal;
+  /** Who asked and why, for the AI work log. Ids and a purpose only; never sent to a model. */
+  context?: CallContext;
 }
 
 export interface StructuredResult<T> {
@@ -23,6 +26,36 @@ export interface StructuredResult<T> {
 export interface StructuredModel {
   generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>>;
 }
+
+/** A free-text request: no schema, the answer streamed as it is written. */
+export interface TextRequest {
+  binding: ModelBinding;
+  system: SystemLayer[];
+  user: string;
+  maxTokens?: number;
+  signal?: AbortSignal;
+  /** Who asked and why, for the AI work log. Ids and a purpose only; never sent to a model. */
+  context?: CallContext;
+  /** Called with each piece of text as it arrives. */
+  onText?: (delta: string) => void;
+  /** Called when the text so far is void and the answer starts again (a refusal handed to a fallback model). */
+  onRestart?: () => void;
+}
+
+export interface TextResult {
+  /** The whole answer: the final text, never the pieces of an answer that was started again. */
+  text: string;
+  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  servedByFallback: boolean;
+}
+
+/** Free-text generation, beside `StructuredModel`. A refusal, a cut-off answer and a failure throw `BrainError`. */
+export interface TextModel {
+  generateText(req: TextRequest): Promise<TextResult>;
+}
+
+/** A model that can do both: what a chat runs on. */
+export type ChatModel = StructuredModel & TextModel;
 
 export class BrainError extends Error {
   constructor(

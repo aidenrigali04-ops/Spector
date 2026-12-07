@@ -135,6 +135,13 @@ describe("isIncomplete and runProblem", () => {
   });
 });
 
+describe("startErrorCopy for a visitor asked to sign in", () => {
+  it("401 shows the server's copy, or the sign-in copy when the body can't be read, with no Retry", () => {
+    expect(startErrorCopy(401, "Sign in to run a check.")).toEqual({ kind: "error", message: "Sign in to run a check.", retry: false });
+    expect(startErrorCopy(401, undefined)).toEqual({ kind: "error", message: "Sign in to run a check.", retry: false });
+  });
+});
+
 describe("startErrorCopy", () => {
   it("404 means checks are off: keep the sample", () => {
     expect(startErrorCopy(404, "Not found")).toEqual({ kind: "disabled" });

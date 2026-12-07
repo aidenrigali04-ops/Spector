@@ -9,13 +9,17 @@ import { ModulePlaceholder, MODULE_LINES } from "./module-placeholder";
 import { navFeatures } from "@/lib/checks-server";
 import { localDbOn } from "@/lib/local-db";
 import { mergeNav, navItems, PLACEMENTS, type NavItem } from "./nav";
+
+/** Placements whose page is the shell's screen, in its own frame (app/(paper)). */
+const SHELL_SCREENS = new Set(["/clients", "/matters", "/agreements", "/calendar", "/messages", "/meetings"]);
+const CLASSIC_PLACEMENTS = PLACEMENTS.filter((p) => !SHELL_SCREENS.has(p.href));
 import { usePreviewState } from "./preview-state";
 import { FOLDED_KEY, Sidebar } from "./sidebar";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
-import NotFound from "@/app/not-found";
-import CheckNotFound from "@/app/checks/[id]/not-found";
-import ErrorScreen from "@/app/error";
+import NotFound from "@/app/(classic)/not-found";
+import CheckNotFound from "@/app/(classic)/checks/[id]/not-found";
+import ErrorScreen from "@/app/(classic)/error";
 
 let pathname = "/";
 vi.mock("next/navigation", () => ({
@@ -34,7 +38,7 @@ vi.mock("@/lib/member", () => ({
 }));
 
 // "What Spector checks" reads settings on the server (its retention reader pulls in the run store); here it gets fixed facts.
-vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false, history: true }) }));
+vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false, history: true, membersKept: false }) }));
 
 let wide = true;
 beforeAll(() => {
@@ -94,7 +98,7 @@ const EXPECTED = [
   ["/email", "Email", "firm"],
   ["/messages", "Messages", "firm"],
   ["/meetings", "Meetings", "firm"],
-  ["/settings", "Settings", "foot"],
+  ["/preferences", "Settings", "foot"],
   ["/coverage", "What Spector checks", "foot"],
 ];
 
@@ -106,10 +110,10 @@ describe("navItems", () => {
   });
 
   it("puts a built item in the place of the placement with its href", () => {
-    const settings: NavItem = { href: "/settings", label: "Settings", icon: History, place: "foot", group: "foot", built: true };
+    const settings: NavItem = { href: "/preferences", label: "Settings", icon: History, place: "foot", group: "foot", built: true };
     const merged = mergeNav([settings]);
     expect(merged).toHaveLength(PLACEMENTS.length);
-    expect(merged.find((i) => i.href === "/settings")).toBe(settings);
+    expect(merged.find((i) => i.href === "/preferences")).toBe(settings);
     expect(merged.map((i) => i.href)).toEqual(PLACEMENTS.map((p) => p.href));
   });
 
@@ -340,17 +344,17 @@ describe("placement pages", () => {
     expect(region.textContent).not.toMatch(PROVIDER_NAMES);
   });
 
-  // A placement's page, or the built page that took its place (it shows the placement with the firm database off).
-  const pages = {
-    ...import.meta.glob<{ default: ComponentType }>("../../app/\\(modules\\)/*/page.tsx", { eager: true }),
-    ...import.meta.glob<{ default: ComponentType }>("../../app/{clients,matters}/page.tsx", { eager: true }),
-  };
+  // A placement's page in the chat screens' frame. The rest are the shell's screens, in its own frame.
+  const pages = import.meta.glob<{ default: ComponentType }>("../../app/\\(classic\\)/\\(modules\\)/*/page.tsx", { eager: true });
+  const shellPages = import.meta.glob("../../app/\\(paper\\)/\\(app\\)/*/page.tsx");
   const pageFor = (slug: string) => Object.entries(pages).find(([path]) => path.split("/").at(-2) === slug)![1];
 
   it("has a page for every placement, each in the frame with its title", () => {
     const slugs = Object.keys(pages).map((path) => path.split("/").at(-2));
-    expect(slugs.sort()).toEqual(PLACEMENTS.map((p) => p.href.slice(1)).sort());
-    for (const p of PLACEMENTS) {
+    expect(slugs.sort()).toEqual(CLASSIC_PLACEMENTS.map((p) => p.href.slice(1)).sort());
+    const shellSlugs = Object.keys(shellPages).map((path) => path.split("/").at(-2));
+    for (const href of SHELL_SCREENS) expect(shellSlugs, href).toContain(href.slice(1));
+    for (const p of CLASSIC_PLACEMENTS) {
       const slug = p.href.slice(1);
       const Page = pageFor(slug).default;
       pathname = p.href;
@@ -359,7 +363,7 @@ describe("placement pages", () => {
       expect(document.querySelector("nav")).not.toBeNull();
       expect(document.querySelector("aside")).toBeNull();
       // A built page (Settings, What Spector checks) shows its content; a shown screen when one exists; else the placeholder.
-      if (slug === "settings") {
+      if (slug === "preferences") {
         expect(document.querySelector("[data-module-placeholder]")).toBeNull();
         expect(document.querySelectorAll('[role="radiogroup"]')).toHaveLength(2);
       } else if (slug === "coverage") {
@@ -432,19 +436,18 @@ describe("who may open a page (owner, 2026-12-06)", () => {
     foundation = false;
   });
 
-  it("opens every shown screen, placeholder and not-found screen to a visitor; Clients and Matters ask for an account", async () => {
+  it("opens every shown screen, placeholder and not-found screen in the chat frame to a visitor", async () => {
     const { SignedIn, WithMember } = await import("./signed-in");
-    const modules = import.meta.glob<{ default: () => unknown }>("../../app/\\(modules\\)/*/page.tsx", { eager: true });
-    const firm = import.meta.glob<{ default: () => unknown }>("../../app/{clients,matters}/page.tsx", { eager: true });
+    const modules = import.meta.glob<{ default: () => unknown }>("../../app/\\(classic\\)/\\(modules\\)/*/page.tsx", { eager: true });
     const open = [...Object.values(modules).map((m) => m.default), NotFound as () => unknown, CheckNotFound as () => unknown];
-    expect(open.length + Object.keys(firm).length).toBe(PLACEMENTS.length + 2);
+    // The shell's screens (Clients, Matters and the rest) sit behind its own layout, which asks for an account.
+    expect(open.length).toBe(CLASSIC_PLACEMENTS.length + 2);
     foundation = true;
     for (const Screen of open) {
       const tree = treeOf(Screen);
       expect(uses(tree, WithMember)).toBe(true);
       expect(uses(tree, SignedIn)).toBe(false);
     }
-    for (const { default: Screen } of Object.values(firm)) expect(uses(treeOf(Screen), SignedIn)).toBe(true);
     foundation = false;
     const tree = treeOf(Object.values(modules)[0]!.default);
     expect(uses(tree, WithMember) || uses(tree, SignedIn)).toBe(false);

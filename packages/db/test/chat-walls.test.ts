@@ -1,4 +1,3 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addMessage,
@@ -10,7 +9,7 @@ import {
   SEED,
   type SpectorDb,
 } from "../src";
-import { createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
+import { createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The wall in a chat: the model receives only what buildChatContext returns, and it returns only rows the
@@ -26,7 +25,7 @@ const ridgeway = SEED.matters.ridgewayAcquisition;
 const SECRET = "Ridgeway pays 41 million";
 const DOCS = [{ name: "Notes.txt", text: "Priya's own notes." }];
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 let samsRidgeway: string;
 let priyaConversations: string[];

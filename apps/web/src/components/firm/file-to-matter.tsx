@@ -1,7 +1,7 @@
 "use client";
 
-import { fileCheckAction, filingTargets } from "@/app/checks/actions";
-import { Button } from "@/components/ui/button";
+import { fileCheckAction, filingTargets } from "@/app/(classic)/checks/actions";
+import { Button } from "@/components/ui-classic/button";
 import {
   Dialog,
   DialogClose,
@@ -11,9 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
-import { FIELD_CLASSES } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+} from "@/components/ui-classic/dialog";
+import { FIELD_CLASSES } from "@/components/ui-classic/input";
+import { Skeleton } from "@/components/ui-classic/skeleton";
 import { FILE_FAILED_COPY, filedToLine, type FilingTarget } from "@/lib/check-filing";
 import { cn } from "@/lib/cn";
 import { Folder, FolderInput } from "lucide-react";

@@ -213,6 +213,7 @@ async function classify(
       }),
       schema: TreatmentLabel,
       maxTokens: TREATMENT_MAX_TOKENS,
+      context: { purpose: "treatment_classify" },
     });
     return { treatment: data.treatment, reason: scrubIdentityLeaks(data.reason, "auto"), failed: false };
   } catch (err) {

@@ -2,8 +2,10 @@ export type { FirmRole, Queryable, SpectorDb } from "./types";
 export { FIRM_ROLE_LABELS } from "./types";
 export { applyMigrations, supabaseShimPath } from "./migrate";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
+export { databaseTarget, DatabaseUrlError, sameDatabase, type DatabaseTarget, type SslMode } from "./connection-url";
+export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from "./hosted";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
-export { listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
+export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export { createClient, getClient, isUuid, listClients, type ClientKind, type ClientRow } from "./repo/clients";
 export {
   addToTeam,
@@ -37,6 +39,7 @@ export {
   type MessageContent,
   type MessageRow,
   type StoredAnswer,
+  type StoredGeneralAnswer,
   type UserMessageContent,
 } from "./repo/conversations";
 export {
@@ -98,3 +101,14 @@ export {
   type LocalCheckRun,
   type NewCheckRun,
 } from "./repo/checks";
+export {
+  addAnswerFeedback,
+  FEEDBACK_REASON_MAX,
+  FEEDBACK_SENTENCE_MAX,
+  listAnswerFeedback,
+  type FeedbackInput,
+  type FeedbackRating,
+  type FeedbackRow,
+} from "./repo/feedback";
+export { listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
+export * from "./stores";

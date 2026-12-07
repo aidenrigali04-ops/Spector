@@ -6,7 +6,7 @@ import { FILE_NOT_YOURS_COPY } from "@/lib/check-filing";
 
 const fileCheckAction = vi.fn();
 const filingTargets = vi.fn();
-vi.mock("@/app/checks/actions", () => ({
+vi.mock("@/app/(classic)/checks/actions", () => ({
   fileCheckAction: (...args: unknown[]) => fileCheckAction(...args),
   filingTargets: () => filingTargets(),
 }));

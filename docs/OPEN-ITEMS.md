@@ -31,6 +31,30 @@ Keep this file current: add an entry whenever a review finding is left open, and
 | Chat in the app | Built and reviewed; recorded replies only |
 | Free-access dashboard, sign in and create account screens | In progress |
 
+## One project, two services (2026-12-07)
+
+Left over from the review of the Vercel Services change; none blocks the rollout.
+
+- `/api/health` is public and each hit is a billed service request that may wake verify. Cache the verify probe result in process for about 30 s.
+- Top-level `regions: ["pdx1"]` may not apply to every service in the `services` model (undocumented). Also set Settings, Functions, Region to pdx1 and check `vercel inspect` on the preview.
+- The verify bundle includes `tests/` (about 300 KB). Add `services.verify.functions["main.py"].excludeFiles: "tests/**"` if it grows.
+- The worker memory cap (768 MiB address space, two workers) is unmeasured on Linux; the Linux-only cap test has not run yet (CI will run it). If real PDFs are refused as out of memory on a preview, raise the cap or move to the 4 GB function size.
+- The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
+- Forkserver behaviour across a Fluid instance freeze and thaw is untested.
+
+## Sign-in with password and code (2026-12-07)
+
+Left over from the review of the sign-in change (lane I).
+
+- Correction (fix round 1): the earlier note here said the code step can't be reached by probing. That held for sign-in, not for the reset page, where anyone can send a code to any email and then try codes. Now: every code answer is padded to at least 700 ms; the reset page allows 5 wrong codes per email until a new code is sent and 20 a day; the sign-in code step allows 10 wrong codes per email in 15 minutes; codes are 8 digits. A slow Supabase answer can still run past the padding.
+- Bot check on the reset page's send step (Vercel BotID) is parked: it works on Vercel without a dashboard change (Basic mode), but needs the new `botid` dependency, `withBotId` in `apps/web/next.config.ts` and an `instrumentation-client.ts` with `initBotId({ protect: [{ path: "/sign-in/password", method: "POST" }] })`, all outside the sign-in lane's files. Then call `checkBotId()` first in `sendPasswordCode` and `resendPasswordCode` and answer a bot with the same copy as a send. Until then the send step is limited per address (20 an hour, IPv6 per /64) and per email (6 an hour), plus Supabase's own send limits.
+- The signed "password passed" cookie is good for 10 minutes and isn't single-use; it only reaches the code step, which is limited by wrong codes per email.
+- A send's answer time is padded to 1.5 s; a mail server slower than that can still show that an email has an account.
+- Setting a password from an email alone is a way in for anyone who can read that email (as with any reset). A notice to the person when their password changes is not sent.
+- Spector's attempt windows are fixed (15 minutes, an hour, a day), so up to twice a limit can land across a window's edge.
+- Supabase's own per-address limits count the visitor only with `SUPABASE_SECRET_KEY` set and IP address forwarding on in Supabase; without them, Supabase counts the server's address for every visitor and Spector's limits are the only per-visitor ones.
+- A check moved from a visitor to a member on sign-in (local "Sign in as" does this) doesn't happen with real sign-in yet.
+
 ## Parked: did not pass review within the limit
 
 *(None yet.)*
@@ -183,10 +207,15 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Service and sources
 
-- The 4 MB upload limit is applied after the body is read.
-- PDF and Word parsing run on the request thread; no guard against decompression bombs.
 - CourtListener's free limit is 125 requests a day, about five briefs. The bulk-data plan (C12–C15) is not built.
-- Name searches and treatment searches are not cached across runs.
+- Look-ups are now remembered between checks on this computer (a cache on disk, 30 days for case text, 7 days for a name search, 24 hours for an overruled-or-questioned search). The disk cache has no size limit; only expired entries are removed.
+- The deployed app has no disk, so it remembers look-ups only while a server instance stays warm (about 64 MB). A shared store is still to build.
+- A CourtListener limit is remembered (up to an hour) so the app stops spending requests on it. A limit from the case.law archive is not remembered.
+- The words of a brief are still sent to CourtListener's citation finder on every check; that request is not cached, by design (it would mean keeping text keyed to a document).
+- The document reader refuses an upload over 4 MB before reading it, caps a Word file's unpacked parts (10 MiB each) and text (2 million characters), caps PDF pages and text, and parses each file in a separate process that is killed after 20 seconds. At most four files are parsed at once; a fifth waits 3 seconds, then gets "try again".
+- A Word brief near 2 million characters with unusually heavy markup could be refused by the 10 MiB cap. Not seen in practice.
+- The reader's memory limit per file applies on Linux only and has been tested with a stand-in, never on a real Linux run.
+- The reader's JSON endpoints (quote checks) have no body-size cap of their own.
 
 ### History and the check store
 
@@ -196,13 +225,37 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Firm database
 
-- The start-up lock is read then written, so two servers starting in the same instant can both get in.
-- Client-name uniqueness is checked by a trigger, so two people creating the same name in the same instant can both succeed.
+- Two people creating the same client name in the same instant are now made to go one after the other (a lock inside the name check). It is a lock and not a unique index on purpose: an index would confirm the name of a client behind a wall. The two-connection test runs only in CI, on real Postgres.
+- One statement that creates several clients at once can deadlock against another doing the same in the opposite order. The app creates one at a time.
+- Deleting a whole firm depends on the order two cascades fire in (team rows before the "a matter needs a lead" rule). Not reachable today: the audit log already blocks deleting a firm.
+- In a container that keeps its data folder, a restarted server can get the same process id as the old lock and refuse to start.
+- New tables are safe by default only when created by the role that runs migrations; a table created by Supabase's admin role would keep the loose defaults.
 - Deleting a matter (server only) deletes its conversations with it.
 - An owner or admin who is not on a matter's team and sets it to Walled loses access at once, with no confirmation.
 - A not-found page answers HTTP 200 once it has started streaming. A walled id and a missing id behave the same.
 - The client list's matter count may be stale right after a matter is created. Not checked.
 - Tests run on the local database only, never on hosted Postgres.
+
+### Hosted database and sign-in (2026-12-07)
+- **Supabase image crash (2026-12-07).** On the Supabase Postgres 17 image, calling any function the caller may not execute crashes the server (signal 11): plain sql or plpgsql, member or anonymous (`supabase/tests/record-work-crash-probe.sh`, probes E-G). Our side is fixed: `private.record_work` is executable by members and refuses them itself (20261207500000); no other function of ours is denied to members. Still open: Supabase's own `public.rls_auto_enable()` is on the Data API with EXECUTE revoked (our hardening), so an anonymous request may crash the hosted database. Turn off the Data API on the hosted project, and report the crash to Supabase privately. Hosted migrations are all applied as of 2026-12-07.
+- Members' checks are stored in the hosted database, and the retention purge reads it (2026-12-07). On a deployment, visitors (no account) are asked to sign in before a check; History there is members-only.
+- With SPECTOR_DATABASE_URL set on a computer (not only when deployed), a member's checks go to the hosted database. The local check history is not imported there, so it seems to disappear until the URL is unset.
+- The daily question count is used up by a turn that fails after it is counted (for example a 503 from a misconfigured check setup), and a Retry counts again.
+- Live chat also runs in a preview deployment with the same settings, and spends from the same hosted ledger and cap.
+- Live chat on the hosted database (2026-12-07) needs SPECTOR_CHAT_LIVE=true, SPECTOR_DATABASE_URL, the spend ledger in the database (SPECTOR_SPEND_STORE unset or "database") with SPECTOR_SPEND_CAP_USD set, and the ledger created with a cap. Each member may ask SPECTOR_CHAT_DAILY_TURNS questions a UTC day (default 200), counted before any model call. It has not run against a real model yet: that needs the owner's yes.
+- The connection is encrypted but does not verify the server's certificate until Supabase's CA file is shipped and the URL says `sslmode=verify-full`.
+- /api/health answers 503 in production until the database URL, session secret and site URL are set.
+- Sign-ins through an email link are not written to the audit log.
+
+### AI work log (2026-12-06)
+- Nothing is logged in production: the firm database is off there. To switch it on, the hosted server path must set the signed-in member and firm as session settings in the same transaction as each `record_work` call; only the local database does that today.
+- Owners and admins see that AI work happened and what it cost, but not the id of another member's private, unfiled chat or check (owner's call to change).
+- The two wall helpers can be run by any signed-in member and answer differently for "walled from you" and "does not exist", so they could confirm a walled chat or check id exists. Not reachable through the API (private schema) and the ids are unguessable.
+- The "one matter" filter in the firm view uses the matter at the time of logging; work filed later does not show under its new matter. Incomplete, not a leak.
+- The read rule checks the wall once per row; may be slow on a large firm log.
+- The purpose test skips any model call that passes a variable named `req`, even outside a wrapper.
+- A step or chat turn waits at most 2 seconds for its log rows; rows still pending if the process then freezes are lost without being counted.
+- The first model call of each step opens the local database to find the check's author, so it is slightly slower.
 
 ### Conversation
 
@@ -239,12 +292,19 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
 - Three failed status reads in a row end a running check (fails closed).
 - Only the person who ran a check can stop, delete or file it; matter leads cannot yet.
+- The retention purge runs only when someone uses checks (a request to /api/checks, at most hourly per server), so a check can outlive the retention period when nobody does. Recommended: a scheduled purge (a Vercel cron calling a protected route that runs `purgeExpiredFromEnv`). "What Spector checks" words the period to match.
+- On a deployment without the hosted database, a check's run (its text and results) has no History row, so nothing ever deletes or purges it. "What Spector checks" says so.
 
 ### Spend ledger
 - A microsecond window exists between reading and writing the ledger file on one machine.
 - A damaged ledger refuses every live call until the owner resets it.
 - The second model family is priced at the top rate until its id is in the price table.
 - The deployed app refuses all live calls until the ledger has a shared store.
+- A Postgres ledger, run count and source cache exist (2026-12-06) but are not connected in production yet. Stale reservations are judged by each server's own clock, not the database's, so clock skew between instances shifts which count as stale.
+- Creating the database ledger while a reset runs can report success without writing (owner-only, low impact).
+- The source cache has a per-value cap but no total cap; rows with no expiry are never pruned, and pruning runs only on a process's first cache use. Settled spend entries and daily run counts grow without limit.
+- The hosted connection must run at READ COMMITTED, or the ledger refuses calls under contention (it still fails closed).
+- The reserve has no two-connection race test (sound by construction and by interleaved tests). The reset race test runs in CI only.
 
 ### Look
 - The sidebar is still 256px wide.
@@ -264,7 +324,16 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - On a colleague's running check the composer looks idle (the result card still says "Checking").
 - Opening a finished check shows "Checking" for a few seconds before the result appears.
 - Two citations joined by "and" in one sentence can give the second a garbled case name.
-- Signed-in tables keep the database's default TRUNCATE grant; not reachable through the app, needs one cleanup.
+
+### General answers in chat (2026-12-07)
+- General answers show as plain text: no markdown formatting yet, and no rating button (ratings are stored by the server only).
+- A stopped general answer is not kept after a reload, and is charged its full reserved amount.
+- When a document is attached, every message goes to the checked document route, so "rewrite this attached letter" gets the fixed-order shape until chat phase 3.
+- General answers never see the chat summary, so a very long general conversation loses its oldest context.
+- A quote in a general answer is checked only against the member's own words; a rewrite that quotes Spector's earlier draft is marked "[quote not checked]".
+- A citation span found in free text can run into the next sentence.
+- Chat runs on the hosted database when live answers are configured (see "Hosted database and sign-in"); with the on-disk database it runs on recorded replies only.
+- The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
 
 ### Preferences, remembered items and summaries
 - Two turns finishing together can both call the summarizer; one result is kept.
@@ -290,7 +359,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The prompt escape does not catch tag names spelled in full-width letters; an instruction written as a place name is held back only by wording.
 - A failed write of a new check's record answers a plain 500.
 - Small duplicates left in place: the data-folder path, the run-id pattern and the not-found copy are each written in more than one file.
-- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
+- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written.
 - The conversation prompts (version 2026-12-06.2) have not been run against a live model.
 
 ### From the first live sample attempt (2026-12-06)
@@ -303,7 +372,32 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
 - CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
-- These fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
+
+### From merging the shell into the backend (2026-12-07)
+
+The shell's screens (Clients, Matters, the pipeline board, settings, the record pages) now run on the backend's database layer and its walls. Left open:
+
+- Two root layouts and two design systems: the chat and check screens (`app/(classic)`, `ui-classic`) and the shell (`app/(paper)`, `ui`). Moving chat into the shell's frame touches the Phase A locks (composer and the rest), so it waits for the owner.
+- "Start a chat about this record" crosses root layouts with a full page load. The text and the record's context are not carried into the chat yet.
+- Duplicate modules from the two sides: Docs and Documents, Invoices and Invoicing, Messages and Email.
+- The backend's matter file (facts, team, access, checks) lives at `/matters/[id]/file` in the chat frame. The shell's matter record doesn't link to it or fold it in yet.
+- The backend's own client and matter screens and forms (`client-screens`, `client-form`, `client-list`, `matter-form`, `matter-list`) are no longer routed. Delete or reuse them.
+- Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
+- A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
+- The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
+- The command palette and several module screens still show sample data.
+- The shell's local seed (`packages/db/seed/seed.ts`) used supabase-js and was removed. Port it to the database package's postgres client.
+- The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
+- The shell's Playwright specs (`apps/web/e2e`) rely on the removed seed and the shell's old sign-in. They are not in the gate and have not been run since the merge.
+- Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (warmed up, best of five, under 1s locally and 2s on CI) and the web test "signs a seeded person in and goes home" (60s timeout).
+- Minor findings left from the migrations review (2026-12-07):
+  - Some new foreign keys have no ON DELETE: a matter's lead and originating member, a client's responsible and originating member, and a task's assignee. Removing a member who is still in one of those places fails (23503), so the app needs a reassign step. `property_changes` and `audit_events` reference the firm without cascade, so a firm with history can't be deleted. That matches the applied audit design.
+  - `handle_new_user` rejects a new user whose invite gives a job title longer than 120 characters. Trim or drop a bad title there.
+  - `conflict_search`, `create_client` and the other new `public.*` functions grant execute to `anon`. They fail on the tables' permissions, so no data leaks.
+  - `private.audit_client_rename` runs the conflict search as the definer when a rename doesn't come through `update_property`, so its stored evidence could include walled matters. The app renames only through `update_property`, so this path isn't reachable today.
+  - A conflict check's audit line keeps the hits the searcher could see. Anyone who can read that client or matter later reads those hits, even ones on matters walled off from them. Store hit ids only, or filter hits on read.
+  - The new `profiles.email` is readable by firm colleagues (applied `profiles_select_firm`).
+  - A conflict search is marked by `spector.conflicts_search`, a setting any caller can set. A member who sets it can write a matter's search time and hits ("searched, nothing found") without running the search. They still can't clear the conflicts; only In review is theirs. Recording the search inside a security-definer step would close this.
 
 ## Not started
 
@@ -325,6 +419,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 
 ## Owed by the owner
 
+- Apply the merge's new migrations to the hosted database (`supabase db push`): `20261209000000` through `20261209001800`, nineteen files.
+- Set the hosted Supabase Magic Link and Invite email templates to show the 8-digit code only, with no link.
 - Accept Docker's terms on first launch, when the groundwork phase installs Docker Desktop (chosen 2026-12-06).
 - A go-ahead right before each paid run starts (approved 2026-12-06 at a $35 total cap: live checks on real briefs and the accuracy sample, run after the Vercel deployment; chat stays on recorded samples).
 - A Gemini key with paid quota in `.env.local`: the current one is refused (HTTP 429) on every auditor call, so no live run can score a case.

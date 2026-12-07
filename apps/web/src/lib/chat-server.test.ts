@@ -1,5 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
-import { chatLine, chatOn, ndjsonResponse, parseTurnRequest, TOO_LARGE_COPY } from "./chat-server";
+import { FixtureChatModel } from "@spector/brain";
+import {
+  CHAT_DAILY_LIMIT_COPY,
+  CHAT_UNAVAILABLE_COPY,
+  chatLine,
+  chatModel,
+  chatOn,
+  ndjsonResponse,
+  parseTurnRequest,
+  TOO_LARGE_COPY,
+  turnRefusal,
+} from "./chat-server";
 import { navFeatures } from "./checks-server";
 
 const json = (body: unknown) =>
@@ -22,7 +33,7 @@ describe("chatOn", () => {
     expect(chatOn({ NODE_ENV: "development" })).toBe(false);
   });
 
-  it("refuses live answers in this slice: SPECTOR_CHAT_LIVE alone keeps chat off", () => {
+  it("refuses live answers on the local database: SPECTOR_CHAT_LIVE alone keeps chat off", () => {
     expect(chatOn({ NODE_ENV: "development", SPECTOR_CHAT_LIVE: "true" })).toBe(false);
   });
 
@@ -34,14 +45,121 @@ describe("chatOn", () => {
       { NODE_ENV: "development", SPECTOR_CHAT_LIVE: "true" },
       { NODE_ENV: "development", VERCEL: "1", SPECTOR_FIXTURE_MODE: "true" },
       { NODE_ENV: "production" },
+      ...LIVE_ENVS,
+      ...NOT_LIVE_ENVS,
     ]) {
       expect(navFeatures(env).chatOn, JSON.stringify(env)).toBe(chatOn(env));
     }
   });
 
-  it("is off wherever the local firm database is off (production, Vercel)", () => {
+  it("without live answers, is off wherever the local firm database is off (production, Vercel)", () => {
     expect(chatOn({ NODE_ENV: "production", SPECTOR_FIXTURE_MODE: "true" })).toBe(false);
     expect(chatOn({ NODE_ENV: "development", VERCEL: "1", SPECTOR_FIXTURE_MODE: "true" })).toBe(false);
+  });
+});
+
+// Hosted envs for the gate only: no test here builds a request or calls a model with them.
+const HOSTED = "postgresql://db.invalid:6543/postgres";
+const LIVE = { SPECTOR_CHAT_LIVE: "true", SPECTOR_DATABASE_URL: HOSTED, SPECTOR_SPEND_CAP_USD: "25" };
+const PROD = { NODE_ENV: "production", VERCEL: "1", VERCEL_ENV: "production" };
+const LIVE_ENVS: Record<string, string>[] = [
+  { NODE_ENV: "development", ...LIVE },
+  { ...PROD, ...LIVE },
+  { ...PROD, ...LIVE, SPECTOR_SPEND_STORE: "database" },
+];
+const NOT_LIVE_ENVS: Record<string, string>[] = [
+  // Each piece missing in turn.
+  { ...PROD, ...LIVE, SPECTOR_CHAT_LIVE: "TRUE" },
+  { ...PROD, ...LIVE, SPECTOR_DATABASE_URL: "" },
+  { ...PROD, ...LIVE, SPECTOR_DATABASE_URL: "https://example.com" },
+  { ...PROD, ...LIVE, SPECTOR_SPEND_CAP_USD: "" },
+  { ...PROD, ...LIVE, SPECTOR_SPEND_CAP_USD: "0" },
+  { ...PROD, ...LIVE, SPECTOR_SPEND_STORE: "file" },
+  // Fixture mode never reaches a hosted or production chat, and never throws there.
+  { ...PROD, ...LIVE, SPECTOR_FIXTURE_MODE: "true" },
+  { NODE_ENV: "development", ...LIVE, SPECTOR_FIXTURE_MODE: "true" },
+  // Live is never on the local database.
+  { NODE_ENV: "development", SPECTOR_CHAT_LIVE: "true", SPECTOR_SPEND_CAP_USD: "25", SPECTOR_SPEND_STORE: "database" },
+];
+
+describe("live chat on the hosted database", () => {
+  it("is on only with SPECTOR_CHAT_LIVE=true, the hosted database and its ledger with a cap, and is never the recorded replies", () => {
+    for (const env of LIVE_ENVS) {
+      const model = chatModel(env);
+      expect(model, JSON.stringify(env)).not.toBeNull();
+      expect(model).not.toBeInstanceOf(FixtureChatModel);
+    }
+  });
+
+  it("History in the sidebar needs a usable hosted database URL where there is no local store", () => {
+    expect(navFeatures({ ...PROD, SPECTOR_DATABASE_URL: HOSTED }).history).toBe(true);
+    expect(navFeatures({ ...PROD, SPECTOR_DATABASE_URL: "https://example.com" }).history).toBe(false);
+    expect(navFeatures(PROD).history).toBe(false);
+  });
+
+  it("is off when any piece is missing, and fixture mode keeps it off", () => {
+    for (const env of NOT_LIVE_ENVS) expect(chatOn(env), JSON.stringify(env)).toBe(false);
+  });
+
+  it("the local database still runs on the recorded replies only", () => {
+    expect(chatModel({ NODE_ENV: "development", SPECTOR_FIXTURE_MODE: "true", SPECTOR_CHAT_LIVE: "true" })).toBeInstanceOf(FixtureChatModel);
+  });
+});
+
+describe("turnRefusal: before any model call", () => {
+  const member = { userId: "00000000-0000-4000-8000-000000000001" };
+  const counter = (answer: boolean | Error) => {
+    const tryStart = vi.fn(async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    return { tryStart, make: vi.fn((cap: number) => (void cap, { tryStart })) };
+  };
+
+  it("counts the question against the member's daily limit (default 200) and lets it go", async () => {
+    const c = counter(true);
+    expect(await turnRefusal({ NODE_ENV: "development" }, member, { counter: c.make })).toBeNull();
+    expect(c.make).toHaveBeenCalledWith(200);
+    expect(c.tryStart).toHaveBeenCalledTimes(1);
+  });
+
+  it("at the limit: 429 with plain copy; SPECTOR_CHAT_DAILY_TURNS sets the limit", async () => {
+    const c = counter(false);
+    expect(await turnRefusal({ SPECTOR_CHAT_DAILY_TURNS: "3" }, member, { counter: c.make })).toEqual({ status: 429, message: CHAT_DAILY_LIMIT_COPY });
+    expect(c.make).toHaveBeenCalledWith(3);
+  });
+
+  it("a count that can't be made refuses (503), never lets the question go uncounted", async () => {
+    const c = counter(new Error("connection refused at db.internal"));
+    expect(await turnRefusal({}, member, { counter: c.make })).toEqual({ status: 503, message: CHAT_UNAVAILABLE_COPY });
+  });
+
+  it("a live chat whose ledger isn't ready is refused before the question is counted", async () => {
+    const c = counter(true);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const liveRefusal = vi.fn(async () => "the spend ledger has no cap");
+    expect(await turnRefusal(LIVE_ENVS[1]!, member, { counter: c.make, liveRefusal })).toEqual({ status: 503, message: CHAT_UNAVAILABLE_COPY });
+    expect(c.tryStart).not.toHaveBeenCalled();
+    expect(await turnRefusal(LIVE_ENVS[1]!, member, { counter: c.make, liveRefusal: async () => null })).toBeNull();
+    expect(c.tryStart).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
+
+  it("a live gate that throws refuses with the same 503 copy, never a bare error", async () => {
+    const c = counter(true);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const liveRefusal = async (): Promise<string | null> => {
+      throw new Error("db.internal unreachable");
+    };
+    expect(await turnRefusal(LIVE_ENVS[1]!, member, { counter: c.make, liveRefusal })).toEqual({ status: 503, message: CHAT_UNAVAILABLE_COPY });
+    expect(c.tryStart).not.toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it("on the recorded replies the ledger is not asked", async () => {
+    const liveRefusal = vi.fn(async () => "never");
+    expect(await turnRefusal({ NODE_ENV: "development", SPECTOR_FIXTURE_MODE: "true" }, member, { counter: counter(true).make, liveRefusal })).toBeNull();
+    expect(liveRefusal).not.toHaveBeenCalled();
   });
 });
 

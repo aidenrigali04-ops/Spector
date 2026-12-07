@@ -11,31 +11,31 @@ import { schedulePurge } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
   checksEnabled,
+  checkStoreAllowed,
   DAILY_CAP_COPY,
-  durableRunCounter,
-  memoryDailyRunCounter,
   NOT_FOUND_COPY,
   parseCheckRequest,
   PASTED_TEXT_NAME,
+  SIGN_IN_TO_CHECK_COPY,
   STOP_REASON,
   type DailyRunCounter,
 } from "@/lib/checks-server";
 import { ChecksEnv } from "@/lib/env";
+import { appRunCounter, productionLiveRefusal } from "@/lib/shared-stores";
 import { startVisitor } from "@/lib/visitor";
 import { citeCheckWorkflow } from "@/workflows/cite-check";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * The daily run cap: the durable counter when one is configured (Task 15, Supabase, per user), else an
- * in-memory count per server instance. The in-memory count is never relied on in production:
- * `checksEnabled` keeps checks off there until the durable counter exists.
+ * The daily run cap, `appRunCounter`: the firm database's count (the hosted database's, shared by every
+ * instance), otherwise an in-memory count per server instance. The in-memory count is never relied on in
+ * production: `checksEnabled` keeps checks off there until the hosted counter is configured, and
+ * `appRunCounter` refuses there without it.
  */
 let counter: { cap: number; counter: DailyRunCounter } | undefined;
 function dailyRuns(cap: number): DailyRunCounter {
-  const durable = durableRunCounter(process.env);
-  if (durable) return durable;
-  if (!counter || counter.cap !== cap) counter = { cap, counter: memoryDailyRunCounter(cap) };
+  if (!counter || counter.cap !== cap) counter = { cap, counter: appRunCounter(cap) };
   return counter.counter;
 }
 
@@ -43,7 +43,7 @@ function dailyRuns(cap: number): DailyRunCounter {
  * Starts a cite check. JSON `{ text, mode? }` or a form upload `{ file, mode? }` (`mode`: "quick" or "thorough"; the old `spectorModel` is still read) (up to
  * 4 MB; the file's text is extracted here, and only text enters the workflow). Answers `{ runId }`; read
  * the run's events from `/api/checks/<runId>/stream`. 404 while checks are off (`checksEnabled`: the
- * flag, and in production a durable run counter).
+ * flag, and in production a durable run counter). 401 for a visitor where no local store can exist (a deployment).
  */
 export async function POST(request: Request) {
   await connection();
@@ -64,6 +64,14 @@ export async function POST(request: Request) {
   } catch (err) {
     return error(503, publicErrorMessage(err));
   }
+  // A member's or visitor's check is reached only through its history row: with no store for them, refuse before a
+  // run starts or the day's slot is spent. A visitor where no local store can exist (a deployment: members' checks
+  // are in the hosted database) is asked to sign in.
+  const store = await storeForAccess(process.env, access);
+  if (!store && access.kind === "visitor" && !checkStoreAllowed(process.env)) return error(401, SIGN_IN_TO_CHECK_COPY);
+  if (!store && access.kind !== "open") return error(503, CHECKS_UNAVAILABLE_COPY);
+  // Production: the hosted database, its run counter and its spend ledger with a cap, or no run starts.
+  if ((await productionLiveRefusal(process.env)) !== null) return error(503, CHECKS_UNAVAILABLE_COPY);
 
   const parsed = await parseCheckRequest(request, {
     env: process.env,
@@ -71,7 +79,12 @@ export async function POST(request: Request) {
   });
   if (!parsed.ok) return error(parsed.status, parsed.message);
 
-  if (!(await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP).tryStart())) return error(429, DAILY_CAP_COPY);
+  // A run counter that can't be reached refuses the run, with the same answer as any other store failure.
+  const started = await dailyRuns(settings.SPECTOR_DAILY_RUN_CAP)
+    .tryStart()
+    .catch(() => null);
+  if (started === null) return error(503, CHECKS_UNAVAILABLE_COPY);
+  if (!started) return error(429, DAILY_CAP_COPY);
 
   try {
     // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
@@ -89,7 +102,7 @@ export async function POST(request: Request) {
       },
     ]);
     try {
-      await recordStart(access, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+      await recordStart(access, store, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
     } catch (err) {
       // A run its runner could never stream, stop or delete (every route needs the row) is cancelled.
       await getRun(run.runId)
@@ -112,10 +125,10 @@ export async function POST(request: Request) {
  */
 async function recordStart(
   access: CheckAccess,
+  store: CheckStore | null,
   c: { id: string; documentName: string; mode: RunMode; ownerId: string | null },
 ): Promise<void> {
   try {
-    const store = await storeForAccess(process.env, access);
     if (!store && access.kind !== "open") throw new Error("No check store");
     await store?.add({
       id: c.id,

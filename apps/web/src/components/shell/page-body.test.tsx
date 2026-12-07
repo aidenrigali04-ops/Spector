@@ -41,8 +41,8 @@ const PAGES: [string, ReactElement][] = [
   ["matters, empty", <MatterList key="me" matters={[]} canCreate={false} />],
   ["a firm page that couldn't load", <FirmLoadError key="fe" line="Couldn't load matters." />],
   ["settings", <SettingsForm key="s" />],
-  ["coverage", <CoverageBody key="c" max={150} cap={50} days={30} fixture={false} history />],
-  ["coverage, fixture mode", <CoverageBody key="cf" max={150} cap={50} days={30} fixture history />],
+  ["coverage", <CoverageBody key="c" max={150} cap={50} days={30} fixture={false} history membersKept={false} />],
+  ["coverage, fixture mode", <CoverageBody key="cf" max={150} cap={50} days={30} fixture history membersKept={false} />],
 ];
 
 function render(ui: ReactElement): HTMLElement {

@@ -1,6 +1,7 @@
 import { Suspense, type ReactNode } from "react";
 import { navFeatures } from "@/lib/checks-server";
 import { currentMember, foundationOn, type Member } from "@/lib/member";
+import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { MemberProvider, type MemberSummary } from "./member-block";
 import { SignInPrompt } from "./sign-in-prompt";
 
@@ -32,7 +33,11 @@ export function withMember(content: ReactNode, env: Env = process.env): ReactNod
 export async function WithMember({ env = process.env, children }: { env?: Env; children: ReactNode }) {
   if (!foundationOn(env)) return <>{children}</>;
   const member = await currentMember();
-  return <MemberProvider member={member ? summary(member) : null}>{children}</MemberProvider>;
+  return (
+    <MemberProvider member={member ? summary(member) : null} signUp={signUpOn(env)}>
+      {children}
+    </MemberProvider>
+  );
 }
 
 /** A firm area's content, for members only; `area` names it in the prompt ("Sign in to use Clients."). */
@@ -50,6 +55,27 @@ export function membersOnly(content: ReactNode, area: string, env: Env = process
 export async function SignedIn({ env = process.env, area, children }: { env?: Env; area: string; children: ReactNode }) {
   if (!foundationOn(env)) return <>{children}</>;
   const member = await currentMember();
-  if (!member) return <SignInPrompt area={area} nav={navFeatures(env)} />;
-  return <MemberProvider member={summary(member)}>{children}</MemberProvider>;
+  if (!member) return <VisitorPrompt area={area} env={env} />;
+  return (
+    <MemberProvider member={summary(member)} signUp={signUpOn(env)}>
+      {children}
+    </MemberProvider>
+  );
+}
+
+/**
+ * "Create account" is offered only with local testing's sign-in: with real sign-in (the hosted database) there
+ * is no open sign-up, and /sign-up is not found.
+ */
+export function signUpOn(env: Env): boolean {
+  return !supabaseAuthOn(env);
+}
+
+/** A firm area's sign-in prompt for a visitor, in the frame, with the ways in this deployment has. */
+export function VisitorPrompt({ area, env = process.env }: { area: string; env?: Env }) {
+  return (
+    <MemberProvider member={null} signUp={signUpOn(env)}>
+      <SignInPrompt area={area} nav={navFeatures(env)} />
+    </MemberProvider>
+  );
 }

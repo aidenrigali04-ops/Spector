@@ -1,8 +1,8 @@
 "use client";
 
-import { STATUS_UI } from "@/components/ui/badge";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { STATUS_UI } from "@/components/ui-classic/badge";
+import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui-classic/hover-card";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { NOT_A_CITATOR, type CitationView } from "@spector/core";

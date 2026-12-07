@@ -4,20 +4,27 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./connection-url": "./src/connection-url.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test:postgres": "node -e \"if(!process.env.SPECTOR_TEST_DATABASE_URL){console.error('Set SPECTOR_TEST_DATABASE_URL');process.exit(1)}\" && vitest run --no-file-parallelism",
+    "owner": "tsx scripts/owner.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
-    "@electric-sql/pglite-pgvector": "^0.1.1"
+    "@electric-sql/pglite-pgvector": "^0.1.1",
+    "postgres": "^4.2.0"
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@types/node": "^24.19.4",
     "typescript": "^5",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "tsx": "^4",
+    "@spector/core": "workspace:*"
   }
 }

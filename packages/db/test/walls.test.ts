@@ -1,7 +1,6 @@
-import type { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { getClient, getMatter, listActivity, listClients, listMatters, SEED, type SpectorDb } from "../src";
-import { asAnon, createTestDb, createUser, seedTestFirm, testSpectorDb } from "./harness";
+import { asAnon, createTestDb, createUser, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /**
  * The roadmap's wall test: a walled person gets zero rows from every new table, through raw SQL and
@@ -14,7 +13,7 @@ const STRANGER_FIRM = "3a110000-0000-4000-8000-0000000000f5";
 const ridgeway = SEED.clients.ridgeway;
 const walled = SEED.matters.ridgewayAcquisition;
 
-let pg: PGlite;
+let pg: TestPg;
 let db: SpectorDb;
 
 beforeAll(async () => {

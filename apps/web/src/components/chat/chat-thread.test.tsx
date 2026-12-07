@@ -2,14 +2,14 @@
 import { act, StrictMode, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import type { StoredMessage } from "@/lib/chat-turns";
 import { handOff } from "@/lib/use-chat";
 import { ChatThread } from "./chat-thread";
 import { contextLineText } from "./context-line";
 
 const push = vi.fn();
-vi.mock("@/app/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
+vi.mock("@/app/(classic)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
 
 beforeAll(() => {

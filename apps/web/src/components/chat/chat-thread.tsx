@@ -10,7 +10,7 @@ import { FactProposals } from "./fact-proposals";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";

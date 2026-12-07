@@ -1,8 +1,8 @@
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { ResultBadge } from "@/components/results/result-badge";
 import { UNFINISHED_WORD, type ResultStatus } from "@/components/results/results";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
-import { StatusBadge, type StatusKind } from "@/components/ui/badge";
+import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui-classic/card";
+import { StatusBadge, type StatusKind } from "@/components/ui-classic/badge";
 import type { CoverageFacts } from "@/lib/coverage-facts";
 import { NOT_A_CITATOR } from "@spector/core";
 import { Info } from "lucide-react";
@@ -65,14 +65,35 @@ function List({ items }: { items: ReactNode[] }) {
   );
 }
 
-/** Where there is no check store (the published site): nothing of the brief is kept. */
-export const NO_HISTORY_LINE = "This site keeps no copy of your text and has no History yet.";
+/**
+ * Where there is no check store (a deployment without the hosted database): no History, and each check's run (its
+ * text and results) stays where it ran, with nothing that removes it yet.
+ */
+export const NO_HISTORY_LINE =
+  "This site has no History yet. Each check's text and results are kept where the check ran, and Spector doesn't delete them yet.";
+
+/**
+ * How long a check is kept: until deleted, or removed once past the retention period. The removal runs when checks
+ * are next used (at most hourly), so it is never promised for the exact day.
+ */
+const keptUntil = (days: number) =>
+  `It stays until you delete it, or is removed once it is more than ${days} ${plural(days, "day", "days")} old, the next time checks are used.`;
+
+/** A local check store: the check, with its text and results, on this computer. */
+export function localKeptLine(days: number): string {
+  return `A copy of each check, with the document's text and its results, stays on this computer for History. ${keptUntil(days)}`;
+}
+
+/** With the hosted firm database: a signed-in member's checks, with their text and results, are kept for History. */
+export function membersKeptLine(days: number): string {
+  return `When you're signed in, each check you run is kept, with the document's text and its results, so you can open it in History. ${keptUntil(days)}`;
+}
 
 /**
  * "What Spector checks": what is checked, what the results mean, what is not checked, the limits, and
  * where a brief's text goes (by role, never by brand). Open to a visitor; the facts come from the server.
  */
-export function CoverageBody({ max, cap, days, fixture, history }: CoverageFacts) {
+export function CoverageBody({ max, cap, days, fixture, history, membersKept }: CoverageFacts) {
   return (
     <PageBody>
       {fixture ? (
@@ -121,9 +142,7 @@ export function CoverageBody({ max, cap, days, fixture, history }: CoverageFacts
             items={[
               "To look up each citation, Spector sends the citation and case name to a public case-law database.",
               "To compare the brief with the opinions, it sends the sentences that cite each case, with passages from those opinions, to AI model providers.",
-              history
-                ? `A copy of each check stays on this computer for History until you delete it, or for ${days} ${plural(days, "day", "days")}.`
-                : NO_HISTORY_LINE,
+              membersKept ? membersKeptLine(days) : history ? localKeptLine(days) : NO_HISTORY_LINE,
             ]}
           />
         )}

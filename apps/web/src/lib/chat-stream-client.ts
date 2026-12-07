@@ -1,4 +1,4 @@
-import { Answer, Badge, FactProposal, Intent, type ChatEvent } from "@spector/core";
+import { Badge, ChatAnswer, FactProposal, Intent, type ChatEvent } from "@spector/core";
 import { z } from "zod";
 
 /**
@@ -30,13 +30,14 @@ const CitationSchema = z.object({
 });
 
 const QuoteSchema = z.enum(["exact", "exact_with_alterations", "mismatch", "not_found"]);
-const FieldSchema = z.enum(["bottomLine", "why", "missing", "nextStep"]);
+const FieldSchema = z.enum(["bottomLine", "why", "missing", "nextStep", "text"]);
 
 export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("routed"), intent: Intent }),
   z.object({ type: z.literal("clarify"), question: z.string() }),
   z.object({ type: z.literal("start_check") }),
-  z.object({ type: z.literal("answer"), messageId: z.string(), answer: Answer }),
+  z.object({ type: z.literal("text_delta"), text: z.string(), reset: z.boolean().optional() }),
+  z.object({ type: z.literal("answer"), messageId: z.string(), answer: ChatAnswer }),
   z.object({
     type: z.literal("source"),
     item: z.enum(["why", "missing"]),

@@ -1,10 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
 import { PageBody } from "@/components/shell/page-body";
-import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Card } from "@/components/ui-classic/card";
+import { Skeleton } from "@/components/ui-classic/skeleton";
 import { cn } from "@/lib/cn";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { RetryButton } from "./retry-button";
 
 /** A firm screen while it loads: what is loading, and three rows' worth of skeleton. */

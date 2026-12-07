@@ -14,7 +14,7 @@ export const MODULE_LINES: Record<string, string> = {
   "/email": "Email filed to the right client and matter.",
   "/messages": "Channels for each client and matter.",
   "/meetings": "Notes and action items from recorded meetings, after consent.",
-  "/settings": "Theme and default mode.",
+  "/preferences": "Theme and default mode.",
   "/coverage": "What is checked, what isn't, and the limits.",
 };
 

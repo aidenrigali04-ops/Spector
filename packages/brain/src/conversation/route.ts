@@ -20,7 +20,9 @@ const ROUTE_MAX_TOKENS = 4_000;
  * case-law question; any other failure is thrown.
  *
  * Code has the last word on what is missing: never ask for a document that is attached or a jurisdiction
- * that is set, and always ask for a document when a document question has nothing to read.
+ * that is set, and always ask for a document when a document question has nothing to read. Code also has the
+ * last word on `general` (owner ruling, 2026-12-07): a message sent with a document is never general. It is
+ * answered on the document path (grounded, fixed order), so a general answer never sees a document's text.
  */
 export async function routeMessage(text: string, ctx: ConversationContext, model: StructuredModel): Promise<RouteDecision> {
   let decision: RouteDecision;
@@ -31,6 +33,7 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
       user: routeUserTurn(text, ctx),
       schema: RouteDecision,
       maxTokens: ROUTE_MAX_TOKENS,
+      context: { purpose: "route" },
     });
     decision = data;
   } catch (err) {
@@ -40,10 +43,11 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
     throw err;
   }
 
+  const intent = decision.intent === "general" && ctx.documents.length > 0 ? "document_question" : decision.intent;
   let missing = decision.missing;
   if (missing === "document" && ctx.documents.length > 0) missing = null;
   if (missing === "jurisdiction" && jurisdictionData(ctx.jurisdiction) !== null) missing = null;
   const nothingToRead = ctx.documents.length === 0 && ctx.facts.length === 0 && ctx.checks.length === 0;
-  if (decision.intent === "document_question" && nothingToRead) missing = "document";
-  return { intent: decision.intent, missing };
+  if (intent === "document_question" && nothingToRead) missing = "document";
+  return { intent, missing };
 }

@@ -1,10 +1,10 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Menu, MenuContent, MenuRichItem, MenuTrigger } from "@/components/ui/menu";
-import { FOCUS_RING } from "@/components/ui/scope";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui-classic/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-classic/dialog";
+import { Menu, MenuContent, MenuRichItem, MenuTrigger } from "@/components/ui-classic/menu";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Textarea } from "@/components/ui-classic/textarea";
 import type { CheckInput } from "@/lib/check-session";
 import { cn } from "@/lib/cn";
 import {

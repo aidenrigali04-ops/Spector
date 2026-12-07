@@ -1,8 +1,8 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { FOCUS_RING } from "@/components/ui/scope";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button } from "@/components/ui-classic/button";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui-classic/tooltip";
 import { cn } from "@/lib/cn";
 import type { CheckRecord } from "@/lib/check-record";
 import { FOLD_DEFAULT, FOLD_KEY, parseFolded } from "@/lib/nav-fold";

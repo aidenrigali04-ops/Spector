@@ -1,8 +1,8 @@
 "use client";
 
-import { STATUS_UI } from "@/components/ui/badge";
-import { SegmentedBar } from "@/components/ui/meter";
-import { FOCUS_RING } from "@/components/ui/scope";
+import { STATUS_UI } from "@/components/ui-classic/badge";
+import { SegmentedBar } from "@/components/ui-classic/meter";
+import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { cn } from "@/lib/cn";
 import { durationText, type StepState, type TimelineStep } from "@/lib/run-timeline";
 import type { RunPhase } from "@/lib/run-ui";

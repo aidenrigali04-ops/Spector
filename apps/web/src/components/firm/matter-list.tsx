@@ -1,7 +1,7 @@
 import type { MatterRow } from "@spector/db";
 import { Briefcase, Plus } from "lucide-react";
 import Link from "next/link";
-import { Button } from "@/components/ui/button";
+import { Button } from "@/components/ui-classic/button";
 import { AccessLabel } from "./access-label";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { ROW_ITEM, ROW_LINK_WITH_ICON, RowCard, RowIcon } from "./firm-body";

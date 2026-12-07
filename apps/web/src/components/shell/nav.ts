@@ -76,7 +76,8 @@ export const PLACEMENTS: readonly NavItem[] = [
   placement("/email", "Email", Mail, "firm"),
   placement("/messages", "Messages", MessagesSquare, "firm"),
   placement("/meetings", "Meetings", Video, "firm"),
-  placement("/settings", "Settings", Settings, "foot"),
+  // The chat screens' answer settings. The firm's settings (/settings) are the shell's, linked from there too.
+  placement("/preferences", "Settings", Settings, "foot"),
   placement("/coverage", "What Spector checks", ShieldCheck, "foot"),
 ];
 

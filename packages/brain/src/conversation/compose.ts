@@ -41,6 +41,7 @@ export async function composeAnswer(
     user: answerUserTurn(text, ctx),
     schema: Answer,
     maxTokens: ANSWER_MAX_TOKENS,
+    context: { purpose: "compose" },
   });
   return normalizeAnswer(data);
 }

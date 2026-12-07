@@ -47,7 +47,7 @@ vi.mock("@/lib/checks-deps", () => ({
 
 const { POST: CREATE } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
-const { addFactAction, approveFactAction, deleteFactAction, updateFactAction } = await import("@/app/matters/[id]/actions");
+const { addFactAction, approveFactAction, deleteFactAction, updateFactAction } = await import("@/app/(classic)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
 const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY } = await import("./fact-sheet-copy");
 

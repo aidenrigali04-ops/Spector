@@ -1,4 +1,4 @@
-import type { StatusKind } from "@/components/ui/badge";
+import type { StatusKind } from "@/components/ui-classic/badge";
 import type { RunPhase } from "@/lib/run-ui";
 import {
   CHECK_KINDS,

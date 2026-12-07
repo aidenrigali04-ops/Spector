@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckInput } from "@/lib/check-session";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { TooltipProvider } from "@/components/ui-classic/tooltip";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { useLayoutEffect } from "react";
 import { Composer, MODE_KEY, type ComposerProps } from "./composer";
