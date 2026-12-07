@@ -13,5 +13,8 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     // Every test file gets its own empty data folder: never the real `.spector-data`.
     setupFiles: ["./src/test/isolated-data-dir.ts"],
+    // Tests that open the local database (a `beforeAll` that starts it) can wait well past 60s when the
+    // whole gate runs in parallel.
+    hookTimeout: 180_000,
   },
 });
