@@ -416,9 +416,9 @@ describe("guessing a code through the reset page (review I2)", () => {
       expect(await guess(email)).toMatchObject({ error: copy.CODES_SINCE_SEND_COPY });
     }
     // Sam's account is in Supabase's cooldown (429); the unknown email has no account (422).
-    call.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { status: 429, code: "over_email_send_rate_limit" } });
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 429, code: "over_email_send_rate_limit" } });
     expect(await send("sam@example.com")).toEqual(codeStep("sam@example.com"));
-    call.signInWithOtp.mockResolvedValueOnce({ data: {}, error: { status: 422, code: "otp_disabled" } });
+    call.signInWithOtp.mockResolvedValueOnce({ error: { status: 422, code: "otp_disabled" } });
     expect(await send("unknown@example.com")).toEqual(codeStep("unknown@example.com"));
     expect(await guess("sam@example.com")).toMatchObject({ error: copy.BAD_CODE_COPY });
     expect(await guess("unknown@example.com")).toMatchObject({ error: copy.BAD_CODE_COPY });
