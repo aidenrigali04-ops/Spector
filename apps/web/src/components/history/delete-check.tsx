@@ -45,12 +45,16 @@ export function DeleteCheck({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
   const done = useRef(false);
+  /** Set at once on the first click, before React has re-rendered the button off. */
+  const inFlight = useRef(false);
 
   async function confirm() {
-    if (busy) return;
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setFailure(null);
     const result = await deleteCheckRequest(checkId);
+    inFlight.current = false;
     setBusy(false);
     if (result.kind === "failed") {
       setFailure(result);
@@ -58,7 +62,7 @@ export function DeleteCheck({
     }
     done.current = true;
     setOpen(false);
-    announceChecksChanged();
+    announceChecksChanged(checkId);
     onDeleted(checkId);
   }
 
@@ -79,6 +83,10 @@ export function DeleteCheck({
       </DialogTrigger>
       <DialogContent
         showClose={false}
+        // Nothing dismisses it while the request is out: the answer decides what happens next.
+        onEscapeKeyDown={(e) => busy && e.preventDefault()}
+        onPointerDownOutside={(e) => busy && e.preventDefault()}
+        onInteractOutside={(e) => busy && e.preventDefault()}
         // After a delete the owner places focus; otherwise it goes back to this button.
         onCloseAutoFocus={(e) => {
           if (done.current) e.preventDefault();
@@ -93,13 +101,19 @@ export function DeleteCheck({
             {failure.message}
           </p>
         ) : null}
+        {/* Polite, and always present, so the change is announced when it fills. */}
+        <p role="status" className="sr-only">
+          {busy ? "Deleting" : ""}
+        </p>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">{DELETE_CANCEL_LABEL}</Button>
+            <Button variant="outline" disabled={busy}>
+              {DELETE_CANCEL_LABEL}
+            </Button>
           </DialogClose>
           {failure && !failure.retry ? null : (
             <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
-              {failure ? "Try again" : DELETE_LABEL}
+              {busy ? "Deleting…" : failure ? "Try again" : DELETE_LABEL}
             </Button>
           )}
         </DialogFooter>

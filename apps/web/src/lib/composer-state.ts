@@ -21,6 +21,7 @@ export const STOP_TITLE = "Stop this check?";
 export const STOP_DESCRIPTION = 'Citations not checked yet will be marked "Not finished". The results so far are kept.';
 export const STOP_KEEP_LABEL = "Keep checking";
 export const STOP_LABEL = "Stop check";
+export const STOP_ONGOING_LABEL = "Stopping…";
 /** Shown while a document is attached and the input has text: only the document is checked. */
 export const TYPED_TEXT_NOT_SENT_COPY = "Typed text isn't sent with a document yet. Spector checks the document's citations.";
 

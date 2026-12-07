@@ -63,7 +63,8 @@ export function runPhase(view: RunView, live: LiveState): RunPhase {
 
 /**
  * What the panel's polite live region says: phases only, so it never re-announces on a progress tick.
- * Problem states say nothing here: the column's one alert announces them.
+ * A stopped run says "Check stopped" here, and only here (the session doesn't add the problem's title on
+ * top); other problem states say nothing here, and the session announces the problem's title instead.
  */
 export function runAnnouncement(view: RunView, source: RunSource, live?: LiveState): string {
   if (source === "sample") return view.status === "done" ? "Sample check finished" : "Playing a sample check";
@@ -156,6 +157,8 @@ export function retryUnavailableCopy(pasted: boolean): string {
 }
 
 export const STOP_FAILED_COPY = "Spector couldn't stop the check. Please try again.";
+export const STOP_FINISHED_COPY = "This check has already finished.";
+export const STOP_MISSING_COPY = "Spector couldn't find this check.";
 export const START_FAILED_COPY = "Spector couldn't start the check. Please try again.";
 export const NETWORK_ERROR_COPY = "Spector couldn't be reached. Check your connection, then try again.";
 

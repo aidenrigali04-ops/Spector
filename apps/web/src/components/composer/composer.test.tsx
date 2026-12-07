@@ -451,6 +451,25 @@ describe("stopping", () => {
     expect(onStop).toHaveBeenCalledOnce();
   });
 
+  it("reads Stopping… and is off while the stop is going, then Stop check again if it failed", async () => {
+    const { rerender, onStart } = mount({ running: true, stopping: true });
+    const stopping = button("Stopping…") as HTMLButtonElement;
+    expect(stopping.disabled).toBe(true);
+    expect(button("Stop check")).toBeUndefined();
+    // Esc offers nothing while it is stopping.
+    press("Escape");
+    await flush();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // The stop failed: the check is still running, the control is back, and the composer is usable.
+    rerender({ running: true, stopping: false });
+    const stop = button("Stop check") as HTMLButtonElement;
+    expect(stop.disabled).toBe(false);
+    expect((field() as HTMLTextAreaElement).disabled).toBe(false);
+    type("Is this right?");
+    expect(onStart).not.toHaveBeenCalled();
+    expect((field() as HTMLTextAreaElement).value).toBe("Is this right?");
+  });
+
   it("Esc does nothing special when no check is running", async () => {
     mount();
     press("Escape");

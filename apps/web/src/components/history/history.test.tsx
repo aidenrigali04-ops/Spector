@@ -202,6 +202,69 @@ describe("deleting a check from History", () => {
     expect(document.querySelector("main, [data-page-body]")!.contains(document.activeElement)).toBe(true);
   });
 
+  it("Escape closes the dialog when idle, and deletes nothing", async () => {
+    const calls = serve([record("a")], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    const row = await open("a");
+    act(() => void dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(calls).toEqual([]);
+    expect(document.activeElement).toBe(buttonByText(row, "Delete"));
+  });
+
+  it("a double click on the confirm sends one request", async () => {
+    const calls = serve([record("a")], [204]);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    const confirm = buttonByText(dialog()!, "Delete")!;
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await flush();
+    await flush();
+    expect(calls).toEqual(["DELETE /api/checks/a"]);
+  });
+
+  it("shows progress while deleting: Deleting…, both buttons off, not dismissable, announced", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        await gate;
+        return new Response(null, { status: 204 });
+      }
+      return new Response(JSON.stringify({ checks: [record("a")] }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount(<HistoryScreen checksOn />);
+    await flush();
+    await open("a");
+    act(() => buttonByText(dialog()!, "Delete")!.click());
+    await flush();
+    const d = dialog()!;
+    const confirm = buttonByText(d, "Deleting…")!;
+    expect(confirm.disabled).toBe(true);
+    expect(buttonByText(d, "Cancel")!.disabled).toBe(true);
+    expect(d.querySelector('[role="status"]')?.textContent).toBe("Deleting");
+    // Escape does not close it, and a second click sends nothing more.
+    act(() => void d.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await flush();
+    expect(dialog()).not.toBeNull();
+    act(() => confirm.click());
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(1);
+    await act(async () => {
+      release();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(rows()).toHaveLength(0);
+  });
+
   it("on 503 keeps the row and the dialog, says why, and Try again deletes", async () => {
     const calls = serve([record("a")], [503, { error: "This check couldn't be deleted. Please try again." }], [204]);
     mount(<HistoryScreen checksOn />);

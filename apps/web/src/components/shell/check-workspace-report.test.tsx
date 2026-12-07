@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { cite, runEvents } from "@/components/results/test-run";
-import { reduceRun } from "@spector/core";
+import { reduceRun, type RunEvent } from "@spector/core";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/" }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
@@ -14,6 +14,7 @@ vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ 
 
 const events = runEvents([cite("a", "verified"), cite("b", "not_found")]);
 let phase: string = "done";
+let stopped = false;
 vi.mock("@/lib/use-check-session", () => ({
   useCheckSession: () => ({
     run: { id: "run_1", name: "Smith brief.docx", pasted: false, size: 10, mode: "quick" },
@@ -23,7 +24,7 @@ vi.mock("@/lib/use-check-session", () => ({
     notice: null,
     canRetry: false,
     reset: () => {},
-    view: reduceRun(events),
+    view: reduceRun(stopped ? [...events, { runId: "run_1", seq: 99, at: "2026-12-06T10:00:00.000Z", type: "run_stopped" } as RunEvent] : events),
     events,
     documentText: null,
     live: false,
@@ -62,13 +63,23 @@ describe("the quiet row under the answer", () => {
     expect(html).not.toContain("Delete");
   });
 
-  it("puts a quiet Delete beside them once the check is over, finished or stopped", () => {
-    for (const p of ["done", "incomplete"]) {
+  it("puts a quiet Delete beside them once the check is done or stopped", () => {
+    for (const [p, isStopped] of [["done", false], ["incomplete", true]] as const) {
       phase = p;
+      stopped = isStopped;
       const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
-      expect(html).toContain("Delete");
+      expect(html, `${p} stopped=${isStopped}`).toContain("Delete");
       expect(html.indexOf("Copy summary")).toBeLessThan(html.indexOf("Delete"));
     }
+    stopped = false;
+  });
+
+  it("offers no Delete when the connection was lost or the stream ended early: the check may still be running", () => {
+    phase = "incomplete";
+    stopped = false;
+    const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
+    expect(html).toContain("Copy summary");
+    expect(html).not.toContain("Delete");
   });
 
   it("offers no Delete where there is no store to delete from", () => {

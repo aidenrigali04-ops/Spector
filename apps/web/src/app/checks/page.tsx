@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { HistoryScreen } from "@/components/history/history-list";
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { PageFrame } from "@/components/shell/page-frame";
 import { WithMember } from "@/components/shell/signed-in";
 import { retentionDays } from "@/lib/check-retention";
@@ -15,8 +14,6 @@ export const metadata: Metadata = { title: "History" };
 export default function HistoryPage() {
   return (
     <>
-      {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={null}>
         <History />
       </Suspense>

@@ -572,8 +572,8 @@ describe("a check's address", () => {
     foundation = true;
     const { default: HistoryPage } = await import("@/app/checks/page");
     const { WithMember, SignedIn } = await import("./signed-in");
-    const page = HistoryPage() as { props: { children: Array<{ props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } }> } };
-    const inner = page.props.children[1]!.props.children;
+    const page = HistoryPage() as { props: { children: { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } } } };
+    const inner = page.props.children.props.children;
     const tree = (await inner.type(inner.props)) as { type: unknown };
     expect(tree.type).toBe(WithMember);
     expect(tree.type).not.toBe(SignedIn);

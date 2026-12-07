@@ -149,6 +149,9 @@ describe("retryAction", () => {
     expect(retryAction({ notice: null, problem: problem("restart"), canRestart: true })).toBe("restart");
     expect(retryAction({ notice: null, problem: problem("restart"), canRestart: false })).toBeNull();
   });
+  it("never retries a stop that was answered for good", () => {
+    expect(retryAction({ notice: { message: "m", retry: false }, problem: null, canRestart: true })).toBeNull();
+  });
   it("stops again after a stop that failed", () => {
     expect(retryAction({ notice: { message: "m", retry: true, action: "stop" }, problem: null, canRestart: true })).toBe("stop");
     expect(retryAction({ notice: { message: "m", retry: false, action: "stop" }, problem: null, canRestart: true })).toBeNull();
@@ -180,8 +183,11 @@ describe("stopCheck", () => {
     expect(await stopCheck("r", { fetch: answer(409, { error: "This check has already finished." }) })).toBe("finished");
   });
 
-  it("is a failure on 404, a server error and no connection", async () => {
-    expect(await stopCheck("r", { fetch: answer(404, { error: "This check wasn't found." }) })).toBe("failed");
+  it("says a check that isn't found is missing, so retrying is pointless", async () => {
+    expect(await stopCheck("r", { fetch: answer(404, { error: "This check wasn't found." }) })).toBe("missing");
+  });
+
+  it("is a failure on a server error and no connection", async () => {
     expect(await stopCheck("r", { fetch: answer(503, { error: "x" }) })).toBe("failed");
     expect(await stopCheck("r", { fetch: vi.fn(async () => Promise.reject(new TypeError("offline"))) })).toBe("failed");
   });

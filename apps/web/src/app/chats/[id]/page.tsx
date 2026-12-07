@@ -4,7 +4,6 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { buildChatContext, getConversation, isUuid } from "@spector/db";
 import { ChatThread } from "@/components/chat/chat-thread";
-import { SIDEBAR_BOOT_SCRIPT } from "@/components/shell/layout-constants";
 import { MemberProvider } from "@/components/shell/member-block";
 import { chatOn } from "@/lib/chat-server";
 import { navFeatures } from "@/lib/checks-server";
@@ -18,8 +17,6 @@ export const metadata: Metadata = { title: "Chat" };
 export default function ChatPage({ params }: PageProps<"/chats/[id]">) {
   return (
     <>
-      {/* Applies a collapsed sidebar before the first paint, so it never draws open and then shuts. */}
-      <script dangerouslySetInnerHTML={{ __html: SIDEBAR_BOOT_SCRIPT }} />
       <Suspense fallback={null}>
         <ChatScreen params={params} />
       </Suspense>

@@ -12,7 +12,7 @@ import {
   retryAction,
   sourceFor,
   stopCheck,
-  stopFailedNotice,
+  stopNotice,
   type CheckInput,
   type RecentCheck,
   type SessionNotice,
@@ -106,7 +106,10 @@ export interface CheckSession {
   start: (input: CheckInput) => Promise<boolean>;
   /** Starts the failed start again, stops again after a failed stop, reopens a lost stream, or restarts a stopped run (see `retryAction`). */
   retry: () => void;
-  /** A stop request is in flight. */
+  /**
+   * A stop was asked for and the check is still going: from the confirm until `run_stopped` arrives (or the
+   * stop fails). The stop control reads "Stopping…" and is off meanwhile.
+   */
   stopping: boolean;
   /**
    * Asks the server to stop the run on screen. The stream then ends with `run_stopped`, which is what turns
@@ -264,19 +267,22 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
     [write, post],
   );
 
-  const [stopping, setStopping] = useState(false);
-  const stopBusy = useRef(false);
+  // The run a stop is under way for. It stays set after the server answers until the run's own end arrives.
+  const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const stopBusy = useRef<string | null>(null);
   const stop = useCallback(async (): Promise<void> => {
     const id = latest.current.current;
-    if (id === null || stopBusy.current) return;
-    stopBusy.current = true;
-    setStopping(true);
+    if (id === null || stopBusy.current === id) return;
+    stopBusy.current = id;
+    setStoppingId(id);
     setNotice(null);
     const result = await postStop(id);
-    stopBusy.current = false;
-    setStopping(false);
-    // The run's own stream shows how it ended, so a stop that found it finished has nothing to add.
-    if (result === "failed" && latest.current.current === id) setNotice(stopFailedNotice());
+    if (result !== "stopped") {
+      // Nothing is stopping: the control is back, and the notice says why (the stream shows how a finished check ended).
+      stopBusy.current = null;
+      setStoppingId(null);
+      if (latest.current.current === id) setNotice(stopNotice(result));
+    }
   }, [postStop]);
 
   // A failed stop is only worth saying while the check is still going.
@@ -320,7 +326,7 @@ export function useCheckSession(options: CheckSessionOptions = NO_OPTIONS): Chec
     retryUnavailable: run && problem?.action === "restart" && !canRestart ? retryUnavailableCopy(run.pasted) : null,
     start,
     retry,
-    stopping,
+    stopping: run !== null && stoppingId === run.id && (phase === "checking" || phase === "reconnecting"),
     stop,
     reset,
   };

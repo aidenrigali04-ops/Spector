@@ -50,7 +50,7 @@ const fakeStream: StreamClientFactory = (runId, _from, onChange) => {
 
 interface PendingStop {
   runId: string;
-  resolve: (r: "stopped" | "finished" | "failed") => void;
+  resolve: (r: "stopped" | "finished" | "missing" | "failed") => void;
 }
 let stops: PendingStop[] = [];
 const fakeStop: typeof stopCheck = (runId) => new Promise((resolve) => stops.push({ runId, resolve }));
@@ -315,7 +315,7 @@ describe("stopping a check", () => {
     await answer(0, { ok: true, runId: "r1" });
     emit(clientFor("r1"), { events: eventsFor("r1", false), nextSeq: 5 });
   }
-  const settle = (i: number, r: "stopped" | "finished" | "failed") =>
+  const settle = (i: number, r: "stopped" | "finished" | "missing" | "failed") =>
     act(async () => {
       stops[i]!.resolve(r);
       await Promise.resolve();
@@ -332,7 +332,6 @@ describe("stopping a check", () => {
     expect(session.stopping).toBe(true);
     await settle(0, "stopped");
     await first;
-    expect(session.stopping).toBe(false);
     expect(session.notice).toBeNull();
   });
 
@@ -360,10 +359,48 @@ describe("stopping a check", () => {
     expect(session.notice).toBeNull();
   });
 
-  it("treats a check that had already finished as nothing to report", async () => {
+  it("says a check that had already finished has finished, with no Retry", async () => {
     await running();
     act(() => void session.stop());
     await settle(0, "finished");
-    expect(session.notice).toBeNull();
+    expect(session.notice).toEqual({ message: "This check has already finished.", retry: false });
+    expect(session.canRetry).toBe(false);
+    expect(session.stopping).toBe(false);
+    // Its own stream then shows how it ended.
+    emit(clientFor("r1"), { events: eventsFor("r1", true), nextSeq: 6, connection: "closed", ended: "finished" });
+    expect(session.phase).toBe("done");
+  });
+
+  it("says a check that isn't found isn't found, with no Retry", async () => {
+    await running();
+    act(() => void session.stop());
+    await settle(0, "missing");
+    expect(session.notice).toEqual({ message: "Spector couldn't find this check.", retry: false });
+    expect(session.canRetry).toBe(false);
+  });
+
+  it("is stopping from the confirm until run_stopped arrives, or the stop fails", async () => {
+    await running();
+    expect(session.stopping).toBe(false);
+    act(() => void session.stop());
+    expect(session.stopping).toBe(true);
+    await settle(0, "stopped");
+    // Answered, but the run is still going: the control stays off.
+    expect(session.stopping).toBe(true);
+    // And a second ask while it winds down sends nothing.
+    act(() => void session.stop());
+    expect(stops).toHaveLength(1);
+    const stoppedEvent = { runId: "r1", at, seq: 5, type: "run_stopped" } as RunEvent;
+    emit(clientFor("r1"), { events: [...eventsFor("r1", false), stoppedEvent], nextSeq: 6, connection: "closed", ended: "finished" });
+    expect(session.stopping).toBe(false);
+  });
+
+  it("is not stopping after a failed stop, and the check can be stopped again", async () => {
+    await running();
+    act(() => void session.stop());
+    await settle(0, "failed");
+    expect(session.stopping).toBe(false);
+    act(() => void session.stop());
+    expect(stops).toHaveLength(2);
   });
 });

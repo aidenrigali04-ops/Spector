@@ -129,6 +129,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             onStart={start}
             starting={session.starting}
             running={session.phase === "checking" || session.phase === "reconnecting"}
+            stopping={session.stopping}
             // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
             onStop={session.stop}
             firstRun={run === null}
@@ -177,8 +178,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                   checkedAt: initial?.finishedAt ?? session.events.at(-1)?.at ?? null,
                 })}
               >
-                {/* Delete is for a finished or stopped check that a store holds; a running one is stopped first. */}
-                {nav?.checksOn === true ? (
+                {/* Delete is for a check that is done or stopped. A lost or ended-early stream may still be running on the server, and nothing here could stop it. */}
+                {nav?.checksOn === true && (session.phase === "done" || session.view.status === "stopped") ? (
                   <DeleteCheck checkId={run.id} onDeleted={() => router.push(nav.history ? "/checks" : "/")} />
                 ) : null}
               </ReportRow>
