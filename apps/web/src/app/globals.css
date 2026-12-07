@@ -298,6 +298,23 @@ body {
   }
 }
 
+/*
+ * Sidebar sections folded before React hydrates: the boot script (lib/nav-fold) marks <html> with the
+ * folded ids, and the server-rendered sections carry data-nav-pre until hydration, when the component's own
+ * state takes over and the attribute goes. A folded section keeps the page on screen, as it does after.
+ */
+html[data-nav-folded~="tools"] [data-nav-section="tools"][data-nav-pre] li:not([data-current]),
+html[data-nav-folded~="firm"] [data-nav-section="firm"][data-nav-pre] li:not([data-current]),
+html[data-nav-folded~="recent"] [data-nav-section="recent"][data-nav-pre] [data-nav-list] {
+  display: none;
+}
+
+html[data-nav-folded~="tools"] [data-nav-section="tools"][data-nav-pre] [data-nav-chevron],
+html[data-nav-folded~="firm"] [data-nav-section="firm"][data-nav-pre] [data-nav-chevron],
+html[data-nav-folded~="recent"] [data-nav-section="recent"][data-nav-pre] [data-nav-chevron] {
+  rotate: -90deg;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

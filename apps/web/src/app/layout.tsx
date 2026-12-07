@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Source_Serif_4 } from "next/font/google";
+import { NAV_FOLD_BOOT_SCRIPT } from "@/lib/nav-fold";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
@@ -17,11 +18,13 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    // suppressHydrationWarning: the boot script below may add `light` or `dark` to <html> before React hydrates.
+    // suppressHydrationWarning: the boot scripts below may add `light` or `dark`, and `data-nav-folded`, to <html> before React hydrates.
     <html lang="en" className={`${jakarta.variable} ${sourceSerif.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         {/* Applies a chosen theme before the first paint, so it never draws in the other one and then switches. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
+        {/* Marks which sidebar sections are folded, so they draw folded from the first frame (see globals.css). */}
+        <script dangerouslySetInnerHTML={{ __html: NAV_FOLD_BOOT_SCRIPT }} />
       </head>
       <body className="min-h-full bg-background font-sans text-foreground">{children}</body>
     </html>
