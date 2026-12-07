@@ -598,9 +598,455 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
 
 ---
 
-## Slices 3 to 7 (outlined; each gets its tasks when it starts)
+## Slice 3: Matters and pipelines
 
-**3. Matters and pipelines.** Tables `pipelines` and `pipeline_stages` (intake: New lead, Consultation, Conflicts, Engagement, Open, Closed; a work pipeline per practice area), matter properties (jurisdiction, fee terms, originating attorney, conflicts status, engagement status, stage and the time it was entered). The database refuses to open a matter until conflicts are cleared and the engagement is signed; the board keeps the card in place and says why. Days in stage on stalled cards, a count per column, a keyboard way to move a card, the matters table, the matter record, roles on matter parties, and an admin stage editor with required properties per stage.
+At the end of this slice, Matters opens on its own index, the HubSpot deals index:
+- view tabs, search, filters, sorting, pages and the preview;
+- a Table | Board switch, where the board shows the intake pipeline or a practice area's work pipeline, with a count per column;
+- dragging a matter between stages, or moving it by keyboard. Moving a matter to Open is refused, with the reason, until its conflicts are cleared and its engagement is signed. A stalled card says how many days it has sat in its stage;
+- a three-column record for each matter: its properties edited in place, its stage, its timeline, its parties with their roles, and its client;
+- admins edit the stages.
+
+### Calls made for this slice
+
+- **Two positions, one matter.** Every matter has a place in the firm's intake pipeline: New lead, Consultation, Conflicts, Engagement, then Open and Closed. An open matter also has a place in its practice area's work pipeline.
+  - The intake board shows every matter by its intake stage, Open and Closed included, as HubSpot keeps won deals in their column.
+  - A work board shows only the open matters of its practice area.
+  - `status` (intake, open, closed) follows the intake stage, so every existing read keeps working.
+- **Opening is the database's rule.** A trigger refuses any write that opens a matter unless its conflicts are Cleared and its engagement is Signed, by whatever path the write comes. Required properties per stage are checked by `move_matter`, which every stage change in the app goes through. Where a required property is only missing, the move offers to fill it in, as HubSpot's required-properties dialog does. Moving to Open is refused with the reason, never offered as a shortcut.
+- **Curated work pipelines replace the free-text stage.** `matters.stage` is dropped.
+  - Each of the eight practice areas gets a default work pipeline, listed in Task 17. The seeded matters' stage names are remapped onto those pipelines.
+  - A matter in any other practice area has no work stage. Adding pipelines comes with custom properties in Slice 5.
+- **Opened means opened.** `opened_on` becomes the day a matter enters Open, in the firm's zone. A matter still in intake shows "In intake since" its creation.
+- **Conflicts on a matter.**
+  - Run conflict search covers the client and the matter's adverse parties, opposing counsel, co-counsel and related parties. The hits are kept on the matter.
+  - Mark cleared needs a search on record. The audit log keeps that search as evidence.
+  - Adding one of those parties after clearance sends the conflicts back to In review.
+  - The engine itself, with fuzzy matching, corporate families, waivers and a partner's sign-off, is Phase 3.
+- **Engagement is set by hand** (Not sent, Sent, Signed, Declined) until Agreements signs engagement letters in Phase 6.
+- **Stalled defaults.**
+  - Intake stages stall after: New lead 1 day, Consultation 7, Conflicts 3, Engagement 7.
+  - Every work stage stalls after 30 days.
+  - Open and Closed never stall.
+  - A card shows its days in stage only once it has stalled. The days are whole days in the firm's zone since the matter last entered the stage.
+- **The board** sorts each column longest-waiting first, shows 20 cards with "Show 20 more", and applies the index's search and filters.
+- **Stage changes are timeline items** on the matter and on its client.
+- **Native drag and drop, no new dependency.** The keyboard moves a card with its Move menu (or `m`), and Shift+← or Shift+→ moves it one stage. A phone uses the Move menu, and the phone layout itself is Slice 7.
+
+### Review focus (Slice 3)
+
+1. **Two people move the same matter at once.** The second move is refused, saying who moved it and to where. The board shows the matter where it really is. Pinned in Tasks 18 and 22.
+2. **Every path that opens a matter is guarded.**
+   - The paths: `move_matter`, a direct update of `status` or `intake_stage_id`, an insert as open, `update_property`, a deleted stage whose matters move to Open, and the restore of a deleted matter.
+   - Each is refused unless the conflicts are cleared and the engagement is signed.
+   - Pinned in Tasks 18, 24 and 25.
+3. **The practice area changes on an open matter.** Its work stage moves to the new practice area's first stage, or to none, and never points into another pipeline. Pinned in Task 17.
+4. **A stage is removed or reordered while someone's board is open.** A move to a stage that no longer exists is refused as stale, and the board reads itself again. A stage with matters in it can't be removed until a destination is chosen. Pinned in Tasks 18 and 25.
+5. **Days in stage use the firm's calendar.** They count whole New York days since the matter last entered the stage, so a matter moved back and forth counts from its last entry. Pinned by `daysInStage` tests in Task 17.
+
+### Task 17: Pipelines, stages and matter properties (database)
+
+**Files:**
+- Create: `supabase/migrations/20261207001000_pipelines.sql`, `packages/db/test/pipelines.test.ts`, `packages/core/src/crm/pipeline.ts` (+ `.test.ts`)
+- Modify: `packages/core/src/index.ts`, `packages/db/src/database.types.ts` (regenerated), `packages/db/test/firm.test.ts` (its matter insert drops `stage`)
+
+**Interfaces:**
+- Produces, in SQL:
+  - Enums:
+    - `public.pipeline_kind` ('intake', 'work')
+    - `public.stage_kind` ('active', 'open', 'closed')
+    - `public.fee_terms` ('hourly', 'flat_fee', 'contingency', 'retainer', 'pro_bono')
+    - `public.conflicts_status` ('not_started', 'in_review', 'cleared', 'conflict')
+    - `public.engagement_status` ('not_sent', 'sent', 'signed', 'declined')
+  - Tables:
+    - `public.pipelines (id, workspace_id, kind, practice_area, name, position, created_at, updated_at)`. A firm has exactly one intake pipeline, and at most one work pipeline per folded practice area.
+    - `public.pipeline_stages (id, workspace_id, pipeline_id, name, position, kind, stalled_after_days, required text[], created_at, updated_at)`. Names are unique per pipeline once folded. `required` ⊆ {practice_area, jurisdiction, fee_terms, lead_id, originating_id}. The intake pipeline ends with exactly one `open` stage and one `closed` stage; a work pipeline has only `active` stages.
+  - New `matters` columns:
+    - `jurisdiction text`
+    - `fee_terms public.fee_terms`
+    - `originating_id uuid` (a member)
+    - `conflicts_status not null default 'not_started'`
+    - `conflicts_checked_at timestamptz`
+    - `conflicts_hits jsonb not null default '[]'`
+    - `engagement_status not null default 'not_sent'`
+    - `intake_stage_id uuid not null`
+    - `intake_entered_at timestamptz not null`
+    - `work_stage_id uuid`
+    - `work_entered_at timestamptz`
+  - `matters.stage` is dropped.
+  - `private.create_default_pipelines(ws uuid)` runs for every org workspace on insert, and in the backfill.
+- Produces, in core:
+  - `daysInStage(enteredAt: string, now: Date, timeZone: string): number`
+  - `isStalled(enteredAt: string, stalledAfterDays: number | null, now: Date, timeZone: string): boolean`
+  - `FEE_TERMS`, `CONFLICTS_STATUSES`, `ENGAGEMENT_STATUSES`, each with its label
+  - `REQUIRABLE_PROPERTIES`
+
+Default pipelines:
+
+| Pipeline | Stages, in order (stalled after, in days) |
+|---|---|
+| Intake | New lead (1), Consultation (7), Conflicts (3), Engagement (7), Open (open, never), Closed (closed, never) |
+| Commercial | Drafting, Negotiating, Signing |
+| Corporate | Term sheet, Diligence, Drafting, Negotiating, Signing, Closing |
+| Employment | Investigation, Agency charge, Drafting, Negotiating, Mediation |
+| Family | Drafting, Filing, Discovery, Negotiating, Mediation, Hearing, Finalization |
+| Intellectual property | Clearance search, Drafting, Filed, Office action, Negotiating, Registered |
+| Litigation | Pleadings, Discovery, Motion practice, Settlement talks, Trial prep |
+| Real estate | Contract, Due diligence, Filing, Negotiating, Signing, Closing |
+| Trusts & estates | Drafting, Signing, Funding, Petition filed, Administration, Distribution |
+
+Every work stage stalls after 30 days.
+
+- [ ] **Step 1: Write the failing tests** in `pipelines.test.ts`:
+  - "a new firm gets the intake pipeline and the eight work pipelines, in order". Assert the stage names and kinds above, and that a personal workspace gets none.
+  - "members read pipelines; only an admin changes them; another firm sees none".
+  - "a matter's status follows its intake stage". Moving the intake stage to Open, Closed or Engagement sets open, closed or intake; `closed_on` is set on entering Closed and cleared on leaving it; `opened_on` becomes the firm's today on first entering Open; `intake_entered_at` resets.
+  - "an older write of status alone puts the matter in the matching stage". Insert as intake → New lead; update status to closed → Closed.
+  - "an open matter's work stage follows its practice area". Opening puts it in the first stage of its practice area's pipeline; changing the practice area moves it to the new first stage; a practice area with no pipeline leaves it with none; a work stage from another pipeline is refused.
+  - "the backfill places every existing matter". Status maps to a stage; an open matter's old stage text maps by folded name, or to the first stage; open and closed matters are cleared and signed.
+
+  In `pipeline.test.ts`:
+  - "days in stage count New York days". Entered Dec 4 at 11:30 pm New York, read Dec 6 at 9:00 am New York → 2. Entered today → 0.
+  - "a stage with no limit never stalls; the limit's day is not yet stalled, the day after is".
+- [ ] **Step 2: Run** `pnpm --filter @specter/db test pipelines` and `pnpm --filter @specter/core test pipeline`. Expected: FAIL (no such tables or functions).
+- [ ] **Step 3: Write the migration.** The status and stage sync is one `before insert or update` trigger on matters. The backfill runs in the same migration. Run `pnpm exec supabase migration up --local && pnpm db:types`. Then write `pipeline.ts`.
+- [ ] **Step 4: Run** both test files, then `pnpm --filter @specter/db test && pnpm --filter @specter/core test`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): pipelines, stages and the matter's new properties`.
+
+### Task 18: Moving a matter, its conflicts and its history (database)
+
+**Files:**
+- Create: `supabase/migrations/20261207001100_move_matter.sql`
+- Modify: `packages/db/test/pipelines.test.ts`, `packages/db/test/record.test.ts` (the timeline on a matter and on its client)
+
+**Interfaces:**
+- Consumes: Task 17's tables and columns.
+- Produces:
+  - `public.move_matter(target uuid, to_stage uuid, expected_stage uuid) returns jsonb`. It answers `{moved: true}`, or `{moved: false, reason}`, where `reason` is one of:
+    - `'missing'`: not visible, or deleted.
+    - `'stale'`: the stage no longer exists, or is in a pipeline this matter isn't in.
+    - `'changed'`, with `stage`, `by` and `at`: it isn't where the person saw it.
+    - `'required'`, with `missing: text[]`.
+    - `'not_ready'`, with `blockers: ('conflicts'|'engagement')[]`.
+  - The trigger `matters_guard_opening`. A write that makes `status = 'open'` from anything else raises SQLSTATE 23514 with the message "A matter opens only after its conflicts are cleared and its engagement is signed."
+  - `public.check_matter_conflicts(target uuid) returns jsonb` (`{hits, checked_at}`). It sets `conflicts_status = 'in_review'`, `conflicts_checked_at` and `conflicts_hits`, and audits `matter.conflicts_checked`.
+  - Clearing needs `conflicts_checked_at`, enforced by a check constraint. A change to Cleared audits `matter.conflicts_cleared` with the hits.
+  - `update_property` accepts `'matter'` for these properties: name, number, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status and conflicts_status. It never accepts status or a stage.
+  - The matters history trigger is replaced: it covers the new columns, and stage moves are recorded as `intake_stage_id` and `work_stage_id`.
+  - `public.timeline` accepts `target_object = 'matter'` and a new kind, `'stage'`. A stage item is titled "Moved to <stage>", and its data is `{from, to, pipeline, matter_number, matter_name}`. A client's timeline shows its matters' stage items.
+
+- [ ] **Step 1: Write the failing tests:**
+  - "move_matter moves within a pipeline and answers each refusal". Cover moved; missing for another firm and for a deleted matter; stale for a stage of another practice area; changed with by/at after another member moved it; required with the missing names; not_ready with both blockers, then with one.
+  - "no path opens an unready matter". Cover a direct update of status, an update of intake_stage_id, an insert with status open, and update_property on status (refused as not editable). Each raises 23514, or is refused.
+  - "a conflict search covers the client and the opposing parties, not the matter's own". Seed a former client with an adverse party's name → 1 hit with its role. The matter's own client and parties → no hit.
+  - "cleared needs a search; clearing is audited with the hits".
+  - "the timeline of a matter shows its notes, tasks, email and stage moves; the client's shows the stage moves too".
+- [ ] **Step 2: Run** `pnpm --filter @specter/db test`. Expected: the new tests FAIL.
+- [ ] **Step 3: Write the migration**, then apply it and regenerate the types.
+- [ ] **Step 4: Run** `pnpm --filter @specter/db test`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): move a matter, check its conflicts, keep its history`.
+
+### Task 19: The seeded firm's pipelines
+
+**Files:**
+- Modify: `packages/db/seed/generate.ts`, `packages/db/seed/seed.ts`, `packages/db/test/seed-generate.test.ts`
+
+**Interfaces:**
+- Consumes: the default stage names (Task 17), and `move_matter`/`check_matter_conflicts` (Task 18).
+- Produces: `SyntheticMatter` gains:
+  - `intakeStage` and `workStage`
+  - `enteredDaysAgo`
+  - `conflicts` and `engagement`
+  - `feeTerms`, `jurisdiction` and `originating`
+
+**Rules:**
+- The values come from their own stream, seeded by a hash of the matter number. The generated firm is otherwise unchanged: every client, person and count that the tests pin.
+- Each matter kind's stage list is remapped onto its practice area's pipeline. The names are listed in Task 17.
+
+- [ ] **Step 1: Write the failing tests:**
+  - "every open matter's work stage is a stage of its practice area's pipeline".
+  - "intake matters fill all four intake stages, and their conflicts and engagement fit the stage". Conflicts and Engagement are in review or cleared. Engagement is cleared, and sent or not sent.
+  - "at least three intake matters and two open matters have stalled".
+  - "the firm is otherwise the one the tests know". Pin the existing totals: 150 clients, 285 People rows, and the matter count.
+- [ ] **Step 2: Run** `pnpm --filter @specter/db test seed-generate`. Expected: FAIL.
+- [ ] **Step 3: Implement.** seed.ts writes the positions through the columns as the service role, and backdates `*_entered_at`.
+  - Maria Lopez's Employment claim (1150.001) sits in Conflicts with exactly one hit to review. Her employer is added as an organization adverse party, named after one of the firm's former clients that no test names. An organization party adds no People row.
+  - Acme's Vendor NDA is Open, in Drafting.
+  - Then run `pnpm db:reset && pnpm db:seed`.
+- [ ] **Step 4: Run** `pnpm --filter @specter/db test` and the full e2e. Expected: PASS, with every Slice 1 and Slice 2 count unchanged.
+- [ ] **Step 5: Commit** `feat(seed): the firm's matters in their pipelines`.
+
+### Task 20: The matter record
+
+**Files:**
+- Create:
+  - `apps/web/src/server/crm/matter-record.ts`
+  - `apps/web/src/app/(app)/matters/[id]/page.tsx`, `loading.tsx`, `not-found.tsx`
+  - `apps/web/src/app/(app)/matters/actions.ts`
+  - `apps/web/src/components/crm/matter-record.tsx`, `stage-track.tsx`, `required-dialog.tsx`, `conflicts-panel.tsx`
+  - `apps/web/e2e/matter-record.spec.ts`
+- Modify:
+  - `client-record.tsx` and `person-record.tsx`: matter rows link to the record.
+  - `client-record.ts` and `person-record.ts`: stage names come from the stage ids.
+  - `timeline.tsx`: the stage item.
+
+**Interfaces:**
+- Consumes: `move_matter`, `check_matter_conflicts`, `update_property('matter', …)` and `timeline('matter', …)`.
+- Produces:
+  - `getMatterRecord(id): Promise<MatterRecord | null>`. It holds the matter's properties with names, the client, both pipelines with their stages, the parties, upcoming tasks, the timeline's first page, the pinned note and the follow.
+  - Server actions: `moveMatter({ id, stageId, expectedStageId }) → MoveResult`, `checkConflicts(id)` and `fillAndMove(...)`.
+  - `<StageTrack>` and `<RequiredDialog>`, reused by the board.
+
+**Behavior:**
+- Left column:
+  - The name, then "number · Client", then the status.
+  - The actions: Note, Call, Task, Meeting and New chat.
+  - About this matter, each property edited in place with its history: Name, Number, Practice area, Jurisdiction, Fee terms, Lead attorney, Originating attorney and Engagement.
+  - Conflicts, with Run conflict search, the hits and Mark cleared or Mark conflict.
+  - Opened and Closed, read only.
+- Middle column:
+  - The stage track: the intake stages; for an open matter, its work stages beneath them.
+  - The days in the current stage.
+  - Highlights: Opened or In intake since, the lead, and the last activity.
+  - Upcoming.
+  - The timeline, with filters.
+- Right column: the Client card; Parties, read only until Task 23; and Follow.
+- Clicking a stage moves the matter:
+  - A refusal says why, next to the track.
+  - A missing required property opens RequiredDialog, and Save there completes the move.
+  - Open, when the matter isn't ready, lists what's missing, with links to Conflicts and Engagement.
+- Top bar: "Matters / 1001.014 Vendor NDA".
+- A missing or forbidden id shows "This matter isn't available", naming nothing.
+
+- [ ] **Step 1: Write the failing e2e tests:**
+  - "a client's matter opens its record, with its properties and its stage".
+  - "Open is refused with the reason until conflicts are cleared and the engagement is signed". This is the acceptance item, driven from the record by clicking the track.
+  - "a stage that needs a property asks for it, then moves". Set Engagement to require fee terms in the test's setup.
+  - "the conflict search lists the hit, and Mark cleared records it".
+  - "a property edit keeps its history, and the stage move shows on the timeline and the client's".
+  - "the matter record works by keyboard and passes axe".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): the matter record`.
+
+### Task 21: The Matters index and preview
+
+**Files:**
+- Create:
+  - `supabase/migrations/20261207001200_matter_index.sql`
+  - `apps/web/src/server/crm/matters.ts`
+  - `apps/web/src/app/api/crm/matters/[id]/route.ts`
+  - `apps/web/src/components/crm/matters-index.tsx`, `matter-preview.tsx`
+  - `apps/web/e2e/matters-index.spec.ts`
+- Modify:
+  - `packages/core/src/crm/index-query.ts` (+ test)
+  - `apps/web/src/app/(app)/matters/page.tsx`
+  - `create-matter-sheet.tsx`: a client picker when no client is given.
+  - `preview-views.tsx`: a matter id opens MatterPreview.
+  - `list-memory.ts`: adds `"matters"`.
+  - `packages/db/test/pipelines.test.ts`: the view.
+
+**Interfaces:**
+- Produces, in core:
+  - `MatterView = "all"|"mine"|"intake"|"stalled"`
+  - `MatterSortKey = "number"|"name"|"client"|"opened"|"last_activity"`
+  - `MatterQuery {view, q, lead: string[], practice: string[], status: MatterStatus[], sort, page, pageSize, layout: "table"|"board", pipeline: string|null}`
+  - `parseMatterQuery` and `matterQueryToParams`
+- Produces, in SQL: the view `matter_index`, security invoker. Its columns:
+  - the matter's properties;
+  - `client_name` and `lead_name`;
+  - `intake_stage`, `work_stage`, `stage_name` and `stage_entered_at`;
+  - `stalled`, computed against the stage's limit in the firm's zone;
+  - `next_task_title` and `next_task_due`;
+  - `last_activity_at` and `search_text`.
+- Produces, on the server: `listMatters(query)`, `mattersCount`, `matterFacets` (leads, practice areas and pipelines) and `getMatterSummary(id)`.
+
+**Behavior:**
+- Tabs: All matters, My matters, Intake and Stalled.
+- Search: "Search matters", with the placeholder "Name, number or client".
+- Filters: Lead attorney, Practice area and Status.
+- Columns:
+
+  | Column | Width | Notes |
+  |---|---|---|
+  | Number | 104 | |
+  | Matter | 280 | sticky |
+  | Client | 232 | |
+  | Stage | 200 | "In intake · Conflicts", or the work stage |
+  | Lead attorney | 176 | edited in place |
+  | Practice area | 168 | |
+  | Opened | 128 | |
+  | Last activity | 144 | |
+
+- The header has "Matters N", Actions (Recently deleted) and "+ Create matter".
+- The preview shows the matter beside the list, as the client and person previews do.
+
+- [ ] **Step 1: Write the failing tests:**
+  - core: "the Matters index URL", covering defaults, the round trip, and fallbacks for a bad lead uuid, an unknown status, `layout=grid` and `pipeline=x`.
+  - db: "matter_index lists each live matter of the firm once, with its stage and whether it has stalled".
+  - e2e:
+    - "Matters lists the firm's matters, 25 to a page".
+    - "tabs and filters narrow it, and the URL keeps them". Use the seeded counts.
+    - "search finds a matter by name, number or client".
+    - "Create matter from the index picks a client and lands in New lead".
+    - "Preview shows a matter beside the list".
+    - "the index works by keyboard and passes axe".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): the Matters index`.
+
+### Task 22: The board
+
+**Files:**
+- Create:
+  - `apps/web/src/server/crm/board.ts`
+  - `apps/web/src/components/crm/matters-board.tsx`
+  - `apps/web/e2e/matters-board.spec.ts`
+- Modify: `matters-index.tsx` (the Table | Board switch and the pipeline menu)
+
+**Interfaces:**
+- Consumes:
+  - `MatterQuery` with `layout` and `pipeline`.
+  - `matter_index`.
+  - `moveMatter`, StageTrack's refusal copy and `RequiredDialog`.
+- Produces: `getBoard(query): Promise<{pipeline, pipelines, columns: {stage, count, cards: Card[], more: number}[]}>` and the server action `moreCards(query, stageId, offset)`.
+
+**Behavior:**
+- Header: "Pipeline: Intake ▾", which lists Intake and then each practice area.
+- Columns: each shows the stage's name and its count.
+- Cards:
+  - The matter's name, its client, the lead's short name and its next task.
+  - "12d" in warn color once the card has stalled.
+  - "Review 1 hit" on an unreviewed conflict search.
+  - A click previews the matter; Enter opens its record.
+- Dragging a card:
+  - It moves at once.
+  - A refusal puts it back, with the reason on the card. RequiredDialog opens where only a property is missing.
+  - "changed" reads the board again and names who moved it.
+- Keyboard:
+  - The arrow keys move between cards.
+  - `m` or the card's Move button opens "Move to…".
+  - Shift+← and Shift+→ move the card one stage.
+  - Each move is announced in a live region.
+- "Show 20 more" appears at the foot of a long column.
+
+- [ ] **Step 1: Write the failing e2e tests:**
+  - "the intake board counts each stage, and the pipeline menu switches to Litigation".
+  - "dragging a matter to Open is refused with the reason until it's ready, then succeeds". This is the acceptance item, on the board.
+  - "a stalled card says how many days".
+  - "a card moves by keyboard, and the move is announced".
+  - "a move someone else made first is refused, naming them". Two pages.
+  - "the board passes axe".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): the pipeline board`.
+
+### Task 23: Parties and their roles
+
+**Files:**
+- Create:
+  - `supabase/migrations/20261207001300_party_rules.sql`
+  - `apps/web/src/components/crm/party-sheet.tsx`
+  - `apps/web/e2e/matter-parties.spec.ts`
+- Modify:
+  - `matter-record.tsx`: the Parties card.
+  - `actions.ts`: `addParty`, `changePartyRole` and `removeParty`.
+  - `pipelines.test.ts`.
+
+**Interfaces:**
+- Consumes: `matter_parties`, `person_index` search and `create_person`, if one exists. Otherwise the sheet creates the person inline.
+- Produces:
+  - A trigger. Adding an adverse party, opposing counsel, co-counsel or related party to a matter whose conflicts are Cleared sets them back to In review.
+  - `matter_parties.removed_at` and `removed_by`, stamped by the database as `deleted_at` is on clients. Members can't hard-delete parties (Slice 2's `record_guards` revoked DELETE), so Remove sets `removed_at` and Undo clears it.
+  - `conflict_search` keeps removed parties, marked removed, as it keeps deleted clients and people: someone who was once on the other side is still a possible conflict.
+  - The party actions, each returning the saved row or a refusal.
+
+**Behavior:**
+- Add party:
+  - Search people and individual clients, or type an organization.
+  - "Create person", with first and last name, email and company.
+  - Choose a role.
+- A party's menu holds Change role and Remove (with Undo).
+- Opposed roles are marked as the conflict check marks them.
+- The same person can hold two roles, but not the same role twice.
+
+- [ ] **Step 1: Write the failing tests:**
+  - db: "adding an opposing party after clearance sends conflicts back to review; a witness doesn't"; "a removed party is dated by the database, stays in conflict searches marked removed, and comes back with Undo".
+  - e2e: "add a party by search with a role, change the role, remove with Undo"; "a new organization becomes a party"; "adding an adverse party to a cleared matter asks for a new conflict search".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): parties and their roles`.
+
+### Task 24: Delete and restore a matter
+
+**Files:**
+- Create: `supabase/migrations/20261207001400_matter_deletion.sql`
+- Modify:
+  - the matter record and its actions;
+  - the Recently deleted page;
+  - `client_index` counts;
+  - `person_index` party roles;
+  - `conflict_search`, so deleted matters drop out, as deleted clients already do;
+  - the tests.
+
+**Interfaces:**
+- Produces:
+  - `matters.deleted_at` and `matters.deleted_by`, with the stamp, check and audit triggers that clients and people have.
+  - A deleted matter leaves every list, count, board, search and preview, and its record shows the banner with Restore.
+  - Restoring an open matter is guarded like any other way of opening one.
+
+- [ ] **Step 1: Write the failing tests:**
+  - db: "a deleted matter leaves the index, the board's counts, its client's counts and People's roles, and comes back on restore within 90 days"; "restore after 90 days is refused".
+  - e2e: "Delete matter with Undo; restore from Recently deleted".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): delete and restore a matter`.
+
+### Task 25: Admins edit stages
+
+**Files:**
+- Create:
+  - `supabase/migrations/20261207001500_stage_editor.sql`
+  - `apps/web/src/components/crm/stage-editor.tsx`
+  - `apps/web/e2e/stage-editor.spec.ts`
+- Modify: `matters-board.tsx` (Edit stages, for admins only) and `pipelines.test.ts`
+
+**Interfaces:**
+- Produces: `public.save_pipeline(pipeline uuid, expected_updated_at timestamptz, stages jsonb, moves jsonb) returns jsonb`. In one transaction it adds, renames, reorders and removes stages, moving a removed stage's matters to the stage given for it. It answers:
+  - `{saved: true}`;
+  - `{saved: false, reason: 'changed'|'forbidden'|'needs_destination'|'not_ready', ...}`. A move that would open unready matters is refused, naming how many.
+
+**Behavior:**
+- The dialog is called "Edit stages: Intake". Each stage is one row with:
+  - a drag handle, plus Move up and Move down;
+  - the name;
+  - "Stalls after [n] days", or Never;
+  - Required properties;
+  - Remove.
+- Open and Closed are fixed, and always last.
+- Add stage.
+- Removing a stage that holds matters asks where they go.
+- A non-admin sees no Edit stages. The database refuses them anyway.
+
+- [ ] **Step 1: Write the failing tests:**
+  - db:
+    - "only an admin saves a pipeline";
+    - "removing a stage moves its matters, and refuses Open for unready ones";
+    - "a save over someone else's is refused".
+  - e2e:
+    - "an admin adds, renames, reorders and removes a stage, and the board follows";
+    - "a stage's required property is asked for on the next move".
+- [ ] **Step 2: Run** them. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(matters): admins edit stages`.
+
+## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
 **4. Views and bulk work.** Tables `saved_views` (private or firm), per-person tab order, `segments` (fixed or filter-based) with members. AND/OR filter groups on any property, including linked records ("has an open litigation matter", "adverse party on any matter"), turned into PostgREST filters by a pure, tested builder. Save view or Reset when a saved view's filters change, All views, drag to reorder tabs, Edit columns (choose, order, resize) saved with the view. Selecting rows swaps the filter row for the bulk bar: Assign attorney, Edit, Add to segment, Export, Delete, each with Undo; Select all 150 after a page. Export to CSV or Excel, recorded in the audit log.
 
