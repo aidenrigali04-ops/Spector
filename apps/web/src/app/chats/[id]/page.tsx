@@ -8,7 +8,7 @@ import { MemberProvider } from "@/components/shell/member-block";
 import { chatOn } from "@/lib/chat-server";
 import { navFeatures } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
-import { SignInPrompt } from "@/components/shell/sign-in-prompt";
+import { VisitorPrompt } from "@/components/shell/signed-in";
 import { currentMember } from "@/lib/member";
 
 export const metadata: Metadata = { title: "Chat" };
@@ -34,7 +34,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   if (!chatOn(env)) notFound();
   // A visitor sees the sign-in prompt, decided before any read, so an id reveals nothing.
   const member = await currentMember();
-  if (!member) return <SignInPrompt area="Chats" nav={navFeatures(env)} />;
+  if (!member) return <VisitorPrompt area="Chats" env={env} />;
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const db = await firmDbFromEnv(env);

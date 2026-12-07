@@ -29,16 +29,25 @@ const ROLE_LABELS: Record<FirmRole, string> = {
   staff: "Staff",
 };
 
-const MemberContext = createContext<MemberSummary | null>(null);
+const MemberContext = createContext<{ member: MemberSummary | null; signUp: boolean }>({ member: null, signUp: true });
 
-/** Puts the signed-in person in reach of the sidebar. The page sets it from `requireMember()`. */
-export function MemberProvider({ member, children }: { member: MemberSummary | null; children: ReactNode }) {
-  return <MemberContext.Provider value={member}>{children}</MemberContext.Provider>;
+/**
+ * Puts the signed-in person in reach of the sidebar. The page sets it from `requireMember()`. `signUp` says
+ * whether "Create account" may be offered: only with local testing's sign-in; with real sign-in there is no open
+ * sign-up (a firm's owner or an admin adds people), so the server passes false.
+ */
+export function MemberProvider({ member, signUp = true, children }: { member: MemberSummary | null; signUp?: boolean; children: ReactNode }) {
+  return <MemberContext.Provider value={{ member, signUp }}>{children}</MemberContext.Provider>;
 }
 
 /** The signed-in person, or null. */
 export function useMember(): MemberSummary | null {
-  return useContext(MemberContext);
+  return useContext(MemberContext).member;
+}
+
+/** Whether "Create account" may be offered here (see `MemberProvider`). */
+export function useSignUp(): boolean {
+  return useContext(MemberContext).signUp;
 }
 
 /** "Dana Okafor" → "DO"; one word → its first letter. */
@@ -130,9 +139,11 @@ export function MemberBlock({
 
 /**
  * The sidebar's foot for a visitor, where the account row sits for a member (owner, 2026-12-06): "Sign in"
- * (outline) and "Create account" (quiet) side by side; collapsed, one sign-in icon button with a tooltip.
+ * (outline) and, with local testing's sign-in, "Create account" (quiet) side by side; with real sign-in, Sign in
+ * alone across the foot. Collapsed, one sign-in icon button with a tooltip.
  */
 export function SignedOutFoot({ collapsed = false, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  const signUp = useSignUp();
   if (collapsed) {
     return (
       <div data-account-foot="" className="flex shrink-0 justify-center px-2 pb-2">
@@ -159,14 +170,17 @@ export function SignedOutFoot({ collapsed = false, onNavigate }: { collapsed?: b
     <div data-account-foot="" className="flex shrink-0 gap-2 px-3 pb-3">
       <Button asChild variant="outline" size="sm" className="flex-1">
         <Link href="/sign-in" onClick={onNavigate}>
+          {signUp ? null : <LogIn aria-hidden />}
           Sign in
         </Link>
       </Button>
-      <Button asChild variant="ghost" size="sm" className="flex-1">
-        <Link href="/sign-up" onClick={onNavigate}>
-          Create account
-        </Link>
-      </Button>
+      {signUp ? (
+        <Button asChild variant="ghost" size="sm" className="flex-1">
+          <Link href="/sign-up" onClick={onNavigate}>
+            Create account
+          </Link>
+        </Button>
+      ) : null}
     </div>
   );
 }

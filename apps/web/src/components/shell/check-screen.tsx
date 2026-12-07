@@ -6,6 +6,7 @@ import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { navFeatures } from "@/lib/checks-server";
 import { CheckWorkspace } from "./check-workspace";
 import { MemberProvider } from "./member-block";
+import { signUpOn } from "./signed-in";
 
 type Env = Record<string, string | undefined>;
 
@@ -26,5 +27,9 @@ export async function CheckScreen({ params, env = process.env }: { params: Promi
   const workspace = <CheckWorkspace runId={id} initial={publicRecord(record, viewer)} nav={navFeatures(env)} />;
   if (access.kind === "open") return workspace;
   const member = access.kind === "member" ? { name: access.member.name, role: access.member.role, firmName: access.member.firmName } : null;
-  return <MemberProvider member={member}>{workspace}</MemberProvider>;
+  return (
+    <MemberProvider member={member} signUp={signUpOn(env)}>
+      {workspace}
+    </MemberProvider>
+  );
 }

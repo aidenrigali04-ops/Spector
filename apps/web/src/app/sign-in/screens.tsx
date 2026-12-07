@@ -4,12 +4,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { InertButton, InertInput, PreviewBanner } from "@/components/modules/shared";
+import { ACCESS_COPY } from "@/components/shell/account-copy";
 import { Card } from "@/components/ui/card";
 import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed, signedIn } from "@/lib/member";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
 import { signOut } from "./actions";
 import { EmailCodeForm } from "./email-code-form";
+import { LINK_FAILED_COPY } from "./sign-in-copy";
 import { SignInList } from "./sign-in-list";
 
 /*
@@ -24,12 +26,13 @@ import { SignInList } from "./sign-in-list";
  * signed-in person with no firm sees only the note to ask their firm's owner. Otherwise not found unless local
  * sign-in is allowed here.
  */
-export async function SignInGate() {
+export async function SignInGate({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const env = process.env;
   if (supabaseAuthOn(env)) {
     const state = await signedIn(env);
     if (state.kind === "member") redirect("/");
-    return state.kind === "no-firm" ? <NoFirmScreen /> : <RealSignInScreen />;
+    if (state.kind === "no-firm") return <NoFirmScreen />;
+    return <RealSignInScreen linkFailed={(await searchParams)?.link === "failed"} />;
   }
   if (!localSignInAllowed(env, (await headers()).get("host"))) notFound();
   const db = await localDbFromEnv(env);
@@ -108,19 +111,34 @@ export function SignInScreen({ members }: { members: MemberRow[] }) {
   );
 }
 
-/** Real sign-in: an emailed code or link. Accounts are made by the firm's owner, never here. */
-export function RealSignInScreen() {
+/** Real sign-in: an emailed code or link. Accounts are made by the firm's owner or an admin, never here. */
+export function RealSignInScreen({ linkFailed = false }: { linkFailed?: boolean }) {
   return (
-    <AuthCard title="Sign in">
+    <AuthCard title="Sign in to Spector">
+      {linkFailed ? (
+        <p role="alert" className="rounded-control border border-border bg-muted px-3 py-2 text-small">
+          {LINK_FAILED_COPY}
+        </p>
+      ) : null}
       <EmailCodeForm />
+      <div className="flex flex-col gap-2 border-t border-border pt-4 text-small text-muted-foreground">
+        <p>{ACCESS_COPY}</p>
+        <Link href="/" className={LINK}>
+          Back to Spector
+        </Link>
+      </div>
     </AuthCard>
   );
 }
 
-/** Signed in, but in no firm: this note and a way to sign out, nothing else. */
+/** Signed in, but in no firm: what to do, and a way to sign out (to try another email). Nothing else. */
 export function NoFirmScreen() {
   return (
     <AuthCard title="Ask your firm's owner to add you">
+      <p className="text-small text-muted-foreground">
+        You&apos;re signed in, but this email isn&apos;t part of a firm on Spector yet. Ask your firm&apos;s owner or an admin to
+        add it, then sign in again. Used a different email at work? Sign out and use that one.
+      </p>
       <form action={signOut}>
         <button type="submit" className={LINK}>
           Sign out

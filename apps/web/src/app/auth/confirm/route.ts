@@ -1,5 +1,7 @@
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
+import { firmsOf, recordSession } from "@spector/db";
+import { firmDbFromEnv } from "@/lib/db";
 import { supabaseForRequest } from "@/lib/supabase-auth";
 
 const LINK_TYPES = new Set<EmailOtpType>(["email", "magiclink"]);
@@ -7,8 +9,9 @@ const LINK_TYPES = new Set<EmailOtpType>(["email", "magiclink"]);
 /**
  * The sign-in link in the email. With the recommended template it carries `token_hash` and `type`, verified here
  * (it works in any browser); Supabase's default link carries a `code` instead, exchanged for the session here
- * (only in the browser that asked for it). Either way the person lands on / (a member) or /sign-in (anyone else,
- * which then shows the "no firm" note or the form again). Never a redirect to a URL from the query.
+ * (only in the browser that asked for it). Either way a member lands on / (the sign-in recorded, as with a code),
+ * someone in no firm on /sign-in (its "no firm" note), and a link that didn't work on /sign-in?link=failed (the form,
+ * saying so). Never a redirect to a URL from the query.
  */
 export async function GET(request: NextRequest) {
   const supabase = await supabaseForRequest();
@@ -18,11 +21,17 @@ export async function GET(request: NextRequest) {
   const type = params.get("type") as EmailOtpType | null;
   const code = params.get("code");
 
-  let ok = false;
+  let userId: string | null = null;
   if (tokenHash && type && LINK_TYPES.has(type)) {
-    ok = !(await supabase.auth.verifyOtp({ type, token_hash: tokenHash })).error;
+    const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
+    userId = error ? null : (data.user?.id ?? null);
   } else if (code) {
-    ok = !(await supabase.auth.exchangeCodeForSession(code)).error;
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    userId = error ? null : (data.user?.id ?? null);
   }
-  return NextResponse.redirect(new URL(ok ? "/" : "/sign-in", request.url));
+  if (!userId) return NextResponse.redirect(new URL("/sign-in?link=failed", request.url));
+  const db = await firmDbFromEnv(process.env);
+  const [member] = db ? await firmsOf(db, userId) : [];
+  if (member && db) await recordSession(db, member, "signed_in").catch(() => undefined);
+  return NextResponse.redirect(new URL(member ? "/" : "/sign-in", request.url));
 }
