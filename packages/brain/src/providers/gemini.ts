@@ -8,7 +8,8 @@ type GenerateContent = GoogleGenAI["models"]["generateContent"];
 
 /**
  * The production client. `@google/genai` 3.7.0 retries only when `httpOptions.retryOptions` is given (its
- * apiCall makes one attempt otherwise), so none is given: one metered call is one request. Do not add one.
+ * apiCall makes one attempt otherwise), so none is given. Its automatic continuation is turned off per request
+ * (`config.automaticContinuation: false`, honored for calls without tools). One metered call is one request.
  */
 export function createGeminiClient(opts: { apiKey?: string } = {}): GoogleGenAI {
   return new GoogleGenAI({ apiKey: opts.apiKey ?? process.env.GEMINI_API_KEY });
@@ -64,6 +65,9 @@ export class GeminiModel implements StructuredModel {
               responseMimeType: "application/json",
               responseJsonSchema: z.toJSONSchema(req.schema),
               maxOutputTokens: maxTokens,
+              // The SDK otherwise re-sends the request while the answer carries a continuation token (one billed
+              // request per hop, unbounded). One metered call must be exactly one billed request.
+              automaticContinuation: false,
               abortSignal: req.signal,
             },
           }),

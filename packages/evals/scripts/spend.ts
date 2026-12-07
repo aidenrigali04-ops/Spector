@@ -48,6 +48,7 @@ async function run(): Promise<void> {
   if (command === "status") {
     const s = await ledger.status();
     console.log(`Ledger:        ${s.file}${s.initialized ? "" : " (does not exist: every live call is refused)"}`);
+    if (s.damaged) console.log(`DAMAGED:       ${s.damaged}. Every live call is refused until the owner repairs or resets it.`);
     console.log(`Stored cap:    ${usd(s.storedCapUsd)}`);
     console.log(`Env cap:       ${usd(s.envCapUsd)} (SPECTOR_SPEND_CAP_USD; required, can only lower the stored cap)`);
     console.log(`Effective cap: ${usd(s.capUsd)}`);

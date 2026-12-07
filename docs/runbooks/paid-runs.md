@@ -8,10 +8,15 @@ reserves the call's worst case. If that would pass the cap, the call is refused.
 ## The ledger file
 
 - It lives at `~/.spector/spend.json`: one file for the machine, outside every checkout. All worktrees
-  share one total, and `git clean` cannot reset it. `SPECTOR_SPEND_FILE` (an absolute path) overrides
-  it. Every process that should share the total must use the same file.
+  share one total, and `git clean` cannot reset it. `SPECTOR_SPEND_FILE` overrides it. It must be an
+  absolute path; a relative one refuses every live call. Every process that should share the total must
+  use the same file.
 - **A missing or unreadable ledger refuses every live call.** Nothing creates it except the owner's
   confirmed command (below). Deleting it does not reset the total to $0. It stops all live calls.
+- **A damaged ledger refuses every live call too.** That means a file that is not valid JSON, or any amount
+  that is not a finite, non-negative number. `pnpm spend:status` prints `DAMAGED:` with the reason.
+  Repairing it is the owner's call: fix the file by hand, or delete it and run the confirmed reset (the
+  recorded total is then lost).
 - The file holds tier names (`top`, `mid`, `small`, `auditor`), never model ids. It also holds the
   stored cap and a dated history of creation, resets and cap changes.
 
@@ -91,9 +96,12 @@ The cap stops the run if the real cost runs higher than the estimate.
   - the full `max_tokens` output;
   - two more attempts at the highest price, for calls with server-side fallbacks;
   - for the auditor, a thinking allowance equal to `max_tokens`.
-- **One call, one request.** SDK retries are off (`maxRetries: 0`; the auditor's SDK makes one attempt
-  unless retry options are given, and none are). A retry is a new call with its own reservation.
-- **After a call.** The reservation is replaced with the billed usage.
+- **One call, one request.** SDK retries are off. Anthropic uses `maxRetries: 0`. The auditor's SDK makes
+  one attempt unless retry options are given, and none are. The auditor's automatic continuation is off
+  (`automaticContinuation: false`), so the SDK cannot re-send a request on its own. A retry is a new call
+  with its own reservation.
+- **After a call.** The reservation is replaced with the billed usage. A server-side fallback step that
+  names no model is priced at the highest listed price.
   - A refusal before generation (HTTP 400, 401, 403, 404, 413, 429) releases it.
   - Anything else (timeout, abort, dropped connection, 408, 409, 5xx) is charged at the worst case.
 - **Crashes.** A process that dies mid-call leaves its reservation counted. After an hour, the ledger

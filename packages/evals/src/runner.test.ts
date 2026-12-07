@@ -282,7 +282,7 @@ describe("live spend cap", () => {
 
 describe("live run guard", () => {
   const cases = Array.from({ length: 10 }, (_, i) => kase({ id: `c${i}` }));
-  const room = { initialized: true, envCapUsd: 30, capUsd: 30, remainingUsd: 30 };
+  const room = { initialized: true, damaged: null, envCapUsd: 30, capUsd: 30, remainingUsd: 30 };
 
   it("estimates cost from token estimates and the listed prices, naming tiers, never models", () => {
     const est = estimateLiveCost(cases);
@@ -299,6 +299,9 @@ describe("live run guard", () => {
     const missing = liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { ...room, initialized: false, capUsd: null, remainingUsd: 0 });
     expect(missing.ok).toBe(false);
     expect(missing.reasons.join(" ")).toMatch(/spend:reset --cap/);
+    const damaged = liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes" }, { ...room, damaged: "The spend ledger is damaged or unusable: x" });
+    expect(damaged.ok).toBe(false);
+    expect(damaged.reasons.join(" ")).toMatch(/damaged/);
     expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "yes", EVALS_LIVE_BUDGET_USD: "0.0001" }, room).ok).toBe(false);
     expect(liveRunAllowed(cases, { EVALS_LIVE_CONFIRMED: "true" }, room).ok).toBe(false);
   });

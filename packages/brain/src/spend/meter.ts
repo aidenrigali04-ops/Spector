@@ -19,8 +19,14 @@ export const CHARS_PER_TOKEN = 2;
 /** Added to every input estimate for message framing, the thinking setup and the output-format instructions. */
 const INPUT_OVERHEAD_TOKENS = 1_000;
 
-/** Usage of one attempt; `model` is the served model when the provider names it (server-side fallbacks). */
-export type AttemptUsage = SpendTokens & { model?: string | null };
+/**
+ * Usage of one attempt. `model`: the served model when the provider names it; null for a fallback step that
+ * names none (priced at the highest listed price); absent for the requested model's own attempt.
+ */
+export type AttemptUsage = SpendTokens & { model?: string | null | undefined };
+
+const attemptPrice = (p: AttemptUsage, requested: ModelPrice): ModelPrice =>
+  p.model === null ? highestModelPrice() : p.model ? (priceForServedModel(p.model) ?? highestModelPrice()) : requested;
 
 /**
  * The worst case of one call, reserved before it is sent. `attempts`: the requested model's attempt, plus
@@ -114,7 +120,7 @@ export async function meteredCall<R>(
     const parts = usageOf(response);
     actual = {
       key: price.ledgerKey,
-      usd: parts.reduce((n, p) => n + usageCost(p.model ? (priceForServedModel(p.model) ?? highestModelPrice()) : price, p), 0),
+      usd: parts.reduce((n, p) => n + usageCost(attemptPrice(p, price), p), 0),
       inputTokens: parts.reduce((n, p) => n + p.inputTokens, 0),
       outputTokens: parts.reduce((n, p) => n + p.outputTokens, 0),
       cacheReadTokens: parts.reduce((n, p) => n + p.cacheReadTokens, 0),

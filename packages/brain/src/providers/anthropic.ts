@@ -29,9 +29,11 @@ function anthropicUsage(response: ParsedResponse): AttemptUsage[] {
     cacheReadTokens: x.cache_read_input_tokens ?? 0,
     cacheWriteTokens: x.cache_creation_input_tokens ?? 0,
   });
-  const iterations = (u.iterations ?? []) as unknown as Array<Parameters<typeof tokens>[0] & { model?: string | null }>;
+  const iterations = (u.iterations ?? []) as unknown as Array<Parameters<typeof tokens>[0] & { type?: string; model?: string | null }>;
   if (iterations.length === 0) return [tokens(u)];
-  return iterations.map((i) => ({ ...tokens(i), model: i.model ?? null }));
+  // A fallback step that names no model is marked null (priced at the highest listed price); the requested
+  // model's own step is left unmarked (priced as requested).
+  return iterations.map((i) => ({ ...tokens(i), model: i.model ?? (i.type === "fallback_message" ? null : undefined) }));
 }
 
 /**

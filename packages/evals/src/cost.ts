@@ -134,7 +134,7 @@ export const DEFAULT_LIVE_COURTLISTENER_BUDGET = 100;
 export function liveRunAllowed(
   cases: readonly CiteCheckCase[],
   env: Record<string, string | undefined>,
-  spend: Pick<SpendStatus, "initialized" | "envCapUsd" | "capUsd" | "remainingUsd">,
+  spend: Pick<SpendStatus, "initialized" | "damaged" | "envCapUsd" | "capUsd" | "remainingUsd">,
 ): { ok: boolean; estimate: CostEstimate; budgetUsd: number; reasons: string[] } {
   const estimate = estimateLiveCost(cases);
   const reasons: string[] = [];
@@ -145,7 +145,9 @@ export function liveRunAllowed(
   if (env.EVALS_LIVE_CONFIRMED !== "yes") {
     reasons.push('EVALS_LIVE_CONFIRMED is not "yes". A live run needs the owner\'s approval in chat first.');
   }
-  if (!spend.initialized) {
+  if (spend.damaged) {
+    reasons.push(`${spend.damaged}. See docs/runbooks/paid-runs.md.`);
+  } else if (!spend.initialized) {
     reasons.push("The spend ledger does not exist yet. The owner creates it: SPEND_RESET_CONFIRMED=yes pnpm spend:reset --cap <dollars>.");
   } else if (spend.envCapUsd === null) {
     reasons.push("SPECTOR_SPEND_CAP_USD is not set to a positive number of dollars. See docs/runbooks/paid-runs.md.");

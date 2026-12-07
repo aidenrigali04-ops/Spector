@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { CACHE_READ_PRICE_FACTOR, CACHE_WRITE_PRICE_FACTOR, type ModelPrice } from "../profiles";
 import { SpendCapReached } from "./errors";
 
@@ -59,6 +59,8 @@ export interface SpendState {
 export interface SpendStatus {
   /** False until the confirmed command creates the ledger. Every live call is refused until then. */
   initialized: boolean;
+  /** Why the ledger can't be used (damaged file, relative path), or null. Every live call is refused while set. */
+  damaged: string | null;
   storedCapUsd: number | null;
   envCapUsd: number | null;
   /** The lower of the stored cap and SPECTOR_SPEND_CAP_USD; null when either is missing (nothing may run). */
@@ -193,7 +195,24 @@ export class SpendLedger {
   }
 
   statusSync(): SpendStatus {
-    const state = this.#read();
+    let state: SpendState | null;
+    try {
+      state = this.#read();
+    } catch (err) {
+      return {
+        initialized: existsSync(this.file),
+        damaged: `The spend ledger is damaged or unusable: ${(err as Error).message}`,
+        storedCapUsd: null,
+        envCapUsd: this.envCapUsd,
+        capUsd: null,
+        spentUsd: 0,
+        reservedUsd: 0,
+        remainingUsd: 0,
+        calls: 0,
+        file: this.file,
+        history: [],
+      };
+    }
     if (state) this.#chargeStale(state);
     const storedCapUsd = state?.capUsd ?? null;
     const capUsd = storedCapUsd === null || this.envCapUsd === null ? null : Math.min(storedCapUsd, this.envCapUsd);
@@ -201,6 +220,7 @@ export class SpendLedger {
     const reservedUsd = state ? sum(state.reservations) : 0;
     return {
       initialized: state !== null,
+      damaged: null,
       storedCapUsd,
       envCapUsd: this.envCapUsd,
       capUsd,
@@ -253,23 +273,30 @@ export class SpendLedger {
 
   /** The stored state, or null when the file does not exist. Throws when it exists but can't be used. */
   #read(): SpendState | null {
+    if (!isAbsolute(this.file)) throw new Error(`SPECTOR_SPEND_FILE must be an absolute path (got "${this.file}")`);
     if (!existsSync(this.file)) return null;
-    const parsed = JSON.parse(readFileSync(this.file, "utf8")) as SpendState;
-    if (
-      parsed?.version !== 2 ||
-      !(typeof parsed.capUsd === "number" && parsed.capUsd > 0) ||
-      !Array.isArray(parsed.calls) ||
-      !Array.isArray(parsed.reservations) ||
-      !Array.isArray(parsed.history)
-    ) {
-      throw new Error("the file is not a version 2 spend ledger");
+    let parsed: SpendState;
+    try {
+      parsed = JSON.parse(readFileSync(this.file, "utf8")) as SpendState;
+    } catch {
+      throw new Error("the file is damaged: it is not valid JSON");
     }
+    const problem = ledgerProblem(parsed);
+    if (problem) throw new Error(`the file is damaged: ${problem}`);
     return parsed;
   }
 
-  #write(state: SpendState): void {
+  /**
+   * Writes `state` atomically, re-checking the lock token immediately before the rename that publishes it: a
+   * holder that stalled long enough to lose its lock (30 s) refuses the write, and so its call.
+   */
+  #write(state: SpendState, token: string): void {
     const tmp = `${this.file}.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(tmp, JSON.stringify(state, null, 1));
+    if (this.#lockOwner() !== token) {
+      rmSync(tmp, { force: true });
+      throw unavailable("lock was taken by another process before the write");
+    }
     renameSync(tmp, this.file);
   }
 
@@ -302,6 +329,7 @@ export class SpendLedger {
   async #update<T>(fn: (state: SpendState) => T, create?: () => SpendState): Promise<T> {
     let token: string;
     try {
+      if (!isAbsolute(this.file)) throw new Error(`SPECTOR_SPEND_FILE must be an absolute path (got "${this.file}")`);
       mkdirSync(dirname(this.file), { recursive: true });
       token = await this.#lock();
     } catch (err) {
@@ -320,11 +348,11 @@ export class SpendLedger {
       }
       this.#chargeStale(state);
       const out = fn(state);
-      // A waiter may have taken the lock from a holder it judged dead: never write without it.
-      if (this.#lockOwner() !== token) throw unavailable("lock was taken by another process");
+      // A waiter may have taken the lock from a holder it judged dead: #write never writes without it.
       try {
-        this.#write(state);
+        this.#write(state, token);
       } catch (err) {
+        if (err instanceof SpendCapReached) throw err;
         throw unavailable("could not be written", err);
       }
       return out;
@@ -379,28 +407,7 @@ export class SpendLedger {
       const age = this.#lockAge();
       const staleOwner = this.#lockOwner();
       if (staleOwner !== null && age !== null && age > STALE_LOCK_MS) {
-        const aside = `${lock}.${token}.stolen`;
-        try {
-          renameSync(lock, aside);
-          const moved = (() => {
-            try {
-              return (JSON.parse(readFileSync(join(aside, OWNER_FILE), "utf8")) as { token: string }).token;
-            } catch {
-              return null;
-            }
-          })();
-          if (moved !== staleOwner) {
-            // We moved a fresh lock: put it back. If that fails its holder sees the loss and does not write.
-            try {
-              renameSync(aside, lock);
-            } catch {
-              // Someone else holds the lock now.
-            }
-          }
-          rmSync(aside, { recursive: true, force: true });
-        } catch {
-          // Another waiter stole it first.
-        }
+        stealStaleLock(lock, staleOwner);
         continue;
       }
       if (Date.now() > deadline) throw new Error("timed out waiting for the lock");
@@ -421,4 +428,59 @@ export function defaultSpendLedger(env: Env = process.env): SpendLedger {
   const id = `${spendFileFromEnv(env)}|${env.SPECTOR_SPEND_CAP_USD ?? ""}`;
   if (shared?.id !== id) shared = { id, ledger: spendLedgerFromEnv(env) };
   return shared.ledger;
+}
+
+/**
+ * Removes the lock at `lock` only if it is still the one judged stale (owner token `staleToken`). It is renamed
+ * aside first, so only one waiter can take it; a waiter that finds it moved a newer lock puts that back. If the
+ * put-back fails, the newer lock's holder sees the loss before it writes and refuses.
+ */
+export function stealStaleLock(lock: string, staleToken: string): void {
+  const aside = `${lock}.${randomUUID()}.stolen`;
+  try {
+    renameSync(lock, aside);
+  } catch {
+    return; // Another waiter took it first.
+  }
+  let moved: string | null = null;
+  try {
+    moved = (JSON.parse(readFileSync(join(aside, OWNER_FILE), "utf8")) as { token: string }).token;
+  } catch {
+    moved = null;
+  }
+  if (moved !== staleToken) {
+    try {
+      renameSync(aside, lock);
+      return;
+    } catch {
+      // Someone holds the lock now; the moved lock's holder will find its token gone.
+    }
+  }
+  rmSync(aside, { recursive: true, force: true });
+}
+
+const amount = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const TOKEN_FIELDS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+/** What makes a parsed ledger unusable, or null. Every amount must be a finite, non-negative number. */
+function ledgerProblem(p: SpendState): string | null {
+  if (p?.version !== 2) return "it is not a version 2 spend ledger";
+  if (!(amount(p.capUsd) && p.capUsd > 0)) return "the stored cap is not a positive number";
+  if (!Array.isArray(p.calls) || !Array.isArray(p.reservations) || !Array.isArray(p.history)) return "a list is missing";
+  for (const c of p.calls) {
+    if (typeof c !== "object" || c === null || !amount(c.usd) || !TOKEN_FIELDS.every((f) => amount(c[f]))) {
+      return "a call has an amount that is not a finite, non-negative number";
+    }
+  }
+  for (const r of p.reservations) {
+    if (typeof r !== "object" || r === null || !amount(r.usd) || !amount(r.atMs) || typeof r.id !== "string") {
+      return "a reservation has an amount or time that is not a finite, non-negative number";
+    }
+  }
+  for (const h of p.history) {
+    if (typeof h !== "object" || h === null || !amount(h.capUsd) || !amount(h.spentUsd)) {
+      return "a history line has an amount that is not a finite, non-negative number";
+    }
+  }
+  return null;
 }
