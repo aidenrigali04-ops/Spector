@@ -152,8 +152,8 @@ declare
   area record;
 begin
   -- Members may execute this (a missing grant crashed the Postgres 17 image, 20261207500000); they are refused
-  -- here unless the call comes from a trigger on their own write. The server and migrations may call it.
-  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'service_role') then
+  -- here unless the call comes from a trigger on their own write. The server and migrations may call it (the hosted CLI runs migrations as role postgres).
+  if pg_catalog.pg_trigger_depth() = 0 and coalesce(current_setting('role', true), 'none') not in ('none', 'postgres', 'service_role') then
     raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
   end if;
   if exists (select 1 from public.pipelines p where p.workspace_id = ws) then
