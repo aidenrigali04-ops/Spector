@@ -94,6 +94,13 @@ async function* streamChecks(
   if (failure) throw (failure as { error: unknown }).error;
 }
 
+/** `model` with `signal` added to every request (joined with a request's own signal, if it has one). */
+function withSignal(model: StructuredModel, signal: AbortSignal): StructuredModel {
+  return {
+    generate: (req) => model.generate({ ...req, signal: req.signal ? AbortSignal.any([signal, req.signal]) : signal }),
+  };
+}
+
 const sameFact = (label: string, value: string) => `${label.trim().toLowerCase()}\u0000${value.trim().toLowerCase()}`;
 
 /** The fact finder's proposals, less any the fact sheet already has (the same label and value, any case). */
@@ -122,6 +129,8 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
   const { text, slash, mode, ctx, messageId } = input;
   const stop = new AbortController();
   const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;
+  // The router, the composer and the fact finder are sent the turn's signal: a reader who leaves stops paying.
+  const model = withSignal(deps.model, signal);
   try {
     if (slash === "cite-check") {
       yield { type: "start_check" };
@@ -132,7 +141,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
 
-    const route = await routeMessage(text, ctx, deps.model);
+    const route = await routeMessage(text, ctx, model);
     yield { type: "routed", intent: route.intent };
 
     if (route.missing) {
@@ -150,7 +159,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
 
-    const composed = await composeAnswer(text, ctx, mode, deps.model);
+    const composed = await composeAnswer(text, ctx, mode, model);
     const answer = normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer);
     yield { type: "answer", messageId, answer };
     yield* streamChecks(answer, ctx, deps.check, signal);
@@ -158,7 +167,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     yield { type: "final", messageId };
 
     if (!ctx.matterId || ctx.documents.length === 0) return;
-    const proposals = await newFacts(text, ctx, deps.model).catch(() => []);
+    const proposals = await newFacts(text, ctx, model).catch(() => []);
     if (signal.aborted || proposals.length === 0) return;
     yield { type: "facts", proposals };
   } catch (err) {

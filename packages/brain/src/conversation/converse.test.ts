@@ -172,3 +172,43 @@ describe("converse", () => {
     expect(of(events, "answer")[0]!.answer.why[0]!.source).toEqual({ kind: "help" });
   });
 });
+
+describe("a reader who leaves stops paying", () => {
+  it("the router, the composer and the fact finder are each sent the request's abort signal", async () => {
+    const fixture = new FixtureChatModel();
+    const seen: { user: string; live: boolean }[] = [];
+    const model: StructuredModel = {
+      generate: (req) => {
+        seen.push({ user: req.user, live: req.signal !== undefined && !req.signal.aborted });
+        return fixture.generate(req);
+      },
+    };
+    const ctx = context({ matterId: "00000000-0000-4000-8000-000000000001", documents: [{ name: "lease.txt", text: LEASE }] });
+    for await (const _ of converse(turn("When does the lease end?", {}, ctx), { model, check: fixtureCheckDeps(), signal: new AbortController().signal })) {
+      // drain
+    }
+    // The router, the composer, then the fact finder (a matter chat with a document).
+    expect(seen).toHaveLength(3);
+    expect(seen[2]!.user).toMatch(/Propose the facts\.$/);
+    expect(seen.every((s) => s.live)).toBe(true);
+  });
+
+  it("leaving while the composer is writing ends that call, and nothing more is asked", async () => {
+    const fixture = new FixtureChatModel();
+    const reader = new AbortController();
+    let calls = 0;
+    const model: StructuredModel = {
+      generate: (req) => {
+        calls += 1;
+        if (calls === 1) return fixture.generate(req);
+        // The composer: answers only when its signal is aborted (a provider call cut off by the reader leaving).
+        setTimeout(() => reader.abort(), 10);
+        return new Promise((_, fail) => req.signal?.addEventListener("abort", () => fail(new BrainError("aborted", "provider"))));
+      },
+    };
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn(TRUST_QUESTION), { model, check: fixtureCheckDeps(), signal: reader.signal })) events.push(e);
+    expect(events.map((e) => e.type)).toEqual(["routed"]);
+    expect(calls).toBe(2);
+  });
+});

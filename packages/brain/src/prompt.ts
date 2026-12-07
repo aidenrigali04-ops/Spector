@@ -22,12 +22,14 @@ export const JURISDICTION_MAX = 120;
 
 /**
  * A jurisdiction as prompt data: member-written (a Settings default or a matter fact), so control characters
- * and line breaks become spaces, runs of spaces one, cut to JURISDICTION_MAX. Null when nothing is left.
+ * and line breaks become spaces, format characters (zero-width, bidi) are dropped, runs of spaces one, cut to JURISDICTION_MAX. Null when nothing is left.
  * Escape it (`escapeText`) and wrap it in <jurisdiction> wherever it is placed.
  */
 export function jurisdictionData(value: string | null): string | null {
   if (value === null) return null;
-  const clean = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
+  const clean = value
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim();
   return clean === "" ? null : Array.from(clean).slice(0, JURISDICTION_MAX).join("").trim();
 }
 
