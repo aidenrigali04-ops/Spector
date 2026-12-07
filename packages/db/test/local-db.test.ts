@@ -82,6 +82,17 @@ describe("openLocalDb", () => {
     expect(db.applied.length).toBe(ALL_MIGRATIONS.length);
   }, 60_000);
 
+  it("two openers racing for the same data folder: exactly one gets in", async () => {
+    const dataDir = tempDataDir();
+    const results = await Promise.allSettled([openLocalDb(dataDir, MIGRATIONS_DIR), openLocalDb(dataDir, MIGRATIONS_DIR)]);
+    for (const r of results) if (r.status === "fulfilled") open.push(r.value);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    expect((refused.reason as Error).message).toBe(
+      `Another Spector server is using the local database (pid ${process.pid}). Stop it first.`,
+    );
+  }, 60_000);
+
   it("asMember runs with row-level security and commits", async () => {
     const dataDir = tempDataDir();
     const db = await openLocalDb(dataDir, MIGRATIONS_DIR);
