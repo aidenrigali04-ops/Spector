@@ -530,3 +530,95 @@ export async function addPartyPerson(matterId: string, personId: string, role: "
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   must(await admin().from("matter_parties").insert({ workspace_id, matter_id: matterId, role, person_id: personId, created_by: rachel }).select("id"));
 }
+
+export type IntakeStageName = "New lead" | "Consultation" | "Conflicts" | "Engagement";
+
+/** A stage of a firm's pipelines by name: the intake pipeline's, or a practice area's work pipeline's. */
+export async function stageId(name: string, practiceArea: string | null = null, firm: TestFirm = "Hale & Ortiz LLP"): Promise<string> {
+  const workspace = await firmId(firm);
+  const query = admin().from("pipeline_stages").select("id, pipelines!inner(kind, practice_area)").eq("workspace_id", workspace).eq("name", name);
+  const rows = must(await (practiceArea ? query.eq("pipelines.kind", "work").eq("pipelines.practice_area", practiceArea) : query.eq("pipelines.kind", "intake")));
+  if (rows.length !== 1) throw new Error(`Expected one stage named ${name}, found ${rows.length}. Run pnpm db:seed.`);
+  return rows[0]!.id;
+}
+
+/**
+ * A matter in intake for a test client, led by Rachel Lee, in `stage` since `daysInStage` days ago
+ * (deleteClientsNamed removes it with the client). Nothing about it is filled in unless given.
+ */
+export async function addIntakeMatter(
+  clientId: string,
+  number: string,
+  name: string,
+  values: {
+    stage?: IntakeStageName;
+    daysInStage?: number;
+    practice_area?: string | null;
+    jurisdiction?: string | null;
+    fee_terms?: "hourly" | "flat_fee" | "contingency" | "retainer" | "pro_bono" | null;
+    engagement_status?: "not_sent" | "sent" | "signed" | "declined";
+    firm?: TestFirm;
+  } = {},
+): Promise<string> {
+  const firm = values.firm ?? "Hale & Ortiz LLP";
+  const [workspace_id, lead, stage] = await Promise.all([firmId(firm), memberId(FIRMS[firm]), stageId(values.stage ?? "New lead", null, firm)]);
+  const entered = new Date(Date.now() - (values.daysInStage ?? 0) * 86_400_000).toISOString();
+  const rows = must(
+    await admin()
+      .from("matters")
+      .insert({
+        workspace_id,
+        client_id: clientId,
+        number,
+        name,
+        lead_id: lead,
+        created_by: lead,
+        intake_stage_id: stage,
+        intake_entered_at: entered,
+        created_at: entered,
+        practice_area: values.practice_area ?? null,
+        jurisdiction: values.jurisdiction ?? null,
+        fee_terms: values.fee_terms ?? null,
+        engagement_status: values.engagement_status ?? "not_sent",
+      })
+      .select("id"),
+  );
+  return rows[0]!.id;
+}
+
+/** A matter as the database keeps it, with its stages by name: to check what a test did. */
+export async function matterRow(id: string) {
+  const rows = must(
+    await admin()
+      .from("matters")
+      .select(
+        "number, name, status, practice_area, jurisdiction, fee_terms, engagement_status, conflicts_status, conflicts_checked_at, opened_on, intake:pipeline_stages!matters_intake_stage_fkey(name), work:pipeline_stages!matters_work_stage_fkey(name)",
+      )
+      .eq("id", id),
+  );
+  const row = rows[0];
+  if (!row) throw new Error(`No matter ${id} in the local database.`);
+  const { intake, work, ...rest } = row as typeof row & { intake: { name: string } | null; work: { name: string } | null };
+  return { ...rest, intakeStage: intake?.name ?? null, workStage: work?.name ?? null };
+}
+
+/** A seeded matter's id, by number ("1001.014"). */
+export async function matterIdByNumber(number: string): Promise<string> {
+  const rows = must(await admin().from("matters").select("id").eq("number", number));
+  if (rows.length !== 1) throw new Error(`Expected one matter ${number}, found ${rows.length}. Run pnpm db:seed.`);
+  return rows[0]!.id;
+}
+
+/** Makes an organization a party on a matter in a role, as Rachel Lee recorded it. */
+export async function addPartyOrganization(matterId: string, organization: string, role: "adverse_party" | "opposing_counsel" | "related_party"): Promise<void> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  must(await admin().from("matter_parties").insert({ workspace_id, matter_id: matterId, role, organization, created_by: rachel }).select("id"));
+}
+
+/** Sets what an intake stage requires before a matter moves in, and returns what it required before. */
+export async function setStageRequired(stage: IntakeStageName, required: string[]): Promise<string[]> {
+  const id = await stageId(stage);
+  const before = must(await admin().from("pipeline_stages").select("required").eq("id", id))[0]!.required;
+  must(await admin().from("pipeline_stages").update({ required }).eq("id", id).select("id"));
+  return before;
+}

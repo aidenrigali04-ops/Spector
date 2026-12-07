@@ -60,4 +60,36 @@ describe("checkProperty", () => {
     expect(isEditable("client", "status")).toBe(true);
     expect(isEditable("person", "client_id")).toBe(false);
   });
+  it("a matter keeps its name and a number the firm can file under", () => {
+    expect(checkProperty("matter", "name", "  Vendor NDA ")).toEqual(ok("Vendor NDA"));
+    expect(checkProperty("matter", "name", " ")).toEqual(no("Give the matter a name."));
+    expect(checkProperty("matter", "number", " 1001.014 ")).toEqual(ok("1001.014"));
+    expect(checkProperty("matter", "number", "")).toEqual(no("Give the matter a number."));
+    expect(checkProperty("matter", "number", "x".repeat(41))).toEqual(no("Keep the number under 40 characters."));
+    expect(checkProperty("matter", "number", "#14")).toEqual(no("Use letters, numbers, dots, slashes and dashes, starting with a letter or number."));
+  });
+
+  it("a matter's terms are one of their choices, and its people are the firm's", () => {
+    const id = "00000000-0000-4000-8000-0000000000b2";
+    expect(checkProperty("matter", "fee_terms", "flat_fee")).toEqual(ok("flat_fee"));
+    expect(checkProperty("matter", "fee_terms", null)).toEqual(ok(null));
+    expect(checkProperty("matter", "fee_terms", "barter")).toEqual(no("Choose Hourly, Flat fee, Contingency, Retainer or Pro bono."));
+    expect(checkProperty("matter", "engagement_status", "signed")).toEqual(ok("signed"));
+    expect(checkProperty("matter", "engagement_status", null)).toEqual(no("Choose Not sent, Sent, Signed or Declined."));
+    expect(checkProperty("matter", "conflicts_status", "cleared")).toEqual(ok("cleared"));
+    expect(checkProperty("matter", "conflicts_status", "waived")).toEqual(no("Choose Not started, In review, Cleared or Conflict."));
+    expect(checkProperty("matter", "jurisdiction", " Delaware ")).toEqual(ok("Delaware"));
+    expect(checkProperty("matter", "jurisdiction", "x".repeat(121))).toEqual(no("Keep the jurisdiction under 120 characters."));
+    expect(checkProperty("matter", "practice_area", "")).toEqual(ok(null));
+    expect(checkProperty("matter", "lead_id", id)).toEqual(ok(id));
+    expect(checkProperty("matter", "originating_id", null)).toEqual(ok(null));
+    expect(checkProperty("matter", "lead_id", "Rachel")).toEqual(no("Choose someone in your firm."));
+  });
+
+  it("a matter's status and stages move only through its pipeline, never as properties", () => {
+    for (const property of ["status", "intake_stage_id", "work_stage_id", "opened_on", "conflicts_checked_at", "conflicts_hits"]) {
+      expect(isEditable("matter", property)).toBe(false);
+    }
+    expect(isEditable("matter", "engagement_status")).toBe(true);
+  });
 });

@@ -1,12 +1,13 @@
 import { z } from "zod";
+import { CONFLICTS_STATUSES, ENGAGEMENT_STATUSES, FEE_TERMS } from "./pipeline";
 
 /*
- * What a person may type into a client's or a person's property, and how it's written down: the
+ * What a person may type into a client's, a person's or a matter's property, and how it's written down: the
  * same rules in the editor (so a typo is caught before anything is sent) and on the server (so
  * nothing else gets in). Text is trimmed, and an emptied property is cleared, not saved as "".
  */
 
-export type EditableObject = "client" | "person";
+export type EditableObject = "client" | "person" | "matter";
 
 /** A property's value as the database stores it in JSON. */
 export type PropertyValue = string | boolean | string[] | null;
@@ -49,6 +50,16 @@ const day = z
   .transform((v) => v || null)
   .refine((v) => v === null || (DAY.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)), "Enter a date like 2021-03-15.");
 
+/** One of a list's values; the message names them all, in the order they're offered. */
+const oneOf = (options: { value: string; label: string }[]) => {
+  const labels = options.map((o) => o.label);
+  const error = `Choose ${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}.`;
+  return z.enum(options.map((o) => o.value) as [string, ...string[]], { error });
+};
+
+/** "1001.014", "2024-117", "ACME/7": what a firm files a matter under. */
+const MATTER_NUMBER = /^[A-Za-z0-9][A-Za-z0-9./-]*$/;
+
 const RULES: Record<EditableObject, Record<string, z.ZodType<PropertyValue>>> = {
   client: {
     name: named("Enter the client's name.", 200, "Keep the name under 200 characters."),
@@ -77,11 +88,27 @@ const RULES: Record<EditableObject, Record<string, z.ZodType<PropertyValue>>> = 
       .array(z.enum(CONTACT_ROLES, { error: NOT_A_ROLE }), { error: NOT_A_ROLE })
       .transform((roles) => CONTACT_ROLES.filter((r) => roles.includes(r))),
   },
+  // A matter's status and stages aren't here: they move through its pipeline, which checks what each
+  // stage needs. The conflict search's own columns are written only by running one.
+  matter: {
+    name: named("Give the matter a name.", 200, "Keep the name under 200 characters."),
+    number: named("Give the matter a number.", 40, "Keep the number under 40 characters.").refine(
+      (v) => MATTER_NUMBER.test(v),
+      "Use letters, numbers, dots, slashes and dashes, starting with a letter or number.",
+    ),
+    practice_area: text(80, "Keep the practice area under 80 characters."),
+    jurisdiction: text(120, "Keep the jurisdiction under 120 characters."),
+    fee_terms: oneOf(FEE_TERMS).nullable(),
+    lead_id: member,
+    originating_id: member,
+    engagement_status: oneOf(ENGAGEMENT_STATUSES),
+    conflicts_status: oneOf(CONFLICTS_STATUSES),
+  },
 };
 
 /** Whether a person may edit this property of this kind of record. */
 export function isEditable(object: string, property: string): boolean {
-  return (object === "client" || object === "person") && Object.hasOwn(RULES[object], property);
+  return (object === "client" || object === "person" || object === "matter") && Object.hasOwn(RULES[object], property);
 }
 
 /** The value as it will be saved, or what to fix, in words for the person typing it. */

@@ -53,3 +53,12 @@ export const REQUIRABLE_PROPERTIES: { value: RequirableProperty; label: string }
   { value: "lead_id", label: "Lead attorney" },
   { value: "originating_id", label: "Originating attorney" },
 ];
+
+/** What a stage's required properties ask, when one is left empty as the matter moves in. */
+export const REQUIRED_MESSAGE: Record<RequirableProperty, string> = {
+  practice_area: "Enter the practice area.",
+  jurisdiction: "Enter the jurisdiction.",
+  fee_terms: "Choose the fee terms.",
+  lead_id: "Choose the lead attorney.",
+  originating_id: "Choose the originating attorney.",
+};

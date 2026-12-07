@@ -7,7 +7,7 @@ import { createSupabase } from "@/server/supabase";
 import { getViewer } from "@/server/viewer";
 
 /*
- * Tasks on a client or a person, as HubSpot's: a title, when it's due and when to remind (both on
+ * Tasks on a client, a person or a matter, as HubSpot's: a title, when it's due and when to remind (both on
  * the firm's clocks), who does it, and the matter it's about. Anyone in the firm can create, change,
  * complete or delete one; roles arrive with firm setup. Completing a task puts it on the timeline,
  * where the database lists finished tasks. As with activities, the page decides what to refresh.
@@ -31,7 +31,7 @@ export type TaskField = "title" | "dueAt" | "notes";
 export type TaskResult = { ok: true; id: string } | { ok: false; message: string; field?: TaskField };
 export type Done = { ok: true } | { ok: false; message: string };
 
-const Target = z.object({ object: z.enum(["client", "person"]), id: z.uuid() });
+const Target = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid() });
 
 const Input = z.object({
   title: z.string().trim().min(1, "Give the task a title.").max(300, "Keep the title under 300 characters."),
@@ -74,7 +74,7 @@ function refusal(error: { code?: string }, failed: string): string {
   return failed;
 }
 
-/** Creates a task on a client or a person. */
+/** Creates a task on a client, a person or a matter (one on a matter is its client's too). */
 export async function createTask(input: TaskInput): Promise<TaskResult> {
   const checked = check(input);
   if (!checked.ok) return checked;
@@ -88,7 +88,7 @@ export async function createTask(input: TaskInput): Promise<TaskResult> {
       ...fields(v, viewer.firm.timezone),
       client_id: v.target.object === "client" ? v.target.id : null,
       person_id: v.target.object === "person" ? v.target.id : null,
-      matter_id: v.matterId ?? null,
+      matter_id: v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
     })
     .select("id")
     .single();

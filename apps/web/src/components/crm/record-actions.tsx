@@ -28,7 +28,8 @@ export type Kept = { reason: "has_matters" | "is_party"; count?: number };
 const matters = (n: number) => `${n} ${n === 1 ? "matter" : "matters"}`;
 
 /** A record's own address. */
-export const recordHref = (target: RecordRef) => (target.object === "client" ? `/clients/${target.id}` : `/clients/people/${target.id}`);
+export const recordHref = (target: RecordRef) =>
+  target.object === "client" ? `/clients/${target.id}` : target.object === "matter" ? `/matters/${target.id}` : `/clients/people/${target.id}`;
 
 export function RecordActionsMenu({
   target,
@@ -37,6 +38,7 @@ export function RecordActionsMenu({
   kept: known,
   leaveTo,
   former,
+  deletable = true,
   onChanged,
 }: {
   target: RecordRef;
@@ -49,6 +51,8 @@ export function RecordActionsMenu({
   leaveTo: string;
   /** A client the dialog can mark as a former client instead of deleting. */
   former?: { id: string; status: ClientStatus };
+  /** Whether Delete is offered: a matter's comes with its own rules. */
+  deletable?: boolean;
   onChanged: () => void;
 }) {
   const router = useRouter();
@@ -154,16 +158,20 @@ export function RecordActionsMenu({
             <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => void copyLink()}>
               Copy link
             </DropdownMenu.Item>
-            <DropdownMenu.Separator className={menuSeparator} />
-            <DropdownMenu.Item
-              className={clsx(menuItemDanger, "pl-8")}
-              onSelect={() => {
-                leaving.current = true;
-                void remove();
-              }}
-            >
-              Delete
-            </DropdownMenu.Item>
+            {deletable ? (
+              <>
+                <DropdownMenu.Separator className={menuSeparator} />
+                <DropdownMenu.Item
+                  className={clsx(menuItemDanger, "pl-8")}
+                  onSelect={() => {
+                    leaving.current = true;
+                    void remove();
+                  }}
+                >
+                  Delete
+                </DropdownMenu.Item>
+              </>
+            ) : null}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

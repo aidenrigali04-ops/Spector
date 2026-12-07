@@ -8,7 +8,8 @@ import { createSupabase } from "@/server/supabase";
 import { getViewer } from "@/server/viewer";
 
 /*
- * Notes, calls and meetings, logged on a client or a person as the signed-in person. Who a note
+ * Notes, calls and meetings, logged on a client, a person or a matter as the signed-in person (one
+ * on a matter is on its client's timeline too: the database files it there). Who a note
  * @mentions is read from its text on the server, against the firm's members, so the mentions kept
  * are exactly the colleagues still named in it. The page decides what to refresh: a record reads
  * itself again, the preview its summary, and a list keeps its rows where they are.
@@ -36,7 +37,7 @@ export type ActivityField = "body" | "title" | "occurredAt" | "durationMinutes";
 export type ActivityResult = { ok: true; id: string } | { ok: false; message: string; field?: ActivityField };
 export type Done = { ok: true } | { ok: false; message: string };
 
-const Target = z.object({ object: z.enum(["client", "person"]), id: z.uuid() });
+const Target = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid() });
 
 const Input = z.object({
   kind: z.enum(["note", "call", "meeting"]),
@@ -100,7 +101,7 @@ function refusal(error: { code?: string; message?: string }, kind: ActivityKind)
   return FAILED[kind];
 }
 
-/** Logs a note, call or meeting on a client or a person. */
+/** Logs a note, call or meeting on a client, a person or a matter. */
 export async function logActivity(input: ActivityInput): Promise<ActivityResult> {
   const checked = check(input);
   if (!checked.ok) return checked;
@@ -114,7 +115,7 @@ export async function logActivity(input: ActivityInput): Promise<ActivityResult>
       kind: v.kind,
       client_id: v.target.object === "client" ? v.target.id : null,
       person_id: v.target.object === "person" ? v.target.id : (v.personId ?? null),
-      matter_id: v.matterId ?? null,
+      matter_id: v.target.object === "matter" ? v.target.id : (v.matterId ?? null),
       ...(v.occurredAt ? { occurred_at: v.occurredAt } : {}),
       ...fields,
       mentions: mentionsIn(fields.body, members),
@@ -154,8 +155,9 @@ export async function editActivity(id: string, input: ActivityInput): Promise<Ac
     .update({
       ...fields,
       ...(v.occurredAt ? { occurred_at: v.occurredAt } : {}),
-      ...(v.matterId !== undefined ? { matter_id: v.matterId } : {}),
-      ...(v.personId !== undefined && v.target.object === "client" ? { person_id: v.personId } : {}),
+      // What's logged on a matter stays on it.
+      ...(v.matterId !== undefined && v.target.object !== "matter" ? { matter_id: v.matterId } : {}),
+      ...(v.personId !== undefined && v.target.object !== "person" ? { person_id: v.personId } : {}),
       mentions: mentionsIn(fields.body, named),
     })
     .eq("id", id)

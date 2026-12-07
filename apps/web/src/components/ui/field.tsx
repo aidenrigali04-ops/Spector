@@ -126,7 +126,7 @@ export function Select({
         aria-label={ariaLabel}
         className={clsx(
           fieldClass,
-          "flex h-8 items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-faint data-[state=open]:border-cta data-[state=open]:shadow-focus",
+          "flex h-8 items-center justify-between gap-2 px-2.5 text-left data-[placeholder]:text-muted data-[state=open]:border-cta data-[state=open]:shadow-focus",
           className,
         )}
       >

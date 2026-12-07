@@ -5,15 +5,16 @@ import { getViewer } from "@/server/viewer";
 import { firmMembers } from "./members";
 
 /*
- * What happened with a client or a person, as one list, newest first, a page at a time: notes,
- * calls, meetings, finished tasks and (for a client) the email threads filed from your mailbox.
- * Read as the signed-in person, through `public.timeline`, so the firm's rules apply.
+ * What happened with a client, a person or a matter, as one list, newest first, a page at a time:
+ * notes, calls, meetings, finished tasks, the email threads filed from your mailbox (on a client or a
+ * matter), and a matter's moves between stages (on the matter and its client). Read as the signed-in
+ * person, through `public.timeline`, so the firm's rules apply.
  */
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** A record with a timeline. Matters join them in Slice 3. */
-export type RecordObject = "client" | "person";
+/** A record with a timeline. */
+export type RecordObject = "client" | "person" | "matter";
 export interface RecordRef {
   object: RecordObject;
   id: string;
@@ -61,10 +62,22 @@ export type TimelineItem =
       })
   | (Happened & Written & { kind: "meeting"; title: string | null; durationMinutes: number | null })
   | (Happened & { kind: "email"; subject: string; messages: number; lastFrom: string; lastInbound: boolean; lastBody: string })
-  | (Happened & { kind: "task"; by: string | null; title: string });
+  | (Happened & { kind: "task"; by: string | null; title: string })
+  | (Happened & {
+      kind: "stage";
+      by: string | null;
+      /** The stage it moved to; null for a stage removed since. */
+      to: string | null;
+      from: string | null;
+      /** The pipeline the stage is in: Intake, or a practice area's. */
+      pipeline: string | null;
+      matterName: string;
+    });
 
 export type TimelineKind = TimelineItem["kind"];
-export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task"];
+export const TIMELINE_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task", "stage"];
+/** What people did, as against what happened to a matter: the last of these is a record's last activity. */
+export const ACTIVITY_KINDS: readonly TimelineKind[] = ["note", "email", "call", "meeting", "task"];
 
 /** How many items a page holds. */
 export const TIMELINE_PAGE = 50;
@@ -88,7 +101,7 @@ interface Cursor {
   key: string;
 }
 
-const KEY = /^(note|call|meeting|task|email):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const KEY = /^(?:(?:note|call|meeting|task|email):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|stage:\d{19})$/i;
 
 /** A page's place, opaque to the browser: where the last item it showed sits. */
 export function encodeCursor(cursor: Cursor): string {
@@ -152,6 +165,18 @@ function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMa
         lastInbound: Boolean(data.last_inbound),
         lastBody: row.body,
       };
+    case "stage":
+      // Every move of a matter has the matter's id; the move's own is its key's.
+      return {
+        ...base,
+        id: row.key.slice("stage:".length),
+        kind: "stage",
+        by: row.by_name,
+        to: (data.to as string | null) ?? null,
+        from: (data.from as string | null) ?? null,
+        pipeline: (data.pipeline as string | null) ?? null,
+        matterName: (data.matter_name as string | undefined) ?? "",
+      };
     default:
       return { ...base, kind: "task", by: row.by_name, title: row.title ?? "" };
   }
@@ -202,6 +227,14 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
   };
 }
 
+/** When something was last done on a record (a note, call, meeting, email or finished task), or null. */
+export async function lastActivityAt(target: RecordRef): Promise<string | null> {
+  const supabase = await createSupabase();
+  const { data, error } = await supabase.rpc("timeline", { target_object: target.object, target_id: target.id, kinds: [...ACTIVITY_KINDS], size: 1 });
+  if (error) throw error;
+  return data?.[0]?.at ?? null;
+}
+
 /** The record's pinned note, however old, or null. */
 export async function getPinned(target: RecordRef): Promise<TimelineItem | null> {
   const [supabase, names] = await Promise.all([createSupabase(), memberNames()]);
@@ -211,11 +244,13 @@ export async function getPinned(target: RecordRef): Promise<TimelineItem | null>
   return row ? toItem(row, names, await personNames([row])) : null;
 }
 
+const TABLE = { client: "clients", person: "people", matter: "matters" } as const;
+
 /** Whether the signed-in person's firm has this record (deleted ones included): the route's 404 check. */
 export async function recordExists(target: RecordRef): Promise<boolean> {
   if (!UUID.test(target.id)) return false;
   const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const table = target.object === "client" ? "clients" : "people";
+  const table = TABLE[target.object];
   const { data, error } = await supabase.from(table).select("id").eq("workspace_id", viewer.firm.id).eq("id", target.id).maybeSingle();
   if (error) throw error;
   return data !== null;

@@ -1,0 +1,168 @@
+"use client";
+
+import { changedAgo, CONFLICTS_STATUSES, exactTime, type ConflictsStatus } from "@specter/core";
+import { clsx } from "clsx";
+import { CircleCheck, TriangleAlert } from "lucide-react";
+import { useRef, useState, useTransition } from "react";
+import { checkConflicts, decideConflicts, type SearchResult } from "@/app/(app)/matters/actions";
+import type { SaveResult } from "@/app/(app)/clients/property-actions";
+import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
+import { Badge, Button, type BadgeTone } from "../ui";
+import { ConflictHitItem } from "./conflict-hits";
+import { PropertyHistory, propertyDef, useAnnounce, type PropertyChoices } from "./properties";
+import { PARTY_ROLE } from "./record-parts";
+
+/*
+ * A matter's conflict search, as its review: where it stands, when the search last ran, what it
+ * found under each name it searched, and the reviewer's call. A search puts the matter In review;
+ * the reviewer marks it cleared, or a conflict. The status keeps its history, and the audit log keeps
+ * each search with what it found.
+ */
+
+const TONE: Record<ConflictsStatus, BadgeTone> = { not_started: "neutral", in_review: "warn", cleared: "ok", conflict: "danger" };
+const WORD = Object.fromEntries(CONFLICTS_STATUSES.map((s) => [s.value, s.label])) as Record<ConflictsStatus, string>;
+const GONE = "This matter was deleted, or you no longer have access to it.";
+
+type Group = { query: string; as: MatterConflictHit["as"]; hits: MatterConflictHit[] };
+
+/** The hits under the name that found them, in the order the names were searched. */
+function byName(hits: MatterConflictHit[]): Group[] {
+  const groups: Group[] = [];
+  for (const hit of hits) {
+    const group = groups.find((g) => g.query === hit.query && g.as === hit.as);
+    if (group) group.hits.push(hit);
+    else groups.push({ query: hit.query, as: hit.as, hits: [hit] });
+  }
+  return groups;
+}
+
+const found = (n: number) => (n ? `${n} possible ${n === 1 ? "conflict" : "conflicts"}` : "no possible conflicts");
+
+export function ConflictsPanel({ matter, choices, timeZone }: { matter: MatterDetail; choices: PropertyChoices; timeZone: string }) {
+  const announce = useAnnounce();
+  const [, startTransition] = useTransition();
+  const [doing, setDoing] = useState<"search" | ConflictsStatus | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const status = useRef<HTMLElement>(null);
+  const def = propertyDef("matter", "conflicts_status");
+  const searched = matter.conflictsCheckedAt !== null;
+  const current = matter.conflictsStatus;
+
+  const search = () => {
+    if (doing) return;
+    setDoing("search");
+    setFailure(null);
+    startTransition(async () => {
+      let result: SearchResult;
+      try {
+        result = await checkConflicts(matter.id);
+      } catch {
+        result = { ok: false, reason: "failed" };
+      }
+      setDoing(null);
+      if (result.ok) announce(`Search finished: ${found(result.hits)}`);
+      else setFailure(result.reason === "missing" ? GONE : "Couldn't run the conflict search. Try again.");
+    });
+  };
+
+  const decide = (value: "cleared" | "conflict") => {
+    if (doing) return;
+    setDoing(value);
+    setFailure(null);
+    startTransition(async () => {
+      let result: SaveResult;
+      try {
+        result = await decideConflicts({ id: matter.id, expected: current, value });
+      } catch {
+        result = { ok: false, reason: "failed", message: "Couldn't save. Try again." };
+      }
+      setDoing(null);
+      // The button pressed goes once it's done: the keyboard goes to the status it set.
+      status.current?.focus();
+      if (result.ok) announce(value === "cleared" ? "Conflicts cleared" : "Marked as a conflict");
+      else if (result.reason === "changed") {
+        const ago = result.at ? ` ${changedAgo(new Date(result.at), new Date(), timeZone)}` : "";
+        const to = typeof result.value === "string" ? ` to ${WORD[result.value as ConflictsStatus] ?? result.value}` : "";
+        setFailure(`${result.by ?? "Someone else"} changed the status${to}${ago}. Yours wasn't saved.`);
+      } else setFailure(result.message);
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <dl className="flex flex-col gap-3">
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">Status</dt>
+          <dd className="mt-0.5 flex min-h-6 items-center gap-1">
+            <span ref={status} tabIndex={-1} className="rounded-sm outline-none focus-visible:shadow-focus">
+              <Badge tone={TONE[current]}>{WORD[current]}</Badge>
+            </span>
+            <PropertyHistory object="matter" id={matter.id} def={def} choices={choices} timeZone={timeZone} className="ml-auto" />
+          </dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-muted">Last search</dt>
+          <dd className="mt-0.5 text-sm text-ink tabular-nums">
+            {matter.conflictsCheckedAt ? <time dateTime={matter.conflictsCheckedAt}>{exactTime(new Date(matter.conflictsCheckedAt), timeZone)}</time> : "Never"}
+          </dd>
+        </div>
+      </dl>
+
+      {searched ? <Results hits={matter.conflictsHits} /> : <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>}
+
+      {/* The reviewer's call comes first, neither one favored; searching again is the quieter way. Each
+          button keeps its place as the others come and go, so the one pressed keeps the keyboard. */}
+      <div data-conflicts-actions className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+        {searched && (current === "in_review" || current === "conflict") ? (
+          <Button size="sm" loading={doing === "cleared"} onClick={() => decide("cleared")}>
+            Mark cleared
+          </Button>
+        ) : null}
+        {searched && (current === "in_review" || current === "cleared") ? (
+          <Button size="sm" loading={doing === "conflict"} onClick={() => decide("conflict")}>
+            Mark conflict
+          </Button>
+        ) : null}
+        <Button size="sm" variant={searched ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
+          {searched ? "Search again" : "Run conflict search"}
+        </Button>
+      </div>
+      {failure ? (
+        <p role="alert" className="text-xs text-danger">
+          {failure}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function Results({ hits }: { hits: MatterConflictHit[] }) {
+  if (!hits.length) {
+    return (
+      <p className="flex items-center gap-1.5 text-sm text-ok">
+        <CircleCheck aria-hidden className="size-4 shrink-0" />
+        No possible conflicts found.
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="flex items-center gap-1.5 text-sm font-medium text-warn">
+        <TriangleAlert aria-hidden className="size-4 shrink-0" />
+        {hits.length} possible {hits.length === 1 ? "conflict" : "conflicts"}
+      </p>
+      {byName(hits).map((g) => (
+        <div key={`${g.as}:${g.query}`} className="rounded-md border border-line px-2.5 pt-2 pb-1">
+          <p className="text-xs text-muted">
+            <span className="font-medium text-ink-2">{g.query}</span>, {g.as === "client" ? "the client" : PARTY_ROLE[g.as].toLowerCase()}
+          </p>
+          <ul aria-label={`Matches for ${g.query}`} className={clsx("flex flex-col", g.hits.length > 4 && "max-h-56 overflow-y-auto")}>
+            {g.hits.map((h, i) => (
+              <ConflictHitItem key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}

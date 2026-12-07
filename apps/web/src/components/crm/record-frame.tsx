@@ -9,7 +9,7 @@ import type { TimelineItem } from "@/server/crm/timeline";
 import { ProductLogo } from "../brand/logos";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, buttonClass, Skeleton, Tip } from "../ui";
-import { useClientListHref } from "./list-memory";
+import { useClientListHref, useListHref } from "./list-memory";
 import { itemKey, useActivityActions } from "./log-sheets";
 import { isPinned } from "./record-parts";
 import { TimelineCard } from "./timeline";
@@ -52,9 +52,17 @@ export function RecordFrame({
   );
 }
 
-/** The record's trail in the top bar: Clients (the list as it was left), anything between, and the record. */
-export function RecordCrumbs({ between = [], current }: { between?: { href: string; label: string }[]; current: string }) {
-  const listHref = useClientListHref();
+/** The record's trail in the top bar: Clients or Matters (the list as it was left), anything between, and the record. */
+export function RecordCrumbs({
+  root = "clients",
+  between = [],
+  current,
+}: {
+  root?: "clients" | "matters";
+  between?: { href: string; label: string }[];
+  current: string;
+}) {
+  const listHref = useListHref(root);
   const crumb = "flex h-7 min-w-0 items-center gap-1.5 rounded-sm px-1.5 text-ink-2 transition-colors hover:bg-surface hover:text-ink";
   const slash = (
     <li aria-hidden className="text-muted">
@@ -65,8 +73,8 @@ export function RecordCrumbs({ between = [], current }: { between?: { href: stri
     <TopBarCrumbs>
       <li className="shrink-0">
         <Link href={listHref} className={crumb}>
-          <ProductLogo product="clients" size={16} />
-          Clients
+          <ProductLogo product={root} size={16} />
+          {root === "clients" ? "Clients" : "Matters"}
         </Link>
       </li>
       {between.map((c) => (
@@ -307,21 +315,28 @@ export function BackToClients() {
   );
 }
 
+function BackToMatters() {
+  const listHref = useListHref("matters");
+  return (
+    <Link href={listHref} className={buttonClass("secondary")}>
+      Back to matters
+    </Link>
+  );
+}
+
 /** A record that isn't there for this reader: each reason reads the same, so it never confirms one exists. */
-export function RecordNotFound({ title, children }: { title: string; children: React.ReactNode }) {
+export function RecordNotFound({ title, back = "clients", children }: { title: string; back?: "clients" | "matters"; children: React.ReactNode }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
       <h1 className="text-lg font-semibold text-ink">{title}</h1>
       <p className="mt-1.5 max-w-sm text-sm text-muted">{children}</p>
-      <div className="mt-5">
-        <BackToClients />
-      </div>
+      <div className="mt-5">{back === "clients" ? <BackToClients /> : <BackToMatters />}</div>
     </div>
   );
 }
 
 /** When the record couldn't be read: what happened, and a way to try again. */
-export function RecordLoadError({ what }: { what: "client" | "person" }) {
+export function RecordLoadError({ what }: { what: "client" | "person" | "matter" }) {
   const router = useRouter();
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-6 py-14 text-center">
@@ -331,7 +346,7 @@ export function RecordLoadError({ what }: { what: "client" | "person" }) {
         <Button variant="primary" onClick={() => router.refresh()}>
           Try again
         </Button>
-        <BackToClients />
+        {what === "matter" ? <BackToMatters /> : <BackToClients />}
       </div>
     </div>
   );

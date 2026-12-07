@@ -1,6 +1,17 @@
 "use client";
 
-import { changedAgo, CONTACT_ROLES, exactTime, relativeTime, type ClientStatus, type EditableObject, type PropertyValue } from "@specter/core";
+import {
+  changedAgo,
+  CONFLICTS_STATUSES,
+  CONTACT_ROLES,
+  ENGAGEMENT_STATUSES,
+  exactTime,
+  FEE_TERMS,
+  relativeTime,
+  type ClientStatus,
+  type EditableObject,
+  type PropertyValue,
+} from "@specter/core";
 import { clsx } from "clsx";
 import { Check, History, Pencil, TriangleAlert } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
@@ -13,7 +24,7 @@ import { ChoiceEditor, RolesEditor, TextEditor, useInlineSave, type ChoiceOption
 import { Consent, dateOnly, PersonValue, ROLE_LABEL } from "./record-parts";
 
 /*
- * The properties a person edits on a client or a person, as HubSpot lists them in a record's
+ * The properties a person edits on a client, a person or a matter, as HubSpot lists them in a record's
  * About: each with its label, the field it edits in, and how its value reads. A property edits
  * where it is, in the record and in the index, and keeps a history of who changed it.
  */
@@ -57,6 +68,18 @@ export const PROPERTIES: Record<EditableObject, PropertyDef[]> = {
     { key: "industry", label: "Industry", input: "text" },
     { key: "address", label: "Address", input: "textarea" },
     { key: "ai_consent", label: "AI use", input: "consent", options: CONSENT_OPTIONS },
+  ],
+  matter: [
+    { key: "name", label: "Name", input: "text" },
+    { key: "number", label: "Number", input: "text" },
+    { key: "practice_area", label: "Practice area", input: "text" },
+    { key: "jurisdiction", label: "Jurisdiction", input: "text" },
+    { key: "fee_terms", label: "Fee terms", input: "choice", options: [...FEE_TERMS, { value: NONE(), label: "Not set" }] },
+    { key: "lead_id", label: "Lead attorney", input: "member", empty: "Unassigned" },
+    { key: "originating_id", label: "Originating attorney", input: "member", empty: "No one" },
+    { key: "engagement_status", label: "Engagement", input: "choice", options: ENGAGEMENT_STATUSES },
+    // Set from the Conflicts card, by its buttons; listed here for its history.
+    { key: "conflicts_status", label: "Conflicts", input: "choice", options: CONFLICTS_STATUSES },
   ],
   person: [
     { key: "first_name", label: "First name", input: "text" },
@@ -117,6 +140,8 @@ export function PropertyDisplay({ def, value, choices, compact }: { def: Propert
     }
     case "consent":
       return <Consent value={typeof value === "boolean" ? value : null} />;
+    case "choice":
+      return value === null || value === undefined ? <EmptyCell /> : <>{def.options?.find((o) => o.value === String(value))?.label ?? String(value)}</>;
     case "date":
       return value ? <>{dateOnly(String(value))}</> : <EmptyCell />;
     case "roles":
@@ -256,6 +281,11 @@ export function RecordAnnouncer({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Says something to the record's screen reader: "Moved to Conflicts". */
+export function useAnnounce() {
+  return useContext(AnnounceContext);
+}
+
 /** Says a save went through, where the record's screen reader hears it. */
 export function useAnnounceSaved(state: InlineSave["state"], label: string) {
   const announce = useContext(AnnounceContext);
@@ -391,7 +421,7 @@ export function PropertyHistory({
             ))}
           </ol>
         ) : (
-          <p className="py-1 text-sm text-muted">No changes since this {object === "client" ? "client" : "person"} was added.</p>
+          <p className="py-1 text-sm text-muted">No changes since this {object} was added.</p>
         )}
       </div>
     </Popover>

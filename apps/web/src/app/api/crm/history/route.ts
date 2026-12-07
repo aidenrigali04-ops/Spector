@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const object = params.get("object") as RecordObject;
   const id = params.get("id") ?? "";
   const property = params.get("property") ?? "";
-  if ((object !== "client" && object !== "person") || !UUID.test(id)) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });
+  if ((object !== "client" && object !== "person" && object !== "matter") || !UUID.test(id)) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });
   if (!isEditable(object, property)) return Response.json({ error: "bad_property" }, { status: 400, headers: PRIVATE });
 
   try {

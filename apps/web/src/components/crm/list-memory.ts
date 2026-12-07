@@ -3,15 +3,16 @@
 import { useSyncExternalStore } from "react";
 
 /*
- * Each index as it was last seen, filters and all, so "Clients" or "People" at the top of a record
+ * Each index as it was last seen, filters and all, so "Clients", "People" or "Matters" at the top of a record
  * goes back to that list rather than to a fresh one. Kept for this tab only.
  */
 
-export type ListName = "clients" | "people";
+export type ListName = "clients" | "people" | "matters";
 
 const LISTS: Record<ListName, { key: string; pattern: RegExp; fresh: string }> = {
   clients: { key: "specter:clients:list", pattern: /^\/clients(\?[^#]*)?$/, fresh: "/clients" },
   people: { key: "specter:people:list", pattern: /^\/clients\/people(\?[^#]*)?$/, fresh: "/clients/people" },
+  matters: { key: "specter:matters:list", pattern: /^\/matters(\?[^#]*)?$/, fresh: "/matters" },
 };
 
 export function rememberList(list: ListName, href: string): void {

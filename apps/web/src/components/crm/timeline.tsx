@@ -2,16 +2,16 @@
 
 import { exactTime, findMentions, monthHeading } from "@specter/core";
 import { clsx } from "clsx";
-import { CalendarDays, CircleCheck, Mail, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
+import { CalendarDays, CircleCheck, Mail, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";
-import type { Mentioned, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
+import type { Mentioned, RecordObject, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
 import { ActivityMenu, itemKey, useActivityActions } from "./log-sheets";
 
 /*
- * What happened with a client or a person, as HubSpot's activity timeline: one card per note, call,
- * meeting, email thread or finished task, under the month it happened in (the firm's months), newest
- * first. The pinned note sits above the months.
+ * What happened with a client, a person or a matter, as HubSpot's activity timeline: one card per
+ * note, call, meeting, email thread, finished task or move between stages, under the month it happened
+ * in (the firm's months), newest first. The pinned note sits above the months.
  */
 
 /** Whose timeline the cards are on: a call on a person's own timeline needn't say it was with them. */
@@ -77,6 +77,16 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
       };
     case "task":
       return { Icon: CircleCheck, what: "Task completed", who: item.by && `by ${item.by}`, title: item.title, body: "", detail: null };
+    case "stage":
+      return {
+        Icon: Milestone,
+        what: item.to ? `Moved to ${item.to}` : "Moved to a stage since removed",
+        who: item.by && `by ${item.by}`,
+        // On a client's timeline, which of its matters moved; on the matter's own, it goes without saying.
+        title: subject?.object === "matter" ? null : item.matterName || null,
+        body: "",
+        detail: item.from ? `From ${item.from}` : null,
+      };
   }
 }
 
@@ -101,7 +111,10 @@ function WithMentions({ text, mentions }: { text: string; mentions: Mentioned[] 
 export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone: string }) {
   const id = useId();
   const [unfolded, setUnfolded] = useState(false);
-  const d = describe(item, useContext(TimelineSubject));
+  const subject = useContext(TimelineSubject);
+  const d = describe(item, subject);
+  // A matter's own timeline needn't name the matter on every card.
+  const matterNumber = subject?.object === "matter" && subject.id === item.matterId ? null : item.matterNumber;
   const pinned = item.kind === "note" && item.pinned;
   const long = d.body.length > LONG;
   const mentions = item.kind === "note" || item.kind === "call" || item.kind === "meeting" ? item.mentions : [];
@@ -122,7 +135,7 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
             Pinned
           </Badge>
         ) : null}
-        {item.matterNumber ? <Badge tone="outline">{item.matterNumber}</Badge> : null}
+        {matterNumber ? <Badge tone="outline">{matterNumber}</Badge> : null}
         <time dateTime={item.at} className="shrink-0 pt-0.5 text-xs text-muted tabular-nums">
           {exactTime(new Date(item.at), timeZone)}
         </time>
@@ -202,11 +215,26 @@ export function Timeline({
   );
 }
 
-export const TIMELINE_FILTERS: { value: "all" | TimelineKind; label: string; empty: string }[] = [
-  { value: "all", label: "All", empty: "Nothing has happened with this client yet." },
-  { value: "note", label: "Notes", empty: "No notes yet." },
-  { value: "email", label: "Emails", empty: "No emails filed to this client in your mailbox." },
-  { value: "call", label: "Calls", empty: "No calls logged yet." },
-  { value: "meeting", label: "Meetings", empty: "No meetings logged yet." },
-  { value: "task", label: "Tasks", empty: "No finished tasks yet." },
-];
+export type TimelineFilter = { value: "all" | TimelineKind; label: string; empty: string };
+
+/** The Activities tab's filters on a record of this kind: a client's and a matter's include their matters' moves. */
+export function timelineFilters(object: RecordObject): TimelineFilter[] {
+  const all = {
+    client: "Nothing has happened with this client yet.",
+    person: "Nothing has happened with this person yet.",
+    matter: "Nothing has happened on this matter yet.",
+  }[object];
+  const filters: TimelineFilter[] = [
+    { value: "all", label: "All", empty: all },
+    { value: "note", label: "Notes", empty: "No notes yet." },
+    { value: "email", label: "Emails", empty: `No emails filed to this ${object === "matter" ? "matter" : "client"} in your mailbox.` },
+    { value: "call", label: "Calls", empty: "No calls logged yet." },
+    { value: "meeting", label: "Meetings", empty: "No meetings logged yet." },
+    { value: "task", label: "Tasks", empty: "No finished tasks yet." },
+  ];
+  if (object === "person") return filters;
+  return [
+    ...filters,
+    { value: "stage", label: "Stages", empty: object === "matter" ? "This matter hasn't moved between stages yet." : "None of this client's matters has moved between stages yet." },
+  ];
+}

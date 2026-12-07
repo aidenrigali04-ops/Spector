@@ -455,7 +455,11 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
         {matters.map((m) => (
           <tr key={m.id}>
             <TD className="whitespace-nowrap text-ink-2 tabular-nums">{m.number}</TD>
-            <TD className="font-medium">{m.name}</TD>
+            <TD className="font-medium">
+              <Link href={`/matters/${m.id}`} className="rounded-sm text-ink hover:text-cta-ink hover:underline hover:underline-offset-2">
+                {m.name}
+              </Link>
+            </TD>
             <TD>{MATTER_STATUS[m.status]}</TD>
             <TD>{m.stage ?? <EmptyCell />}</TD>
             <TD className="whitespace-nowrap">{m.leadName ?? <EmptyCell />}</TD>
@@ -497,7 +501,9 @@ function Connected({
               <li key={m.id} className="py-1.5">
                 <p className="flex min-w-0 gap-1.5 text-sm">
                   <span className="shrink-0 text-muted tabular-nums">{m.number}</span>
-                  <span className="truncate text-ink">{m.name}</span>
+                  <Link href={`/matters/${m.id}`} className="truncate rounded-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2">
+                    {m.name}
+                  </Link>
                 </p>
                 <p className="text-xs text-muted">
                   {MATTER_STATUS[m.status]}

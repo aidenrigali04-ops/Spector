@@ -263,7 +263,9 @@ function Connected({ record }: { record: PersonRecord }) {
               <li key={`${m.id}:${m.role}`} className="py-1.5">
                 <p className="flex min-w-0 gap-1.5 text-sm">
                   <span className="shrink-0 text-muted tabular-nums">{m.number}</span>
-                  <span className="truncate text-ink">{m.name}</span>
+                  <Link href={`/matters/${m.id}`} className="truncate rounded-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2">
+                    {m.name}
+                  </Link>
                 </p>
                 {/* The other side of a matter is marked, as the conflict check marks it. */}
                 <p className={clsx("text-xs", OPPOSED.has(m.role) ? "font-medium text-warn" : "text-muted")}>{PARTY_ROLE[m.role]}</p>

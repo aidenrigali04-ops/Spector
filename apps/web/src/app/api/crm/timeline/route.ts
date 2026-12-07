@@ -4,10 +4,10 @@ import { getTimeline, recordExists, TIMELINE_KINDS, UUID, type RecordObject, typ
 /** Private to the person who asked: no shared cache may keep it. */
 const PRIVATE = { "Cache-Control": "private, no-store" };
 
-const OBJECTS: readonly RecordObject[] = ["client", "person"];
+const OBJECTS: readonly RecordObject[] = ["client", "person", "matter"];
 
 /**
- * A page of a client's or person's timeline, read as the signed-in person: the first page for a
+ * A page of a client's, person's or matter's timeline, read as the signed-in person: the first page for a
  * filter, or the next older one (`before`). Anything they can't see, or an address that names no
  * record, is a plain 404 that names nothing.
  */

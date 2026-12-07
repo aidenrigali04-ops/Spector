@@ -6,7 +6,7 @@ import type { Member } from "@/server/crm/members";
 import type { RecordRef, TimelineItem, TimelineKind, TimelinePage } from "@/server/crm/timeline";
 import { Button, Segmented, Spinner } from "../ui";
 import { FilterMenu } from "./quick-filters";
-import { Timeline, TIMELINE_FILTERS } from "./timeline";
+import { Timeline, timelineFilters } from "./timeline";
 
 type Kind = "all" | TimelineKind;
 type Load = "ready" | "loading" | "failed";
@@ -135,9 +135,10 @@ export function RecordActivities({
   const pinShown = pinned && (kind === "all" || kind === "note") && (by === null || pinned.byId === by) ? pinned : null;
   const items = [...page.items, ...older].filter((i) => !(pinned && i.kind === pinned.kind && i.id === pinned.id));
   const colleague = by ? members.find((m) => m.id === by)?.name : null;
+  const filters = timelineFilters(target.object);
   const empty = colleague
     ? `Nothing ${kind === "all" ? "" : `of this type `}logged by ${colleague}.`
-    : TIMELINE_FILTERS.find((f) => f.value === kind)!.empty;
+    : filters.find((f) => f.value === kind)!.empty;
 
   return (
     <div className="flex flex-col gap-5">
@@ -148,7 +149,7 @@ export function RecordActivities({
             size="sm"
             value={kind}
             onValueChange={(value) => void choose(value, by)}
-            options={TIMELINE_FILTERS.map((f) => ({ value: f.value, label: f.label }))}
+            options={filters.map((f) => ({ value: f.value, label: f.label }))}
           />
         </div>
         <FilterMenu
