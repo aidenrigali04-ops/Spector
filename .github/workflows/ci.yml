@@ -67,3 +67,5 @@ jobs:
       # Starts the same Postgres image Supabase runs in production and applies every migration.
       - run: supabase db start
       - run: supabase db lint --local --level error --fail-on error
+      # Two real connections race on the client-name lock (PGlite has only one connection).
+      - run: bash supabase/tests/client-name-race.sh
