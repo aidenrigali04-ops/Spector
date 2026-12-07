@@ -389,7 +389,14 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - The shell's local seed (`packages/db/seed/seed.ts`) used supabase-js and was removed. Port it to the database package's postgres client.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
 - The shell's Playwright specs (`apps/web/e2e`) rely on the removed seed and the shell's old sign-in. They are not in the gate and have not been run since the merge.
-- Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (best of three, about 0.4s alone, up to 2.3s under that load) and the web test "signs a seeded person in and goes home" (60s timeout).
+- Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (warmed up, best of five, under 1s locally and 2s on CI) and the web test "signs a seeded person in and goes home" (60s timeout).
+- Minor findings left from the migrations review (2026-12-07):
+  - Some new foreign keys have no ON DELETE: a matter's lead and originating member, a client's responsible and originating member, and a task's assignee. Removing a member who is still in one of those places fails (23503), so the app needs a reassign step. `property_changes` and `audit_events` reference the firm without cascade, so a firm with history can't be deleted. That matches the applied audit design.
+  - `handle_new_user` rejects a new user whose invite gives a job title longer than 120 characters. Trim or drop a bad title there.
+  - `conflict_search`, `create_client` and the other new `public.*` functions grant execute to `anon`. They fail on the tables' permissions, so no data leaks.
+  - `private.audit_client_rename` runs the conflict search as the definer when a rename doesn't come through `update_property`, so its stored evidence could include walled matters. The app renames only through `update_property`, so this path isn't reachable today.
+  - A conflict check's audit line keeps the hits the searcher could see. Anyone who can read that client or matter later reads those hits, even ones on matters walled off from them. Store hit ids only, or filter hits on read.
+  - The new `profiles.email` is readable by firm colleagues (applied `profiles_select_firm`).
 
 ## Not started
 
