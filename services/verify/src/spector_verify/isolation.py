@@ -11,13 +11,26 @@ from __future__ import annotations
 
 import asyncio
 import multiprocessing
+import resource
+import sys
+import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing.connection import Connection
 from typing import Any
 
 MAX_CONCURRENT_PARSES = 4
-"""Worker processes alive at once; more uploads wait their turn instead of piling up memory."""
+"""Worker processes alive at once. All slots busy means new uploads wait, then are refused."""
+
+SLOT_WAIT_SECONDS = 3.0
+"""How long a request waits for a free slot before it is told the service is busy. Waiting plus
+the parse limit (20 s in app.py) plus the kill stays under the web client's 30 s timeout."""
+
+WORKER_MEMORY_LIMIT_BYTES = 2 * 1024**3
+"""Address-space cap for a worker (Linux only); a runaway parse dies alone instead of the host."""
+
+_slots = threading.BoundedSemaphore(MAX_CONCURRENT_PARSES)
 
 _methods = multiprocessing.get_all_start_methods()
 _ctx = multiprocessing.get_context(
@@ -39,7 +52,28 @@ class IsolatedCrash(Exception):
     """The worker died without an answer."""
 
 
+class ServiceBusy(Exception):
+    """Every worker slot stayed taken for the whole wait; try again shortly."""
+
+
+def _limit_memory() -> None:
+    """Cap the worker's memory. RLIMIT_AS is reliable on Linux only, so skip it elsewhere."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        _, hard = resource.getrlimit(resource.RLIMIT_AS)
+        limit = (
+            WORKER_MEMORY_LIMIT_BYTES
+            if hard == resource.RLIM_INFINITY
+            else min(WORKER_MEMORY_LIMIT_BYTES, hard)
+        )
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    except (ValueError, OSError):
+        pass  # no cap is better than no parse
+
+
 def _worker(conn: Connection, fn: Callable[..., Any], args: tuple[Any, ...]) -> None:
+    _limit_memory()
     try:
         message: tuple[str, Any] = ("ok", fn(*args))
     except BaseException as e:  # noqa: BLE001 - everything goes back to the caller
@@ -52,33 +86,63 @@ def _worker(conn: Connection, fn: Callable[..., Any], args: tuple[Any, ...]) -> 
         conn.close()
 
 
-def _run_blocking(fn: Callable[..., Any], args: tuple[Any, ...], timeout: float) -> Any:
+def _run_blocking(
+    fn: Callable[..., Any],
+    args: tuple[Any, ...],
+    timeout: float,
+    slots: threading.BoundedSemaphore,
+) -> Any:
+    """Runs in a supervisor thread; owns one slot until the worker is gone."""
+    deadline = time.monotonic() + timeout
     reader, writer = _ctx.Pipe(duplex=False)
-    proc = _ctx.Process(target=_worker, args=(writer, fn, args), daemon=True)
-    proc.start()
-    writer.close()
     try:
-        if not reader.poll(timeout):
-            raise IsolatedTimeout(f"no answer within {timeout} seconds")
+        proc = _ctx.Process(target=_worker, args=(writer, fn, args), daemon=True)
         try:
-            kind, payload = reader.recv()
-        except EOFError as e:
-            raise IsolatedCrash("the worker exited without an answer") from e
-        if kind == "error":
-            raise payload
-        return payload
+            proc.start()
+        except OSError as e:
+            raise IsolatedCrash("the worker could not be started") from e
+        writer.close()
+        try:
+            if not reader.poll(max(0.0, deadline - time.monotonic())):
+                raise IsolatedTimeout(f"no answer within {timeout} seconds")
+            try:
+                kind, payload = reader.recv()
+            except EOFError as e:
+                raise IsolatedCrash("the worker exited without an answer") from e
+            if isinstance(payload, MemoryError):
+                raise IsolatedCrash("the worker ran out of memory") from payload
+            if kind == "error":
+                raise payload
+            return payload
+        finally:
+            if proc.is_alive():
+                proc.kill()
+            proc.join(5)
     finally:
-        if proc.is_alive():
-            proc.kill()
-        proc.join(5)
+        writer.close()
         reader.close()
+        slots.release()
 
 
 async def run_isolated(fn: Callable[..., Any], *args: Any, timeout: float) -> Any:
     """Call `fn(*args)` in a fresh process; kill it after `timeout` seconds.
 
     `fn` and `args` must be picklable (a module-level function). An exception raised by `fn`
-    is re-raised here. Raises IsolatedTimeout or IsolatedCrash otherwise.
+    is re-raised here. Raises IsolatedTimeout or IsolatedCrash for a worker that overran or
+    died, and ServiceBusy when no slot freed up within SLOT_WAIT_SECONDS.
     """
     loop = asyncio.get_running_loop()
-    return await loop.run_in_executor(_supervisors, _run_blocking, fn, args, timeout)
+    slots = _slots
+    wait_until = loop.time() + SLOT_WAIT_SECONDS
+    while not slots.acquire(blocking=False):
+        if loop.time() >= wait_until:
+            raise ServiceBusy("every parse slot is in use")
+        await asyncio.sleep(0.05)
+    try:
+        future = loop.run_in_executor(
+            _supervisors, _run_blocking, fn, args, timeout, slots
+        )
+    except BaseException:
+        slots.release()
+        raise
+    return await future

@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import io
 import zipfile
-from typing import Literal
+from collections.abc import Iterable
+from typing import Any, Literal
 
 from docx import Document
+from docx.opc import phys_pkg as _phys_pkg
 from lxml import etree
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
@@ -29,7 +31,15 @@ MAX_DOCX_ENTRIES = 1000
 """A Word file is a few dozen parts, a few hundred with many images or styles."""
 
 MAX_DOCX_ENTRY_BYTES = 50 * 1024 * 1024
-"""One part, unpacked. Text parts of a long brief are a few MB; images are already compressed."""
+"""One non-XML part (an image, say), unpacked. Images are already compressed."""
+
+MAX_DOCX_XML_BYTES = 10 * 1024 * 1024
+"""One XML part, unpacked. These are parsed into memory and walked, so a small upload full of
+repeated paragraphs costs real CPU and RAM (52 MB took over a minute). Word markup is about 5x
+the text it carries, so 10 MiB holds a brief near the 2M-character cap below."""
+
+MAX_DOCX_CHARS = MAX_PDF_CHARS
+"""Same text cap as PDFs, enforced while the paragraphs are read."""
 
 MAX_DOCX_TOTAL_BYTES = 100 * 1024 * 1024
 """All parts, unpacked. The upload is at most 4 MB, so this allows about 25x expansion."""
@@ -200,42 +210,80 @@ def _notes(doc: Document, rel_suffix: str, prefix: str, tag: str) -> dict[str, s
     return notes
 
 
-def _check_actual_sizes(zf: zipfile.ZipFile, infos: list[zipfile.ZipInfo]) -> None:
-    """Decompress each part in chunks and stop the moment a cap is passed.
-
-    Declared sizes can lie, so the caps are enforced on the bytes actually produced.
-    """
-    total = 0
-    for info in infos:
-        entry = 0
-        with zf.open(info) as f:
-            while chunk := f.read(_CHUNK):
-                entry += len(chunk)
-                total += len(chunk)
-                if entry > MAX_DOCX_ENTRY_BYTES or total > MAX_DOCX_TOTAL_BYTES:
-                    raise UnreadableDocument(_DOCX_TOO_LARGE)
-
-
 _DOCX_TOO_LARGE = "This Word file is too large to read once unpacked."
 
 
+def _is_xml_part(name: str) -> bool:
+    return name.endswith((".xml", ".rels"))
+
+
+def _entry_cap(name: str) -> int:
+    return MAX_DOCX_XML_BYTES if _is_xml_part(name) else MAX_DOCX_ENTRY_BYTES
+
+
+class _BoundedZipFile(zipfile.ZipFile):
+    """A ZipFile whose reads stop the moment a size cap is passed.
+
+    python-docx reads each part it needs through ZipFile.read, so this enforces the caps on
+    the bytes actually produced (declared sizes can lie), only for parts that are read, in
+    the one decompression the parser does anyway.
+    """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._unpacked = 0
+
+    def read(self, name: str | zipfile.ZipInfo, pwd: bytes | None = None) -> bytes:
+        info = name if isinstance(name, zipfile.ZipInfo) else self.getinfo(name)
+        cap = _entry_cap(info.filename)
+        out = bytearray()
+        with self.open(info, "r", pwd) as f:
+            while chunk := f.read(_CHUNK):
+                out += chunk
+                self._unpacked += len(chunk)
+                if len(out) > cap or self._unpacked > MAX_DOCX_TOTAL_BYTES:
+                    raise UnreadableDocument(_DOCX_TOO_LARGE)
+        return bytes(out)
+
+
+# python-docx opens the package with the ZipFile name in its own module; point it at ours.
+_phys_pkg.ZipFile = _BoundedZipFile  # type: ignore[misc]
+
+
 def _check_docx_zip(data: bytes) -> None:
-    """Refuse a zip bomb before python-docx unpacks anything."""
+    """Refuse a zip bomb from the declared sizes, before python-docx unpacks anything."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as zf:
             infos = zf.infolist()
             if len(infos) > MAX_DOCX_ENTRIES:
                 raise UnreadableDocument("This Word file has too many parts to read.")
             if (
-                any(i.file_size > MAX_DOCX_ENTRY_BYTES for i in infos)
+                any(i.file_size > _entry_cap(i.filename) for i in infos)
                 or sum(i.file_size for i in infos) > MAX_DOCX_TOTAL_BYTES
             ):
                 raise UnreadableDocument(_DOCX_TOO_LARGE)
-            _check_actual_sizes(zf, infos)
     except UnreadableDocument:
         raise
     except Exception as e:
         raise UnreadableDocument("This Word file could not be read.") from e
+
+
+class _CappedLines(list[str]):
+    """Collected paragraph text that refuses to grow past the character cap."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._chars = 0
+
+    def append(self, line: str) -> None:
+        self._chars += len(line)
+        if self._chars > MAX_DOCX_CHARS:
+            raise UnreadableDocument("This Word file has too much text to read.")
+        super().append(line)
+
+    def extend(self, lines: Iterable[str]) -> None:
+        for line in lines:
+            self.append(line)
 
 
 def _docx_text(data: bytes) -> DocumentText:
@@ -245,7 +293,7 @@ def _docx_text(data: bytes) -> DocumentText:
         notes = _notes(doc, "/footnotes", "f", "footnote") | _notes(
             doc, "/endnotes", "e", "endnote"
         )
-        lines: list[str] = []
+        lines = _CappedLines()
         _blocks(doc.element.body, notes, lines)
     except UnreadableDocument:
         raise

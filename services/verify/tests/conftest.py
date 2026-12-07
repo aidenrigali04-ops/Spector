@@ -162,3 +162,7 @@ def return_pid() -> int:
     import os
 
     return os.getpid()
+
+
+def raise_memory_error() -> None:
+    raise MemoryError

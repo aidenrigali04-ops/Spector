@@ -21,7 +21,7 @@ from .documents import (
     require_supported,
 )
 from .extract import ExtractedCitation, extract_citations
-from .isolation import IsolatedCrash, IsolatedTimeout, run_isolated
+from .isolation import IsolatedCrash, IsolatedTimeout, ServiceBusy, run_isolated
 from .limits import BodyLimitMiddleware
 from .quotes import Page, QuoteMatch, match_quote, match_quote_in_pages
 
@@ -129,5 +129,12 @@ async def documents_text(file: Annotated[UploadFile, File()]) -> DocumentText:
         raise HTTPException(422, str(e)) from e
     except IsolatedTimeout as e:
         raise HTTPException(422, "This file took too long to read.") from e
+    except ServiceBusy as e:
+        # 503 is not a "this file is bad" status, so the client treats it as unavailable.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "The service is busy. Try again in a moment.",
+            headers={"Retry-After": "5"},
+        ) from e
     except IsolatedCrash as e:
         raise HTTPException(422, "This file could not be read.") from e

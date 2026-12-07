@@ -12,8 +12,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from spector_verify import app as app_module
+from spector_verify import isolation
 from spector_verify.app import app
-from spector_verify.isolation import IsolatedCrash, IsolatedTimeout, run_isolated
+from spector_verify.isolation import (
+    IsolatedCrash,
+    IsolatedTimeout,
+    ServiceBusy,
+    run_isolated,
+)
 
 client = TestClient(app)
 
@@ -87,3 +93,105 @@ def test_a_slow_parse_does_not_block_other_requests(monkeypatch, brief_pdf):
     assert time.monotonic() - started < 1
     t.join(20)
     assert result["status"] == 422
+
+
+def test_when_every_slot_is_busy_the_next_request_is_refused_fast(
+    monkeypatch, brief_pdf
+):
+    monkeypatch.setattr(isolation, "_slots", threading.BoundedSemaphore(2))
+    monkeypatch.setattr(isolation, "SLOT_WAIT_SECONDS", 0.3)
+    monkeypatch.setattr(app_module, "PARSE_TIMEOUT_SECONDS", 3)
+    monkeypatch.setattr(app_module, "parse_document", conftest.slow_parse)
+    statuses: list[int] = []
+
+    def slow_upload() -> None:
+        r = client.post(
+            "/v1/documents/text",
+            files={"file": ("b.pdf", brief_pdf, "application/pdf")},
+        )
+        statuses.append(r.status_code)
+
+    holders = [threading.Thread(target=slow_upload) for _ in range(2)]
+    for t in holders:
+        t.start()
+    time.sleep(1.2)  # both slots are now held by hung parses
+    started = time.monotonic()
+    busy = client.post(
+        "/v1/documents/text", files={"file": ("b.pdf", brief_pdf, "application/pdf")}
+    )
+    assert time.monotonic() - started < 2
+    assert busy.status_code == 503
+    assert busy.headers["retry-after"]
+    for t in holders:
+        t.join(20)
+    assert statuses == [422, 422]
+    monkeypatch.undo()
+    monkeypatch.setattr(isolation, "_slots", threading.BoundedSemaphore(2))
+    ok = client.post(
+        "/v1/documents/text", files={"file": ("b.pdf", brief_pdf, "application/pdf")}
+    )
+    assert ok.status_code == 200
+
+
+def test_waiting_for_a_slot_plus_parsing_fits_in_the_clients_30_seconds():
+    assert isolation.SLOT_WAIT_SECONDS + app_module.PARSE_TIMEOUT_SECONDS + 5 < 30
+
+
+def test_a_free_slot_is_taken_after_a_short_wait(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(isolation, "_slots", slots)
+    monkeypatch.setattr(isolation, "SLOT_WAIT_SECONDS", 2)
+    threading.Timer(0.3, slots.release).start()
+    assert asyncio.run(run_isolated(conftest.return_pid, timeout=20)) != os.getpid()
+
+
+def test_no_free_slot_raises_service_busy(monkeypatch):
+    slots = threading.BoundedSemaphore(1)
+    slots.acquire()
+    monkeypatch.setattr(isolation, "_slots", slots)
+    monkeypatch.setattr(isolation, "SLOT_WAIT_SECONDS", 0.2)
+    with pytest.raises(ServiceBusy):
+        asyncio.run(run_isolated(conftest.return_pid, timeout=20))
+
+
+def test_a_process_that_cannot_start_is_a_crash_and_frees_its_slot(monkeypatch):
+    class Boom:
+        def __init__(self, *_a, **_k):
+            pass
+
+        def start(self):
+            raise OSError("cannot fork")
+
+    real = isolation._ctx
+    stub = type("Ctx", (), {"Pipe": staticmethod(real.Pipe), "Process": Boom})
+    slots = threading.BoundedSemaphore(1)
+    monkeypatch.setattr(isolation, "_slots", slots)
+    monkeypatch.setattr(isolation, "_ctx", stub)
+    with pytest.raises(IsolatedCrash):
+        asyncio.run(run_isolated(conftest.return_pid, timeout=20))
+    assert slots.acquire(blocking=False)  # the slot came back
+
+
+def test_a_worker_out_of_memory_is_a_crash_not_a_500():
+    with pytest.raises(IsolatedCrash):
+        asyncio.run(run_isolated(conftest.raise_memory_error, timeout=20))
+
+
+def test_workers_get_a_memory_limit_on_linux_only(monkeypatch):
+    calls: list[tuple[int, tuple[int, int]]] = []
+    monkeypatch.setattr(
+        isolation.resource, "setrlimit", lambda r, lim: calls.append((r, lim))
+    )
+    monkeypatch.setattr(
+        isolation.resource,
+        "getrlimit",
+        lambda _r: (0, isolation.resource.RLIM_INFINITY),
+    )
+    monkeypatch.setattr(isolation.sys, "platform", "darwin")
+    isolation._limit_memory()
+    assert calls == []
+    monkeypatch.setattr(isolation.sys, "platform", "linux")
+    isolation._limit_memory()
+    limit = isolation.WORKER_MEMORY_LIMIT_BYTES
+    assert calls == [(isolation.resource.RLIMIT_AS, (limit, limit))]

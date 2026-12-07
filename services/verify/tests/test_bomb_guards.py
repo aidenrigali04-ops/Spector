@@ -132,18 +132,72 @@ def test_bounded_reader_stops_while_decompressing(monkeypatch):
             assert produced < 10_000_000, "kept decompressing past the cap"
             return b"\0" * n
 
-    class Info:
-        filename = "word/document.xml"
-        file_size = 1  # a lie
-
-    class FakeZip:
-        def open(self, _info):
-            return Fake()
-
-    monkeypatch.setattr(documents, "MAX_DOCX_ENTRY_BYTES", 200_000)
+    zf = documents._BoundedZipFile(io.BytesIO(_good_docx_with({})))
+    monkeypatch.setattr(zf, "open", lambda *_a, **_k: Fake())
+    monkeypatch.setattr(documents, "MAX_DOCX_XML_BYTES", 200_000)
     with pytest.raises(UnreadableDocument, match="too large"):
-        documents._check_actual_sizes(FakeZip(), [Info()])  # type: ignore[arg-type]
+        zf.read("word/document.xml")
     assert produced <= 200_000 + documents._CHUNK
+
+
+def test_xml_parts_have_a_much_lower_cap_than_the_rest():
+    assert documents.MAX_DOCX_XML_BYTES <= 10 * 1024 * 1024
+    assert documents.MAX_DOCX_XML_BYTES < documents.MAX_DOCX_ENTRY_BYTES
+
+
+def _repeated_paragraph_docx(paragraphs: int) -> bytes:
+    """Compressed, like a real attack; make_docx_xml stores its parts uncompressed."""
+    base = make_docx_xml("<w:p><w:r><w:t>a</w:t></w:r></w:p>" * paragraphs)
+    with zipfile.ZipFile(io.BytesIO(base)) as z:
+        return _zip_with({n: z.read(n) for n in z.namelist()})
+
+
+def test_a_docx_whose_xml_part_is_over_the_xml_cap_is_422_end_to_end():
+    """The reported attack: tiny upload, one huge XML part of repeated paragraphs."""
+    paragraphs = documents.MAX_DOCX_XML_BYTES // 30 + 1000
+    data = _repeated_paragraph_docx(paragraphs)
+    assert len(data) < 1_000_000
+    r = _upload("b.docx", data, DOCX_TYPE)
+    assert r.status_code == 422
+    assert "too large" in r.json()["detail"]
+
+
+def test_docx_text_cap_is_enforced_while_reading(monkeypatch):
+    monkeypatch.setattr(documents, "MAX_DOCX_CHARS", 1000)
+    calls = 0
+    real = documents._paragraph
+
+    def counting(p):
+        nonlocal calls
+        calls += 1
+        return real(p)
+
+    monkeypatch.setattr(documents, "_paragraph", counting)
+    with pytest.raises(UnreadableDocument, match="too much text"):
+        _read_docx(_repeated_paragraph_docx(20_000))
+    assert calls < 2000
+
+
+def test_docx_text_cap_matches_the_pdf_cap():
+    assert documents.MAX_DOCX_CHARS == documents.MAX_PDF_CHARS
+
+
+def test_a_bad_checksum_in_a_part_the_parser_never_opens_still_reads():
+    """Only parts the parser reads are decompressed, so an unrelated broken part is ignored."""
+    buf = io.BytesIO()
+    base = _good_docx_with({})
+    with zipfile.ZipFile(io.BytesIO(base)) as src, zipfile.ZipFile(buf, "w") as z:
+        for n in src.namelist():
+            z.writestr(n, src.read(n))
+        z.writestr("customXml/orphan.bin", b"ORPHANDATA", zipfile.ZIP_STORED)
+    data = bytearray(buf.getvalue())
+    data[data.index(b"ORPHANDATA")] ^= 0xFF  # stored bytes no longer match the CRC
+    assert _read_docx(bytes(data)) == "Hello."
+
+
+def test_the_checks_do_not_change_the_text_of_a_good_file(brief_docx):
+    text = _read_docx(brief_docx)
+    assert text.split("\n")[0] == "Brown v. Board of Education, 347 U.S. 483 (1954)."
 
 
 # ---- PDF ----
