@@ -60,8 +60,8 @@ beforeAll(async () => {
   ).id;
   nda = (
     await one<{ id: string }>(
-      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-       values ($1, $2, '2026-0101', 'Vendor NDA', 'open', $3, $3) returning id`,
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+       values ($1, $2, '2026-0101', 'Vendor NDA', 'open', $3, $3, 'cleared', now(), 'signed') returning id`,
       [firm, acme, RACHEL],
     )
   ).id;

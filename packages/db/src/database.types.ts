@@ -863,6 +863,8 @@ export type Database = {
           conflicts_status: Database["public"]["Enums"]["conflicts_status"]
           created_at: string
           created_by: string | null
+          deleted_at: string | null
+          deleted_by: string | null
           engagement_status: Database["public"]["Enums"]["engagement_status"]
           fee_terms: Database["public"]["Enums"]["fee_terms"] | null
           id: string
@@ -889,6 +891,8 @@ export type Database = {
           conflicts_status?: Database["public"]["Enums"]["conflicts_status"]
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
           engagement_status?: Database["public"]["Enums"]["engagement_status"]
           fee_terms?: Database["public"]["Enums"]["fee_terms"] | null
           id?: string
@@ -915,6 +919,8 @@ export type Database = {
           conflicts_status?: Database["public"]["Enums"]["conflicts_status"]
           created_at?: string
           created_by?: string | null
+          deleted_at?: string | null
+          deleted_by?: string | null
           engagement_status?: Database["public"]["Enums"]["engagement_status"]
           fee_terms?: Database["public"]["Enums"]["fee_terms"] | null
           id?: string
@@ -1903,6 +1909,7 @@ export type Database = {
       }
     }
     Functions: {
+      check_matter_conflicts: { Args: { target: string }; Returns: Json }
       client_facets: {
         Args: { ws: string }
         Returns: {
@@ -1937,6 +1944,10 @@ export type Database = {
           p_status?: Database["public"]["Enums"]["client_status"]
         }
         Returns: string
+      }
+      move_matter: {
+        Args: { expected_stage: string; target: string; to_stage: string }
+        Returns: Json
       }
       timeline: {
         Args: {

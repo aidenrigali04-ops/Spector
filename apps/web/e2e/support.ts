@@ -234,7 +234,18 @@ export async function addMatter(clientId: string, number: string, name: string):
   const rows = must(
     await admin()
       .from("matters")
-      .insert({ workspace_id, client_id: clientId, number, name, status: "open", lead_id: rachel, created_by: rachel })
+      .insert({
+        workspace_id,
+        client_id: clientId,
+        number,
+        name,
+        status: "open",
+        lead_id: rachel,
+        created_by: rachel,
+        conflicts_status: "cleared",
+        conflicts_checked_at: new Date().toISOString(),
+        engagement_status: "signed",
+      })
       .select("id"),
   );
   return rows[0]!.id;
@@ -463,8 +474,19 @@ export async function expectHydrated(element: Locator): Promise<void> {
     .toBe(true);
 }
 
-/** No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. */
+/**
+ * No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. Opening and closing
+ * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast.
+ */
 export async function expectAccessible(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .exclude("nextjs-portal")

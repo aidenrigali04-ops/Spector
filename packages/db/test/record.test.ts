@@ -69,8 +69,8 @@ beforeAll(async () => {
 
   acme = await newClient("Acme Corp", "client");
   acmeMatter = await id(
-    `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-     values ($1, $2, '1001.009', 'Office lease renewal', 'open', $3, $3) returning id`,
+    `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+     values ($1, $2, '1001.009', 'Office lease renewal', 'open', $3, $3, 'cleared', now(), 'signed') returning id`,
     [firm, acme, RACHEL],
   );
   jordan = await id(
@@ -93,8 +93,8 @@ beforeAll(async () => {
     [otherFirm, OUTSIDER],
   );
   otherMatter = await id(
-    `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-     values ($1, $2, '77.001', 'Trust administration', 'open', $3, $3) returning id`,
+    `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+     values ($1, $2, '77.001', 'Trust administration', 'open', $3, $3, 'cleared', now(), 'signed') returning id`,
     [otherFirm, otherClient, OUTSIDER],
   );
   otherPerson = await id(
@@ -531,8 +531,8 @@ describe("timeline", () => {
   beforeAll(async () => {
     client = await newClient("Brightloom Media", "client");
     const matter = await id(
-      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-       values ($1, $2, '1077.002', 'Licensing dispute', 'open', $3, $3) returning id`,
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+       values ($1, $2, '1077.002', 'Licensing dispute', 'open', $3, $3, 'cleared', now(), 'signed') returning id`,
       [firm, client, RACHEL],
     );
     lena = await id(
@@ -648,6 +648,63 @@ describe("timeline", () => {
     expect(alone).toEqual(flagged);
   });
 
+  it("the timeline of a matter shows its notes, tasks, email and stage moves; the client's shows the stage moves too", async () => {
+    const copperline = await newClient("Copperline Studio", "client");
+    const lease = await id(
+      `insert into public.matters (workspace_id, client_id, number, name, lead_id, created_by)
+       values ($1, $2, '1088.001', 'Studio lease', $3, $3) returning id`,
+      [firm, copperline, RACHEL],
+    );
+    // Another of the client's matters, with a note of its own that the lease's timeline leaves out.
+    const other = await id(
+      `insert into public.matters (workspace_id, client_id, number, name, lead_id, created_by)
+       values ($1, $2, '1088.002', 'Trademark filing', $3, $3) returning id`,
+      [firm, copperline, RACHEL],
+    );
+    await db.query(
+      `insert into public.activities (workspace_id, kind, client_id, matter_id, occurred_at, body, created_by)
+       values ($1, 'note', $2, $3, '2026-11-03T15:00:00Z', 'Landlord wants a five-year term.', $4),
+              ($1, 'note', $2, $5, '2026-11-03T16:00:00Z', 'Search the mark first.', $4)`,
+      [firm, copperline, lease, RACHEL, other],
+    );
+    await db.query(
+      `insert into public.tasks (workspace_id, title, assignee_id, client_id, matter_id, created_by, completed_at, completed_by)
+       values ($1, 'Review the lease', $2, $3, $4, $2, '2026-11-04T15:00:00Z', $2)`,
+      [firm, RACHEL, copperline, lease],
+    );
+    await db.query(
+      "insert into public.mail_threads (mailbox_id, workspace_id, subject, client_id, matter_id, last_message_at) values ($1, $2, 'Lease draft', $3, $4, '2026-11-05T15:00:00Z')",
+      [mailbox, firm, copperline, lease],
+    );
+    const stage = (name: string) =>
+      id(
+        "select s.id from public.pipeline_stages s join public.pipelines p on p.id = s.pipeline_id where p.workspace_id = $1 and p.kind = 'intake' and s.name = $2",
+        [firm, name],
+      );
+    const [newLead, consultation, conflicts] = [await stage("New lead"), await stage("Consultation"), await stage("Conflicts")];
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("select public.move_matter($1, $2, $3)", [lease, consultation, newLead]);
+      await tx.query("select public.move_matter($1, $2, $3)", [lease, conflicts, consultation]);
+      return {
+        matter: await page(tx, { object: "matter", id: lease }),
+        client: await page(tx, { id: copperline, kinds: ["stage"] }),
+      };
+    });
+    expect(got.matter.map((r) => r.kind)).toEqual(["stage", "stage", "email", "task", "note"]);
+    expect(got.matter[0]).toMatchObject({ title: "Moved to Conflicts", by_name: "Rachel Lee", matter_number: "1088.001" });
+    expect(got.matter[0]!.data).toEqual({
+      from: "Consultation",
+      to: "Conflicts",
+      pipeline: "Intake",
+      matter_number: "1088.001",
+      matter_name: "Studio lease",
+    });
+    expect(got.matter[3]).toMatchObject({ title: "Review the lease" });
+    expect(got.matter[4]).toMatchObject({ body: "Landlord wants a five-year term." });
+    expect(got.client.map((r) => r.title)).toEqual(["Moved to Conflicts", "Moved to Consultation"]);
+  });
+
   it("another member's filed threads never appear, and another firm's record gives nothing", async () => {
     const marcus = await asUser(db, MARCUS, (tx) => page(tx, { kinds: ["email"] }));
     expect(marcus.map((r) => r.title)).toEqual(["Marcus's thread"]);
@@ -670,6 +727,19 @@ describe("editing a property", () => {
     ).r;
 
   const signInAs = (tx: Transaction, userId: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [userId]);
+
+  it("a matter's listed properties are edited the same way", async () => {
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const saved = await edit(tx, "matter", acmeMatter, "jurisdiction", null, "New York");
+      await signInAs(tx, MARCUS);
+      const stale = await edit(tx, "matter", acmeMatter, "jurisdiction", null, "California");
+      const fees = await edit(tx, "matter", acmeMatter, "fee_terms", null, "flat_fee");
+      return { saved, stale, fees };
+    });
+    expect(got.saved).toEqual({ saved: true, value: "New York" });
+    expect(got.stale).toMatchObject({ saved: false, reason: "changed", value: "New York", by: "Rachel Lee" });
+    expect(got.fees).toEqual({ saved: true, value: "flat_fee" });
+  });
 
   it("update_property saves when the property still holds what the person saw", async () => {
     const harbor = await newClient("Harbor Dental");
@@ -810,7 +880,10 @@ describe("editing a property", () => {
     await refused("client", acme, "kind", "organization", "person");
     await refused("client", acme, "name = 'x', workspace_id", "Acme Corp", "x");
     await refused("person", jordan, "client_id", acme, bluefin);
-    await refused("matter", acmeMatter, "name", "Office lease renewal", "Lease");
+    // A matter's status and stages move only through move_matter.
+    await refused("matter", acmeMatter, "status", "open", "closed");
+    await refused("matter", acmeMatter, "work_stage_id", null, null);
+    await refused("matter", acmeMatter, "conflicts_checked_at", null, "2026-12-01T00:00:00Z");
     // A person's property on a client, or a client's on a person, isn't theirs.
     await refused("client", acme, "first_name", null, "Acme");
     await refused("person", jordan, "status", null, "client");

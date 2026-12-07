@@ -82,9 +82,9 @@ beforeAll(async () => {
 
   const matter = (clientId: string, number: string, name: string, status: string) =>
     id(
-      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-       values ($1, $2, $3, $4, $5, $6, $6) returning id`,
-      [firm, clientId, number, name, status, RACHEL],
+      `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+       values ($1, $2, $3, $4, $5, $6, $6, $7, $8, $9) returning id`,
+      [firm, clientId, number, name, status, RACHEL, ...(status === "intake" ? ["not_started", null, "not_sent"] : ["cleared", "2026-12-01T15:00:00Z", "signed"])],
     );
   await matter(acme, "1001.009", "Office lease renewal", "open");
   await matter(acme, "1001.014", "Vendor NDA", "open");
@@ -567,8 +567,8 @@ describe("at a firm's scale", () => {
           [ws, RACHEL, clients],
         );
         await tx.query(
-          `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by)
-           select $1, c.id, 'M' || row_number() over () || '.' || g, 'Matter ' || g, 'open', $2, $2
+          `insert into public.matters (workspace_id, client_id, number, name, status, lead_id, created_by, conflicts_status, conflicts_checked_at, engagement_status)
+           select $1, c.id, 'M' || row_number() over () || '.' || g, 'Matter ' || g, 'open', $2, $2, 'cleared', now(), 'signed'
            from public.clients c, generate_series(1, 2) g where c.workspace_id = $1`,
           [ws, RACHEL],
         );

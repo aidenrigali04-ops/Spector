@@ -637,7 +637,8 @@ async function seedMatters(
     ).map((m) => [m.number, m.id]),
   );
   // An open matter goes to the stage of its practice area's pipeline with its stage's name; the database
-  // starts it at the first stage when there's none. Open and closed matters were cleared and engaged.
+  // starts it at the first stage when there's none. Open and closed matters were cleared, after a search
+  // the day they were opened, and engaged.
   const stages = new Map(
     must(
       await db.from("pipeline_stages").select("id, name, pipelines!inner(kind, practice_area)").eq("workspace_id", firmId).eq("pipelines.kind", "work"),
@@ -645,8 +646,9 @@ async function seedMatters(
     ).map((s) => [`${fold(s.pipelines.practice_area ?? "")}|${fold(s.name)}`, s.id]),
   );
   // Every row names every column: in a bulk insert, a column one row leaves out is null, not its default.
-  const place = (status: Enums["matter_status"], practice: string, stage: string | null) => ({
+  const place = (status: Enums["matter_status"], practice: string, stage: string | null, opened: string) => ({
     conflicts_status: status === "intake" ? ("not_started" as const) : ("cleared" as const),
+    conflicts_checked_at: status === "intake" ? null : nyTime(`${opened} 09:00`),
     engagement_status: status === "intake" ? ("not_sent" as const) : ("signed" as const),
     work_stage_id: status === "open" && stage ? (stages.get(`${fold(practice)}|${fold(stage)}`) ?? null) : null,
   });
@@ -661,7 +663,7 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practice,
       status: m.status,
-      ...place(m.status, m.practice, m.stage),
+      ...place(m.status, m.practice, m.stage, m.opened),
       lead_id: people[m.lead],
       opened_on: m.opened,
       created_by: people[m.lead],
@@ -677,7 +679,7 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practiceArea,
       status: m.status,
-      ...place(m.status, m.practiceArea, m.stage),
+      ...place(m.status, m.practiceArea, m.stage, m.openedOn),
       lead_id: people[m.lead],
       opened_on: m.openedOn,
       closed_on: m.closedOn,
