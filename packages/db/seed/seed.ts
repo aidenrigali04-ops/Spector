@@ -14,7 +14,7 @@
 import { fold } from "@specter/core";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database, TablesInsert } from "../src/database.types";
-import { generateFirm, HAND_MADE, newYork, SEED_NOW, type MemberKey, type SyntheticFirm } from "./generate";
+import { generateFirm, HAND_MADE, newYork, SEED_NOW, type IntakeStage, type MemberKey, type SyntheticFirm } from "./generate";
 
 type Db = SupabaseClient<Database>;
 type Enums = Database["public"]["Enums"];
@@ -155,9 +155,20 @@ interface MatterSeed {
   name: string;
   practice: string;
   status: Enums["matter_status"];
-  stage: string | null;
+  intakeStage: IntakeStage;
+  /** Its stage in its practice area's pipeline, once open. */
+  workStage: string | null;
+  /** Days before the seed's now that it entered the stage it's in. */
+  enteredDaysAgo: number;
+  conflicts: Enums["conflicts_status"];
+  engagement: Enums["engagement_status"];
+  feeTerms: Enums["fee_terms"] | null;
+  jurisdiction: string | null;
   lead: PersonKey;
+  originating: PersonKey;
   opened: string;
+  /** The seed runs its conflict search, so its hits are the search's own. */
+  search?: true;
 }
 
 /** Matter numbers start with the client's number. */
@@ -167,8 +178,15 @@ const MATTERS = {
     name: "Office lease renewal",
     practice: "Real estate",
     status: "open",
-    stage: "Negotiating",
+    intakeStage: "Open",
+    workStage: "Negotiating",
+    enteredDaysAgo: 13,
+    conflicts: "cleared",
+    engagement: "signed",
+    feeTerms: "hourly",
+    jurisdiction: "New York",
     lead: "marcus",
+    originating: "marcus",
     opened: "2026-10-06",
   },
   "1001.014": {
@@ -176,8 +194,15 @@ const MATTERS = {
     name: "Vendor NDA",
     practice: "Commercial",
     status: "open",
-    stage: "Drafting",
+    intakeStage: "Open",
+    workStage: "Drafting",
+    enteredDaysAgo: 6,
+    conflicts: "cleared",
+    engagement: "signed",
+    feeTerms: "flat_fee",
+    jurisdiction: "New York",
     lead: "rachel",
+    originating: "marcus",
     opened: "2026-11-30",
   },
   "1030.003": {
@@ -185,8 +210,15 @@ const MATTERS = {
     name: "Smith v. Jones",
     practice: "Litigation",
     status: "open",
-    stage: "Motion practice",
+    intakeStage: "Open",
+    workStage: "Motion practice",
+    enteredDaysAgo: 20,
+    conflicts: "cleared",
+    engagement: "signed",
+    feeTerms: "hourly",
+    jurisdiction: "New York",
     lead: "rachel",
+    originating: "rachel",
     opened: "2026-08-17",
   },
   "1059.001": {
@@ -194,8 +226,15 @@ const MATTERS = {
     name: "Estate plan",
     practice: "Trusts & estates",
     status: "open",
-    stage: "Signing",
+    intakeStage: "Open",
+    workStage: "Signing",
+    enteredDaysAgo: 5,
+    conflicts: "cleared",
+    engagement: "signed",
+    feeTerms: "flat_fee",
+    jurisdiction: "New York",
     lead: "priya",
+    originating: "rachel",
     opened: "2026-11-02",
   },
   "1080.002": {
@@ -203,8 +242,15 @@ const MATTERS = {
     name: "Series A financing",
     practice: "Corporate",
     status: "open",
-    stage: "Diligence",
+    intakeStage: "Open",
+    workStage: "Diligence",
+    enteredDaysAgo: 25,
+    conflicts: "cleared",
+    engagement: "signed",
+    feeTerms: "hourly",
+    jurisdiction: "Delaware",
     lead: "marcus",
+    originating: "marcus",
     opened: "2026-10-20",
   },
   "1150.001": {
@@ -212,9 +258,18 @@ const MATTERS = {
     name: "Employment claim",
     practice: "Employment",
     status: "intake",
-    stage: null,
+    // In Conflicts since the day she came in, with the search's one name to look at: her employer.
+    intakeStage: "Conflicts",
+    workStage: null,
+    enteredDaysAgo: 1,
+    conflicts: "in_review",
+    engagement: "not_sent",
+    feeTerms: "contingency",
+    jurisdiction: "New York",
     lead: "rachel",
+    originating: "rachel",
     opened: "2026-12-05",
+    search: true,
   },
 } satisfies Record<string, MatterSeed>;
 type MatterNumber = keyof typeof MATTERS;
@@ -247,6 +302,8 @@ const STORY_PEOPLE: PersonSeed[] = [
 const STORY_ORGANIZATIONS: { name: string; matter: MatterNumber; role: Enums["party_role"] }[] = [
   { name: "Northwind Logistics", matter: "1001.014", role: "related_party" },
   { name: "400 Harbor Street Owner LLC", matter: "1001.009", role: "related_party" },
+  // Maria Lopez's employer. The firm once represented Oakhurst Logistics LLC: the conflict search finds it.
+  { name: "Oakhurst Fulfillment LLC", matter: "1150.001", role: "adverse_party" },
 ];
 
 /** What's on the firm's plate in the week's story. The NDA draft was promised for Friday. */
@@ -636,22 +693,55 @@ async function seedMatters(
       )
     ).map((m) => [m.number, m.id]),
   );
-  // An open matter goes to the stage of its practice area's pipeline with its stage's name; the database
-  // starts it at the first stage when there's none. Open and closed matters were cleared, after a search
-  // the day they were opened, and engaged.
-  const stages = new Map(
-    must(
-      await db.from("pipeline_stages").select("id, name, pipelines!inner(kind, practice_area)").eq("workspace_id", firmId).eq("pipelines.kind", "work"),
-      "read the pipelines",
-    ).map((s) => [`${fold(s.pipelines.practice_area ?? "")}|${fold(s.name)}`, s.id]),
+  // Each matter's place in the firm's pipelines, by stage name. The seed writes it through the columns,
+  // as the server may, with the day it entered its stage; the database keeps status and the dates in step.
+  const stageRows = must(
+    await db.from("pipeline_stages").select("id, name, pipelines!inner(kind, practice_area)").eq("workspace_id", firmId),
+    "read the pipelines",
   );
+  const intakeStages = new Map(stageRows.filter((s) => s.pipelines.kind === "intake").map((s) => [s.name, s.id]));
+  const workStages = new Map(
+    stageRows.filter((s) => s.pipelines.kind === "work").map((s) => [`${fold(s.pipelines.practice_area ?? "")}|${fold(s.name)}`, s.id]),
+  );
+  const stageOf = (found: string | undefined, what: string) => {
+    if (!found) throw new SeedError(`The firm's pipelines have no stage "${what}". Check the stage names in generate.ts and seed.ts.`);
+    return found;
+  };
+  // The seed's now is 9:00 AM on Sunday, December 6; a matter moves at 10:00 AM on the day it moves.
+  const today = SEED_NOW.toISOString().slice(0, 10);
+  const daysBefore = (n: number) => new Date(Date.parse(`${today}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
   // Every row names every column: in a bulk insert, a column one row leaves out is null, not its default.
-  const place = (status: Enums["matter_status"], practice: string, stage: string | null, opened: string) => ({
-    conflicts_status: status === "intake" ? ("not_started" as const) : ("cleared" as const),
-    conflicts_checked_at: status === "intake" ? null : nyTime(`${opened} 09:00`),
-    engagement_status: status === "intake" ? ("not_sent" as const) : ("signed" as const),
-    work_stage_id: status === "open" && stage ? (stages.get(`${fold(practice)}|${fold(stage)}`) ?? null) : null,
-  });
+  const place = (m: {
+    status: Enums["matter_status"];
+    practice: string;
+    intakeStage: IntakeStage;
+    workStage: string | null;
+    enteredDaysAgo: number;
+    conflicts: Enums["conflicts_status"];
+    engagement: Enums["engagement_status"];
+    feeTerms: Enums["fee_terms"] | null;
+    jurisdiction: string | null;
+    originating: PersonKey;
+    opened: string;
+    search?: true;
+  }) => {
+    const enteredAt = nyTime(`${daysBefore(m.enteredDaysAgo)} 10:00`);
+    const openedAt = nyTime(`${m.opened} 09:00`);
+    return {
+      intake_stage_id: stageOf(intakeStages.get(m.intakeStage), m.intakeStage),
+      // An open matter entered Open the day it opened, and its work stage since; a closed one entered Closed the day it closed.
+      intake_entered_at: m.status === "open" ? openedAt : enteredAt,
+      work_stage_id: m.status === "open" ? stageOf(workStages.get(`${fold(m.practice)}|${fold(m.workStage ?? "")}`), `${m.practice}: ${m.workStage}`) : null,
+      work_entered_at: m.status === "open" ? enteredAt : null,
+      conflicts_status: m.conflicts,
+      // A search ran when the matter came in, or when it entered Conflicts. A matter the seed searches has none yet.
+      conflicts_checked_at: m.search || m.conflicts === "not_started" ? null : m.status === "intake" ? enteredAt : openedAt,
+      engagement_status: m.engagement,
+      fee_terms: m.feeTerms,
+      jurisdiction: m.jurisdiction,
+      originating_id: people[m.originating],
+    };
+  };
   const rows: TablesInsert<"matters">[] = [];
   for (const number of Object.keys(MATTERS) as MatterNumber[]) {
     if (ids.has(number)) continue;
@@ -663,9 +753,10 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practice,
       status: m.status,
-      ...place(m.status, m.practice, m.stage, m.opened),
+      ...place(m),
       lead_id: people[m.lead],
       opened_on: m.opened,
+      closed_on: null,
       created_by: people[m.lead],
       created_at: nyTime(`${m.opened} 09:00`),
     });
@@ -679,7 +770,7 @@ async function seedMatters(
       name: m.name,
       practice_area: m.practiceArea,
       status: m.status,
-      ...place(m.status, m.practiceArea, m.stage, m.openedOn),
+      ...place({ ...m, practice: m.practiceArea, opened: m.openedOn }),
       lead_id: people[m.lead],
       opened_on: m.openedOn,
       closed_on: m.closedOn,
@@ -788,6 +879,23 @@ async function seedParties(
   for (const p of generated.parties) add(p.matter, p.role, p.person, p.organization);
   for (const chunk of chunks(rows)) must(await db.from("matter_parties").insert(chunk).select("id"), "add the parties");
   report(rows.length, `${rows.length} parties to matters`);
+}
+
+/**
+ * Runs the conflict search on each hand-made matter waiting on one, once its parties are in, so its
+ * hits are what the search finds. A matter searched on an earlier run is left as it is.
+ */
+async function seedConflictSearches(db: Db, matters: Map<string, string>): Promise<void> {
+  let searched = 0;
+  for (const number of Object.keys(MATTERS) as MatterNumber[]) {
+    if (!(MATTERS[number] as MatterSeed).search) continue;
+    const id = matters.get(number)!;
+    const row = must(await db.from("matters").select("conflicts_checked_at").eq("id", id).single(), `read matter ${number}`);
+    if (row.conflicts_checked_at) continue;
+    must(await db.rpc("check_matter_conflicts", { target: id }), `run the conflict search on matter ${number}`);
+    searched += 1;
+  }
+  report(searched, `${searched} conflict ${searched === 1 ? "search" : "searches"}`);
 }
 
 /** Calls, meetings and notes, for each client with none yet. Logging them moves last activity. */
@@ -995,6 +1103,7 @@ async function main() {
   const matters = await seedMatters(db, firmId, people, clients, generated);
   const contacts = await seedContacts(db, firmId, people, clients, generated);
   await seedParties(db, firmId, people, matters, contacts, generated);
+  await seedConflictSearches(db, matters);
   await seedActivities(db, firmId, people, clients, matters, contacts, generated);
   await seedTasks(db, firmId, people, clients, matters, contacts, generated);
   await seedMailbox(db, firmId, people, clients, matters);

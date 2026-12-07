@@ -9,6 +9,8 @@
  */
 
 export type MemberKey = "rachel" | "marcus" | "priya" | "daniel" | "sofia";
+import type { ConflictsStatus, EngagementStatus, FeeTerms } from "@specter/core";
+
 export const ATTORNEYS = ["rachel", "marcus", "priya"] as const;
 export type AttorneyKey = (typeof ATTORNEYS)[number];
 
@@ -81,6 +83,9 @@ export interface SyntheticPerson {
   createdAt: string;
 }
 
+/** The firm's intake pipeline: four stages a matter is taken on in, then Open, then Closed. */
+export type IntakeStage = "New lead" | "Consultation" | "Conflicts" | "Engagement" | "Open" | "Closed";
+
 export interface SyntheticMatter {
   number: string;
   /** The client, by name. */
@@ -88,7 +93,18 @@ export interface SyntheticMatter {
   name: string;
   practiceArea: PracticeArea;
   status: "intake" | "open" | "closed";
-  stage: string | null;
+  /** Its stage in the intake pipeline. Its status follows from it. */
+  intakeStage: IntakeStage;
+  /** An open matter's stage in its practice area's pipeline. */
+  workStage: string | null;
+  /** Days before now it entered the stage it's in: its intake stage, its work stage once open, Closed once closed. */
+  enteredDaysAgo: number;
+  conflicts: ConflictsStatus;
+  engagement: EngagementStatus;
+  feeTerms: FeeTerms | null;
+  jurisdiction: string | null;
+  /** Who brought the matter in. */
+  originating: AttorneyKey;
   lead: AttorneyKey;
   openedOn: string;
   closedOn: string | null;
@@ -754,14 +770,17 @@ export function generateFirm(seed: number, now: Date = SEED_NOW): SyntheticFirm 
       const kind = matterKind(d, names, client.practiceArea, client.kind, caption, client.name, counterparty);
       const implied = kind.parties;
       kinds.set(number, kind);
+      const workStage = plan.status === "open" ? d.pick(kind.stages) : null;
+      const matterLead = lead();
       book.matters.push({
         number,
         client: client.name,
         name: kind.name,
         practiceArea: client.practiceArea,
         status: plan.status,
-        stage: plan.status === "open" ? d.pick(kind.stages) : null,
-        lead: lead(),
+        ...pipelinePlace(seed, number, client.practiceArea, plan, matterLead, client.originating, today, lastWorkday),
+        workStage,
+        lead: matterLead,
         openedOn: plan.openedOn,
         closedOn: plan.closedOn,
       });
@@ -1000,7 +1019,7 @@ type ImpliedParty =
   | { kind: "organization"; role: PartyRole; name: string }
   | { kind: "person"; role: PartyRole; first: string; last: string; title: string | null; company: string | null };
 
-/** One matter: its name, the parties its name implies, where it can stand while open, what it's about. */
+/** One matter: its name, the parties its name implies, the stages of its practice area's pipeline it can stand in while open, what it's about. */
 interface MatterKind {
   name: string;
   parties: ImpliedParty[];
@@ -1051,7 +1070,7 @@ function matterKind(
     case "Employment": {
       if (kind === "person") {
         const name = d.pick(["Wage and hour claim", "Discrimination charge (EEOC)", "Severance negotiation", "Non-compete review"]);
-        if (name === "Non-compete review") return { name, parties: [], stages: ["Review", "Negotiating"], docs: ["non-compete agreement", "offer letter"], flavor: "deal" };
+        if (name === "Non-compete review") return { name, parties: [], stages: ["Investigation", "Negotiating"], docs: ["non-compete agreement", "offer letter"], flavor: "deal" };
         return { name, parties: [org("adverse_party")], ...CLAIM };
       }
       if (d.chance(0.5)) {
@@ -1064,8 +1083,8 @@ function matterKind(
     }
     case "Family": {
       const name = d.pick(["Divorce", "Prenuptial agreement", "Custody modification", "Child support review", "Adoption"]);
-      if (name === "Adoption") return { name, parties: [], stages: ["Home study", "Petition filed", "Finalization"], docs: ["adoption petition", "home study report"], flavor: "neutral" };
-      if (name === "Prenuptial agreement") return { name, parties: [person("related_party")], stages: SIGNING, docs: ["prenuptial agreement", "financial disclosure"], flavor: "deal" };
+      if (name === "Adoption") return { name, parties: [], stages: ["Filing", "Hearing", "Finalization"], docs: ["adoption petition", "home study report"], flavor: "neutral" };
+      if (name === "Prenuptial agreement") return { name, parties: [person("related_party")], stages: ["Drafting", "Negotiating", "Finalization"], docs: ["prenuptial agreement", "financial disclosure"], flavor: "deal" };
       if (name === "Divorce") return { name, parties: [person("adverse_party")], stages: ["Negotiating", "Mediation", "Discovery", "Filing"], docs: ["settlement proposal", "financial disclosure", "separation agreement"], flavor: "dispute" };
       return { name, parties: [person("adverse_party")], stages: ["Filing", "Mediation", "Hearing"], docs: ["petition", "parenting plan", "financial disclosure"], flavor: "dispute" };
     }
@@ -1078,9 +1097,9 @@ function matterKind(
         case "sale":
           return { name: `${deal === "purchase" ? "Purchase" : "Sale"} of ${where}`, parties: owner(), stages: ["Contract", "Due diligence", "Closing"], docs: ["purchase contract", "title report", "closing statement"], flavor: "deal" };
         case "zoning":
-          return { name: "Zoning variance", parties: [], stages: ["Application filed", "Hearing scheduled"], docs: ["variance application", "site plan"], flavor: "neutral" };
+          return { name: "Zoning variance", parties: [], stages: ["Due diligence", "Filing"], docs: ["variance application", "site plan"], flavor: "neutral" };
         case "refinancing":
-          return { name: "Refinancing", parties: [], stages: ["Commitment", "Due diligence", "Closing"], docs: ["loan agreement", "title report"], flavor: "deal" };
+          return { name: "Refinancing", parties: [], stages: ["Due diligence", "Negotiating", "Closing"], docs: ["loan agreement", "title report"], flavor: "deal" };
         default:
           return {
             name: `${deal === "lease review" ? "Lease review" : deal === "lease renewal" ? "Lease renewal" : "Commercial lease"}: ${where}`,
@@ -1095,13 +1114,13 @@ function matterKind(
       const deal = d.weighted([["financing", 4], ["Operating agreement", 2], ["Annual board consents", 2], ["Shareholder agreement", 1], ["acquisition", 1]] as const);
       if (deal === "acquisition") {
         const target = org("related_party");
-        return { name: `Acquisition of ${shortName(target.name, "organization")}`, parties: [target], stages: ["Letter of intent", "Diligence", "Drafting", "Closing"], docs: ["letter of intent", "asset purchase agreement", "disclosure schedule"], flavor: "deal" };
+        return { name: `Acquisition of ${shortName(target.name, "organization")}`, parties: [target], stages: ["Term sheet", "Diligence", "Drafting", "Closing"], docs: ["letter of intent", "asset purchase agreement", "disclosure schedule"], flavor: "deal" };
       }
       if (deal === "financing") {
         const investor: ImpliedParty = { kind: "organization", role: "related_party", name: `${d.pick(PLACES)} Ventures ${d.pick(["LP", "Fund II LP", "Fund III LP"])}` };
         return { name: d.pick(["Series A financing", "Seed round", "Series B financing"]), parties: [investor], stages: ["Term sheet", "Diligence", "Drafting", "Closing"], docs: ["term sheet", "stock purchase agreement", "disclosure schedule"], flavor: "deal" };
       }
-      if (deal === "Annual board consents") return { name: deal, parties: [], stages: ["Drafting", "Circulating for signature"], docs: ["board consent", "minutes"], flavor: "neutral" };
+      if (deal === "Annual board consents") return { name: deal, parties: [], stages: ["Drafting", "Signing"], docs: ["board consent", "minutes"], flavor: "neutral" };
       return { name: deal, parties: [], stages: SIGNING, docs: [deal.toLowerCase()], flavor: "deal" };
     }
     case "Commercial": {
@@ -1122,16 +1141,16 @@ function matterKind(
       const mark = d.pick(MARKS);
       switch (d.pick(["registration", "opposition", "licensing", "copyright", "trade secrets"])) {
         case "registration":
-          return { name: `Trademark registration: ${mark}`, parties: [], stages: ["Clearance search", "Filed", "Office action", "Published"], docs: ["trademark application", "office action response"], flavor: "neutral" };
+          return { name: `Trademark registration: ${mark}`, parties: [], stages: ["Clearance search", "Filed", "Office action", "Registered"], docs: ["trademark application", "office action response"], flavor: "neutral" };
         case "opposition":
-          return { name: `Trademark opposition: ${mark}`, parties: [org("adverse_party")], stages: ["Notice filed", "Discovery", "Briefing"], docs: ["notice of opposition", "discovery responses"], flavor: "dispute" };
+          return { name: `Trademark opposition: ${mark}`, parties: [org("adverse_party")], stages: ["Filed", "Negotiating"], docs: ["notice of opposition", "discovery responses"], flavor: "dispute" };
         case "copyright":
           return { name: "Copyright registration", parties: [], stages: ["Filed"], docs: ["copyright application"], flavor: "neutral" };
         case "trade secrets":
-          return { name: "Trade secret protection", parties: [], stages: ["Assessment", "Drafting"], docs: ["confidentiality policy", "NDA"], flavor: "neutral" };
+          return { name: "Trade secret protection", parties: [], stages: ["Drafting"], docs: ["confidentiality policy", "NDA"], flavor: "neutral" };
         default: {
           const licensee = org("related_party");
-          return { name: `Patent licensing with ${shortName(licensee.name, "organization")}`, parties: [licensee], stages: SIGNING, docs: ["license agreement"], flavor: "deal" };
+          return { name: `Patent licensing with ${shortName(licensee.name, "organization")}`, parties: [licensee], stages: ["Drafting", "Negotiating"], docs: ["license agreement"], flavor: "deal" };
         }
       }
     }
@@ -1146,13 +1165,98 @@ function matterKind(
           return { name: "Will update", parties: [], stages: ["Drafting", "Signing"], docs: ["will", "codicil"], flavor: "estate" };
         case "Probate": {
           const decedent = names.person(last);
-          return { name: `Probate: Estate of ${decedent.first} ${decedent.last}`, parties: [], stages: ["Petition filed", "Inventory", "Distribution"], docs: ["probate petition", "inventory", "final accounting"], flavor: "estate" };
+          return { name: `Probate: Estate of ${decedent.first} ${decedent.last}`, parties: [], stages: ["Petition filed", "Administration", "Distribution"], docs: ["probate petition", "inventory", "final accounting"], flavor: "estate" };
         }
         case "Trust administration":
-          return { name: "Trust administration", parties: [], stages: ["Administration", "Accounting"], docs: ["trust accounting", "distribution letter"], flavor: "estate" };
+          return { name: "Trust administration", parties: [], stages: ["Administration", "Distribution"], docs: ["trust accounting", "distribution letter"], flavor: "estate" };
         default:
           return { name: "Power of attorney and health care proxy", parties: [], stages: ["Drafting", "Signing"], docs: ["power of attorney", "health care proxy"], flavor: "estate" };
       }
     }
   }
 }
+
+// ───────────────────────────── a matter's place in the pipelines ─────────────────────────────
+
+/** When an intake stage stalls, in days, as the firm's default pipeline has it. A work stage stalls after 30. */
+const INTAKE_STALLS = { "New lead": 1, Consultation: 7, Conflicts: 3, Engagement: 7 } as const;
+const WORK_STALLS = 30;
+
+/** How a practice area's matters are usually billed. */
+const FEES: Record<PracticeArea, readonly (readonly [FeeTerms, number])[]> = {
+  Commercial: [["hourly", 55], ["flat_fee", 40], ["retainer", 5]],
+  Corporate: [["hourly", 75], ["flat_fee", 20], ["retainer", 5]],
+  Employment: [["hourly", 50], ["contingency", 45], ["pro_bono", 5]],
+  Family: [["retainer", 50], ["hourly", 45], ["pro_bono", 5]],
+  "Intellectual property": [["flat_fee", 60], ["hourly", 40]],
+  Litigation: [["hourly", 70], ["contingency", 25], ["pro_bono", 5]],
+  "Real estate": [["flat_fee", 55], ["hourly", 45]],
+  "Trusts & estates": [["flat_fee", 75], ["hourly", 25]],
+};
+
+/** Where a practice area's matters are: a New York firm's courts, agencies and states of incorporation. */
+const JURISDICTIONS: Record<PracticeArea, readonly (readonly [string, number])[]> = {
+  Commercial: [["New York", 85], ["Delaware", 15]],
+  Corporate: [["Delaware", 60], ["New York", 40]],
+  Employment: [["New York", 55], ["Federal (S.D.N.Y.)", 15], ["EEOC", 15], ["New Jersey", 15]],
+  Family: [["New York", 85], ["New Jersey", 10], ["Connecticut", 5]],
+  "Intellectual property": [["United States (USPTO)", 80], ["New York", 20]],
+  Litigation: [["New York", 55], ["Federal (S.D.N.Y.)", 25], ["Federal (E.D.N.Y.)", 10], ["New Jersey", 10]],
+  "Real estate": [["New York", 80], ["New Jersey", 15], ["Connecticut", 5]],
+  "Trusts & estates": [["New York", 85], ["New Jersey", 10], ["Connecticut", 5]],
+};
+
+/** FNV-1a: a matter's number to the seed of its own stream. */
+function hashOf(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+type Place = Pick<SyntheticMatter, "intakeStage" | "enteredDaysAgo" | "conflicts" | "engagement" | "feeTerms" | "jurisdiction" | "originating">;
+
+/**
+ * Where a matter stands in the firm's pipelines, and what intake has settled about it. Drawn from a
+ * stream of its own, seeded by the matter's number, so the rest of the firm comes out as it did.
+ * Most matters move on in time; some have sat in their stage too long, for the board to flag.
+ */
+function pipelinePlace(
+  seed: number,
+  number: string,
+  practice: PracticeArea,
+  plan: { status: SyntheticMatter["status"]; openedOn: string; closedOn: string | null },
+  lead: AttorneyKey,
+  clientOriginating: AttorneyKey,
+  today: string,
+  lastWorkday: string,
+): Place {
+  const d = new Dice(mulberry32(hashOf(`${seed}:${number}`)));
+  const fee = d.weighted(FEES[practice]);
+  const where = d.weighted(JURISDICTIONS[practice]);
+  const originating = d.chance(0.75) ? clientOriginating : lead;
+  // Entered its stage about `days` ago, on a weekday, and not before the matter came in.
+  const entered = (days: number) =>
+    dayNumber(today) - dayNumber(maxDay(plan.openedOn, weekdayOnOrBefore(minDay(lastWorkday, addDays(today, -days)))));
+
+  if (plan.status === "closed") {
+    const closedOn = plan.closedOn!;
+    return { intakeStage: "Closed", enteredDaysAgo: dayNumber(today) - dayNumber(closedOn), conflicts: "cleared", engagement: "signed", feeTerms: fee, jurisdiction: where, originating };
+  }
+  if (plan.status === "open") {
+    const days = d.chance(0.1) ? d.int(WORK_STALLS + 1, WORK_STALLS + 45) : d.int(0, 25);
+    return { intakeStage: "Open", enteredDaysAgo: entered(days), conflicts: "cleared", engagement: "signed", feeTerms: fee, jurisdiction: where, originating };
+  }
+  const stage = d.weighted([["New lead", 3], ["Consultation", 3], ["Conflicts", 2], ["Engagement", 2]] as const);
+  const limit = INTAKE_STALLS[stage];
+  const days = d.chance(0.4) ? d.int(limit + 1, limit + 10) : d.int(0, limit);
+  // A search runs in Conflicts and is cleared before the engagement letter goes out, which settles the fee.
+  const conflicts: ConflictsStatus = stage === "Conflicts" ? (d.chance(0.3) ? "cleared" : "in_review") : stage === "Engagement" ? "cleared" : "not_started";
+  const engagement: EngagementStatus = stage === "Engagement" && d.chance(0.6) ? "sent" : "not_sent";
+  const feeTerms = stage === "Engagement" || d.chance(stage === "Conflicts" ? 0.7 : stage === "Consultation" ? 0.5 : 0.2) ? fee : null;
+  const jurisdiction = stage === "New lead" && d.chance(0.6) ? null : where;
+  return { intakeStage: stage, enteredDaysAgo: entered(days), conflicts, engagement, feeTerms, jurisdiction, originating };
+}
+

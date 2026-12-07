@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATTORNEYS, generateFirm, HAND_MADE, PRACTICE_AREAS, SEED_NOW, type SyntheticFirm } from "../seed/generate";
+import { ATTORNEYS, generateFirm, HAND_MADE, PRACTICE_AREAS, SEED_NOW, type SyntheticFirm, type SyntheticMatter } from "../seed/generate";
 
 /*
  * The generated firm behind the Clients index: 145 clients around the five hand-made ones in
@@ -138,3 +138,92 @@ describe("the generated firm", () => {
     expect(overdue.size).toBeLessThan(30);
   });
 });
+
+/** The firm's default pipelines (Task 17): each practice area's work stages, and when an intake stage stalls. */
+const WORK: Record<string, string[]> = {
+  Commercial: ["Drafting", "Negotiating", "Signing"],
+  Corporate: ["Term sheet", "Diligence", "Drafting", "Negotiating", "Signing", "Closing"],
+  Employment: ["Investigation", "Agency charge", "Drafting", "Negotiating", "Mediation"],
+  Family: ["Drafting", "Filing", "Discovery", "Negotiating", "Mediation", "Hearing", "Finalization"],
+  "Intellectual property": ["Clearance search", "Drafting", "Filed", "Office action", "Negotiating", "Registered"],
+  Litigation: ["Pleadings", "Discovery", "Motion practice", "Settlement talks", "Trial prep"],
+  "Real estate": ["Contract", "Due diligence", "Filing", "Negotiating", "Signing", "Closing"],
+  "Trusts & estates": ["Drafting", "Signing", "Funding", "Petition filed", "Administration", "Distribution"],
+};
+const STALLS_AFTER: Record<string, number> = { "New lead": 1, Consultation: 7, Conflicts: 3, Engagement: 7 };
+const WORK_STALLS_AFTER = 30;
+const today = SEED_NOW.toISOString().slice(0, 10);
+const daysSince = (day: string) => Math.round((Date.parse(today) - Date.parse(day)) / DAY);
+
+describe("the firm's pipelines", () => {
+  it("every open matter's work stage is a stage of its practice area's pipeline", () => {
+    for (const m of firm.matters) {
+      if (m.status === "open") expect(WORK[m.practiceArea], `${m.number} ${m.workStage}`).toContain(m.workStage);
+      else expect(m.workStage, m.number).toBeNull();
+    }
+    // Every stage of every pipeline has a matter in it somewhere, or most do.
+    const used = new Set(firm.matters.filter((m) => m.status === "open").map((m) => `${m.practiceArea}|${m.workStage}`));
+    expect(used.size).toBeGreaterThan(20);
+  });
+
+  it("intake matters fill all four intake stages, and their conflicts and engagement fit the stage", () => {
+    const intake = firm.matters.filter((m) => m.status === "intake");
+    expect(new Set(intake.map((m) => m.intakeStage))).toEqual(new Set(["New lead", "Consultation", "Conflicts", "Engagement"]));
+    for (const m of firm.matters) {
+      const fits = { conflicts: m.conflicts, engagement: m.engagement };
+      switch (m.intakeStage) {
+        case "New lead":
+        case "Consultation":
+          expect(fits, m.number).toEqual({ conflicts: "not_started", engagement: "not_sent" });
+          break;
+        case "Conflicts":
+          expect(["in_review", "cleared"], m.number).toContain(m.conflicts);
+          expect(m.engagement, m.number).toBe("not_sent");
+          break;
+        case "Engagement":
+          expect(m.conflicts, m.number).toBe("cleared");
+          expect(["sent", "not_sent"], m.number).toContain(m.engagement);
+          expect(m.feeTerms, m.number).not.toBeNull();
+          break;
+        case "Open":
+        case "Closed":
+          expect(m.status, m.number).toBe(m.intakeStage.toLowerCase());
+          expect(fits, m.number).toEqual({ conflicts: "cleared", engagement: "signed" });
+          // What Open requires: a practice area (every generated matter has one), fee terms and a lead.
+          expect(m.feeTerms, m.number).not.toBeNull();
+          break;
+      }
+      if (m.status === "intake") expect(Object.keys(STALLS_AFTER), m.number).toContain(m.intakeStage);
+    }
+    expect(new Set(firm.matters.map((m) => m.conflicts))).toEqual(new Set(["not_started", "in_review", "cleared"]));
+    expect(firm.matters.every((m) => m.originating !== null)).toBe(true);
+    expect(firm.matters.filter((m) => m.jurisdiction !== null).length).toBeGreaterThan(200);
+  });
+
+  it("at least three intake matters and two open matters have stalled", () => {
+    const stalled = (m: SyntheticMatter) =>
+      m.status === "intake" ? m.enteredDaysAgo > STALLS_AFTER[m.intakeStage]! : m.status === "open" && m.enteredDaysAgo > WORK_STALLS_AFTER;
+    const open = firm.matters.filter((m) => m.status === "open");
+    expect(firm.matters.filter((m) => m.status === "intake" && stalled(m)).length).toBeGreaterThanOrEqual(3);
+    expect(open.filter(stalled).length).toBeGreaterThanOrEqual(2);
+    // A board that's mostly red is a board nobody reads.
+    expect(open.filter(stalled).length).toBeLessThan(open.length / 4);
+    // Nothing entered its stage before the matter came in, after it closed, or after the last workday.
+    for (const m of firm.matters) {
+      expect(m.enteredDaysAgo, m.number).toBeLessThanOrEqual(daysSince(m.openedOn));
+      expect(m.enteredDaysAgo, m.number).toBeGreaterThanOrEqual(2);
+      if (m.closedOn) expect(m.enteredDaysAgo, m.number).toBe(daysSince(m.closedOn));
+    }
+  });
+
+  it("the firm is otherwise the one the tests know", () => {
+    expect(firm.clients.length + HAND_MADE.length).toBe(150);
+    expect(firm.people).toHaveLength(220);
+    expect(firm.matters).toHaveLength(229);
+    expect(["intake", "open", "closed"].map((s) => firm.matters.filter((m) => m.status === s).length)).toEqual([8, 82, 139]);
+    expect(firm.parties).toHaveLength(243);
+    expect(firm.activities).toHaveLength(707);
+    expect(firm.tasks).toHaveLength(278);
+  });
+});
+
