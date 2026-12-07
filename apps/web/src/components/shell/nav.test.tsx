@@ -33,6 +33,9 @@ vi.mock("@/lib/member", () => ({
   },
 }));
 
+// "What Spector checks" reads settings on the server (its retention reader pulls in the run store); here it gets fixed facts.
+vi.mock("@/lib/coverage-facts", () => ({ coverageFacts: () => ({ max: 150, cap: 50, days: 30, fixture: false }) }));
+
 let wide = true;
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -355,10 +358,13 @@ describe("placement pages", () => {
       expect(document.querySelector("h1")?.textContent).toBe(p.label);
       expect(document.querySelector("nav")).not.toBeNull();
       expect(document.querySelector("aside")).toBeNull();
-      // A built page (Settings) shows its form; a shown screen when one exists; else the placeholder.
+      // A built page (Settings, What Spector checks) shows its content; a shown screen when one exists; else the placeholder.
       if (slug === "settings") {
         expect(document.querySelector("[data-module-placeholder]")).toBeNull();
         expect(document.querySelectorAll('[role="radiogroup"]')).toHaveLength(2);
+      } else if (slug === "coverage") {
+        expect(document.querySelector("[data-module-placeholder]")).toBeNull();
+        expect([...document.querySelectorAll("h2")].map((h) => h.textContent)).toContain("What it checks");
       } else if (!MODULE_SCREENS[slug]) {
         expect(placeholderRegion().textContent).toContain(MODULE_LINES[p.href]);
         expect(placeholderRegion().textContent).toContain("Not built yet.");
@@ -444,8 +450,8 @@ describe("who may open a page (owner, 2026-12-06)", () => {
     expect(uses(tree, WithMember) || uses(tree, SignedIn)).toBe(false);
   });
 
-  it("draws the error screen's sidebar with the boot script too", () => {
+  it("draws the error screen's sidebar with no script tag: the root layout carries the boot scripts", () => {
     mount(<ErrorScreen error={new Error("x")} reset={() => {}} />);
-    expect([...document.querySelectorAll("script")].some((s) => s.innerHTML.includes("spector:sidebar"))).toBe(true);
+    expect(document.querySelectorAll("script")).toHaveLength(0);
   });
 });
