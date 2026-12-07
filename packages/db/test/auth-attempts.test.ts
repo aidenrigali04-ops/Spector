@@ -55,9 +55,43 @@ describe("PostgresAttemptLimiter", () => {
   it("refuses a bucket that isn't a hashed step key, and a broken store throws (the caller refuses)", async () => {
     const limiter = new PostgresAttemptLimiter(q, { prune: () => false });
     await expect(limiter.tryAttempt("password:email:dana@example.com", LIMIT)).rejects.toThrow("bucket");
-    await expect(limiter.tryAttempt(`login:ip:${hex("c")}`, LIMIT)).rejects.toThrow("bucket");
+    await expect(limiter.tryAttempt(`password:phone:${hex("c")}`, LIMIT)).rejects.toThrow("bucket");
+    await expect(limiter.tryAttempt(`Password:ip:${hex("c")}`, LIMIT)).rejects.toThrow("bucket");
     const broken = new PostgresAttemptLimiter({ query: async () => Promise.reject(new Error("connection refused")) });
     await expect(broken.tryAttempt(`code:ip:${hex("c")}`, LIMIT)).rejects.toThrow("connection refused");
+  });
+
+  it("gives back an attempt that turned out not to count, never below zero", async () => {
+    const limiter = new PostgresAttemptLimiter(q, { prune: () => false });
+    const at = new Date("2026-12-08T12:00:00Z");
+    const bucket = `signin_code:email:${hex("1")}`;
+    for (let i = 0; i < 3; i++) await limiter.tryAttempt(bucket, LIMIT, at);
+    expect(await limiter.tryAttempt(bucket, LIMIT, at)).toBe(false);
+    await limiter.refund(bucket, LIMIT, at);
+    expect(await limiter.tryAttempt(bucket, LIMIT, at)).toBe(true);
+    for (let i = 0; i < 5; i++) await limiter.refund(bucket, LIMIT, at);
+    const { rows } = await pg.query<{ attempts: number }>("select attempts from public.auth_attempt_counts where bucket = $1", [bucket]);
+    expect(rows[0]!.attempts).toBe(0);
+  });
+
+  it("clears a bucket in every window (wrong codes since the last code, when a new one is sent)", async () => {
+    const limiter = new PostgresAttemptLimiter(q, { prune: () => false });
+    const bucket = `reset_code:email:${hex("2")}`;
+    const day = { max: 5, windowSeconds: 86_400 };
+    for (let i = 0; i < 5; i++) await limiter.tryAttempt(bucket, day);
+    expect(await limiter.tryAttempt(bucket, day)).toBe(false);
+    await limiter.clear(bucket);
+    expect(await limiter.tryAttempt(bucket, day)).toBe(true);
+  });
+
+  it("the table takes the newer kinds (20261208200000) and still only hashed buckets", async () => {
+    const limiter = new PostgresAttemptLimiter(q, { prune: () => false });
+    for (const kind of ["password:email_ip", "signin_send:email", "reset_send:email", "reset_code_day:email", "send:ip"]) {
+      expect(await limiter.tryAttempt(`${kind}:${hex("3")}`, LIMIT), kind).toBe(true);
+    }
+    for (const bucket of ["password:email:dana@example.com", `password:phone:${hex("3")}`, `x:ip:${hex("3").slice(1)}`]) {
+      expect(await code(pg.query("insert into public.auth_attempt_counts (bucket, window_start, attempts) values ($1, now(), 1)", [bucket])), bucket).toBe("23514");
+    }
   });
 
   it("deletes windows that ended over a day ago when it prunes", async () => {
@@ -102,8 +136,10 @@ describe("who can touch auth_attempt_counts", () => {
   });
 
   it("the table holds no email or address, only hashed buckets", () => {
-    const sql = readFileSync(join(MIGRATIONS_DIR, MIGRATION), "utf8");
-    expect(sql).toContain("[0-9a-f]{64}");
-    expect(sql).not.toMatch(/\bemail\s+text\b|\bip\s+(text|inet)\b/i);
+    for (const file of [MIGRATION, "20261208200000_auth_attempt_buckets.sql"]) {
+      const sql = readFileSync(join(MIGRATIONS_DIR, file), "utf8");
+      expect(sql, file).toContain("[0-9a-f]{64}");
+      expect(sql, file).not.toMatch(/\bemail\s+text\b|\bip\s+(text|inet)\b/i);
+    }
   });
 });

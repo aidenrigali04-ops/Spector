@@ -25,3 +25,6 @@ export const WEAK_PASSWORD_COPY =
   "Choose a different password. That one is too easy to guess or has appeared in a data breach. Send a new code, then try again.";
 export const LINK_RETIRED_COPY =
   "Sign-in links aren't used any more. Sign in with your email and password, then the code we email you. No password yet? Set one first.";
+/** The reset page's wrong-code limits: per email, so the same for an email with or without an account. */
+export const CODES_SINCE_SEND_COPY = "Too many wrong codes. Send a new code, then try again.";
+export const CODES_TODAY_COPY = "Too many wrong codes for this email today. Try again tomorrow.";

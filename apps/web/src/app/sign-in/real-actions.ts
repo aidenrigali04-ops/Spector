@@ -5,7 +5,7 @@ import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { authCookieOptions } from "@/lib/auth-cookies";
-import { atLeast, AUTH_TIMING, authHash, clientIp, countAttempt, type AttemptAnswer } from "@/lib/auth-limits";
+import { atLeast, AUTH_TIMING, authHash, clientIp, codeSent, countPasswordAttempt, countSend, startCodeAttempt, type AttemptAnswer, type CodeLimit } from "@/lib/auth-limits";
 import { firmDbFromEnv } from "@/lib/db";
 import { localDataDir } from "@/lib/local-db";
 import { openToken, sessionSecret, signToken } from "@/lib/session";
@@ -13,6 +13,8 @@ import { supabaseAuthCall, supabaseForRequest } from "@/lib/supabase-auth";
 import {
   BAD_CODE_COPY,
   CODE_FORMAT_COPY,
+  CODES_SINCE_SEND_COPY,
+  CODES_TODAY_COPY,
   EMAIL_COPY,
   NEW_CODE_COPY,
   PASSWORD_LONG_COPY,
@@ -38,7 +40,7 @@ import {
  *   minimum time.
  * - Set or reset a password: email, then the emailed code with the new password (at least 12 characters), then the
  *   session. New members (made by the owner's command) have no password and start here.
- * Every step is limited per visitor address and per email (`countAttempt`) before Supabase is asked.
+ * Every step is limited per visitor address and per email (lib/auth-limits.ts) before Supabase is asked.
  */
 
 type Env = Record<string, string | undefined>;
@@ -85,14 +87,22 @@ const limitCopy = (answer: AttemptAnswer, tooMany = TOO_MANY_COPY) => (answer ==
  */
 async function passwordCheck(supabase: SupabaseClient, email: string, password: string): Promise<"ok" | "wrong" | "failed"> {
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.session) return error && (error.status ?? 500) < 500 && error.status !== 429 ? "wrong" : "failed";
+  // Only Supabase's 4xx answers mean the credentials (wrong password, unknown email, no password, unconfirmed). A
+  // network failure (status 0), a 429 or a 5xx says nothing about them: "isn't working right now".
+  const status = error?.status ?? 0;
+  if (error || !data.session) return status >= 400 && status < 500 && status !== 429 ? "wrong" : "failed";
   const revoked = await supabase.auth.signOut({ scope: "local" });
   return revoked.error ? "failed" : "ok";
 }
 
-/** Asks Supabase to email a code to an account (never making one). */
-async function emailCode(supabase: SupabaseClient, email: string): Promise<"sent" | "refused"> {
+/**
+ * Asks Supabase to email a code to an account (never making one). A new code replaces the last, so the reset page's
+ * wrong codes "since the last code" start again. That is done for every request Supabase accepts, and for no
+ * account the same as for one (Supabase's 422 is counted like a send), so it says nothing about accounts.
+ */
+async function emailCode(env: Env, supabase: SupabaseClient, email: string): Promise<"sent" | "refused"> {
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  if (!error || error.status === 422) await codeSent(env, email);
   return error ? "refused" : "sent";
 }
 
@@ -112,25 +122,52 @@ async function passedFor(env: Env, email: string): Promise<boolean> {
   );
 }
 
+const codeLimitCopy: Record<CodeLimit, string> = {
+  ip: TOO_MANY_COPY,
+  email: TOO_MANY_COPY,
+  since_send: CODES_SINCE_SEND_COPY,
+  day: CODES_TODAY_COPY,
+};
+
 /**
  * Checks an emailed code with the keep-nothing client, then (only then) puts the session in this browser's cookies.
- * Wrong and expired codes read the same for any email.
+ * Wrong and expired codes read the same for any email, after the same minimum time. Only wrong codes count toward
+ * the per-email limits (`startCodeAttempt`).
  */
-async function verifyCode(env: Env, supabase: SupabaseClient, ip: string, email: string, token: string): Promise<{ session: Session } | { error: string }> {
+async function verifyCode(
+  env: Env,
+  flow: "signin" | "reset",
+  supabase: SupabaseClient,
+  ip: string,
+  email: string,
+  token: string,
+): Promise<{ session: Session } | { error: string }> {
   if (!CODE.test(token)) return { error: CODE_FORMAT_COPY };
-  const allowed = await countAttempt(env, "code", ip, email);
-  if (allowed !== "ok") return { error: limitCopy(allowed) };
-  const { data, error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
-  if (error?.status === 429) return { error: TOO_MANY_COPY };
-  if (error || !data.session) return { error: BAD_CODE_COPY };
-  return { session: data.session };
+  const attempt = await startCodeAttempt(env, flow, ip, email);
+  if (attempt.answer !== "ok") return { error: attempt.answer === "limited" ? codeLimitCopy[attempt.full ?? "ip"] : UNAVAILABLE_COPY };
+  const { data, error } = await atLeast(AUTH_TIMING.codeMs, () =>
+    supabase.auth.verifyOtp({ email, token, type: "email" }).catch(() => ({ data: { session: null }, error: { status: 0 } })),
+  );
+  if (!error && data.session) {
+    await attempt.settle("right");
+    return { session: data.session };
+  }
+  const status = error?.status ?? 0;
+  const wrong = status >= 400 && status < 500 && status !== 429;
+  await attempt.settle(wrong ? "wrong" : "other");
+  if (status === 429) return { error: TOO_MANY_COPY };
+  return { error: wrong ? BAD_CODE_COPY : UNAVAILABLE_COPY };
 }
 
 /** Makes the browser's session from a checked one, records the sign-in and goes on: a member to the app, anyone else to the "no firm" note. */
-async function signInWith(env: Env, session: Session): Promise<never> {
+async function signInWith(env: Env, checked: SupabaseClient, session: Session): Promise<never> {
   const cookieClient = await supabaseForRequest(env);
-  const set = await cookieClient?.auth.setSession({ access_token: session.access_token, refresh_token: session.refresh_token });
+  const set = await cookieClient?.auth
+    .setSession({ access_token: session.access_token, refresh_token: session.refresh_token })
+    .catch(() => null);
   if (!set || set.error) {
+    // The browser didn't get it, so nobody may keep it: revoke the checked session (it is in `checked` only).
+    await checked.auth.signOut({ scope: "local" }).catch(() => undefined);
     throw new Error(UNAVAILABLE_COPY);
   }
   let member = false;
@@ -156,15 +193,15 @@ export async function checkPassword(_prev: SignInState, form: FormData): Promise
   const password = String(form.get("password") ?? "");
   if (!EMAIL.test(email)) return { step: "password", email, error: EMAIL_COPY };
   if (!password) return { step: "password", email, error: PASSWORD_MISSING_COPY };
-  const allowed = await countAttempt(env, "password", ip, email);
+  const allowed = await countPasswordAttempt(env, ip, email);
   if (allowed !== "ok") return { step: "password", email, error: limitCopy(allowed) };
   const checked = await atLeast(AUTH_TIMING.passwordMs, () => passwordCheck(supabase, email, password).catch(() => "failed" as const));
   if (checked === "wrong") return { step: "password", email, error: WRONG_PASSWORD_COPY };
   if (checked === "failed") return { step: "password", email, error: UNAVAILABLE_COPY };
   await markPassed(env, email);
   // The person has shown they hold the account, so from here the answers can say what happened.
-  if ((await countAttempt(env, "send", ip, email)) !== "ok") return { step: "code", email, sent: 1, error: SEND_FAILED_COPY };
-  const sent = await emailCode(supabase, email).catch(() => "refused" as const);
+  if ((await countSend(env, "signin", ip, email)) !== "ok") return { step: "code", email, sent: 1, error: SEND_FAILED_COPY };
+  const sent = await emailCode(env, supabase, email).catch(() => "refused" as const);
   return sent === "sent" ? { step: "code", email, sent: 1 } : { step: "code", email, sent: 1, error: SEND_FAILED_COPY };
 }
 
@@ -174,9 +211,9 @@ export async function resendSignInCode(prev: SignInState): Promise<SignInState> 
   if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
   const { supabase, ip } = await callFor(env);
   if (!(await passedFor(env, prev.email))) return { step: "password", email: prev.email, error: SIGN_IN_EXPIRED_COPY };
-  const allowed = await countAttempt(env, "send", ip, prev.email);
+  const allowed = await countSend(env, "signin", ip, prev.email);
   if (allowed !== "ok") return { ...prev, notice: undefined, error: limitCopy(allowed, TOO_MANY_SENDS_COPY) };
-  const sent = await emailCode(supabase, prev.email).catch(() => "refused" as const);
+  const sent = await emailCode(env, supabase, prev.email).catch(() => "refused" as const);
   if (sent !== "sent") return { ...prev, notice: undefined, error: SEND_FAILED_COPY };
   return { step: "code", email: prev.email, sent: prev.sent + 1, notice: NEW_CODE_COPY };
 }
@@ -187,10 +224,10 @@ export async function verifySignInCode(prev: SignInState, form: FormData): Promi
   if (prev.step !== "code" || !EMAIL.test(prev.email)) notFound();
   const { supabase, ip } = await callFor(env);
   if (!(await passedFor(env, prev.email))) return { step: "password", email: prev.email, error: SIGN_IN_EXPIRED_COPY };
-  const checked = await verifyCode(env, supabase, ip, prev.email, codeOf(form));
+  const checked = await verifyCode(env, "signin", supabase, ip, prev.email, codeOf(form));
   if ("error" in checked) return { ...prev, notice: undefined, error: checked.error };
   (await cookies()).delete(PASSED_COOKIE);
-  return signInWith(env, checked.session).catch((e: unknown) => {
+  return signInWith(env, supabase, checked.session).catch((e: unknown) => {
     if (e instanceof Error && e.message === UNAVAILABLE_COPY) return { ...prev, notice: undefined, error: UNAVAILABLE_COPY };
     throw e;
   });
@@ -204,9 +241,9 @@ export async function verifySignInCode(prev: SignInState, form: FormData): Promi
  */
 async function sendPasswordCodeTo(env: Env, email: string): Promise<AttemptAnswer> {
   const { supabase, ip } = await callFor(env);
-  const allowed = await countAttempt(env, "send", ip, email);
+  const allowed = await countSend(env, "reset", ip, email);
   if (allowed !== "ok") return allowed;
-  await atLeast(AUTH_TIMING.sendMs, () => emailCode(supabase, email).catch(() => "refused" as const));
+  await atLeast(AUTH_TIMING.sendMs, () => emailCode(env, supabase, email).catch(() => "refused" as const));
   return "ok";
 }
 
@@ -243,7 +280,7 @@ export async function setPasswordWithCode(prev: PasswordState, form: FormData): 
   const error = (message: string): PasswordState => ({ ...prev, notice: undefined, error: message });
   if (password.length < PASSWORD_MIN) return error(PASSWORD_SHORT_COPY);
   if (password.length > PASSWORD_MAX) return error(PASSWORD_LONG_COPY);
-  const checked = await verifyCode(env, supabase, ip, prev.email, codeOf(form));
+  const checked = await verifyCode(env, "reset", supabase, ip, prev.email, codeOf(form));
   if ("error" in checked) return error(checked.error);
   const updated = await supabase.auth.updateUser({ password }).catch(() => ({ error: { code: "failed", status: 500 } }));
   // The same password again is still the person's password: nothing to change.
@@ -253,7 +290,7 @@ export async function setPasswordWithCode(prev: PasswordState, form: FormData): 
   }
   // The session as it stands after the change (Supabase may have refreshed it).
   const current = (await supabase.auth.getSession()).data.session ?? checked.session;
-  return signInWith(env, current).catch((e: unknown) => {
+  return signInWith(env, supabase, current).catch((e: unknown) => {
     if (e instanceof Error && e.message === UNAVAILABLE_COPY) return error(UNAVAILABLE_COPY);
     throw e;
   });

@@ -62,7 +62,7 @@ Rollout order, once: switch the project's Root Directory from `apps/web` to the 
 
 ## Sign-in (hosted)
 
-With the hosted database, people sign in with their email and password, then a 6 to 10 digit code that Supabase Auth emails them. Setting or resetting a password (`/sign-in/password`) is an email, then the emailed code with the new password (at least 12 characters). Accounts are made only by the owner's command (`pnpm --filter @spector/db owner add-member ...`); a new member has no password and sets one at `/sign-in/password`. There is no open sign-up.
+With the hosted database, people sign in with their email and password, then an 8-digit code that Supabase Auth emails them (set Authentication, Email, **Email OTP length** to 8). Setting or resetting a password (`/sign-in/password`) is an email, then the emailed code with the new password (at least 12 characters). Accounts are made only by the owner's command (`pnpm --filter @spector/db owner add-member ...`); a new member has no password and sets one at `/sign-in/password`. There is no open sign-up.
 
 The sign-in email carries a code only, never a link: firms' link scanners open every link on delivery and would use up the code. In Supabase, Authentication, Emails, Templates, set **Magic Link** to a body like:
 
@@ -71,7 +71,7 @@ Your Spector sign-in code is {{ .Token }}
 It expires soon. If you didn't ask for it, ignore this email.
 ```
 
-Spector also limits the password, code and send steps per visitor address and per email (`auth_attempt_counts`). Set `SUPABASE_SECRET_KEY` (an `sb_secret_...` key) on the web service and turn on IP address forwarding in Supabase's rate-limit settings so Supabase's own limits count the visitor, not the server.
+Spector also limits the password step per visitor address and per email with address (a stranger's wrong guesses lock out only the stranger), the code step by wrong codes only (on the reset page, 5 per sent code and 20 a day per email), and sends per address and per email, with the sign-in code and reset codes counted apart (`auth_attempt_counts`). Raise Supabase's **Send OTPs** rate limit (Authentication, Rate Limits) to fit, since every sign-in sends a code. Set `SUPABASE_SECRET_KEY` (an `sb_secret_...` key) on the web service and turn on IP address forwarding in Supabase's rate-limit settings so Supabase's own limits count the visitor, not the server.
 
 ## Rules that protect the product
 

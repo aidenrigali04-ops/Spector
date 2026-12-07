@@ -46,9 +46,12 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 
 Left over from the review of the sign-in change (lane I).
 
-- The code step's answer time isn't padded: Supabase may answer a code for an unknown email faster than a wrong code for a real one. The code step only follows a passed password for that email in this browser, so it can't be reached by probing alone.
+- Correction (fix round 1): the earlier note here said the code step can't be reached by probing. That held for sign-in, not for the reset page, where anyone can send a code to any email and then try codes. Now: every code answer is padded to at least 700 ms; the reset page allows 5 wrong codes per email until a new code is sent and 20 a day; the sign-in code step allows 10 wrong codes per email in 15 minutes; codes are 8 digits. A slow Supabase answer can still run past the padding.
+- Bot check on the reset page's send step (Vercel BotID) is parked: it works on Vercel without a dashboard change (Basic mode), but needs the new `botid` dependency, `withBotId` in `apps/web/next.config.ts` and an `instrumentation-client.ts` with `initBotId({ protect: [{ path: "/sign-in/password", method: "POST" }] })`, all outside the sign-in lane's files. Then call `checkBotId()` first in `sendPasswordCode` and `resendPasswordCode` and answer a bot with the same copy as a send. Until then the send step is limited per address (20 an hour, IPv6 per /64) and per email (6 an hour), plus Supabase's own send limits.
+- The signed "password passed" cookie is good for 10 minutes and isn't single-use; it only reaches the code step, which is limited by wrong codes per email.
+- A send's answer time is padded to 1.5 s; a mail server slower than that can still show that an email has an account.
 - Setting a password from an email alone is a way in for anyone who can read that email (as with any reset). A notice to the person when their password changes is not sent.
-- Spector's attempt windows are fixed (15 minutes, an hour), so up to twice a limit can land across a window's edge.
+- Spector's attempt windows are fixed (15 minutes, an hour, a day), so up to twice a limit can land across a window's edge.
 - Supabase's own per-address limits count the visitor only with `SUPABASE_SECRET_KEY` set and IP address forwarding on in Supabase; without them, Supabase counts the server's address for every visitor and Spector's limits are the only per-visitor ones.
 - A check moved from a visitor to a member on sign-in (local "Sign in as" does this) doesn't happen with real sign-in yet.
 

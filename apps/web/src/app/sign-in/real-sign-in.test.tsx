@@ -86,6 +86,7 @@ beforeAll(async () => {
 beforeEach(() => {
   AUTH_TIMING.passwordMs = 0;
   AUTH_TIMING.sendMs = 0;
+  AUTH_TIMING.codeMs = 0;
 });
 
 afterEach(async () => {
@@ -296,11 +297,28 @@ describe("signing in: the code step", () => {
   });
 });
 
-describe("Spector's attempt limits", () => {
-  it("per email: past the limit every email reads the same, and Supabase isn't asked", async () => {
-    const max = AUTH_LIMITS.password.email.max;
+describe("Spector's attempt limits (review I1: no lockout by strangers)", () => {
+  const at = (ip: string) => {
+    vi.stubEnv("VERCEL", "1");
+    requestHeaders.set("x-real-ip", ip);
+  };
+
+  it("passwords count per email with address: a stranger's wrong guesses lock out only the stranger, never the person", async () => {
+    at("203.0.113.7");
+    for (let i = 0; i < AUTH_LIMITS.passwordEmailIp.max; i++) await signInFor("sam@example.com", "wrong password here");
+    expect(await signInFor("sam@example.com", "wrong password here")).toMatchObject({ error: copy.TOO_MANY_COPY });
+    // The stranger, on another email, is still answered (the per-address limit is looser).
+    expect(await signInFor("unknown@example.com", "wrong password here")).toMatchObject({ error: copy.WRONG_PASSWORD_COPY });
+    // Sam, from Sam's own address, signs in.
+    at("198.51.100.9");
+    rightPassword();
+    expect(await signInFor("sam@example.com")).toEqual(codeStep());
+  });
+
+  it("the limit copy is the same for an email with or without an account, and Supabase isn't asked past it", async () => {
+    at("203.0.113.7");
     for (const email of ["sam@example.com", "unknown@example.com"]) {
-      for (let i = 0; i < max; i++) await signInFor(email, "wrong password here");
+      for (let i = 0; i < AUTH_LIMITS.passwordEmailIp.max; i++) await signInFor(email, "wrong password here");
     }
     vi.clearAllMocks();
     expect(await signInFor("sam@example.com")).toEqual({ step: "password", email: "sam@example.com", error: copy.TOO_MANY_COPY });
@@ -308,29 +326,125 @@ describe("Spector's attempt limits", () => {
     expect(call.signInWithPassword).not.toHaveBeenCalled();
   });
 
-  it("per visitor address (Vercel's x-real-ip): one visitor can't spread guesses over many emails; another visitor still can sign in", async () => {
-    vi.stubEnv("VERCEL", "1");
-    requestHeaders.set("x-real-ip", "203.0.113.7");
-    const max = AUTH_LIMITS.password.ip.max;
-    for (let i = 0; i < max; i++) await signInFor(`guess${i}@example.com`, "wrong password here");
+  it("per address: one visitor can't spread guesses over many emails; IPv6 counts by /64", async () => {
+    at("2001:db8:1:2::10");
+    for (let i = 0; i < AUTH_LIMITS.passwordIp.max; i++) {
+      // A new address in the same /64 for every try.
+      at(`2001:db8:1:2::${(i + 16).toString(16)}`);
+      await signInFor(`guess${i}@example.com`, "wrong password here");
+    }
+    at("2001:db8:1:2:ffff:ffff:ffff:fffe");
     expect(await signInFor("another@example.com")).toMatchObject({ error: copy.TOO_MANY_COPY });
-    requestHeaders.set("x-real-ip", "198.51.100.9");
+    at("2001:db8:1:3::1");
     expect(await signInFor("another@example.com")).toMatchObject({ error: copy.WRONG_PASSWORD_COPY });
   });
 
-  it("codes are limited too: past the limit no code is tried", async () => {
+  it("the code after a right password has its own budget: strangers' reset requests can't stop it", async () => {
+    at("203.0.113.7");
+    for (let i = 0; i < AUTH_LIMITS.resetSendEmail.max; i++) await actions.sendPasswordCode({ step: "email" }, form({ email: "sam@example.com" }));
+    expect(await actions.sendPasswordCode({ step: "email" }, form({ email: "sam@example.com" }))).toMatchObject({ error: copy.TOO_MANY_SENDS_COPY });
+    call.signInWithOtp.mockClear();
+    at("198.51.100.9");
+    rightPassword();
+    expect(await signInFor("sam@example.com")).toEqual(codeStep());
+    expect(call.signInWithOtp).toHaveBeenCalledTimes(1);
+  });
+
+  it("the sign-in code step counts wrong codes only; a refusal that isn't about the code gives the try back", async () => {
     rightPassword();
     await signInFor("sam@example.com");
-    for (let i = 0; i < AUTH_LIMITS.code.email.max; i++) await actions.verifySignInCode(codeStep(), form({ code: "111111" }));
+    call.verifyOtp.mockResolvedValue({ data: { session: null }, error: { status: 500 } });
+    for (let i = 0; i < AUTH_LIMITS.signinCodeEmail.max + 2; i++) {
+      expect(await actions.verifySignInCode(codeStep(), form({ code: "111111" }))).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+    }
+    call.verifyOtp.mockResolvedValue({ data: { session: null }, error: { status: 403, code: "otp_expired" } });
+    for (let i = 0; i < AUTH_LIMITS.signinCodeEmail.max; i++) {
+      expect(await actions.verifySignInCode(codeStep(), form({ code: "111111" }))).toMatchObject({ error: copy.BAD_CODE_COPY });
+    }
     call.verifyOtp.mockClear();
     expect(await actions.verifySignInCode(codeStep(), form({ code: "222222" }))).toMatchObject({ error: copy.TOO_MANY_COPY });
     expect(call.verifyOtp).not.toHaveBeenCalled();
+    call.verifyOtp.mockReset();
+    call.verifyOtp.mockResolvedValue({ data: { session: null }, error: { status: 403, code: "otp_expired" } });
   });
 
   it("a store that can't be reached refuses the attempt (never lets it through)", async () => {
     dbOn = false;
     expect(await signInFor("sam@example.com")).toMatchObject({ error: copy.UNAVAILABLE_COPY });
     expect(call.signInWithPassword).not.toHaveBeenCalled();
+  });
+});
+
+describe("guessing a code through the reset page (review I2)", () => {
+  const NEW = "a long new pass phrase";
+  const guess = (email = "sam@example.com") => actions.setPasswordWithCode(codeStep(email), form({ code: "111111", password: NEW }));
+  const send = (email = "sam@example.com") => actions.sendPasswordCode({ step: "email" }, form({ email }));
+
+  it("after 5 wrong codes for an email, no code is tried until a new one is sent", async () => {
+    await send();
+    for (let i = 0; i < AUTH_LIMITS.resetCodeSinceSend.max; i++) expect(await guess()).toMatchObject({ error: copy.BAD_CODE_COPY });
+    call.verifyOtp.mockClear();
+    expect(await guess()).toMatchObject({ error: copy.CODES_SINCE_SEND_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+    // The same for an email with no account (Supabase answers both alike): the limit says nothing about accounts.
+    for (let i = 0; i < AUTH_LIMITS.resetCodeSinceSend.max; i++) await guess("unknown@example.com");
+    expect(await guess("unknown@example.com")).toMatchObject({ error: copy.CODES_SINCE_SEND_COPY });
+    await send();
+    expect(await guess()).toMatchObject({ error: copy.BAD_CODE_COPY });
+    expect(call.verifyOtp).toHaveBeenCalled();
+  });
+
+  it("caps wrong codes per email per day, whatever new codes are sent", async () => {
+    let wrong = 0;
+    while (wrong < AUTH_LIMITS.resetCodeDay.max) {
+      await send();
+      for (let i = 0; i < AUTH_LIMITS.resetCodeSinceSend.max && wrong < AUTH_LIMITS.resetCodeDay.max; i++, wrong++) await guess();
+      // Sends are limited per hour too; this test's sends fit in one hour's budget.
+      if (wrong >= AUTH_LIMITS.resetCodeSinceSend.max * (AUTH_LIMITS.resetSendEmail.max - 1)) break;
+    }
+    expect(wrong).toBe(AUTH_LIMITS.resetCodeDay.max);
+    await send();
+    call.verifyOtp.mockClear();
+    expect(await guess()).toMatchObject({ error: copy.CODES_TODAY_COPY });
+    expect(call.verifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("the reset page's wrong codes don't stop the person signing in with their password and code", async () => {
+    await send();
+    for (let i = 0; i < AUTH_LIMITS.resetCodeSinceSend.max; i++) await guess();
+    rightPassword();
+    await signInFor("sam@example.com");
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.sam) }, error: null });
+    await expect(actions.verifySignInCode(codeStep(), form({ code: "123456" }))).rejects.toThrow("redirect:/");
+  });
+});
+
+describe("failures that aren't about the person (review minors)", () => {
+  it("a network failure at the password step says sign-in isn't working, never \"don't match\"", async () => {
+    call.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: { status: 0, code: "fetch_failed" } });
+    expect(await signInFor("sam@example.com")).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+    call.signInWithPassword.mockRejectedValueOnce(new Error("socket hang up"));
+    expect(await signInFor("sam@example.com")).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+    call.signInWithPassword.mockResolvedValueOnce({ data: { session: null }, error: { status: 429 } });
+    expect(await signInFor("sam@example.com")).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+  });
+
+  it("if the browser's session can't be written, the checked session is revoked and nothing is kept", async () => {
+    rightPassword();
+    await signInFor("sam@example.com");
+    call.signOut.mockClear();
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.sam) }, error: null });
+    browser.setSession.mockResolvedValueOnce({ error: { status: 500 } });
+    expect(await actions.verifySignInCode(codeStep(), form({ code: "123456" }))).toMatchObject({ error: copy.UNAVAILABLE_COPY });
+    expect(call.signOut).toHaveBeenCalledWith({ scope: "local" });
+    // The same after a new password is set.
+    call.verifyOtp.mockResolvedValueOnce({ data: { session: SESSION(SEED.people.priya) }, error: null });
+    browser.setSession.mockRejectedValueOnce(new Error("cookies are read-only here"));
+    call.signOut.mockClear();
+    expect(await actions.setPasswordWithCode(codeStep("priya@example.com"), form({ code: "123456", password: "a long new pass phrase" }))).toMatchObject({
+      error: copy.UNAVAILABLE_COPY,
+    });
+    expect(call.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 });
 

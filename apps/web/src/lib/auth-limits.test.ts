@@ -6,7 +6,7 @@ const createClient = vi.fn((url: string, key: string, options: unknown) => ({ ur
 vi.mock("@supabase/supabase-js", () => ({ createClient }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ getAll: () => [], set: () => {} }) }));
 
-const { atLeast, authHash, clientIp } = await import("./auth-limits");
+const { addressKey, atLeast, authHash, clientIp } = await import("./auth-limits");
 const { supabaseAuthCall } = await import("./supabase-auth");
 
 const headers = (h: Record<string, string>) => new Headers(h);
@@ -22,6 +22,19 @@ describe("clientIp", () => {
 
   it("anywhere else the headers could be typed by anyone: one shared bucket", () => {
     expect(clientIp(headers({ "x-real-ip": "203.0.113.7", "x-forwarded-for": "198.51.100.1" }), {})).toBe("local");
+  });
+});
+
+describe("addressKey", () => {
+  it("keeps IPv4 as is, unwraps IPv4-mapped IPv6, and keys other IPv6 by its /64", () => {
+    expect(addressKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(addressKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(addressKey("2001:db8:1:2::10")).toBe(addressKey("2001:DB8:1:2:ffff:ffff:ffff:fffe"));
+    expect(addressKey("2001:db8:1:2::10")).not.toBe(addressKey("2001:db8:1:3::10"));
+    expect(addressKey("2001:db8::1")).toBe(addressKey("2001:db8:0:0:abcd::1"));
+    expect(addressKey("::1")).toBe(addressKey("0:0:0:0:0:0:0:1"));
+    expect(addressKey("local")).toBe("local");
+    expect(addressKey("unknown")).toBe("unknown");
   });
 });
 
