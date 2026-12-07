@@ -183,10 +183,15 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Service and sources
 
-- The 4 MB upload limit is applied after the body is read.
-- PDF and Word parsing run on the request thread; no guard against decompression bombs.
 - CourtListener's free limit is 125 requests a day, about five briefs. The bulk-data plan (C12–C15) is not built.
-- Name searches and treatment searches are not cached across runs.
+- Look-ups are now remembered between checks on this computer (a cache on disk, 30 days for case text, 7 days for a name search, 24 hours for an overruled-or-questioned search). The disk cache has no size limit; only expired entries are removed.
+- The deployed app has no disk, so it remembers look-ups only while a server instance stays warm (about 64 MB). A shared store is still to build.
+- A CourtListener limit is remembered (up to an hour) so the app stops spending requests on it. A limit from the case.law archive is not remembered.
+- The words of a brief are still sent to CourtListener's citation finder on every check; that request is not cached, by design (it would mean keeping text keyed to a document).
+- The document reader refuses an upload over 4 MB before reading it, caps a Word file's unpacked parts (10 MiB each) and text (2 million characters), caps PDF pages and text, and parses each file in a separate process that is killed after 20 seconds. At most four files are parsed at once; a fifth waits 3 seconds, then gets "try again".
+- A Word brief near 2 million characters with unusually heavy markup could be refused by the 10 MiB cap. Not seen in practice.
+- The reader's memory limit per file applies on Linux only and has been tested with a stand-in, never on a real Linux run.
+- The reader's JSON endpoints (quote checks) have no body-size cap of their own.
 
 ### History and the check store
 
@@ -196,8 +201,11 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 ### Firm database
 
-- The start-up lock is read then written, so two servers starting in the same instant can both get in.
-- Client-name uniqueness is checked by a trigger, so two people creating the same name in the same instant can both succeed.
+- Two people creating the same client name in the same instant are now made to go one after the other (a lock inside the name check). It is a lock and not a unique index on purpose: an index would confirm the name of a client behind a wall. The two-connection test runs only in CI, on real Postgres.
+- One statement that creates several clients at once can deadlock against another doing the same in the opposite order. The app creates one at a time.
+- Deleting a whole firm depends on the order two cascades fire in (team rows before the "a matter needs a lead" rule). Not reachable today: the audit log already blocks deleting a firm.
+- In a container that keeps its data folder, a restarted server can get the same process id as the old lock and refuse to start.
+- New tables are safe by default only when created by the role that runs migrations; a table created by Supabase's admin role would keep the loose defaults.
 - Deleting a matter (server only) deletes its conversations with it.
 - An owner or admin who is not on a matter's team and sets it to Walled loses access at once, with no confirmation.
 - A not-found page answers HTTP 200 once it has started streaming. A walled id and a missing id behave the same.
@@ -264,7 +272,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - On a colleague's running check the composer looks idle (the result card still says "Checking").
 - Opening a finished check shows "Checking" for a few seconds before the result appears.
 - Two citations joined by "and" in one sentence can give the second a garbled case name.
-- Signed-in tables keep the database's default TRUNCATE grant; not reachable through the app, needs one cleanup.
 
 ### Preferences, remembered items and summaries
 - Two turns finishing together can both call the summarizer; one result is kept.
@@ -290,7 +297,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The prompt escape does not catch tag names spelled in full-width letters; an instruction written as a place name is held back only by wording.
 - A failed write of a new check's record answers a plain 500.
 - Small duplicates left in place: the data-folder path, the run-id pattern and the not-found copy are each written in more than one file.
-- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written; `matter_facts.workspace_id` has no foreign key to `workspaces`.
+- Migration notes: `stopped` is added in two migrations (harmless); the checks migration carries a comment edited after it was written.
 - The conversation prompts (version 2026-12-06.2) have not been run against a live model.
 
 ### From the first live sample attempt (2026-12-06)
@@ -303,7 +310,6 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
 - CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
-- These fixes are on the branch `fix/live-run-failure-detail`, not yet on `main`.
 
 ## Not started
 
