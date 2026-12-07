@@ -120,15 +120,16 @@ describe("firm roles", () => {
     expect(blocked.rows).toHaveLength(0);
   });
 
-  it("nobody can make someone the owner through the API", async () => {
+  it("only an owner can make someone the owner through the API (20261210000000)", async () => {
     await expect(
-      asUser(db, RACHEL, (tx) =>
-        tx.query("update public.workspace_members set role = 'owner' where workspace_id = $1 and user_id = $2", [
-          firm,
-          MARCUS,
-        ]),
+      asUser(db, MARCUS, (tx) =>
+        tx.query("update public.workspace_members set role = 'owner' where workspace_id = $1 and user_id = $2", [firm, PRIYA]),
       ),
     ).rejects.toThrow(/row-level security/);
+    const made = await asUser(db, RACHEL, async (tx) =>
+      (await tx.query("update public.workspace_members set role = 'owner' where workspace_id = $1 and user_id = $2 returning user_id", [firm, MARCUS])).rows.length,
+    );
+    expect(made).toBe(1);
   });
 
   it("a membership cannot be moved to another firm", async () => {
@@ -306,13 +307,13 @@ describe("clients and matters", () => {
     ).rejects.toThrow(/foreign key/);
   });
 
-  it("a member who leads matters cannot be removed until the matters have a new lead", async () => {
-    await expect(
-      asUser(db, MARCUS, async (tx) => {
-        await tx.query("update public.matters set lead_id = $1 where id = $2", [PRIYA, nda]);
-        await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, PRIYA]);
-      }),
-    ).rejects.toThrow(/foreign key/);
+  it("a member who leads matters can be removed, and stays named as the lead (20261210000000)", async () => {
+    const lead = await asUser(db, MARCUS, async (tx) => {
+      await tx.query("update public.matters set lead_id = $1 where id = $2", [PRIYA, nda]);
+      await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, PRIYA]);
+      return (await tx.query<{ lead_id: string }>("select lead_id from public.matters where id = $1", [nda])).rows[0]?.lead_id;
+    });
+    expect(lead).toBe(PRIYA);
   });
 
   it("a closed matter always has a closing date: closing it dates it, and the date can't be cleared", async () => {
