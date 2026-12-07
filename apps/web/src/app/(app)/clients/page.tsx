@@ -16,6 +16,7 @@ import { CreateClientProvider } from "@/components/crm/create-client-dialog";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
 import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
 import { getViewer } from "@/server/viewer";
+import { toSearchParams } from "@/lib/search-params";
 
 export const metadata: Metadata = { title: "Clients" };
 
@@ -49,17 +50,6 @@ export default function ClientsPage({ searchParams }: PageProps<"/clients">) {
 async function ClientTotal() {
   const { total } = await clientCounts();
   return <RecordCount value={total} />;
-}
-
-type SearchParams = Awaited<PageProps<"/clients">["searchParams"]>;
-
-function toSearchParams(raw: SearchParams): URLSearchParams {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(raw)) {
-    for (const v of Array.isArray(value) ? value : value === undefined ? [] : [value])
-      params.append(key, v);
-  }
-  return params;
 }
 
 async function ClientsIndex({

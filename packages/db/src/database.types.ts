@@ -1740,6 +1740,28 @@ export type Database = {
         }
         Relationships: []
       }
+      person_index: {
+        Row: {
+          client_id: string | null
+          client_name: string | null
+          company: string | null
+          contact_roles: string[] | null
+          created_at: string | null
+          email: string | null
+          id: string | null
+          last_activity_at: string | null
+          name: string | null
+          party_roles: string[] | null
+          phone: string | null
+          record: string | null
+          search_text: string | null
+          sort_name: string | null
+          status: Database["public"]["Enums"]["client_status"] | null
+          title: string | null
+          workspace_id: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       client_facets: {

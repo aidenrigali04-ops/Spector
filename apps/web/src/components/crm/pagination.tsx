@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
-import { floating, menuItem } from "../ui";
+import { Button, floating, menuItem } from "../ui";
 import { opensElsewhere } from "./record-index";
 
 /** The pages to offer: all of them when few, else the first, the last, and the ones around this one. */
@@ -94,5 +94,59 @@ export function PageSizeMenu<S extends number>({ value, sizes, onChange }: { val
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/**
+ * Under an index's table: which rows are showing out of how many, how many are selected, the pages
+ * and the page size. The range follows the rows on screen; the size menu shows a new choice at once.
+ */
+export function IndexFooter<S extends number>({
+  total,
+  page,
+  pageSize,
+  sizes,
+  chosenSize,
+  selected,
+  onClearSelection,
+  hrefFor,
+  onPage,
+  onPageSize,
+}: {
+  total: number;
+  page: number;
+  /** The size the rows on screen were read with. */
+  pageSize: S;
+  sizes: readonly S[];
+  /** The size just asked for, which may still be loading. */
+  chosenSize: S;
+  selected: number;
+  onClearSelection: () => void;
+  hrefFor: (page: number) => string;
+  onPage: (page: number) => void;
+  onPageSize: (size: S) => void;
+}) {
+  if (total === 0) return null;
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+  return (
+    <footer className="flex h-11 shrink-0 items-center gap-3 border-t border-line px-4 md:px-6">
+      <p aria-live="polite" className="text-sm text-muted tabular-nums">
+        {from.toLocaleString("en-US")}–{to.toLocaleString("en-US")} of {total.toLocaleString("en-US")}
+      </p>
+      {selected ? (
+        <p className="flex items-center gap-2 text-sm text-ink">
+          <span className="font-medium">{selected} selected</span>
+          <Button variant="link" size="sm" onClick={onClearSelection}>
+            Clear selection
+          </Button>
+        </p>
+      ) : null}
+      <div className="ml-auto flex items-center gap-3">
+        <Pagination page={page} pageCount={pageCount} hrefFor={hrefFor} onPage={onPage} />
+        <PageSizeMenu value={chosenSize} sizes={sizes} onChange={onPageSize} />
+      </div>
+    </footer>
   );
 }

@@ -100,13 +100,13 @@ const STATUS: Record<ClientStatus, { label: string; dot: string }> = {
   former: { label: "Former", dot: "bg-faint" },
 };
 
-/** Where the client stands: a word, with a dot to help the eye down the column. */
-export function StatusCell({ status }: { status: ClientStatus }) {
+/** Where the client stands: a word (or `label`, such as "Individual lead"), with a dot to help the eye down the column. */
+export function StatusCell({ status, label }: { status: ClientStatus; label?: string }) {
   const s = STATUS[status];
   return (
-    <span className="inline-flex items-center gap-1.5 text-ink-2">
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-ink-2">
       <span aria-hidden className={clsx("size-1.5 shrink-0 rounded-full", s.dot)} />
-      {s.label}
+      <span className="truncate">{label ?? s.label}</span>
     </span>
   );
 }

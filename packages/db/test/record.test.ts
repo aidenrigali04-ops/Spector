@@ -827,3 +827,86 @@ describe("follows and recently deleted", () => {
     expect(after).toEqual({ readable: [recent, live], indexed: 0, listed: [recent] });
   });
 });
+
+describe("the People index", () => {
+  it("person_index lists each person and individual client once, and nothing deleted or of another firm", async () => {
+    // Inés is an individual client and a related party on Acme's matter; Theo was one until he was deleted.
+    const ines = await id(
+      "insert into public.clients (workspace_id, kind, name, email, status, created_by) values ($1, 'person', 'Inés Ruiz', 'ines.ruiz@mail.example', 'client', $2) returning id",
+      [firm, RACHEL],
+    );
+    const theo = await id("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Theo Grant', 'lead', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    // Mira was the billing contact at Harbor Kilns, which was deleted; Otto was deleted himself.
+    const kilns = await newClient("Harbor Kilns", "former");
+    const mira = await id(
+      "insert into public.people (workspace_id, first_name, last_name, client_id, client_roles, created_by) values ($1, 'Mira', 'Holt', $2, '{billing_contact}', $3) returning id",
+      [firm, kilns, RACHEL],
+    );
+    const otto = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Otto', 'Brandt', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = any($1)", [[theo, kilns], RACHEL]);
+    await db.query("update public.people set deleted_at = now(), deleted_by = $2 where id = $1", [otto, RACHEL]);
+    // Robert is a witness on Acme's matter as well as the adverse party: two roles, one row.
+    await db.query("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'witness', $3, $4)", [
+      firm,
+      acmeMatter,
+      robert,
+      RACHEL,
+    ]);
+    await db.query("insert into public.matter_parties (workspace_id, matter_id, role, client_id, created_by) values ($1, $2, 'related_party', $3, $4)", [
+      firm,
+      acmeMatter,
+      ines,
+      RACHEL,
+    ]);
+    const elsewhere = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Inés Ruiz', 'client', $2) returning id",
+      [otherFirm, OUTSIDER],
+    );
+    // Organizations are clients, not people: Acme and Bluefin never appear.
+    const ours = [jordan, robert, ines, theo, mira, otto, acme, bluefin, otherPerson, elsewhere];
+
+    type Row = {
+      id: string;
+      record: string;
+      name: string;
+      client_id: string | null;
+      client_name: string | null;
+      status: string | null;
+      contact_roles: string[];
+      party_roles: string[];
+    };
+    const seen = await asUser(db, RACHEL, async (tx) => ({
+      rows: (
+        await tx.query<Row>(
+          `select id, record, name, client_id, client_name, status, contact_roles, party_roles
+           from public.person_index where id = any($1) order by sort_name, id`,
+          [ours],
+        )
+      ).rows,
+      // A contact is found by their client's name as well as their own.
+      byClient: (await tx.query<{ id: string }>("select id from public.person_index where id = any($1) and search_text like '%acme corp%'", [ours])).rows.map(
+        (r) => r.id,
+      ),
+    }));
+    expect(seen.rows).toEqual([
+      { id: ines, record: "client", name: "Inés Ruiz", client_id: null, client_name: null, status: "client", contact_roles: [], party_roles: ["related_party"] },
+      { id: jordan, record: "person", name: "Jordan Park", client_id: acme, client_name: "Acme Corp", status: null, contact_roles: ["primary_contact"], party_roles: [] },
+      // Her client is gone, and her roles there with it.
+      { id: mira, record: "person", name: "Mira Holt", client_id: null, client_name: null, status: null, contact_roles: [], party_roles: [] },
+      { id: robert, record: "person", name: "Robert Jones", client_id: null, client_name: null, status: null, contact_roles: [], party_roles: ["adverse_party", "witness"] },
+    ]);
+    expect(seen.byClient).toEqual([jordan]);
+
+    // The other firm sees its own, and nothing of Hale & Ortiz's.
+    const theirs = await asUser(db, OUTSIDER, async (tx) =>
+      (await tx.query<{ id: string }>("select id from public.person_index where id = any($1) order by name", [ours])).rows.map((r) => r.id),
+    );
+    expect(theirs.sort()).toEqual([otherPerson, elsewhere].sort());
+  });
+});

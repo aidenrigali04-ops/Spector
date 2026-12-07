@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Slash,
   TriangleAlert,
+  User,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -42,6 +43,7 @@ export interface ComposerMessage {
 
 const REF_ICON: Record<RefKind, LucideIcon> = {
   client: Building2,
+  person: User,
   matter: Briefcase,
   file: FileText,
   email: Mail,
@@ -51,6 +53,7 @@ const REF_ICON: Record<RefKind, LucideIcon> = {
 
 const GROUP_LABEL: Record<RefKind, string> = {
   client: "Clients",
+  person: "People",
   matter: "Matters",
   file: "Files",
   email: "Files",

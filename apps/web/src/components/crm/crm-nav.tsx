@@ -6,14 +6,15 @@ import { usePathname } from "next/navigation";
 import { ProductLogo } from "../brand/logos";
 
 /*
- * The switcher at the top of every Clients page: Clients and My tasks (People joins with its
- * index). It sits in the top bar, where a client's record shows the way back to its list.
+ * The switcher at the top of every Clients page: Clients, People and My tasks. It sits in the top
+ * bar, where a record shows the way back to its list.
  */
 
-export type CrmSection = "clients" | "tasks";
+export type CrmSection = "clients" | "people" | "tasks";
 
 const SECTIONS: { key: CrmSection; label: string; href: string }[] = [
   { key: "clients", label: "Clients", href: "/clients" },
+  { key: "people", label: "People", href: "/clients/people" },
   { key: "tasks", label: "My tasks", href: "/clients/tasks" },
 ];
 

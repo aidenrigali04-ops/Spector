@@ -22,7 +22,7 @@ import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Dialog, DialogClose, EmptyState, floating, menuItem, Monogram } from "../ui";
 import { AttentionCell, CopyCellButton, DateCell, MattersCell, STATUS_LABELS, TimeCell } from "./cells";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
-import { PageSizeMenu, Pagination } from "./pagination";
+import { IndexFooter } from "./pagination";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
 import { IndexToolbar, useIndexState } from "./record-index";
@@ -176,7 +176,7 @@ const SHAPES = [
   { key: "matters", header: "Open matters", width: 136, align: "right" },
   { key: "last_activity", header: "Last activity", width: 144 },
   { key: "email", header: "Email", width: 256 },
-  { key: "phone", header: "Phone", width: 176 },
+  { key: "phone", header: "Phone", width: 200 },
   { key: "created", header: "Created", width: 128 },
 ] as const;
 
@@ -288,10 +288,6 @@ export function ClientsTable({
     navigate(next, clientQueryToParams(next), history);
   };
 
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const from = total ? (page - 1) * pageSize + 1 : 0;
-  const to = Math.min(total, page * pageSize);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTable
@@ -330,35 +326,18 @@ export function ClientsTable({
           />
         }
       />
-      {total > 0 ? (
-        <footer className="flex h-11 shrink-0 items-center gap-3 border-t border-line px-4 md:px-6">
-          <p aria-live="polite" className="text-sm text-muted tabular-nums">
-            {from.toLocaleString("en-US")}–{to.toLocaleString("en-US")} of{" "}
-            {total.toLocaleString("en-US")}
-          </p>
-          {selected.size ? (
-            <p className="flex items-center gap-2 text-sm text-ink">
-              <span className="font-medium">{selected.size} selected</span>
-              <Button variant="link" size="sm" onClick={() => setSelected(new Set())}>
-                Clear selection
-              </Button>
-            </p>
-          ) : null}
-          <div className="ml-auto flex items-center gap-3">
-            <Pagination
-              page={page}
-              pageCount={pageCount}
-              hrefFor={(p) => hrefOf({ ...query, page: p })}
-              onPage={(p) => go({ page: p }, "push")}
-            />
-            <PageSizeMenu
-              value={query.pageSize}
-              sizes={PAGE_SIZES}
-              onChange={(pageSize) => go({ pageSize, page: 1 })}
-            />
-          </div>
-        </footer>
-      ) : null}
+      <IndexFooter
+        total={total}
+        page={page}
+        pageSize={pageSize}
+        sizes={PAGE_SIZES}
+        chosenSize={query.pageSize}
+        selected={selected.size}
+        onClearSelection={() => setSelected(new Set())}
+        hrefFor={(p) => hrefOf({ ...query, page: p })}
+        onPage={(p) => go({ page: p }, "push")}
+        onPageSize={(size) => go({ pageSize: size, page: 1 })}
+      />
     </div>
   );
 }
@@ -441,8 +420,8 @@ export function ImportButton() {
   );
 }
 
-/** The index's Actions, as HubSpot's: what's about the list rather than one client. */
-function ClientIndexMenu() {
+/** An index's Actions, as HubSpot's: what's about the list rather than one record. */
+export function IndexMenu() {
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -465,7 +444,7 @@ function ClientIndexMenu() {
 export function ClientActions() {
   return (
     <>
-      <ClientIndexMenu />
+      <IndexMenu />
       <ImportButton />
       <CreateClientButton />
     </>

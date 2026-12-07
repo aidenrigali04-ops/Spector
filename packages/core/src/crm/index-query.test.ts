@@ -3,11 +3,15 @@ import {
   activityBounds,
   clientQueryToParams,
   DEFAULT_CLIENT_QUERY,
+  DEFAULT_PERSON_QUERY,
   normalizeSearch,
   parseClientQuery,
+  parsePersonQuery,
+  personQueryToParams,
   toggleSort,
   type ClientQuery,
   type ClientSort,
+  type PersonQuery,
 } from "./index-query";
 
 const parse = (search: string) => parseClientQuery(new URLSearchParams(search));
@@ -130,5 +134,45 @@ describe("normalizeSearch", () => {
     for (const typed of ["smith ", " O'Brien (NY) ", "x".repeat(250)]) {
       expect(parseClientQuery(new URLSearchParams({ q: typed })).q).toBe(normalizeSearch(typed));
     }
+  });
+});
+
+describe("the People index URL", () => {
+  const parsePeople = (search: string) => parsePersonQuery(new URLSearchParams(search));
+
+  it("is plain for the default view, and an empty URL reads back as the default", () => {
+    expect(personQueryToParams(DEFAULT_PERSON_QUERY).toString()).toBe("");
+    expect(parsePeople("")).toEqual(DEFAULT_PERSON_QUERY);
+    expect(DEFAULT_PERSON_QUERY).toEqual({ view: "all", q: "", role: [], sort: [{ key: "name", dir: "asc" }], page: 1, pageSize: 25 });
+    expect(() => (DEFAULT_PERSON_QUERY.role as string[]).push("witness")).toThrow();
+  });
+
+  it("round-trips every field", () => {
+    const query: PersonQuery = {
+      view: "parties",
+      q: "O'Brien & Co, (NY)",
+      role: ["opposing_counsel", "adverse_party"],
+      sort: [
+        { key: "client", dir: "asc" },
+        { key: "last_activity", dir: "desc" },
+      ],
+      page: 4,
+      pageSize: 100,
+    };
+    expect(parsePeople(personQueryToParams(query).toString())).toEqual(query);
+  });
+
+  it("falls back to the default for views, roles, sorts, pages and sizes it can't use", () => {
+    expect(parsePeople("view=leads").view).toBe("all");
+    expect(parsePeople("view=individuals").view).toBe("individuals");
+    expect(parsePeople("role=attorney&role=witness&role=witness&role=primary_contact").role).toEqual(["witness", "primary_contact"]);
+    expect(parsePeople("sort=status,-client,created").sort).toEqual([
+      { key: "client", dir: "desc" },
+      { key: "created", dir: "asc" },
+    ]);
+    expect(parsePeople("sort=matters").sort).toEqual(DEFAULT_PERSON_QUERY.sort);
+    for (const page of ["abc", "0", "-2", "2.5", ""]) expect(parsePeople(`page=${page}`).page).toBe(1);
+    expect(parsePeople("pageSize=30").pageSize).toBe(25);
+    expect(parsePeople("q=%20%20jordan%20").q).toBe("jordan");
   });
 });

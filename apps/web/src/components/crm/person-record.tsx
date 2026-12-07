@@ -13,10 +13,10 @@ import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
 import { Avatar, Monogram, TabPanel, Tabs } from "../ui";
 import { DateCell } from "./cells";
-import { useClientListHref } from "./list-memory";
+import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
-import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks } from "./record-parts";
+import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
 import { QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
@@ -26,7 +26,8 @@ import { TimelineSubject } from "./timeline";
 /*
  * A person's record, as HubSpot's contact record: who they are, how to reach them and their
  * properties on the left; what's due and what happened with them in the middle; the client they're
- * a contact at and the matters they're a party on at the right. Delete goes back to their client.
+ * a contact at and the matters they're a party on at the right. Delete goes back to their client, or
+ * to People for someone at none.
  * Someone who is a party on a matter is kept for conflict checks, so Delete says so instead.
  */
 
@@ -34,13 +35,6 @@ type PersonTab = "overview" | "activities";
 
 /** A person's properties pick no one and no practice: their choices are empty. */
 const NO_CHOICES: PropertyChoices = { attorneys: [], practices: [] };
-
-/** "General counsel at Acme Corp", "Partner at Brooks Mercer LLP", or whichever half is on file. */
-function workLine(person: PersonDetail, clientName: string | null): string | null {
-  const where = clientName ?? person.company;
-  if (person.title && where) return `${person.title} at ${where}`;
-  return person.title ?? where;
-}
 
 export function PersonRecordView({
   record,
@@ -114,11 +108,10 @@ export function PersonRecordView({
 /* ───────────────────────────── left: who they are ───────────────────────────── */
 
 function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRecord; taskContext: TaskContext; readOnly: boolean; onSaved: () => void }) {
-  const listHref = useClientListHref();
+  const peopleHref = useListHref("people");
   const log = useActivityActions()?.log;
   const tasks = useTaskActions();
   const { person, client, matters } = record;
-  const line = workLine(person, client?.name ?? null);
   // Each matter once, however many roles they have on it.
   const partyOn = new Set(matters.map((m) => m.id)).size;
 
@@ -126,8 +119,8 @@ function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRe
     <header className="border-b border-line px-4 pt-4 pb-4">
       {/* The tab says whose record this is; a saved name renames it as the record reads again. */}
       <title>{tabTitle(person.name)}</title>
-      {/* In the top bar: the client they work for, one click away. */}
-      <RecordCrumbs between={client ? [{ href: `/clients/${client.id}`, label: client.name }] : []} current={person.name} />
+      {/* In the top bar: back to People as it was. Their client is one click away under their name. */}
+      <RecordCrumbs between={[{ href: peopleHref, label: "People" }]} current={person.name} />
 
       {/* As HubSpot's record: Follow, Copy link and Delete, above who they are. */}
       {readOnly ? null : (
@@ -137,7 +130,7 @@ function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRe
             name={person.name}
             following={record.following}
             kept={partyOn ? { reason: "is_party", count: partyOn } : null}
-            leaveTo={client ? `/clients/${client.id}` : listHref}
+            leaveTo={client && !client.deleted ? `/clients/${client.id}` : peopleHref}
             onChanged={onSaved}
           />
         </div>
@@ -147,7 +140,7 @@ function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRe
         <Avatar name={person.name} size="xl" className="size-12! text-base!" />
         <div className="min-w-0 flex-1 pt-0.5">
           <h1 className="text-xl leading-tight font-semibold break-words text-ink">{person.name}</h1>
-          {line ? <p className="mt-1 text-sm break-words text-muted">{line}</p> : null}
+          <WorkLine title={person.title} client={client} company={person.company} className="mt-1" />
         </div>
       </div>
 

@@ -13,7 +13,9 @@ export type ClientView = "all" | "mine" | "leads" | "attention";
 
 export type ClientSortKey = "name" | "attorney" | "status" | "matters" | "last_activity" | "created";
 export type SortDir = "asc" | "desc";
-export type ClientSort = { key: ClientSortKey; dir: SortDir };
+/** One column an index sorts by, and which way. */
+export type SortSpec<K extends string = string> = { key: K; dir: SortDir };
+export type ClientSort = SortSpec<ClientSortKey>;
 
 /** Last activity: within 7 or 30 days, more than 30 or 90 days ago, or never. */
 export type ActivityWindow = "7d" | "30d" | "over30d" | "over90d" | "never";
@@ -91,17 +93,18 @@ function many<T extends string>(params: URLSearchParams, name: string, keep: (va
   return out;
 }
 
-function parseSort(params: URLSearchParams): ClientSort[] {
-  const sort: ClientSort[] = [];
+/** The URL's sort, as keys this index knows ("-" first means descending), or its default. */
+function parseSort<K extends string>(params: URLSearchParams, keys: readonly K[], fallback: readonly SortSpec<K>[]): SortSpec<K>[] {
+  const sort: SortSpec<K>[] = [];
   for (const part of params.getAll("sort").join(",").split(",")) {
     const token = part.trim();
     const desc = token.startsWith("-");
-    const key = oneOf(CLIENT_SORT_KEYS, desc ? token.slice(1) : token);
+    const key = oneOf(keys, desc ? token.slice(1) : token);
     if (!key || sort.some((s) => s.key === key)) continue;
     sort.push({ key, dir: desc ? "desc" : "asc" });
     if (sort.length === MAX_SORT_KEYS) break;
   }
-  return sort.length ? sort : DEFAULT_CLIENT_QUERY.sort.map((s) => ({ ...s }));
+  return sort.length ? sort : fallback.map((s) => ({ ...s }));
 }
 
 function parsePage(value: string | null): number {
@@ -111,7 +114,6 @@ function parsePage(value: string | null): number {
 }
 
 export function parseClientQuery(params: URLSearchParams): ClientQuery {
-  const pageSize = Number(params.get("pageSize"));
   return {
     view: oneOf(CLIENT_VIEWS, params.get("view")) ?? "all",
     q: normalizeSearch(params.get("q") ?? ""),
@@ -119,13 +121,18 @@ export function parseClientQuery(params: URLSearchParams): ClientQuery {
     status: many(params, "status", (v) => oneOf(CLIENT_STATUSES, v)),
     practice: many(params, "practice", (v) => v.trim().slice(0, MAX_PRACTICE) || null),
     activity: oneOf(ACTIVITY_WINDOWS, params.get("activity")),
-    sort: parseSort(params),
+    sort: parseSort(params, CLIENT_SORT_KEYS, DEFAULT_CLIENT_QUERY.sort),
     page: parsePage(params.get("page")),
-    pageSize: (PAGE_SIZES as readonly number[]).includes(pageSize) ? (pageSize as PageSize) : 25,
+    pageSize: parsePageSize(params.get("pageSize")),
   };
 }
 
-const sortParam = (sort: ClientSort[]) => sort.map((s) => (s.dir === "desc" ? `-${s.key}` : s.key)).join(",");
+function parsePageSize(value: string | null): PageSize {
+  const size = Number(value);
+  return (PAGE_SIZES as readonly number[]).includes(size) ? (size as PageSize) : 25;
+}
+
+const sortParam = (sort: readonly SortSpec[]) => sort.map((s) => (s.dir === "desc" ? `-${s.key}` : s.key)).join(",");
 
 export function clientQueryToParams(query: ClientQuery): URLSearchParams {
   const params = new URLSearchParams();
@@ -137,6 +144,86 @@ export function clientQueryToParams(query: ClientQuery): URLSearchParams {
   if (query.activity) params.set("activity", query.activity);
   const sort = sortParam(query.sort);
   if (sort && sort !== sortParam(DEFAULT_CLIENT_QUERY.sort)) params.set("sort", sort);
+  if (query.page > 1) params.set("page", String(query.page));
+  if (query.pageSize !== 25) params.set("pageSize", String(query.pageSize));
+  return params;
+}
+
+/*
+ * The People index lives in its URL the same way: a view, a search, a role filter, a sort and a page.
+ */
+
+/** Everyone; contacts at a client; individual clients; or the parties and counsel on the firm's matters. */
+export type PersonView = "all" | "contacts" | "individuals" | "parties";
+export type PersonSortKey = "name" | "client" | "last_activity" | "created";
+
+/** A role someone has at a client (contact roles), or on a matter (party roles). Both narrow People. */
+export type PersonRole =
+  | "primary_contact"
+  | "billing_contact"
+  | "decision_maker"
+  | "adverse_party"
+  | "opposing_counsel"
+  | "co_counsel"
+  | "related_party"
+  | "witness"
+  | "expert"
+  | "referral_source";
+
+export interface PersonQuery {
+  view: PersonView;
+  q: string;
+  /** Someone with any of these roles, at a client or on a matter. */
+  role: PersonRole[];
+  /** One or two keys; the second breaks ties in the first. */
+  sort: SortSpec<PersonSortKey>[];
+  page: number;
+  pageSize: PageSize;
+}
+
+export const PERSON_VIEWS: readonly PersonView[] = ["all", "contacts", "individuals", "parties"];
+export const PERSON_SORT_KEYS: readonly PersonSortKey[] = ["name", "client", "last_activity", "created"];
+/** In the order the Role filter lists them: roles at a client, then roles on a matter. */
+export const PERSON_ROLES: readonly PersonRole[] = [
+  "primary_contact",
+  "billing_contact",
+  "decision_maker",
+  "adverse_party",
+  "opposing_counsel",
+  "co_counsel",
+  "related_party",
+  "witness",
+  "expert",
+  "referral_source",
+];
+
+export const DEFAULT_PERSON_QUERY: PersonQuery = frozen<PersonQuery>({
+  view: "all",
+  q: "",
+  role: [],
+  sort: [{ key: "name", dir: "asc" }],
+  page: 1,
+  pageSize: 25,
+});
+
+export function parsePersonQuery(params: URLSearchParams): PersonQuery {
+  return {
+    view: oneOf(PERSON_VIEWS, params.get("view")) ?? "all",
+    q: normalizeSearch(params.get("q") ?? ""),
+    role: many(params, "role", (v) => oneOf(PERSON_ROLES, v)),
+    sort: parseSort(params, PERSON_SORT_KEYS, DEFAULT_PERSON_QUERY.sort),
+    page: parsePage(params.get("page")),
+    pageSize: parsePageSize(params.get("pageSize")),
+  };
+}
+
+export function personQueryToParams(query: PersonQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.view !== "all") params.set("view", query.view);
+  if (query.q.trim()) params.set("q", query.q.trim());
+  for (const role of query.role) params.append("role", role);
+  const sort = sortParam(query.sort);
+  if (sort && sort !== sortParam(DEFAULT_PERSON_QUERY.sort)) params.set("sort", sort);
   if (query.page > 1) params.set("page", String(query.page));
   if (query.pageSize !== 25) params.set("pageSize", String(query.pageSize));
   return params;

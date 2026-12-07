@@ -1,12 +1,16 @@
 "use client";
 
 import { clsx } from "clsx";
-import { BookOpen, Briefcase, Building2, FileText, ListChecks, Mail, Signature, X, type LucideIcon } from "lucide-react";
+import { BookOpen, Briefcase, Building2, FileText, ListChecks, Mail, Signature, User, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
+import type { RefKind } from "@/lib/sample-data";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
 import { DocumentView, RecordView, SendView, SourcesView, StepsView } from "./preview-views";
 import { useShell, type PreviewTab } from "./shell-context";
+
+/** A record's tab says what kind of record it is; files and the rest share the document icon. */
+const RECORD_ICON: Partial<Record<RefKind, LucideIcon>> = { client: Building2, person: User, matter: Briefcase, email: Mail };
 
 const MIN = 380;
 const DEFAULT_SHARE = 0.44;
@@ -56,7 +60,7 @@ export function PreviewPanel() {
   }
   if (preview.tab === "send") tabs.push({ id: "send", label: "Send for signature", Icon: Signature, closable: true });
   if (preview.record) {
-    const Icon = preview.record.kind === "client" ? Building2 : preview.record.kind === "matter" ? Briefcase : preview.record.kind === "email" ? Mail : FileText;
+    const Icon = RECORD_ICON[preview.record.kind] ?? FileText;
     tabs.push({ id: "record", label: preview.record.label, Icon, closable: true });
   }
   const current = tabs.find((t) => t.id === preview.tab) ?? tabs[0];

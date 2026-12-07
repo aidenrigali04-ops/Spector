@@ -3,34 +3,45 @@
 import { useSyncExternalStore } from "react";
 
 /*
- * The clients list as it was last seen, filters and all, so "Clients" at the top of a record goes
- * back to that list rather than to a fresh one. Kept for this tab only.
+ * Each index as it was last seen, filters and all, so "Clients" or "People" at the top of a record
+ * goes back to that list rather than to a fresh one. Kept for this tab only.
  */
 
-const KEY = "specter:clients:list";
-const LIST = /^\/clients(\?[^#]*)?$/;
-const FRESH = "/clients";
+export type ListName = "clients" | "people";
 
-export function rememberClientList(href: string): void {
+const LISTS: Record<ListName, { key: string; pattern: RegExp; fresh: string }> = {
+  clients: { key: "specter:clients:list", pattern: /^\/clients(\?[^#]*)?$/, fresh: "/clients" },
+  people: { key: "specter:people:list", pattern: /^\/clients\/people(\?[^#]*)?$/, fresh: "/clients/people" },
+};
+
+export function rememberList(list: ListName, href: string): void {
   try {
-    sessionStorage.setItem(KEY, href);
+    sessionStorage.setItem(LISTS[list].key, href);
   } catch {
     // Storage can be off (private windows, policies); the way back is then the fresh list.
   }
 }
 
-function read(): string {
+function read(list: ListName): string {
+  const { key, pattern, fresh } = LISTS[list];
   try {
-    const href = sessionStorage.getItem(KEY);
-    return href && LIST.test(href) ? href : FRESH;
+    const href = sessionStorage.getItem(key);
+    return href && pattern.test(href) ? href : fresh;
   } catch {
-    return FRESH;
+    return fresh;
   }
 }
 
 const subscribe = () => () => {};
 
-/** Where "Clients" leads from a record: the list as it was, or the fresh list on the server and first visits. */
-export function useClientListHref(): string {
-  return useSyncExternalStore(subscribe, read, () => FRESH);
+/** Where a list's name leads from a record: the list as it was, or the fresh list on the server and first visits. */
+export function useListHref(list: ListName): string {
+  return useSyncExternalStore(
+    subscribe,
+    () => read(list),
+    () => LISTS[list].fresh,
+  );
 }
+
+export const rememberClientList = (href: string) => rememberList("clients", href);
+export const useClientListHref = () => useListHref("clients");

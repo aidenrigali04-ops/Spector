@@ -6,7 +6,7 @@
  * When the database arrives, these shapes move to `@specter/core` and the data to seed files.
  */
 
-export type RefKind = "client" | "matter" | "file" | "email" | "template" | "action";
+export type RefKind = "client" | "person" | "matter" | "file" | "email" | "template" | "action";
 
 /** Something the lawyer put in context: a chip in the composer, or a mention in a message. */
 export interface ContextRef {

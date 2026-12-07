@@ -31,7 +31,10 @@ const CALLED = "Larkhill Ceramics";
 const LEFT = "Wrenfield Optics";
 const OWNER = "Dockside Chandlery";
 const RESTORED = "Quillon Bindery";
-const PEOPLE: [string, string][] = [["Bram", "Okafor"]];
+const PEOPLE: [string, string][] = [
+  ["Bram", "Okafor"],
+  ["Odile", "Fenwick"],
+];
 
 const toasts = (page: Page) => page.getByRole("status", { name: "Notifications" });
 const actions = (page: Page) => page.getByRole("button", { name: "Actions", exact: true });
@@ -70,9 +73,11 @@ test.describe("a person's record, as Rachel Lee", () => {
     await expect(page).toHaveTitle("Jordan Park · Specter");
     await expect(page.getByText("General counsel at Acme Corp", { exact: true })).toBeVisible();
 
-    // The way back is to the client they work for.
+    // The way back is to People; the client they work for is one click away under their name.
     const crumbs = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(crumbs.getByRole("link", { name: "Acme Corp" })).toHaveAttribute("href", `/clients/${acme}`);
+    await expect(crumbs.getByRole("link")).toHaveText(["Clients", "People"]);
+    await expect(crumbs.getByRole("link", { name: "People" })).toHaveAttribute("href", "/clients/people");
+    await expect(page.getByText("General counsel at Acme Corp", { exact: true }).getByRole("link", { name: "Acme Corp" })).toHaveAttribute("href", `/clients/${acme}`);
 
     // Reaching them: email and phone, each with copy.
     await expect(page.getByRole("link", { name: "jordan.park@acme.example" })).toHaveAttribute("href", "mailto:jordan.park@acme.example");
@@ -195,6 +200,21 @@ test.describe("a person's record, as Rachel Lee", () => {
     await expect(toasts(page).getByText("Ilse Varga restored")).toBeVisible();
     await expect(card(page, "People").getByRole("link", { name: "Ilse Varga" })).toBeVisible();
     expect((await personRow(id)).deleted_at).toBeNull();
+  });
+
+  test("deleting someone at no client goes back to People as it was", async ({ page }) => {
+    const id = await addPerson(null, "Odile", "Fenwick");
+    await page.goto("/clients/people?q=odile+fenwick");
+    await page.getByRole("table", { name: "People" }).getByRole("link", { name: "Odile Fenwick", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/clients/people/${id}$`));
+    await expectHydrated(actions(page));
+    await actions(page).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+
+    await expect(page).toHaveURL(/\/clients\/people\?q=odile\+fenwick$/);
+    await expect(toasts(page).getByText("Odile Fenwick deleted")).toBeVisible();
+    await expect(page.getByRole("table", { name: "People" }).getByText("No people match")).toBeVisible();
+    expect((await personRow(id)).deleted_at).not.toBeNull();
   });
 
   test("a party on a matter can't be deleted, and the dialog says why", async ({ page }) => {

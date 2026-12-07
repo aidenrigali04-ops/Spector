@@ -3,6 +3,7 @@
 import { calendarDate, dueLabel, type ClientStatus } from "@specter/core";
 import { clsx } from "clsx";
 import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { ContactRole, MatterStatus, TaskItem, TimelineItem } from "@/server/crm/client-record";
 import type { PartyRole } from "@/server/crm/conflicts";
@@ -175,6 +176,46 @@ export function UpcomingTask({
 }
 
 /** A client's or a person's website, email and phone, each a link with a copy button; nothing when none is on file. */
+/**
+ * Where someone works, under their name: "General counsel at Acme Corp", with the client a link to
+ * its record; or whichever half is on file. Someone at no client shows the company they wrote down.
+ */
+export function WorkLine({
+  title,
+  client,
+  company,
+  linked = true,
+  className,
+}: {
+  title: string | null;
+  /** Their live client; a deleted one reads as plain text. */
+  client: { id: string; name: string; deleted?: boolean } | null;
+  company: string | null;
+  /** False where the client is linked close by already, as in the preview's Client field. */
+  linked?: boolean;
+  className?: string;
+}) {
+  const where = client ? (
+    client.deleted || !linked ? (
+      client.name
+    ) : (
+      <Link href={`/clients/${client.id}`} className="rounded-sm text-ink hover:text-cta-ink hover:underline hover:underline-offset-2">
+        {client.name}
+      </Link>
+    )
+  ) : (
+    company
+  );
+  if (!title && !where) return null;
+  return (
+    <p className={clsx("text-sm break-words text-muted", className)}>
+      {title}
+      {title && where ? " at " : null}
+      {where}
+    </p>
+  );
+}
+
 export function ContactLines({
   domain,
   email,

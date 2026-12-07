@@ -16,6 +16,7 @@ import {
   type Source,
 } from "@/lib/sample-data";
 import { ClientPreview } from "../crm/client-preview";
+import { PersonPreview } from "../crm/person-preview";
 import { Avatar, Button, IconButton, Monogram } from "../ui";
 import { useShell } from "./shell-context";
 
@@ -355,6 +356,7 @@ const STORED = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function RecordView({ record }: { record: ContextRef }) {
   const { preview } = useShell();
   if (record.kind === "client") return STORED.test(record.id) ? <ClientPreview id={record.id} nonce={preview.nonce} /> : <ClientRecord id={record.id} />;
+  if (record.kind === "person") return <PersonPreview id={record.id} nonce={preview.nonce} />;
   if (record.kind === "matter") return <MatterRecord id={record.id} />;
   return <FileRecord record={record} />;
 }

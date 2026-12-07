@@ -1,16 +1,11 @@
 "use client";
 
-import { toggleSort, type SortDir } from "@specter/core";
+import { toggleSort, type SortDir, type SortSpec } from "@specter/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Checkbox, Skeleton } from "../ui";
-
-export interface SortSpec<K extends string = string> {
-  key: K;
-  dir: SortDir;
-}
 
 export interface IndexColumn<R> {
   key: string;
