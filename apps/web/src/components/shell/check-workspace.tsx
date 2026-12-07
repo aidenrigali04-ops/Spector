@@ -7,10 +7,12 @@ import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui/button";
 import { Composer } from "@/components/composer/composer";
+import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
 import type { CheckInput } from "@/lib/check-session";
 import type { ChatAsk } from "@/lib/composer-state";
 import { handOff, startChat, type HandOff } from "@/lib/use-chat";
+import { reportText } from "@/lib/report";
 import { runStatusText } from "@/lib/run-ui";
 import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
@@ -161,6 +163,18 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                 ) : null
               }
             />
+            {settled ? (
+              <ReportRow
+                checkId={run.id}
+                reportOn={nav?.history === true}
+                text={reportText(session.view, {
+                  documentName: run.name,
+                  mode: session.view.mode ?? run.mode,
+                  state: session.view.status === "stopped" ? "stopped" : session.phase === "done" ? "finished" : "not_finished",
+                  checkedAt: session.events.at(-1)?.at ?? null,
+                })}
+              />
+            ) : null}
             {chatOn && currentDocument ? (
               <div>
                 <Button variant="ghost" size="sm" onClick={() => void openChat({ document: currentDocument })}>

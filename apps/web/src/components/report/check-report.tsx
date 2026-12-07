@@ -1,0 +1,98 @@
+import { ResultBadge } from "@/components/results/result-badge";
+import { resultStatus } from "@/components/results/results";
+import { Button } from "@/components/ui/button";
+import {
+  REPORT_FIXTURE_COPY,
+  REPORT_NOT_READY_COPY,
+  reportBottomLine,
+  reportChecks,
+  reportMetaLine,
+  reportView,
+  type ReportMeta,
+} from "@/lib/report";
+import { NOT_A_CITATOR, decidingReason, type RunView } from "@spector/core";
+import { ArrowLeft } from "lucide-react";
+import Link from "next/link";
+import { PrintButton } from "./print-button";
+
+/**
+ * The printable report, standalone (no sidebar): the document's name and what was run, the bottom line,
+ * every citation in document order with its checks, and the citator statement twice (top and end).
+ * The links to go back and to print are left out of print.
+ */
+export function CheckReport({ view, meta, checkId, fixtureMode }: { view: RunView; meta: ReportMeta; checkId: string; fixtureMode: boolean }) {
+  const running = meta.state === "running";
+  const shown = reportView(view, meta.state);
+  const bottomLine = reportBottomLine(view, meta);
+
+  return (
+    <main className="mx-auto flex w-full max-w-[720px] flex-col gap-8 px-4 py-8 sm:px-6 sm:py-12 print:max-w-none print:px-0 print:py-0">
+      <nav aria-label="Report actions" className="-mx-3 flex flex-wrap items-center gap-2 print:hidden">
+        <Button asChild variant="ghost" size="sm">
+          <Link href={`/checks/${encodeURIComponent(checkId)}`}>
+            <ArrowLeft aria-hidden />
+            Back to the check
+          </Link>
+        </Button>
+        {running ? null : <PrintButton />}
+      </nav>
+
+      <header className="flex flex-col gap-1">
+        <h1 className="text-title font-medium tracking-headline break-words">{meta.documentName}</h1>
+        <p className="text-small text-muted-foreground">{reportMetaLine(meta)}</p>
+      </header>
+
+      {fixtureMode ? <p className="text-small text-muted-foreground">{REPORT_FIXTURE_COPY}</p> : null}
+
+      {running ? (
+        <p className="text-body">{REPORT_NOT_READY_COPY}</p>
+      ) : (
+        <>
+          <section aria-label="Bottom line" className="flex flex-col gap-2">
+            {bottomLine ? <p className="text-title font-medium tracking-headline">{bottomLine}</p> : null}
+            <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p>
+          </section>
+
+          {shown.citations.length > 0 ? (
+            <ol aria-label="Citations" className="flex flex-col divide-y divide-border">
+              {shown.citations.map((c, i) => {
+                const status = resultStatus(c, true);
+                const reason = decidingReason(c);
+                const checks = reportChecks(c);
+                return (
+                  <li key={c.id} className="flex flex-col gap-3 break-inside-avoid py-4 first:pt-0">
+                    <div className="flex flex-col gap-2">
+                      <p className="text-body font-medium break-words">
+                        <span className="text-muted-foreground">{i + 1}. </span>
+                        {c.rawText}
+                      </p>
+                      <div>
+                        <ResultBadge status={status} withNote />
+                      </div>
+                      {reason ? <p className="text-small text-muted-foreground">{reason}</p> : null}
+                    </div>
+                    {checks.length > 0 ? (
+                      <ul className="flex flex-col gap-1">
+                        {checks.map((check) => (
+                          <li key={check.kind} className="text-small">
+                            <span className="font-medium">{check.label}</span>
+                            <span className="text-muted-foreground">
+                              {": "}
+                              {check.word}. {check.reason}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          ) : null}
+
+          <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p>
+        </>
+      )}
+    </main>
+  );
+}
