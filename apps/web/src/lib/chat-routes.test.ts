@@ -17,7 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // Recorded sources and a stand-in verify service: never a paid call, never the network, never port 8787.
 import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
 
 // The signed-in member, and the local firm database on a fresh folder (the real migrations and seed).
 let member: MemberRow | null = null;

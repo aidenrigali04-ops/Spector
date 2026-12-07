@@ -44,8 +44,28 @@ export {
   buildChatContext,
   CONTEXT_CHECKS_MAX,
   CONTEXT_HISTORY_TURNS,
+  CONTEXT_MEMORIES_MAX,
+  saveSummary,
+  SUMMARIZE_AFTER_CHARS,
+  summaryDue,
   type ConversationContext,
+  type SummaryDue,
 } from "./repo/chat-context";
+export {
+  addMemory,
+  DEFAULT_PREFERENCES,
+  deleteMemory,
+  getPreferences,
+  JURISDICTION_MAX,
+  listMemories,
+  MEMORY_TEXT_MAX,
+  setPreferences,
+  type AnswerLength,
+  type CitationStyle,
+  type MemoryChange,
+  type MemoryRow,
+  type Preferences,
+} from "./repo/memory";
 export {
   addFact,
   deleteFact,

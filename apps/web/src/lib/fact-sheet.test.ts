@@ -13,7 +13,7 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
  * Ridgeway: its id answers her exactly like a missing one.
  */
 
-vi.mock("next/server", () => ({ connection: async () => undefined }));
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
   notFound: () => {

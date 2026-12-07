@@ -8,3 +8,4 @@ export * from "./fixture";
 export * from "./check-answer";
 export * from "./converse";
 export * from "./propose-facts";
+export { SUMMARY_MAX, SUMMARY_PROMPT_VERSION, summarizeTurns } from "./summarize";

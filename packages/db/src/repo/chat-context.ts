@@ -2,6 +2,7 @@ import type { Actor } from "./errors";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { AssistantMessageContent, MessageContent, UserMessageContent } from "./conversations";
+import { memoriesIn, preferencesIn } from "./memory";
 
 /**
  * What a conversation turn may draw on: the same shape as `ConversationContext` in `@spector/brain`
@@ -24,6 +25,15 @@ export interface ConversationContext {
 export const CONTEXT_HISTORY_TURNS = 6;
 /** Filed checks given to the model, newest filed first. */
 export const CONTEXT_CHECKS_MAX = 20;
+/** Remembered items given to the model: the newest, each at most 500 characters (the database's limit). */
+export const CONTEXT_MEMORIES_MAX = 20;
+/** Once the stored turns not yet summarized pass this many characters, all but the last six are summarized. */
+export const SUMMARIZE_AFTER_CHARS = 24_000;
+
+/** Not a turn: an error reply, and a `/remember` with its reply (never sent to the model). */
+const TURN_FILTER = `role in ('user', 'assistant')
+       and not (role = 'assistant' and content->>'kind' = 'error')
+       and coalesce(content->>'slash', '') <> 'remember'`;
 
 /**
  * The context for the next turn of a conversation, or null when the member can't read it (the same answer
@@ -46,14 +56,17 @@ export async function buildChatContext(
     ).rows[0];
     if (!conv) return null;
     const facts = await matterFacts(q, conv.matterId);
+    const prefs = await preferencesIn(q, m);
+    const memories = await memoriesIn(q, m, { matterId: conv.matterId, limit: CONTEXT_MEMORIES_MAX });
     return {
       documents: documents.map((d) => ({ name: d.name, text: d.text })),
       matterId: conv.matterId,
       facts: facts.map(({ id, label, value }) => ({ id, label, value })),
       checks: await filedChecks(q, conv.matterId),
-      jurisdiction: jurisdictionOf(facts),
-      preferences: await preferencesNotBuiltYet(q),
-      memories: await memoriesNotBuiltYet(q),
+      jurisdiction: jurisdictionOf(facts) ?? prefs.defaultJurisdiction,
+      preferences: { answerLength: prefs.answerLength, citationStyle: prefs.citationStyle },
+      // Oldest first, as the member said them.
+      memories: memories.map((x) => x.text).reverse(),
       history: { summary: conv.summary, turns: await lastTurns(q, conversationId) },
     };
   });
@@ -83,38 +96,82 @@ async function matterFacts(q: Queryable, matterId: string | null): Promise<{ id:
   return r.rows;
 }
 
-/**
- * The matter's jurisdiction: its most recently added jurisdiction fact. Null without one
- * (C6 adds the member's default).
- */
+/** The matter's jurisdiction: its most recently added jurisdiction fact. Null without one (the member's default is used). */
 function jurisdictionOf(facts: { kind: string; value: string }[]): string | null {
   return facts.filter((f) => f.kind === "jurisdiction").at(-1)?.value ?? null;
-}
-
-/** The member's answer preferences. The defaults until Task C6 stores them. */
-async function preferencesNotBuiltYet(_q: Queryable): Promise<ConversationContext["preferences"]> {
-  return { answerLength: "standard", citationStyle: "bluebook" };
-}
-
-/** What the member asked Spector to remember. Empty until Task C6 stores it. */
-async function memoriesNotBuiltYet(_q: Queryable): Promise<string[]> {
-  return [];
 }
 
 /** The last six turns, oldest first, as text. Error replies are not turns. */
 async function lastTurns(q: Queryable, conversationId: string): Promise<ConversationContext["history"]["turns"]> {
   const r = await q.query<{ role: "user" | "assistant"; content: MessageContent }>(
     `select role::text as role, content from public.messages
-     where conversation_id = $1 and role in ('user', 'assistant')
-       and not (role = 'assistant' and content->>'kind' = 'error')
+     where conversation_id = $1 and ${TURN_FILTER}
      order by created_at desc, id desc
      limit $2`,
     [conversationId, CONTEXT_HISTORY_TURNS],
   );
   return r.rows
     .reverse()
-    .map((row) => ({ role: row.role, text: row.role === "user" ? (row.content as UserMessageContent).text : assistantText(row.content as AssistantMessageContent) }))
+    .map(turnOf)
     .filter((t) => t.text !== "");
+}
+
+const turnOf = (row: { role: "user" | "assistant"; content: MessageContent }) => ({
+  role: row.role,
+  text: row.role === "user" ? (row.content as UserMessageContent).text : assistantText(row.content as AssistantMessageContent),
+});
+
+/** Turns to fold into a conversation's summary: the summary so far, the turns, and the last one's time. */
+export interface SummaryDue {
+  previous: string | null;
+  turns: { role: "user" | "assistant"; text: string }[];
+  /** The last summarized message's time, as the database wrote it; pass it back to `saveSummary`. */
+  through: string;
+  /** The summary_through this was read at, so two writers never both save. */
+  readAt: string | null;
+}
+
+/**
+ * The turns to summarize, or null when none are due: once the stored turns after `summary_through` pass
+ * SUMMARIZE_AFTER_CHARS characters, all but the last six. Null too when the member can't read the chat.
+ */
+export async function summaryDue(db: SpectorDb, m: Actor, conversationId: string): Promise<SummaryDue | null> {
+  if (!isUuid(conversationId)) return null;
+  return db.asMember(m.userId, async (q) => {
+    const conv = (
+      await q.query<{ summary: string | null; through: string | null }>(
+        `select summary, summary_through::text as through from public.conversations where id = $1 and workspace_id = $2`,
+        [conversationId, m.firmId],
+      )
+    ).rows[0];
+    if (!conv) return null;
+    const rows = (
+      await q.query<{ role: "user" | "assistant"; content: MessageContent; at: string }>(
+        `select role::text as role, content, created_at::text as at from public.messages
+         where conversation_id = $1 and ${TURN_FILTER} and ($2::timestamptz is null or created_at > $2::timestamptz)
+         order by created_at, id`,
+        [conversationId, conv.through],
+      )
+    ).rows;
+    const turns = rows.map((r) => ({ ...turnOf(r), at: r.at })).filter((t) => t.text !== "");
+    const chars = turns.reduce((n, t) => n + t.text.length, 0);
+    if (chars <= SUMMARIZE_AFTER_CHARS || turns.length <= CONTEXT_HISTORY_TURNS) return null;
+    const older = turns.slice(0, -CONTEXT_HISTORY_TURNS);
+    return { previous: conv.summary, turns: older.map(({ role, text }) => ({ role, text })), through: older.at(-1)!.at, readAt: conv.through };
+  });
+}
+
+/** Saves a summary made from `summaryDue`. False when the chat is gone, unreadable or summarized meanwhile. */
+export async function saveSummary(db: SpectorDb, m: Actor, conversationId: string, due: SummaryDue, summary: string): Promise<boolean> {
+  if (!isUuid(conversationId) || summary.trim() === "") return false;
+  const r = await db.asMember(m.userId, (q) =>
+    q.query(
+      `update public.conversations set summary = $3, summary_through = $4::timestamptz
+       where id = $1 and workspace_id = $2 and summary_through is not distinct from $5::timestamptz`,
+      [conversationId, m.firmId, summary.trim(), due.through, due.readAt],
+    ),
+  );
+  return (r.affectedRows ?? 0) > 0;
 }
 
 /** An assistant reply as plain text: the bottom line, the reasons, the next step; or the question asked back. */

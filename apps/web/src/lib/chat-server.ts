@@ -4,13 +4,27 @@ import {
   chatModelFromEnv,
   converse,
   publicErrorMessage,
+  summarizeTurns,
   VerifyRejectedError,
   type CiteCheckDeps,
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
-import { addMessage, buildChatContext, getConversation, settleAnswer, type Actor, type ConversationContext, type SpectorDb } from "@spector/db";
+import {
+  addMemory,
+  addMessage,
+  buildChatContext,
+  getConversation,
+  MEMORY_TEXT_MAX,
+  saveSummary,
+  settleAnswer,
+  summaryDue,
+  type Actor,
+  type ConversationContext,
+  type SpectorDb,
+} from "@spector/db";
 import { z } from "zod";
+import { REMEMBER_EMPTY_COPY, REMEMBER_TOO_LONG_COPY, REMEMBERED_COPY } from "./answer-settings-copy";
 import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
 import { localDbOn } from "./local-db";
@@ -205,11 +219,52 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 /** The answer's check results, stored with it so a reload shows the same statuses. */
 type CheckResult = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
 
+/** The text after `/remember`, when the turn is one: sent with `slash: "remember"`, or typed as `/remember …`. */
+export function rememberText(turn: Pick<Turn, "text" | "slash">): string | null {
+  const typed = /^\/remember(?=\s|$)/i.exec(turn.text.trimStart());
+  if (turn.slash !== "remember" && !typed) return null;
+  return (typed ? turn.text.trimStart().slice(typed[0].length) : turn.text).trim();
+}
+
+/**
+ * `/remember <text>`: stores the command, saves the item (to the chat's matter in a matter chat, else to all
+ * the member's chats; Choice 9) and replies with the fixed copy. Never sent to the model; the command and
+ * its reply are marked `slash: "remember"` so they never become history turns.
+ */
+async function* rememberTurn(db: SpectorDb, member: Actor, conversationId: string, turn: Turn, text: string, matterId: string | null): AsyncGenerator<ChatEvent> {
+  await addMessage(db, member, conversationId, "user", { text: turn.text, slash: "remember", mode: turn.mode, document: null });
+  let reply = REMEMBERED_COPY;
+  if (text === "") reply = REMEMBER_EMPTY_COPY;
+  else if (text.length > MEMORY_TEXT_MAX) reply = REMEMBER_TOO_LONG_COPY;
+  else if ((await addMemory(db, member, { text, matterId })) !== "ok") throw new Error("the item couldn't be saved");
+  const { id } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: reply, slash: "remember" });
+  yield { type: "clarify", question: reply };
+  yield { type: "final", messageId: id };
+}
+
+/**
+ * Folds a long chat's older turns into its summary, once they pass SUMMARIZE_AFTER_CHARS (all but the last
+ * six). Runs after the turn; any failure leaves the chat as it was and is logged without its detail.
+ */
+export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationId: string, model: StructuredModel): Promise<void> {
+  try {
+    const due = await summaryDue(db, member, conversationId);
+    if (!due) return;
+    const summary = await summarizeTurns(due.turns, model, { previous: due.previous });
+    await saveSummary(db, member, conversationId, due, summary);
+  } catch (err) {
+    console.error("Summarizing a chat failed", err instanceof Error ? err.name : "unknown");
+  }
+}
+
 /**
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
  * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ * A `/remember` is handled here and never reaches the model. After a finished turn, `background` is given
+ * the chat's summarizing (`summarizeIfDue`), so it never delays or breaks the answer; by default it runs
+ * unawaited.
  */
 export async function* runTurn(opts: {
   db: SpectorDb;
@@ -220,8 +275,20 @@ export async function* runTurn(opts: {
   model: StructuredModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
+  /** Runs work after the turn (the route passes next/server's `after`). */
+  background?: (task: () => Promise<void>) => void;
 }): AsyncGenerator<ChatEvent> {
   const { db, member, conversationId, turn, ctx } = opts;
+  const remember = rememberText(turn);
+  if (remember !== null) {
+    try {
+      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
+    } catch (err) {
+      if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
+    }
+    return;
+  }
+  let finished = false;
   let answerId: string | null = null;
   let replyId: string | null = null;
   const checked: CheckResult[] = [];
@@ -260,6 +327,7 @@ export async function* runTurn(opts: {
           return;
         case "final":
           if (answerId) await settleAnswer(db, member, answerId, checked);
+          finished = true;
           yield { type: "final", messageId: replyId ?? "none" };
           break;
         case "facts":
@@ -273,5 +341,11 @@ export async function* runTurn(opts: {
   } catch (err) {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
+  } finally {
+    if (finished) {
+      const task = () => summarizeIfDue(db, member, conversationId, opts.model);
+      if (opts.background) opts.background(task);
+      else void task();
+    }
   }
 }
