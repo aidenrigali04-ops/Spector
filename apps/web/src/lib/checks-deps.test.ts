@@ -11,7 +11,7 @@ vi.mock("workflow/api", () => ({
   }),
 }));
 
-const { citeCheckDeps, fixtureDelayMs } = await import("./checks-deps");
+const { citeCheckDeps, fixtureDelayMs, runStopped } = await import("./checks-deps");
 
 const ctx = { runId: "wrun_1", spectorModel: "auto", maxCitations: 10, treatmentWaitCapSeconds: 0, today: "2026-12-06" } as unknown as RunContext;
 const FIXTURE = { SPECTOR_FIXTURE_MODE: "true", SPECTOR_VERIFY_URL: "http://127.0.0.1:8787" };
@@ -58,10 +58,13 @@ describe("SPECTOR_FIXTURE_DELAY_MS", () => {
   });
 });
 
+/** The workflow's deps: `stopped` reads the run's status (steps.ts). */
+const workflowDeps = (c: RunContext, env: Record<string, string>) => citeCheckDeps(c, env, { stopped: runStopped(c.runId) });
+
 describe("a stopped check starts no new work", () => {
   it("deps.stopped is true once the run is cancelled, in fixture mode and live", async () => {
     for (const env of [FIXTURE, LIVE]) {
-      const deps = await citeCheckDeps(ctx, { ...env });
+      const deps = await workflowDeps(ctx, { ...env });
       statuses.set("wrun_1", "running");
       expect(await deps.stopped!()).toBe(false);
       statuses.set("wrun_1", "cancelled");
@@ -69,15 +72,20 @@ describe("a stopped check starts no new work", () => {
     }
   });
 
+  it("without the option (a chat turn) there is no stopped, so no run status is ever read", async () => {
+    const deps = await citeCheckDeps({ ...ctx, runId: "chat-1" } as RunContext, { ...FIXTURE });
+    expect(deps.stopped).toBeUndefined();
+  });
+
   it("is false for a finished run", async () => {
-    const deps = await citeCheckDeps(ctx, { ...FIXTURE });
+    const deps = await workflowDeps(ctx, { ...FIXTURE });
     statuses.set("wrun_1", "completed");
     expect(await deps.stopped!()).toBe(false);
   });
 
   it("a failed status read is not a stop at first, is logged once with the run id only, and three in a row fail closed", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const deps = await citeCheckDeps({ ...ctx, runId: "wrun_flaky" } as RunContext, { ...FIXTURE });
+    const deps = await workflowDeps({ ...ctx, runId: "wrun_flaky" } as RunContext, { ...FIXTURE });
     statuses.set("wrun_flaky", new Error("secret provider text anthropic"));
     expect(await deps.stopped!()).toBe(false);
     expect(await deps.stopped!()).toBe(false);
@@ -92,7 +100,7 @@ describe("a stopped check starts no new work", () => {
 
   it("one good read resets the count, so a flaky read that recovers never stops a check", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const deps = await citeCheckDeps({ ...ctx, runId: "wrun_blip" } as RunContext, { ...FIXTURE });
+    const deps = await workflowDeps({ ...ctx, runId: "wrun_blip" } as RunContext, { ...FIXTURE });
     for (let round = 0; round < 3; round++) {
       statuses.set("wrun_blip", new Error("down"));
       expect(await deps.stopped!()).toBe(false);

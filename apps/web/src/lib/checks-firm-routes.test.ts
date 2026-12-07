@@ -41,10 +41,30 @@ vi.mock("@/lib/member", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/member")>();
   return {
     ...actual,
-    currentMember: async () => (actual.foundationOn(process.env) ? member : null),
+    // A signed-in member is read from the firm database, so a broken one fails here as it does for real.
+    currentMember: async () => {
+      if (dbBroken && member) throw new Error("the firm database is locked");
+      return actual.foundationOn(process.env) ? member : null;
+    },
     requireMember: async () => {
       if (!member) throw new Error("redirect:/sign-in");
       return member;
+    },
+  };
+});
+// A store whose `add` fails (a pg error carrying user text), to prove a start that can't be recorded is undone.
+let addFails = false;
+vi.mock("@/lib/check-access", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/check-access")>();
+  return {
+    ...actual,
+    storeForAccess: async (...args: Parameters<typeof actual.storeForAccess>) => {
+      const store = await actual.storeForAccess(...args);
+      if (!store || !addFails) return store;
+      return new Proxy(store, {
+        get: (t, k) =>
+          k === "add" ? async () => Promise.reject(new Error("duplicate key: Ridgeway memo.pdf")) : (Reflect.get(t, k) as unknown),
+      });
     },
   };
 });
@@ -67,6 +87,7 @@ const { GET: ONE, DELETE: REMOVE } = await import("@/app/api/checks/[runId]/rout
 const { POST: STOP } = await import("@/app/api/checks/[runId]/stop/route");
 const { fileCheckAction, filingTargets } = await import("@/app/checks/actions");
 const { checkAccessTo } = await import("./check-access");
+const { CHECKS_UNAVAILABLE_COPY } = await import("./check-viewer");
 const { checkStoreFor, checkStoreFromEnv, moveVisitorChecks } = await import("./check-store");
 const { matterChecks } = await import("./matter-checks");
 const { FILE_NOT_FOUND_COPY, FILE_NOT_YOURS_COPY } = await import("./check-filing");
@@ -171,6 +192,24 @@ async function startAs(who: MemberRow | null, runId: string): Promise<void> {
   start.mockResolvedValue({ runId });
   expect((await post()).status).toBe(200);
 }
+
+describe("a start that can't be recorded is undone", () => {
+  afterEach(() => {
+    addFails = false;
+  });
+
+  it("a member's run is cancelled when its row can't be added, and the answer is the route's error copy", async () => {
+    world("running");
+    addFails = true;
+    member = sam;
+    start.mockResolvedValue({ runId: "wrun_unrecorded" });
+    const res = await post();
+    expect(res.status).toBe(500);
+    const body = await res.text();
+    expect(body).not.toContain("Ridgeway");
+    expect(cancelled).toEqual(["wrun_unrecorded"]);
+  });
+});
 
 describe("a member's checks live in the firm database", () => {
   it("a start is a firm row: cite_check, model 'auto', the member's firm, never the text; listed without ownerId", async () => {
@@ -441,6 +480,19 @@ describe("fix round 2", () => {
   const zero = { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
   afterEach(() => {
     dbBroken = false;
+  });
+
+  it("with the firm database unable to open, a signed-in member gets 503 with fixed copy from every check route", async () => {
+    world("running");
+    await startAs(sam, "wrun_m_broken");
+    dbBroken = true;
+    const answers = [await post(), await list(), await one("wrun_m_broken"), await stream("wrun_m_broken"), await stop("wrun_m_broken"), await remove("wrun_m_broken")];
+    for (const res of answers) {
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: CHECKS_UNAVAILABLE_COPY });
+    }
+    expect(cancelled).toEqual([]);
+    expect(removed).toEqual([]);
   });
 
   it("with the firm database unable to open, a visitor's delete answers 503 and removes nothing", async () => {

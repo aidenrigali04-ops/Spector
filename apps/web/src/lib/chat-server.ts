@@ -28,6 +28,7 @@ import { REMEMBER_EMPTY_COPY, REMEMBER_FAILED_COPY, REMEMBER_TOO_LONG_COPY, REME
 import { ChatEventSchema } from "./chat-stream-client";
 import { TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES } from "./checks-server";
 import { localDbOn } from "./local-db";
+import { errorSummary } from "./error-summary";
 
 /**
  * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
@@ -179,14 +180,13 @@ export const NDJSON_HEADERS = {
  */
 export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: AbortSignal, onClose?: () => void): Response {
   const encoder = new TextEncoder();
-  signal?.addEventListener(
-    "abort",
-    () => {
-      void events.return(undefined);
-      onClose?.();
-    },
-    { once: true },
-  );
+  const stop = () => {
+    void events.return(undefined);
+    onClose?.();
+  };
+  // A request aborted before the listener is added never fires `abort`: stop at once.
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       try {
@@ -252,7 +252,14 @@ async function* rememberTurn(db: SpectorDb, member: Actor, conversationId: strin
   let reply = REMEMBERED_COPY;
   if (text === "") reply = REMEMBER_EMPTY_COPY;
   else if (text.length > MEMORY_TEXT_MAX) reply = REMEMBER_TOO_LONG_COPY;
-  else if ((await addMemory(db, member, { text, matterId }).catch(() => "failed" as const)) !== "ok") reply = REMEMBER_FAILED_COPY;
+  else {
+    const saved = await addMemory(db, member, { text, matterId }).catch((err: unknown) => errorSummary(err));
+    if (saved !== "ok") {
+      // The outcome, or the error's name and code: never the item's text.
+      console.error("Remembering an item failed", saved);
+      reply = REMEMBER_FAILED_COPY;
+    }
+  }
   const { id } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: reply, slash: "remember" });
   yield { type: "clarify", question: reply };
   yield { type: "final", messageId: id };

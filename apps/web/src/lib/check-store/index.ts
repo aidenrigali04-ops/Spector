@@ -9,6 +9,7 @@ import { localDbFromEnv } from "@/lib/local-db";
 import { isVisitorOwnerId } from "./owner";
 import { pgCheckStore } from "./pg";
 import { sqliteCheckStore } from "./sqlite";
+import { errorSummary } from "../error-summary";
 
 export type { CheckRecord } from "@/lib/check-record";
 export { assertReownable, isVisitorOwnerId, VISITOR_OWNER_PREFIX, visitorOwnerId } from "./owner";
@@ -265,7 +266,7 @@ export function importLocalChecks(env: Env, db: SpectorDb, firmId: string, cwd: 
       for (const id of imported) await local?.delete(id).catch(() => false);
     })().catch((err: unknown) => {
       imports.delete(db);
-      console.error("The local check history couldn't be imported; it will be tried again.", err);
+      console.error("The local check history couldn't be imported; it will be tried again.", errorSummary(err));
     });
     imports.set(db, done);
   }

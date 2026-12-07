@@ -19,7 +19,7 @@ import {
 } from "@spector/brain";
 import type { RunEvent } from "@spector/core";
 import { getStepMetadata, getWritable } from "workflow";
-import { citeCheckDeps } from "@/lib/checks-deps";
+import { citeCheckDeps, runStopped } from "@/lib/checks-deps";
 import type { BatchResult, RunContext, StepResult } from "./orchestrate";
 import { batchChunk, carriedStore, chunk, type CarriedTreatment } from "./plan";
 
@@ -52,7 +52,7 @@ async function runStage<T>(
   const sink = new MemorySink();
   const emitter = new RunEmitter(ctx.runId, [sink], undefined, { startSeq: seq });
   try {
-    const value = await fn(emitter, await citeCheckDeps(ctx));
+    const value = await fn(emitter, await citeCheckDeps(ctx, process.env, { stopped: runStopped(ctx.runId) }));
     return { ok: true, nextSeq: emitter.nextSeq, events: sink.events, value };
   } catch (err) {
     if (err instanceof BrainError || lastAttempt()) return { ok: false, error: publicErrorMessage(err) };

@@ -15,6 +15,7 @@ import {
   type ApproveFactResult,
 } from "@/lib/fact-sheet-copy";
 import { firmContext } from "@/lib/firm";
+import { errorSummary } from "@/lib/error-summary";
 
 /**
  * The matter fact sheet's writes (C5). Each runs as the signed-in member; the database decides who may
@@ -44,7 +45,7 @@ async function change(matterId: string, run: () => Promise<FactChange>): Promise
   try {
     if ((await run()) !== "ok") return { error: FACT_NOT_FOUND_COPY };
   } catch (err) {
-    console.error("Changing the fact sheet failed", err);
+    console.error("Changing the fact sheet failed", errorSummary(err));
     return { error: FACT_FAILED_COPY };
   }
   revalidatePath(`/matters/${matterId}`);

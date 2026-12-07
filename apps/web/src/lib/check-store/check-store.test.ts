@@ -351,6 +351,7 @@ describe("localWorldEnv", () => {
 
   it("leaves a deployment or a chosen world alone", () => {
     expect(localWorldEnv({ VERCEL_DEPLOYMENT_ID: "dpl_1" }, "/app")).toEqual({});
+    expect(localWorldEnv({ VERCEL: "1" }, "/app")).toEqual({});
     expect(localWorldEnv({ WORKFLOW_TARGET_WORLD: "postgres" }, "/app")).toEqual({});
   });
 });

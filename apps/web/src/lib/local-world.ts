@@ -7,6 +7,6 @@ import { join } from "node:path";
  * this to `process.env` before calling `withWorkflow`. Not server-only: next.config imports it.
  */
 export function localWorldEnv(env: Record<string, string | undefined>, cwd: string): Record<string, string> {
-  if (env.VERCEL_DEPLOYMENT_ID || env.WORKFLOW_TARGET_WORLD) return {};
+  if (env.VERCEL || env.VERCEL_DEPLOYMENT_ID || env.WORKFLOW_TARGET_WORLD) return {};
   return { WORKFLOW_TARGET_WORLD: "local", WORKFLOW_LOCAL_DATA_DIR: join(cwd, ".spector-data", "workflow") };
 }

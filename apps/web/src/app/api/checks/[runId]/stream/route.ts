@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { getRun } from "workflow/api";
 import { checkAccessTo } from "@/lib/check-access";
+import { CHECKS_UNAVAILABLE_COPY } from "@/lib/check-viewer";
 import { checksEnabled, NOT_FOUND_COPY, resumeFrom, streamResponse } from "@/lib/checks-server";
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
@@ -29,7 +30,9 @@ export async function GET(request: Request, ctx: RouteContext<"/api/checks/[runI
   if (!RUN_ID.test(runId)) return error(404, "This check wasn't found.");
   // With the firm database on, only a check the reader may see streams (a member: `can_read_run`, so a
   // filed check follows its matter; a visitor: their own): anyone else's id reads as missing.
-  if ((await checkAccessTo(process.env, runId)) !== "ok") return error(404, "This check wasn't found.");
+  const allowed = await checkAccessTo(process.env, runId);
+  if (allowed === "unavailable") return error(503, CHECKS_UNAVAILABLE_COPY);
+  if (allowed !== "ok") return error(404, "This check wasn't found.");
   const from = resumeFrom(new URL(request.url), request.headers);
   if (from === null) return error(400, "`from` must be a whole number.");
 

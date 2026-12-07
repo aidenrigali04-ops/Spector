@@ -4,6 +4,7 @@ import { fileCheck, getCheckRun, listMatters } from "@spector/db";
 import { revalidatePath } from "next/cache";
 import { FILE_FAILED_COPY, FILE_NOT_FOUND_COPY, FILE_NOT_YOURS_COPY, type FileCheckResult, type FilingTarget } from "@/lib/check-filing";
 import { firmContext } from "@/lib/firm";
+import { errorSummary } from "@/lib/error-summary";
 
 /**
  * Filing a check to a matter (F6). Each runs as the signed-in member; the database decides what they may
@@ -32,7 +33,7 @@ export async function fileCheckAction(runId: string, matterId: string): Promise<
     revalidatePath(`/matters/${after.matter.id}`);
     return { ok: true, matter: after.matter };
   } catch (err) {
-    console.error("Filing a check failed", err);
+    console.error("Filing a check failed", errorSummary(err));
     return { ok: false, error: FILE_FAILED_COPY };
   }
 }
