@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { checkStoreFromEnv } from "@/lib/check-store";
+import { storeForAccess } from "@/lib/check-access";
 import { checkAccess, storeViewer } from "@/lib/check-viewer";
 import { readRunEvents, reconcile, workflowRuns } from "@/lib/check-history";
 import { flagOn } from "@/lib/env";
@@ -13,16 +13,17 @@ type Env = Record<string, string | undefined>;
 /** The tab title: "Report: <name>" for a check the viewer may see, plain "Report" otherwise (no name leaks). */
 export async function reportTitle(params: Promise<{ id: string }>, env: Env = process.env): Promise<string> {
   await connection();
-  const viewer = storeViewer(await checkAccess(env));
+  const access = await checkAccess(env);
+  const viewer = storeViewer(access);
   if (viewer === null) return "Report";
   const { id } = await params;
-  const record = await checkStoreFromEnv(env)?.get(id, viewer);
+  const record = await (await storeForAccess(env, access))?.get(id, viewer);
   return record ? `Report: ${record.documentName}` : "Report";
 }
 
 /**
  * `/checks/<id>/report` (server, request-time): who is asking, then the check as they may see it, by the
- * same viewer-scoped store call the check page makes. A check they can't see is not found, the same as an
+ * same store (a member's: the firm database) and viewer-scoped call the check page makes. A check they can't see is not found, the same as an
  * unknown id (and a visitor with no cookie yet has none to see). A running check gets the not-ready line
  * without reading its events.
  */
@@ -32,7 +33,7 @@ export async function ReportScreen({ params, env = process.env }: { params: Prom
   const viewer = storeViewer(access);
   if (viewer === null) notFound();
   const { id } = await params;
-  const store = checkStoreFromEnv(env);
+  const store = await storeForAccess(env, access);
   const found = await store?.get(id, viewer);
   if (!store || !found) notFound();
   const record = await reconcile(store, found, workflowRuns);

@@ -10,6 +10,9 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+// A signed-out visitor's owner id (their visitor cookie); null: no cookie yet.
+let visitor: string | null = null;
+vi.mock("@/lib/visitor", () => ({ currentVisitor: async () => visitor }));
 
 type TestMember = { userId: string; firmId: string; firmName: string; name: string; email: string; role: string };
 let member: TestMember | null = null;
@@ -18,12 +21,20 @@ const DANA: TestMember = { userId: "u-dana", firmId: "f1", firmName: "Marrow & L
 const PRIYA: TestMember = { userId: "u-priya", firmId: "f1", firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
 const SAM: TestMember = { userId: "u-sam", firmId: "f1", firmName: "Marrow & Lisle LLP", name: "Sam Reyes", email: "s@x", role: "paralegal" };
 
+// Two stores, as with the firm database on (F6): a member's checks live in the firm store, a visitor's in
+// the local one. The report must choose the store by who is asking, as the check page does.
 const { memoryCheckStore } = await import("@/lib/check-store/memory");
 let store = memoryCheckStore();
+let local = memoryCheckStore();
 const get = vi.fn();
+const spied = (s: typeof store) => ({ ...s, get: (...a: Parameters<typeof s.get>) => (get(...a), s.get(...a)) });
 vi.mock("@/lib/check-store", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/check-store")>();
-  return { ...actual, checkStoreFromEnv: () => ({ ...store, get: (...a: Parameters<typeof store.get>) => (get(...a), store.get(...a)) }) };
+  return {
+    ...actual,
+    checkStoreFromEnv: () => spied(local),
+    checkStoreFor: async (_env: unknown, m: unknown) => spied(m ? store : local),
+  };
 });
 
 const log = runEvents([cite("a", "verified", "Brown v. Board of Education, 347 U.S. 483 (1954)"), cite("b", "not_found", "Fake v. Case, 999 U.S. 1 (2001)")]);
@@ -47,8 +58,10 @@ async function seed(ownerId: string | null) {
 
 beforeEach(() => {
   store = memoryCheckStore();
+  local = memoryCheckStore();
   get.mockClear();
   member = null;
+  visitor = null;
 });
 
 describe("the report route's viewer", () => {
@@ -58,6 +71,23 @@ describe("the report route's viewer", () => {
     const html = await render("run_1");
     expect(html).toContain("Fake v. Case, 999 U.S. 1 (2001)");
     expect(get).toHaveBeenCalledWith("run_1", { memberId: "u-priya", seesOwnerless: false });
+  });
+
+  it("finds a member's check in the firm store, page and tab title alike", async () => {
+    await seed(PRIYA.userId);
+    member = PRIYA;
+    expect(await render("run_1")).toContain("Smith brief.docx");
+    expect(await reportTitle(Promise.resolve({ id: "run_1" }), {})).toBe("Report: Smith brief.docx");
+  });
+
+  it("shows a visitor their own check from the local store, and not another visitor's", async () => {
+    await local.add({ id: "run_v", documentName: "Visitor brief.docx", pasted: false, mode: "quick", startedAt: "2026-12-06T10:00:00.000Z", ownerId: "visitor:v1" });
+    visitor = "visitor:v1";
+    expect(await render("run_v")).toContain("Visitor brief.docx");
+    expect(await reportTitle(Promise.resolve({ id: "run_v" }), {})).toBe("Report: Visitor brief.docx");
+    visitor = "visitor:v2";
+    await expect(render("run_v")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await reportTitle(Promise.resolve({ id: "run_v" }), {})).toBe("Report");
   });
 
   it("renders the same not-found for another member's check as for an unknown id", async () => {
