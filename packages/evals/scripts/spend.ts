@@ -5,13 +5,15 @@
  *   pnpm spend:reset --cap N          creates the ledger with cap N, or empties it (and sets the cap if given);
  *                                     needs SPEND_RESET_CONFIRMED=yes
  *   pnpm spend:set-cap N              changes the stored cap; needs SPEND_CAP_CONFIRMED=yes
- *   pnpm spend:estimate [--sample N] [--citations K]
- *                                     low and high cost of the accuracy sample (default 100 cases) and of one
- *                                     live check of a document with K case citations (default 20)
+ *   pnpm spend:estimate [--sample N [--balanced ...]] [--citations K]
+ *                                     low and high estimates of the accuracy sample (default 100 cases; the same
+ *                                     selection options as the preflight) and of one live check of a document
+ *                                     with K case citations (default 20). Estimates, not bounds: the cap limits spend.
  */
 import { spendLedgerFromEnv } from "@spector/brain";
 import { estimateCheckCost, estimateLiveCost, SCENARIOS, type CostEstimate } from "../src/cost";
-import { fixedSample, loadAll } from "../src/datasets";
+import { loadAll } from "../src/datasets";
+import { estimateSelection, selectCases } from "../src/sample";
 
 const [command, ...args] = process.argv.slice(2);
 const valueOf = (name: string): string | undefined => {
@@ -76,11 +78,17 @@ async function run(): Promise<void> {
     return;
   }
   if (command === "estimate") {
-    const n = wholeNumber("--sample", 100);
     const k = wholeNumber("--citations", 20);
-    const sample = fixedSample(
+    // The same selection as the preflight and a live run: `--sample 20 --balanced` prices the sample they run.
+    let selection;
+    try {
+      selection = estimateSelection(args);
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+    }
+    const sample = selectCases(
       loadAll().citeCheck.flatMap((d) => d.cases),
-      n,
+      selection,
     );
     const { low: L, high: H } = SCENARIOS;
     console.log("Assumptions (cache discounts ignored, thinking counted as output):");
@@ -92,18 +100,19 @@ async function run(): Promise<void> {
     const a = { low: estimateLiveCost(sample, "low"), high: estimateLiveCost(sample, "high") };
     const quick = { low: estimateCheckCost(k, "quick", "low"), high: estimateCheckCost(k, "quick", "high") };
     const thorough = { low: estimateCheckCost(k, "thorough", "low"), high: estimateCheckCost(k, "thorough", "high") };
-    console.log(`\n(a) Accuracy sample of ${sample.length} cases: low ${usd(a.low.usd)}, high ${usd(a.high.usd)}`);
+    console.log(`\n(a) Accuracy sample of ${sample.length} cases${selection.balanced ? " (balanced)" : ""}: low estimate ${usd(a.low.usd)}, high estimate ${usd(a.high.usd)}`);
     printEstimate("low", a.low);
     printEstimate("high", a.high);
-    console.log(`\n(b) One live check, ${k} case citations, quick: low ${usd(quick.low.usd)}, high ${usd(quick.high.usd)}`);
-    console.log(`(b) One live check, ${k} case citations, thorough: low ${usd(thorough.low.usd)}, high ${usd(thorough.high.usd)}`);
+    console.log(`\n(b) One live check, ${k} case citations, quick: low estimate ${usd(quick.low.usd)}, high estimate ${usd(quick.high.usd)}`);
+    console.log(`(b) One live check, ${k} case citations, thorough: low estimate ${usd(thorough.low.usd)}, high estimate ${usd(thorough.high.usd)}`);
     printEstimate("thorough high", thorough.high);
     const s = await ledger.status();
-    console.log(`\nSample + one quick check: low ${usd(a.low.usd + quick.low.usd)}, high ${usd(a.high.usd + quick.high.usd)}.`);
-    console.log(`Effective cap ${usd(s.capUsd)}, ${usd(s.remainingUsd)} remaining. The cap stops any run that goes over.`);
+    console.log(`\nSample + one quick check: low estimate ${usd(a.low.usd + quick.low.usd)}, high estimate ${usd(a.high.usd + quick.high.usd)}.`);
+    console.log("The high estimate is not an upper bound. The spend ledger's cap is what limits spend; a run stops partway if the cap is reached.");
+    console.log(`Effective cap ${usd(s.capUsd)}, ${usd(s.remainingUsd)} remaining. Leave at least $5 of headroom under it (the preflight requires it).`);
     return;
   }
-  fail("Usage: spend.ts status | reset [--cap N] | set-cap N | estimate [--sample N] [--citations K]");
+  fail("Usage: spend.ts status | reset [--cap N] | set-cap N | estimate [--sample N [--balanced]] [--citations K]");
 }
 
 await run().catch((err: unknown) => fail(err instanceof Error ? err.message : String(err)));

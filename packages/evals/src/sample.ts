@@ -105,6 +105,14 @@ export function parseSelection(args: readonly string[]): Selection {
   return sel;
 }
 
+/**
+ * `pnpm spend:estimate`'s selection: the same options as the preflight and a live run (so `--sample 20
+ * --balanced` prices the very sample the preflight checks), with 100 cases when no `--sample` is given.
+ */
+export function estimateSelection(args: readonly string[]): Selection {
+  return parseSelection(args.includes("--sample") ? args : ["--sample", "100", ...args]);
+}
+
 /** The cases a selection names: the category filter, then plain `--sample N` (hash order) or the balanced sample. */
 export function selectCases(all: readonly CiteCheckCase[], sel: Selection): CiteCheckCase[] {
   let cases = sel.category ? all.filter((c) => c.category === sel.category) : [...all];

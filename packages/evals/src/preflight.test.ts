@@ -69,8 +69,12 @@ describe("preflight", () => {
     expect(d.calls.find((c) => c.includes("citation-lookup"))).toContain(`Token ${TOKEN}`);
     expect(d.calls.some((c) => c.includes("static.case.law/us/347/"))).toBe(true);
     expect(r.lines.find((l) => l.name === "Spend ledger")!.detail).toMatch(/effective cap \$35\.00.*\$30\.00 remaining/);
-    // The retry cap is stated, with what every allowed try of these cases could cost at most.
-    expect(r.lines.find((l) => l.name === "Sample estimate")!.detail).toMatch(/at most 2 retries per case, on resume only.*all 3 tries/);
+    // The retry cap is stated, with the high estimate of every allowed try: an estimate, never a bound.
+    const estimate = r.lines.find((l) => l.name === "Sample estimate")!.detail;
+    expect(estimate).toMatch(/up to 2 retries per case, on resume only.*all 3 tries of these cases: high estimate \$/);
+    expect(estimate).not.toMatch(/at most/);
+    expect(estimate).toMatch(/the spend ledger's cap is what limits spend; a run stops partway if the cap is reached/i);
+    expect(estimate).toMatch(/leaves \$\d+\.\d\d of headroom/);
   });
 
   it("never prints a token, and fails a source with no token without asking it", async () => {
@@ -94,6 +98,18 @@ describe("preflight", () => {
     expect(line.detail).toContain(`$${high.toFixed(2)}`);
     expect(line.detail).toContain(`$${remaining.toFixed(2)}`);
     expect(r.ok).toBe(false);
+  });
+
+  it("fails unless the high estimate leaves at least $5 of headroom under what remains, and prints the headroom", async () => {
+    const high = estimateLiveCost(cases, "high").usd;
+    const status = (remaining: number) => async () => ({ initialized: true, damaged: null, storedCapUsd: 35, envCapUsd: 35, capUsd: 35, spentUsd: 35 - remaining, reservedUsd: 0, remainingUsd: remaining });
+    const tight = (await preflight(cases, deps({ ledgerStatus: status(high + 4.99) }))).lines.find((l) => l.name === "Sample estimate")!;
+    expect(tight.ok).toBe(false);
+    expect(tight.detail).toContain("leaves $4.99 of headroom");
+    expect(tight.detail).toMatch(/at least \$5\.00/);
+    const enough = (await preflight(cases, deps({ ledgerStatus: status(high + 5) }))).lines.find((l) => l.name === "Sample estimate")!;
+    expect(enough.ok).toBe(true);
+    expect(enough.detail).toContain("leaves $5.00 of headroom");
   });
 
   it("fails the ledger line on a missing, damaged or uncapped ledger", async () => {

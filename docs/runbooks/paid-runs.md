@@ -51,7 +51,8 @@ This creates the ledger with a stored cap of $30.
 
 ```sh
 pnpm spend:status       # stored cap, effective cap, spent, reserved, remaining, history (reads only)
-pnpm spend:estimate     # low and high cost of the 100-case sample and of one 20-citation check
+pnpm spend:estimate     # low and high estimates for the 100-case sample and one 20-citation check
+pnpm spend:estimate --sample 20 --balanced   # the same sample the preflight and the live run use
 pnpm spend:estimate --sample 50 --citations 40
 ```
 
@@ -60,6 +61,12 @@ The estimate calls nothing and prints its assumptions.
 - **low:** the expected case.
 - **high:** opinions about 4 times longer, the tie-breaker on every case, and the auditor at the highest
   listed price.
+
+The high estimate is an estimate, not an upper bound. It leaves out denser text, thinking up to what the
+ledger reserves, server-side fallback attempts and briefs with several citations. **The spend ledger's cap is
+what limits spend: a run stops partway if the cap is reached.** Size runs so the high estimate leaves at least
+$5 of headroom under what remains; the preflight fails its estimate line otherwise and prints the headroom.
+Two activities whose high estimates add up to just under the cap are not guaranteed to both finish.
 
 A live eval run also needs:
 
@@ -86,7 +93,7 @@ nothing loads an env file for you.
    It prints one `PASS`/`FAIL` line each for: both model providers' keys (model-listing endpoints only),
    CourtListener (a lookup of 347 U.S. 483 with its token), the Caselaw Access Project (the same case), the
    reader service, the spend ledger (effective cap and what remains), and the sample's high estimate against
-   what remains. No key, token or model id is printed. A live run runs the same checks first and refuses to
+   what remains: the line fails unless the high estimate leaves at least $5 of headroom, which it prints. No key, token or model id is printed. A live run runs the same checks first and refuses to
    start if any line fails.
 
 2. **The balanced 20-case run** (only after the owner's yes in chat):
@@ -124,7 +131,8 @@ nothing loads an env file for you.
    reason, and resume skips it. A failure that would recur is not retried at all and is saved as
    "persistent": a refusal, an invalid model answer, or the reader rejecting the input. Retries go only to
    observed transient failures (429, 5xx, no answer) or, where nothing was observed, to an unknown failure,
-   still under the cap. The preflight states the cap and what all 3 tries of the sample could cost at most.
+   still under the cap. The preflight states the cap and the high estimate for all 3 tries of the sample; the
+   cap, not the estimate, limits what they spend.
    Each resume is preflighted again for what it will run.
 
    **A run with any not-scored case cannot pass.** The gate report states how many cases were not scored and
