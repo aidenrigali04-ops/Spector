@@ -166,3 +166,8 @@ def return_pid() -> int:
 
 def raise_memory_error() -> None:
     raise MemoryError
+
+
+def allocate(n_bytes: int) -> int:
+    """Hold `n_bytes` of zeroed memory; past the worker's address-space cap this raises MemoryError."""
+    return len(bytearray(n_bytes))

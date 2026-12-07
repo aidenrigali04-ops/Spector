@@ -31,6 +31,17 @@ Keep this file current: add an entry whenever a review finding is left open, and
 | Chat in the app | Built and reviewed; recorded replies only |
 | Free-access dashboard, sign in and create account screens | In progress |
 
+## One project, two services (2026-12-07)
+
+Left over from the review of the Vercel Services change; none blocks the rollout.
+
+- `/api/health` is public and each hit is a billed service request that may wake verify. Cache the verify probe result in process for about 30 s.
+- Top-level `regions: ["pdx1"]` may not apply to every service in the `services` model (undocumented). Also set Settings, Functions, Region to pdx1 and check `vercel inspect` on the preview.
+- The verify bundle includes `tests/` (about 300 KB). Add `services.verify.functions["main.py"].excludeFiles: "tests/**"` if it grows.
+- The worker memory cap (768 MiB address space, two workers) is unmeasured on Linux; the Linux-only cap test has not run yet (CI will run it). If real PDFs are refused as out of memory on a preview, raise the cap or move to the 4 GB function size.
+- The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
+- Forkserver behaviour across a Fluid instance freeze and thaw is untested.
+
 ## Parked: did not pass review within the limit
 
 *(None yet.)*

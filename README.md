@@ -56,6 +56,10 @@ CI runs all of the above on every pull request.
 
 Vercel project `spector` (team tradsy) deploys two services from [vercel.json](vercel.json) on every push: `web` (`apps/web`, public) and `verify` (`services/verify`, private; the web app reaches it through a service binding that sets `SPECTOR_VERIFY_URL`). Pull requests get a preview, `main` goes to production. Each web build installs dependencies from scratch against the lockfile (the `web` service's `installCommand`), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
 
+The web build stops with "the clean install did not run" if that install was skipped (the `web` service's `installCommand` leaves `apps/web/.clean-install-ok` and `apps/web/scripts/require-clean-install.mjs` checks it, on Vercel only). `SPECTOR_VERIFY_URL` must never be set on the Vercel project: the binding sets it for `web`, and a project value would win over it. Keep it set in `.env.local` for local development (`http://127.0.0.1:8787`).
+
+Rollout order, once: switch the project's Root Directory from `apps/web` to the repository root, push the branch, read the branch preview's build log (the `web` install runs `rm -rf` and `pnpm install --frozen-lockfile`; `/api/health` is ok; `/v1/extract` on the preview URL is 404), then merge with no other pushes to `main` in between.
+
 ## Rules that protect the product
 
 1. **The model is a reasoner, never a source.** Legal statements cite evidence-ledger passages only.

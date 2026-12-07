@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import threading
 import time
 
@@ -197,11 +198,18 @@ def test_workers_get_a_memory_limit_on_linux_only(monkeypatch):
     assert calls == [(isolation.resource.RLIMIT_AS, (limit, limit))]
 
 
-def test_all_workers_at_their_cap_fit_a_2_gib_hosted_instance():
-    assert (
-        isolation.MAX_CONCURRENT_PARSES * isolation.WORKER_MEMORY_LIMIT_BYTES
-        <= 2 * 1024**3
-    )
+def test_all_workers_at_their_cap_plus_the_parent_reserve_fit_a_2_gib_instance():
+    workers = isolation.MAX_CONCURRENT_PARSES * isolation.WORKER_MEMORY_LIMIT_BYTES
+    assert workers + isolation.PARENT_RESERVE_BYTES <= 2 * 1024**3
+
+
+@pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="RLIMIT_AS is applied on Linux only"
+)
+def test_a_worker_that_allocates_past_its_cap_is_a_crash():
+    over = isolation.WORKER_MEMORY_LIMIT_BYTES + 256 * 1024**2
+    with pytest.raises(IsolatedCrash):
+        asyncio.run(run_isolated(conftest.allocate, over, timeout=20))
 
 
 def test_a_pipe_that_cannot_be_created_does_not_leak_the_slot(monkeypatch):

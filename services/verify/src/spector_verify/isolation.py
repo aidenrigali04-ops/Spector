@@ -23,13 +23,16 @@ from typing import Any
 MAX_CONCURRENT_PARSES = 2
 """Worker processes alive at once. All slots busy means new uploads wait, then are refused.
 Sized for a 2 GiB hosted instance (Vercel's standard function size) that serves several requests at
-once: MAX_CONCURRENT_PARSES * WORKER_MEMORY_LIMIT_BYTES must stay within it."""
+once: MAX_CONCURRENT_PARSES * WORKER_MEMORY_LIMIT_BYTES + PARENT_RESERVE_BYTES must stay within it."""
+
+PARENT_RESERVE_BYTES = 512 * 1024**2
+"""Room kept for the web process (it holds the uploads) and the forkserver, outside the worker caps."""
 
 SLOT_WAIT_SECONDS = 3.0
 """How long a request waits for a free slot before it is told the service is busy. Waiting plus
 the parse limit (20 s in app.py) plus the kill stays under the web client's 30 s timeout."""
 
-WORKER_MEMORY_LIMIT_BYTES = 1024**3
+WORKER_MEMORY_LIMIT_BYTES = 768 * 1024**2
 """Address-space cap for a worker (Linux only); a runaway parse dies alone instead of the host.
 Address space counts mapped libraries, so it sits well above the memory a parse really uses."""
 

@@ -7,7 +7,7 @@ async function verifyService(url: string | undefined): Promise<ServiceState> {
   if (!url) return "not_configured";
   try {
     const res = await fetch(`${url.replace(/\/+$/, "")}/health`, {
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(5000),
       cache: "no-store",
     });
     return res.ok ? "ok" : "unreachable";

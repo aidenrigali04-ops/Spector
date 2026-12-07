@@ -38,6 +38,7 @@ packages/evals/reports/conversation/*
 !packages/evals/reports/conversation/latest.md
 
 # vercel
+apps/web/.clean-install-ok
 .vercel/
 
 # os / editors
