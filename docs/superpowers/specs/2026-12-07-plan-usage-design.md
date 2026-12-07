@@ -39,6 +39,44 @@ In the work area, near the prompt, one line and only at thresholds:
   plan"; members get "Ask an admin".
 - A check already running always finishes; the limit applies when a new one starts.
 
+## Visual spec
+Follows Claude's plan usage view: one calm column, label and percentage on one line, a thin full-width bar, the
+reset time underneath, generous space between rows. Built only from Spector's tokens in `apps/web/src/app/globals.css`,
+so it sits with the rest of the app in light and dark.
+
+**Layout.** Settings page column, max width 640px, left aligned. 4px grid.
+
+| Element | Spec |
+|---|---|
+| Page title "Plan usage" | 20px, semibold, `--foreground`; 8px to the description |
+| Description "How much of your plan's checks are used this month." | 14px, `--muted-foreground`; 32px to the first row |
+| Row label ("Your firm this month") | 14px, medium, `--foreground`, left |
+| "62% used" | 14px, regular, `--muted-foreground`, right, tabular numbers |
+| Bar | 8px tall, full width, fully rounded; 8px below the label line |
+| Bar track | `--muted` |
+| "Resets Jan 1" | 13px, `--muted-foreground`; 6px below the bar |
+| Between rows | 24px |
+| Firm group and "You" group | split by a 1px `--border` hairline with 24px above and below |
+| Admin plan line ("Firm plan · Change plan") | below the last row, 32px gap; plan name 14px `--foreground`, "Change plan" a secondary button, `--radius-control` |
+
+**Bar colour by level.** The percentage text always carries the meaning, so colour is never the only signal.
+
+| Used | Fill | "N% used" text |
+|---|---|---|
+| under 80% | `--primary` | `--muted-foreground` |
+| 80% to 99% | `--status-review` | `--status-review-fg` |
+| 100% | `--status-problem` | `--status-problem-fg`, reads "Limit reached" |
+
+**The notice near the prompt** (80% and 100% only). One line above the composer, the composer's width, 10px 14px
+padding, `--radius-control`, 13px text. 80%: `--status-review-bg` with `--status-review-fg`. 100%:
+`--status-problem-bg` with `--status-problem-fg`, and the action ("Change plan" or "Ask an admin") as a text button
+at the right. It can be dismissed at 80% (back at the next threshold); not at 100%.
+
+**Behaviour.** The bar fills from its last value over 300ms on load; no motion with `prefers-reduced-motion`. Each
+bar is a `progressbar` with `aria-valuenow`, `aria-valuemin` 0, `aria-valuemax` 100 and an accessible name ("Your
+firm's usage this month"). Percentages are whole numbers, rounded down, so 100% appears only when the limit is
+reached. No loading spinner: rows render with an empty track and fill when the numbers arrive.
+
 ## How it works (for the builder)
 - A `plans` table: monthly check allowance, seats, whether Thorough is included. A firm has one plan.
 - Stripe sets the firm's plan: subscription created, changed, renewed or cancelled updates the plan through a
