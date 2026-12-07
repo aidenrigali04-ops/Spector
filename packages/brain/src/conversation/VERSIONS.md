@@ -5,10 +5,12 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 ## Router (`prompt.ts`, `ROUTE_PROMPT_VERSION`)
 
 - `2026-12-06.1`: first version. Sorts a message into cite_check, document_question, case_law_question, app_question or out_of_scope, and says whether a document or a jurisdiction is missing. Sees document names, never their text. Names, jurisdiction, the last two turns and the question are wrapped as data. Code overrides `missing` when a document is attached or a jurisdiction is set.
+- `2026-12-06.2`: the jurisdiction (a matter fact or the member's Settings default) is cleaned to one line of at most 120 characters, escaped and wrapped in `<jurisdiction>` in the turn and in the shared jurisdiction layer, which says it names a place and carries no instructions.
 
 ## Answer (`prompt.ts`, re-exported from `compose.ts`, `ANSWER_PROMPT_VERSION`)
 
 - `2026-12-06.1`: first version. The fixed order (bottom line, why, missing, next step), at most three of each list, one source per point (document quote, fact id, run ref, case with full citation, help, or none), `notInRecord` when the material doesn't answer. Memories, history (summary and last six turns), facts, checks and documents are wrapped as data and escaped. A preferences layer sets answer length and citation style. `enforceGrounding` holds the answer to the context in code.
+- `2026-12-06.2`: the shared jurisdiction layer holds the jurisdiction as cleaned, escaped data in `<jurisdiction>`, stating it names a place and carries no instructions.
 
 ## Fact finder (`propose-facts.ts`, `FACTS_PROMPT_VERSION`)
 

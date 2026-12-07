@@ -1,6 +1,6 @@
 import { Intent } from "@spector/core";
 import { z } from "zod";
-import { buildSystemLayers } from "../prompt";
+import { buildSystemLayers, jurisdictionData } from "../prompt";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
@@ -42,7 +42,7 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
 
   let missing = decision.missing;
   if (missing === "document" && ctx.documents.length > 0) missing = null;
-  if (missing === "jurisdiction" && ctx.jurisdiction) missing = null;
+  if (missing === "jurisdiction" && jurisdictionData(ctx.jurisdiction) !== null) missing = null;
   const nothingToRead = ctx.documents.length === 0 && ctx.facts.length === 0 && ctx.checks.length === 0;
   if (decision.intent === "document_question" && nothingToRead) missing = "document";
   return { intent: decision.intent, missing };

@@ -32,6 +32,10 @@ supabase/.temp/
 packages/evals/reports/*
 !packages/evals/reports/latest.json
 !packages/evals/reports/latest.md
+!packages/evals/reports/conversation/
+packages/evals/reports/conversation/*
+!packages/evals/reports/conversation/latest.json
+!packages/evals/reports/conversation/latest.md
 
 # vercel
 .vercel/

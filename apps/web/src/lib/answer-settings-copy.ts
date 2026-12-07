@@ -7,6 +7,8 @@
 export const REMEMBERED_COPY = "Remembered. See or delete it in Settings.";
 export const REMEMBER_EMPTY_COPY = "Type what to remember after /remember.";
 export const REMEMBER_TOO_LONG_COPY = "Use 500 characters or fewer after /remember.";
+/** The item couldn't be saved. */
+export const REMEMBER_FAILED_COPY = "Couldn't remember that. Try again.";
 
 /** Settings, section "Answers". */
 export const ANSWERS_HEADING = "Answers";

@@ -7,6 +7,7 @@ import {
   ndjsonResponse,
   parseTurnRequest,
   runTurn,
+  scheduleSummary,
   SIGN_IN_TO_ASK_COPY,
   turnContext,
   withDocument,
@@ -61,7 +62,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     return error(503, publicErrorMessage(err));
   }
 
-  // A long chat's summarizing runs after the response, never delaying the answer.
-  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal, background: after });
-  return ndjsonResponse(events, request.signal);
+  // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
+  // never delaying the answer.
+  const onDone = scheduleSummary(after, db, member, id, model);
+  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal, onDone });
+  return ndjsonResponse(events, request.signal, () => onDone(false));
 }
