@@ -212,6 +212,16 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The client list's matter count may be stale right after a matter is created. Not checked.
 - Tests run on the local database only, never on hosted Postgres.
 
+### AI work log (2026-12-06)
+- Nothing is logged in production: the firm database is off there. To switch it on, the hosted server path must set the signed-in member and firm as session settings in the same transaction as each `record_work` call; only the local database does that today.
+- Owners and admins see that AI work happened and what it cost, but not the id of another member's private, unfiled chat or check (owner's call to change).
+- The two wall helpers can be run by any signed-in member and answer differently for "walled from you" and "does not exist", so they could confirm a walled chat or check id exists. Not reachable through the API (private schema) and the ids are unguessable.
+- The "one matter" filter in the firm view uses the matter at the time of logging; work filed later does not show under its new matter. Incomplete, not a leak.
+- The read rule checks the wall once per row; may be slow on a large firm log.
+- The purpose test skips any model call that passes a variable named `req`, even outside a wrapper.
+- A step or chat turn waits at most 2 seconds for its log rows; rows still pending if the process then freezes are lost without being counted.
+- The first model call of each step opens the local database to find the check's author, so it is slightly slower.
+
 ### Conversation
 
 - In sample mode an answer's sources are checked against recorded data only. A case outside the recordings reads "Needs review", including an invented one that a live look-up would mark "Not found".
