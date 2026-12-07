@@ -6,11 +6,11 @@ import { MODE_KEY } from "@/components/composer/composer";
 import { MODE_USES } from "@/components/composer/mode-select";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { cn } from "@/lib/cn";
-import { applyTheme, parseTheme, THEME_KEY, type ThemeChoice } from "@/lib/theme";
+import { readTheme, setTheme, subscribeTheme, type ThemeChoice } from "@/lib/theme";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import { Check } from "lucide-react";
-import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 
 interface Option<T extends string> {
   value: T;
@@ -107,18 +107,14 @@ const THEMES: readonly Option<ThemeChoice>[] = [
 ];
 
 function ThemeSection() {
-  const [stored, setStored] = usePersistentState(THEME_KEY, "system");
-  const choice = parseTheme(stored);
+  const choice = useSyncExternalStore(subscribeTheme, readTheme, () => "system" as const);
   return (
     <Section title="Theme">
       <RadioOptions
         legend="Theme"
         options={THEMES}
         value={choice}
-        onChange={(next) => {
-          setStored(next);
-          applyTheme(next, document.documentElement);
-        }}
+        onChange={setTheme}
       />
     </Section>
   );

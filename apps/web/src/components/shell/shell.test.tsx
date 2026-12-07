@@ -309,7 +309,7 @@ describe("Sidebar", () => {
     // The section captions are buttons: they fold their section.
     const groupCaptions = ["Tools", "Firm", "Recent"];
     const allowed = (label: string) =>
-      label === "New check" || label === "Collapse sidebar" || label.startsWith("Pasted text") || navLabels.includes(label) || groupCaptions.includes(label);
+      label === "New check" || label === "Collapse sidebar" || label.startsWith("Switch to ") || label.startsWith("Pasted text") || navLabels.includes(label) || groupCaptions.includes(label);
     expect(labels.filter((l) => !allowed(l))).toEqual([]);
     expect(nav.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton/);
   });

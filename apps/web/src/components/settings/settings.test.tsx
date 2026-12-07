@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer, MODE_KEY } from "@/components/composer/composer";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { THEME_KEY } from "@/lib/theme";
+import { readTheme, setTheme, THEME_KEY } from "@/lib/theme";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { SettingsForm } from "./settings-form";
 
@@ -163,5 +163,18 @@ describe("Settings: structure and keys", () => {
     expect(page.querySelectorAll("h1")).toHaveLength(0);
     // Saves on change: no primary button.
     expect(page.querySelectorAll("button:not([role=radio]), a")).toHaveLength(0);
+  });
+});
+
+describe("Settings: theme follows the shared store", () => {
+  it("a change made through setTheme moves the radios, and the radios move the store", () => {
+    const host = mount(<SettingsForm />);
+    expect(radio(host, "System").getAttribute("aria-checked")).toBe("true");
+    act(() => setTheme("dark"));
+    expect(radio(host, "Dark").getAttribute("aria-checked")).toBe("true");
+    act(() => setTheme("light"));
+    expect(radio(host, "Light").getAttribute("aria-checked")).toBe("true");
+    click(radio(host, "System"));
+    expect(readTheme()).toBe("system");
   });
 });

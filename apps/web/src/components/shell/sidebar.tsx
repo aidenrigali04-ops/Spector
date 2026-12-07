@@ -15,6 +15,7 @@ import { usePathname } from "next/navigation";
 import { useId, type ReactNode } from "react";
 import { MemberBlock, SignedOutFoot, useMember } from "./member-block";
 import { isCurrent, NAV_GROUP_LABELS, type NavItem } from "./nav";
+import { ThemeToggle } from "./theme-toggle";
 import { useHydrated } from "./use-layout";
 import { LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 
@@ -452,7 +453,20 @@ export function Sidebar({
 
       {/* The foot: signed in, one account row whose menu holds the foot links and Sign out; signed out, the foot links as rows, then (with accounts) Sign in and Create account. */}
       {member ? (
-        <MemberBlock collapsed={collapsed} items={foot} onNavigate={onNavigate} />
+        <div
+          className={cn(
+            "mt-auto flex shrink-0 border-t border-border",
+            collapsed ? "flex-col items-center pb-2" : "items-center pr-2",
+          )}
+        >
+          <MemberBlock
+            collapsed={collapsed}
+            items={foot}
+            onNavigate={onNavigate}
+            className="mt-0 min-w-0 flex-1 border-t-0"
+          />
+          <ThemeToggle />
+        </div>
       ) : (
         <>
           <NavList
@@ -463,6 +477,9 @@ export function Sidebar({
             className="shrink-0 border-t border-border py-2"
           />
           {accounts ? <SignedOutFoot collapsed={collapsed} onNavigate={onNavigate} /> : null}
+          <div className={cn("flex shrink-0 px-2 pb-2", collapsed ? "justify-center" : "justify-end")}>
+            <ThemeToggle />
+          </div>
         </>
       )}
     </nav>
