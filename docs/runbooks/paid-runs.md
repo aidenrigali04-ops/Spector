@@ -95,14 +95,16 @@ nothing loads an env file for you.
    EVALS_LIVE_CONFIRMED=yes pnpm evals:live --sample 20 --balanced
    ```
 
-   `--balanced` takes reviewed cases only, spread as evenly as the data allows across categories and, within
-   a category, across expected outcomes. It is the same 20 for the same `--sample` and `--seed` (default
-   `spector-balanced-1`). The chosen ids and the count per category print before any call. Plain `--sample N`
-   keeps the older hash-ordered sample.
+   `--balanced` fills the sample with cases whose labels count (reviewed and final), spread as evenly as the
+   data allows across categories and, within a category, across expected outcomes. Inside the same total it
+   adds at most `--provisional N` (default 2) proposition-support cases whose labels are still provisional:
+   `--sample 20 --balanced` is 18 reviewed plus 2 provisional. It is the same sample for the same `--sample`,
+   `--seed` (default `spector-balanced-1`) and `--provisional`. Both groups, with their ids and counts per
+   category, print before any call. Plain `--sample N` keeps the older hash-ordered sample.
 
 3. **Resume.** A run stopped by the cap, an error or Ctrl-C keeps every finished case. Ctrl-C once stops new
    cases and lets the ones in flight finish and save; a second Ctrl-C quits at once. To finish the same
-   sample (finished cases are never run, or paid for, again):
+   sample (scored cases are never run, or paid for, again):
 
    ```sh
    EVALS_LIVE_CONFIRMED=yes pnpm evals:live --resume <run-id>
@@ -112,16 +114,30 @@ nothing loads an env file for you.
    A case stopped part-way is not scored (never a pass, a fail or "uncertain"). What it spent is kept in
    `unfinished.jsonl` and shown in the report; it runs again on resume.
 
+   A case whose result came from an outage is **not scored**, never right or wrong: a source down or rate
+   limited, a model, classifier or reader error, a refusal, or a run error. It is saved to `notscored.jsonl`
+   with its reason, and resume runs it again by default (`--no-retry-errors` skips it). Every attempt's cost
+   stays in the totals.
+
+   Resume refuses while another process holds the run (the `lock` file with its pid; a dead holder's lock is
+   cleared). It also refuses if the sample's cases or the dataset changed since the run began (both hashes are
+   in `run.json`).
+
 4. **Where everything is.** `packages/evals/runs/<run-id>/` (git-ignored; the id prints at the start):
    - `run.json`: the sample and how it was chosen;
-   - `cases.jsonl`: one line per finished case, written as it finishes (each check's result and reason, the
-     deciding check and the stage that decided, tokens and cost per stage from the ledger's settled amounts,
-     timings);
+   - `cases.jsonl`: one complete line per scored case, written as it finishes (each check's result and
+     reason, the deciding check and the stage that decided, tokens and cost per stage from the ledger's settled
+     amounts, timings). A line that cannot be read is skipped and reported, and its case counts as unfinished;
+   - `notscored.jsonl` and `unfinished.jsonl`: not-scored attempts and cases stopped part-way, with their cost.
+     Raw error text is kept only here; the report shows a plain reason;
    - `models.jsonl` and `sources/`: every model answer and source response;
-   - `report.md` and `report.json`: the live report, headed `PARTIAL: N of M cases` until every case has
-     finished. It gives expected against got per case, accuracy per category as "k of n", cost (total, and
-     per case low, median and high), the tie-breaker rate, and the actual cost against the estimate. Stages
-     are named by role, never by provider or model.
+   - `report.md` and `report.json`: the live report, headed `PARTIAL: N of M cases scored` until every case is
+     scored. Per case it gives expected against got and right or wrong, judged by the same definitions as the
+     gates (the right check must flag it). Accuracy per category is shown as "k of n" over scored cases, with
+     not-scored counts beside it. Provisional labels are never counted; they are listed under "Provisional
+     labels: shown for reading, not counted". It also gives cost (per case low, median and high), the
+     tie-breaker rate, and all spend (scored, not scored, earlier attempts and cases stopped part-way) against
+     the estimate for the cases started. Stages are named by role, never by provider or model.
 
    The gate report still goes to `packages/evals/reports/live/partial/` (or `stopped/` after a stop).
 

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -14,6 +14,8 @@ import {
   type StructuredModel,
   type StructuredRequest,
   type StructuredResult,
+  SpendRefusal,
+  type VerifyClient,
 } from "@spector/brain";
 import type { FixtureManifest, RawLookupHit } from "./fixture-fetch";
 import type { CaseRecord, StageUse } from "./live-report";
@@ -22,7 +24,10 @@ import type { CaseRecord, StageUse } from "./live-report";
  * A live run's folder, `packages/evals/runs/<run-id>/` (git-ignored). Everything a paid run learned is written
  * as it happens, so a run stopped by the cap, an error or Ctrl-C keeps every finished case:
  * - `run.json`: the sample (case ids in order), how it was chosen, and the run's "as of" date;
- * - `cases.jsonl`: one line per finished case (live-report.ts `CaseRecord`);
+ * - `cases.jsonl`: one line per scored case (live-report.ts `CaseRecord`);
+ * - `notscored.jsonl`: one line per attempt that was not scored (an outage, a model or reader error); retried on
+ *   resume unless `--no-retry-errors`, and its cost stays in the totals;
+ * - `lock`: the pid of the process running the run;
  * - `unfinished.jsonl`: what a case stopped before it finished spent (never scored; it runs again on resume);
  * - `models.jsonl`: every model answer, keyed by its request, for a free replay (`RecordedModel`);
  * - `sources/`: every source response in the fixture format `FixtureFetch` replays (`SourceRecorder`);
@@ -38,26 +43,65 @@ export interface RunMeta {
   selection: { sample?: number; balanced?: boolean; seed?: string; category?: string };
   /** The date the live run stated treatment "as of"; a replay uses the same. */
   today: string;
+  /** Hashes of the sample's cases and of every cite-check case when the run began: a resume refuses a change. */
+  sampleHash?: string;
+  datasetHash?: string;
 }
+
+/** A stable hash of cases' full content, in order. */
+export function casesHash(cases: readonly unknown[]): string {
+  return createHash("sha256").update(JSON.stringify(cases)).digest("hex");
+}
+
+/** Writes through a temporary file and a rename, so a kill mid-write never leaves a half file. */
+export function writeAtomic(file: string, data: string | Buffer): void {
+  const tmp = `${file}.tmp-${process.pid}`;
+  writeFileSync(tmp, data);
+  renameSync(tmp, file);
+}
+
+/** Appends one complete line, starting a new line first if the file was left without one (a torn write). */
+function appendLine(file: string, line: string): void {
+  let lead = "";
+  if (existsSync(file) && statSync(file).size > 0) {
+    const fd = openSync(file, "r");
+    const last = Buffer.alloc(1);
+    readSync(fd, last, 0, 1, statSync(file).size - 1);
+    closeSync(fd);
+    if (last.toString() !== "\n") lead = "\n";
+  }
+  appendFileSync(file, `${lead}${line}\n`);
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
 
 export function newRunId(now = new Date()): string {
   return `${now.toISOString().slice(0, 19).replace(/[:]/g, "-")}Z-${createHash("sha256").update(`${now.getTime()}${Math.random()}`).digest("hex").slice(0, 6)}`;
 }
 
-/** Lines of a JSONL file; a torn last line (a crash mid-write) is skipped. */
-function readJsonl<T>(file: string): T[] {
-  if (!existsSync(file)) return [];
-  const out: T[] = [];
+/** Lines of a JSONL file; an unparseable line (a crash mid-write) is skipped and counted in `bad`. */
+function readJsonlCounted<T>(file: string): { items: T[]; bad: number } {
+  if (!existsSync(file)) return { items: [], bad: 0 };
+  const items: T[] = [];
+  let bad = 0;
   for (const line of readFileSync(file, "utf8").split("\n")) {
     if (!line.trim()) continue;
     try {
-      out.push(JSON.parse(line) as T);
+      items.push(JSON.parse(line) as T);
     } catch {
-      // torn line: that case is not finished and will run again
+      bad += 1; // that case is not finished and will run again
     }
   }
-  return out;
+  return { items, bad };
 }
+const readJsonl = <T>(file: string): T[] => readJsonlCounted<T>(file).items;
 
 export class RunFolder {
   private constructor(
@@ -84,7 +128,7 @@ export class RunFolder {
     return join(this.dir, "sources") + "/";
   }
 
-  /** Finished cases, first record per case (a case is never run twice, but a resume must not count one twice). */
+  /** Scored cases, first record per case (a resume must not count one twice). */
   finished(): CaseRecord[] {
     const seen = new Set<string>();
     return readJsonl<CaseRecord>(join(this.dir, "cases.jsonl")).filter((r) => {
@@ -94,19 +138,93 @@ export class RunFolder {
     });
   }
 
-  /** The sample's case ids not finished yet, in sample order. */
-  remaining(): string[] {
+  /** Lines of the run's record files that could not be read (their cases count as unfinished). */
+  unreadableLines(): number {
+    return ["cases.jsonl", "notscored.jsonl", "unfinished.jsonl"].reduce((n, f) => n + readJsonlCounted(join(this.dir, f)).bad, 0);
+  }
+
+  #notScoredAll(): CaseRecord[] {
+    return readJsonl<CaseRecord>(join(this.dir, "notscored.jsonl")).filter((r) => typeof r?.caseId === "string");
+  }
+
+  /** The latest not-scored attempt of each case that has not been scored since. */
+  notScored(): CaseRecord[] {
     const done = new Set(this.finished().map((r) => r.caseId));
+    const latest = new Map<string, CaseRecord>();
+    for (const r of this.#notScoredAll()) if (!done.has(r.caseId)) latest.set(r.caseId, r);
+    return [...latest.values()];
+  }
+
+  /** What not-scored attempts cost beyond the ones `notScored()` lists (earlier attempts of retried cases). */
+  earlierAttemptsUsd(): number {
+    const usd = (rs: CaseRecord[]) => rs.reduce((n, r) => n + (typeof r.usd === "number" ? r.usd : 0), 0);
+    return usd(this.#notScoredAll()) - usd(this.notScored());
+  }
+
+  /** The sample's case ids still to run, in order: not scored yet (and, unless `retryErrors` is false, not-scored ones again). */
+  remaining(opts: { retryErrors?: boolean } = {}): string[] {
+    const done = new Set(this.finished().map((r) => r.caseId));
+    if (opts.retryErrors === false) for (const r of this.notScored()) done.add(r.caseId);
     return this.meta.caseIds.filter((id) => !done.has(id));
   }
 
+  /** A scored case goes to `cases.jsonl`; one not scored to `notscored.jsonl`. One complete line each. */
   append(record: CaseRecord): void {
-    appendFileSync(join(this.dir, "cases.jsonl"), `${JSON.stringify(record)}\n`);
+    appendLine(join(this.dir, record.scored === false ? "notscored.jsonl" : "cases.jsonl"), JSON.stringify(record));
+  }
+
+  /** Takes the run for this process. Refuses while another live process holds it; a dead holder's lock is cleared. */
+  lock(): void {
+    const file = join(this.dir, "lock");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        writeFileSync(file, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { flag: "wx" });
+        return;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+      let pid = NaN;
+      try {
+        pid = Number((JSON.parse(readFileSync(file, "utf8")) as { pid?: unknown }).pid);
+      } catch {
+        // unreadable lock: treated as stale
+      }
+      if (Number.isInteger(pid) && pid > 0 && pid !== process.pid && alive(pid)) {
+        throw new Error(`Run ${this.meta.runId} is held by process ${pid}. Wait for it to finish, or stop it first.`);
+      }
+      rmSync(file, { force: true });
+    }
+    throw new Error(`Could not take the lock of run ${this.meta.runId}.`);
+  }
+
+  unlock(): void {
+    const file = join(this.dir, "lock");
+    try {
+      if ((JSON.parse(readFileSync(file, "utf8")) as { pid?: unknown }).pid === process.pid) rmSync(file, { force: true });
+    } catch {
+      // nothing to release
+    }
+  }
+
+  /** Why a resume must refuse (the sample's cases or the dataset changed since the run began), or null. */
+  changedSince(sample: readonly unknown[], dataset: readonly unknown[]): string | null {
+    if (!this.meta.sampleHash || !this.meta.datasetHash) return "the run has no recorded sample and dataset hashes";
+    if (casesHash(sample) !== this.meta.sampleHash) return "the sample's cases changed since the run began";
+    if (casesHash(dataset) !== this.meta.datasetHash) return "the dataset changed since the run began";
+    return null;
   }
 
   /** A case stopped before it finished (cap, Ctrl-C, error): not scored, but what it spent is kept. */
   appendUnfinished(line: { caseId: string; reason: string; stages: Record<string, StageUse>; usd: number }): void {
-    appendFileSync(join(this.dir, "unfinished.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...line })}\n`);
+    appendLine(join(this.dir, "unfinished.jsonl"), JSON.stringify({ at: new Date().toISOString(), ...line }));
+  }
+
+  /** Cases that spent something but were stopped part-way and not scored since. */
+  unfinishedIds(): string[] {
+    const done = new Set(this.finished().map((r) => r.caseId));
+    return [...new Set(readJsonl<{ caseId?: string }>(join(this.dir, "unfinished.jsonl")).map((l) => l.caseId))].filter(
+      (id): id is string => typeof id === "string" && !done.has(id),
+    );
   }
 
   unfinishedUsd(): number {
@@ -115,7 +233,7 @@ export class RunFolder {
 
   appendModelCalls(calls: readonly RecordedCall[]): void {
     if (calls.length === 0) return;
-    appendFileSync(join(this.dir, "models.jsonl"), calls.map((c) => `${JSON.stringify(c)}\n`).join(""));
+    for (const c of calls) appendLine(join(this.dir, "models.jsonl"), JSON.stringify(c));
   }
 
   modelCalls(): RecordedCall[] {
@@ -125,9 +243,39 @@ export class RunFolder {
   writeReport(json: unknown, markdown: string, sub = ""): void {
     const dir = sub ? join(this.dir, sub) : this.dir;
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "report.json"), `${JSON.stringify(json, null, 2)}\n`);
-    writeFileSync(join(dir, "report.md"), markdown);
+    writeAtomic(join(dir, "report.json"), `${JSON.stringify(json, null, 2)}\n`);
+    writeAtomic(join(dir, "report.md"), markdown);
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Outage notes: what failed while a case ran, so its result is not scored as the pipeline's answer
+
+const issueScope = new AsyncLocalStorage<string[]>();
+
+/** Notes a failure against the case running in this async context (nothing outside one). */
+export function noteIssue(text: string): void {
+  const list = issueScope.getStore();
+  if (list && !list.includes(text)) list.push(text);
+}
+
+/** Runs `fn` (one case) and returns what failed while it ran (also pushed to `issues` as it happens). */
+export async function collectIssues<T>(fn: () => Promise<T>, issues: string[] = []): Promise<{ value: T; issues: string[] }> {
+  const value = await issueScope.run(issues, fn);
+  return { value, issues };
+}
+
+/** The reader service client, noting a failed request against the running case. */
+export function observedVerify(client: VerifyClient): VerifyClient {
+  const watch = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => async (...a: A): Promise<R> => {
+    try {
+      return await f(...a);
+    } catch (err) {
+      noteIssue("the reader service failed");
+      throw err;
+    }
+  };
+  return { extract: watch(client.extract.bind(client)), documentText: watch(client.documentText.bind(client)), matchQuote: watch(client.matchQuote.bind(client)) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -162,7 +310,15 @@ export class SourceRecorder {
   }
 
   readonly fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const res = await this.inner(input, init);
+    let res: Response;
+    try {
+      res = await this.inner(input, init);
+    } catch (err) {
+      noteIssue("a source did not answer");
+      throw err;
+    }
+    if (res.status === 429) noteIssue(`a source rate-limited the run (HTTP 429)`);
+    else if (res.status >= 500) noteIssue(`a source was unavailable (HTTP ${res.status})`);
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = (init?.method ?? "GET").toUpperCase();
     try {
@@ -184,8 +340,8 @@ export class SourceRecorder {
 
   flush(): void {
     const manifest: FixtureManifest = { version: 1, responses: this.#responses, lookup: "lookup.json.gz" };
-    writeFileSync(`${this.dir}lookup.json.gz`, gzipSync(JSON.stringify(this.#lookup)));
-    writeFileSync(`${this.dir}manifest.json`, `${JSON.stringify(manifest, null, 1)}\n`);
+    writeAtomic(`${this.dir}lookup.json.gz`, gzipSync(JSON.stringify(this.#lookup)));
+    writeAtomic(`${this.dir}manifest.json`, `${JSON.stringify(manifest, null, 1)}\n`);
   }
 }
 
@@ -249,7 +405,11 @@ export function meteredModel(caseId: string, inner: StructuredModel): MeteredMod
       const settled: Settled[] = [];
       const t0 = performance.now();
       try {
-        const r = await callScope.run(settled, () => inner.generate(req));
+        const r = await callScope.run(settled, () => inner.generate(req)).catch((err: unknown) => {
+          // A spend refusal is a cap stop (handled apart); any other failure means the stage could not answer.
+          if (!(err instanceof SpendRefusal)) noteIssue(`the ${stage} failed (${err instanceof BrainError ? err.code : "error"})`);
+          throw err;
+        });
         calls.push({ caseId, stage, key: requestKey(req as StructuredRequest<unknown>), data: r.data, usage: r.usage, servedByFallback: r.servedByFallback });
         return r;
       } finally {

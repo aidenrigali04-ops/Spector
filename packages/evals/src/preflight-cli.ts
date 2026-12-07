@@ -6,7 +6,7 @@
 import { loadAll } from "./datasets";
 import { formatPreflight, preflight, realPreflightDeps } from "./preflight";
 import { RunFolder, RUNS_DIR } from "./run-store";
-import { parseSelection, sampleCounts, selectCases } from "./sample";
+import { describeSample, parseSelection, selectCases } from "./sample";
 
 const args = process.argv.slice(2);
 const all = loadAll().citeCheck.flatMap((d) => d.cases);
@@ -14,12 +14,12 @@ const i = args.indexOf("--resume");
 let cases;
 if (i >= 0) {
   const run = RunFolder.open(RUNS_DIR, args[i + 1] ?? "");
-  const left = new Set(run.remaining());
+  const left = new Set(run.remaining({ retryErrors: !args.includes("--no-retry-errors") }));
   cases = all.filter((c) => left.has(c.id));
 } else {
   cases = selectCases(all, parseSelection(args));
 }
-console.log(`Sample: ${cases.length} cases ${JSON.stringify(sampleCounts(cases))}`);
+console.log(`Sample: ${cases.length} cases.\n${describeSample(cases).join("\n")}`);
 const result = await preflight(cases, realPreflightDeps());
 console.log(formatPreflight(result.lines));
 process.exit(result.ok ? 0 : 1);

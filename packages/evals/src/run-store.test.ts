@@ -5,13 +5,14 @@ import { AnthropicModel, FIXED_ROLES, SpendLedger } from "@spector/brain";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { FixtureFetch, loadFixtureStore } from "./fixture-fetch";
-import { meteredModel, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, type RecordedCall } from "./run-store";
+import { casesHash, collectIssues, meteredModel, observedVerify, ObservedLedger, RecordedModel, RunFolder, SourceRecorder, stageOf, writeAtomic, type RecordedCall } from "./run-store";
+import { existsSync, readdirSync } from "node:fs";
 import type { CaseRecord } from "./live-report";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "runs-"));
 
-const record = (caseId: string): CaseRecord =>
-  ({ caseId, category: "real", expectedBadge: "verified", actualBadge: "verified" }) as unknown as CaseRecord;
+const record = (caseId: string, scored = true, usd = 0): CaseRecord =>
+  ({ caseId, category: "real", expectedBadge: "verified", actualBadge: "verified", scored, usd }) as unknown as CaseRecord;
 
 describe("RunFolder", () => {
   it("keeps the sample, appends each finished case, and on resume lists only what is left", () => {
@@ -39,12 +40,54 @@ describe("RunFolder", () => {
     expect(() => RunFolder.open(root, "nope")).toThrow(/No run/);
   });
 
-  it("ignores a torn last line (a crash mid-write) instead of failing the resume", () => {
+  it("ignores a torn last line (a crash mid-write), reports it, and the next record still lands on its own line", () => {
     const root = tmp();
-    const run = RunFolder.create(root, { runId: "r1", caseIds: ["a", "b"], selection: {}, today: "x" });
+    const run = RunFolder.create(root, { runId: "r1", caseIds: ["a", "b", "c"], selection: {}, today: "x" });
     run.append(record("a"));
     writeFileSync(join(run.dir, "cases.jsonl"), readFileSync(join(run.dir, "cases.jsonl"), "utf8") + '{"caseId":"b"');
-    expect(RunFolder.open(root, "r1").remaining()).toEqual(["b"]);
+    run.append(record("c"));
+    const again = RunFolder.open(root, "r1");
+    expect(again.finished().map((r) => r.caseId)).toEqual(["a", "c"]);
+    expect(again.unreadableLines()).toBe(1);
+    expect(again.remaining()).toEqual(["b"]);
+  });
+
+  it("keeps a case that was not scored out of the finished ones: resume retries it unless told not to, and its cost stays", () => {
+    const run = RunFolder.create(tmp(), { runId: "r1", caseIds: ["a", "b", "c"], selection: {}, today: "x" });
+    run.append(record("a"));
+    run.append(record("b", false, 0.25));
+    expect(run.finished().map((r) => r.caseId)).toEqual(["a"]);
+    expect(run.remaining()).toEqual(["b", "c"]);
+    expect(run.remaining({ retryErrors: false })).toEqual(["c"]);
+    run.append(record("b", false, 0.5));
+    expect(run.notScored()).toEqual([expect.objectContaining({ caseId: "b", usd: 0.5 })]);
+    expect(run.earlierAttemptsUsd()).toBeCloseTo(0.25, 9);
+    run.append(record("b", true, 0.1));
+    expect(run.notScored()).toEqual([]);
+    expect(run.earlierAttemptsUsd()).toBeCloseTo(0.75, 9);
+    expect(run.remaining()).toEqual(["c"]);
+  });
+
+  it("lets one process hold a run: a live holder refuses a second, a dead holder's lock is cleared", () => {
+    const root = tmp();
+    const run = RunFolder.create(root, { runId: "r1", caseIds: [], selection: {}, today: "x" });
+    writeFileSync(join(run.dir, "lock"), JSON.stringify({ pid: process.ppid, at: new Date().toISOString() }));
+    expect(() => RunFolder.open(root, "r1").lock()).toThrow(/held by process/);
+    writeFileSync(join(run.dir, "lock"), JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
+    const held = RunFolder.open(root, "r1");
+    held.lock();
+    expect(JSON.parse(readFileSync(join(run.dir, "lock"), "utf8")).pid).toBe(process.pid);
+    held.unlock();
+    expect(existsSync(join(run.dir, "lock"))).toBe(false);
+  });
+
+  it("refuses a resume when the sample or the dataset changed since the run began", () => {
+    const a = { id: "a", citation: "1 U.S. 1" };
+    const b = { id: "b", citation: "2 U.S. 2" };
+    const run = RunFolder.create(tmp(), { runId: "r1", caseIds: ["a"], selection: {}, today: "x", sampleHash: casesHash([a]), datasetHash: casesHash([a, b]) });
+    expect(run.changedSince([a], [a, b])).toBeNull();
+    expect(run.changedSince([{ ...a, citation: "1 U.S. 2" }], [a, b])).toMatch(/sample/);
+    expect(run.changedSince([a], [a, { ...b, citation: "9 U.S. 9" }])).toMatch(/dataset/);
   });
 });
 
@@ -86,6 +129,52 @@ describe("SourceRecorder", () => {
     const resumed = new SourceRecorder(dir, live as typeof fetch);
     resumed.flush();
     expect((await new FixtureFetch(loadFixtureStore(dir)).fetch("https://www.courtlistener.com/missing")).status).toBe(404);
+  });
+});
+
+describe("writeAtomic", () => {
+  it("replaces a file through a temporary file, leaving no temporary behind", () => {
+    const dir = tmp();
+    writeAtomic(join(dir, "m.json"), "one");
+    writeAtomic(join(dir, "m.json"), "two");
+    expect(readFileSync(join(dir, "m.json"), "utf8")).toBe("two");
+    expect(readdirSync(dir)).toEqual(["m.json"]);
+  });
+});
+
+describe("outage notes", () => {
+  it("notes a source that is down, rate limited or unreachable against the case that asked", async () => {
+    const dir = join(tmp(), "sources") + "/";
+    const live = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/down")) return new Response("x", { status: 503 });
+      if (url.endsWith("/slow")) return new Response("x", { status: 429 });
+      if (url.endsWith("/gone")) throw new TypeError("fetch failed");
+      return Response.json({});
+    }) as typeof fetch;
+    const rec = new SourceRecorder(dir, live);
+    const { issues } = await collectIssues(async () => {
+      await rec.fetch("https://x/ok");
+      await rec.fetch("https://x/down");
+      await rec.fetch("https://x/slow");
+      await rec.fetch("https://x/gone").catch(() => undefined);
+    });
+    expect(issues).toEqual(["a source was unavailable (HTTP 503)", "a source rate-limited the run (HTTP 429)", "a source did not answer"]);
+    expect((await collectIssues(async () => rec.fetch("https://x/ok"))).issues).toEqual([]);
+  });
+
+  it("notes a model or reader failure, but not a spend refusal (a cap stop is handled apart)", async () => {
+    const { BrainError, SpendCapReached } = await import("@spector/brain");
+    const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
+    const failing = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider"); } });
+    const capped = meteredModel("c", { generate: async () => { throw new SpendCapReached("cap_reached", "x"); } });
+    const verify = observedVerify({ extract: async () => { throw new Error("down"); }, documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => [] } as never);
+    const { issues } = await collectIssues(async () => {
+      await failing.generate(req).catch(() => undefined);
+      await capped.generate(req).catch(() => undefined);
+      await verify.extract("t").catch(() => undefined);
+    });
+    expect(issues).toEqual(["the treatment classifier failed (provider)", "the reader service failed"]);
   });
 });
 
@@ -201,7 +290,7 @@ describe("a saved live run stopped at the cap, then resumed", () => {
     expect(run.finished().map((r) => r.caseId)).toEqual(["a", "b"]);
     expect(run.finished()[0]!.usd).toBeCloseTo(0.4, 9);
     const partial = liveReport({ runId: "r", records: run.finished(), sample, stoppedReason: stopped[0]! });
-    expect(partial).toMatchObject({ partial: true, finished: 2, total: 4 });
+    expect(partial).toMatchObject({ partial: true, total: 4, summary: { scored: 2 } });
     expect(partial.cases.map((c) => c.actualBadge)).toEqual(["verified", "verified"]);
 
     // The owner raises the cap; the resume runs only what is left.

@@ -444,3 +444,26 @@ describe("datasets", () => {
     expect(behavior.flatMap((d) => d.cases).length).toBeGreaterThan(0);
   });
 });
+
+describe("scoreOutcome (the live report's per-case score, from the gate definitions)", async () => {
+  const { scoreOutcome } = await import("./metrics");
+  const o = (over: Partial<CiteCheckOutcome>): CiteCheckOutcome =>
+    ({ caseId: "x", category: "real", expectedBadge: "verified", actualBadge: "verified", counted: true, provisional: false, ...over }) as CiteCheckOutcome;
+
+  it("needs the treatment check itself to flag an overruled case: an amber badge from anything else is wrong", () => {
+    expect(scoreOutcome(o({ category: "negative_treatment", expectedBadge: "caution", actualBadge: "caution", checks: { treatment: "warn" } }))).toBe(true);
+    expect(scoreOutcome(o({ category: "negative_treatment", expectedBadge: "caution", actualBadge: "caution", checks: { treatment: "uncertain" } }))).toBe(false);
+  });
+
+  it("needs a correct diff for a misquote, and the metadata check for wrong metadata", () => {
+    expect(scoreOutcome(o({ category: "misquote", expectedBadge: "unverified", actualBadge: "unverified", diffCorrect: false }))).toBe(false);
+    expect(scoreOutcome(o({ category: "misquote", expectedBadge: "unverified", actualBadge: "unverified", diffCorrect: true }))).toBe(true);
+    expect(scoreOutcome(o({ category: "wrong_metadata", expectedBadge: "unverified", actualBadge: "unverified", checks: { existence: "fail" } }))).toBe(false);
+  });
+
+  it("scores fabricated as caught when red, and real as right unless shown red", () => {
+    expect(scoreOutcome(o({ category: "fabricated", expectedBadge: "unverified", actualBadge: "unverified" }))).toBe(true);
+    expect(scoreOutcome(o({ category: "real", actualBadge: "unverified" }))).toBe(false);
+    expect(scoreOutcome(o({ category: "real", actualBadge: "verified" }))).toBe(true);
+  });
+});

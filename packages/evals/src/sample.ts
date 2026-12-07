@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { fixedSample } from "./datasets";
-import { COUNTED_BASES, type CiteCheckCase } from "./schema";
+import { countsTowardGates, isProvisional, type CiteCheckCase } from "./schema";
+
+/** Provisional proposition-support cases `--balanced` adds inside the total unless `--provisional N` is given. */
+export const DEFAULT_PROVISIONAL = 2;
 
 /** The seed `--balanced` uses unless `--seed` is given. */
 export const DEFAULT_SEED = "spector-balanced-1";
@@ -32,13 +35,8 @@ const groupBy = <T>(items: readonly T[], key: (t: T) => string) => {
   return m;
 };
 
-/**
- * `--sample N --balanced`: reviewed cases with a label basis that counts (CLAUDE.md), spread as evenly as the
- * data allows across categories and, within a category, across expected outcomes. Deterministic for a given N
- * and seed. Support cases without a human label are eligible; the report marks them provisional.
- */
-export function balancedSample(cases: readonly CiteCheckCase[], n: number, seed = DEFAULT_SEED): CiteCheckCase[] {
-  const eligible = cases.filter((c) => c.reviewed && COUNTED_BASES.has(c.labelBasis));
+/** Reviewed cases spread as evenly as the data allows over categories, then over expected outcomes. */
+function spread(eligible: readonly CiteCheckCase[], n: number, seed: string): CiteCheckCase[] {
   const categories = bySeed(seed, [...groupBy(eligible, (c) => c.category).entries()], ([k]) => `category:${k}`);
   // Each category's cases in the order it gives them out: one expected outcome after another, in turn.
   const ordered = categories.map(([, inCategory]) => {
@@ -50,6 +48,17 @@ export function balancedSample(cases: readonly CiteCheckCase[], n: number, seed 
   });
   const picked = new Set(roundRobin(ordered, n));
   return ordered.flat().filter((c) => picked.has(c));
+}
+
+/**
+ * `--sample N --balanced`: cases whose labels count (reviewed, final: `countsTowardGates`), spread as evenly as
+ * the data allows over categories and expected outcomes, plus at most `provisional` provisional
+ * proposition-support cases inside the total N (shown in the report, never counted). Deterministic for a given
+ * N, seed and allowance.
+ */
+export function balancedSample(cases: readonly CiteCheckCase[], n: number, seed = DEFAULT_SEED, provisional = DEFAULT_PROVISIONAL): CiteCheckCase[] {
+  const extra = bySeed(seed, cases.filter(isProvisional), (c) => c.id).slice(0, Math.max(0, Math.min(provisional, n)));
+  return [...spread(cases.filter(countsTowardGates), n - extra.length, seed), ...extra];
 }
 
 /** Cases per category, for the line printed before any call. */
@@ -64,9 +73,11 @@ export interface Selection {
   sample?: number;
   balanced?: boolean;
   seed?: string;
+  /** With `--balanced`: provisional proposition-support cases added inside the total. */
+  provisional?: number;
 }
 
-/** `--category <name>`, `--sample N`, `--balanced`, `--seed <s>` from the command line. */
+/** `--category <name>`, `--sample N`, `--balanced`, `--seed <s>`, `--provisional N` from the command line. */
 export function parseSelection(args: readonly string[]): Selection {
   const option = (name: string) => {
     const i = args.indexOf(name);
@@ -86,6 +97,10 @@ export function parseSelection(args: readonly string[]): Selection {
     if (sel.sample === undefined) throw new Error("--balanced needs --sample N.");
     sel.balanced = true;
     sel.seed = seed ?? DEFAULT_SEED;
+    const p = option("--provisional");
+    const n = p === undefined ? DEFAULT_PROVISIONAL : Number(p);
+    if (!Number.isInteger(n) || n < 0) throw new Error("--provisional needs a whole number, 0 or more.");
+    sel.provisional = n;
   }
   return sel;
 }
@@ -93,6 +108,15 @@ export function parseSelection(args: readonly string[]): Selection {
 /** The cases a selection names: the category filter, then plain `--sample N` (hash order) or the balanced sample. */
 export function selectCases(all: readonly CiteCheckCase[], sel: Selection): CiteCheckCase[] {
   let cases = sel.category ? all.filter((c) => c.category === sel.category) : [...all];
-  if (sel.sample !== undefined) cases = sel.balanced ? balancedSample(cases, sel.sample, sel.seed) : fixedSample(cases, sel.sample);
+  if (sel.sample !== undefined) cases = sel.balanced ? balancedSample(cases, sel.sample, sel.seed, sel.provisional) : fixedSample(cases, sel.sample);
   return cases;
+}
+
+/** The lines printed before any call: the reviewed group and the provisional group, each with counts and ids. */
+export function describeSample(cases: readonly CiteCheckCase[]): string[] {
+  const provisional = cases.filter(isProvisional);
+  const reviewed = cases.filter((c) => !isProvisional(c));
+  const group = (title: string, g: readonly CiteCheckCase[]) =>
+    g.length === 0 ? [] : [`${title}: ${g.length} cases ${JSON.stringify(sampleCounts(g))}`, ...g.map((c) => `  ${c.id}`)];
+  return [...group("Reviewed", reviewed), ...group("Provisional labels (shown for reading, not counted)", provisional)];
 }

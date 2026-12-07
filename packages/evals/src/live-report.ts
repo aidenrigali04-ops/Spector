@@ -1,6 +1,6 @@
 import type { CheckKind, CheckOutcome, RunEvent } from "@spector/core";
 import { estimateLiveCost } from "./cost";
-import type { CiteCheckOutcome } from "./metrics";
+import { scoreOutcome, type CiteCheckOutcome } from "./metrics";
 import { outcomeFor } from "./runner";
 import type { CiteCheckCase } from "./schema";
 
@@ -34,14 +34,22 @@ export interface Deciding {
   stage: string;
 }
 
-/** One line of `cases.jsonl`. */
+/** One line of `cases.jsonl` (scored) or `notscored.jsonl` (not scored: retried on resume). */
 export interface CaseRecord {
   caseId: string;
   category: CiteCheckCase["category"];
   expectedBadge: CiteCheckOutcome["expectedBadge"];
   actualBadge: CiteCheckOutcome["actualBadge"];
-  correct: boolean;
+  /**
+   * False when the result came from an outage, a rate limit, a model or reader failure, a refusal or a run
+   * error: such a case is never right and never wrong (`notScoredReason` says why).
+   */
+  scored: boolean;
+  notScoredReason: string | null;
+  /** Right or wrong by the gate definitions (metrics.ts `scoreOutcome`); null when not scored. */
+  correct: boolean | null;
   counted: boolean;
+  /** A label that is not final (proposition support without a human label): shown, never counted. */
   provisional: boolean;
   checks: CheckLine[];
   /** Null when every check passed. */
@@ -52,6 +60,8 @@ export interface CaseRecord {
   startedAt: string;
   ms: number;
   outcome: CiteCheckOutcome;
+  /** The raw error text, for the git-ignored run folder only; never rendered. */
+  rawError?: string;
 }
 
 const SEVERITY: Partial<Record<CheckOutcome, number>> = { fail: 4, out_of_coverage: 3, uncertain: 2, warn: 1 };
@@ -63,6 +73,23 @@ function decidingStage(kind: CheckKind, stages: Record<string, StageUse>): strin
   return "code";
 }
 
+/** Check reasons that mean a source could not be asked (brain copy: lookup, treatment, opinion text, quote). */
+const OUTAGE_REASON =
+  /couldn't be fetched|could not be reached|limiting requests|stopped answering|not set up|didn't finish|unavailable|try again|search is down|could not be asked/i;
+
+/** Error texts that are already plain (brain `publicErrorMessage`); anything else is replaced. */
+const PLAIN_ERRORS = [
+  "Spector couldn't complete this request. Try rephrasing it.",
+  "The answer was too long to finish. Try narrowing the question.",
+  "Spector is not fully configured yet.",
+  "This check was stopped.",
+  "This run stopped because Spector reached its spending limit. Nothing more was checked.",
+  "Spector hit a problem generating this answer. Please try again.",
+  "Something went wrong. Please try again.",
+];
+export const plainError = (raw: string) =>
+  PLAIN_ERRORS.includes(raw) ? raw : "The run failed; the details are kept in the run folder.";
+
 export function caseRecord(input: {
   kase: CiteCheckCase;
   events: readonly RunEvent[];
@@ -71,9 +98,12 @@ export function caseRecord(input: {
   ms: number;
   /** The scored outcome; computed from the events when absent. */
   outcome?: CiteCheckOutcome;
+  /** Failures seen while the case ran (a source down or rate limited, a model or reader error). */
+  issues?: readonly string[];
 }): CaseRecord {
   const { kase, events, stages } = input;
-  const outcome = input.outcome ?? outcomeFor(kase, [...events]);
+  const raw = input.outcome ?? outcomeFor(kase, [...events]);
+  const outcome: CiteCheckOutcome = raw.error ? { ...raw, error: plainError(raw.error) } : raw;
   const primary = events.find((e) => e.type === "citation_extracted" && e.authorityKind === "case");
   const checks: CheckLine[] = [];
   for (const e of events) {
@@ -88,6 +118,15 @@ export function caseRecord(input: {
     const worst = checks.reduce<CheckLine | null>((w, c) => ((SEVERITY[c.outcome] ?? 0) > (w ? (SEVERITY[w.outcome] ?? 0) : 0) ? c : w), null);
     if (worst) deciding = { ...worst, stage: decidingStage(worst.kind, stages) };
   }
+  const outage = checks.find((c) => c.outcome !== "pass" && c.outcome !== "not_applicable" && OUTAGE_REASON.test(c.reason));
+  const issues = [...new Set(input.issues ?? [])];
+  const notScoredReason = outcome.error
+    ? `the run failed: ${outcome.error}`
+    : issues.length > 0
+      ? issues.join("; ")
+      : outage
+        ? `a source was unavailable (${outage.kind} check)`
+        : null;
   const all = Object.values(stages);
   const sum = (f: (s: StageUse) => number) => all.reduce((n, s) => n + f(s), 0);
   return {
@@ -95,7 +134,9 @@ export function caseRecord(input: {
     category: kase.category,
     expectedBadge: outcome.expectedBadge,
     actualBadge: outcome.actualBadge,
-    correct: outcome.actualBadge === outcome.expectedBadge && !outcome.error,
+    scored: notScoredReason === null,
+    notScoredReason,
+    correct: notScoredReason === null ? scoreOutcome(outcome) : null,
     counted: outcome.counted,
     provisional: outcome.provisional,
     checks,
@@ -106,6 +147,7 @@ export function caseRecord(input: {
     startedAt: input.startedAt,
     ms: input.ms,
     outcome,
+    ...(raw.error && raw.error !== outcome.error ? { rawError: raw.error } : {}),
   };
 }
 
@@ -115,18 +157,23 @@ export const MIN_CASES_FOR_PERCENT = 30;
 export interface LiveReport {
   runId: string;
   generatedAt: string;
+  /** Some case of the sample has no scored (or provisional) result yet. */
   partial: boolean;
-  finished: number;
   total: number;
   stoppedReason: string | null;
   summary: {
-    categories: Array<{ category: string; correct: number; cases: number; provisional: number }>;
-    /** `totalUsd`: the finished cases; `unscoredUsd`: cases stopped before they finished (not scored). */
-    cost: { totalUsd: number; unscoredUsd: number; perCase: { low: number; median: number; high: number } };
+    /** Counted (non-provisional) cases only: right of scored, and how many were not scored. */
+    categories: Array<{ category: string; correct: number; scored: number; notScored: number }>;
+    scored: number;
+    notScored: number;
+    provisional: number;
+    notRun: number;
+    /** `totalUsd`: every case with a result; `allUsd` adds earlier attempts and cases stopped part-way. */
+    cost: { totalUsd: number; allUsd: number; earlierAttemptsUsd: number; partlyDoneUsd: number; perCase: { low: number; median: number; high: number } };
     /** Cases that went to the tie-breaker, of the cases the support auditor read. */
     tiebreak: { cases: number; of: number };
-    /** The estimate for the cases that finished, and where the actual cost fell. */
-    estimate: { lowUsd: number; highUsd: number; actualUsd: number; verdict: string };
+    /** The estimate for every case started, and where all spend fell. */
+    estimate: { cases: number; lowUsd: number; highUsd: number; actualUsd: number; verdict: string };
     stages: Record<string, StageUse>;
     ms: number;
   };
@@ -142,20 +189,24 @@ function median(xs: number[]): number {
 
 export function liveReport(input: {
   runId: string;
+  /** The latest result per case: scored, not scored or provisional. */
   records: readonly CaseRecord[];
   /** The whole sample, finished or not. */
   sample: readonly CiteCheckCase[];
   stoppedReason?: string | null;
   generatedAt?: string;
-  unscoredUsd?: number;
+  /** Spend not in `records`: earlier attempts of retried cases, and cases stopped part-way. */
+  extraSpend?: { earlierAttemptsUsd?: number; partlyDoneUsd?: number; partlyDoneIds?: readonly string[] };
 }): LiveReport {
   const records = [...input.records];
-  const byCategory = new Map<string, { correct: number; cases: number; provisional: number }>();
-  for (const r of records) {
-    const c = byCategory.get(r.category) ?? { correct: 0, cases: 0, provisional: 0 };
-    c.cases += 1;
-    if (r.correct) c.correct += 1;
-    if (r.provisional) c.provisional += 1;
+  const counted = records.filter((r) => !r.provisional);
+  const byCategory = new Map<string, { correct: number; scored: number; notScored: number }>();
+  for (const r of counted) {
+    const c = byCategory.get(r.category) ?? { correct: 0, scored: 0, notScored: 0 };
+    if (r.scored) {
+      c.scored += 1;
+      if (r.correct) c.correct += 1;
+    } else c.notScored += 1;
     byCategory.set(r.category, c);
   }
   const stages: Record<string, StageUse> = {};
@@ -167,24 +218,38 @@ export function liveReport(input: {
   }
   const costs = records.map((r) => r.usd);
   const totalUsd = costs.reduce((a, b) => a + b, 0);
-  const finishedIds = new Set(records.map((r) => r.caseId));
-  const finishedCases = input.sample.filter((c) => finishedIds.has(c.id));
-  const lowUsd = estimateLiveCost(finishedCases, "low").usd;
-  const highUsd = estimateLiveCost(finishedCases, "high").usd;
-  const verdict = totalUsd < lowUsd ? "below the low estimate" : totalUsd > highUsd ? "above the high estimate" : "between the low and high estimates";
+  const earlierAttemptsUsd = input.extraSpend?.earlierAttemptsUsd ?? 0;
+  const partlyDoneUsd = input.extraSpend?.partlyDoneUsd ?? 0;
+  const allUsd = totalUsd + earlierAttemptsUsd + partlyDoneUsd;
+  const started = new Set([...records.map((r) => r.caseId), ...(input.extraSpend?.partlyDoneIds ?? [])]);
+  const startedCases = input.sample.filter((c) => started.has(c.id));
+  const lowUsd = estimateLiveCost(startedCases, "low").usd;
+  const highUsd = estimateLiveCost(startedCases, "high").usd;
+  const verdict = allUsd < lowUsd ? "below the low estimate" : allUsd > highUsd ? "above the high estimate" : "between the low and high estimates";
   const read = (r: CaseRecord, s: string) => (r.stages[s]?.calls ?? 0) > 0;
+  const done = new Set(records.filter((r) => r.scored).map((r) => r.caseId));
+  const withResult = new Set(records.map((r) => r.caseId));
   return {
     runId: input.runId,
     generatedAt: input.generatedAt ?? new Date().toISOString(),
-    partial: records.length < input.sample.length,
-    finished: records.length,
+    partial: input.sample.some((c) => !done.has(c.id)),
     total: input.sample.length,
     stoppedReason: input.stoppedReason ?? null,
     summary: {
       categories: [...byCategory.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([category, c]) => ({ category, ...c })),
-      cost: { totalUsd, unscoredUsd: input.unscoredUsd ?? 0, perCase: { low: costs.length ? Math.min(...costs) : 0, median: median(costs), high: costs.length ? Math.max(...costs) : 0 } },
+      scored: counted.filter((r) => r.scored).length,
+      notScored: records.filter((r) => !r.scored).length,
+      provisional: records.filter((r) => r.provisional && r.scored).length,
+      notRun: input.sample.filter((c) => !withResult.has(c.id)).length,
+      cost: {
+        totalUsd,
+        allUsd,
+        earlierAttemptsUsd,
+        partlyDoneUsd,
+        perCase: { low: costs.length ? Math.min(...costs) : 0, median: median(costs), high: costs.length ? Math.max(...costs) : 0 },
+      },
       tiebreak: { cases: records.filter((r) => read(r, "support tie-breaker")).length, of: records.filter((r) => read(r, "support auditor")).length },
-      estimate: { lowUsd, highUsd, actualUsd: totalUsd, verdict },
+      estimate: { cases: startedCases.length, lowUsd, highUsd, actualUsd: allUsd, verdict },
       stages,
       ms: records.reduce((n, r) => n + r.ms, 0),
     },
@@ -197,26 +262,46 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const kOfN = (k: number, n: number) => (n >= MIN_CASES_FOR_PERCENT ? `${k} of ${n} (${Math.round((100 * k) / n)}%)` : `${k} of ${n}`);
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s+/g, " ").trim();
 
+function caseRow(r: CaseRecord, verdict: string): string {
+  const d = r.deciding;
+  const byStage = Object.entries(r.stages).map(([n, u]) => `${n} ${usd(u.usd)} (${u.inputTokens}/${u.outputTokens})`).join("; ") || "none";
+  return `| ${r.caseId} | ${r.category} | ${r.expectedBadge} | ${r.actualBadge} | ${verdict} | ${d ? `${d.kind}: ${d.outcome}` : "every check passed"} | ${d?.stage ?? "-"} | ${cell(d?.reason ?? "")} | ${cell(byStage)} | ${r.tokens.input}/${r.tokens.output} | ${secs(r.ms)} |`;
+}
+const CASE_HEAD = [
+  "| Case | Category | Expected | Got | Result | Deciding check | Decided by | Reason | Cost by stage | Tokens in/out | Time |",
+  "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+];
+
 export function renderLiveMarkdown(report: LiveReport): string {
   const s = report.summary;
   const lines: string[] = [`# Live eval run ${report.runId}`, "", `Generated ${report.generatedAt}.`, ""];
+  const counts = `${s.notScored} not scored, ${s.provisional} provisional, ${s.notRun} not run`;
   if (report.partial) {
-    lines.push(`**PARTIAL: ${report.finished} of ${report.total} cases.** ${report.stoppedReason ? `The run ${report.stoppedReason}.` : "The run has not finished."} Resume it with \`--resume ${report.runId}\`.`, "");
+    lines.push(
+      `**PARTIAL: ${s.scored} of ${report.total} cases scored** (${counts}). ${report.stoppedReason ? `The run ${report.stoppedReason}.` : ""} Resume it with \`--resume ${report.runId}\`: cases not run and cases not scored run again.`,
+      "",
+    );
   } else {
-    lines.push(`All ${report.total} cases finished.`, "");
+    lines.push(`All ${report.total} cases finished: ${s.scored} scored, ${s.provisional} provisional.`, "");
   }
+  const scored = report.cases.filter((r) => r.scored && !r.provisional);
+  const notScored = report.cases.filter((r) => !r.scored);
+  const provisional = report.cases.filter((r) => r.scored && r.provisional);
+  const partialNote = report.partial ? ` This is a partial run: the estimate covers only the ${s.estimate.cases} cases started so far.` : "";
   lines.push(
     "## Summary",
     "",
-    `A sample of ${report.finished} cases is not a publishable accuracy figure: it shows where the pipeline goes wrong and what a case costs, nothing more.`,
+    `A sample of ${s.scored} scored cases is not a publishable accuracy figure: it shows where the pipeline goes wrong and what a case costs, nothing more. Cases with provisional labels and cases not scored are never in "k of n".`,
     "",
-    "| Category | Correct badge | Provisional labels |",
+    "| Category | Right (of scored) | Not scored |",
     "| --- | --- | --- |",
-    ...s.categories.map((c) => `| ${c.category} | ${kOfN(c.correct, c.cases)} | ${c.provisional} |`),
+    ...s.categories.map((c) => `| ${c.category} | ${kOfN(c.correct, c.scored)} | ${c.notScored} |`),
     "",
-    `- Total cost: ${usd(s.cost.totalUsd)} over ${report.finished} cases (per case: low ${usd(s.cost.perCase.low)}, median ${usd(s.cost.perCase.median)}, high ${usd(s.cost.perCase.high)}).`,
-    ...(s.cost.unscoredUsd > 0 ? [`- Also spent: ${usd(s.cost.unscoredUsd)} on cases stopped before they finished (not scored; they run again on resume).`] : []),
-    `- Estimate for these ${report.finished} cases: low ${usd(s.estimate.lowUsd)}, high ${usd(s.estimate.highUsd)}. Actual ${usd(s.estimate.actualUsd)}: ${s.estimate.verdict}.`,
+    `- Scored: ${s.scored}. Not scored (an outage, a rate limit, a model or reader error): ${s.notScored}. Provisional: ${s.provisional}. Not run: ${s.notRun}.`,
+    `- Cost of the cases with a result: ${usd(s.cost.totalUsd)} (per case: low ${usd(s.cost.perCase.low)}, median ${usd(s.cost.perCase.median)}, high ${usd(s.cost.perCase.high)}).`,
+    ...(s.cost.earlierAttemptsUsd > 0 ? [`- Also spent: ${usd(s.cost.earlierAttemptsUsd)} on earlier attempts of cases run again.`] : []),
+    ...(s.cost.partlyDoneUsd > 0 ? [`- Also spent: ${usd(s.cost.partlyDoneUsd)} on cases stopped part-way (not scored; they run again on resume).`] : []),
+    `- Actual cost, all spend (scored, not scored, earlier attempts and cases stopped part-way): ${usd(s.estimate.actualUsd)}, against the estimate for the ${s.estimate.cases} cases started: low ${usd(s.estimate.lowUsd)}, high ${usd(s.estimate.highUsd)}. That is ${s.estimate.verdict}.${partialNote}`,
     `- Tie-breaker: ${kOfN(s.tiebreak.cases, s.tiebreak.of)} cases the support auditor read went on to the tie-breaker.`,
     `- Time: ${secs(s.ms)} of case time in all.`,
     "",
@@ -224,16 +309,17 @@ export function renderLiveMarkdown(report: LiveReport): string {
     "| --- | --- | --- | --- | --- | --- | --- |",
     ...Object.entries(s.stages).map(([name, u]) => `| ${name} | ${u.calls} | ${u.inputTokens} | ${u.outputTokens} | ${u.cacheReadTokens} | ${usd(u.usd)} | ${secs(u.ms)} |`),
     "",
-    "## Cases",
+    "## Scored cases",
     "",
-    "| Case | Category | Expected | Got | Deciding check | Decided by | Reason | Cost by stage | Tokens in/out | Time |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...report.cases.map((r) => {
-      const d = r.deciding;
-      const byStage = Object.entries(r.stages).map(([n, u]) => `${n} ${usd(u.usd)} (${u.inputTokens}/${u.outputTokens})`).join("; ") || "none";
-      return `| ${r.caseId}${r.provisional ? " (provisional)" : ""} | ${r.category} | ${r.expectedBadge} | ${r.actualBadge}${r.correct ? "" : " ✗"} | ${d ? `${d.kind}: ${d.outcome}` : "every check passed"} | ${d?.stage ?? "-"} | ${cell(d?.reason ?? "")} | ${cell(byStage)} | ${r.tokens.input}/${r.tokens.output} | ${secs(r.ms)} |`;
-    }),
+    ...CASE_HEAD,
+    ...scored.map((r) => caseRow(r, r.correct ? "right" : "wrong")),
     "",
   );
+  if (notScored.length > 0) {
+    lines.push("## Not scored", "", "Never right and never wrong; they run again on resume.", "", ...CASE_HEAD, ...notScored.map((r) => caseRow(r, `not scored: ${cell(r.notScoredReason ?? "")}`)), "");
+  }
+  if (provisional.length > 0) {
+    lines.push("## Provisional labels: shown for reading, not counted", "", ...CASE_HEAD, ...provisional.map((r) => caseRow(r, r.correct ? "agrees" : "disagrees")), "");
+  }
   return lines.join("\n");
 }
