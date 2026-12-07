@@ -65,11 +65,14 @@ function List({ items }: { items: ReactNode[] }) {
   );
 }
 
+/** Where there is no check store (the published site): nothing of the brief is kept. */
+export const NO_HISTORY_LINE = "This site keeps no copy of your text and has no History yet.";
+
 /**
  * "What Spector checks": what is checked, what the results mean, what is not checked, the limits, and
  * where a brief's text goes (by role, never by brand). Open to a visitor; the facts come from the server.
  */
-export function CoverageBody({ max, cap, days, fixture }: CoverageFacts) {
+export function CoverageBody({ max, cap, days, fixture, history }: CoverageFacts) {
   return (
     <PageBody>
       {fixture ? (
@@ -118,7 +121,9 @@ export function CoverageBody({ max, cap, days, fixture }: CoverageFacts) {
             items={[
               "To look up each citation, Spector sends the citation and case name to a public case-law database.",
               "To compare the brief with the opinions, it sends the sentences that cite each case, with passages from those opinions, to AI model providers.",
-              `A copy of each check stays on this computer for History until you delete it, or for ${days} ${plural(days, "day", "days")}.`,
+              history
+                ? `A copy of each check stays on this computer for History until you delete it, or for ${days} ${plural(days, "day", "days")}.`
+                : NO_HISTORY_LINE,
             ]}
           />
         )}

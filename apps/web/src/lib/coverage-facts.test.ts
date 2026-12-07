@@ -3,7 +3,7 @@ import { coverageFacts } from "./coverage-facts";
 
 describe("coverageFacts", () => {
   it("reads the limits, the retention days and fixture mode from the environment", () => {
-    expect(coverageFacts({})).toEqual({ max: 150, cap: 50, days: 30, fixture: false });
+    expect(coverageFacts({})).toEqual({ max: 150, cap: 50, days: 30, fixture: false, history: true });
     expect(
       coverageFacts({
         SPECTOR_MAX_CITATIONS_PER_RUN: "40",
@@ -12,6 +12,11 @@ describe("coverageFacts", () => {
         SPECTOR_FIXTURE_MODE: "true",
         NODE_ENV: "development",
       }),
-    ).toEqual({ max: 40, cap: 7, days: 90, fixture: true });
+    ).toEqual({ max: 40, cap: 7, days: 90, fixture: true, history: true });
+  });
+
+  it("says there is no History where no check store can exist (Vercel, a production deployment)", () => {
+    expect(coverageFacts({ VERCEL: "1" }).history).toBe(false);
+    expect(coverageFacts({ NODE_ENV: "production", VERCEL_ENV: "production" }).history).toBe(false);
   });
 });
