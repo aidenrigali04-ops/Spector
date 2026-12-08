@@ -46,8 +46,7 @@ export function checkStoreAllowed(env: Env): boolean {
 }
 
 /**
- * What the sidebar may link to, for a page to pass to its client frame (icons can't cross from server to
- * client, so the frame picks the items with `navItems`). `history` is true when `checkStoreFromEnv` would
+ * What the sidebar may link to, for a page to pass to its client frame. `history` is true when `checkStoreFromEnv` would
  * give a store, or members' checks are in the hosted database; it is worked out from env alone, so rendering a
  * page never opens the store's file.
  */

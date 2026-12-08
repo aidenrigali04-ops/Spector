@@ -21,7 +21,7 @@ import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useContext, useEffect, useRef, useState } from "react";
-import { ShellContext } from "./shell-context";
+import { ShellContext, type ContextRef, type Seed } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
@@ -48,9 +48,21 @@ export function CheckWorkspace({
   const [composerKey, setComposerKey] = useState(0);
   const router = useRouter();
   // The shell's New chat (rail, ⌘⇧O, a module's start): a fresh first screen, with its text in the composer.
-  const seed = useContext(ShellContext)?.seed;
+  // A record's Chat (a matter's quick action) seeds its matter too: the chat it opens is bound to it.
+  const shell = useContext(ShellContext);
+  const seed = shell?.seed;
   const seedKey = seed?.key ?? 0;
   const seenSeed = useRef(seedKey);
+  // The seed is used once: kept here for this visit (New check reuses it), then emptied in the shell, so
+  // Home visited again later (the rail's logo, a home link) never brings back an old matter or text.
+  const [seedStart, setSeedStart] = useState(() => startFrom(seed));
+  if (seed && seed.key !== seedStart.key && (seed.text || seed.refs.length > 0))
+    setSeedStart(startFrom(seed));
+  const clearSeed = shell?.clearSeed;
+  useEffect(() => {
+    if (runId === null && seed && (seed.text || seed.refs.length > 0)) clearSeed?.(seed.key);
+  }, [seed, runId, clearSeed]);
+  const seedMatter = seedStart.matter;
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
@@ -194,7 +206,7 @@ export function CheckWorkspace({
         composer={
           <Composer
             key={`${composerKey}:${seedKey}`}
-            initialText={run === null ? seed?.text : undefined}
+            initialText={run === null ? seedStart.text : undefined}
             onStart={start}
             starting={session.starting}
             running={session.phase === "checking" || session.phase === "reconnecting"}
@@ -204,7 +216,16 @@ export function CheckWorkspace({
             onStop={session.stop}
             firstRun={run === null}
             chat={
-              chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined
+              chatOn
+                ? {
+                    onAsk: (ask: ChatAsk) => openChat({ ask }),
+                    currentDocument,
+                    matter:
+                      run === null && seedMatter
+                        ? { id: seedMatter.id, name: seedMatter.label, locked: false }
+                        : null,
+                  }
+                : undefined
             }
           />
         }
@@ -295,4 +316,13 @@ export function CheckWorkspace({
       </ChatColumn>
     </AppFrame>
   );
+}
+
+/** What a seed starts Home with: its text, and the matter it names (a matter record's Chat). */
+function startFrom(seed: Seed | undefined): { key: number; text: string; matter: ContextRef | null } {
+  return {
+    key: seed?.key ?? 0,
+    text: seed?.text ?? "",
+    matter: seed?.refs.find((r) => r.kind === "matter") ?? null,
+  };
 }

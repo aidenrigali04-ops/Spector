@@ -78,6 +78,20 @@ Settings, Team (`/settings/members`): owners and admins invite people, change ro
 - Local development can't send invites at all (no Supabase Auth). The migration adds `last_sign_in_at` to the local stand-in for `auth.users`; "Sign in as" doesn't set it.
 - The migration replaces `private.audit_membership` (20261209000100) and rewrites `audit_select` (20261206100200), `mailboxes_select_own`, `private.owns_mailbox` and `private.owns_thread` (20261209000100). It turns every foreign key to `workspace_members` that refused a delete, and the mailboxes' cascading one, into a check on write plus a key to the account, found in the catalog. If the 20261209 migrations change again, re-run the db tests.
 
+## Wired what already existed (C1, 2026-12-07)
+
+A matter record's Chat starts the home composer with the matter as a chip, so the question opens a chat bound to it (`/api/chats` with `matterId`) and its fact proposals show. A finished answer has Good answer and Bad answer buttons (`/api/chats/<id>/feedback`). ⌘K finds chats (by title), clients and matters (`/api/crm/clients/search`, new `/api/crm/matters/search`). `/api/crm/*` answers a visitor 401 JSON. `/settings` redirects from the config. `/internal/design` is for owners and admins in production. The rail's Calendar logo shows today's date. The unreachable sample preview tabs, sample Share popover, `PLACEMENTS`, `MattersTable`, `lib/sample-data.ts`, the old client screens and `createMatterAction` are gone. Left open:
+
+- **A client's Chat isn't bound to the client.** It starts the composer with "About <client>: "; a chat can be bound to a matter only (`conversations` has no client column). Binding a chat to a client needs a migration.
+- Feedback is a thumbs up or down only. The route also takes a reason and a sentence index; there's no control for them, and a rating can't be changed or withdrawn from the screen (pressing the other one adds a second row).
+- ⌘K searches the titles of the member's latest 50 chats, in the browser; older chats and chat text aren't searched (no chat search route).
+- `/internal/design` in production: a visitor or non-admin gets the not-found page from inside a Suspense boundary, so the status may be 200 with not-found content rather than a 404.
+- The rail's Calendar logo is blank until the page hydrates (the server doesn't know the reader's time zone). Other Calendar logos (⌘K, the Calendar page header) still show the default 7.
+- Chat on the client and person previews (`client-preview.tsx`, `person-preview.tsx`) still starts an empty composer, while the client record's Chat starts "About <client>: ".
+- Each CRM route checks the session twice (`refuseVisitor`, then `getViewer`): two Supabase round-trips per request with real sign-in, and ⌘K sends two searches per pause. `findMatters` also counts rows it then cuts to 8. Latency only.
+- ⌘K's found records arrive about 150 ms after typing stops and go above the commands while the highlight stays on the first row, so Enter pressed just then can open a chat instead of the command that was highlighted.
+- A blank or wildcard-only ⌘K search asks for nothing and `findMatters` answers it with nothing; `*` inside a longer term matches literally. The clients picker route itself still reads `*` as "everything".
+
 ## Parked: did not pass review within the limit
 
 _(None yet.)_

@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
 import { navFeatures } from "@/lib/checks-server";
 import { MODULE_LINES } from "./module-placeholder";
-import { PLACEMENTS } from "./nav";
 import { ModuleFrame } from "./page-frame";
 import { withMember } from "./signed-in";
 
+/** The modules shown as a preview screen until their phase builds them, by address. */
+const MODULE_TITLES: Record<string, string> = {
+  "/templates": "Templates",
+  "/agents": "Agents",
+  "/review-tables": "Review tables",
+};
+
 function placementFor(href: string) {
-  const item = PLACEMENTS.find((p) => p.href === href);
-  if (!item) throw new Error(`No placement for ${href}`);
-  return item;
+  const label = MODULE_TITLES[href];
+  if (!label) throw new Error(`No placement for ${href}`);
+  return { label };
 }
 
 export function moduleMetadata(href: string): Metadata {

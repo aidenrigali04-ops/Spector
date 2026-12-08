@@ -1,22 +1,28 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { Chat, ContextRef } from "@/lib/sample-data";
 import type { NavFeatures } from "./nav";
 import type { Toast, Undo } from "./toasts";
 
-export type PreviewTab = "document" | "sources" | "steps" | "record" | "send";
+/** The kinds of record the shell's preview opens. */
+export type RefKind = "client" | "person" | "matter";
+
+/** A record named somewhere (a row, a chip, a record's quick action). */
+export interface ContextRef {
+  kind: RefKind;
+  id: string;
+  label: string;
+}
+
+/** The shell's one preview tab: the record a row or chip opened. (Checks and chats have their own panel, AppFrame's.) */
+export type PreviewTab = "record";
 
 export interface PreviewState {
   open: boolean;
   tab: PreviewTab;
-  /** The source to scroll to and mark, when a [n] chip opened the panel. */
-  source?: number;
-  /** The clause to scroll to and mark, when a flag opened the panel. */
-  clause?: string;
-  /** The record a chip opened (a client, matter or file). */
+  /** The record a row or chip opened (a client, person or matter). */
   record?: ContextRef;
-  /** Changes on every request, so asking for the same passage twice still scrolls and flashes. */
+  /** Changes on every request, so opening the same record again reads it again. */
   nonce: number;
 }
 
@@ -32,35 +38,23 @@ export interface Seed {
 }
 
 export interface ShellApi {
-  /** The chat on screen, if any. Its document, sources and steps fill the preview. */
-  chat?: Chat;
-  setChat: (chat: Chat | undefined) => void;
-
   preview: PreviewState;
-  openPreview: (tab: PreviewTab, at?: { source?: number; clause?: string }) => void;
   openRecord: (ref: ContextRef) => void;
-  /** Close a record or the send step, and go back to the chat's own tabs (or close the panel). */
-  dismissTab: (tab: "record" | "send") => void;
+  /** Close the record, and the panel with it. */
+  dismissRecord: () => void;
   closePreview: () => void;
   togglePreview: () => void;
   /** True when the preview has anything to show, so its toggle never opens an empty panel. */
   previewAvailable: boolean;
 
-  /** What a new chat starts with. Changing `key` resets the home screen. */
+  /** What a new chat starts with: its text, and the record it is about (a matter's becomes the chat's matter). Changing `key` resets the home screen. */
   seed: Seed;
   startChat: (text?: string, refs?: ContextRef[]) => void;
+  /** Home has used the seed with this key: it is emptied, so a later visit to Home starts fresh. */
+  clearSeed: (key: number) => void;
 
   /** A toast. With `undo`, it offers Undo (and Z) for 5 seconds, then says `undo.done` once undone. */
   notify: (text: string, options?: NotifyOptions) => void;
-
-  /** Client context: passages a lawyer chose to save, used in every chat about that client. */
-  clientContext: Record<string, string[]>;
-  saveToClient: (clientId: string, text: string) => void;
-  forgetFromClient: (clientId: string, index: number) => void;
-
-  /** Chats whose document went out for signature in this session. */
-  sent: ReadonlySet<string>;
-  markSent: (chatId: string) => void;
 
   openPalette: () => void;
 

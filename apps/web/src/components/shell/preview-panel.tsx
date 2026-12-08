@@ -1,31 +1,18 @@
 "use client";
 
 import { clsx } from "clsx";
-import {
-  BookOpen,
-  Briefcase,
-  Building2,
-  FileText,
-  ListChecks,
-  Mail,
-  Signature,
-  User,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { Briefcase, Building2, User, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
-import type { RefKind } from "@/lib/sample-data";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
-import { DocumentView, RecordView, SendView, SourcesView, StepsView } from "./preview-views";
-import { useShell, type PreviewTab } from "./shell-context";
+import { RecordView } from "./preview-views";
+import { useShell, type PreviewTab, type RefKind } from "./shell-context";
 
-/** A record's tab says what kind of record it is; files and the rest share the document icon. */
-const RECORD_ICON: Partial<Record<RefKind, LucideIcon>> = {
+/** A record's tab says what kind of record it is. */
+const RECORD_ICON: Record<RefKind, LucideIcon> = {
   client: Building2,
   person: User,
   matter: Briefcase,
-  email: Mail,
 };
 
 const MIN = 380;
@@ -36,23 +23,20 @@ interface TabDef {
   id: PreviewTab;
   label: string;
   Icon: LucideIcon;
-  count?: number;
   closable?: boolean;
 }
 
 /**
- * The preview, Spector's equivalent of Manus's computer: the document being drafted, the
- * sources an answer used, and the steps it took. Chips anywhere in the app open their record here.
+ * The shell's preview: the record a row or chip opened (a client, person or matter), beside the page.
  *
  * Split view from 1280px (drag the edge or use the arrow keys to resize, double-click to reset),
  * a slide-over on tablets, and a full-screen sheet on phones. Esc closes it.
  */
 export function PreviewPanel() {
-  const { chat, preview, closePreview, openPreview, dismissTab } = useShell();
+  const { preview, closePreview, dismissRecord } = useShell();
   const [stored, setStored] = usePersistentState("spector:preview-width", "0");
   const width = Number(stored) || 0;
   const dragging = useRef(false);
-  const tabRefs = useRef(new Map<PreviewTab, HTMLButtonElement>());
 
   useEffect(() => {
     if (!preview.open) return;
@@ -71,20 +55,12 @@ export function PreviewPanel() {
 
   if (!preview.open) return null;
 
-  const tabs: TabDef[] = [];
-  if (chat?.doc) tabs.push({ id: "document", label: "Document", Icon: FileText });
-  if (chat) {
-    tabs.push({ id: "sources", label: "Sources", Icon: BookOpen, count: chat.sources.length });
-    tabs.push({ id: "steps", label: "Steps", Icon: ListChecks });
-  }
-  if (preview.tab === "send")
-    tabs.push({ id: "send", label: "Send for signature", Icon: Signature, closable: true });
-  if (preview.record) {
-    const Icon = RECORD_ICON[preview.record.kind] ?? FileText;
-    tabs.push({ id: "record", label: preview.record.label, Icon, closable: true });
-  }
-  const current = tabs.find((t) => t.id === preview.tab) ?? tabs[0];
-  if (!current) return null;
+  const record = preview.record;
+  if (!record) return null;
+  const tabs: TabDef[] = [
+    { id: "record", label: record.label, Icon: RECORD_ICON[record.kind], closable: true },
+  ];
+  const current = tabs[0]!;
 
   const clamp = (px: number) =>
     Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, px)));
@@ -108,24 +84,12 @@ export function PreviewPanel() {
     e.preventDefault();
   };
 
-  // Arrow keys move between tabs, as in any tab list; Delete closes a tab that can be closed.
+  // Delete closes the record's tab, as in any tab list with a closable tab.
   const onTabKey = (e: React.KeyboardEvent) => {
     if ((e.key === "Delete" || e.key === "Backspace") && current.closable) {
       e.preventDefault();
-      dismissTab(current.id as "record" | "send");
-      return;
+      dismissRecord();
     }
-    const i = tabs.findIndex((t) => t.id === current.id);
-    const next =
-      e.key === "ArrowRight"
-        ? tabs[(i + 1) % tabs.length]
-        : e.key === "ArrowLeft"
-          ? tabs[(i - 1 + tabs.length) % tabs.length]
-          : null;
-    if (!next) return;
-    e.preventDefault();
-    openPreview(next.id);
-    tabRefs.current.get(next.id)?.focus();
   };
 
   return (
@@ -189,10 +153,6 @@ export function PreviewPanel() {
                   )}
                 >
                   <button
-                    ref={(el) => {
-                      if (el) tabRefs.current.set(t.id, el);
-                      else tabRefs.current.delete(t.id);
-                    }}
                     type="button"
                     role="tab"
                     id={`preview-tab-${t.id}`}
@@ -200,7 +160,6 @@ export function PreviewPanel() {
                     aria-controls="preview-body"
                     aria-keyshortcuts={t.closable ? "Delete" : undefined}
                     tabIndex={selected ? 0 : -1}
-                    onClick={() => openPreview(t.id)}
                     className={clsx(
                       "flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm transition-colors [&>svg]:size-3.5 [&>svg]:shrink-0",
                       selected
@@ -211,18 +170,13 @@ export function PreviewPanel() {
                   >
                     <t.Icon aria-hidden />
                     <span className="truncate">{t.label}</span>
-                    {t.count ? (
-                      <span className="rounded-xs bg-surface px-1 text-2xs text-muted tabular-nums">
-                        {t.count}
-                      </span>
-                    ) : null}
                   </button>
                   {t.closable ? (
                     // A tab list holds only tabs, so the close mark is for the pointer; the keyboard closes a tab with Delete.
                     <span
                       aria-hidden
                       title={`Close ${t.label}`}
-                      onClick={() => dismissTab(t.id as "record" | "send")}
+                      onClick={dismissRecord}
                       className="absolute right-1 flex size-6 cursor-pointer items-center justify-center rounded-sm text-icon hover:bg-surface-strong hover:text-ink"
                     >
                       <X className="size-3" />
@@ -250,13 +204,7 @@ export function PreviewPanel() {
           aria-labelledby={`preview-tab-${current.id}`}
           className="scroll-quiet min-h-0 flex-1 overflow-y-auto rounded-b-lg bg-paper"
         >
-          {current.id === "document" && chat?.doc ? <DocumentView chat={chat} /> : null}
-          {current.id === "sources" && chat ? <SourcesView chat={chat} /> : null}
-          {current.id === "steps" && chat ? <StepsView chat={chat} /> : null}
-          {current.id === "send" && chat?.doc ? <SendView chat={chat} /> : null}
-          {current.id === "record" && preview.record ? (
-            <RecordView record={preview.record} />
-          ) : null}
+          <RecordView record={record} />
         </div>
       </aside>
     </>

@@ -73,21 +73,15 @@ beforeAll(async () => {
   await localDbFromEnv(process.env);
 }, 60_000);
 
-const { MatterList } = await import("./matter-list");
-const { MatterForm } = await import("./matter-form");
 const { ActivityList } = await import("./activity-list");
 const { TeamPanel } = await import("./team-panel");
 const { personName } = await import("./person-name");
-const {
-  MattersScreen,
-  MatterScreen,
-  NewMatterScreen,
-  MattersLoading,
-  MatterLoading,
-  MatterNotFound,
-} = await import("./matter-screens");
-const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } =
-  await import("@/app/(paper)/(app)/matters/firm-actions");
+const { MatterScreen, MatterLoading, MatterNotFound } = await import("./matter-screens");
+const { setAccessAction, addToTeamAction, removeFromTeamAction } = await import(
+  "@/app/(paper)/(app)/matters/firm-actions"
+);
+const { firmContext } = await import("@/lib/firm");
+const { createMatter } = await import("@spector/db");
 
 beforeEach(() => {
   me = DANA;
@@ -100,151 +94,25 @@ function form(fields: Record<string, string>): FormData {
   return data;
 }
 
-/** Creates a matter as `who` and returns its id. */
-async function newMatter(who: MemberRow, name: string, access = "team"): Promise<string> {
+/** Creates a matter as `who` (the database's createMatter, which the record screens use) and returns its id. */
+async function newMatter(
+  who: MemberRow,
+  name: string,
+  access: "open" | "team" | "walled" = "team",
+): Promise<string> {
   me = who;
-  const message = await createMatterAction(
-    undefined,
-    form({ name, clientId: SEED.clients.bellhaven, access }),
-  ).catch((e: Error) => e.message);
-  const id = String(message).replace("redirect:/matters/", "");
-  expect(id).toMatch(/^[0-9a-f-]{36}$/);
-  return id;
+  const { db, member } = await firmContext();
+  const made = await createMatter(db, member, { name, clientId: SEED.clients.bellhaven, access });
+  if ("error" in made) throw new Error(made.error);
+  return made.id;
 }
 
-describe("MatterList", () => {
-  const matters = [
-    {
-      id: SEED.matters.contractDispute,
-      name: "Bellhaven contract dispute",
-      clientId: SEED.clients.bellhaven,
-      clientName: "Bellhaven Marine Supply Inc.",
-      access: "open" as const,
-      teamSize: 2,
-    },
-  ];
-
-  it("renders a linked row with the client's name, the access and the team size", () => {
-    const html = renderToString(<MatterList matters={matters} canCreate />);
-    expect(html).toContain(
-      "Each matter belongs to a client. Who can see it depends on its access.",
-    );
-    expect(html).toContain(`href="/matters/${SEED.matters.contractDispute}"`);
-    expect(html).toContain("Bellhaven Marine Supply Inc.");
-    expect(html).toContain("Open to firm");
-    expect(html).toContain("2 on the team");
-    expect(html).toContain('href="/matters/new"');
-  });
-
-  it("says when there are no matters yet, and offers New matter only when allowed", () => {
-    expect(renderToString(<MatterList matters={[]} canCreate />)).toContain("No matters yet.");
-    const refused = renderToString(<MatterList matters={[]} canCreate={false} />);
-    expect(refused).toContain("No matters yet.");
-    expect(refused).not.toContain("New matter");
-  });
-});
-
-describe("Matters screen", () => {
-  it("lists what the member can read; Priya never sees Ridgeway nor New matter", async () => {
-    me = PRIYA;
-    const html = renderToString(await MattersScreen());
-    expect(html).toContain("Matters</h1>");
-    expect(html).toContain("Bellhaven lease renewal");
-    expect(html).not.toContain("Ridgeway");
-    expect(html).not.toContain(SEED.matters.ridgewayAcquisition);
-    expect(html).not.toContain("New matter");
-  });
-
-  it("offers New matter to an attorney", async () => {
-    me = SAM;
-    const html = renderToString(await MattersScreen());
-    expect(html).toContain("Ridgeway acquisition review");
-    expect(html).toContain("New matter");
-  });
-
+describe("Matter page", () => {
   it("has a loading state with its line", () => {
-    expect(renderToString(<MattersLoading />)).toContain("Loading matters");
     expect(renderToString(<MatterLoading />)).toContain("Loading matter<");
   });
-});
 
-describe("New matter", () => {
-  const clients = [
-    { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." },
-    { id: SEED.clients.ridgeway, name: "Ridgeway Holdings LLC" },
-  ];
 
-  it("defaults to Team only and shows each access option's use line", () => {
-    const html = renderToString(<MatterForm clients={clients} />);
-    expect(html).toContain(">Name<");
-    expect(html).toContain(">Client<");
-    expect(html).toContain(">Access<");
-    expect(html).toMatch(/<input[^>]*checked=""[^>]*value="team"/);
-    expect(html.match(/checked=""/g)).toHaveLength(1);
-    for (const line of [
-      "Everyone at the firm can see it.",
-      "The team, the owner and admins.",
-      "Only the team. No one else, admins included.",
-    ]) {
-      expect(html).toContain(line);
-    }
-    expect(html).toContain("You are added to the team as lead.");
-    expect(html).toContain("Create matter");
-    expect(html).toContain("Cancel");
-  });
-
-  it("preselects the client it was opened for", () => {
-    const html = renderToString(<MatterForm clients={clients} clientId={SEED.clients.ridgeway} />);
-    expect(html).toMatch(new RegExp(`value="${SEED.clients.ridgeway}" selected=""`));
-  });
-
-  it("asks for a client first when there is none", () => {
-    const html = renderToString(<MatterForm clients={[]} />);
-    expect(html).toContain("Create a client first.");
-    expect(html).toContain('href="/clients/new"');
-    expect(html).toContain("New client");
-    expect(html).not.toContain("Create matter");
-  });
-
-  it("is not found for a paralegal", async () => {
-    me = PRIYA;
-    await expect(NewMatterScreen({ clientId: undefined })).rejects.toThrow("not-found");
-  });
-
-  it("never preselects a client the member can't read", async () => {
-    me = SAM;
-    const html = renderToString(
-      await NewMatterScreen({ clientId: "5eed0000-0000-4000-8000-0000000c11ff" }),
-    );
-    expect(html).toContain("New matter</h1>");
-    expect(html.match(/data-page-body=""/g)).toHaveLength(1);
-    expect(html).not.toContain("5eed0000-0000-4000-8000-0000000c11ff");
-    expect(html).toMatch(new RegExp(`value="${SEED.clients.bellhaven}" selected=""`));
-  });
-
-  it("asks for a name when it is blank", async () => {
-    expect(
-      await createMatterAction(
-        undefined,
-        form({ name: " ", clientId: SEED.clients.bellhaven, access: "team" }),
-      ),
-    ).toEqual({
-      error: "Enter a name.",
-      field: "name",
-    });
-  });
-
-  it("creates the matter with its creator as lead, and opens it", async () => {
-    const id = await newMatter(SAM, "Bellhaven insurance claim");
-    const html = renderToString(await MatterScreen({ id }));
-    expect(html).toContain("Bellhaven insurance claim</h1>");
-    expect(html).toContain("Sam Reyes");
-    expect(html).toContain("Lead");
-    expect(html).toContain("Sam Reyes created this matter (Team only)");
-  });
-});
-
-describe("Matter page", () => {
   it("shows the client, the access, and Fact sheet, Checks, Team and Activity in that order", async () => {
     const html = renderToString(await MatterScreen({ id: SEED.matters.contractDispute }));
     expect(html).toContain("Bellhaven contract dispute</h1>");
@@ -535,32 +403,6 @@ describe("walls on every surface", () => {
     );
   });
 
-  it("a matter for a client the attorney can't read answers exactly like a missing client", async () => {
-    me = DANA;
-    const { createClientAction } = await import("@/app/(paper)/(app)/clients/firm-actions");
-    const data = new FormData();
-    data.set("name", "Northgate Salvage Ltd.");
-    data.set("kind", "organization");
-    const clientId = String(
-      await createClientAction(undefined, data).catch((e: Error) => e.message),
-    ).replace("redirect:/clients/", "");
-    await createMatterAction(
-      undefined,
-      form({ name: "Northgate salvage claim", clientId, access: "walled" }),
-    ).catch(() => {});
-    me = SAM;
-    const unreadable = await createMatterAction(
-      undefined,
-      form({ name: "Probe", clientId, access: "team" }),
-    );
-    const missing = await createMatterAction(
-      undefined,
-      form({ name: "Probe", clientId: "5eed0000-0000-4000-8000-0000000c11ff", access: "team" }),
-    );
-    expect(unreadable).toEqual(missing);
-    expect(unreadable).toEqual({ error: "Choose a client.", field: "client" });
-  });
-
   it("an attorney off a team-only matter gets not-found", async () => {
     const id = await newMatter(DANA, "Bellhaven board minutes", "team");
     me = SAM;
@@ -583,15 +425,6 @@ describe("a failed read", () => {
   beforeEach(() => {
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
     return () => quiet.mockRestore();
-  });
-
-  it("Matters says it couldn't load them, with Try again", async () => {
-    failing.add("listMatters");
-    const html = renderToString(await MattersScreen());
-    expect(html).toContain("Matters</h1>");
-    expect(html).toContain('role="alert"');
-    expect(html).toContain("Couldn&#x27;t load matters.");
-    expect(html).toContain("Try again");
   });
 
   it("a matter page says it couldn't load it, never naming it, and the same for any id", async () => {

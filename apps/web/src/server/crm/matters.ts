@@ -2,6 +2,8 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import {
   MATTER_PROPERTIES,
+  parseMatterQuery,
+  searchPatterns,
   type ConflictsStatus,
   type EngagementStatus,
   type FeeTerms,
@@ -177,6 +179,23 @@ export async function listMatters(query: MatterQuery, read: IndexRead = {}): Pro
     });
     return { rows: got.rows.map(toMatterRow), total: got.total, page: got.page };
   });
+}
+
+/** A matter the command palette found. */
+export interface FoundMatter {
+  id: string;
+  number: string;
+  name: string;
+  clientName: string;
+}
+
+/** The command palette's matter search (⌘K): up to 8 matters the person can read, matched as the index's search box matches. */
+export async function findMatters(search: string): Promise<FoundMatter[]> {
+  const query = parseMatterQuery(new URLSearchParams({ q: search.slice(0, 200) }));
+  // The index reads "*" as "everything"; here a wildcard-only search finds nothing ("*" in a longer term is literal).
+  if (!searchPatterns(query.q, { matterNumbers: false })) return [];
+  const { rows: found } = await listMatters(query);
+  return found.slice(0, 8).map((m) => ({ id: m.id, number: m.number, name: m.name, clientName: m.clientName }));
 }
 
 /** How many live matters the firm has, and how many have stalled: the header and the tab show them. */

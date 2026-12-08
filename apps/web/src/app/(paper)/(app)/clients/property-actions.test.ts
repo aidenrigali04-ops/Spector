@@ -19,6 +19,11 @@ vi.mock("@/server/viewer", () => ({
   administers: (role: string) => role === "owner" || role === "admin",
   getViewer: async () => ({ id: viewer.id, role: viewer.role, firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" } }),
 }));
+// The /api/crm routes turn a visitor away first (C1's refuseVisitor); here someone is signed in.
+vi.mock("@/lib/member", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/member")>()),
+  currentMember: async () => ({ userId: viewer.id, firmId: SEED.firmId, role: viewer.role }),
+}));
 
 const { saveProperty } = await import("./property-actions");
 const { GET: history } = await import("@/app/api/crm/history/route");

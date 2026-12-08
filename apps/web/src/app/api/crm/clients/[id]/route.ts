@@ -1,8 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { getClientSummary } from "@/server/crm/client-record";
-
-/** Private to the person who asked: no shared cache may keep it. */
-const PRIVATE = { "Cache-Control": "private, no-store" };
+import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
 
 /**
  * One client's summary, for the preview beside the clients index, read as the signed-in person.
@@ -10,6 +8,8 @@ const PRIVATE = { "Cache-Control": "private, no-store" };
  * names nothing.
  */
 export async function GET(_request: Request, ctx: RouteContext<"/api/crm/clients/[id]">) {
+  const refused = await refuseVisitor();
+  if (refused) return refused;
   const { id } = await ctx.params;
   try {
     const summary = await getClientSummary(id);

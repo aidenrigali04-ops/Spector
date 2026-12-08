@@ -102,7 +102,8 @@ export function SpectorWordmark({ size = 22, className }: { size?: number; class
   );
 }
 
-export function ProductLogo({ product, day = 7, ...props }: LogoProps & { product: Product; day?: number }) {
+/** `day` is the Calendar logo's date; null leaves the page blank (the date isn't known yet). */
+export function ProductLogo({ product, day = 7, ...props }: LogoProps & { product: Product; day?: number | null }) {
   const Art = ART[product];
   return (
     <Frame {...props}>
@@ -111,7 +112,7 @@ export function ProductLogo({ product, day = 7, ...props }: LogoProps & { produc
   );
 }
 
-const ART: Record<Product, (p: { day: number }) => React.ReactNode> = {
+const ART: Record<Product, (p: { day: number | null }) => React.ReactNode> = {
   clients: () => (
     <>
       <rect x="2" y="4.5" width="20" height="15" rx="2" fill={BASE} />
@@ -186,7 +187,7 @@ const ART: Record<Product, (p: { day: number }) => React.ReactNode> = {
         x="12"
         y="18.5"
         textAnchor="middle"
-        fontSize={day > 9 ? 8.5 : 9.5}
+        fontSize={(day ?? 0) > 9 ? 8.5 : 9.5}
         fontWeight="700"
         letterSpacing="-0.3"
         fill={DEEP}

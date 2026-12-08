@@ -2,7 +2,7 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { navItems } from "@/components/shell/nav";
+import { historyOn } from "@/components/shell/nav";
 import type { CheckRecord } from "@/lib/check-record";
 import { CHECKS_OFF_COPY } from "@/lib/check-session";
 import { HistoryList, HistoryScreen } from "./history-list";
@@ -435,21 +435,10 @@ describe("History when the list can't load (fix round 1)", () => {
 });
 
 describe("History in the nav", () => {
-  it("is listed right under New check only when checks are on and there is a store", () => {
-    expect(navItems({ checksOn: false, history: true }).some((i) => i.label === "History")).toBe(
-      false,
-    );
-    expect(navItems({ checksOn: true, history: false }).some((i) => i.label === "History")).toBe(
-      false,
-    );
-    const items = navItems({ checksOn: true, history: true });
-    expect(items[0]).toMatchObject({
-      href: "/checks",
-      label: "History",
-      place: "main",
-      group: "main",
-      built: true,
-    });
+  it("is linked only when checks are on and there is a store", () => {
+    expect(historyOn({ checksOn: false, history: true })).toBe(false);
+    expect(historyOn({ checksOn: true, history: false })).toBe(false);
+    expect(historyOn({ checksOn: true, history: true })).toBe(true);
   });
 });
 
