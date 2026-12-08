@@ -70,7 +70,7 @@ describe("1. retries never run inside one reservation", () => {
     expect((await l.status()).spentUsd).toBeGreaterThan(0);
   });
 
-  it.each([400, 401, 403, 404, 413, 429])("releases the reservation after a %i (refused before generating)", async (status) => {
+  it.each([400, 401, 402, 403, 404, 413, 429])("releases the reservation after a %i (refused before generating)", async (status) => {
     const l = new SpendLedger({ file: seeded(1000), capUsd: 5 });
     const { client } = failing(Object.assign(new Error("refused"), { status }));
     await expect(new AnthropicModel(client, l).generate(opusReq)).rejects.toMatchObject({ code: "provider" });

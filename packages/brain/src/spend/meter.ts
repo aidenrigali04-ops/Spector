@@ -69,11 +69,11 @@ function worstCase(price: ModelPrice, e: CallEstimate): number {
 }
 
 /**
- * Error answers the provider gives before any generation (bad request, auth, not found, too large, rate
- * limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
+ * Error answers the provider gives before any generation (bad request, auth, payment required, not found, too
+ * large, rate limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
  * may follow billed work, so it keeps the worst-case charge.
  */
-export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
+export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 413, 429]);
 const certainlyNotBilled = (err: unknown) => {
   const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
   return typeof status === "number" && UNBILLED_STATUSES.has(status);
