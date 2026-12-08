@@ -107,7 +107,7 @@ Three builds change one repo at once, so each keeps to its own names and files a
 
 | What | Messages | Invoicing |
 | --- | --- | --- |
-| Migration file names | `20261220…` only, counting up the time part | `20261221…` only, counting up the time part |
+| Migration file names | After the newest file on `origin/main` (see below) | After the newest file on `origin/main` (see below) |
 | New SQL function names | `channel_…`, `message_…` | `invoice_…`, `time_…`, `expense_…`, `payment_…`, `billing_…` |
 | Pure logic | `packages/core/src/messages/` | `packages/core/src/billing/` |
 | Components | `apps/web/src/components/messages/` | `apps/web/src/components/billing/` |
@@ -115,9 +115,9 @@ Three builds change one repo at once, so each keeps to its own names and files a
 | Seed | `packages/db/seed/messages.ts` and `seed-messages.ts` | `packages/db/seed/billing.ts` and `seed-billing.ts` |
 | End-to-end tests | `apps/web/e2e/messages-*.spec.ts`, helpers in `e2e/messages-support.ts` | `apps/web/e2e/invoices-*.spec.ts`, helpers in `e2e/billing-support.ts` |
 
-Each module numbers its migrations on its own day, `20261220000000`, then `20261220000100`, and so on, and the main build skips both days, so version numbers never collide however the branches merge. (On `main`, `20261204…` to `20261211…` are taken, and `20261208…` to `20261210…` are already applied to the hosted database; check `supabase/migrations/` before naming one.) Before naming a table, check `supabase/migrations/`: `messages` is Spector's chat, which is why the Messages table is `channel_messages`. If a merge brings in a migration numbered before one you've already applied, run `pnpm db:reset`.
+A new migration's version sorts after the newest file in `supabase/migrations/` on `origin/main` (fetch first; an equal version is not after it). Only files on main reach the hosted database, so a branch's files are never applied there and can be renamed freely. The rule exists because `supabase db push` refuses a version older than the newest it has applied and skips a version it already has. Forcing an older one in with `--include-all` would apply migrations in a different order than `db reset` does, so a function two migrations both redefine could end up different in production and in CI. The days these plans first gave each module (`20261220…` for Messages, `20261221…` for Invoicing) no longer work, because `20261222000000_documents.sql` is already applied. Keep each file's descriptive name from the plan, and choose its number when you write it. If `origin/main` gains a newer migration before your PR merges, rename your branch's files after it, contents unchanged, and run `pnpm db:reset`. Before naming a table, check `supabase/migrations/`: `messages` is Spector's chat, which is why the Messages table is `channel_messages`.
 
-Docs (M4) owns day `20261222`: `20261222000000_documents.sql` is its squashed first migration, and later Docs migrations are `20261222000100` and on. Its plan is [m4-docs.md](m4-docs.md).
+Docs (M4) started with `20261222000000_documents.sql`, its squashed first migration. Its later migrations follow the same rule. Its plan is [m4-docs.md](m4-docs.md).
 
 The main build owns these files. Change them only where a task names them, and keep each change to a few added lines:
 

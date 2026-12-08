@@ -108,7 +108,7 @@ This is the reverse-engineering inventory: every surface of Slack's desktop app,
 
 Every table carries `workspace_id`, has RLS that reads through `private.can_read_channel`, and gets a test file in `packages/db/test/`. Writes that need checks go through SQL functions running as the caller.
 
-The message table is `channel_messages`, because `public.messages` already holds Spector's chat (conversations with the assistant). Every other new name starts with `channel_` or `message_`, and none is taken yet. Migrations are numbered on the day `20261220` only, counting up the time part (`20261220000000`, `20261220000100`, …); the main build skips that day.
+The message table is `channel_messages`, because `public.messages` already holds Spector's chat (conversations with the assistant). Every other new name starts with `channel_` or `message_`, and none is taken yet. Migration versions follow the rule in [m3-m5-start-here.md](m3-m5-start-here.md): each sorts after the newest file in `supabase/migrations/` on `origin/main`.
 
 | Table or function | What it holds or does | Slice |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **Files:**
 
-- Create: `supabase/migrations/20261220000000_messages_core.sql`, `packages/db/test/messages.test.ts`
+- Create: `supabase/migrations/<version>_messages_core.sql`, `packages/db/test/messages.test.ts`
 - Modify: `packages/db/test/supabase-shim.sql` (an empty `supabase_realtime` publication, if PGlite needs one), `packages/db/src/database.types.ts` (regenerated)
 
 **Interfaces:**
@@ -298,7 +298,7 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **Files:**
 
-- Create: `supabase/migrations/20261220000100_messages_realtime.sql`, `apps/web/src/components/messages/use-live-channel.ts`, `use-live-sidebar.ts`, `use-presence.ts`, `typing-line.tsx`, `apps/web/e2e/messages-support.ts`, `messages-live.spec.ts`
+- Create: `supabase/migrations/<version>_messages_realtime.sql`, `apps/web/src/components/messages/use-live-channel.ts`, `use-live-sidebar.ts`, `use-presence.ts`, `typing-line.tsx`, `apps/web/e2e/messages-support.ts`, `messages-live.spec.ts`
 - Modify: `apps/web/e2e/auth.setup.ts` and the `AUTH_STATE` list in `support.ts` (save Priya's and Daniel's sessions beside Rachel's: a few added lines)
 
 **Interfaces:**
