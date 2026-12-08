@@ -65,7 +65,7 @@ export async function proposeFacts(
   try {
     ({ data: raw } = await model.generate({
       binding: FIXED_ROLES.extractor,
-      system: buildSystemLayers({ rolePlaybook: FACTS_PLAYBOOK, spectorModel: "auto", mode: "work", jurisdiction: null }),
+      system: buildSystemLayers({ rolePlaybook: FACTS_PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null }),
       user: factsUserTurn(question, documents),
       schema: RawProposals,
       maxTokens: FACTS_MAX_TOKENS,

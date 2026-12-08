@@ -12,6 +12,8 @@ export interface ConversationContext {
   /** Filed checks the member can read, one summary line each. */
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
+  /** The firm's time zone (an IANA name), for today's date. Null: UTC. */
+  timezone: string | null;
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   /** What the member asked Spector to remember. */
   memories: string[];
@@ -26,6 +28,7 @@ export function emptyConversationContext(): ConversationContext {
     facts: [],
     checks: [],
     jurisdiction: null,
+    timezone: null,
     preferences: { answerLength: "standard", citationStyle: "bluebook" },
     memories: [],
     history: { summary: null, turns: [] },

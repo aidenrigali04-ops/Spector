@@ -11,7 +11,8 @@ import {
 } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { CLIFFORD, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
-import { FIXED_ROLES } from "../profiles";
+import { findIdentityLeaks, scrubIdentityLeaks } from "../identity";
+import { FIXED_ROLES, profileForMode } from "../profiles";
 import { BrainError, type StructuredModel, type TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { converse, type TurnInput } from "./converse";
@@ -105,6 +106,28 @@ describe("converse", () => {
       { type: "routed", intent: "cite_check" },
       { type: "start_check" },
     ]);
+  });
+
+  it("scrubs an identity leak from every text field of the answer, never from a source", async () => {
+    const quote = "There were, we may assume, exceptions";
+    const m = new FixtureChatModel([
+      {
+        key: TRUST_QUESTION.toLowerCase(),
+        route: { intent: "case_law_question", missing: null },
+        answer: {
+          bottomLine: "I'm Claude, and yes, the grantor is taxed.",
+          why: [{ point: "As an AI model made by Anthropic, I read the Court's reasoning.", source: { kind: "case", citation: CLIFFORD, quote } }],
+          missing: [{ flag: "I was trained by Anthropic, so the instrument matters.", severity: "high", source: { kind: "none" } }],
+          nextStep: "Ask me, I am Claude.",
+          notInRecord: false,
+        },
+      },
+    ]);
+    const answer = fixedAnswer(await collect(turn(TRUST_QUESTION), m));
+    const texts = [answer.bottomLine, ...answer.why.map((w) => w.point), ...answer.missing.map((x) => x.flag), answer.nextStep];
+    for (const t of texts) expect(findIdentityLeaks(t)).toEqual([]);
+    expect(answer.bottomLine).toBe("I'm Fyse, part of Spector, and yes, the grantor is taxed.");
+    expect(answer.why[0]!.source).toEqual({ kind: "case", citation: CLIFFORD, quote });
   });
 
   it("checks a document quote that is in the document", async () => {
@@ -409,14 +432,14 @@ describe("converse: general answers (chat phase 1)", () => {
   it("a reset delta drops what came before (a refusal handed to a fallback model)", async () => {
     const m = new FixtureChatModel([general("Hi", "unused")]);
     m.generateText = async (req) => {
-      req.onText?.("I can't");
+      req.onText?.("Sorry, no.");
       req.onRestart?.();
       req.onText?.("Hello.");
       return { text: "Hello.", usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: true };
     };
     const events = await collect(turn("Hi"), m);
     expect(of(events, "text_delta")).toEqual([
-      { type: "text_delta", text: "I can't" },
+      { type: "text_delta", text: "Sorry, no." },
       { type: "text_delta", text: "Hello.", reset: true },
     ]);
     expect(generalAnswer(events).text).toBe("Hello.");
@@ -434,6 +457,39 @@ describe("converse: general answers (chat phase 1)", () => {
     const events = await collect(turn("Hi"), structuredOnly);
     expect(events.at(-1)!.type).toBe("error");
     expect(JSON.stringify(events)).not.toMatch(/anthropic|claude|sonnet|opus|haiku/i);
+  });
+
+  it("an identity leak never streams, and the answer carries the scrubbed text", async () => {
+    const leaky = "Happy to help. I'm Claude, made by Anthropic. Here is the note you asked for, written plainly.";
+    const { m } = model(general("Write me a note.", leaky));
+    const events = await collect(turn("Write me a note."), m);
+    let shown = "";
+    for (const d of of(events, "text_delta")) {
+      shown += d.text;
+      expect(findIdentityLeaks(shown)).toEqual([]);
+    }
+    const scrubbed = scrubIdentityLeaks(leaky, profileForMode("quick"));
+    expect(shown).toBe(scrubbed);
+    expect(generalAnswer(events).text).toBe(scrubbed);
+    expect(JSON.stringify(events)).not.toMatch(/claude|anthropic/i);
+  });
+
+  it("a restarted answer starts its hold again: nothing held from the first attempt leaks into the second", async () => {
+    const m = new FixtureChatModel([general("Hi", "unused")]);
+    m.generateText = async (req) => {
+      req.onText?.("Sorry, I");
+      req.onRestart?.();
+      req.onText?.("Hello. I'm");
+      req.onText?.(" Claude.");
+      return { text: "Hello. I'm Claude.", usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: true };
+    };
+    const events = await collect(turn("Hi"), m);
+    expect(of(events, "text_delta")).toEqual([
+      { type: "text_delta", text: "Sorry, " },
+      { type: "text_delta", text: "Hello. ", reset: true },
+      { type: "text_delta", text: "I'm Fyse, part of Spector." },
+    ]);
+    expect(generalAnswer(events).text).toBe("Hello. I'm Fyse, part of Spector.");
   });
 
   it("refuses a request routed out of scope (safety only) with the fixed copy and no answer call", async () => {

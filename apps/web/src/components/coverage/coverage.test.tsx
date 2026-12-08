@@ -59,7 +59,8 @@ describe("What Spector checks", () => {
     expect(text).toContain("Statutes, regulations, court rules and record cites. They are listed and marked Unchecked.");
     expect(text).toContain("Star-page, paragraph and footnote pin cites.");
     expect(text).toContain("Quotes of fewer than four words.");
-    expect(text).toContain("Whether a case is still good law in every respect.");
+    expect(text).toContain("Every way a later court may have limited or questioned a case.");
+    expect(text).not.toMatch(/good law/i);
   });
 
   it("shows the configured limits as numbers", () => {

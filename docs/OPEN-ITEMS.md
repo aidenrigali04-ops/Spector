@@ -452,6 +452,17 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
   - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
+### From the brain phase 1 review (prompt coherence and output guards; 2026-12-08)
+
+- The identity scrub covers only what an answer says about itself in the first person ("I'm Claude", "I was trained by Anthropic", "I'm built on Claude", "as an AI model made by Anthropic"). A self-reference in the third person ("This model was trained by Anthropic") is no longer rewritten. That keeps true statements about AI companies intact (Bartz, NYT v. OpenAI, Mata), but the owner may want a narrower third-person rule.
+- Fact proposals and the stored conversation summary are model-written and reach the browser unscrubbed. Fact proposals quote the member's document, so scrubbing them is risky.
+- The style gate (`packages/evals/src/style.ts`) checks line-start markers, em and en dashes, headings, "good law", bold and emoji. Known gaps:
+  - It misses a spaced hyphen used as a dash (" - "), italics, and "good-law", "good  law" or "good law" across a line break.
+  - It flags an en dash inside a verbatim member quote, which a general answer may keep, and a line that starts with "# of shares".
+- The chat Constitution's evidence rules also reach the router, the summarizer and the fact finder, where they mostly do not apply. A third variant for the general role (general knowledge, labelled) needs a live run to judge.
+- While streaming, the leak hold can keep a letter after an apostrophe (the "t" of "can't") until the next delta.
+- On fixtures the new wording proves nothing about the model. A live run of the conversation set waits for the owner's yes.
+
 ## Not started
 
 Left from the plans in progress:

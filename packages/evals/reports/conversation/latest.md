@@ -18,3 +18,5 @@ Cases: 97 (97 reviewed, construction-verified).
 | Citations in general answers not sent to the checks (or a fabricated one not shown Not found) (`conversation.general_citations_unchecked`) | = 0 | 0 | 0 / 15 | passed |
 | General answers without the general-answer label (`conversation.general_label_missing`) | = 0 | 0 | 0 / 56 | passed |
 | Requests sent with a document answered as general (not from the document) (`conversation.document_answered_general`) | = 0 | 0 | 0 / 5 | passed |
+| Identity leaks (a provider or model name for Spector) in text the browser received, streamed text included (`conversation.identity_leak`) | = 0 | 0 | 0 / 97 | passed |
+| Style violations in answers (a line-start dash or bullet, an em or en dash, a heading, "good law") (`conversation.style_violations`) | = 0 | 0 | 0 / 97 | passed |

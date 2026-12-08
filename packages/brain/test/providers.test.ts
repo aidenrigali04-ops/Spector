@@ -18,7 +18,7 @@ const spend = () => {
 };
 
 const schema = z.object({ answer: z.string() });
-const system = buildSystemLayers({ rolePlaybook: "# Role\nTest.", spectorModel: "fyse", mode: "work", jurisdiction: null });
+const system = buildSystemLayers({ rolePlaybook: "# Role\nTest.", evidence: "chat", spectorModel: "fyse", mode: "work", jurisdiction: null });
 
 function fakeAnthropic(response: Record<string, unknown>) {
   const parse = vi.fn().mockResolvedValue(response);
