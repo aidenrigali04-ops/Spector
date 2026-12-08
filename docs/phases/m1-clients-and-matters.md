@@ -1081,7 +1081,7 @@ Two pull requests: custom properties and record layouts first (Tasks 26 to 29), 
 
 ### Task 26: Custom properties in the database
 
-- Create `supabase/migrations/20261211000900_custom_properties.sql` and `packages/db/test/custom-properties.test.ts`.
+- Create `supabase/migrations/20261223000900_custom_properties.sql` and `packages/db/test/custom-properties.test.ts`.
 - **Produces:**
   - `public.property_definitions`: id, workspace_id, object, key, label, type, options, group_name, description, position, archived_at, created_by, updated_at.
   - `matters.properties`.

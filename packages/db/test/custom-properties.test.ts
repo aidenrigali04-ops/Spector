@@ -265,12 +265,14 @@ describe("custom values", () => {
             JSON.stringify(value),
           ], tx)
         ).r;
+      // Earlier tests leave the server's own lines on Acme: read only the ones these saves write.
+      const since = (await one<{ id: string }>("select coalesce(max(id), 0) as id from public.property_changes", [], tx)).id;
       const first = await save(null, "gold");
       const stale = await save(null, "silver");
       const history = (
         await tx.query<{ property: string; old_value: unknown; new_value: unknown; changed_by: string }>(
-          "select property, old_value, new_value, changed_by from public.property_changes where record_id = $1 and property = 'properties.tier' order by id",
-          [acme],
+          "select property, old_value, new_value, changed_by from public.property_changes where record_id = $1 and property = 'properties.tier' and id > $2 order by id",
+          [acme, since],
         )
       ).rows;
       const cleared = await save("gold", null);
@@ -289,6 +291,20 @@ describe("custom values", () => {
     expect(got.bad).toBe("23514");
     expect(got.odd).toBe("23514");
     expect(got.unknown).toBe("22023");
+  });
+
+  it("the value check can't tell someone in another firm who's in this one", async () => {
+    const check = (tx: TestTx, person: string) =>
+      one<{ ok: boolean }>(
+        `select private.custom_value_ok(
+           row(gen_random_uuid(), $1, 'client', 'partner', 'Partner', 'person', '[]', 'Custom properties', null, 0,
+               null, null, now(), null, now())::public.property_definitions,
+           to_jsonb($2::text)) as ok`,
+        [firm, person],
+        tx,
+      );
+    expect(await asUser(db, ATTY, async (tx) => (await check(tx, OTHER)).ok)).toBe(true);
+    expect(await asUser(db, OUTSIDER, async (tx) => (await check(tx, OTHER)).ok)).toBe(false);
   });
 
   it("a walled matter's values are as hidden as the matter", async () => {
