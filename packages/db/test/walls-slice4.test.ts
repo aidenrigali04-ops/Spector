@@ -148,6 +148,33 @@ describe("segments behind a wall", () => {
     });
     expect(after).toBe(before);
   });
+
+  it("the date the Segments page shows moves for an addition only for those who can see what was added", async () => {
+    // The Segments page's own expression (apps/web/src/server/crm/segments.ts).
+    const shown = `select greatest(s.updated_at, (select max(m.added_at) from public.segment_members m where m.segment_id = s.id))::text as at
+                   from public.segments s where s.id = $1`;
+    // What it says without Falcon in it, read by the server, which every row is visible to.
+    const without = (
+      await one<{ at: string }>(
+        `select greatest(s.updated_at, (select max(m.added_at) from public.segment_members m where m.segment_id = s.id and m.record_id <> $2))::text as at
+         from public.segments s where s.id = $1`,
+        [segs.matter, falcon],
+      )
+    ).at;
+    const got = await asUser(db, PRIYA, async (tx) => {
+      await tx.query("select public.remove_segment_members($1, $2)", [segs.matter, [falcon]]);
+      await tx.query("select public.add_segment_members($1, $2)", [segs.matter, [falcon]]);
+      const added = (await one<{ at: string }>("select now()::text as at", [], tx)).at;
+      const priya = (await one<{ at: string }>(shown, [segs.matter], tx)).at;
+      // Dev reads it in the same transaction, with Priya's addition in place.
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [DEV]);
+      const dev = (await one<{ at: string }>(shown, [segs.matter], tx)).at;
+      return { added, priya, dev };
+    });
+    expect(got.priya).toBe(got.added);
+    expect(got.dev).toBe(without);
+    expect(got.dev).not.toBe(got.added);
+  });
 });
 
 describe("filters behind a wall", () => {
