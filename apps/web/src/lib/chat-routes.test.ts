@@ -60,7 +60,7 @@ vi.mock("@/lib/checks-deps", async (importActual) => {
 });
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
-const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
+const { POST: SEND, maxDuration: SEND_MAX_DURATION } = await import("@/app/api/chats/[id]/messages/route");
 const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
@@ -130,6 +130,12 @@ async function events(res: Response): Promise<{ events: ChatEvent[]; raw: string
 
 const of = <K extends ChatEvent["type"]>(events: ChatEvent[], type: K) =>
   events.filter((e): e is Extract<ChatEvent, { type: K }> => e.type === type);
+
+describe("a turn's time limit", () => {
+  it("is set on the route, long enough for a Thorough turn that waits out the treatment cap (600 s by default)", () => {
+    expect(SEND_MAX_DURATION).toBe(800);
+  });
+});
 
 describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () => {
   it("streams routed, answer, a source per case and quote, then final, and stores the settled answer", async () => {

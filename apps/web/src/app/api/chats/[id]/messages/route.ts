@@ -25,6 +25,13 @@ import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
 import { currentMember } from "@/lib/member";
 
+/**
+ * Seconds a turn may run (brain phase 2). A Thorough turn composes at max effort, then checks every case it
+ * names, and a check may wait up to SPECTOR_TREATMENT_WAIT_CAP_SECONDS (600 by default) on a rate-limited
+ * source. 800 is Vercel's ceiling for Fluid compute on Pro; the platform default (300) could end such a turn.
+ */
+export const maxDuration = 800;
+
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
