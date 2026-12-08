@@ -8,5 +8,5 @@ Spec: [2026-12-07-case-treatment-design.md](../specs/2026-12-07-case-treatment-d
 4. **Check integration.** Stages emit the status on `check_completed`; the Sources tab and the report show the status line, passages, links and limits in the shell's look; report text export carries the line.
 5. **Chat.** Treatment question detection, case resolution, code-built answer. Tests in `converse.test.ts` style.
 6. **Evals.** Dataset in `build-datasets.ts`, derived fixtures, `treatment.ts` suite in `pnpm evals`, `reports/treatment/`.
-7. **Add to client context.** Migration `20261223000700_fact_sources.sql` (source columns, audit detail), db repo and test, server action, `SelectionPopover`, wired into treatment passages, check results and chat answers.
+7. **Add to client context.** Migration `20261223001200_fact_sources.sql` (source columns, audit detail), db repo and test, server action, `SelectionPopover`, wired into treatment passages, check results and chat answers.
 8. **Gate and docs.** Full gate, OPEN-ITEMS, report.
