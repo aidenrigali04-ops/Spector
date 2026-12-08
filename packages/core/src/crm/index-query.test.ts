@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   activityBounds,
+  askedView,
   clientQueryToParams,
+  clientViewParams,
   DEFAULT_CLIENT_QUERY,
   DEFAULT_MATTER_QUERY,
   DEFAULT_PERSON_QUERY,
   normalizeSearch,
   matterQueryToParams,
+  matterViewParams,
+  openSavedView,
   parseClientQuery,
   parseMatterQuery,
   parsePersonQuery,
   personQueryToParams,
+  personViewParams,
   toggleSort,
   type ClientQuery,
   type ClientSort,
+  type ClientStatus,
   type MatterQuery,
   type PersonQuery,
 } from "./index-query";
@@ -51,6 +57,13 @@ describe("the clients index URL", () => {
       ],
       page: 3,
       pageSize: 50,
+      more: [{ property: "source", op: "contains", value: "Referral, (old)" }],
+      adv: [[{ property: "matters", op: "has", value: { status: ["open"], practice: ["Litigation"] } }], [{ property: "email", op: "unknown" }]],
+      cols: [
+        { key: "name", width: 240 },
+        { key: "status", width: null },
+      ],
+      saved: null,
     };
     expect(parse(clientQueryToParams(query).toString())).toEqual(query);
   });
@@ -147,7 +160,18 @@ describe("the People index URL", () => {
   it("is plain for the default view, and an empty URL reads back as the default", () => {
     expect(personQueryToParams(DEFAULT_PERSON_QUERY).toString()).toBe("");
     expect(parsePeople("")).toEqual(DEFAULT_PERSON_QUERY);
-    expect(DEFAULT_PERSON_QUERY).toEqual({ view: "all", q: "", role: [], sort: [{ key: "name", dir: "asc" }], page: 1, pageSize: 25 });
+    expect(DEFAULT_PERSON_QUERY).toEqual({
+      view: "all",
+      q: "",
+      role: [],
+      sort: [{ key: "name", dir: "asc" }],
+      page: 1,
+      pageSize: 25,
+      more: [],
+      adv: [],
+      cols: null,
+      saved: null,
+    });
     expect(() => (DEFAULT_PERSON_QUERY.role as string[]).push("witness")).toThrow();
   });
 
@@ -162,6 +186,10 @@ describe("the People index URL", () => {
       ],
       page: 4,
       pageSize: 100,
+      more: [{ property: "party_roles", op: "any", value: ["adverse_party"] }],
+      adv: [],
+      cols: null,
+      saved: null,
     };
     expect(parsePeople(personQueryToParams(query).toString())).toEqual(query);
   });
@@ -199,6 +227,11 @@ describe("the Matters index URL", () => {
       pageSize: 25,
       layout: "table",
       pipeline: null,
+      more: [],
+      adv: [],
+      cols: null,
+      saved: null,
+      card: null,
     });
     expect(() => (DEFAULT_MATTER_QUERY.status as string[]).push("open")).toThrow();
   });
@@ -218,6 +251,11 @@ describe("the Matters index URL", () => {
       pageSize: 50,
       layout: "board",
       pipeline: INTAKE,
+      more: [],
+      adv: [[{ property: "fee_terms", op: "any", value: ["hourly", "flat_fee"] }]],
+      cols: [{ key: "number", width: 120 }],
+      saved: null,
+      card: ["client", "next_task"],
     };
     expect(parseMatters(matterQueryToParams(query).toString())).toEqual(query);
   });
@@ -240,5 +278,89 @@ describe("the Matters index URL", () => {
     expect(parseMatters("pageSize=30").pageSize).toBe(25);
     expect(parseMatters("practice=%20&practice=Litigation").practice).toEqual(["Litigation"]);
     expect(parseMatters("q=%20%201001.014%20").q).toBe("1001.014");
+  });
+});
+
+describe("a saved view's address", () => {
+  const VIEW = "00000000-0000-4000-8000-0000000000d1";
+  const saved = { id: VIEW, params: "status=lead&practice=Commercial&sort=-last_activity" };
+  const opened = (address: string) => openSavedView(parseClientQuery, saved, new URLSearchParams(address));
+
+  it("is just the view while it shows what was saved, with the search, the page and the page size", () => {
+    const q = opened(`view=${VIEW}&q=smith&page=2&pageSize=50&status=former`);
+    expect(q).toEqual({
+      ...DEFAULT_CLIENT_QUERY,
+      saved,
+      status: ["lead"],
+      practice: ["Commercial"],
+      sort: [{ key: "last_activity", dir: "desc" }],
+      q: "smith",
+      page: 2,
+      pageSize: 50,
+    });
+    expect(clientQueryToParams(q).toString()).toBe(`view=${VIEW}&q=smith&page=2&pageSize=50`);
+  });
+
+  it("carries everything once it's changed, reads back as changed, and is just the view again once changed back", () => {
+    const changed: ClientQuery = { ...opened(`view=${VIEW}`), status: ["lead", "client"] as ClientStatus[] };
+    const address = clientQueryToParams(changed).toString();
+    expect(address).toBe(`view=${VIEW}&status=lead&status=client&practice=Commercial&sort=-last_activity&edited=1`);
+    expect(opened(address)).toEqual(changed);
+    expect(clientQueryToParams({ ...changed, status: ["lead"] }).toString()).toBe(`view=${VIEW}`);
+  });
+
+  it("is asked for by its id, never by a built-in view's key, and parsing alone never applies it", () => {
+    expect(askedView(new URLSearchParams(`view=${VIEW.toUpperCase()}&edited=1`))).toEqual({ id: VIEW, edited: true });
+    expect(askedView(new URLSearchParams(`view=${VIEW}`))).toEqual({ id: VIEW, edited: false });
+    expect(askedView(new URLSearchParams("view=leads"))).toBeNull();
+    expect(askedView(new URLSearchParams("view=not-a-view"))).toBeNull();
+    expect(parseClientQuery(new URLSearchParams(`view=${VIEW}&edited=1`))).toEqual(DEFAULT_CLIENT_QUERY);
+  });
+});
+
+describe("what a view keeps when it's saved", () => {
+  const kept = (params: string | null) => (params === null ? null : [...new URLSearchParams(params).keys()]);
+  const more = (params: string | null) => JSON.parse(new URLSearchParams(params ?? "").get("more") ?? "[]");
+
+  it("is its filters, columns and sort, without the search, the page, the page size or the view", () => {
+    const q: ClientQuery = { ...DEFAULT_CLIENT_QUERY, q: "smith", page: 3, pageSize: 50, practice: ["Commercial"], sort: [{ key: "created", dir: "desc" }] };
+    expect(kept(clientViewParams(q))).toEqual(["practice", "sort"]);
+    const saved = { ...q, saved: { id: "00000000-0000-4000-8000-0000000000d1", params: "" } };
+    expect(kept(clientViewParams(saved))).toEqual(["practice", "sort"]);
+  });
+
+  it("makes a built-in view's own filter a More chip, so the saved view shows the same records", () => {
+    expect(more(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "mine" }))).toEqual([["responsible_id", "any", ["me"]]]);
+    expect(more(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "leads" }))).toEqual([["status", "any", ["lead"]]]);
+    expect(more(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "attention" }))).toEqual([["attention", "is", true]]);
+    expect(more(personViewParams({ ...DEFAULT_PERSON_QUERY, view: "contacts" }))).toEqual([["client_name", "known"]]);
+    expect(more(personViewParams({ ...DEFAULT_PERSON_QUERY, view: "individuals" }))).toEqual([["record", "any", ["client"]]]);
+    expect(more(personViewParams({ ...DEFAULT_PERSON_QUERY, view: "parties" }))).toEqual([["party_roles", "known"]]);
+    expect(more(matterViewParams({ ...DEFAULT_MATTER_QUERY, view: "mine" }))).toEqual([["lead_id", "any", ["me"]]]);
+    expect(more(matterViewParams({ ...DEFAULT_MATTER_QUERY, view: "intake" }))).toEqual([["status", "any", ["intake"]]]);
+    expect(more(matterViewParams({ ...DEFAULT_MATTER_QUERY, view: "stalled" }))).toEqual([["stalled", "is", true]]);
+    // Added after the chips already there.
+    const chip = { property: "source", op: "contains" as const, value: "referral" };
+    expect(more(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "leads", more: [chip] }))).toEqual([["source", "contains", "referral"], ["status", "any", ["lead"]]]);
+  });
+
+  it("can't be kept when More is already full and the view would add a chip", () => {
+    const full = Array.from({ length: 10 }, (_, i) => ({ property: "source", op: "contains" as const, value: `s${i}` }));
+    expect(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "leads", more: full })).toBeNull();
+    expect(more(clientViewParams({ ...DEFAULT_CLIENT_QUERY, view: "all", more: full }))).toHaveLength(10);
+  });
+});
+
+describe("Table or Board, and the board's pipeline", () => {
+  const PIPELINE = "00000000-0000-4000-8000-0000000000c2";
+  const VIEW = "00000000-0000-4000-8000-0000000000d2";
+
+  it("are the person's, kept across views, and never a view's", () => {
+    const board: MatterQuery = { ...DEFAULT_MATTER_QUERY, view: "intake", layout: "board", pipeline: PIPELINE, practice: ["Litigation"] };
+    expect([...new URLSearchParams(matterViewParams(board) ?? "").keys()]).toEqual(["practice", "more"]);
+    const saved = { id: VIEW, params: "practice=Litigation" };
+    const opened = openSavedView(parseMatterQuery, saved, new URLSearchParams(`view=${VIEW}&layout=board&pipeline=${PIPELINE}`));
+    expect(opened).toMatchObject({ layout: "board", pipeline: PIPELINE, practice: ["Litigation"] });
+    expect(matterQueryToParams(opened).toString()).toBe(`view=${VIEW}&layout=board&pipeline=${PIPELINE}`);
   });
 });

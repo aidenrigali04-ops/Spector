@@ -111,6 +111,22 @@ export function isEditable(object: string, property: string): boolean {
   return (object === "client" || object === "person" || object === "matter") && Object.hasOwn(RULES[object], property);
 }
 
+/**
+ * What can be set on many records at once, in the order Edit offers them. Not what tells one record
+ * from another (names, numbers, emails, phones, websites, addresses), not a matter's conflicts (a
+ * lawyer clears those one matter at a time), and not a matter's practice area, which picks its work
+ * stages: Undo could put the area back but not the stages.
+ */
+export const BULK_PROPERTIES: Record<EditableObject, readonly string[]> = {
+  client: ["status", "responsible_id", "originating_id", "practice_area", "industry", "source", "ai_consent", "client_since"],
+  person: ["title", "company", "client_roles"],
+  matter: ["lead_id", "originating_id", "jurisdiction", "fee_terms", "engagement_status"],
+};
+
+/** Whether this property can be set on many records at once. */
+export const isBulkEditable = (object: string, property: string): boolean =>
+  (object === "client" || object === "person" || object === "matter") && BULK_PROPERTIES[object].includes(property);
+
 /** The value as it will be saved, or what to fix, in words for the person typing it. */
 export function checkProperty(object: EditableObject, property: string, value: unknown): Checked {
   if (!isEditable(object, property)) return { ok: false, message: "This property can't be edited." };

@@ -14,7 +14,10 @@ import {
 } from "@/components/crm/clients-index";
 import { CreateClientProvider } from "@/components/crm/create-client-dialog";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
+import { SavedViews } from "@/components/crm/view-tabs";
 import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
+import { firmSegments } from "@/server/crm/filters";
+import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
 import { getViewer } from "@/server/viewer";
 import { toSearchParams } from "@/lib/search-params";
 
@@ -57,15 +60,25 @@ async function ClientsIndex({
 }: {
   searchParams: PageProps<"/clients">["searchParams"];
 }) {
-  const query = parseClientQuery(toSearchParams(await searchParams));
-  const [counts, facets] = await Promise.all([clientCounts(), clientFacets()]);
+  const address = toSearchParams(await searchParams);
+  const [{ query, missing }, views, tabs, viewer, counts, facets, segments] = await Promise.all([
+    resolveView("client", address, parseClientQuery),
+    viewsFor("client"),
+    tabsFor("client"),
+    getViewer(),
+    clientCounts(),
+    clientFacets(),
+    firmSegments("client"),
+  ]);
   return (
-    <IndexStateProvider query={query}>
-      <ClientViewTabs attention={counts.attention} />
-      <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} />
-      <Suspense fallback={<ClientResultsSkeleton />}>
-        <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
-      </Suspense>
+    <IndexStateProvider query={query} noun={["client", "clients"]}>
+      <SavedViews object="client" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
+        <ClientViewTabs attention={counts.attention} />
+        <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
+        <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} />}>
+          <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
+        </Suspense>
+      </SavedViews>
     </IndexStateProvider>
   );
 }

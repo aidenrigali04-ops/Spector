@@ -67,6 +67,69 @@ export async function deleteClientsNamedLike(prefix: string): Promise<void> {
   await deleteClients(data.map((c) => c.id));
 }
 
+/** What a bulk change can touch on each of Hale & Ortiz's live clients, to put it back as it was. */
+export type ClientSnapshot = { id: string; status: string; responsible_id: string | null; client_since: string | null }[];
+
+export async function clientSnapshot(): Promise<ClientSnapshot> {
+  const workspace = await firmId();
+  return must(
+    await admin().from("clients").select("id, status, responsible_id, client_since").eq("workspace_id", workspace).is("deleted_at", null).order("id"),
+  );
+}
+
+/** Puts back what clientSnapshot saw, a group of like rows at a time. */
+export async function restoreClientSnapshot(rows: ClientSnapshot): Promise<void> {
+  const groups = new Map<string, { values: Omit<ClientSnapshot[number], "id">; ids: string[] }>();
+  for (const { id, ...values } of rows) {
+    const key = JSON.stringify(values);
+    const group = groups.get(key) ?? { values, ids: [] };
+    group.ids.push(id);
+    groups.set(key, group);
+  }
+  for (const { values, ids } of groups.values()) {
+    for (const batch of inBatches(ids)) {
+      const result = await admin().from("clients").update(values).in("id", batch);
+      if (result.error) throw result.error;
+    }
+  }
+}
+
+/** A fixed segment at Hale & Ortiz that Rachel made, holding these records. Remove it with deleteSegmentsNamed. */
+export async function addSegment(name: string, object: "client" | "person" | "matter", recordIds: string[]): Promise<string> {
+  const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
+  const [segment] = must(await admin().from("segments").insert({ workspace_id, object, name, created_by: rachel }).select("id"));
+  const rows = recordIds.map((record_id) => ({ segment_id: segment!.id, workspace_id, record_id, added_by: rachel }));
+  if (rows.length) must(await admin().from("segment_members").insert(rows).select("record_id"));
+  return segment!.id;
+}
+
+/** The live segment's members, by id. */
+export async function segmentMembers(name: string): Promise<string[]> {
+  const [segment] = must(await admin().from("segments").select("id").eq("name", name).is("deleted_at", null));
+  if (!segment) return [];
+  return must(await admin().from("segment_members").select("record_id").eq("segment_id", segment.id)).map((m) => m.record_id);
+}
+
+/** Removes the segments a test made, deleted or not, members and all. */
+export async function deleteSegmentsNamed(names: string[]): Promise<void> {
+  const result = await admin().from("segments").delete().in("name", names);
+  if (result.error) throw result.error;
+}
+
+/** Hale & Ortiz's newest audit event of a kind ("clients.exported"), or null. */
+export async function latestAudit(action: string): Promise<{ id: number; summary: string; details: unknown } | null> {
+  const workspace_id = await firmId();
+  const { data, error } = await admin()
+    .from("audit_events")
+    .select("id, summary, details")
+    .eq("workspace_id", workspace_id)
+    .eq("action", action)
+    .order("id", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  return data[0] ?? null;
+}
+
 /** Ids go in the address, which the gateway caps at a few kilobytes: 100 at a time stays under 4. */
 const inBatches = <T>(ids: T[], size = 100): T[][] => Array.from({ length: Math.ceil(ids.length / size) }, (_, i) => ids.slice(i * size, (i + 1) * size));
 
@@ -124,6 +187,31 @@ async function firmId(firm: TestFirm = "Hale & Ortiz LLP"): Promise<string> {
   const rows = must(await admin().from("workspaces").select("id").eq("name", firm));
   if (!rows[0]) throw new Error(`${firm} isn't in the local database. Run pnpm db:seed.`);
   return rows[0].id;
+}
+
+/** Removes every saved view and everyone's tabs at Hale & Ortiz, so each index shows its built-in tabs again. */
+export async function resetViews(): Promise<void> {
+  const db = admin();
+  const ws = await firmId();
+  must(await db.from("view_tabs").delete().eq("workspace_id", ws).select("user_id"));
+  must(await db.from("saved_views").delete().eq("workspace_id", ws).select("id"));
+}
+
+/** A view a member saved at Hale & Ortiz, made through the API as that member: private unless shared. */
+export async function addSavedView(
+  email: string,
+  view: { object: "client" | "person" | "matter"; name: string; params: string; visibility?: "private" | "firm" },
+): Promise<string> {
+  const member = await asMember(email);
+  const { data, error } = await member.from("saved_views").insert({ workspace_id: await firmId(), ...view }).select("id").single();
+  if (error) throw error;
+  return data.id as string;
+}
+
+/** What a saved view keeps, as stored. */
+export async function savedViewParams(id: string): Promise<string | null> {
+  const rows = must(await admin().from("saved_views").select("params").eq("id", id));
+  return (rows[0]?.params as string | undefined) ?? null;
 }
 
 /**
@@ -714,4 +802,14 @@ export async function restorePipeline(snapshot: PipelineSnapshot): Promise<void>
   // Names step aside first, so stages can trade theirs back.
   must(await admin().from("pipeline_stages").upsert(snapshot.stages.map((s) => ({ ...s, name: s.id }))).select("id"));
   must(await admin().from("pipeline_stages").upsert(snapshot.stages).select("id"));
+}
+
+/**
+ * Hale & Ortiz's rows of an index view, past the walls, with the columns a test reads: so a test can
+ * work out on its own what a filter should find.
+ */
+export async function indexRows(view: "client_index" | "person_index" | "matter_index", columns: string): Promise<Record<string, unknown>[]> {
+  const firm = await firmId();
+  const rows = must(await admin().from(view).select(columns).eq("workspace_id", firm).range(0, 4999));
+  return rows as unknown as Record<string, unknown>[];
 }

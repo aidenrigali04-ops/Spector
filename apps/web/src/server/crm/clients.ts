@@ -1,9 +1,11 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { activityBounds, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
+import { activityBounds, CLIENT_PROPERTIES, type ClientQuery, type ClientSortKey, type ClientStatus } from "@spector/core";
+import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
-import { getViewer } from "@/server/viewer";
+import { getViewer, type Viewer } from "@/server/viewer";
+import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 
 /** One client as the index shows it: a row of `client_index`, the firm's live clients. */
@@ -25,6 +27,16 @@ export interface ClientRow {
   stalledMatters: number;
   lastActivityAt: string | null;
   createdAt: string;
+  originatingId: string | null;
+  originatingName: string | null;
+  domain: string | null;
+  industry: string | null;
+  source: string | null;
+  address: string | null;
+  /** A calendar date, "2021-03-15". */
+  clientSince: string | null;
+  /** Whether the client agreed to Spector reading their files; null when no one has asked. */
+  aiConsent: boolean | null;
 }
 
 export interface Option {
@@ -33,7 +45,7 @@ export interface Option {
 }
 
 export const CLIENT_COLUMNS =
-  "id, kind, name, email, phone, status, responsible_id, responsible_name, practice_area, open_matters, intake_matters, overdue_tasks, unanswered_emails, stalled_matters, last_activity_at, created_at";
+  "id, kind, name, email, phone, status, responsible_id, responsible_name, practice_area, open_matters, intake_matters, overdue_tasks, unanswered_emails, stalled_matters, last_activity_at, created_at, originating_id, originating_name, domain, industry, source, address, client_since, ai_consent";
 
 /** The view's column behind each sort. Names sort folded, so "Álvarez" sits with the A's. */
 const SORT_COLUMN: Record<ClientSortKey, string> = {
@@ -65,6 +77,14 @@ export type IndexRow = {
   stalled_matters: number | null;
   last_activity_at: string | null;
   created_at: string | null;
+  originating_id: string | null;
+  originating_name: string | null;
+  domain: string | null;
+  industry: string | null;
+  source: string | null;
+  address: string | null;
+  client_since: string | null;
+  ai_consent: boolean | null;
 };
 
 export function toClientRow(r: IndexRow): ClientRow {
@@ -85,37 +105,62 @@ export function toClientRow(r: IndexRow): ClientRow {
     stalledMatters: r.stalled_matters ?? 0,
     lastActivityAt: r.last_activity_at,
     createdAt: r.created_at!,
+    originatingId: r.originating_id,
+    originatingName: r.originating_name,
+    domain: r.domain,
+    industry: r.industry,
+    source: r.source,
+    address: r.address,
+    clientSince: r.client_since,
+    aiConsent: r.ai_consent,
   };
 }
 
 /**
- * One page of the firm's clients for the index's view, search, filters and sort. A page past the
- * end (a hand-edited URL, or a filter that shrank the list) shows the last page instead.
+ * Narrows `where` over client_index to the reader's firm and the address's view, search, quick filters,
+ * More chips and Advanced filters' groups: the table, bulk work and export read the same clients.
  */
-export async function listClients(query: ClientQuery): Promise<{ rows: ClientRow[]; total: number; page: number }> {
+export async function narrowClients(q: Queryable, where: Where, query: ClientQuery, viewer: Viewer, now = new Date()): Promise<Where> {
+  where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+  const filters = await filterSql(q, viewer, "client", query, CLIENT_PROPERTIES, where);
+  if (filters) where.and(filters);
+  if (query.view === "mine") where.and(`responsible_id = ${where.p(viewer.id)}`);
+  else if (query.view === "leads") where.and("status = 'lead'");
+  else if (query.view === "attention") where.and(NEEDS_ATTENTION);
+  where.search(query.q);
+  if (query.attorney.length) where.and(`responsible_id = any(${where.p(query.attorney)}::uuid[])`);
+  if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
+  if (query.practice.length) where.and(`practice_area = any(${where.p(query.practice)}::text[])`);
+  if (query.activity) {
+    const bounds = activityBounds(query.activity, now, viewer.firm.timezone);
+    if ("after" in bounds) where.and(`last_activity_at >= ${where.p(bounds.after)}::timestamptz`);
+    else if ("before" in bounds) where.and(`last_activity_at < ${where.p(bounds.before)}::timestamptz`);
+    else where.and("last_activity_at is null");
+  }
+  return where;
+}
+
+/** The order a list of clients reads in: the address's sorts, then by name, then by id, so pages never overlap. */
+export const clientOrder = (query: ClientQuery) =>
+  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]), "id asc"].join(", ");
+
+/**
+ * One page of the firm's clients for the index's view, search, filters and sort; `read` narrows it to
+ * a selection or changes how many a page holds. A page past the end (a hand-edited URL, or a filter
+ * that shrank the list) shows the last page instead.
+ */
+export async function listClients(query: ClientQuery, read: IndexRead = {}): Promise<{ rows: ClientRow[]; total: number; page: number }> {
   return asViewer(async (q, viewer) => {
-    const where = new Where();
-    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
-    if (query.view === "mine") where.and(`responsible_id = ${where.p(viewer.id)}`);
-    else if (query.view === "leads") where.and("status = 'lead'");
-    else if (query.view === "attention") where.and(NEEDS_ATTENTION);
-    where.search(query.q);
-    if (query.attorney.length) where.and(`responsible_id = any(${where.p(query.attorney)}::uuid[])`);
-    if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
-    if (query.practice.length) where.and(`practice_area = any(${where.p(query.practice)}::text[])`);
-    if (query.activity) {
-      const bounds = activityBounds(query.activity, new Date(), viewer.firm.timezone);
-      if ("after" in bounds) where.and(`last_activity_at >= ${where.p(bounds.after)}::timestamptz`);
-      else if ("before" in bounds) where.and(`last_activity_at < ${where.p(bounds.before)}::timestamptz`);
-      else where.and("last_activity_at is null");
-    }
-    // Then by name, then by id, so pages never overlap.
-    const order = [
-      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
-      ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]),
-      "id asc",
-    ].join(", ");
-    const got = await pageOf<IndexRow>(q, { from: "public.client_index", columns: CLIENT_COLUMNS, where, order, page: query.page, pageSize: query.pageSize });
+    const where = await narrowClients(q, new Where(), query, viewer);
+    if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
+    const got = await pageOf<IndexRow>(q, {
+      from: "public.client_index",
+      columns: CLIENT_COLUMNS,
+      where,
+      order: clientOrder(query),
+      page: query.page,
+      pageSize: read.pageSize ?? query.pageSize,
+    });
     return { rows: got.rows.map(toClientRow), total: got.total, page: got.page };
   });
 }

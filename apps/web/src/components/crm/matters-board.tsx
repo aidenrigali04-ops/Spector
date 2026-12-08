@@ -1,8 +1,19 @@
 "use client";
 
-import { changedAgo, daysInStage, dueLabel, matterQueryToParams, REQUIRABLE_PROPERTIES, type MatterQuery, type RequirableProperty } from "@spector/core";
+import {
+  changedAgo,
+  daysInStage,
+  DEFAULT_CARD_FIELDS,
+  dueLabel,
+  ENGAGEMENT_STATUSES,
+  matterQueryToParams,
+  REQUIRABLE_PROPERTIES,
+  type MatterCardField,
+  type MatterQuery,
+  type RequirableProperty,
+} from "@spector/core";
 import { clsx } from "clsx";
-import { ArrowRightLeft, Check, ListTodo, X } from "lucide-react";
+import { ArrowRightLeft, Briefcase, CalendarCheck, Check, FileSignature, Landmark, ListTodo, X } from "lucide-react";
 import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
@@ -13,6 +24,7 @@ import { Avatar, Badge, Button, buttonClass, floating, IconButton, menuItem, men
 import { rememberList } from "./list-memory";
 import { RecordAnnouncer, useAnnounce, type PropertyChoices } from "./properties";
 import { opensElsewhere, useIndexState } from "./record-index";
+import { dateOnly } from "./record-parts";
 import { RequiredDialog, type RequiredAsk } from "./required-dialog";
 import { toRefusal, useOpenBlockers, type Refusal } from "./stage-track";
 
@@ -308,6 +320,7 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
               <BoardCard
                 key={card.id}
                 card={card}
+                fields={query.card ?? DEFAULT_CARD_FIELDS}
                 stage={column.stage}
                 stages={shown.map((c) => c.stage)}
                 now={now}
@@ -419,6 +432,7 @@ function Column({
 
 function BoardCard({
   card,
+  fields,
   stage,
   stages,
   now,
@@ -439,6 +453,8 @@ function BoardCard({
   returnFocus,
 }: {
   card: Card;
+  /** What it shows besides its name and number: Card fields, up to four. */
+  fields: readonly MatterCardField[];
   stage: BoardStage;
   stages: BoardStage[];
   now: string;
@@ -461,6 +477,7 @@ function BoardCard({
 }) {
   const details = useId();
   const at = new Date(now);
+  const shows = (field: MatterCardField) => fields.includes(field);
   const due = card.nextTask?.dueAt ? dueLabel(new Date(card.nextTask.dueAt), at, timeZone) : null;
   return (
     <li
@@ -508,9 +525,10 @@ function BoardCard({
       </div>
       <div id={details}>
         <p className="mt-0.5 truncate text-xs text-muted">
-          <span className="tabular-nums">{card.number}</span> · {card.clientName}
+          <span className="tabular-nums">{card.number}</span>
+          {shows("client") ? <> · {card.clientName}</> : null}
         </p>
-        {card.review !== null ? (
+        {shows("conflicts") && card.review !== null ? (
           <p className="mt-2">
             {/* A conflict search waits for a lawyer: a new search when a name joined after it ran, its hits to
                 judge, or nothing found and only the clearing left. */}
@@ -519,7 +537,7 @@ function BoardCard({
             </Badge>
           </p>
         ) : null}
-        {card.nextTask ? (
+        {shows("next_task") && card.nextTask ? (
           <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
             <ListTodo aria-hidden className="size-3.5 shrink-0 text-icon" />
             <span className="truncate">{card.nextTask.title}</span>
@@ -531,23 +549,46 @@ function BoardCard({
             ) : null}
           </p>
         ) : null}
-        <div className="mt-2.5 flex items-center justify-between gap-2">
-          {card.leadName ? (
-            <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
-              <Avatar name={card.leadName} size="xs" />
-              <span aria-hidden className="truncate">
-                {shortName(card.leadName)}
-              </span>{" "}
-              <span className="sr-only">Led by {card.leadName}</span>
-            </span>
-          ) : (
-            <span className="text-xs text-muted">No lead attorney</span>
-          )}{" "}
-          {card.stalled ? <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} /> : null}
-        </div>
+        {shows("practice") && card.practiceArea ? <CardLine icon={Briefcase} label="Practice area" value={card.practiceArea} /> : null}
+        {shows("engagement") ? <CardLine icon={FileSignature} label="Engagement" value={ENGAGEMENT_LABEL[card.engagementStatus]} /> : null}
+        {shows("jurisdiction") && card.jurisdiction ? <CardLine icon={Landmark} label="Jurisdiction" value={card.jurisdiction} /> : null}
+        {shows("opened") && card.openedOn ? <CardLine icon={CalendarCheck} label="Opened" value={dateOnly(card.openedOn)} /> : null}
+        {shows("lead") || card.stalled ? (
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            {!shows("lead") ? (
+              <span />
+            ) : card.leadName ? (
+              <span className="flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
+                <Avatar name={card.leadName} size="xs" />
+                <span aria-hidden className="truncate">
+                  {shortName(card.leadName)}
+                </span>{" "}
+                <span className="sr-only">Led by {card.leadName}</span>
+              </span>
+            ) : (
+              <span className="text-xs text-muted">No lead attorney</span>
+            )}{" "}
+            {card.stalled ? <StalledDays card={card} stage={stage} now={at} timeZone={timeZone} /> : null}
+          </div>
+        ) : null}
       </div>
       {note ? <CardNote key={note.n} what={note.what} card={card} timeZone={timeZone} onDismiss={onDismiss} /> : null}
     </li>
+  );
+}
+
+const ENGAGEMENT_LABEL = Object.fromEntries(ENGAGEMENT_STATUSES.map((e) => [e.value, e.label])) as Record<Card["engagementStatus"], string>;
+
+/** A card field as a line: its icon, and its name for a screen reader. */
+function CardLine({ icon: Icon, label, value }: { icon: React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>; label: string; value: string }) {
+  return (
+    <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-ink-2">
+      <Icon aria-hidden className="size-3.5 shrink-0 text-icon" />
+      <span className="sr-only">{label}: </span>
+      <span className="truncate" title={value}>
+        {value}
+      </span>
+    </p>
   );
 }
 

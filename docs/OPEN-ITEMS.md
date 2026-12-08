@@ -481,3 +481,15 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
 - A trademark search on the name.
 - Lawyer interviews.
 - Whether to pause the idle hosted Supabase project (about $10 a month).
+
+### From the Slice 4 review (views, segments, bulk work, export; 2026-12-08)
+
+- A segment's Updated date moves only for its own edits (name, filters), and each reader's Segments page shows the later of that and the last addition they can see. Taking a record out leaves no date, and a walled member's addition leaves none for anyone off the wall. Moving the date for every member change told readers off a wall that something hidden had been added.
+- An export's row count is the member's own claim: `public.record_export` records what the route says it sent. The view's name is the database's, kept only for a firm view or a built-in one.
+- Minor findings left:
+  - Undo of a deleted saved view makes a new view owned by whoever clicks Undo, with a new id: tabs others kept for it are lost, and a same-named view of theirs makes the Undo fail. Soft-deleting views, as segments are, would fix it (M5).
+  - Undo of a bulk change fails as a whole when one record can't take its old value back (a former member as Responsible, a record deleted since). It should put back what it can and say how many it couldn't (M7).
+  - The Segments page counts each segment in its own transaction. A firm with a hundred segments queues a hundred on the pool for one page view (M9).
+  - Saved views store the address as sent, up to 4,000 characters: text that's never applied (a `q=`) is readable by the whole firm on a firm view. Parse and re-serialize before saving, as segments from filters do (M10).
+  - `undoSegmentChange` and `setSegmentDeleted` don't check their booleans with zod, and a bulk refusal for lack of rights (42501) says "Try again" (M11).
+  - The Clients index can't filter by a role on another matter (an organization client that is an adverse party elsewhere). The spec's "PostgREST filters" line should say parameterized SQL, which is what the app sends (M12).

@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Kbd, ToastCard } from "../ui";
 
 export interface Undo {
-  /** Puts the change back; false if it couldn't. */
-  run: () => Promise<boolean>;
+  /** Puts the change back; false if it couldn't, or what to say instead of `done` when it's partly so. */
+  run: () => Promise<boolean | string>;
   /** What the toast says once it's undone: "Note restored". */
   done: string;
 }

@@ -3,31 +3,45 @@
 import {
   DEFAULT_PERSON_QUERY,
   PAGE_SIZES,
+  parsePersonQuery,
+  PERSON_PROPERTIES,
   PERSON_ROLES,
+  PERSON_TABLE,
   personQueryToParams,
-  type ClientStatus,
+  personViewParams,
+  shownColumns,
+  type ColumnSpec,
   type EditableObject,
   type PersonQuery,
   type PersonRole,
-  type PersonView,
+  personSegmentParams,
+  PERSON_VIEWS,
+  PERSON_VIEW_NAMES,
+  INDIVIDUAL_STATUS_NAMES,
 } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo } from "react";
 import type { PersonRow } from "@/server/crm/people";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, Monogram } from "../ui";
-import { CopyCellButton, DateCell, EmptyCell, StatusCell, TimeCell } from "./cells";
+import { CopyCellButton, DateCell, EmptyCell, StatusCell, TextCell, TimeCell } from "./cells";
+import { useTableColumns } from "./edit-columns";
 import { IndexMenu } from "./clients-index";
 import { IndexTable, IndexTableSkeleton, useRow, type IndexColumn } from "./index-table";
 import { rememberList } from "./list-memory";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
+import { AdvancedFilters, MoreFilters } from "./filter-builder";
 import { FilterMenu, SearchBox } from "./quick-filters";
-import { IndexToolbar, useIndexState } from "./record-index";
+import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
+import { useIndexExport } from "./export-dialog";
+import { useSaveAsSegment } from "./segments";
+import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
 import { OPPOSED, PARTY_ROLE, ROLE_LABEL } from "./record-parts";
-import { ViewTabs } from "./view-tabs";
+import { TabLinks } from "./tab-links";
+import { ViewChanges, ViewTabs, type ViewIndex } from "./view-tabs";
 
 /*
  * People on the shared record index, as HubSpot's contacts: the people at the firm's clients, the
@@ -41,85 +55,75 @@ const hrefOf = (query: PersonQuery) => {
   return params ? `/clients/people?${params}` : "/clients/people";
 };
 
-const VIEWS: { key: PersonView; label: string }[] = [
-  { key: "all", label: "All people" },
-  { key: "contacts", label: "Client contacts" },
-  { key: "individuals", label: "Individual clients" },
-  { key: "parties", label: "Parties and counsel" },
-];
+const VIEWS = PERSON_VIEWS.map((key) => ({ key, label: PERSON_VIEW_NAMES[key] }));
 
-/** A view starts unfiltered, keeping how you like the list shown: its sort and page size. */
-const viewQuery = (view: PersonView, from: PersonQuery): PersonQuery => ({
-  ...DEFAULT_PERSON_QUERY,
-  role: [],
-  view,
-  sort: from.sort.map((s) => ({ ...s })),
-  pageSize: from.pageSize,
-});
+/** How People opens and keeps its views. */
+const PEOPLE_INDEX: ViewIndex<PersonQuery> = {
+  builtIns: VIEWS,
+  path: "/clients/people",
+  defaults: DEFAULT_PERSON_QUERY,
+  parse: parsePersonQuery,
+  toParams: personQueryToParams,
+  viewParams: personViewParams,
+};
 
-const CLEARED = { q: "", role: [] } satisfies Partial<PersonQuery>;
-const isFiltered = (q: PersonQuery) => Boolean(q.q || q.role.length);
+const CLEARED = { q: "", role: [], more: [], adv: [] } satisfies Partial<PersonQuery>;
+const isFiltered = (q: PersonQuery) => Boolean(q.q || q.role.length || q.more.length || q.adv.length);
 
 /** A role's name, at a client or on a matter (Billing contact and Decision maker are both). */
 const ROLE_NAME: Record<PersonRole, string> = { ...PARTY_ROLE, ...ROLE_LABEL };
 const ROLE_OPTIONS = PERSON_ROLES.map((value) => ({ value, label: ROLE_NAME[value] }));
 
 /** An individual client in the Client column: themselves, and where they stand. */
-const INDIVIDUAL: Record<ClientStatus, string> = { lead: "Individual lead", client: "Individual client", former: "Former individual client" };
-
 /** Email and phone edit in place, on the person's record or the individual client's. */
 const NO_CHOICES: PropertyChoices = { attorneys: [], practices: [] };
 
 const SEARCH = { label: "Search people", placeholder: "Name, email, phone or client" };
 
 export function PeopleViewTabs() {
-  const { query, navigate } = useIndexState<PersonQuery>();
-  return (
-    <ViewTabs
-      label="Views"
-      current={query.view}
-      tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: hrefOf(viewQuery(v.key, query)) }))}
-      onSelect={(key) => {
-        const next = viewQuery(key as PersonView, query);
-        navigate(next, personQueryToParams(next), "push");
-      }}
-    />
-  );
+  return <ViewTabs index={PEOPLE_INDEX} />;
 }
 
-export function PeopleToolbar() {
+export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
   const { query, navigate } = useIndexState<PersonQuery>();
+  const selection = useIndexSelection();
+  const choices = { members: [], practices: [], segments };
+  const keep = useSaveAsSegment("person", personSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
   const update = (patch: Partial<PersonQuery>) => {
     const next: PersonQuery = { ...query, ...patch, page: 1 };
     navigate(next, personQueryToParams(next));
   };
+  if (selection.count) {
+    return (
+      <BulkBar
+        object="person"
+        noun={["person", "people"]}
+        params={personQueryToParams(query).toString()}
+        choices={{ attorneys: [], practices: [] }}
+        segments={segments}
+        inSegment={fixedSegmentIn(query.more, segments)}
+      />
+    );
+  }
   return (
     <IndexToolbar>
       <div role="search" aria-label="Filter people" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
         <FilterMenu label="Role" options={ROLE_OPTIONS} selected={query.role} onChange={(role) => update({ role: role as PersonRole[] })} />
+        <MoreFilters properties={PERSON_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={PERSON_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
           </Button>
         ) : null}
+        <ViewChanges index={PEOPLE_INDEX} />
       </div>
     </IndexToolbar>
   );
 }
 
-const NAME = { header: "Name", width: 248, sort: { key: "name", first: "asc" } } as const;
-
-const SHAPES = [
-  { key: "email", header: "Email", width: 264 },
-  { key: "phone", header: "Phone", width: 200 },
-  { key: "client", header: "Client", width: 232 },
-  { key: "roles", header: "Roles", width: 248 },
-  { key: "last_activity", header: "Last activity", width: 144 },
-  { key: "created", header: "Created", width: 128 },
-] as const;
-
-const shape = (key: (typeof SHAPES)[number]["key"]) => SHAPES.find((s) => s.key === key)!;
+const NAME_SORT = { key: "name", first: "asc" } as const;
 
 /** Where a row's name leads: a person's record, or an individual client's. */
 const recordHref = (r: PersonRow) => (r.record === "client" ? `/clients/${r.id}` : `/clients/people/${r.id}`);
@@ -146,17 +150,17 @@ export function PeopleTable({
   const { query, navigate, pending } = useIndexState<PersonQuery>();
   const { preview, openRecord } = useShell();
 
-  // Selection belongs to the rows on screen: another page or filter starts with none.
-  const rowsKey = rows.map((r) => r.id).join();
-  const [selection, setSelection] = useState({ key: rowsKey, ids: new Set<string>() });
-  const selected = selection.key === rowsKey ? selection.ids : new Set<string>();
-  const setSelected = (ids: Set<string>) => setSelection({ key: rowsKey, ids });
+  const selection = useIndexSelection();
+  useShownRows(rows, total);
+  useIndexExport({ object: "person", noun: ["person", "people"], params: personQueryToParams(query).toString(), total });
 
-  const columns = useMemo<IndexColumn<PersonRow>[]>(() => {
+  const cells = useMemo<Record<string, Pick<IndexColumn<PersonRow>, "render" | "sort">>>(() => {
     const at = new Date(now);
     // Saved, the row keeps its place until the list is read again.
-    const editable = (r: PersonRow, key: "email" | "phone", value: string | null) => {
+    const editable = (r: PersonRow, key: "email" | "phone" | "title" | "company", value: string | null) => {
       const object: EditableObject = r.record === "client" ? "client" : "person";
+      // An individual client has no job title or company of its own: its record says who it is.
+      if (object === "client" && (key === "title" || key === "company")) return <TextCell value={value} />;
       return (
         <EditableCell
           object={object}
@@ -166,22 +170,23 @@ export function PeopleTable({
           value={value}
           choices={NO_CHOICES}
           timeZone={timeZone}
-          extra={(shown) => (typeof shown === "string" && shown ? <CopyCellButton value={shown} what={key} /> : null)}
+          extra={key === "email" || key === "phone" ? (shown) => (typeof shown === "string" && shown ? <CopyCellButton value={shown} what={key} /> : null) : undefined}
         />
       );
     };
-    return [
-      { ...shape("email"), render: (r) => editable(r, "email", r.email) },
-      { ...shape("phone"), render: (r) => editable(r, "phone", r.phone) },
-      { ...shape("client"), sort: { key: "client", first: "asc" }, render: (r) => <ClientCell row={r} /> },
-      { ...shape("roles"), render: (r) => <RolesCell row={r} /> },
-      {
-        ...shape("last_activity"),
+    return {
+      email: { render: (r) => editable(r, "email", r.email) },
+      phone: { render: (r) => editable(r, "phone", r.phone) },
+      title: { render: (r) => editable(r, "title", r.title) },
+      company: { render: (r) => editable(r, "company", r.company) },
+      client: { sort: { key: "client", first: "asc" }, render: (r) => <ClientCell row={r} /> },
+      roles: { render: (r) => <RolesCell row={r} /> },
+      last_activity: {
         sort: { key: "last_activity", first: "desc" },
         render: (r) => <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />,
       },
-      { ...shape("created"), sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
-    ];
+      created: { sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
+    };
   }, [now, timeZone]);
 
   // The record's "People" link comes back to this list as it is now.
@@ -196,13 +201,17 @@ export function PeopleTable({
     navigate(next, personQueryToParams(next), history);
   };
 
+  const { columns, widthOf, resize, editor } = useTableColumns<PersonRow>({ table: PERSON_TABLE, cols: query.cols, cells, onChange: (cols) => go({ cols }) });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTable
         label="People"
         rows={rows}
         name={{
-          ...NAME,
+          header: "Name",
+          width: widthOf("name"),
+          sort: NAME_SORT,
           text: (r) => r.name,
           href: recordHref,
           render: (r) => (
@@ -215,10 +224,12 @@ export function PeopleTable({
           ),
         }}
         columns={columns}
+        onResize={resize}
+        end={editor}
         sort={query.sort}
         onSort={(sort) => go({ sort: sort as PersonQuery["sort"], page: 1 })}
-        selected={selected}
-        onSelectedChange={setSelected}
+        selected={selection.ids}
+        onSelectedChange={selection.select}
         openId={openId}
         onPreview={previewRow}
         pending={pending}
@@ -230,8 +241,6 @@ export function PeopleTable({
         pageSize={pageSize}
         sizes={PAGE_SIZES}
         chosenSize={query.pageSize}
-        selected={selected.size}
-        onClearSelection={() => setSelected(new Set())}
         hrefFor={(p) => hrefOf({ ...query, page: p })}
         onPage={(p) => go({ page: p }, "push")}
         onPageSize={(size) => go({ pageSize: size, page: 1 })}
@@ -243,7 +252,7 @@ export function PeopleTable({
 /** The client a person is a contact at, a link to its record; or, for an individual client, themselves and where they stand. */
 function ClientCell({ row }: { row: PersonRow }) {
   const { active } = useRow();
-  if (row.record === "client" && row.status) return <StatusCell status={row.status} label={INDIVIDUAL[row.status]} />;
+  if (row.record === "client" && row.status) return <StatusCell status={row.status} label={INDIVIDUAL_STATUS_NAMES[row.status]} />;
   if (!row.clientId || !row.clientName) return <EmptyCell />;
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -316,7 +325,7 @@ export function PeopleActions() {
 export function PeopleIndexFallback() {
   return (
     <>
-      <ViewTabs
+      <TabLinks
         label="Views"
         current=""
         tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: v.key === "all" ? "/clients/people" : `/clients/people?view=${v.key}` }))}
@@ -332,10 +341,12 @@ export function PeopleIndexFallback() {
   );
 }
 
-export function PeopleResultsSkeleton() {
+/** The rows' shape while they load: the columns the address asks for, at their widths. */
+export function PeopleResultsSkeleton({ cols = null }: { cols?: ColumnSpec[] | null }) {
+  const [name, ...rest] = shownColumns(PERSON_TABLE, cols);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <IndexTableSkeleton name={NAME} columns={[...SHAPES]} />
+      <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />
       <div className="h-11 shrink-0 border-t border-line" />
     </div>
   );

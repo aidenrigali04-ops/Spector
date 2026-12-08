@@ -1,14 +1,23 @@
 "use client";
 
 import {
+  CLIENT_PROPERTIES,
+  CLIENT_TABLE,
   clientQueryToParams,
+  clientViewParams,
   DEFAULT_CLIENT_QUERY,
   PAGE_SIZES,
+  parseClientQuery,
+  shownColumns,
   type ActivityWindow,
   type ClientQuery,
   type ClientStatus,
-  type ClientView,
+  type ColumnSpec,
   type PageSize,
+  type PropertyValue,
+  clientSegmentParams,
+  CLIENT_VIEWS,
+  CLIENT_VIEW_NAMES,
 } from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronDown } from "lucide-react";
@@ -19,14 +28,20 @@ import { useEffect, useMemo, useState } from "react";
 import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Button, Dialog, DialogClose, EmptyState, floating, menuItem, Monogram } from "../ui";
-import { AttentionCell, CopyCellButton, DateCell, MattersCell, STATUS_LABELS, TimeCell } from "./cells";
+import { Avatar, Button, Dialog, DialogClose, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
+import { AttentionCell, CopyCellButton, CountCell, DateCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
+import { useCurrentIndexEditor, useTableColumns } from "./edit-columns";
+import { ExportDialog, useCurrentIndexExport, useIndexExport, type IndexExport } from "./export-dialog";
 import { IndexTable, IndexTableSkeleton, type IndexColumn } from "./index-table";
 import { IndexFooter } from "./pagination";
+import { AdvancedFilters, MoreFilters } from "./filter-builder";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { rememberClientList } from "./list-memory";
-import { IndexToolbar, useIndexState } from "./record-index";
-import { ViewTabs } from "./view-tabs";
+import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
+import { useSaveAsSegment } from "./segments";
+import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
+import { TabLinks } from "./tab-links";
+import { ViewChanges, ViewTabs, type ViewIndex } from "./view-tabs";
 import { CreateClientButton } from "./create-client-dialog";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 
@@ -41,23 +56,17 @@ const hrefOf = (query: ClientQuery) => {
   return params ? `/clients?${params}` : "/clients";
 };
 
-const VIEWS: { key: ClientView; label: string }[] = [
-  { key: "all", label: "All clients" },
-  { key: "mine", label: "My clients" },
-  { key: "leads", label: "Leads" },
-  { key: "attention", label: "Needs attention" },
-];
+const VIEWS = CLIENT_VIEWS.map((key) => ({ key, label: CLIENT_VIEW_NAMES[key] }));
 
-/** A view starts unfiltered, keeping how you like the list shown: its sort and page size. */
-const viewQuery = (view: ClientView, from: ClientQuery): ClientQuery => ({
-  ...DEFAULT_CLIENT_QUERY,
-  attorney: [],
-  status: [],
-  practice: [],
-  view,
-  sort: from.sort.map((s) => ({ ...s })),
-  pageSize: from.pageSize,
-});
+/** How Clients opens and keeps its views. */
+const CLIENT_INDEX: ViewIndex<ClientQuery> = {
+  builtIns: VIEWS,
+  path: "/clients",
+  defaults: DEFAULT_CLIENT_QUERY,
+  parse: parseClientQuery,
+  toParams: clientQueryToParams,
+  viewParams: clientViewParams,
+};
 
 const CLEARED = {
   q: "",
@@ -65,10 +74,12 @@ const CLEARED = {
   status: [],
   practice: [],
   activity: null,
+  more: [],
+  adv: [],
 } satisfies Partial<ClientQuery>;
 
 const isFiltered = (q: ClientQuery) =>
-  Boolean(q.q || q.attorney.length || q.status.length || q.practice.length || q.activity);
+  Boolean(q.q || q.attorney.length || q.status.length || q.practice.length || q.activity || q.more.length || q.adv.length);
 
 const STATUS_OPTIONS = (["lead", "client", "former"] as const).map((value) => ({
   value,
@@ -84,37 +95,40 @@ const ACTIVITY_OPTIONS: { value: ActivityWindow; label: string }[] = [
 ];
 
 export function ClientViewTabs({ attention }: { attention: number }) {
-  const { query, navigate } = useIndexState<ClientQuery>();
-  return (
-    <ViewTabs
-      label="Views"
-      current={query.view}
-      tabs={VIEWS.map((v) => ({
-        key: v.key,
-        label: v.label,
-        href: hrefOf(viewQuery(v.key, query)),
-        count: v.key === "attention" ? attention : undefined,
-      }))}
-      onSelect={(key) => {
-        const next = viewQuery(key as ClientView, query);
-        navigate(next, clientQueryToParams(next), "push");
-      }}
-    />
-  );
+  return <ViewTabs index={CLIENT_INDEX} counts={{ attention }} />;
 }
 
 export function ClientToolbar({
   attorneys,
   practices,
+  segments,
 }: {
   attorneys: Option[];
   practices: string[];
+  /** The firm's client segments, for the Segment filter and Add to segment. */
+  segments: SegmentOption[];
 }) {
+  const choices = { members: attorneys, practices, segments };
   const { query, navigate } = useIndexState<ClientQuery>();
+  const selection = useIndexSelection();
+  const keep = useSaveAsSegment("client", clientSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
   const update = (patch: Partial<ClientQuery>) => {
     const next: ClientQuery = { ...query, ...patch, page: 1 };
     navigate(next, clientQueryToParams(next));
   };
+  if (selection.count) {
+    return (
+      <BulkBar
+        object="client"
+        noun={["client", "clients"]}
+        params={clientQueryToParams(query).toString()}
+        choices={{ attorneys, practices }}
+        assign={{ property: "responsible_id", label: "Assign attorney" }}
+        segments={segments}
+        inSegment={fixedSegmentIn(query.more, segments)}
+      />
+    );
+  }
   return (
     <IndexToolbar>
       <div
@@ -157,30 +171,20 @@ export function ClientToolbar({
             update({ activity: (activity as ActivityWindow | undefined) ?? null })
           }
         />
+        <MoreFilters properties={CLIENT_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={CLIENT_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
           </Button>
         ) : null}
+        <ViewChanges index={CLIENT_INDEX} />
       </div>
     </IndexToolbar>
   );
 }
 
-const NAME = { header: "Name", width: 288, sort: { key: "name", first: "asc" } } as const;
-
-const SHAPES = [
-  { key: "status", header: "Status", width: 116 },
-  { key: "attorney", header: "Attorney", width: 184 },
-  { key: "practice", header: "Practice area", width: 168 },
-  { key: "matters", header: "Open matters", width: 136, align: "right" },
-  { key: "last_activity", header: "Last activity", width: 144 },
-  { key: "email", header: "Email", width: 256 },
-  { key: "phone", header: "Phone", width: 200 },
-  { key: "created", header: "Created", width: 128 },
-] as const;
-
-const shape = (key: (typeof SHAPES)[number]["key"]) => SHAPES.find((s) => s.key === key)!;
+const NAME_SORT = { key: "name", first: "asc" } as const;
 
 export function ClientsTable({
   rows,
@@ -206,73 +210,74 @@ export function ClientsTable({
 }) {
   const { query, navigate, pending } = useIndexState<ClientQuery>();
   const { preview, openRecord } = useShell();
+  const selection = useIndexSelection();
+  useShownRows(rows, total);
+  useIndexExport({ object: "client", noun: ["client", "clients"], params: clientQueryToParams(query).toString(), total });
 
-  // Selection belongs to the rows on screen: another page or filter starts with none.
-  const rowsKey = rows.map((r) => r.id).join();
-  const [selection, setSelection] = useState({ key: rowsKey, ids: new Set<string>() });
-  const selected = selection.key === rowsKey ? selection.ids : new Set<string>();
-  const setSelected = (ids: Set<string>) => setSelection({ key: rowsKey, ids });
-
-  const columns = useMemo<IndexColumn<ClientRow>[]>(() => {
+  const cells = useMemo<Record<string, Pick<IndexColumn<ClientRow>, "render" | "sort">>>(() => {
     const at = new Date(now);
     // A cell that edits in place: saved, the row keeps its place until the list is read again.
-    const editable = (r: ClientRow, key: string, value: string | null, copyable?: "email" | "phone") => (
+    const editable = (r: ClientRow, key: string, value: PropertyValue, copyable?: "email" | "phone") => (
       <EditableCell
         object="client"
         id={r.id}
         rowName={r.name}
         def={propertyDef("client", key)}
         value={value}
-        choices={{ ...choices, names: r.responsibleId ? { [r.responsibleId]: r.responsibleName } : undefined }}
+        choices={{
+          ...choices,
+          names: {
+            ...(r.responsibleId ? { [r.responsibleId]: r.responsibleName } : {}),
+            ...(r.originatingId ? { [r.originatingId]: r.originatingName } : {}),
+          },
+        }}
         timeZone={timeZone}
         extra={copyable ? (shown) => (typeof shown === "string" && shown ? <CopyCellButton value={shown} what={copyable} /> : null) : undefined}
       />
     );
-    const list: IndexColumn<ClientRow>[] = [
-      {
-        ...shape("status"),
-        sort: { key: "status", first: "asc" },
-        render: (r) => editable(r, "status", r.status),
+    return {
+      status: { sort: { key: "status", first: "asc" }, render: (r) => editable(r, "status", r.status) },
+      // Why it needs attention: its overdue tasks, unanswered emails and stalled matters.
+      attention: {
+        render: (r) => <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />,
       },
-      {
-        ...shape("attorney"),
-        sort: { key: "attorney", first: "asc" },
-        render: (r) => editable(r, "responsible_id", r.responsibleId),
-      },
-      { ...shape("practice"), render: (r) => editable(r, "practice_area", r.practiceArea) },
-      {
-        ...shape("matters"),
-        sort: { key: "matters", first: "desc" },
-        render: (r) => <MattersCell open={r.openMatters} intake={r.intakeMatters} />,
-      },
-      {
-        ...shape("last_activity"),
+      attorney: { sort: { key: "attorney", first: "asc" }, render: (r) => editable(r, "responsible_id", r.responsibleId) },
+      originating: { render: (r) => editable(r, "originating_id", r.originatingId) },
+      practice: { render: (r) => editable(r, "practice_area", r.practiceArea) },
+      matters: { sort: { key: "matters", first: "desc" }, render: (r) => <MattersCell open={r.openMatters} intake={r.intakeMatters} /> },
+      intake: { render: (r) => <CountCell value={r.intakeMatters} /> },
+      last_activity: {
         sort: { key: "last_activity", first: "desc" },
-        render: (r) => (
-          <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />
-        ),
+        render: (r) => <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />,
       },
-      { ...shape("email"), render: (r) => editable(r, "email", r.email, "email") },
-      { ...shape("phone"), render: (r) => editable(r, "phone", r.phone, "phone") },
-      {
-        ...shape("created"),
-        sort: { key: "created", first: "desc" },
-        render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} />,
-      },
-    ];
-    // Needs attention says why, beside the status.
-    if (query.view === "attention") {
-      list.splice(1, 0, {
-        key: "attention",
-        header: "Why",
-        width: 232,
-        render: (r) => (
-          <AttentionCell overdueTasks={r.overdueTasks} unansweredEmails={r.unansweredEmails} stalledMatters={r.stalledMatters} />
-        ),
-      });
-    }
-    return list;
-  }, [now, timeZone, query.view, choices]);
+      email: { render: (r) => editable(r, "email", r.email, "email") },
+      phone: { render: (r) => editable(r, "phone", r.phone, "phone") },
+      website: { render: (r) => editable(r, "domain", r.domain) },
+      industry: { render: (r) => editable(r, "industry", r.industry) },
+      source: { render: (r) => editable(r, "source", r.source) },
+      // Lines of an address don't fit a row: the record edits it.
+      address: { render: (r) => <TextCell value={r.address?.replace(/\s*\n\s*/g, ", ") ?? null} /> },
+      ai_consent: { render: (r) => editable(r, "ai_consent", r.aiConsent) },
+      client_since: { render: (r) => editable(r, "client_since", r.clientSince) },
+      overdue_tasks: { render: (r) => <CountCell value={r.overdueTasks} /> },
+      unanswered_emails: { render: (r) => <CountCell value={r.unansweredEmails} /> },
+      stalled_matters: { render: (r) => <CountCell value={r.stalledMatters} /> },
+      created: { sort: { key: "created", first: "desc" }, render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
+    };
+  }, [now, timeZone, choices]);
+
+  const go = (patch: Partial<ClientQuery>, history: "replace" | "push" = "replace") => {
+    const next: ClientQuery = { ...query, ...patch };
+    navigate(next, clientQueryToParams(next), history);
+  };
+
+  const { columns, widthOf, resize, editor } = useTableColumns<ClientRow>({
+    table: CLIENT_TABLE,
+    view: query.view,
+    cols: query.cols,
+    cells,
+    onChange: (cols) => go({ cols }),
+  });
 
   // The record's "Clients" link comes back to this list as it is now.
   useEffect(() => rememberClientList(hrefOf(query)), [query]);
@@ -283,18 +288,15 @@ export function ClientsTable({
       : undefined;
   const previewRow = (r: ClientRow) => openRecord({ kind: "client", id: r.id, label: r.name });
 
-  const go = (patch: Partial<ClientQuery>, history: "replace" | "push" = "replace") => {
-    const next: ClientQuery = { ...query, ...patch };
-    navigate(next, clientQueryToParams(next), history);
-  };
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTable
         label="Clients"
         rows={rows}
         name={{
-          ...NAME,
+          header: "Name",
+          width: widthOf("name"),
+          sort: NAME_SORT,
           text: (r) => r.name,
           href: (r) => `/clients/${r.id}`,
           render: (r) => (
@@ -311,10 +313,12 @@ export function ClientsTable({
           ),
         }}
         columns={columns}
+        onResize={resize}
+        end={editor}
         sort={query.sort}
         onSort={(sort) => go({ sort: sort as ClientQuery["sort"], page: 1 })}
-        selected={selected}
-        onSelectedChange={setSelected}
+        selected={selection.ids}
+        onSelectedChange={selection.select}
         openId={openId}
         onPreview={previewRow}
         pending={pending}
@@ -332,8 +336,6 @@ export function ClientsTable({
         pageSize={pageSize}
         sizes={PAGE_SIZES}
         chosenSize={query.pageSize}
-        selected={selected.size}
-        onClearSelection={() => setSelected(new Set())}
         hrefFor={(p) => hrefOf({ ...query, page: p })}
         onPage={(p) => go({ page: p }, "push")}
         onPageSize={(size) => go({ pageSize: size, page: 1 })}
@@ -422,22 +424,43 @@ export function ImportButton() {
 
 /** An index's Actions, as HubSpot's: what's about the list rather than one record. */
 export function IndexMenu() {
+  // Edit columns and Export view belong to the table on screen, which offers them here.
+  const editor = useCurrentIndexEditor();
+  const exporter = useCurrentIndexExport();
+  const [exporting, setExporting] = useState<IndexExport | null>(null);
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild>
-        <Button className="gap-1 data-[state=open]:bg-surface">
-          Actions
-          <ChevronDown aria-hidden className="size-3.5" />
-        </Button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-44")}>
-          <DropdownMenu.Item asChild className={menuItem}>
-            <Link href="/clients/deleted">Recently deleted</Link>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <>
+      <DropdownMenu.Root>
+        <DropdownMenu.Trigger asChild>
+          <Button className="gap-1 data-[state=open]:bg-surface">
+            Actions
+            <ChevronDown aria-hidden className="size-3.5" />
+          </Button>
+        </DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-44")}>
+            {editor ? (
+              <DropdownMenu.Item className={menuItem} onSelect={editor.open}>
+                {editor.label}
+              </DropdownMenu.Item>
+            ) : null}
+            {exporter ? (
+              <DropdownMenu.Item className={menuItem} onSelect={() => setExporting(exporter)}>
+                Export view
+              </DropdownMenu.Item>
+            ) : null}
+            {editor || exporter ? <DropdownMenu.Separator className={menuSeparator} /> : null}
+            <DropdownMenu.Item asChild className={menuItem}>
+              <Link href="/clients/segments">Segments</Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild className={menuItem}>
+              <Link href="/clients/deleted">Recently deleted</Link>
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
+      {exporting ? <ExportDialog target={exporting} ids={null} count={exporting.total} selection={false} onClose={() => setExporting(null)} /> : null}
+    </>
   );
 }
 
@@ -455,7 +478,7 @@ export function ClientActions() {
 export function ClientsIndexFallback() {
   return (
     <>
-      <ViewTabs
+      <TabLinks
         label="Views"
         current=""
         tabs={VIEWS.map((v) => ({
@@ -490,10 +513,12 @@ export function ClientsIndexFallback() {
   );
 }
 
-export function ClientResultsSkeleton() {
+/** The rows' shape while they load: the columns the address asks for, at their widths. */
+export function ClientResultsSkeleton({ cols = null, view }: { cols?: ColumnSpec[] | null; view?: string }) {
+  const [name, ...rest] = shownColumns(CLIENT_TABLE, cols, view);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <IndexTableSkeleton name={NAME} columns={[...SHAPES]} />
+      <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />
       <div className="h-11 shrink-0 border-t border-line" />
     </div>
   );

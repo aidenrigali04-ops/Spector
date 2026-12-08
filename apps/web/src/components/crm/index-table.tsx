@@ -1,6 +1,6 @@
 "use client";
 
-import { toggleSort, type SortDir, type SortSpec } from "@spector/core";
+import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, toggleSort, type SortDir, type SortSpec } from "@spector/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
@@ -37,6 +37,10 @@ const HEAD = "sticky top-0 h-9 border-b border-line bg-paper px-3 text-left text
 const EDGE =
   "after:pointer-events-none after:absolute after:inset-y-0 after:-right-3 after:w-3 after:opacity-0 after:shadow-[inset_6px_0_6px_-6px_rgb(14_20_34/0.14)] after:transition-opacity group-data-[scrolled]/table:after:opacity-100";
 const SELECT_WIDTH = 40;
+/** The last cell's least width: room for Edit columns. Wider when the columns leave room. */
+const END_WIDTH = 48;
+/** A step of the arrow keys on a header's edge. */
+const RESIZE_STEP = 16;
 
 /**
  * The index table. The header row and the first columns (select, an optional lead column such as a
@@ -58,6 +62,8 @@ export function IndexTable<R extends { id: string }>({
   onPreview,
   pending = false,
   empty,
+  onResize,
+  end,
 }: {
   label: string;
   rows: R[];
@@ -83,6 +89,10 @@ export function IndexTable<R extends { id: string }>({
   pending?: boolean;
   /** Shown inside the table when there are no rows, so the columns still say what goes here. */
   empty?: React.ReactNode;
+  /** A column's new width, once a drag of its header's edge ends or the arrow keys on it pause. */
+  onResize?: (key: string, width: number) => void;
+  /** The header's last cell, which takes the room the columns leave: Edit columns. */
+  end?: React.ReactNode;
 }) {
   const [active, setActive] = useState(0);
   const [announcement, setAnnouncement] = useState("");
@@ -153,8 +163,24 @@ export function IndexTable<R extends { id: string }>({
 
   const onHeaderSort = (key: string, first: SortDir, e: React.MouseEvent) => onSort(toggleSort(sort, key, first, e.shiftKey));
 
-  const nameLeft = SELECT_WIDTH + (lead?.width ?? 0);
-  const width = nameLeft + name.width + columns.reduce((sum, c) => sum + c.width, 0);
+  // A column being resized shows its new width at once; the address catches up when it's let go.
+  const [live, setLive] = useState<{ key: string; base: number; width: number } | null>(null);
+  const sized = (key: string, width: number) => (live && live.key === key && live.base === width ? live.width : width);
+  const resizer = (key: string, label: string, base: number) =>
+    onResize
+      ? {
+          label,
+          width: sized(key, base),
+          onLive: (width: number) => setLive({ key, base, width }),
+          onCommit: (width: number) => onResize(key, width),
+        }
+      : undefined;
+  const leadWidth = lead ? sized(lead.key, lead.width) : 0;
+  const nameWidth = sized("name", name.width);
+  const sizedColumns = columns.map((c) => ({ ...c, width: sized(c.key, c.width) }));
+
+  const nameLeft = SELECT_WIDTH + leadWidth;
+  const width = nameLeft + nameWidth + sizedColumns.reduce((sum, c) => sum + c.width, 0) + (end ? END_WIDTH : 0);
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const someSelected = rows.some((r) => selected.has(r.id));
 
@@ -171,32 +197,59 @@ export function IndexTable<R extends { id: string }>({
             <th scope="col" style={{ width: SELECT_WIDTH }} className={clsx(HEAD, "left-0 z-[4] pr-0 pl-4")}>
               <Checkbox
                 aria-label="Select all on this page"
+                data-select-all
                 checked={allSelected ? true : someSelected ? "indeterminate" : false}
                 disabled={rows.length === 0}
                 onCheckedChange={() => onSelectedChange(allSelected ? new Set() : new Set(rows.map((r) => r.id)))}
               />
             </th>
             {lead ? (
-              <SortHeader label={lead.header} width={lead.width} left={SELECT_WIDTH} align={lead.align} spec={lead.sort} sort={sort} onSort={onHeaderSort} className="z-[4]" />
+              <SortHeader
+                label={lead.header}
+                width={leadWidth}
+                left={SELECT_WIDTH}
+                align={lead.align}
+                spec={lead.sort}
+                sort={sort}
+                onSort={onHeaderSort}
+                resize={resizer(lead.key, lead.header, lead.width)}
+                className="z-[4]"
+              />
             ) : null}
             <SortHeader
               label={name.header}
-              width={name.width}
+              width={nameWidth}
               left={nameLeft}
               spec={name.sort}
               sort={sort}
               onSort={onHeaderSort}
+              resize={resizer("name", name.header, name.width)}
               className={clsx("z-[4]", EDGE)}
             />
-            {columns.map((c) => (
-              <SortHeader key={c.key} label={c.header} width={c.width} align={c.align} spec={c.sort} sort={sort} onSort={onHeaderSort} className="z-[3]" />
+            {sizedColumns.map((c) => (
+              <SortHeader
+                key={c.key}
+                label={c.header}
+                width={c.width}
+                align={c.align}
+                spec={c.sort}
+                sort={sort}
+                onSort={onHeaderSort}
+                resize={resizer(c.key, c.header, columns.find((k) => k.key === c.key)!.width)}
+                className="z-[3]"
+              />
             ))}
+            {end ? (
+              <th scope="col" className={clsx(HEAD, "z-[3] py-0 pr-2 pl-1")}>
+                {end}
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody ref={body} className={clsx("transition-opacity duration-[var(--dur-slow)]", pending && "opacity-55")}>
           {rows.length === 0 ? (
             <tr>
-              <td colSpan={columns.length + (lead ? 3 : 2)} className="p-0">
+              <td colSpan={columns.length + (lead ? 3 : 2) + (end ? 1 : 0)} className="p-0">
                 {/* As wide as what's visible, not as the whole table, so it stays centered. */}
                 <div className="sticky left-0 w-[100cqw]">{empty}</div>
               </td>
@@ -258,6 +311,7 @@ export function IndexTable<R extends { id: string }>({
                         {c.render(row)}
                       </td>
                     ))}
+                    {end ? <td aria-hidden className={CELL} /> : null}
                   </tr>
                 </RowContext.Provider>
               );
@@ -280,6 +334,7 @@ function SortHeader({
   spec,
   sort,
   onSort,
+  resize,
   className,
 }: {
   label: string;
@@ -290,6 +345,7 @@ function SortHeader({
   spec?: { key: string; first: SortDir };
   sort: SortSpec[];
   onSort: (key: string, first: SortDir, e: React.MouseEvent) => void;
+  resize?: ResizeProps;
   className?: string;
 }) {
   const rank = spec ? sort.findIndex((s) => s.key === spec.key) + 1 : 0;
@@ -300,7 +356,7 @@ function SortHeader({
       aria-sort={rank === 1 ? (dir === "asc" ? "ascending" : "descending") : undefined}
       data-sort-rank={rank || undefined}
       style={{ width, left }}
-      className={clsx(HEAD, align === "right" && "text-right", className)}
+      className={clsx(HEAD, "group/th", align === "right" && "text-right", className)}
     >
       {spec ? (
         <button
@@ -323,7 +379,91 @@ function SortHeader({
       ) : (
         label
       )}
+      {resize ? <ResizeHandle {...resize} /> : null}
     </th>
+  );
+}
+
+interface ResizeProps {
+  label: string;
+  /** The width it shows now, a resize included. */
+  width: number;
+  onLive: (width: number) => void;
+  onCommit: (width: number) => void;
+}
+
+const clampWidth = (width: number) => Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width)));
+
+/**
+ * A header's right edge: drag it, or use the arrow keys on it (16 pixels a press; Home and End for the
+ * narrowest and widest), between 96 and 480 pixels. A drag is kept when it's let go; keys once they pause.
+ */
+function ResizeHandle({ label, width, onLive, onCommit }: ResizeProps) {
+  const drag = useRef<{ x: number; from: number; to: number } | null>(null);
+  const pending = useRef<{ width: number; timer: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const flush = () => {
+    const p = pending.current;
+    if (!p) return;
+    window.clearTimeout(p.timer);
+    pending.current = null;
+    onCommit(p.width);
+  };
+  useEffect(() => () => window.clearTimeout(pending.current?.timer), []);
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={`Resize ${label}`}
+      aria-valuenow={width}
+      aria-valuemin={MIN_COLUMN_WIDTH}
+      aria-valuemax={MAX_COLUMN_WIDTH}
+      tabIndex={0}
+      data-resizing={dragging || undefined}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, from: width, to: width };
+        setDragging(true);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (!d) return;
+        d.to = clampWidth(d.from + e.clientX - d.x);
+        onLive(d.to);
+      }}
+      onPointerUp={() => {
+        const d = drag.current;
+        drag.current = null;
+        setDragging(false);
+        if (d && d.to !== d.from) onCommit(d.to);
+      }}
+      onPointerCancel={() => {
+        const d = drag.current;
+        drag.current = null;
+        setDragging(false);
+        if (d) onLive(d.from);
+      }}
+      onKeyDown={(e) => {
+        const next =
+          e.key === "ArrowRight" ? width + RESIZE_STEP : e.key === "ArrowLeft" ? width - RESIZE_STEP : e.key === "Home" ? MIN_COLUMN_WIDTH : e.key === "End" ? MAX_COLUMN_WIDTH : null;
+        if (next === null) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const to = clampWidth(next);
+        onLive(to);
+        window.clearTimeout(pending.current?.timer);
+        pending.current = { width: to, timer: window.setTimeout(flush, 500) };
+      }}
+      onBlur={flush}
+      onClick={(e) => e.stopPropagation()}
+      className={clsx(
+        "absolute top-0 right-0 z-[1] h-full w-2 cursor-col-resize touch-none outline-none select-none",
+        "after:absolute after:inset-y-1.5 after:right-0 after:w-px after:rounded-full after:bg-line-strong after:opacity-0 after:transition-opacity after:duration-[var(--dur-fast)]",
+        "group-hover/th:after:opacity-100 hover:after:w-0.5 hover:after:bg-cta focus-visible:after:w-0.5 focus-visible:after:bg-cta focus-visible:after:opacity-100 data-[resizing]:after:w-0.5 data-[resizing]:after:bg-cta data-[resizing]:after:opacity-100",
+      )}
+    />
   );
 }
 
