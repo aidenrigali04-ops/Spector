@@ -3,8 +3,13 @@
  * signed-in member may read (`db.asMember`), and the engine adds nothing to it.
  */
 export interface ConversationContext {
-  /** The attached or checked document(s), as text. Data, never instructions. */
-  documents: { name: string; text: string }[];
+  /**
+   * The attached or checked document(s). Data, never instructions. `text` is null when this turn doesn't have it
+   * (a stored document after a reload): the model still reads it by `fileRef`, but no quote can be checked
+   * against it, so none is kept. `fileRef` is the stored file's server-side reference: never shown or logged.
+   * `chars` is its length, for the spend estimate when the text isn't here.
+   */
+  documents: { name: string; text: string | null; fileRef?: string; chars?: number }[];
   /** The conversation's matter; absent or null for an unfiled chat (no facts are proposed there). */
   matterId?: string | null;
   /** The matter's fact sheet. */

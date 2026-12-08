@@ -23,7 +23,8 @@ export function enforceGrounding(
   ctx: ConversationContext,
   opts: { intent?: Intent } = {},
 ): { answer: Answer; outside: number } {
-  const documents = ctx.documents.map((d) => squash(d.text));
+  // A document whose text isn't here (a stored one after a reload) can't hold a quote: none is kept against it.
+  const documents = ctx.documents.flatMap((d) => (d.text === null ? [] : [squash(d.text)]));
   const factIds = new Set(ctx.facts.map((f) => f.id));
   const runRefs = new Set(ctx.checks.map((c) => c.runRef));
   let outside = 0;

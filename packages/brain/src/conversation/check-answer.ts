@@ -102,9 +102,10 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
  * couldn't be asked: never reported as checked.
  */
 async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient): Promise<QuoteResult | null> {
-  if (ctx.documents.length === 0) return "not_found";
+  const texts = ctx.documents.flatMap((d) => (d.text === null ? [] : [{ text: d.text }]));
+  if (texts.length === 0) return "not_found";
   const q = squash(quote);
-  const docs = [...ctx.documents].sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
+  const docs = texts.sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
   let best: QuoteResult = "not_found";
   try {
     for (const d of docs) {

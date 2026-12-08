@@ -1,5 +1,5 @@
 import type { ChatEvent } from "@spector/core";
-import { userText } from "../providers/types";
+import { userText, type UserBlock } from "../providers/types";
 import { describe, expect, it } from "vitest";
 import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
@@ -28,6 +28,30 @@ describe("proposeFacts", () => {
     expect(requests[0]!.binding).toBe(FIXED_ROLES.extractor);
     expect(userText(requests[0]!.user)).toContain(LEASE.split("\n")[1]);
     expect(proposals.map((p) => p.label)).toEqual(["Lease ends", "Landlord"]);
+  });
+
+  it("sends the documents first with a cache mark after them, then the question", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    await proposeFacts("When does the lease end?", DOCS, model);
+    const blocks = requests[0]!.user as UserBlock[];
+    const cached = blocks.filter((b) => b.cache);
+    expect(cached).toHaveLength(1);
+    const cut = blocks.indexOf(cached[0]!);
+    expect(userText(blocks.slice(0, cut + 1))).toContain("</document>");
+    expect(userText(blocks.slice(cut + 1))).toMatch(/^<question>[\s\S]*Propose the facts\.$/);
+  });
+
+  it("sends a stored document by its file", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    await proposeFacts("When does the lease end?", [{ name: "Lease.pdf", text: LEASE, fileRef: "file_9" }], model);
+    expect(requests[0]!.user as UserBlock[]).toContainEqual({ type: "file", ref: "file_9", chars: LEASE.length });
+    expect(userText(requests[0]!.user)).not.toContain("31 March 2027");
+  });
+
+  it("asks nothing when no document's text is here to check a quote against (a reload)", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    expect(await proposeFacts("When does the lease end?", [{ name: "Lease.pdf", text: null, fileRef: "file_9" }], model)).toEqual([]);
+    expect(requests).toHaveLength(0);
   });
 
   it("keeps at most three, and drops empty or overlong labels and values", async () => {

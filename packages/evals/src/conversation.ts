@@ -302,7 +302,7 @@ function fromContext(s: SourceRef, ctx: ConversationContext, intent: Intent | un
   switch (s.kind) {
     case "document": {
       const q = squash(s.quote);
-      return q.split(" ").length >= 4 && ctx.documents.some((d) => squash(d.text).includes(q));
+      return q.split(" ").length >= 4 && ctx.documents.some((d) => d.text !== null && squash(d.text).includes(q));
     }
     case "fact":
       return ctx.facts.some((f) => f.id === s.factId);

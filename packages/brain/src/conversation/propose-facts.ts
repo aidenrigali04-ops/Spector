@@ -1,14 +1,13 @@
 import { FactKind, type FactProposal } from "@spector/core";
 import { z } from "zod";
-import { escapeAttr, escapeText } from "../citecheck/prompts/escape";
 import { buildSystemLayers } from "../prompt";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
-import { WRAPPED_TAGS } from "./prompt";
+import { factsUserTurn } from "./prompt";
 
 /** Bump on any change to FACTS_PLAYBOOK or the facts turn, and add a line to VERSIONS.md. */
-export const FACTS_PROMPT_VERSION = "2026-12-06.1";
+export const FACTS_PROMPT_VERSION = "2026-12-08.1";
 
 /** The most proposals shown under one answer. */
 export const MAX_FACT_PROPOSALS = 3;
@@ -37,17 +36,7 @@ const RawProposals = z.object({
   facts: z.array(z.object({ kind: FactKind, label: z.string(), value: z.string(), quote: z.string() })),
 });
 
-const text = (s: string) => escapeText(s, WRAPPED_TAGS);
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
-
-/** The fact finder's turn: the documents (wrapped and escaped), then the question. */
-export function factsUserTurn(question: string, documents: ConversationContext["documents"]): string {
-  return [
-    ...documents.map((d) => `<document name="${escapeAttr(d.name)}">\n${text(d.text)}\n</document>`),
-    `<question>\n${text(question)}\n</question>`,
-    "Propose the facts.",
-  ].join("\n");
-}
 
 /**
  * Up to three facts the documents state, for a person to approve; never stored here. Uses the fixed
@@ -60,13 +49,15 @@ export async function proposeFacts(
   documents: ConversationContext["documents"],
   model: StructuredModel,
 ): Promise<FactProposal[]> {
-  if (documents.length === 0) return [];
+  // Only documents whose text is here: a quote is kept only when it is found in one.
+  const readable = documents.filter((d): d is typeof d & { text: string } => d.text !== null);
+  if (readable.length === 0) return [];
   let raw: z.infer<typeof RawProposals>;
   try {
     ({ data: raw } = await model.generate({
       binding: FIXED_ROLES.extractor,
       system: buildSystemLayers({ rolePlaybook: FACTS_PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null }),
-      user: factsUserTurn(question, documents),
+      user: factsUserTurn(question, readable),
       schema: RawProposals,
       maxTokens: FACTS_MAX_TOKENS,
       context: { purpose: "propose_facts" },
@@ -75,7 +66,7 @@ export async function proposeFacts(
     if (err instanceof BrainError && err.code === "refusal") return [];
     throw err;
   }
-  const texts = documents.map((d) => squash(d.text));
+  const texts = readable.map((d) => squash(d.text));
   const kept: FactProposal[] = [];
   for (const f of raw.facts) {
     const label = f.label.trim();
