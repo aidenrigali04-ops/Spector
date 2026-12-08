@@ -1,18 +1,18 @@
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
-import { deleteConversation } from "./conversations";
 import type { Actor } from "./errors";
 
 /**
- * A chat's stored documents (`conversation_documents`): the name, hash and length of each document a chat was
- * asked about, and the reference to the file stored with the model provider. Never the text. The reference is
+ * A chat's stored document (`conversation_documents`, one per chat): the name, hash and length of the document
+ * the chat reads, and the reference to the file stored with the model provider. Never the text. The reference is
  * server-side only, so no member reads the table: every function here runs as the server, with the member in
  * the session, and touches only a chat the member can read (`private.can_read_conversation`, which follows the
- * matter wall).
+ * matter wall). Every function that drops a row answers the references whose files the caller must remove.
  */
 
 export interface StoredChatDocument {
   name: string;
+  sha256: string;
   chars: number;
   fileRef: string;
 }
@@ -27,70 +27,99 @@ function asServerFor<T>(db: SpectorDb, m: Actor, fn: (q: Queryable) => Promise<T
 
 const READABLE = `d.conversation_id = $1 and d.workspace_id = $2 and private.can_read_conversation(d.conversation_id)`;
 
-/** The stored file of the document with this hash in the chat, or null (none, or a chat the member can't read). */
-export async function chatDocumentFile(db: SpectorDb, m: Actor, conversationId: string, sha256: string): Promise<{ fileRef: string } | null> {
+/**
+ * Locks the chat's row for the rest of the transaction, if the member can read it. `no key update` serialises
+ * document writes with each other and with a chat's deletion (which takes `update`), but not with new messages.
+ */
+async function lockChat(q: Queryable, m: Actor, conversationId: string, strength: "update" | "no key update"): Promise<boolean> {
+  const r = await q.query(
+    `select 1 from public.conversations c where c.id = $1 and c.workspace_id = $2 and private.can_read_conversation(c.id) for ${strength}`,
+    [conversationId, m.firmId],
+  );
+  return r.rows.length > 0;
+}
+
+/** The chat's stored document, or null (none, or a chat the member can't read). */
+export async function chatDocument(db: SpectorDb, m: Actor, conversationId: string): Promise<StoredChatDocument | null> {
   if (!isUuid(conversationId)) return null;
   const r = await asServerFor(db, m, (q) =>
-    q.query<{ fileRef: string }>(`select d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE} and d.sha256 = $3`, [
+    q.query<StoredChatDocument>(`select d.name, d.sha256, d.chars, d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}`, [
       conversationId,
       m.firmId,
-      sha256,
     ]),
   );
   return r.rows[0] ?? null;
 }
 
-/** The chat's most recently stored document, or null. */
-export async function latestChatDocument(db: SpectorDb, m: Actor, conversationId: string): Promise<StoredChatDocument | null> {
-  if (!isUuid(conversationId)) return null;
-  const r = await asServerFor(db, m, (q) =>
-    q.query<StoredChatDocument>(
-      `select d.name, d.chars, d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}
-       order by d.created_at desc, d.id desc limit 1`,
-      [conversationId, m.firmId],
-    ),
-  );
-  return r.rows[0] ?? null;
-}
-
 /**
- * Keeps a document's stored file with the chat. The first file saved for a document (by hash) is kept: the
- * answer is the reference kept, which differs from `fileRef` when another turn saved it first (the caller then
- * removes its own). Null when the member can't read the chat.
+ * Makes `doc` the chat's stored document, in one transaction with the chat locked. A different document the chat
+ * held is replaced: its reference is in `replaced`, for the caller to remove. The same document (by hash) keeps
+ * the file saved first: `fileRef` is the one kept, which differs from `doc.fileRef` when another turn saved it
+ * first (the caller then removes its own). Null when the member can't read the chat, or it is gone (deleted
+ * mid-turn): the caller removes its upload.
  */
-export async function saveChatDocumentFile(
+export async function saveChatDocument(
   db: SpectorDb,
   m: Actor,
   doc: { conversationId: string; name: string; sha256: string; chars: number; fileRef: string },
-): Promise<{ fileRef: string } | null> {
+): Promise<{ fileRef: string; replaced: string[] } | null> {
   if (!isUuid(doc.conversationId)) return null;
   return asServerFor(db, m, async (q) => {
+    if (!(await lockChat(q, m, doc.conversationId, "no key update"))) return null;
+    const replaced = await q.query<{ fileRef: string }>(
+      `delete from public.conversation_documents d where ${READABLE} and d.sha256 <> $3 returning d.file_ref as "fileRef"`,
+      [doc.conversationId, m.firmId, doc.sha256],
+    );
     const inserted = await q.query<{ fileRef: string }>(
       `insert into public.conversation_documents (workspace_id, conversation_id, name, sha256, chars, file_ref, created_by)
-       select c.workspace_id, c.id, $3, $4, $5, $6, $7 from public.conversations c
-       where c.id = $1 and c.workspace_id = $2 and private.can_read_conversation(c.id)
-       on conflict (conversation_id, sha256) do nothing
+       values ($2, $1, $3, $4, $5, $6, $7)
+       on conflict (conversation_id) do nothing
        returning file_ref as "fileRef"`,
       [doc.conversationId, m.firmId, doc.name, doc.sha256, Math.round(doc.chars), doc.fileRef, m.userId],
     );
-    if (inserted.rows[0]) return inserted.rows[0];
-    const kept = await q.query<{ fileRef: string }>(
-      `select d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE} and d.sha256 = $3`,
-      [doc.conversationId, m.firmId, doc.sha256],
-    );
-    return kept.rows[0] ?? null;
+    const kept =
+      inserted.rows[0] ??
+      (
+        await q.query<{ fileRef: string }>(`select d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}`, [
+          doc.conversationId,
+          m.firmId,
+        ])
+      ).rows[0];
+    return kept ? { fileRef: kept.fileRef, replaced: replaced.rows.map((r) => r.fileRef) } : null;
   });
 }
 
 /**
- * Deletes one of the member's chats (`deleteConversation`) and answers the references of its stored files, for
- * the caller to remove from the provider. Nothing is returned for a chat the member can't delete.
+ * Clears the chat's stored document (its chip removed), or, with `fileRef`, only the row holding that file (one
+ * found gone), so a newer document saved meanwhile stays. Answers the references dropped, for the caller to remove.
+ */
+export async function clearChatDocument(db: SpectorDb, m: Actor, conversationId: string, fileRef?: string): Promise<string[]> {
+  if (!isUuid(conversationId)) return [];
+  const r = await asServerFor(db, m, (q) =>
+    q.query<{ fileRef: string }>(
+      `delete from public.conversation_documents d where ${READABLE} ${fileRef === undefined ? "" : "and d.file_ref = $3"} returning d.file_ref as "fileRef"`,
+      fileRef === undefined ? [conversationId, m.firmId] : [conversationId, m.firmId, fileRef],
+    ),
+  );
+  return r.rows.map((row) => row.fileRef);
+}
+
+/**
+ * Deletes one of the member's chats and answers its stored document's reference, for the caller to remove. One
+ * transaction: the chat is locked first, so no turn can save a document between reading the reference and the
+ * delete (a save waits, then finds the chat gone); the delete itself runs as the member, under the chats' own
+ * row-level security. Nothing is deleted or returned for a chat the member can't delete.
  */
 export async function deleteConversationWithFiles(db: SpectorDb, m: Actor, id: string): Promise<{ status: "ok" | "not_found"; fileRefs: string[] }> {
   if (!isUuid(id)) return { status: "not_found", fileRefs: [] };
-  const refs = await asServerFor(db, m, (q) =>
-    q.query<{ fileRef: string }>(`select d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}`, [id, m.firmId]),
-  );
-  const status = await deleteConversation(db, m, id);
-  return { status, fileRefs: status === "ok" ? refs.rows.map((r) => r.fileRef) : [] };
+  return asServerFor(db, m, async (q) => {
+    if (!(await lockChat(q, m, id, "update"))) return { status: "not_found" as const, fileRefs: [] };
+    const refs = await q.query<{ fileRef: string }>(`select d.file_ref as "fileRef" from public.conversation_documents d where ${READABLE}`, [id, m.firmId]);
+    await q.query("set local role authenticated");
+    await q.query("select set_config('request.jwt.claim.role', 'authenticated', true), set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: m.userId, role: "authenticated" }),
+    ]);
+    const deleted = await q.query("delete from public.conversations where id = $1 and workspace_id = $2 returning id", [id, m.firmId]);
+    return deleted.rows.length > 0 ? { status: "ok" as const, fileRefs: refs.rows.map((r) => r.fileRef) } : { status: "not_found" as const, fileRefs: [] };
+  });
 }

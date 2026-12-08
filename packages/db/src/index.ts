@@ -59,10 +59,10 @@ export {
   type UserMessageContent,
 } from "./repo/conversations";
 export {
-  chatDocumentFile,
+  chatDocument,
+  clearChatDocument,
   deleteConversationWithFiles,
-  latestChatDocument,
-  saveChatDocumentFile,
+  saveChatDocument,
   type StoredChatDocument,
 } from "./repo/conversation-documents";
 export {
