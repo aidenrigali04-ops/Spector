@@ -148,7 +148,7 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **Files:**
 
-- Create: `supabase/migrations/20261220000000_messages_core.sql`, `packages/db/test/messages.test.ts`
+- Create: `supabase/migrations/<version>_messages_core.sql`, `packages/db/test/messages.test.ts`
 - Modify: `packages/db/test/supabase-shim.sql` (an empty `supabase_realtime` publication, if PGlite needs one), `packages/db/src/database.types.ts` (regenerated)
 
 **Interfaces:**
@@ -298,7 +298,7 @@ Triggers do the bookkeeping: a firm channel for every firm with every member in 
 
 **Files:**
 
-- Create: `supabase/migrations/20261220000100_messages_realtime.sql`, `apps/web/src/components/messages/use-live-channel.ts`, `use-live-sidebar.ts`, `use-presence.ts`, `typing-line.tsx`, `apps/web/e2e/messages-support.ts`, `messages-live.spec.ts`
+- Create: `supabase/migrations/<version>_messages_realtime.sql`, `apps/web/src/components/messages/use-live-channel.ts`, `use-live-sidebar.ts`, `use-presence.ts`, `typing-line.tsx`, `apps/web/e2e/messages-support.ts`, `messages-live.spec.ts`
 - Modify: `apps/web/e2e/auth.setup.ts` and the `AUTH_STATE` list in `support.ts` (save Priya's and Daniel's sessions beside Rachel's: a few added lines)
 
 **Interfaces:**

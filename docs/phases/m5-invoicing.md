@@ -205,7 +205,7 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
 
 **Files:**
 
-- Create: `supabase/migrations/20261221000000_invoices_core.sql`, `packages/db/test/invoices.test.ts`
+- Create: `supabase/migrations/<version>_invoices_core.sql`, `packages/db/test/invoices.test.ts`
 - Modify: `packages/db/src/database.types.ts` (regenerated)
 
 **Interfaces:**
