@@ -1,4 +1,4 @@
-import { FIXED_ROLES, treatmentCheck, type ResolvedCase, type StructuredModel, type StructuredRequest, type StructuredResult } from "@spector/brain";
+import { FIXED_ROLES, treatmentCheck, userText, type ResolvedCase, type StructuredModel, type StructuredRequest, type StructuredResult } from "@spector/brain";
 import { MemoryCache, scanForTreatment, shortNames } from "@spector/sources";
 import { z } from "zod";
 import { loadJsonl } from "./datasets";
@@ -72,7 +72,7 @@ class FixtureReader implements StructuredModel {
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     this.calls += 1;
     if (req.binding !== FIXED_ROLES.treatmentPassage) throw new Error("The treatment fixture reader answers only the treatment reader.");
-    return { data: req.schema.parse(fixtureTreatmentLabel(req.user, this.negative)), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+    return { data: req.schema.parse(fixtureTreatmentLabel(userText(req.user), this.negative)), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
   }
 }
 

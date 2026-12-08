@@ -55,7 +55,7 @@ export class FixtureModel implements StructuredModel {
       return { data: req.schema.parse(data), usage, servedByFallback: false };
     }
     if (req.binding === FIXED_ROLES.treatmentPassage) {
-      return { data: req.schema.parse(fixtureTreatmentLabel(req.user, this.kase.category === "negative_treatment")), usage, servedByFallback: false };
+      return { data: req.schema.parse(fixtureTreatmentLabel(userText(req.user), this.kase.category === "negative_treatment")), usage, servedByFallback: false };
     }
     throw new Error("The fixture model has no answer for this request.");
   }
