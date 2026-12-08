@@ -6,6 +6,7 @@ import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { clientFacets } from "@/server/crm/clients";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
+import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -34,21 +35,22 @@ export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
 
 async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>];
+  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom];
   try {
-    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets()]);
+    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id)]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets] = loaded;
+  const [record, viewer, members, facets, custom] = loaded;
   if (!record) notFound();
   // The practice areas the firm uses, and those with a pipeline of their own.
   const practices = [...new Set([...facets.practices, ...record.practiceAreas])].sort((a, b) => a.localeCompare(b));
   return (
     <MatterRecordView
       record={record}
+      custom={custom}
       members={members}
       choices={{ attorneys: facets.attorneys, practices }}
       logChoices={{

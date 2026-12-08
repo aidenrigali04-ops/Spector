@@ -46,6 +46,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const live = (defs: readonly CustomProperty[]) => defs.filter((d) => !d.archived && KEY.test(d.key));
 
+/**
+ * The properties a record's About card shows, by key: the firm's layout in its order, less any archived or
+ * gone since; with no layout saved, every live property in its group's order.
+ */
+export function aboutKeys(defs: readonly CustomProperty[], layout: readonly string[] | null): string[] {
+  const shown = live(defs);
+  if (!layout) return shown.map((d) => d.key);
+  const keys = new Set(shown.map((d) => d.key));
+  return layout.filter((k) => keys.has(k));
+}
+
 /** A custom property's key, from how the address and the history name it ("properties.tier"); null for anything else. */
 export function customKey(property: string): string | null {
   if (!property.startsWith(PREFIX)) return null;

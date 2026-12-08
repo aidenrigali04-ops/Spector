@@ -10,6 +10,7 @@ import {
   relativeTime,
   type ClientStatus,
   type EditableObject,
+  type Checked,
   type PropertyValue,
 } from "@spector/core";
 import { clsx } from "clsx";
@@ -29,7 +30,7 @@ import { Consent, dateOnly, PersonValue, ROLE_LABEL } from "./record-parts";
  * where it is, in the record and in the index, and keeps a history of who changed it.
  */
 
-export type PropertyInput = "text" | "email" | "phone" | "textarea" | "choice" | "member" | "date" | "consent" | "roles";
+export type PropertyInput = "text" | "email" | "phone" | "textarea" | "choice" | "member" | "date" | "consent" | "roles" | "number" | "money";
 
 export interface PropertyDef {
   key: string;
@@ -39,7 +40,14 @@ export interface PropertyDef {
   options?: { value: string; label: string }[];
   /** What an empty value reads as, when not a plain dash. */
   empty?: string;
+  /** What the firm says the property is for: one of its own. */
+  description?: string;
+  /** How a value is checked before it's sent, for one of the firm's own; a built-in one has its rules in core. */
+  check?: (value: unknown) => Checked;
 }
+
+/** An editor's "no value": nothing a value can be, built-in or a firm's option (those start with a letter or digit). */
+export const NO_VALUE = "__none__";
 
 const STATUS_OPTIONS = (["lead", "client", "former"] as const).map((s) => ({ value: s, label: STATUS_LABELS[s] }));
 const CONSENT_OPTIONS = [
@@ -50,8 +58,15 @@ const CONSENT_OPTIONS = [
 const ROLE_OPTIONS = CONTACT_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 
 function NONE() {
-  return "none";
+  return NO_VALUE;
 }
+
+const MONEY = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 10 });
+
+/** A number or an amount as it reads: "1,250", "$1,250.50". Something else kept there reads as it is. */
+const amount = (def: PropertyDef, value: PropertyValue) =>
+  typeof value === "number" ? (def.input === "money" ? MONEY : NUMBER).format(value) : String(value);
 
 export const PROPERTIES: Record<EditableObject, PropertyDef[]> = {
   client: [
@@ -119,6 +134,9 @@ export function valueText(def: PropertyDef, value: PropertyValue, choices: Prope
       return memberName(String(value), choices) ?? "Former member";
     case "date":
       return dateOnly(String(value));
+    case "number":
+    case "money":
+      return amount(def, value);
     case "roles":
       return (value as string[]).map((r) => ROLE_LABEL[r as keyof typeof ROLE_LABEL] ?? r).join(", ");
     default: {
@@ -144,6 +162,9 @@ export function PropertyDisplay({ def, value, choices, compact }: { def: Propert
       return value === null || value === undefined ? <EmptyCell /> : <>{def.options?.find((o) => o.value === String(value))?.label ?? String(value)}</>;
     case "date":
       return value ? <>{dateOnly(String(value))}</> : <EmptyCell />;
+    case "number":
+    case "money":
+      return value === null || value === undefined || value === "" ? <EmptyCell /> : <span className="tabular-nums">{amount(def, value)}</span>;
     case "roles":
       return Array.isArray(value) && value.length ? (
         <span className="flex flex-wrap gap-1">
@@ -225,7 +246,7 @@ function PropertyEditor({
         <>
           <TextEditor
             label={def.label}
-            initial={inline.draft === null || inline.draft === undefined ? "" : String(inline.draft)}
+            initial={inline.draft === null || inline.draft === undefined ? "" : def.input === "money" && typeof inline.draft === "number" ? inline.draft.toFixed(2) : String(inline.draft)}
             type={TEXT_TYPE[def.input] ?? "text"}
             multiline={def.input === "textarea"}
             list={suggest ? listId : undefined}
@@ -455,7 +476,7 @@ export function EditableProperty({
   onSaved?: () => void;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const inline = useInlineSave({ object, id, property: def.key, value, trigger, onSaved });
+  const inline = useInlineSave({ object, id, property: def.key, value, trigger, onSaved, check: def.check });
   const editing = inline.state === "editing";
   useAnnounceSaved(inline.state, def.label);
   const trouble = inline.state === "failed" || inline.state === "changed";
@@ -529,7 +550,7 @@ export function EditableCell({
   extra?: (shown: PropertyValue) => React.ReactNode;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const inline = useInlineSave({ object, id, property: def.key, value, trigger });
+  const inline = useInlineSave({ object, id, property: def.key, value, trigger, check: def.check });
   const { active, announce } = useRow();
   const trouble = inline.state === "failed" || inline.state === "changed";
 

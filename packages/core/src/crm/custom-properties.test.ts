@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CLIENT_TABLE, shownColumns } from "./columns";
 import {
+  aboutKeys,
   checkCustomValue,
   customColumns,
   customFilterProperties,
@@ -279,5 +280,20 @@ describe("a choice's options", () => {
     });
     expect(propertyOptions([{ label: "Gold" }, { label: "gold " }])).toEqual({ ok: false, message: "Gold is listed twice." });
     expect(propertyOptions([{ label: "x".repeat(81) }])).toEqual({ ok: false, message: "Keep each option under 80 characters." });
+  });
+});
+
+describe("a record's About card", () => {
+  const fax = def({ key: "fax", type: "text", archived: true });
+  const defs = [referral, headcount, tier, fax];
+
+  it("shows every live property in its group's order while the firm has no layout", () => {
+    expect(aboutKeys(defs, null)).toEqual(["referral", "headcount", "tier"]);
+  });
+
+  it("shows the layout's properties in its order, leaving out one archived or gone since", () => {
+    expect(aboutKeys(defs, ["tier", "fax", "deleted_since", "referral"])).toEqual(["tier", "referral"]);
+    // An empty layout is a choice: About shows none of the firm's own.
+    expect(aboutKeys(defs, [])).toEqual([]);
   });
 });

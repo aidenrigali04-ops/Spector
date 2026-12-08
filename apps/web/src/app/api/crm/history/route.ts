@@ -1,4 +1,4 @@
-import { isEditable, type PropertyValue } from "@spector/core";
+import { customKey, isEditable, type PropertyValue } from "@spector/core";
 import { unstable_rethrow } from "next/navigation";
 import { firmMembers } from "@/server/crm/members";
 import { recordExists, UUID, type RecordObject } from "@/server/crm/timeline";
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   const id = params.get("id") ?? "";
   const property = params.get("property") ?? "";
   if ((object !== "client" && object !== "person" && object !== "matter") || !UUID.test(id)) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });
-  if (!isEditable(object, property)) return Response.json({ error: "bad_property" }, { status: 400, headers: PRIVATE });
+  if (!isEditable(object, property) && !customKey(property)) return Response.json({ error: "bad_property" }, { status: 400, headers: PRIVATE });
 
   try {
     if (!(await recordExists({ object, id }))) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });

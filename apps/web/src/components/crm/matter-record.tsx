@@ -9,6 +9,7 @@ import { useId, useRef, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matter-record";
 import type { Member } from "@/server/crm/members";
+import type { RecordCustom } from "@/server/crm/record-custom";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
 import { useShell } from "../shell/shell-context";
@@ -23,6 +24,7 @@ import { PartyMenu, usePartyChanges, type PartyChanges } from "./party-menu";
 import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
+import { AllProperties, CustomAbout } from "./record-custom";
 import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { StageTrack, type Blocker } from "./stage-track";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
@@ -41,6 +43,7 @@ const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue",
 
 export function MatterRecordView({
   record,
+  custom,
   members,
   choices,
   logChoices,
@@ -48,6 +51,8 @@ export function MatterRecordView({
   timeZone,
 }: {
   record: MatterRecord;
+  /** The firm's own properties of matters, and this matter's values of them. */
+  custom: RecordCustom;
   members: Member[];
   /** Who can be picked as an attorney, and the firm's practice areas. */
   choices: Omit<PropertyChoices, "names">;
@@ -103,7 +108,7 @@ export function MatterRecordView({
             <Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />
             <Section title="About this matter">
               <div ref={about}>
-                <About matter={matter} choices={known} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+                <About matter={matter} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
               </div>
             </Section>
             <Section title="Conflicts">
@@ -262,12 +267,16 @@ function Identity({
 function About({
   matter,
   choices,
+  custom,
+  members,
   timeZone,
   readOnly,
   onSaved,
 }: {
   matter: MatterDetail;
   choices: PropertyChoices;
+  custom: RecordCustom;
+  members: Member[];
   timeZone: string;
   readOnly: boolean;
   onSaved: () => void;
@@ -278,22 +287,30 @@ function About({
     ) : (
       <EditableProperty key={key} object="matter" id={matter.id} def={propertyDef("matter", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
     );
+  const shown: [string, PropertyValue][] = [
+    ["name", matter.name],
+    ["number", matter.number],
+    ["practice_area", matter.practiceArea],
+    ["jurisdiction", matter.jurisdiction],
+    ["fee_terms", matter.feeTerms],
+    ["lead_id", matter.leadId],
+    ["originating_id", matter.originatingId],
+    ["engagement_status", matter.engagementStatus],
+  ];
+  const shared = { object: "matter" as const, id: matter.id, custom, members, timeZone, readOnly, onSaved };
   return (
-    <dl className="flex flex-col gap-3">
-      {property("name", matter.name)}
-      {property("number", matter.number)}
-      {property("practice_area", matter.practiceArea)}
-      {property("jurisdiction", matter.jurisdiction)}
-      {property("fee_terms", matter.feeTerms)}
-      {property("lead_id", matter.leadId)}
-      {property("originating_id", matter.originatingId)}
-      {property("engagement_status", matter.engagementStatus)}
-      <Prop label="Opened">{matter.openedOn ? dateOnly(matter.openedOn) : <EmptyCell />}</Prop>
-      <Prop label="Closed">{matter.closedOn ? dateOnly(matter.closedOn) : <EmptyCell />}</Prop>
-      <Prop label="Created">
-        <DateCell at={matter.createdAt} timeZone={timeZone} />
-      </Prop>
-    </dl>
+    <>
+      <dl className="flex flex-col gap-3">
+        {shown.map(([key, value]) => property(key, value))}
+        <CustomAbout {...shared} />
+        <Prop label="Opened">{matter.openedOn ? dateOnly(matter.openedOn) : <EmptyCell />}</Prop>
+        <Prop label="Closed">{matter.closedOn ? dateOnly(matter.closedOn) : <EmptyCell />}</Prop>
+        <Prop label="Created">
+          <DateCell at={matter.createdAt} timeZone={timeZone} />
+        </Prop>
+      </dl>
+      <AllProperties {...shared} name={matter.name} choices={choices} builtIn={shown.map(([key, value]) => ({ def: propertyDef("matter", key), value }))} />
+    </>
   );
 }
 
