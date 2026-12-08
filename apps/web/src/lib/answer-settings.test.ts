@@ -484,7 +484,8 @@ describe("summarized history", () => {
     expect(summaries()).toHaveLength(1);
     expect(events.some((e) => e.type === "answer")).toBe(true);
     expect(events.some((e) => e.type === "error")).toBe(false);
-    expect(JSON.stringify(events)).not.toMatch(/529|provider/);
+    // 529 as a status code, not three digits inside an event's random id.
+    expect(JSON.stringify(events)).not.toMatch(/\b529\b|provider/);
     expect((await getConversation(db, sam, id))!.summary).toBeNull();
   }, 60_000);
 });
