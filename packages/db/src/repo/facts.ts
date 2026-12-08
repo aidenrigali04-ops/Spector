@@ -15,6 +15,20 @@ export type FactKind = (typeof FACT_KINDS)[number];
 export const FACT_LABEL_MAX = 120;
 export const FACT_VALUE_MAX = 1000;
 
+/** Where a fact added with "Add to client context" came from: a case or opinion, a check run, or a chat answer. */
+export const FACT_SOURCE_KINDS = ["case", "check", "chat"] as const;
+export type FactSourceKind = (typeof FACT_SOURCE_KINDS)[number];
+export const FACT_SOURCE_REF_MAX = 2000;
+export const FACT_SOURCE_TITLE_MAX = 300;
+
+export interface FactSource {
+  kind: FactSourceKind;
+  /** The opinion's link, or the check's or chat's page. */
+  ref: string;
+  /** The case, check or chat as the person saw it. */
+  title: string;
+}
+
 export interface FactRow {
   id: string;
   matterId: string;
@@ -23,6 +37,8 @@ export interface FactRow {
   value: string;
   /** The document text it came from, when a proposal was approved. */
   sourceQuote: string | null;
+  /** Where it was added from; null for facts typed in or approved from a proposal. */
+  source: FactSource | null;
   approvedById: string;
   approvedByName: string;
   /** ISO time. */
@@ -38,11 +54,16 @@ export interface FactInput {
   value: string;
   /** Kept on add only. A changed value drops its quote, which no longer backs it. */
   sourceQuote?: string | null;
+  /** Kept on add only. */
+  source?: FactSource | null;
 }
 
 export type FactChange = "ok" | "not_allowed";
 
-interface RawFact extends Omit<FactRow, "createdAt" | "updatedAt"> {
+interface RawFact extends Omit<FactRow, "createdAt" | "updatedAt" | "source"> {
+  sourceKind: FactSourceKind | null;
+  sourceRef: string | null;
+  sourceTitle: string | null;
   createdAt: Date | string;
   updatedAt: Date | string | null;
 }
@@ -55,6 +76,7 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string): Prom
   const r = await db.asMember(m.userId, (q) =>
     q.query<RawFact>(
       `select f.id::text as id, f.matter_id::text as "matterId", f.kind, f.label, f.value, f.source_quote as "sourceQuote",
+              f.source_kind as "sourceKind", f.source_ref as "sourceRef", f.source_title as "sourceTitle",
               f.approved_by::text as "approvedById", coalesce(pa.display_name, '') as "approvedByName", f.created_at as "createdAt",
               f.updated_by::text as "updatedById", pu.display_name as "updatedByName", f.updated_at as "updatedAt"
        from public.matter_facts f
@@ -65,8 +87,9 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string): Prom
       [matterId, m.firmId],
     ),
   );
-  return r.rows.map((f) => ({
+  return r.rows.map(({ sourceKind, sourceRef, sourceTitle, ...f }) => ({
     ...f,
+    source: sourceKind && sourceRef && sourceTitle ? { kind: sourceKind, ref: sourceRef, title: sourceTitle } : null,
     createdAt: iso(f.createdAt),
     updatedAt: f.updatedAt === null ? null : iso(f.updatedAt),
     updatedByName: f.updatedById === null ? null : (f.updatedByName ?? ""),
@@ -82,9 +105,20 @@ export async function addFact(db: SpectorDb, m: Actor, matterId: string, input: 
   try {
     await db.asMember(m.userId, (q) =>
       q.query(
-        `insert into public.matter_facts (matter_id, kind, label, value, source_quote, approved_by)
-         select $1, $2, $3, $4, $5, $6 where exists (select 1 from public.matters where id = $1 and workspace_id = $7)`,
-        [matterId, input.kind, input.label, input.value, input.sourceQuote ?? null, m.userId, m.firmId],
+        `insert into public.matter_facts (matter_id, kind, label, value, source_quote, approved_by, source_kind, source_ref, source_title)
+         select $1, $2, $3, $4, $5, $6, $8, $9, $10 where exists (select 1 from public.matters where id = $1 and workspace_id = $7)`,
+        [
+          matterId,
+          input.kind,
+          input.label,
+          input.value,
+          input.sourceQuote ?? null,
+          m.userId,
+          m.firmId,
+          input.source?.kind ?? null,
+          input.source?.ref ?? null,
+          input.source?.title ?? null,
+        ],
       ).then((r) => {
         if ((r.affectedRows ?? 0) === 0) throw Object.assign(new Error("matter not found"), { code: "23503" });
       }),
