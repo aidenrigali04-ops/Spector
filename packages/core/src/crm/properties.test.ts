@@ -87,7 +87,7 @@ describe("checkProperty", () => {
   });
 
   it("a matter's status and stages move only through its pipeline, never as properties", () => {
-    for (const property of ["status", "intake_stage_id", "work_stage_id", "opened_on", "conflicts_checked_at", "conflicts_hits"]) {
+    for (const property of ["status", "intake_stage_id", "work_stage_id", "opened_on", "conflicts_checked_at", "conflicts_hit_count"]) {
       expect(isEditable("matter", property)).toBe(false);
     }
     expect(isEditable("matter", "engagement_status")).toBe(true);
