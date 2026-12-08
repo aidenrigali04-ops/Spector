@@ -105,6 +105,12 @@ export function Shell({
     [router],
   );
 
+  const clearSeed = useCallback(
+    (key: number) =>
+      setSeed((s) => (s.key === key && (s.text || s.refs.length) ? { text: "", refs: [], key } : s)),
+    [],
+  );
+
   const closeDrawer = useCallback(() => setDrawer(false), []);
 
   useEffect(() => {
@@ -143,6 +149,7 @@ export function Shell({
     previewAvailable,
     seed,
     startChat,
+    clearSeed,
     notify,
     openPalette: () => setPaletteOpen(true),
     nav,

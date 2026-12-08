@@ -50,6 +50,8 @@ export interface ShellApi {
   /** What a new chat starts with: its text, and the record it is about (a matter's becomes the chat's matter). Changing `key` resets the home screen. */
   seed: Seed;
   startChat: (text?: string, refs?: ContextRef[]) => void;
+  /** Home has used the seed with this key: it is emptied, so a later visit to Home starts fresh. */
+  clearSeed: (key: number) => void;
 
   /** A toast. With `undo`, it offers Undo (and Z) for 5 seconds, then says `undo.done` once undone. */
   notify: (text: string, options?: NotifyOptions) => void;

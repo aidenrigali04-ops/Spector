@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -48,6 +48,20 @@ afterEach(() => {
 
 const MATTER = "5eed0000-0000-4000-8000-0000000a0001";
 
+/** The shell's seed as the shell holds it: for the whole session (the holder stays mounted), until it is used (`clearSeed`). */
+let shellSeed: ShellApi["seed"] = { text: "", refs: [], key: 0 };
+function SeedHolder({ show }: { show: boolean }) {
+  const [seed, setSeed] = useState(shellSeed);
+  const clearSeed = (key: number) => setSeed((s) => (s.key === key ? { text: "", refs: [], key } : s));
+  return (
+    <ShellContext.Provider value={{ seed, clearSeed } as unknown as ShellApi}>
+      <MemberProvider member={{ name: "Dana Whitfield", role: "attorney", firmName: "Marrow & Lisle LLP" }}>
+        {show ? <CheckWorkspace nav={{ checksOn: true, history: false, foundation: true, chatOn: true }} /> : null}
+      </MemberProvider>
+    </ShellContext.Provider>
+  );
+}
+
 function mount(seed: ShellApi["seed"]) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -77,5 +91,21 @@ describe("Chat from a matter record", () => {
     mount({ text: "About Bellhaven Holdings: ", refs: [{ kind: "client", id: "c1", label: "Bellhaven Holdings" }], key: 3 });
     expect(composerProps.chat?.matter ?? null).toBeNull();
     expect(composerProps.initialText).toBe("About Bellhaven Holdings: ");
+  });
+
+  it("uses the seed once: Home visited again later starts with no matter chip and no seeded text", async () => {
+    shellSeed = { text: "Next steps: ", refs: [{ kind: "matter", id: MATTER, label: "Bellhaven contract dispute" }], key: 7 };
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => root!.render(<SeedHolder show />));
+    expect(composerProps.chat?.matter?.id).toBe(MATTER);
+    expect(composerProps.initialText).toBe("Next steps: ");
+    // Away from Home (a chat, a record), then back through the rail's logo: the workspace mounts again.
+    act(() => root!.render(<SeedHolder show={false} />));
+    composerProps = {};
+    act(() => root!.render(<SeedHolder show />));
+    expect(composerProps.chat?.matter ?? null).toBeNull();
+    expect(composerProps.initialText ?? "").toBe("");
   });
 });

@@ -87,7 +87,10 @@ A matter record's Chat starts the home composer with the matter as a chip, so th
 - ⌘K searches the titles of the member's latest 50 chats, in the browser; older chats and chat text aren't searched (no chat search route).
 - `/internal/design` in production: a visitor or non-admin gets the not-found page from inside a Suspense boundary, so the status may be 200 with not-found content rather than a 404.
 - The rail's Calendar logo is blank until the page hydrates (the server doesn't know the reader's time zone). Other Calendar logos (⌘K, the Calendar page header) still show the default 7.
-- `shell.test.tsx`'s "is not found for an id this computer's store doesn't have" can pass its 5 s limit when the whole suite runs on a loaded machine; it passes alone.
+- Chat on the client and person previews (`client-preview.tsx`, `person-preview.tsx`) still starts an empty composer, while the client record's Chat starts "About <client>: ".
+- Each CRM route checks the session twice (`refuseVisitor`, then `getViewer`): two Supabase round-trips per request with real sign-in, and ⌘K sends two searches per pause. `findMatters` also counts rows it then cuts to 8. Latency only.
+- ⌘K's found records arrive about 150 ms after typing stops and go above the commands while the highlight stays on the first row, so Enter pressed just then can open a chat instead of the command that was highlighted.
+- A blank or wildcard-only ⌘K search asks for nothing and `findMatters` answers it with nothing; `*` inside a longer term matches literally. The clients picker route itself still reads `*` as "everything".
 
 ## Parked: did not pass review within the limit
 

@@ -138,6 +138,18 @@ describe("ChatThread", () => {
     expect(turns[1]!.querySelector("[data-testid=answer-feedback]")).toBeNull();
   });
 
+  it("offers no feedback on an answer whose checks were cut off by an error", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: false } },
+      { id: "e1", role: "assistant", content: { kind: "error", message: "Spector couldn't finish checking this answer." } },
+    ]);
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain("Spector couldn't finish checking this answer.");
+    expect(turn.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
   it("asks a question handed over from another page, and renders its events as they arrive", async () => {
     const enc = new TextEncoder();
     let feed!: ReadableStreamDefaultController<Uint8Array>;

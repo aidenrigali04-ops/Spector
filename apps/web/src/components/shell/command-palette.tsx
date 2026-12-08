@@ -103,7 +103,8 @@ function RecordSearch({ query, nav, onFound }: { query: string; nav: ShellNav; o
   const [records, setRecords] = useState<{ q: string; clients: FoundClient[]; matters: FoundMatter[] }>({ q: "", clients: [], matters: [] });
 
   useEffect(() => {
-    if (!crmOn || !q) return;
+    // A blank or wildcard-only box asks for nothing (the search routes read "*" as "everything").
+    if (!crmOn || !q.replace(/[\s*]/g, "")) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       Promise.all([

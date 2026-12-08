@@ -298,7 +298,8 @@ function ChatTurn({
           {ANSWERING_COPY}
         </p>
       ) : null}
-      {reply.kind === "answer" && reply.final && reply.messageId ? (
+      {/* Feedback is for an answer that finished; one cut off by an error offers Try again instead. */}
+      {reply.kind === "answer" && reply.final && reply.messageId && !turn.error && !reply.interrupted ? (
         <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
       ) : null}
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (

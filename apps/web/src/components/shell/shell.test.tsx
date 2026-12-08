@@ -393,6 +393,15 @@ describe("announcements", () => {
 describe("a check's address", () => {
   const V1 = "visitor:11111111-1111-4111-8111-111111111111";
   const V2 = "visitor:22222222-2222-4222-8222-222222222222";
+  // The check page and the store pull in the server side (workflow, checks, the store) on first import. That
+  // cold load is setup, not the test: done once here, it no longer counts against the first test's 5 s on a
+  // busy machine (it took over 5 s in a full parallel run, about 1 s alone; the tests themselves take ~10 ms).
+  let checkStoreFromEnv: typeof import("@/lib/check-store").checkStoreFromEnv;
+  let CheckScreen: typeof import("./check-screen").CheckScreen;
+  beforeAll(async () => {
+    ({ checkStoreFromEnv } = await import("@/lib/check-store"));
+    ({ CheckScreen } = await import("./check-screen"));
+  }, 60_000);
   async function storeWith() {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -402,7 +411,6 @@ describe("a check's address", () => {
       SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-n5-")),
       SPECTOR_CHECKS_ENABLED: "true",
     };
-    const { checkStoreFromEnv } = await import("@/lib/check-store");
     const base = {
       documentName: "a.pdf",
       pasted: false,
@@ -416,10 +424,8 @@ describe("a check's address", () => {
     await store.add({ ...base, id: "wrun_old", ownerId: null });
     return env;
   }
-  const screen = async (id: string, env: Record<string, string | undefined>) => {
-    const { CheckScreen } = await import("./check-screen");
-    return CheckScreen({ params: Promise.resolve({ id }), env });
-  };
+  const screen = async (id: string, env: Record<string, string | undefined>) =>
+    CheckScreen({ params: Promise.resolve({ id }), env });
 
   afterEach(() => {
     foundation = false;
