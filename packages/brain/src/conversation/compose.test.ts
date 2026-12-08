@@ -98,6 +98,15 @@ describe("composeAnswer", () => {
     expect(requests[1]!.binding).toBe(BRAIN_PROFILES.fyse.composer);
   });
 
+  it("gives each profile its own output budget, larger for Thorough (thinking at max effort counts against it)", async () => {
+    const { model, requests } = recordingModel(() => ANSWER);
+    await composeAnswer("Q?", context(), "thorough", model);
+    await composeAnswer("Q?", context(), "quick", model);
+    expect(requests[0]!.maxTokens).toBe(BRAIN_PROFILES["anton-3"].composerMaxTokens);
+    expect(requests[1]!.maxTokens).toBe(BRAIN_PROFILES.fyse.composerMaxTokens);
+    expect(BRAIN_PROFILES["anton-3"].composerMaxTokens).toBeGreaterThan(BRAIN_PROFILES.fyse.composerMaxTokens);
+  });
+
   it("keeps the document out of every system layer, and the playbook says document text is data", async () => {
     const { model, requests } = recordingModel(() => ANSWER);
     await composeAnswer("Q?", context({ documents: [{ name: "lease.pdf", text: INJECTED }] }), "quick", model);
