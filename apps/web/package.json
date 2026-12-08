@@ -1,19 +1,24 @@
 {
-  "name": "@specter/web",
+  "name": "@spector/web",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "next dev -H 127.0.0.1",
+    "build": "node scripts/require-clean-install.mjs && next build",
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "test": "vitest run",
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@specter/brain": "workspace:*",
-    "@specter/core": "workspace:*",
-    "@specter/db": "workspace:*",
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
+    "@spector/brain": "workspace:*",
+    "@spector/core": "workspace:*",
+    "@spector/db": "workspace:*",
+    "@spector/evals": "workspace:*",
+    "@spector/sources": "workspace:*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "clsx": "^2.1.1",
@@ -23,6 +28,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
+    "tailwind-merge": "^3.7.3",
+    "workflow": "5.9.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,7 +41,9 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "jsdom": "^31.0.1",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

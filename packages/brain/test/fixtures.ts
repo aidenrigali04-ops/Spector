@@ -1,4 +1,4 @@
-import type { Passage } from "@specter/core";
+import type { Passage } from "@spector/core";
 
 export const PALSGRAF_P1: Passage = {
   id: "P1",

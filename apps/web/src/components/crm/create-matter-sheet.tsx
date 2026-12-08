@@ -1,10 +1,10 @@
 "use client";
 
-import { nextMatterNumber, type ClientStatus } from "@specter/core";
+import { nextMatterNumber, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { useRouter } from "next/navigation";
 import { createContext, Suspense, use, useContext, useEffect, useId, useRef, useState } from "react";
-import { createMatter, type MatterField } from "@/app/(app)/clients/connect-actions";
+import { createMatter, type MatterField } from "@/app/(paper)/(app)/clients/connect-actions";
 import type { PickableClient } from "@/server/crm/clients";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, DialogClose, Field, floating, Input, Monogram, Select, Sheet, Spinner } from "../ui";
@@ -17,7 +17,7 @@ import { STATUS_WORD } from "./record-parts";
  * matter starts in intake, as a new lead.
  */
 
-const OFFLINE = "Couldn't reach Specter. Check your connection and try again.";
+const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 const NO_PRACTICE = "none";
 
 export interface MatterClient {

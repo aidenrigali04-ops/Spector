@@ -53,7 +53,7 @@ The search matched words, not meaning. Most excerpts use these words about some 
 export function treatmentSystemLayers(): SystemLayer[] {
   return buildSystemLayers({
     rolePlaybook: TREATMENT_PLAYBOOK,
-    specterModel: "auto",
+    spectorModel: "auto",
     mode: "work",
     jurisdiction: null,
   });

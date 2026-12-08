@@ -10,7 +10,7 @@ export const AUTH_STATE = {
 } as const;
 
 /** Where local email lands (Supabase's Mailpit). */
-const MAILPIT = process.env.SPECTER_DEV_MAILBOX_URL ?? "http://127.0.0.1:54324";
+const MAILPIT = process.env.SPECTOR_DEV_MAILBOX_URL ?? "http://127.0.0.1:54324";
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

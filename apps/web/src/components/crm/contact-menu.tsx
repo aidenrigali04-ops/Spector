@@ -1,11 +1,11 @@
 "use client";
 
-import { CONTACT_ROLES } from "@specter/core";
+import { CONTACT_ROLES } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, MoreHorizontal } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
-import { linkPerson, setContactRoles, unlinkPerson, type ContactRole, type Done } from "@/app/(app)/clients/connect-actions";
+import { linkPerson, setContactRoles, unlinkPerson, type ContactRole, type Done } from "@/app/(paper)/(app)/clients/connect-actions";
 import type { PersonSummary } from "@/server/crm/client-record";
 import { useShell } from "../shell/shell-context";
 import { floating, menuItem, menuItemDanger, menuLabel, menuSeparator, Tip } from "../ui";
@@ -18,7 +18,7 @@ import { ROLE_LABEL } from "./record-parts";
  * and are put back if the server refuses them.
  */
 
-const OFFLINE = "Couldn't reach Specter. Check your connection and try again.";
+const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 
 export interface ContactChanges {
   /** The people still shown: someone just removed is gone at once. */

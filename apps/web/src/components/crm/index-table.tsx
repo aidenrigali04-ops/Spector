@@ -1,6 +1,6 @@
 "use client";
 
-import { toggleSort, type SortDir, type SortSpec } from "@specter/core";
+import { toggleSort, type SortDir, type SortSpec } from "@spector/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";

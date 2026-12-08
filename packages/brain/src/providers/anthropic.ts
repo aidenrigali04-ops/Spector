@@ -1,94 +1,51 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { PROVIDER_MODELS } from "../profiles";
+import { z } from "zod";
+import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
+import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
+import type { SpendLedger } from "../spend/ledger";
 import {
   BrainError,
-  NO_TOKENS,
-  addTokens,
-  type Attempt,
-  type RunUsage,
+  statusText,
+  type AccessCheck,
   type StructuredModel,
   type StructuredRequest,
   type StructuredResult,
-  type TokenCounts,
+  type TextModel,
+  type TextRequest,
+  type TextResult,
 } from "./types";
 
 /** Models that accept server-side refusal fallbacks. Haiku 5.5 has none. */
 const FALLBACK_MODELS: ReadonlySet<string> = new Set([PROVIDER_MODELS.opus, PROVIDER_MODELS.sonnet]);
 
-/**
- * Refusal categories Anthropic bills when the refusal arrives before any output (as of September
- * 2026; see "How refusals are billed" in Anthropic's docs). A refusal that produced output is
- * always billed.
- */
-const BILLED_PRE_OUTPUT_REFUSALS: ReadonlySet<string> = new Set(["bio", "frontier_llm", "reasoning_extraction"]);
-
 type ParseFn = Anthropic["beta"]["messages"]["parse"];
-type RawUsage = Anthropic.Beta.Messages.BetaUsage;
-type RawStopDetails = Anthropic.Beta.Messages.BetaRefusalStopDetails | null;
-
-interface RawIteration {
-  type: string;
-  model?: string | null;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_input_tokens: number;
-  cache_creation_input_tokens: number;
-  cache_creation: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
-}
-
-function countsOf(u: {
-  input_tokens: number | null;
-  output_tokens: number;
-  cache_read_input_tokens: number | null;
-  cache_creation_input_tokens: number | null;
-  cache_creation: { ephemeral_5m_input_tokens: number; ephemeral_1h_input_tokens: number } | null;
-}): TokenCounts {
-  const written = u.cache_creation_input_tokens ?? 0;
-  const oneHour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-  return {
-    inputTokens: u.input_tokens ?? 0,
-    outputTokens: u.output_tokens,
-    cacheReadTokens: u.cache_read_input_tokens ?? 0,
-    // Without the breakdown, writes are on the default 5-minute cache.
-    cacheWrite5mTokens: u.cache_creation ? u.cache_creation.ephemeral_5m_input_tokens : written - oneHour,
-    cacheWrite1hTokens: oneHour,
-  };
-}
+type StreamFn = Anthropic["beta"]["messages"]["stream"];
 
 /**
- * Normalizes the API's usage. `usage.iterations` is the per-attempt record of what is billed; the
- * top-level counts describe only the attempt that produced the returned message, so a run with a
- * fallback is totaled from its iterations. Exported for tests.
+ * The production client. `maxRetries: 0`: the SDK would otherwise retry timeouts, 408, 409, 429 and 5xx inside
+ * one metered call, and a retried request can be billed more than once. Retries belong to callers, where each
+ * attempt is its own metered call. Credentials come from the environment.
  */
-export function usageFromAnthropic(
-  raw: RawUsage,
-  context: { requestedModel: string; servedModel: string; stopReason: string | null; stopDetails: RawStopDetails },
-): RunUsage {
-  const iterations = (raw.iterations ?? []) as RawIteration[];
-  const lastIndex = iterations.length - 1;
+export function createAnthropicClient(opts: { apiKey?: string } = {}): Anthropic {
+  return new Anthropic({ ...opts, maxRetries: 0 });
+}
+type ParsedResponse = Awaited<ReturnType<ParseFn>>;
 
-  const attempts: Attempt[] =
-    iterations.length === 0
-      ? [{ model: context.servedModel, ...countsOf(raw), billed: null }]
-      : iterations.map((it) => ({
-          model: it.model ?? (it.type === "fallback_message" ? context.servedModel : context.requestedModel),
-          ...countsOf(it),
-          billed: null,
-        }));
-
-  for (const [i, attempt] of attempts.entries()) {
-    const isLast = iterations.length === 0 || i === lastIndex;
-    if (attempt.outputTokens > 0) attempt.billed = true;
-    else if (isLast && context.stopReason === "refusal")
-      attempt.billed = BILLED_PRE_OUTPUT_REFUSALS.has(context.stopDetails?.category ?? "");
-    else if (isLast) attempt.billed = true;
-    // An earlier attempt with no output declined before answering; its category is not reported.
-    else attempt.billed = null;
-  }
-
-  const totals = attempts.reduce<TokenCounts>((sum, a) => addTokens(sum, a), NO_TOKENS);
-  return { ...totals, thinkingTokens: raw.output_tokens_details?.thinking_tokens ?? 0, attempts };
+/** Billed usage: each attempt when the response lists them (a server-side fallback), else the totals. */
+function anthropicUsage(response: Pick<ParsedResponse, "usage">): AttemptUsage[] {
+  const u = response.usage;
+  const tokens = (x: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }) => ({
+    inputTokens: x.input_tokens,
+    outputTokens: x.output_tokens,
+    cacheReadTokens: x.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: x.cache_creation_input_tokens ?? 0,
+  });
+  const iterations = (u.iterations ?? []) as unknown as Array<Parameters<typeof tokens>[0] & { type?: string; model?: string | null }>;
+  if (iterations.length === 0) return [tokens(u)];
+  // A fallback step that names no model is marked null (priced at the highest listed price); the requested
+  // model's own step is left unmarked (priced as requested).
+  return iterations.map((i) => ({ ...tokens(i), model: i.model ?? (i.type === "fallback_message" ? null : undefined) }));
 }
 
 /**
@@ -96,12 +53,19 @@ export function usageFromAnthropic(
  * thinking with explicit effort, prompt caching on the stable system prefix, and server-side
  * refusal fallbacks where the model supports them.
  */
-export class AnthropicModel implements StructuredModel {
+export class AnthropicModel implements StructuredModel, TextModel {
   readonly #parse: ParseFn;
+  readonly #stream: StreamFn;
+  readonly #spend: SpendLedger | undefined;
 
-  /** Pass a client in tests; production reads credentials from the environment. */
-  constructor(client: Pick<Anthropic, "beta"> = new Anthropic()) {
+  /**
+   * Pass a client in tests; production reads credentials from the environment. Every request goes through
+   * the spend ledger (`spend`, else the process ledger from SPECTOR_SPEND_CAP_USD): there is no way around it.
+   */
+  constructor(client: Pick<Anthropic, "beta"> = createAnthropicClient(), spend?: SpendLedger) {
     this.#parse = client.beta.messages.parse.bind(client.beta.messages) as ParseFn;
+    this.#stream = (client.beta.messages.stream?.bind(client.beta.messages) ?? missingStream) as StreamFn;
+    this.#spend = spend;
   }
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
@@ -110,47 +74,171 @@ export class AnthropicModel implements StructuredModel {
 
     const useFallbacks = FALLBACK_MODELS.has(binding.model);
 
+    const maxTokens = req.maxTokens ?? 16000;
     let response;
     try {
-      response = await this.#parse(
+      response = await meteredCall(
+        this.#spend,
         {
           model: binding.model,
-          max_tokens: req.maxTokens ?? 16000,
-          system: req.system.map((layer) => ({
-            type: "text" as const,
-            text: layer.text,
-            ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
-          })),
-          messages: [{ role: "user", content: req.user }],
-          thinking: { type: "adaptive" },
-          output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
-          ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+          estimate: {
+            inputTokens: estimateInputTokens(req),
+            outputTokens: maxTokens,
+            cacheWrite: req.system.some((l) => l.cache),
+            fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
+          },
+          ...(req.signal ? { signal: req.signal } : {}),
         },
-        { signal: req.signal },
+        () =>
+          this.#parse(
+            {
+              model: binding.model,
+              max_tokens: maxTokens,
+              system: req.system.map((layer) => ({
+                type: "text" as const,
+                text: layer.text,
+                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+              })),
+              messages: [{ role: "user", content: req.user }],
+              thinking: { type: "adaptive" },
+              output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
+              ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            },
+            { signal: req.signal },
+          ),
+        anthropicUsage,
       );
     } catch (err) {
+      if (err instanceof BrainError) throw err;
       throw new BrainError("Model request failed", "provider", { cause: err });
     }
 
-    const servedModel = response.model ?? binding.model;
-    const usage = usageFromAnthropic(response.usage, {
-      requestedModel: binding.model,
-      servedModel,
-      stopReason: response.stop_reason,
-      stopDetails: response.stop_details ?? null,
-    });
-    const spent = { usage, servedModel };
+    if (response.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal");
+    if (response.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated");
+    if (response.parsed_output == null) throw new BrainError("Model output did not match the schema", "unparseable");
 
-    if (response.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal", spent);
-    if (response.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated", spent);
-    if (response.parsed_output == null)
-      throw new BrainError("Model output did not match the schema", "unparseable", spent);
+    const servedByFallback = (response.usage.iterations ?? []).some((i) => i.type === "fallback_message");
 
     return {
       data: response.parsed_output as T,
-      usage,
-      servedModel,
-      servedByFallback: (response.usage.iterations ?? []).some((i) => i.type === "fallback_message"),
+      usage: {
+        inputTokens: response.usage.input_tokens,
+        outputTokens: response.usage.output_tokens,
+        cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
+      },
+      servedByFallback,
     };
   }
+
+  /**
+   * Free text, streamed: each text delta goes to `req.onText` as it arrives. The same rules as `generate`:
+   * metered (the worst case reserved from max tokens, the actual usage settled), adaptive thinking with the
+   * binding's effort, the system prefix cached, server-side refusal fallbacks where the model has them. A
+   * fallback that takes over mid-stream calls `req.onRestart`; the result's text is the serving model's only.
+   * An aborted `req.signal` stops the stream.
+   */
+  async generateText(req: TextRequest): Promise<TextResult> {
+    const { binding } = req;
+    if (binding.provider !== "anthropic") throw new BrainError("Wrong provider for AnthropicModel", "config");
+    const useFallbacks = FALLBACK_MODELS.has(binding.model);
+    const maxTokens = req.maxTokens ?? 16000;
+    let message;
+    try {
+      message = await meteredCall(
+        this.#spend,
+        {
+          model: binding.model,
+          estimate: {
+            inputTokens: estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }),
+            outputTokens: maxTokens,
+            cacheWrite: req.system.some((l) => l.cache),
+            fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
+          },
+          ...(req.signal ? { signal: req.signal } : {}),
+        },
+        () => {
+          const stream = this.#stream(
+            {
+              model: binding.model,
+              max_tokens: maxTokens,
+              system: req.system.map((layer) => ({
+                type: "text" as const,
+                text: layer.text,
+                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
+              })),
+              messages: [{ role: "user", content: req.user }],
+              thinking: { type: "adaptive" },
+              output_config: { effort: binding.effort },
+              ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+            },
+            { signal: req.signal },
+          );
+          stream.on("text", (delta) => req.onText?.(delta));
+          stream.on("streamEvent", (event) => {
+            if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
+          });
+          return stream.finalMessage();
+        },
+        anthropicUsage,
+      );
+    } catch (err) {
+      if (err instanceof BrainError) throw err;
+      throw new BrainError("Model request failed", "provider", { cause: err });
+    }
+
+    if (message.stop_reason === "refusal") throw new BrainError("Model declined the request", "refusal");
+    if (message.stop_reason === "max_tokens") throw new BrainError("Model output was truncated", "truncated");
+    const lastFallback = message.content.map((b) => b.type).lastIndexOf("fallback");
+    const text = message.content
+      .slice(lastFallback + 1)
+      .flatMap((b) => (b.type === "text" ? [b.text] : []))
+      .join("");
+    return {
+      text,
+      usage: {
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+      },
+      servedByFallback: (message.usage.iterations ?? []).some((i) => i.type === "fallback_message"),
+    };
+  }
+}
+
+/** A client without streaming (a test's fake): free text fails as a provider error, never silently. */
+function missingStream(): never {
+  throw new BrainError("This client can't stream", "config");
+}
+
+/**
+ * The evals preflight's credential check, unbilled: `models.list` (GET /v1/models) and `models.retrieve`
+ * (GET /v1/models/{id}) read model metadata and generate nothing. It checks the key is accepted and that every
+ * Anthropic model the fixed roles use is available to it. The answer names no key and no model id.
+ */
+export async function checkAnthropicAccess(
+  opts: { env?: Record<string, string | undefined>; client?: Pick<Anthropic, "models"> } = {},
+): Promise<AccessCheck> {
+  const env = opts.env ?? process.env;
+  if (!opts.client && !env.ANTHROPIC_API_KEY?.trim()) return { ok: false, detail: "the API key is not set" };
+  const c = opts.client ?? createAnthropicClient();
+  const list = c.models.list.bind(c.models);
+  const retrieve = c.models.retrieve.bind(c.models);
+  try {
+    await list({ limit: 1 });
+  } catch (err) {
+    return { ok: false, detail: `the key was not accepted (${statusText(err)})` };
+  }
+  const models = [...new Set(Object.values(FIXED_ROLES).filter((b) => b.provider === "anthropic").map((b) => b.model))];
+  let missing = 0;
+  for (const m of models) {
+    try {
+      await retrieve(m);
+    } catch {
+      missing += 1;
+    }
+  }
+  if (missing > 0) {
+    return { ok: false, detail: `the key is accepted, but ${missing} of ${models.length} configured models are not available to it` };
+  }
+  return { ok: true, detail: `the key is accepted; ${models.length} of ${models.length} configured models are available` };
 }

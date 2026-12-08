@@ -9,7 +9,7 @@
  */
 
 export type MemberKey = "rachel" | "marcus" | "priya" | "daniel" | "sofia";
-import type { ConflictsStatus, EngagementStatus, FeeTerms } from "@specter/core";
+import type { ConflictsStatus, EngagementStatus, FeeTerms } from "@spector/core";
 
 export const ATTORNEYS = ["rachel", "marcus", "priya"] as const;
 export type AttorneyKey = (typeof ATTORNEYS)[number];

@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     return Response.json(page, { headers: PRIVATE });
   } catch (err) {
     unstable_rethrow(err);
-    console.error("[specter] Could not read a timeline", err);
+    console.error("[spector] Could not read a timeline", err);
     return Response.json({ error: "unavailable" }, { status: 500, headers: PRIVATE });
   }
 }

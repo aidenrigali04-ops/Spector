@@ -26,7 +26,7 @@ test.describe("a client's record, as Rachel Lee", () => {
 
   test("clicking a client in the index opens its record", async ({ page }) => {
     await openAcme(page);
-    await expect(page).toHaveTitle("Acme Corp · Specter");
+    await expect(page).toHaveTitle("Acme Corp · Spector");
     await expect(page.getByText("Organization · Client", { exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Clients" })).toHaveAttribute("aria-current", "page");
 

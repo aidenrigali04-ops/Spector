@@ -11,7 +11,7 @@ import { useId, useState } from "react";
  * Inputs are 16px on phones so iOS doesn't zoom the page.
  */
 export const fieldClass =
-  "w-full rounded-md border border-line-strong bg-paper text-base text-ink shadow-xs transition-[border-color,box-shadow] duration-[var(--dur-fast)] outline-none placeholder:text-faint hover:border-[#c6ccd5] focus-visible:border-cta focus-visible:shadow-focus disabled:cursor-not-allowed disabled:bg-surface disabled:text-faint aria-invalid:border-danger aria-invalid:focus-visible:shadow-[0_0_0_1px_var(--danger),0_0_0_4px_rgb(196_29_58/0.14)] max-sm:text-[16px]";
+  "w-full rounded-md border border-line-strong bg-paper text-base text-ink shadow-xs transition-[border-color,box-shadow] duration-[var(--dur-fast)] outline-none placeholder:text-faint hover:border-[#c6ccd5] focus-visible:border-cta focus-visible:shadow-focus disabled:cursor-not-allowed disabled:bg-surface disabled:text-faint aria-invalid:border-danger aria-invalid:focus-visible:shadow-[0_0_0_1px_var(--danger),0_0_0_4px_rgb(196_29_58/0.14)] max-sm:text-doc";
 
 /** A label, the control, and either a hint or an error under it. Wires the ids for you. */
 export function Field({
@@ -42,7 +42,10 @@ export function Field({
       </label>
       {children({ id, describedBy: note ? noteId : undefined, invalid: Boolean(error) })}
       {note ? (
-        <p id={noteId} className={clsx("flex items-start gap-1.5 text-xs", error ? "text-danger" : "text-muted")}>
+        <p
+          id={noteId}
+          className={clsx("flex items-start gap-1.5 text-xs", error ? "text-danger" : "text-muted")}
+        >
           {error ? <CircleAlert aria-hidden className="mt-px size-3.5 shrink-0" /> : null}
           {note}
         </p>
@@ -51,7 +54,9 @@ export function Field({
   );
 }
 
-type InputProps = React.ComponentProps<"input"> & {
+export type InputProps = React.ComponentProps<"input"> & {
+  /** Marks the field as having an error (aria-invalid). Pair it with a message linked by aria-describedby. */
+  invalid?: boolean;
   /** An icon or short text inside the field, before the value. */
   leading?: React.ReactNode;
   /** An icon, unit or button inside the field, after the value. */
@@ -61,10 +66,24 @@ type InputProps = React.ComponentProps<"input"> & {
 
 const INPUT_SIZE = { sm: "h-7 px-2 text-sm", md: "h-8 px-2.5", lg: "h-10 px-3" } as const;
 
-export function Input({ leading, trailing, inputSize = "md", className, ...props }: InputProps) {
+export function Input({
+  leading,
+  trailing,
+  inputSize = "md",
+  invalid,
+  className,
+  ...props
+}: InputProps) {
   const input = (
     <input
-      className={clsx(fieldClass, INPUT_SIZE[inputSize], leading && "pl-8", trailing && "pr-8", !leading && !trailing && className)}
+      aria-invalid={invalid || props["aria-invalid"] || undefined}
+      className={clsx(
+        fieldClass,
+        INPUT_SIZE[inputSize],
+        leading && "pl-8",
+        trailing && "pr-8",
+        !leading && !trailing && className,
+      )}
       {...props}
     />
   );
@@ -86,8 +105,18 @@ export function Input({ leading, trailing, inputSize = "md", className, ...props
   );
 }
 
-export function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
-  return <textarea className={clsx(fieldClass, "min-h-20 resize-y px-2.5 py-2 leading-[22px]", className)} {...props} />;
+export function Textarea({
+  className,
+  invalid,
+  ...props
+}: React.ComponentProps<"textarea"> & { invalid?: boolean }) {
+  return (
+    <textarea
+      aria-invalid={invalid || props["aria-invalid"] || undefined}
+      className={clsx(fieldClass, "min-h-20 resize-y px-2.5 py-2 leading-[22px]", className)}
+      {...props}
+    />
+  );
 }
 
 /** A dropdown for picking one of a short list. For long lists, use a searchable combobox instead. */
@@ -106,7 +135,12 @@ export function Select({
 }: {
   value?: string;
   onValueChange?: (value: string) => void;
-  options: Array<{ value: string; label: React.ReactNode; hint?: React.ReactNode; disabled?: boolean }>;
+  options: Array<{
+    value: string;
+    label: React.ReactNode;
+    hint?: React.ReactNode;
+    disabled?: boolean;
+  }>;
   placeholder?: string;
   id?: string;
   invalid?: boolean;
@@ -203,14 +237,19 @@ export function OtpField({
     <div className="relative inline-flex items-center gap-2">
       {Array.from({ length }, (_, i) => {
         const char = value[i];
-        const active = focused && (i === value.length || (value.length === length && i === length - 1));
+        const active =
+          focused && (i === value.length || (value.length === length && i === length - 1));
         return (
           <span key={i} aria-hidden className="contents">
             {i === half ? <span className="h-px w-2.5 bg-line-strong" /> : null}
             <span
               className={clsx(
                 "flex h-12 w-10 items-center justify-center rounded-md border bg-paper text-[22px] font-semibold text-ink tabular-nums shadow-xs transition-[border-color,box-shadow] duration-[var(--dur-fast)]",
-                invalid ? "border-danger" : active ? "border-cta shadow-focus" : "border-line-strong",
+                invalid
+                  ? "border-danger"
+                  : active
+                    ? "border-cta shadow-focus"
+                    : "border-line-strong",
                 disabled && "bg-surface text-faint",
               )}
             >

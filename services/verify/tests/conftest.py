@@ -136,3 +136,38 @@ def make_docx_xml(body: str, footnotes: str | None = None) -> bytes:
                 f'<?xml version="1.0" encoding="UTF-8"?><w:footnotes xmlns:w="{W_NS}">{footnotes}</w:footnotes>',
             )
     return buf.getvalue()
+
+
+# ---- helpers for the isolation tests; module-level so a worker process can import them ----
+
+
+def slow_parse(*_args: object, **_kwargs: object) -> None:
+    """Stands in for a parse that never finishes."""
+    import time
+
+    time.sleep(60)
+
+
+def record_pid_then_sleep(path: str) -> None:
+    """Writes its own pid, then hangs, so a test can check the worker was really stopped."""
+    import os
+    import time
+
+    with open(path, "w") as f:
+        f.write(str(os.getpid()))
+    time.sleep(60)
+
+
+def return_pid() -> int:
+    import os
+
+    return os.getpid()
+
+
+def raise_memory_error() -> None:
+    raise MemoryError
+
+
+def allocate(n_bytes: int) -> int:
+    """Hold `n_bytes` of zeroed memory; past the worker's address-space cap this raises MemoryError."""
+    return len(bytearray(n_bytes))

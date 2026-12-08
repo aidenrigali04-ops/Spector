@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Clients becomes Specter's CRM, modeled screen for screen on HubSpot's companies, contacts and deals: an index for each kind of record, a three-column record page and a pipeline board, with the law-firm parts HubSpot lacks (matters, conflicts, roles).
+**Goal:** Clients becomes Spector's CRM, modeled screen for screen on HubSpot's companies, contacts and deals: an index for each kind of record, a three-column record page and a pipeline board, with the law-firm parts HubSpot lacks (matters, conflicts, roles).
 
-**Architecture:** New migrations extend the Phase 0 `clients` and `matters` tables and add people, matter parties, activities, tasks, property history, pipelines, views, segments and imports, each with RLS and a PGlite test. Pure logic (query parsing, filters, search folding, CSV mapping, duplicate keys, relative times) lives in `@specter/core/crm` with Vitest tests. Pages are server components that query security-invoker views through supabase-js; interactive parts (table keys, inline edit, board drag) are client components in `apps/web/src/components/crm/`, shared by Clients, People and Matters.
+**Architecture:** New migrations extend the Phase 0 `clients` and `matters` tables and add people, matter parties, activities, tasks, property history, pipelines, views, segments and imports, each with RLS and a PGlite test. Pure logic (query parsing, filters, search folding, CSV mapping, duplicate keys, relative times) lives in `@spector/core/crm` with Vitest tests. Pages are server components that query security-invoker views through supabase-js; interactive parts (table keys, inline edit, board drag) are client components in `apps/web/src/components/crm/`, shared by Clients, People and Matters.
 
 **Tech stack:** Next 16 (cache components), React 19, Tailwind 4, Radix, Supabase (Postgres 17, PostgREST), Vitest, PGlite, Playwright with axe.
 
@@ -16,11 +16,11 @@
 - A module opens on its own working surface. A new firm sees the full index (tabs, filters, columns) with Create client and Import inside the empty table. Never a redirect to chat.
 - Database changes are new files in `supabase/migrations/`. Every new table gets RLS and a test in `packages/db/test/`. Regenerate `packages/db/src/database.types.ts` with `pnpm db:types` after each migration.
 - Synthetic data only: `.example` domains, phone numbers in the fictional 555-0100 to 555-0199 range.
-- Every AI feature runs through the gateway in `@specter/brain`, appears in the AI work log with its cost, reads only what the asker may see, and saves nothing until a person accepts it. Nothing leaves the firm without a lawyer's approval.
+- Every AI feature runs through the gateway in `@spector/brain`, appears in the AI work log with its cost, reads only what the asker may see, and saves nothing until a person accepts it. Nothing leaves the firm without a lawyer's approval.
 - axe reports no violations, and every flow works by keyboard alone.
 - Copy: sentence case, plain verbs, the same name for an action from button to toast ("Create client" → "Client created").
 - Read the relevant guide in `node_modules/next/dist/docs/` before writing Next code. Pages keep instant navigation: a static frame, dynamic data inside `<Suspense>` with skeletons the shape of the content.
-- Work stays on branch `specter-shell`, committed locally. Nothing is pushed.
+- Work stays on branch `spector-shell`, committed locally. Nothing is pushed.
 
 ## Review focus
 
@@ -43,7 +43,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 | 3. Matters and pipelines | Work matters as a table or a board per pipeline; drag a matter between stages, refused with the reason when it isn't ready to open; see stalled matters; admins edit stages |
 | 4. Views and bulk work | Build AND/OR filters, save and share views as tabs, select across pages, run bulk actions with Undo, keep segments, and export |
 | 5. Import and clean data | Import CSV or Excel with mapping and a dry run that catches duplicates, undo a run, merge duplicates side by side, add custom properties and arrange record layouts |
-| 6. AI in Clients | The Specter brief, Log from notes, Smart fill, Draft a follow-up, Next step, Filters in words and Cleanup, each through the gateway |
+| 6. AI in Clients | The Spector brief, Log from notes, Smart fill, Draft a follow-up, Next step, Filters in words and Cleanup, each through the gateway |
 | 7. Acceptance | The shortcut sheet, the return path, notifications for mentions, assignments and follows, the phone layout, and the full acceptance list below |
 
 ### Calls made where the blueprint is silent
@@ -80,9 +80,9 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
   - `a task's assignee must be a member of the firm`
   - `only one note per client is pinned`
   - `conflict_search finds clients, former clients, people with the matter and role they matched, and party organizations, and nothing from another firm`
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test -- crm` and see them fail (relations missing).
-- [ ] **Step 3: Write the migration.** Last activity moves forward only (`greatest`), from activity inserts, task completion and filed mail threads. `property_changes` gets its rows from one `after update` trigger on clients, people and matters that diffs tracked columns and each key of `properties`; the source ('app', 'import', 'merge', 'ai', 'system') comes from `current_setting('specter.change_source', true)`, default 'app'.
-- [ ] **Step 4: Run** the db tests and see them pass. Apply locally with `pnpm db:reset`, then `pnpm db:types`, and run `pnpm --filter @specter/db test` (the types test catches drift).
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test -- crm` and see them fail (relations missing).
+- [ ] **Step 3: Write the migration.** Last activity moves forward only (`greatest`), from activity inserts, task completion and filed mail threads. `property_changes` gets its rows from one `after update` trigger on clients, people and matters that diffs tracked columns and each key of `properties`; the source ('app', 'import', 'merge', 'ai', 'system') comes from `current_setting('spector.change_source', true)`, default 'app'.
+- [ ] **Step 4: Run** the db tests and see them pass. Apply locally with `pnpm db:reset`, then `pnpm db:types`, and run `pnpm --filter @spector/db test` (the types test catches drift).
 - [ ] **Step 5: Commit** `feat(db): CRM core: client properties, people, parties, activities, tasks, property history`.
 
 ### Task 2: A 150-client firm to work in
@@ -96,7 +96,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 - Consumes Task 1's tables.
 
 - [ ] **Step 1: Write the failing tests:** `generateFirm(20261206)` returns the same firm twice; 145 clients with unique names; every email on an `.example` domain; every phone in 555-0100 to 555-0199; at least one client per status, attorney and practice area; one client whose name is over 100 characters (for truncation); one with accents (José Álvarez).
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test -- seed-generate` and see them fail.
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test -- seed-generate` and see them fail.
 - [ ] **Step 3: Implement** with a seeded PRNG (mulberry32) over word lists. Extend `seed.ts`: set the new properties on the five hand-made clients (Acme: Rachel responsible, Marcus originating, Commercial, acme.example, client since 2021-03-15, AI consent yes), add Acme's people (Jordan Park, General counsel, billing contact; Sam Ito, Facilities), the parties in the mailbox story (Kara Whitman, opposing counsel on Smith v. Jones; Evan Brooks, opposing counsel on the lease; Robert Jones, adverse party), then the generated firm, then a second firm, Northgate Law PLLC, with one owner (Avery Chen) and no clients. A second run adds nothing.
 - [ ] **Step 4: Run** the tests, then `pnpm db:reset && pnpm db:seed` twice; the second run prints that nothing was added.
 - [ ] **Step 5: Commit** `feat(db): seed a 150-client firm and an empty second firm`.
@@ -116,7 +116,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
 - `relativeTime(at: Date, now: Date, timeZone: string): string` ("Just now", "5 minutes ago", "2 hours ago", "Yesterday", "Dec 4", "Mar 2024"), `exactTime(at: Date, timeZone: string): string` ("Dec 4, 2026, 11:30 PM").
 
 - [ ] **Step 1: Write the failing tests:** round trips for every field; `page=abc` → 1, `pageSize=30` → 25, unknown sort keys and statuses dropped, at most two sort keys; `searchFilter("Smith, Jones & Co.")` and `searchFilter("O'Brien (NY)")` produce a single well-formed `or=(...)` whose values are quoted and escaped; `fold("José ÁLVAREZ")` is `"jose alvarez"`; a call at 2026-12-05T04:30Z is "Dec 4" in America/New_York.
-- [ ] **Step 2: Run** `pnpm --filter @specter/core test -- crm` and see them fail.
+- [ ] **Step 2: Run** `pnpm --filter @spector/core test -- crm` and see them fail.
 - [ ] **Step 3: Implement.** `fold` uses NFD and strips combining marks, then lower-cases; the SQL `private.fold` maps the same Latin letters with `translate`, and Task 1's test checks the two agree on a fixed list.
 - [ ] **Step 4: Run** the tests and see them pass.
 - [ ] **Step 5: Commit** `feat(core): client index query, search folding and relative times`.
@@ -143,7 +143,7 @@ M1 is extra-large, so it ships in seven slices. Each ends with working software,
   - `a firm with no clients still shows the whole index`: as Avery Chen, Create client and Import inside the empty table.
   - `no matches offers Clear filters`.
   - axe on each state.
-- [ ] **Step 2: Run** `pnpm --filter @specter/web e2e -- clients-index` and see them fail.
+- [ ] **Step 2: Run** `pnpm --filter @spector/web e2e -- clients-index` and see them fail.
 - [ ] **Step 3: Implement.** The page reads `searchParams` inside a `<Suspense>` whose fallback is skeleton rows in the table's shape; the frame (title, tabs, filter bar) renders outside it. Filter and sort changes `router.replace` the URL. The name and header stay sticky; the name truncates with the full name on hover; times show relative with the exact time on hover; email and phone copy in one click with "Copied". The rail marks Clients for `/clients` and `/people`.
 - [ ] **Step 4: Run** the e2e tests and `pnpm lint && pnpm typecheck`.
 - [ ] **Step 5: Commit** `feat(web): the clients index, modeled on HubSpot`.
@@ -200,7 +200,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
 - [ ] **Step 1: Write the failing e2e tests:** typing "Jones" lists Robert Jones, adverse party on Smith v. Jones (1030.003); typing "Greer" lists Helen Greer, client; saving "Bluefin Cafe" as a lead creates it once even when Create client is double-clicked, shows "Client created", and opens its preview; the dialog passes axe and works by keyboard alone.
 - [ ] **Step 2: Run** them and see them fail.
 - [ ] **Step 3: Implement.** The search runs 250 ms after typing stops, needs two characters, and shows "No matches in clients, former clients or parties" when clean. Create client stays enabled with hits: the lawyer decides, and the hits are kept as evidence.
-- [ ] **Step 4: Run** them and see them pass, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @specter/web e2e`.
+- [ ] **Step 4: Run** them and see them pass, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @spector/web e2e`.
 - [ ] **Step 5: Commit** `feat(web): create a client with a conflict search`.
 
 ---
@@ -269,9 +269,9 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
   - `deleting the latest call moves the client's and person's last activity back, and deleting the only one empties it`
   - `uncompleting a task and unfiling a thread move last activity back too`
   - `an activity can't be linked to another firm's matter or person`
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test -- record`. Expected: FAIL (no `record_pins`).
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test -- record`. Expected: FAIL (no `record_pins`).
 - [ ] **Step 3: Implement** the migration, regenerate the types, move the seed's pin, and read the pin in `getClientRecord`.
-- [ ] **Step 4: Run** `pnpm --filter @specter/db test` and the record e2e (`client-record.spec.ts`) after reseeding. Expected: PASS, with Acme's note still pinned.
+- [ ] **Step 4: Run** `pnpm --filter @spector/db test` and the record e2e (`client-record.spec.ts`) after reseeding. Expected: PASS, with Acme's note still pinned.
 - [ ] **Step 5: Commit** `feat(db): pins per record, kept attribution, delete rules, and last activity that moves back`.
 
 ### Task 9: One timeline, paged, filtered by type or colleague
@@ -310,7 +310,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
   - Changing a filter loads page one through the route. While it loads, the list stays, dimmed, with `aria-busy`.
   - "Show older activity" shows "Loading…" while it works. On failure: "Couldn't load older activity." with Try again.
   - Overview keeps the three latest items.
-- [ ] **Step 7: Run** `pnpm --filter @specter/web e2e client-record`. Expected: PASS.
+- [ ] **Step 7: Run** `pnpm --filter @spector/web e2e client-record`. Expected: PASS.
 - [ ] **Step 8: Commit** `feat(clients): page the timeline and filter it by colleague`.
 
 ### Task 10: Edit in place, with history
@@ -329,7 +329,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
     - `{"saved": false, "reason": "missing"}` when the caller can't see the record, or it's deleted.
   - Any other property raises `22023`.
   - Renaming a client writes `client.renamed` to the audit log with `{from, to, conflict_check: {query, hits}}`: the conflict search on the new name, with the client itself left out. The hits also come back as `"conflicts"`.
-- Produces `changedAgo(at: Date, now: Date, timeZone: string): string` in `@specter/core`. It says "a moment ago" (under a minute), "3 minutes ago", "2 hours ago" (under a day), "yesterday", "on Dec 4", or "on Dec 4, 2025" (another year).
+- Produces `changedAgo(at: Date, now: Date, timeZone: string): string` in `@spector/core`. It says "a moment ago" (under a minute), "3 minutes ago", "2 hours ago" (under a day), "yesterday", "on Dec 4", or "on Dec 4, 2025" (another year).
 - Produces `saveProperty(input: { object: "client" | "person"; id: string; property: string; expected: Json; value: Json }): Promise<SaveResult>`.
   - `SaveResult` is one of:
     - `{ ok: true; value: Json; conflicts?: ConflictHit[] }`
@@ -425,7 +425,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
 - Modify: `client-record.tsx`, `record-parts.tsx` (`UpcomingTask` gets a checkbox), `client-preview.tsx`, `apps/web/src/app/(app)/clients/page.tsx` (`CrmNav`)
 
 **Interfaces:**
-- Produces in `@specter/core`:
+- Produces in `@spector/core`:
   - `dueChoices(now: Date, timeZone: string): DueChoice[]`. The choices are Today (5:00 PM), Tomorrow (9:00 AM), In 3 business days (9:00 AM, the default, as in HubSpot), Next week (Monday 9:00 AM), Custom and No due date. Each has `{ key, label, at: string | null }`.
   - `zonedTime(date: string, time: string, timeZone: string): string`. The date and time fields are the firm's, not the browser's.
   - `reminderAt(dueAt: string, reminder: "none" | "at_due" | "hour_before" | "day_before"): string | null`
@@ -517,7 +517,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
 - Copy and behavior:
   - **The Actions menu** sits at the top of the left column. It offers Follow (a check when on; toasts "Following Acme Corp" and "Stopped following Acme Corp"), Copy link and Delete.
   - **Delete** goes back to the list as it was left. It shows "Bluefin Cafe deleted" with Undo; Undo shows "Bluefin Cafe restored" and the row returns.
-  - **Refused:** a dialog, "Acme Corp can't be deleted", with the text "It has 2 matters. Specter keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead." Buttons: Cancel and Mark as former.
+  - **Refused:** a dialog, "Acme Corp can't be deleted", with the text "It has 2 matters. Spector keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead." Buttons: Cancel and Mark as former.
   - **A deleted client's address** shows a banner on the record: "Rachel Lee deleted this client on Dec 7. Restore it by Mar 7, 2027. After that it's removed for good." It has a Restore button, and the rest of the record is read-only.
   - **Recently deleted** (`/clients/deleted`) has the columns Name, Type, Deleted by, Deleted and Removed for good on, plus Restore on each row. With nothing in it: "Nothing deleted in the last 90 days."
 
@@ -593,7 +593,7 @@ The layout follows HubSpot's record: on the left, "Clients" back to the list as 
     - `the People index works by keyboard and passes axe`
 - [ ] **Step 2: Run** them. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** them, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @specter/web e2e`. Expected: all PASS.
+- [ ] **Step 4: Run** them, then the whole suite: `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test && pnpm --filter @spector/web e2e`. Expected: all PASS.
 - [ ] **Step 5: Commit** `feat(clients): the People index`.
 
 ---
@@ -708,9 +708,9 @@ Every work stage stalls after 30 days.
   In `pipeline.test.ts`:
   - "days in stage count New York days". Entered Dec 4 at 11:30 pm New York, read Dec 6 at 9:00 am New York → 2. Entered today → 0.
   - "a stage with no limit never stalls; the limit's day is not yet stalled, the day after is".
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test pipelines` and `pnpm --filter @specter/core test pipeline`. Expected: FAIL (no such tables or functions).
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test pipelines` and `pnpm --filter @spector/core test pipeline`. Expected: FAIL (no such tables or functions).
 - [ ] **Step 3: Write the migration.** The status and stage sync is one `before insert or update` trigger on matters. The backfill runs in the same migration. Run `pnpm exec supabase migration up --local && pnpm db:types`. Then write `pipeline.ts`.
-- [ ] **Step 4: Run** both test files, then `pnpm --filter @specter/db test && pnpm --filter @specter/core test`. Expected: PASS.
+- [ ] **Step 4: Run** both test files, then `pnpm --filter @spector/db test && pnpm --filter @spector/core test`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(matters): pipelines, stages and the matter's new properties`.
 
 ### Task 18: Moving a matter, its conflicts and its history (database)
@@ -741,9 +741,9 @@ Every work stage stalls after 30 days.
   - "a conflict search covers the client and the opposing parties, not the matter's own". Seed a former client with an adverse party's name → 1 hit with its role. The matter's own client and parties → no hit.
   - "cleared needs a search; clearing is audited with the hits".
   - "the timeline of a matter shows its notes, tasks, email and stage moves; the client's shows the stage moves too".
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test`. Expected: the new tests FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test`. Expected: the new tests FAIL.
 - [ ] **Step 3: Write the migration**, then apply it and regenerate the types.
-- [ ] **Step 4: Run** `pnpm --filter @specter/db test`. Expected: PASS.
+- [ ] **Step 4: Run** `pnpm --filter @spector/db test`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(matters): move a matter, check its conflicts, keep its history`.
 
 ### Task 19: The seeded firm's pipelines
@@ -768,12 +768,12 @@ Every work stage stalls after 30 days.
   - "intake matters fill all four intake stages, and their conflicts and engagement fit the stage". Conflicts and Engagement are in review or cleared. Engagement is cleared, and sent or not sent.
   - "at least three intake matters and two open matters have stalled".
   - "the firm is otherwise the one the tests know". Pin the existing totals: 150 clients, 285 People rows, and the matter count.
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test seed-generate`. Expected: FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test seed-generate`. Expected: FAIL.
 - [ ] **Step 3: Implement.** seed.ts writes the positions through the columns as the service role, and backdates `*_entered_at`.
   - Maria Lopez's Employment claim (1150.001) sits in Conflicts with exactly one hit to review. Her employer is added as an organization adverse party, named after one of the firm's former clients that no test names. An organization party adds no People row.
   - Acme's Vendor NDA is Open, in Drafting.
   - Then run `pnpm db:reset && pnpm db:seed`.
-- [ ] **Step 4: Run** `pnpm --filter @specter/db test` and the full e2e. Expected: PASS, with every Slice 1 and Slice 2 count unchanged.
+- [ ] **Step 4: Run** `pnpm --filter @spector/db test` and the full e2e. Expected: PASS, with every Slice 1 and Slice 2 count unchanged.
 - [ ] **Step 5: Commit** `feat(seed): the firm's matters in their pipelines`.
 
 ### Task 20: The matter record
@@ -1052,7 +1052,7 @@ Every work stage stalls after 30 days.
 
 **5. Import and clean data.** `import_runs` with each row's outcome and what it changed, so a run can be undone. CSV and Excel upload, column mapping with saved guesses, a dry run listing what will be created, updated and skipped, duplicates matched on email, domain, phone and folded name. Import history with errors per row. Suggested duplicates and a side-by-side merge that moves every activity, task, matter, party and email to the kept record and records the merge in history. A data quality list. Custom properties (text, number, date, choice, person, money) in groups, and record layouts chosen by admins.
 
-**6. AI in Clients.** New gateway features with structured outputs, versioned prompts, recordings for replay, and an eval set each: the Specter brief (three to five sentences, each linked to its source, rebuilt only when activity changes), Log from notes (a clean note, follow-up tasks and property changes as a preview the lawyer accepts part by part), Smart fill (from a pasted signature, letterhead or engagement letter, each field marked until confirmed), Draft a follow-up (a draft only), Next step (a suggestion that becomes a task in one click), Filters in words (the filters it built stay visible and editable) and Cleanup (proposals in the data quality list, never merged automatically).
+**6. AI in Clients.** New gateway features with structured outputs, versioned prompts, recordings for replay, and an eval set each: the Spector brief (three to five sentences, each linked to its source, rebuilt only when activity changes), Log from notes (a clean note, follow-up tasks and property changes as a preview the lawyer accepts part by part), Smart fill (from a pasted signature, letterhead or engagement letter, each field marked until confirmed), Draft a follow-up (a draft only), Next step (a suggestion that becomes a task in one click), Filters in words (the filters it built stay visible and editable) and Cleanup (proposals in the data quality list, never merged automatically).
 
 **7. Acceptance.** The `?` shortcut sheet, the return path (Back restores filters, scroll and selection), notifications for mentions, assignments and follows, the phone layout (a searchable list with the tabs; the record stacks with the brief first), a side-by-side review against HubSpot's index, record and board, and the acceptance list below as Playwright tests.
 

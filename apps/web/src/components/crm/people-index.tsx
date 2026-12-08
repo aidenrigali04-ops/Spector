@@ -10,7 +10,7 @@ import {
   type PersonQuery,
   type PersonRole,
   type PersonView,
-} from "@specter/core";
+} from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState } from "react";
@@ -32,7 +32,7 @@ import { ViewTabs } from "./view-tabs";
 /*
  * People on the shared record index, as HubSpot's contacts: the people at the firm's clients, the
  * parties and counsel on its matters, and its individual clients, in one list. The query lives in
- * the address (see @specter/core's parsePersonQuery); the server renders the rows for it. A person's
+ * the address (see @spector/core's parsePersonQuery); the server renders the rows for it. A person's
  * name opens their record; an individual client's opens the client's.
  */
 

@@ -24,7 +24,7 @@ export type CheckKind = z.infer<typeof CheckKind>;
  * - warn:            checked; a real problem short of failure (e.g. negative treatment, partial support)
  * - uncertain:       could not decide (verifiers disagree, ambiguous match). Rounds DOWN to amber.
  * - fail:            checked and wrong (fake case, misquote, unsupported proposition)
- * - out_of_coverage: the source is outside Specter's verified coverage, so the check could not run
+ * - out_of_coverage: the source is outside Spector's verified coverage, so the check could not run
  */
 export const CheckOutcome = z.enum([
   "pass",

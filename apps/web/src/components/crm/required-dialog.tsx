@@ -1,8 +1,8 @@
 "use client";
 
-import { checkProperty, FEE_TERMS, REQUIRABLE_PROPERTIES, REQUIRED_MESSAGE, type RequirableProperty } from "@specter/core";
+import { checkProperty, FEE_TERMS, REQUIRABLE_PROPERTIES, REQUIRED_MESSAGE, type RequirableProperty } from "@spector/core";
 import { useId, useRef, useState } from "react";
-import { fillAndMove, type FillResult, type FillValues } from "@/app/(app)/matters/actions";
+import { fillAndMove, type FillResult, type FillValues } from "@/app/(paper)/(app)/matters/actions";
 import { Button, Callout, Dialog, DialogClose, Field, Input, Select } from "../ui";
 import type { PropertyChoices } from "./properties";
 

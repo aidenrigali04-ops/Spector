@@ -164,7 +164,7 @@ test.describe("a client's actions, as Rachel Lee", () => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const dialog = page.getByRole("dialog", { name: `${KEPT} can't be deleted` });
     await expect(dialog).toContainText(
-      "It has 2 matters. Specter keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead.",
+      "It has 2 matters. Spector keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead.",
     );
     expect(await buttonNames(dialog)).toEqual(["Cancel", "Mark as former", "Close"]);
     await expect(dialog.getByRole("button", { name: "Mark as former" })).toBeFocused();
@@ -180,7 +180,7 @@ test.describe("a client's actions, as Rachel Lee", () => {
     // Already a former client, the dialog only explains.
     await actions(page).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
-    await expect(dialog).toContainText("It has 2 matters. Specter keeps every client the firm has represented so conflict checks can find them.");
+    await expect(dialog).toContainText("It has 2 matters. Spector keeps every client the firm has represented so conflict checks can find them.");
     await expect(dialog.getByRole("button", { name: "OK" })).toBeFocused();
     expect(await buttonNames(dialog)).toEqual(["OK", "Close"]);
     await dialog.getByRole("button", { name: "OK" }).click();
@@ -198,7 +198,7 @@ test.describe("a client's actions, as Rachel Lee", () => {
     await actions(page).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const dialog = page.getByRole("dialog", { name: `${PARTY} can't be deleted` });
-    await expect(dialog).toContainText("It's a party on 1 matter. Specter keeps every party to a matter so conflict checks can find them.");
+    await expect(dialog).toContainText("It's a party on 1 matter. Spector keeps every party to a matter so conflict checks can find them.");
     expect(await buttonNames(dialog)).toEqual(["OK", "Close"]);
     await dialog.getByRole("button", { name: "OK" }).click();
     await expect(actions(page)).toBeFocused();

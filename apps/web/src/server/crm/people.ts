@@ -1,8 +1,9 @@
 import "server-only";
-import { searchFilter, type ClientStatus, type PersonQuery, type PersonSortKey } from "@specter/core";
+import { type ClientStatus, type PersonQuery, type PersonSortKey } from "@spector/core";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
+import { asViewer } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
+import { countOf, orderBy, pageOf, Where } from "./query";
 import type { ContactRole, LogChoices, TaskItem } from "./client-record";
 import type { PartyRole } from "./conflicts";
 import { firmMembers } from "./members";
@@ -89,53 +90,36 @@ function toPersonRow(r: IndexRow): PersonRow {
  * URL, or a filter that shrank the list) shows the last page instead.
  */
 export async function listPeople(query: PersonQuery): Promise<{ rows: PersonRow[]; total: number; page: number }> {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-
-  /** The view's rows that match, counted; `head` counts without fetching them. */
-  const matching = (head = false) => {
-    let q = supabase.from("person_index").select(PERSON_COLUMNS, { count: "exact", head }).eq("workspace_id", viewer.firm.id);
-    if (query.view === "contacts") q = q.eq("record", "person").not("client_id", "is", null);
-    else if (query.view === "individuals") q = q.eq("record", "client");
-    else if (query.view === "parties") q = q.filter("party_roles", "neq", "{}");
-    // Each .or() is its own condition, so the search and the roles both apply.
-    const search = searchFilter(query.q, { matterNumbers: false });
-    if (search) q = q.or(search);
+  return asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+    if (query.view === "contacts") where.and("record = 'person' and client_id is not null");
+    else if (query.view === "individuals") where.and("record = 'client'");
+    else if (query.view === "parties") where.and("party_roles <> '{}'");
+    where.search(query.q, { matterNumbers: false });
     if (query.role.length) {
-      const roles = `{${query.role.join(",")}}`;
-      q = q.or(`contact_roles.ov.${roles},party_roles.ov.${roles}`);
+      const roles = where.p(query.role);
+      where.and(`contact_roles::text[] && ${roles}::text[] or party_roles::text[] && ${roles}::text[]`);
     }
-    return q;
-  };
-
-  const fetchPage = (page: number) => {
-    let q = matching();
-    // Empty values sort last whichever way, as in HubSpot; then by name, then by id, so pages never overlap.
-    for (const s of query.sort) q = q.order(SORT_COLUMN[s.key], { ascending: s.dir === "asc", nullsFirst: false });
-    if (!query.sort.some((s) => s.key === "name")) q = q.order("sort_name", { ascending: true });
-    const from = (page - 1) * query.pageSize;
-    return q.order("id", { ascending: true }).range(from, from + query.pageSize - 1);
-  };
-
-  let page = query.page;
-  let result = await fetchPage(page);
-  const pastTheEnd = result.error?.code === "PGRST103" || (!result.error && result.data.length === 0 && page > 1);
-  if (pastTheEnd) {
-    const counted = await matching(true);
-    if (counted.error) throw counted.error;
-    page = Math.max(1, Math.ceil((counted.count ?? 0) / query.pageSize));
-    result = await fetchPage(page);
-  }
-  if (result.error) throw result.error;
-  return { rows: (result.data as IndexRow[]).map(toPersonRow), total: result.count ?? 0, page };
+    // Then by name, then by id, so pages never overlap.
+    const order = [
+      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
+      ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]),
+      "id asc",
+    ].join(", ");
+    const got = await pageOf<IndexRow>(q, { from: "public.person_index", columns: PERSON_COLUMNS, where, order, page: query.page, pageSize: query.pageSize });
+    return { rows: got.rows.map(toPersonRow), total: got.total, page: got.page };
+  });
 }
 
 /** How many people the firm has, individual clients included: the header shows it. */
-export const peopleCount = cache(async (): Promise<number> => {
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const { count, error } = await supabase.from("person_index").select("id", { count: "exact", head: true }).eq("workspace_id", viewer.firm.id);
-  if (error) throw error;
-  return count ?? 0;
-});
+export const peopleCount = cache(async (): Promise<number> =>
+  asViewer(async (q, viewer) => {
+    const where = new Where();
+    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+    return countOf(q, "public.person_index", where);
+  }),
+);
 
 /** How many matters and open tasks the preview lists; the record has the rest. */
 const SUMMARY_LIMIT = 5;

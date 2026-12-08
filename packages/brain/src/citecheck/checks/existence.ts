@@ -1,4 +1,4 @@
-import type { CheckResult } from "@specter/core";
+import type { CheckResult } from "@spector/core";
 import type { LookupOutcome } from "../lookup";
 
 const UNPUBLISHED_COPY =

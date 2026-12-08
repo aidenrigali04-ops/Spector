@@ -1,10 +1,10 @@
-# Specter — Build Plan
+# Spector — Build Plan
 
 Status: Phase 0 built, awaiting approval · Last updated: 2026-12-06
 
-**The product plan is the [Specter Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL).** On 2026-12-06 it widened Specter from a cite-check-first launch into a ChatGPT for lawyers that is also the platform a firm runs its clients on, with each module modeled on a product lawyers already know. Its build phases are in §6. Each module's blueprint (layouts, jobs to be done, features, AI, acceptance list) is in that doc's "Module blueprints" tab: read it before starting the module. This file stays the engineering source of truth: architecture, phases and gates. Where an older section below disagrees with §6, §6 wins.
+**The product plan is the [Spector Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL).** On 2026-12-06 it widened Spector from a cite-check-first launch into a ChatGPT for lawyers that is also the platform a firm runs its clients on, with each module modeled on a product lawyers already know. Its build phases are in §6. Each module's blueprint (layouts, jobs to be done, features, AI, acceptance list) is in that doc's "Module blueprints" tab: read it before starting the module. This file stays the engineering source of truth: architecture, phases and gates. Where an older section below disagrees with §6, §6 wins.
 
-This plan turns the product doc (thesis, solutions, GTM) into an engineering plan. It covers the decisions already made, the stack, the **Specter Brain** (the reasoning and quality system behind every feature), the trust engine, the data model, and the phased build with quality gates.
+This plan turns the product doc (thesis, solutions, GTM) into an engineering plan. It covers the decisions already made, the stack, the **Spector Brain** (the reasoning and quality system behind every feature), the trust engine, the data model, and the phased build with quality gates.
 
 ---
 
@@ -20,7 +20,7 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 | Coverage | **Basic** checks nationwide (every published opinion in CourtListener). **Deep** checks (treatment, statutes, rules, published benchmark) for Federal first, then NY and CA |
 | Badge states | Green · Amber · Red · **Grey ("outside verified coverage")** |
 | Green wording | "Verified · no negative treatment found (as of DATE)". Never "good law" |
-| Model picker | Specter-branded models only (Auto, Lyxe, Fyse, Sylis, Anton 3), see §3.8. The Product Development Plan moves the chat to modes (Quick, Thorough) rather than model names; Phase 2 settles the picker. Everyday screens never name a provider. The one exception is the AI work log, which names the model behind each run so partners can answer clients and courts about AI use |
+| Model picker | Spector-branded models only (Auto, Lyxe, Fyse, Sylis, Anton 3), see §3.8. The Product Development Plan moves the chat to modes (Quick, Thorough) rather than model names; Phase 2 settles the picker. Everyday screens never name a provider. The one exception is the AI work log, which names the model behind each run so partners can answer clients and courts about AI use |
 | Interface | Split view: conversation + Manus-style live panel; per-message controls (model, jurisdiction) live in the prompt pill. Full spec in [UI-PLAN.md](UI-PLAN.md) |
 | Kill metric fix | Fabricated citations shown green = **0**. Fake-citation recall ≥ 99.5%. Real covered citations wrongly red ≤ 2% |
 
@@ -41,7 +41,7 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 | Editor | Tiptap (canvas, tracked-change suggestions) |
 | Tests | Vitest, Playwright, pytest, plus the eval suite (§3.7) running in CI |
 | Local database | Supabase CLI local stack on Docker (Colima here; OrbStack or Docker Desktop work too). The CLI is a dev dependency, so `pnpm db:start` needs no global install. CI runs every migration against the real Supabase Postgres image; fast RLS tests run in PGlite |
-| Hosting | Vercel project `specter` (team tradsy), root `apps/web`, Node 24. `main` deploys to production, so until go-live work stays on branches. Secrets are set in Vercel, never in the repo |
+| Hosting | Vercel project `spector` (team tradsy), root `apps/web`, Node 24. `main` deploys to production, so until go-live work stays on branches. Secrets are set in Vercel, never in the repo |
 | Abuse protection | Vercel BotID + rate limits on the free checker |
 | Billing | Stripe with .edu verification (later) |
 
@@ -50,7 +50,7 @@ Monorepo (Turborepo + pnpm):
 ```
 apps/web            Next.js app
 services/verify     Python: eyecite, quote matching, document parsing
-packages/brain      The Specter Brain: roles, prompts, tools, pipelines
+packages/brain      The Spector Brain: roles, prompts, tools, pipelines
 packages/core       Shared types: Claim, Citation, Passage, CheckResult, Badge, RunEvent
 packages/db         Supabase migrations + generated types + RLS tests
 packages/evals      Golden sets, graders, runners, reports
@@ -58,13 +58,13 @@ packages/evals      Golden sets, graders, runners, reports
 
 ---
 
-## 3. The Specter Brain
+## 3. The Spector Brain
 
 ### 3.1 The rule everything follows
 
-> **The model is a reasoner, never a source.** Every legal fact Specter states must trace to a passage it actually retrieved. What code can check (does the citation exist, does the quote match, what's the date), code checks. The model only does what needs judgment (does this passage support this claim, what are the issues, how good is this IRAC).
+> **The model is a reasoner, never a source.** Every legal fact Spector states must trace to a passage it actually retrieved. What code can check (does the citation exist, does the quote match, what's the date), code checks. The model only does what needs judgment (does this passage support this claim, what are the issues, how good is this IRAC).
 
-Honest framing for the team: no system can promise that an LLM never makes a mistake. This design promises something achievable and stronger: **mistakes are caught or shown, never hidden.** Specter fails loud, never silent. Uncertain always rounds down.
+Honest framing for the team: no system can promise that an LLM never makes a mistake. This design promises something achievable and stronger: **mistakes are caught or shown, never hidden.** Spector fails loud, never silent. Uncertain always rounds down.
 
 ### 3.2 The pipeline (shared by every feature)
 
@@ -81,7 +81,7 @@ User request
 ③ Planner ────────── research plan: issues, sub-questions, sources to search (shown to user, editable)
   │
   ▼
-④ Researcher ─────── agentic search with Specter's tools only (case law, statutes, Vault, matter files)
+④ Researcher ─────── agentic search with Spector's tools only (case law, statutes, Vault, matter files)
   │                   every passage gets a stable ID → the Evidence Ledger
   ▼
 ⑤ Composer ───────── writes the answer as CLAIMS, each tied to passage IDs from the ledger.
@@ -135,7 +135,7 @@ Settings that apply everywhere: refusal fallbacks on, prompt caching on the laye
 
 ### 3.5 Anti-sycophancy mechanisms (no "fake agreeableness")
 
-1. **Specter Constitution.** A short, versioned set of principles at the top of every prompt:
+1. **Spector Constitution.** A short, versioned set of principles at the top of every prompt:
    - The goal is the correct legal answer, not the user's preferred one.
    - Disagree plainly when the user is wrong, and cite why.
    - Never accept a legal premise without checking it.
@@ -171,7 +171,8 @@ Quality is whatever we measure. Each feature gets a golden set before it ships:
 | Fabricated citations (sanction cases, *Mata v. Avianca*, synthetic mutations) | Fakes caught; fakes shown green | ≥ 99.5% caught; **0 green** |
 | Real citations (covered) | Wrongly flagged red | ≤ 2% |
 | Misquotes | Caught, with a correct diff | ≥ 99% |
-| Unsupported propositions | Auditor detects "case doesn't say that" | ≥ 90% agreement with lawyer labels to start; rising |
+| Wrong metadata (year or court changed) | Flagged | Measured and reported (Phase 1) |
+| Unsupported propositions | Auditor detects "case doesn't say that" | ≥ 90% agreement with lawyer labels to start; rising. **Provisional** until law-student or attorney labels exist |
 | Overruled / negative treatment | Recall, reported separately | Measured and published |
 | Research Q&A (lawyer-written answers with required authorities) | Correct answer, key authorities found, no invented law | Set per jurisdiction |
 | Unanswerable questions | Says "not found" instead of guessing | ≥ 95% |
@@ -181,33 +182,37 @@ Quality is whatever we measure. Each feature gets a golden set before it ships:
 | IRAC grading | Agreement with professor grades | Set in Phase 4 |
 | Learn-mode leakage | Gives away the answer before an attempt | ≤ 2% |
 
+**Label basis (owner decision, 2026-12-04; Phase 1 design §2, §7).** Every eval case records `labelBasis`: `court_record` (a court found the citation fake; the order is cited), `official_table` (e.g. the Library of Congress overruled table), `source_record` (existence and metadata confirmed in CAP / CourtListener), `constructed` (Spector built it: one-word misquotes, wrong year or court, page shifts), `attorney`, `law_student`. Cases with any of these bases count toward the gates once confirmed (`reviewed: true`); a dataset-building script with its own code path (`packages/evals/scripts/build-datasets.ts`) confirms each one and records `reviewer: "construction-verified:<method>"`, and a random 5% sample is listed in the gate report for a human spot-check. Proposition-support gates stay **provisional** until `law_student` or `attorney` labels exist.
+
 How it runs:
 - The eval suite runs in CI on every prompt, model, or pipeline change. A regression blocks the merge.
+- `pnpm evals` runs the real cite-check pipeline against **recorded fixtures** (CAP and CourtListener responses, model verdicts derived from each case's construction): free and deterministic. It fails on any fabricated citation shown green, a dataset error or a regression against the committed report (`packages/evals/reports/latest.json`); gates not yet measured are reported, and enforced from Phase 1 milestone 4. Gates that depend on a model's judgment read "awaiting live run" until `pnpm evals:live` has run.
+- `pnpm evals:live` runs the same against real sources and models. It prints a cost estimate first and refuses to start without the owner's approval (`EVALS_LIVE_CONFIRMED=yes`) or above `EVALS_LIVE_BUDGET_USD` (default $25).
 - LLM graders are themselves checked against human expert labels before they are trusted.
 - **Budget for expert labelers** (law students for briefs and IRAC, licensed attorneys for research and cite-check labels). Expert labels are the single biggest lever on quality.
 - Production flywheel: a "This is wrong" button → triage → becomes a new eval case. This is the verification graph the doc names as the moat.
 
-### 3.8 Specter models: what users pick
+### 3.8 Spector models: what users pick
 
-Users choose from **Specter-branded models**, the way Cursor offers a model picker, but provider names (Claude, Gemini, etc.) never appear in the product.
+Users choose from **Spector-branded models**, the way Cursor offers a model picker, but provider names (Claude, Gemini, etc.) never appear in the product.
 
-**A Specter model is a profile, not a single model.** Each name maps to a full Brain configuration: pipeline depth, which provider model fills each role, effort level, and how many review passes run. This lets us swap or upgrade the underlying models behind a name (after evals pass) without users noticing anything but better quality.
+**A Spector model is a profile, not a single model.** Each name maps to a full Brain configuration: pipeline depth, which provider model fills each role, effort level, and how many review passes run. This lets us swap or upgrade the underlying models behind a name (after evals pass) without users noticing anything but better quality.
 
 Proposed lineup (names fixed, mapping is a proposal to tune with evals):
 
-| Specter model | Positioning | Depth | Writer / reasoner | Extra passes | Tier |
+| Spector model | Positioning | Depth | Writer / reasoner | Extra passes | Tier |
 |---|---|---|---|---|---|
-| **Auto** (default) | "Specter picks for you" | Router decides | Router decides | — | All |
+| **Auto** (default) | "Spector picks for you" | Router decides | Router decides | — | All |
 | **Lyxe** | Fast: quick questions, definitions, flashcards | Quick | Claude Sonnet 5.5, low effort | — | Free + paid |
 | **Fyse** | Everyday: case briefs, explanations, tutoring | Standard | Claude Opus 5.5, medium effort | — | Free (metered) + paid |
 | **Sylis** | Deep research and drafting: memos, briefs | Deep | Claude Opus 5.5, high/xhigh effort | Opposing counsel | Paid |
 | **Anton 3** | Flagship, maximum rigor: filings, high-stakes questions | Deep+ | Claude Opus 5.5, max effort | Opposing counsel ×2, self-consistency (multiple drafts compared), tie-breaker on every disputed claim | Paid (top tier / metered) |
 
 Rules that never change across models:
-1. **The picker changes speed and depth, never safety.** Every Specter model runs the same verification: code checks + second-family auditor. No model can show an unverified green badge. The auditor is not user-selectable.
+1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + second-family auditor. No model can show an unverified green badge. The auditor is not user-selectable.
 2. **Learn / Work is a separate switch**, not a model. Any model can run in Learn mode.
-3. **Provider names stay server-side.** The profile → provider mapping lives only in `packages/brain/models.ts` on the server. The browser receives only the Specter name. Provider names are stripped from responses, errors, logs shown to users, and response headers.
-4. **Identity.** Each model introduces itself as Specter's (e.g. "I'm Sylis, Specter's research model"). If a user asks which company's AI powers it, it declines to say, and it never claims Specter trained a foundation model from scratch.
+3. **Provider names stay server-side.** The profile → provider mapping lives only in `packages/brain/models.ts` on the server. The browser receives only the Spector name. Provider names are stripped from responses, errors, logs shown to users, and response headers.
+4. **Identity.** Each model introduces itself as Spector's (e.g. "I'm Sylis, Spector's research model"). If a user asks which company's AI powers it, it declines to say, and it never claims Spector trained a foundation model from scratch.
 5. **Disclosure where legally required.** The privacy policy, DPA, and subprocessor list name the AI providers that process data. Firms' security reviews and ABA Formal Opinion 512 (confidentiality) require this. Branding the picker is fine; hiding subprocessors from a firm's security review is not.
 6. **Names are versioned.** "Anton 3" implies a version line. Upgrades ship as new versions (Anton 3 → Anton 3.1) once evals pass, with a changelog.
 7. **Tiers and cost.** Expensive profiles (Sylis, Anton 3) are gated and metered so model cost stays under ~25% of plan price (product doc target).
@@ -258,7 +263,7 @@ Nine phases plus a parallel site track, in order (from the Product Development P
 | **0. Groundwork** | Sign in at a fictional firm, see the app shell and run one AI call. Find it in the AI work log with its cost | M |
 | **M1. Clients and matters (HubSpot)** | Work a 150-client firm in a HubSpot-style index, record and board: save and share a filtered view, import a CSV that catches its duplicates, and log a call from rough notes | XL |
 | **M2. Calendar (Google Calendar)** | Open a week grid that looks like Google Calendar, even for a new firm; create, drag and resize events by mouse and keyboard; turn a scheduling order into approved deadlines | L |
-| **M3. Messages (Slack)** | Chat in real time in a matter's channel from two browsers, reply in threads, and ask @Specter to summarize a 30-reply thread | L |
+| **M3. Messages (Slack)** | Chat in real time in a matter's channel from two browsers, reply in threads, and ask @Spector to summarize a 30-reply thread | L |
 | **M4. Docs (Google Docs)** | Start a contract from a template or with Draft with AI, comment and suggest, accept the changes, and restore a named version | XL |
 | **M5. Invoicing (Stripe)** | Log a week of work on a matter, turn it into an invoice its attorney approves, send it, and take a test payment on the pay page | XL |
 | **1. Firm setup, access and documents** | Set up a firm with its brand kit, invite a team, create clients and matters, and search 20 uploaded documents. A walled colleague sees nothing, not even in search | L |
@@ -267,12 +272,12 @@ Nine phases plus a parallel site track, in order (from the Product Development P
 | **4. Docs and templates** | Two browsers co-edit a contract, and the redlined file opens in Word with the same tracked changes. A firm's Word letter becomes a template with merge fields | XL |
 | **5. Agents and review tables** | Start a research memo and walk away; it finishes with every citation verified. Build a 50-document review table and export it to Excel | L |
 | **6. Agreements, invoicing and calendar** | Bulk-send fee agreements with reminders; turn a week of logged work into an approved invoice and take a test payment (built in M5; this phase deepens it); see every matter deadline on the firm calendar | XL |
-| **7. Meetings and messages** | Record a test consultation after consent and get notes, tasks and a time entry on the matter; discuss it in the matter's channel and ask @Specter for a summary | L |
+| **7. Meetings and messages** | Record a test consultation after consent and get notes, tasks and a time entry on the matter; discuss it in the matter's channel and ask @Spector for a summary | L |
 | **8. Word and Outlook add-ins** | In Word, verify a brief's citations and apply an AI edit as a tracked change | M |
 | **S. Site and SEO engine** (alongside 1 to 3) | Browse the site and all 188 page shells locally, with Lighthouse SEO at 100 | L |
-| **Go-live** (when the owner decides) | Specter runs on the internet for a pilot firm: hosted Supabase, Vercel, a production AI account with zero data retention, a security review, real connectors and payments | M |
+| **Go-live** (when the owner decides) | Spector runs on the internet for a pilot firm: hosted Supabase, Vercel, a production AI account with zero data retention, a security review, real connectors and payments | M |
 
-M1 to M5 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Specter writes is marked unchecked.
+M1 to M5 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Spector writes is marked unchecked.
 
 **Done, for every phase:** the acceptance list passes in a demo; unit, database, integration and end-to-end tests are green; AI evaluations meet their targets with results saved; no known security issue is open and walls are tested; the owner approves before the next phase starts.
 
@@ -282,10 +287,35 @@ Plan and acceptance list: [phases/phase-0-groundwork.md](phases/phase-0-groundwo
 Built earlier and carried forward: the monorepo and CI, the foundation schema with RLS, the Brain core and the cite-check engine (the earlier plan's Phase 1, PR #4), the verify service and the eval runner. Phase 2 puts the cite-check engine in front of people as Verify.
 
 ### Brain improvement runs ("environment tests")
-Specter does not fine-tune a model. The Brain improves by **eval-driven iteration**: change one thing (a prompt, a role's model or effort, a pipeline rule), re-run the evals, keep it only if the scores go up and no gate regresses.
+Spector does not fine-tune a model. The Brain improves by **eval-driven iteration**: change one thing (a prompt, a role's model or effort, a pipeline rule), re-run the evals, keep it only if the scores go up and no gate regresses.
 - **When:** once Verify runs end to end on reviewed benchmark cases (Phase 2). Running earlier optimizes against unreviewed labels, which teaches the Brain the wrong lessons.
 - **Where:** a separate git worktree / branch per experiment, so experiments never touch `main`. Results are written to `packages/evals/reports/`.
 - **Rules:** a held-out test split is scored every round but never tuned on. A change ships only through a normal PR with its eval report attached.
+
+### Phase 1: Brain core + Cite Check engine (weeks 1–4)
+- Brain core: Router, Evidence Ledger, Composer bound to passage IDs, Verifier (code + second-family auditor + tie-breaker), Calibrator, Constitution v1, RunEvents.
+- Cite Check: extraction → lookup → six checks → badge, Federal Deep coverage + nationwide Basic.
+- Evals v1: fabricated, real, misquote, wrong metadata, unsupported (provisional), overruled. Behavior evals (false premise, pushback, unanswerable, Learn-mode leakage) move to Phase 3 with Q&A.
+- Internal test page only.
+**Gate:** every Phase 1 row in §3.7 met.
+
+### Phase 2: Free public checker (weeks 5–8)
+Paste/upload → live verification panel → report. No storage by default, share links opt-in, BotID, rate limits, metering. Optional sign-up to save.
+**Gate:** 50 weekly users by Jan 31.
+
+### Phase 3: Workspace
+Chat shell, Spector model picker (Auto / Lyxe / Fyse / Sylis / Anton 3), Vault + @-mentions, Planner + Researcher + Opposing counsel (full Deep pipeline), Learn/Work toggle, canvas with tracked-change suggestions. Behavior evals (unanswerable, false premise, pushback stability, Learn-mode leakage) run here, with Q&A.
+
+### Phase 4: Students
+Auto Case Prep, living outline, flashcards, syllabus → reading tracker, Practice Coach (text cold-calls, IRAC grading, hypos).
+
+### Phase 5: Lawyers
+Research & Drafting with firm style, Verify Before Filing (full report + certification), templates/clauses + approval gate, Review Table (Matter Intelligence), Word add-in, Clio sync.
+
+### Later
+Voice, Outlook, argument maps / citation graph view, deck export, e-signature integration, Spector API, Agent mode.
+
+With billing: plans sold as checks per month, applied automatically from Stripe, and a usage screen that shows usage only (no dollars). See [docs/superpowers/specs/2026-12-07-plan-usage-design.md](superpowers/specs/2026-12-07-plan-usage-design.md).
 
 ---
 

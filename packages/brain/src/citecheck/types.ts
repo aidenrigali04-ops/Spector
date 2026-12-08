@@ -1,5 +1,5 @@
-import type { AuthorityKind } from "@specter/core";
-import type { OpinionPage } from "@specter/sources";
+import type { AuthorityKind } from "@spector/core";
+import type { OpinionPage } from "@spector/sources";
 
 export interface Span {
   start: number;
@@ -43,9 +43,19 @@ export interface FoundCitation {
   reporter?: string;
   page?: string;
   pinCite?: string;
+  /** The name shown for the case (the extractor's, repaired by `caseNameBefore`). Display only. */
   caseName?: string;
+  /**
+   * The text since the previous citation ended, up to this citation, bounded; what the metadata check reads
+   * the brief's case name from (`anchoredNameMatch`). Absent when not read from a document.
+   */
+  nameContext?: string;
+  /** The extractor's own name for the case ("plaintiff v. defendant"), for a citation with no "v." before it. */
+  extractorName?: string;
   year?: string;
   court?: string;
+  /** The court as written in the citation's own parenthetical ("D. Minn."), when no court id is known for it. */
+  courtText?: string;
   /** The sentence the citation supports, or null when none could be found. */
   proposition: string | null;
   /** The last quotation inside the proposition, or null. */

@@ -10,5 +10,7 @@ export * from "./calibrate";
 export * from "./events";
 export * from "./prompt";
 export * from "./providers";
-export * from "./gateway";
+export * from "./spend";
 export * from "./citecheck";
+export * from "./conversation";
+export * from "./worklog";

@@ -1,11 +1,11 @@
 "use client";
 
-import { DEFAULT_DUE, dueChoices, dueWhen, reminderFor, REMINDERS, zonedParts, zonedTime, type DueKey, type Reminder } from "@specter/core";
+import { DEFAULT_DUE, dueChoices, dueWhen, reminderFor, REMINDERS, zonedParts, zonedTime, type DueKey, type Reminder } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, MoreHorizontal } from "lucide-react";
 import { Checkbox as RadixCheckbox, DropdownMenu } from "radix-ui";
 import { createContext, useContext, useId, useRef, useState } from "react";
-import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput } from "@/app/(app)/clients/task-actions";
+import { createTask, deleteTask, editTask, restoreTask, setTaskDone, type TaskField, type TaskInput } from "@/app/(paper)/(app)/clients/task-actions";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, DialogClose, Field, floating, Input, menuItem, menuItemDanger, menuSeparator, Select, Sheet, Textarea, Tip } from "../ui";
@@ -320,7 +320,7 @@ function TaskForm({
       else if (result.field) show({ [result.field]: result.message });
       else setFailed(result.message);
     } catch {
-      setFailed("Couldn't reach Specter. Check your connection and try again.");
+      setFailed("Couldn't reach Spector. Check your connection and try again.");
     } finally {
       busy.current = false;
       onSaving(false);

@@ -1,4 +1,4 @@
-import { CHECK_KINDS, CHECK_LABELS, wordDiff, type CheckOutcome, type CitationView } from "@specter/core";
+import { CHECK_KINDS, CHECK_LABELS, wordDiff, type CheckOutcome, type CitationView } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, CircleDashed, CircleHelp, Minus, TriangleAlert, X, type LucideIcon } from "lucide-react";
 

@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
  *
  * They start their own dev server on port 3100, beside yours on 3000, with its own build folder so
  * the two don't collide. The server signs people in the real way, email code then authenticator,
- * even when your .env.local turns on SPECTER_DEV_SIGN_IN_AS.
+ * even when your .env.local turns on SPECTOR_DEV_SIGN_IN_AS.
  */
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -35,10 +35,10 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 180_000,
     env: {
-      SPECTER_NEXT_DIST_DIR: ".next-e2e",
+      SPECTOR_NEXT_DIST_DIR: ".next-e2e",
       // Next doesn't override a variable that's already set, even to nothing: this keeps the
       // development sign-in shortcut off here.
-      SPECTER_DEV_SIGN_IN_AS: "",
+      SPECTOR_DEV_SIGN_IN_AS: "",
     },
   },
 });

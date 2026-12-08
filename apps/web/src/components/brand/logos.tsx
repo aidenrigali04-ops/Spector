@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import { useId } from "react";
 
 /*
- * The Specter logo family.
+ * The Spector logo family.
  *
  * Every product has its own logo, treated as a mark rather than an icon (the way a suite of
  * office apps gives each app a logo). The family rules:
@@ -77,27 +77,27 @@ function Frame({ size = 20, className, title, children }: LogoProps & { children
   );
 }
 
-/** Specter's own mark: a watchful eye in the brand blue. Calm and alert, never a cartoon ghost. */
-export function SpecterMark({ size = 24, className, title }: LogoProps) {
+/** Spector's own mark: the firm's hexagon logo (public/brand/spector-logo.png), the same file the chat screens use. */
+export function SpectorMark({ size = 24, className, title }: LogoProps) {
   return (
-    <Frame size={size} className={className} title={title}>
-      <rect width="24" height="24" rx="4.5" fill={BASE} />
-      <path
-        d="M4.5 12C6.9 8.1 9.3 6.5 12 6.5s5.1 1.6 7.5 5.5c-2.4 3.9-4.8 5.5-7.5 5.5S6.9 15.9 4.5 12Z"
-        fill={WHITE}
-      />
-      <circle cx="12" cy="12" r="3.1" fill={DEEP} />
-      <circle cx="13.15" cy="10.85" r="0.95" fill={WHITE} />
-    </Frame>
+    // eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed.
+    <img
+      src="/brand/spector-logo.png"
+      width={size}
+      height={size}
+      alt={title ?? ""}
+      aria-hidden={title ? undefined : true}
+      className={clsx("shrink-0", className)}
+    />
   );
 }
 
 /** The mark with the name set beside it, for the rail, sign-in and emails. */
-export function SpecterWordmark({ size = 22, className }: { size?: number; className?: string }) {
+export function SpectorWordmark({ size = 22, className }: { size?: number; className?: string }) {
   return (
     <span className={clsx("inline-flex items-center gap-2", className)}>
-      <SpecterMark size={size} />
-      <span className="text-[15px] leading-none font-semibold tracking-[-0.02em] text-ink">Specter</span>
+      <SpectorMark size={size} />
+      <span className="text-[15px] leading-none font-semibold tracking-[-0.02em] text-ink">Spector</span>
     </span>
   );
 }

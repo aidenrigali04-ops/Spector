@@ -15,12 +15,12 @@ Run it yourself:
 ```bash
 pnpm db:start && pnpm db:reset && pnpm db:seed   # local stack, then Hale & Ortiz LLP
 pnpm dev                                         # http://localhost:3000
-pnpm --filter @specter/web e2e                   # the acceptance flow in a real browser
+pnpm --filter @spector/web e2e                   # the acceptance flow in a real browser
 ```
 
-Sign in as `rachel.lee@haleortiz.example` (or anyone at `haleortiz.example` the seed prints). The email code lands in Mailpit at http://127.0.0.1:54324. `SPECTER_DEV_SIGN_IN_AS` in `apps/web/.env.local` skips signing in while you work; the end-to-end tests always sign in the real way.
+Sign in as `rachel.lee@haleortiz.example` (or anyone at `haleortiz.example` the seed prints). The email code lands in Mailpit at http://127.0.0.1:54324. `SPECTOR_DEV_SIGN_IN_AS` in `apps/web/.env.local` skips signing in while you work; the end-to-end tests always sign in the real way.
 
-## What already exists (from the Specter repo)
+## What already exists (from the Spector repo)
 
 | Part | State before Phase 0 |
 |---|---|
@@ -28,7 +28,7 @@ Sign in as `rachel.lee@haleortiz.example` (or anyone at `haleortiz.example` the 
 | Database | Foundation schema with RLS on every table, 17 tests in PGlite |
 | Brain | Anthropic provider, citation-check pipeline, run events, guards (202 tests) |
 | Verify service | Python: citation extraction, quote matching, document text |
-| Web | The Specter UI shell on sample data (chat, composer, preview, palette) |
+| Web | The Spector UI shell on sample data (chat, composer, preview, palette) |
 
 ## Tasks
 
@@ -58,7 +58,7 @@ Sign in as `rachel.lee@haleortiz.example` (or anyone at `haleortiz.example` the 
 ### E. Audit log and AI work log
 1. `audit_events`: append-only, written by the database on sensitive changes and by the app on sign-ins and AI runs. Nobody can edit or delete a row.
 2. `ai_runs`: every AI call with feature, model, effort, tokens, cost, latency, status, and whether it ran live or replayed a recording.
-3. The AI gateway in `@specter/brain`: one entry point that checks the caller, calls Claude through the Anthropic provider (or replays a recording when no API key is set), prices the run, and records it.
+3. The AI gateway in `@spector/brain`: one entry point that checks the caller, calls Claude through the Anthropic provider (or replays a recording when no API key is set), prices the run, and records it.
 4. One AI call from the app ("Run a test call") that lands in the work log with its cost.
 
 ### F. Seed data and the synthetic mailbox

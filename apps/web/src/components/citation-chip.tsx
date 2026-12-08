@@ -1,6 +1,6 @@
 "use client";
 
-import type { CitationView } from "@specter/core";
+import type { CitationView } from "@spector/core";
 import { clsx } from "clsx";
 import { CircleDashed, PanelRight } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -20,7 +20,13 @@ export function shortCite(raw: string): string {
  * Inline citation with its trust status (UI-PLAN.md §6). Hover or focus shows the six checks;
  * tap works the same on touch. "Open in panel" shows the source passage in the live panel.
  */
-export function CitationChip({ citation, onOpen }: { citation: CitationView; onOpen?: (id: string) => void }) {
+export function CitationChip({
+  citation,
+  onOpen,
+}: {
+  citation: CitationView;
+  onOpen?: (id: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const ui = citation.badge ? BADGE_UI[citation.badge] : null;
@@ -60,7 +66,7 @@ export function CitationChip({ citation, onOpen }: { citation: CitationView; onO
           collisionPadding={16}
           onPointerEnter={hoverOpen}
           onPointerLeave={hoverClose}
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-xl border border-border bg-surface p-4 text-text shadow-lg data-[state=open]:animate-[fade-in_150ms_ease-out]"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-xl border border-line bg-surface p-4 text-text shadow-lg data-[state=open]:animate-[fade-in_150ms_ease-out]"
         >
           <div className="mb-3 flex items-start justify-between gap-3">
             <p className="font-serif text-[15px] leading-snug">{citation.rawText}</p>

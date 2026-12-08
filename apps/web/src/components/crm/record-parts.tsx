@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarDate, dueLabel, type ClientStatus } from "@specter/core";
+import { calendarDate, dueLabel, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, Copy, Globe, Mail, Phone, type LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -67,14 +67,14 @@ export function PersonValue({ name, empty }: { name: string | null; empty?: stri
   );
 }
 
-/** Whether Specter may read the client's files, and what that means. */
+/** Whether Spector may read the client's files, and what that means. */
 export function Consent({ value }: { value: boolean | null }) {
   const [word, tone, meaning] =
     value === true
-      ? ["Allowed", "text-ok", "Specter may read this client's files."]
+      ? ["Allowed", "text-ok", "Spector may read this client's files."]
       : value === false
-        ? ["Declined", "text-warn", "Specter won't read this client's files."]
-        : ["Not on file", "text-warn", "Specter won't read this client's files until consent is on file."];
+        ? ["Declined", "text-warn", "Spector won't read this client's files."]
+        : ["Not on file", "text-warn", "Spector won't read this client's files until consent is on file."];
   // One block, so a row that lays its value out in a line can't set the word beside its meaning.
   return (
     <span className="block min-w-0">

@@ -8,7 +8,7 @@ import { CHECK_KINDS, type CheckKind, type CheckOutcome, type CheckResult } from
  * - verified:        green — every check passed. Copy: "Verified · no negative treatment found (as of DATE)"
  * - caution:         amber — verified but limited, negative treatment, or uncertain
  * - unverified:      red   — could not verify, or a check failed
- * - out_of_coverage: grey  — outside Specter's verified coverage; NOT a claim that the case is fake
+ * - out_of_coverage: grey  — outside Spector's verified coverage; NOT a claim that the case is fake
  */
 export const Badge = z.enum(["verified", "caution", "unverified", "out_of_coverage"]);
 export type Badge = z.infer<typeof Badge>;
@@ -109,4 +109,28 @@ export function decideBadge(results: readonly CheckResult[]): BadgeDecision {
 
 function label(kind: CheckKind): string {
   return kind.replace(/_/g, " ");
+}
+
+/**
+ * The five words a citation's status is shown as, the same on every surface (never by colour alone).
+ * A run that did not finish says "Not finished"; that is a run state, not a citation status.
+ */
+export const STATUS_WORDS = ["Verified", "Needs review", "Not found", "Mismatch", "Unchecked"] as const;
+export type StatusWord = (typeof STATUS_WORDS)[number];
+
+/**
+ * verified → Verified; caution → Needs review; out_of_coverage → Unchecked.
+ * unverified → Not found when the existence check is among the deciding checks, else Mismatch.
+ */
+export function statusWord(badge: Badge, decidingChecks: readonly CheckKind[]): StatusWord {
+  switch (badge) {
+    case "verified":
+      return "Verified";
+    case "caution":
+      return "Needs review";
+    case "out_of_coverage":
+      return "Unchecked";
+    case "unverified":
+      return decidingChecks.includes("existence") ? "Not found" : "Mismatch";
+  }
 }

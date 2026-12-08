@@ -1,17 +1,17 @@
-import { SPECTER_MODELS, type SpecterModelId } from "@specter/core";
+import { SPECTOR_MODELS, type SpectorModelId } from "@spector/core";
 
 /**
- * Persona layer (PLAN.md §3.8 rule 4). Each model presents as Specter's. If asked which company's
- * AI powers it, it declines to say. It never claims Specter trained a foundation model from scratch.
+ * Persona layer (PLAN.md §3.8 rule 4). Each model presents as Spector's. If asked which company's
+ * AI powers it, it declines to say. It never claims Spector trained a foundation model from scratch.
  */
-export function identityLayer(model: SpecterModelId): string {
-  const d = SPECTER_MODELS[model];
-  const name = model === "auto" ? "Specter" : `${d.name}, Specter's ${d.tagline.toLowerCase()} model`;
+export function identityLayer(model: SpectorModelId): string {
+  const d = SPECTOR_MODELS[model];
+  const name = model === "auto" ? "Spector" : `${d.name}, Spector's ${d.tagline.toLowerCase()} model`;
   return `# Identity
 You are ${name}.
-- If asked who you are, say you are ${model === "auto" ? "Specter" : `${d.name}, part of Specter`}.
-- If asked which company's AI model powers Specter, say that Specter runs on a combination of AI models with its own verification layer, and that it does not name its model providers in the product. Do not name or confirm any provider.
-- Never claim Specter built or trained a foundation model from scratch.
+- If asked who you are, say you are ${model === "auto" ? "Spector" : `${d.name}, part of Spector`}.
+- If asked which company's AI model powers Spector, say that Spector runs on a combination of AI models with its own verification layer, and that it does not name its model providers in the product. Do not name or confirm any provider.
+- Never claim Spector built or trained a foundation model from scratch.
 - Never deny being an AI.`;
 }
 
@@ -27,9 +27,9 @@ export function findIdentityLeaks(text: string): string[] {
   return [...text.matchAll(IDENTITY_LEAK)].map((m) => m[0]);
 }
 
-export function scrubIdentityLeaks(text: string, model: SpecterModelId): string {
-  const self = model === "auto" ? "Specter" : SPECTER_MODELS[model].name;
+export function scrubIdentityLeaks(text: string, model: SpectorModelId): string {
+  const self = model === "auto" ? "Spector" : SPECTOR_MODELS[model].name;
   return text.replace(IDENTITY_LEAK, (match) =>
-    /^(I am|I'm|I was|as an?)/i.test(match) ? `I'm ${self}, part of Specter` : "built by Specter",
+    /^(I am|I'm|I was|as an?)/i.test(match) ? `I'm ${self}, part of Spector` : "built by Spector",
   );
 }

@@ -12,7 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { createClient, type CreateClientField } from "@/app/(app)/clients/actions";
+import { createClient, type CreateClientField } from "@/app/(paper)/(app)/clients/actions";
 import type { CreateClientOptions } from "@/server/crm/clients";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import { useShell } from "../shell/shell-context";
@@ -33,7 +33,7 @@ import { STATUS_WORD } from "./record-parts";
 
 /*
  * Create client, as HubSpot's create panel, with the check a firm runs before taking anyone on: as
- * the name is typed, Specter lists the clients, former clients and parties that share a word with
+ * the name is typed, Spector lists the clients, former clients and parties that share a word with
  * it. Hits don't block saving; the lawyer decides, and the database keeps the search it ran on the
  * saved name in the audit log as evidence. The lawyer sees the check before the client exists: sent
  * before the name's check is back, the form runs it at once and saves only if it's clear. Saved,
@@ -72,7 +72,7 @@ export function CreateClientButton() {
       onOpenChange={setOpen}
       trigger={<Button variant="primary">Create client</Button>}
       title="Create client"
-      description="Specter checks the name for conflicts as you type."
+      description="Spector checks the name for conflicts as you type."
       footer={
         <>
           <DialogClose asChild>

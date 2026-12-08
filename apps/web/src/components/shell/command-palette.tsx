@@ -1,12 +1,11 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Briefcase, Building2, CornerDownLeft, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CornerDownLeft, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { useMemo, useRef, useState } from "react";
 import { MODULES } from "@/lib/modules";
-import { CHATS, CLIENTS, MATTERS, clientById } from "@/lib/sample-data";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
 import { useShell } from "./shell-context";
@@ -23,7 +22,13 @@ interface Command {
 }
 
 /** ⌘K: one box to find a chat, a client or a matter, start a task, or go anywhere. */
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function CommandPalette({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -32,7 +37,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
           aria-describedby={undefined}
           className="fixed top-[14vh] left-1/2 z-[var(--z-palette)] flex max-h-[min(520px,72vh)] w-[min(600px,calc(100vw-24px))] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-card shadow-modal animate-rise outline-none"
         >
-          <Dialog.Title className="sr-only">Search Specter</Dialog.Title>
+          <Dialog.Title className="sr-only">Search Spector</Dialog.Title>
           {/* Mounted only while open, so every visit starts with an empty box. */}
           {open ? <PaletteBody close={() => onOpenChange(false)} /> : null}
         </Dialog.Content>
@@ -43,41 +48,50 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 
 function PaletteBody({ close }: { close: () => void }) {
   const router = useRouter();
-  const { startChat, openRecord } = useShell();
+  const { startChat } = useShell();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
   const commands = useMemo<Command[]>(
     () => [
-      { id: "new", group: "Actions", label: "New chat", art: <SquarePen />, shortcut: "⌘⇧O", run: () => startChat() },
-      { id: "draft", group: "Actions", label: "Draft a document", art: <PenLine />, run: () => startChat("Draft ") },
-      { id: "cite", group: "Actions", label: "Check the citations in a brief", art: <Scale />, run: () => startChat("Check the citations in ") },
-      ...CHATS.map<Command>((c) => ({ id: `chat-${c.id}`, group: "Chats", label: c.railTitle, art: <MessageSquare />, run: () => router.push(`/c/${c.id}`) })),
-      ...CLIENTS.map<Command>((c) => ({
-        id: `client-${c.id}`,
-        group: "Clients",
-        label: c.name,
-        detail: c.contact.name,
-        art: <Building2 />,
-        run: () => openRecord({ kind: "client", id: c.id, label: c.name }),
+      {
+        id: "new",
+        group: "Actions",
+        label: "New chat",
+        art: <SquarePen />,
+        shortcut: "⌘⇧O",
+        run: () => startChat(),
+      },
+      {
+        id: "draft",
+        group: "Actions",
+        label: "Draft a document",
+        art: <PenLine />,
+        run: () => startChat("Draft "),
+      },
+      {
+        id: "cite",
+        group: "Actions",
+        label: "Check the citations in a brief",
+        art: <Scale />,
+        run: () => startChat("Check the citations in "),
+      },
+      ...MODULES.map<Command>((m) => ({
+        id: `go-${m.slug}`,
+        group: "Go to",
+        label: m.label,
+        art: <ProductLogo product={m.product} size={18} />,
+        run: () => router.push(`/${m.slug}`),
       })),
-      ...MATTERS.map<Command>((m) => ({
-        id: `matter-${m.id}`,
-        group: "Matters",
-        label: m.title,
-        detail: clientById(m.clientId)?.name,
-        art: <Briefcase />,
-        run: () => openRecord({ kind: "matter", id: m.id, label: m.title }),
-      })),
-      ...MODULES.map<Command>((m) => ({ id: `go-${m.slug}`, group: "Go to", label: m.label, art: <ProductLogo product={m.product} size={18} />, run: () => router.push(`/${m.slug}`) })),
     ],
-    [openRecord, router, startChat],
+    [router, startChat],
   );
 
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
+    if (!words.length)
+      return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
     return commands.filter((c) => {
       const hay = `${c.label} ${c.detail ?? ""} ${c.group}`.toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -126,7 +140,7 @@ function PaletteBody({ close }: { close: () => void }) {
               e.preventDefault();
               if (results.length) run(results[index]);
               else if (query.trim()) {
-                // Nothing to open, so treat it as a question for Specter.
+                // Nothing to open, so treat it as a question for Spector.
                 close();
                 startChat(query.trim());
               }
@@ -137,17 +151,26 @@ function PaletteBody({ close }: { close: () => void }) {
         <Kbd>Esc</Kbd>
       </div>
 
-      <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-1.5">
+      <div
+        ref={listRef}
+        id="palette-list"
+        role="listbox"
+        aria-label="Results"
+        className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-1.5"
+      >
         {results.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted">
-            Nothing matches. Press <Kbd className="bg-surface">Enter</Kbd> to ask Specter in a new chat.
+            Nothing matches. Press <Kbd className="bg-surface">Enter</Kbd> to ask Spector in a new
+            chat.
           </p>
         ) : (
           results.map((c, i) => {
             const header = i === 0 || results[i - 1]!.group !== c.group ? c.group : null;
             return (
               <div key={c.id}>
-                {header ? <div className="px-2.5 pt-3 pb-1 text-xs font-medium text-muted">{header}</div> : null}
+                {header ? (
+                  <div className="px-2.5 pt-3 pb-1 text-xs font-medium text-muted">{header}</div>
+                ) : null}
                 <div
                   id={`palette-${c.id}`}
                   role="option"
@@ -160,21 +183,29 @@ function PaletteBody({ close }: { close: () => void }) {
                     i === index && "bg-surface",
                   )}
                 >
-                  <span aria-hidden className="flex size-[18px] shrink-0 items-center justify-center text-icon [&>svg]:size-4">
+                  <span
+                    aria-hidden
+                    className="flex size-[18px] shrink-0 items-center justify-center text-icon [&>svg]:size-4"
+                  >
                     {c.art}
                   </span>
                   <span className="truncate">{c.label}</span>
                   {c.detail ? <span className="truncate text-muted">{c.detail}</span> : null}
                   <span className="flex-1" />
                   {c.shortcut ? <Kbd>{c.shortcut}</Kbd> : null}
-                  {i === index ? <CornerDownLeft aria-hidden className="size-3.5 shrink-0 text-icon" /> : null}
+                  {i === index ? (
+                    <CornerDownLeft aria-hidden className="size-3.5 shrink-0 text-icon" />
+                  ) : null}
                 </div>
               </div>
             );
           })
         )}
       </div>
-      <div aria-hidden className="flex items-center gap-4 border-t border-line px-3.5 py-2 text-xs text-muted">
+      <div
+        aria-hidden
+        className="flex items-center gap-4 border-t border-line px-3.5 py-2 text-xs text-muted"
+      >
         <span className="flex items-center gap-1.5">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd> to move
@@ -182,7 +213,7 @@ function PaletteBody({ close }: { close: () => void }) {
         <span className="flex items-center gap-1.5">
           <Kbd>↵</Kbd> to open
         </span>
-        <span className="ml-auto">Type a question to ask Specter</span>
+        <span className="ml-auto">Type a question to ask Spector</span>
       </div>
     </>
   );

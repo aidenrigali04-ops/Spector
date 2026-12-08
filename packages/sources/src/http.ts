@@ -5,6 +5,11 @@ export interface SourceDeps {
   fetch: typeof fetch;
   cache: SourceCache;
   courtListenerToken?: string;
+  /**
+   * Remember a CourtListener 429 in `cache` and answer later requests `rate_limited` until its retry time,
+   * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.
+   */
+  rememberRateLimits?: boolean;
   now?: () => Date;
   timeoutMs?: number;
 }

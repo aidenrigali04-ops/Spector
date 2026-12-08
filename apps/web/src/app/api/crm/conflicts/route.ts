@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     return Response.json({ hits: await searchConflicts(q) }, { headers: PRIVATE });
   } catch (err) {
     unstable_rethrow(err);
-    console.error("[specter] The conflict search failed", err);
+    console.error("[spector] The conflict search failed", err);
     return Response.json({ error: "unavailable" }, { status: 500, headers: PRIVATE });
   }
 }

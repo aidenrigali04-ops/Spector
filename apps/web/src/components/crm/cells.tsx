@@ -1,6 +1,6 @@
 "use client";
 
-import { calendarDate, exactTime, relativeTime, type ClientStatus } from "@specter/core";
+import { calendarDate, exactTime, relativeTime, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

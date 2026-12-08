@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { MemoryCache, type SourceDeps } from "@specter/sources";
+import { MemoryCache, type SourceDeps } from "@spector/sources";
 import { describe, expect, it } from "vitest";
 import { lookUpAll, type LookupOutcome } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
@@ -315,6 +315,78 @@ describe("lookUpAll: found", () => {
     const deps = makeDeps({ [LOOKUP_URL]: lookup300, ...cap });
     const out = await lookUpAll(TEXT, [brown()], deps);
     expect(out.c0).toMatchObject({ kind: "found", via: "cap" });
+  });
+});
+
+describe("lookUpAll: a page inside a case (fix 1)", () => {
+  // CourtListener resolves a page inside a case to that case: 347 U.S. 485 answers with Brown, which
+  // starts at 483. CAP lists no case starting at 485, so only CAP's range can say where Brown starts.
+  const INSIDE = TEXT.replace("347 U.S. 483", "347 U.S. 485");
+  const insideLookup = (rewrite?: (clusterCites: Array<Record<string, unknown>>) => void) => {
+    const body = JSON.parse(LOOKUP) as Array<Record<string, unknown>>;
+    const hit = body[0]!;
+    hit.citation = "347 U.S. 485";
+    hit.normalized_citations = ["347 U.S. 485"];
+    if (rewrite) {
+      const cluster = (hit.clusters as Array<{ citations: Array<Record<string, unknown>> }>)[0]!;
+      rewrite(cluster.citations);
+    }
+    return JSON.stringify(body);
+  };
+  const insideCite = () => cite(INSIDE, "347 U.S. 485", { id: "c0", caseName: "Brown v. Board of Education" });
+
+  it("gives the matched case's own first and last page, from CAP's range", async () => {
+    const deps = makeDeps({ [LOOKUP_URL]: insideLookup(), ...cap });
+    const out = await lookUpAll(INSIDE, [insideCite()], deps);
+    expect(out.c0).toMatchObject({
+      kind: "found",
+      via: "courtlistener",
+      case: { sourceId: "cl:105221", firstPage: 483, lastPage: 496 },
+    });
+  });
+
+  it("leaves the pages unknown when CourtListener's case does not list CAP's case's first page", async () => {
+    // A different case answered for 485: nothing ties it to the CAP case that spans 485.
+    const body = insideLookup((cites) => {
+      for (const c of cites) if (c.reporter === "U.S.") c.page = "999";
+    });
+    const deps = makeDeps({ [LOOKUP_URL]: body, ...cap });
+    const out = await lookUpAll(INSIDE, [insideCite()], deps);
+    expect(out.c0).toMatchObject({ kind: "found", via: "courtlistener", case: { firstPage: null, lastPage: null } });
+  });
+
+  it("finds the one case when CourtListener answers with two records of it", async () => {
+    const twice = JSON.parse(insideLookup()) as Array<{ clusters: unknown[] }>;
+    twice[0]!.clusters = [twice[0]!.clusters[0], { ...(twice[0]!.clusters[0] as object), id: 999999 }];
+    const deps = makeDeps({ [LOOKUP_URL]: JSON.stringify(twice), ...cap });
+    const out = await lookUpAll(INSIDE, [insideCite()], deps);
+    expect(out.c0).toMatchObject({ kind: "found", case: { firstPage: 483, lastPage: 496 } });
+  });
+
+  it("stays ambiguous when the records are not all the case CAP says spans the page", async () => {
+    const mixed = JSON.parse(insideLookup()) as Array<{ clusters: Array<{ citations: Array<Record<string, unknown>> }> }>;
+    const other = JSON.parse(JSON.stringify(mixed[0]!.clusters[0]!)) as (typeof mixed)[0]["clusters"][0] & { id: number };
+    other.id = 999999;
+    for (const c of other.citations) if (c.reporter === "U.S.") c.page = "999";
+    mixed[0]!.clusters = [mixed[0]!.clusters[0]!, other];
+    const deps = makeDeps({ [LOOKUP_URL]: JSON.stringify(mixed), ...cap });
+    const out = await lookUpAll(INSIDE, [insideCite()], deps);
+    expect(out.c0).toMatchObject({ kind: "uncertain", reason: "More than one case matches this citation." });
+  });
+
+  it("leaves the pages unknown when two CAP cases span the page, or none does", async () => {
+    const two = JSON.stringify([
+      ...(JSON.parse(CAP_US) as unknown[]),
+      { ...(JSON.parse(CAP_US) as Array<Record<string, unknown>>)[2], id: 1, first_page: "484", last_page: "490", file_name: "0484-01" },
+    ]);
+    const outTwo = await lookUpAll(INSIDE, [insideCite()], makeDeps({ [LOOKUP_URL]: insideLookup(), [CAP_US_347]: two }));
+    expect(outTwo.c0).toMatchObject({ kind: "found", case: { firstPage: null } });
+    const outNone = await lookUpAll(
+      INSIDE,
+      [insideCite()],
+      makeDeps({ [LOOKUP_URL]: insideLookup(), [CAP_US_347]: JSON.stringify([]), [DOCKET_URL]: DOCKET }),
+    );
+    expect(outNone.c0).toMatchObject({ kind: "found", case: { firstPage: null } });
   });
 });
 

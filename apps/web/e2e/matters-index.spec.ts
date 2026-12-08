@@ -34,7 +34,7 @@ test.describe("at a firm with 235 matters, as Rachel Lee", () => {
 
   test("Matters lists the firm's matters, 25 to a page", async ({ page }) => {
     await page.goto("/matters");
-    await expect(page).toHaveTitle("Matters · Specter");
+    await expect(page).toHaveTitle("Matters · Spector");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Matters 235");
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Matters" })).toHaveAttribute("aria-current", "page");
 

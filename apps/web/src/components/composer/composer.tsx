@@ -1,514 +1,560 @@
 "use client";
 
-import { detectJurisdiction } from "@specter/core";
-import { clsx } from "clsx";
 import {
-  ArrowUp,
-  Briefcase,
-  Building2,
-  FileText,
-  LayoutTemplate,
-  Lock,
-  Mail,
-  Mic,
-  ShieldCheck,
-  Slash,
-  TriangleAlert,
-  User,
-  X,
-  type LucideIcon,
-} from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+  Button,
+  Dialog,
+  DialogClose,
+  Menu,
+  MenuContent,
+  MenuRichItem,
+  MenuTrigger,
+  FOCUS_RING,
+} from "@/components/ui";
+import type { CheckInput } from "@/lib/check-session";
+import { cn } from "@/lib/cn";
 import {
-  ACTIONS,
-  clientById,
-  clientOf,
-  mentionables,
-  refDetail,
-  type ContextRef,
-  type ModeId,
-  type RefKind,
-} from "@/lib/sample-data";
+  ANSWERS_NOT_OPEN_COPY,
+  canSend,
+  checkCitationsLabel,
+  composerReducer,
+  initComposer,
+  isLongPaste,
+  NOTHING_TO_SEND_COPY,
+  slashMatches,
+  statusLine,
+  STOP_DESCRIPTION,
+  STOP_LABEL,
+  STOP_KEEP_LABEL,
+  STOP_ONGOING_LABEL,
+  STOP_TITLE,
+  submission,
+  TYPED_TEXT_NOT_SENT_COPY,
+  typedTextNotSent,
+  type ChatAsk,
+  type ComposerState,
+  type SlashCommand,
+  type Submission,
+} from "@/lib/composer-state";
+import { contextLineText } from "@/components/chat/context-line";
 import { usePersistentState } from "@/lib/use-persistent-state";
-import { useShell } from "../shell/shell-context";
-import { Tip } from "../ui";
-import { AddMenu, DEFAULT_OPTIONS, ModeMenu, OptionsMenu, type Options } from "./composer-menus";
+import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
+import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useReducer,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { ContextChips } from "./context-chips";
+import { ModeSelect } from "./mode-select";
+import { optionId, SlashMenu } from "./slash-menu";
 
-export interface ComposerMessage {
-  text: string;
-  refs: ContextRef[];
-  mode: ModeId;
-  options: Options;
+const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
+export const MODE_KEY = "spector:mode";
+export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
+export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
+
+export interface ComposerProps {
+  /** Text to start with: the shell's New chat or a module's "start in chat" hands it over. */
+  initialText?: string;
+  /** Starts a check. Resolves true once the run has started; the composer then clears. */
+  onStart: (input: CheckInput) => Promise<boolean>;
+  /** A start request is in flight: Send waits. */
+  starting: boolean;
+  /** A check is running in this session: Esc offers to stop it. */
+  running: boolean;
+  /** A stop is under way: the stop control reads "Stopping…" and is off until the check ends or the stop fails. */
+  stopping?: boolean;
+  /** Stop the running check on the server (the session's `stop`); called once when the offer is confirmed. */
+  onStop: () => void | Promise<void>;
+  /** The viewer may stop the running check (they ran it). False on a colleague's check: no Stop, and Esc offers nothing. Default true. */
+  canStop?: boolean;
+  /** A new session: show the suggestion row under the composer. */
+  firstRun?: boolean;
+  /** Chat is on (C4): a typed question is answered. Left out: chat is off and nothing changes. */
+  chat?: ComposerChat;
 }
 
-const REF_ICON: Record<RefKind, LucideIcon> = {
-  client: Building2,
-  person: User,
-  matter: Briefcase,
-  file: FileText,
-  email: Mail,
-  template: LayoutTemplate,
-  action: Slash,
-};
-
-const GROUP_LABEL: Record<RefKind, string> = {
-  client: "Clients",
-  person: "People",
-  matter: "Matters",
-  file: "Files",
-  email: "Files",
-  template: "Files",
-  action: "Actions",
-};
-
-type Trigger = { kind: "mention" | "slash"; query: string; start: number };
-type Option = { ref: ContextRef; detail: string; disabled?: string };
-
-/** Text before the caret that opens a menu: "@acm" or "/dra", at the start or after a space. */
-function findTrigger(text: string, caret: number): Trigger | null {
-  const before = text.slice(0, caret);
-  const m = /(^|\s)([@/])([^@/\n]{0,32})$/.exec(before);
-  if (!m) return null;
-  return { kind: m[2] === "@" ? "mention" : "slash", query: m[3] ?? "", start: before.length - (m[3]?.length ?? 0) - 1 };
+export interface ComposerChat {
+  /** Sends a question. Resolves true once it is on its way; the input then clears. */
+  onAsk: (ask: ChatAsk) => Promise<boolean>;
+  /** The check on screen's document, sent with a question when nothing is attached. */
+  currentDocument?: { name: string; text: string } | null;
+  /** The chat's matter, shown as a chip; `locked` once the chat has a message. */
+  matter?: { id: string; name: string; locked: boolean } | null;
+  /** A document to start with (handed over from a check, or kept from the chat's last question). */
+  initialDocument?: { name: string; text: string } | null;
+  /** Filed checks the matter's answers read. */
+  filedChecks?: number;
+  /**
+   * Inside a chat: the status line under the composer says what the next answer reads ("Reads brief.pdf ·
+   * Quick") instead of "In context: …". Left out on the first screen. Nothing is added inside the form.
+   */
+  reads?: boolean;
+  /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
+  remember?: boolean;
 }
 
-function matches(label: string, query: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const l = label.toLowerCase();
-  return l.includes(q) || l.split(/\s+/).some((w) => w.startsWith(q));
+/** The first state with the chat's matter and starting document as chips. */
+function initWithChat(
+  storedMode: string,
+  chat: ComposerChat | undefined,
+  initialText = "",
+): ComposerState {
+  let state = initComposer(storedMode);
+  if (initialText) state = { ...state, input: initialText };
+  if (chat?.remember) state = { ...state, remember: true };
+  if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
+  if (chat?.initialDocument)
+    state = {
+      ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }),
+      announcement: null,
+    };
+  return state;
 }
-
-interface SpeechRecognitionLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: ((e: { error: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-type SpeechCtor = new () => SpeechRecognitionLike;
 
 /**
- * The composer: where every capability starts. It stays calm by showing only what's in play.
- *
- *  - Chips above the text are the context: clients, matters and files. Click one to see it in
- *    the preview. Backspace in an empty box removes the last one.
- *  - @ adds a client, matter or file. / picks a task, which also sets the mode it needs.
- *  - The footer holds what applies to the answer: the mode, and the options pill
- *    (jurisdiction, sources, citations, depth). Jurisdiction follows what you write
- *    ("under New York law") until you pick one yourself.
- *  - Under the box, one status line answers "is this safe to ask?" for the client in play.
- *  - Enter sends, Shift+Enter starts a new line. Drafts are kept per chat.
+ * The composer: the one input that is the front door to everything. It holds the typed message, the
+ * context chips (one file or one pasted brief), the mode and the slash menu (`composerReducer`).
+ * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
  */
 export function Composer({
-  draftKey,
-  initialRefs = [],
-  seed,
-  placement,
-  onSubmit,
-  autoFocus,
-}: {
-  draftKey: string;
-  initialRefs?: ContextRef[];
-  /** Text to start with, from a "start in chat" action. Replaces any saved draft. */
-  seed?: string;
-  placement: "home" | "thread";
-  onSubmit: (message: ComposerMessage) => void;
-  autoFocus?: boolean;
-}) {
-  const { openRecord, notify } = useShell();
-  const [text, setText] = usePersistentState(`specter:draft:${draftKey}`, "");
-  const [refs, setRefs] = useState<ContextRef[]>(initialRefs);
-  const [mode, setMode] = useState<ModeId>("ask");
-  const [options, setOptions] = useState<Options>(DEFAULT_OPTIONS);
-  const [trigger, setTrigger] = useState<Trigger | null>(null);
-  const [active, setActive] = useState(0);
-  const [listening, setListening] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
+  onStart,
+  starting,
+  running,
+  stopping = false,
+  onStop,
+  canStop = true,
+  firstRun = false,
+  chat,
+  initialText,
+}: ComposerProps) {
+  const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
+  // Start in the remembered mode (the default while hydrating, then the effect below catches up).
+  const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) =>
+    initWithChat(mode, chat, initialText),
+  );
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  const id = useId();
+  const listboxId = `${id}-actions`;
+  const reasonId = `${id}-reason`;
+  const statusId = `${id}-status`;
 
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const speech = useRef<SpeechRecognitionLike | null>(null);
-
-  // A seed (from "Draft a document" and the like) replaces the saved draft once, on arrival.
+  // During hydration the stored mode arrives one render late (the server renders the default).
   useEffect(() => {
-    if (seed === undefined) return;
-    setText(seed);
-    const el = inputRef.current;
-    if (el) {
-      el.focus();
-      el.setSelectionRange(seed.length, seed.length);
-      setTrigger(findTrigger(seed, seed.length));
-    }
-    // Only when a new seed arrives; the composer remounts for each one.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    const parsed = RunMode.safeParse(storedMode);
+    if (parsed.success) dispatch({ type: "mode", mode: parsed.data });
+  }, [storedMode]);
 
-  useEffect(() => () => speech.current?.stop(), []);
+  const matches = slashMatches(state.input, state);
+  const menuOpen = state.menu.open && matches.length > 0;
+  const active = matches[Math.min(state.menu.active, matches.length - 1)];
+  const sendable = canSend(state) && !starting;
 
-  // Grow with the text, up to about ten lines, then scroll.
-  useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
-  }, [text]);
+  const focusInput = () => textarea.current?.focus();
 
-  const detected = useMemo(() => detectJurisdiction(text), [text]);
-  const effectiveOptions: Options = !options.jurisdictionPinned && detected ? { ...options, jurisdiction: detected } : options;
-
-  const menu: Option[] = useMemo(() => {
-    if (!trigger) return [];
-    if (trigger.kind === "slash") {
-      return ACTIONS.filter((a) => matches(a.label, trigger.query)).map((a) => ({
-        ref: { kind: "action", id: a.id, label: a.label },
-        detail: a.hint,
-      }));
-    }
-    return mentionables()
-      .filter((r) => matches(r.label, trigger.query) && !refs.some((x) => x.kind === r.kind && x.id === r.id))
-      .slice(0, 8)
-      .map((r) => ({
-        ref: r,
-        detail: refDetail(r),
-        disabled: r.kind === "client" && clientById(r.id)?.walled ? "Screened" : undefined,
-      }));
-  }, [trigger, refs]);
-
-  const menuOpen = trigger !== null && menu.length > 0;
-  const activeIndex = Math.min(active, Math.max(0, menu.length - 1));
-
-  const syncTrigger = (value: string, caret: number) => {
-    const t = findTrigger(value, caret);
-    setTrigger(t);
-    setActive(0);
-  };
-
-  const choose = (option: Option | undefined) => {
-    if (!option || option.disabled || !trigger) return;
-    const el = inputRef.current;
-    const caret = el?.selectionStart ?? text.length;
-    // Remove the "@query" or "/query" the lawyer typed; the chip now carries it.
-    const next = (text.slice(0, trigger.start) + text.slice(caret)).replace(/ {2,}/g, " ");
-    setText(next === " " ? "" : next);
-    if (option.ref.kind === "action") {
-      const action = ACTIONS.find((a) => a.id === option.ref.id);
-      setRefs((r) => [option.ref, ...r.filter((x) => x.kind !== "action")]);
-      if (action) setMode(action.mode);
-    } else {
-      setRefs((r) => [...r, option.ref]);
-    }
-    setTrigger(null);
-    requestAnimationFrame(() => {
-      el?.focus();
-      el?.setSelectionRange(trigger.start, trigger.start);
-    });
-  };
-
-  const removeRef = (ref: ContextRef) => {
-    setRefs((r) => r.filter((x) => !(x.kind === ref.kind && x.id === ref.id)));
-    inputRef.current?.focus();
-  };
-
-  const submit = () => {
-    const value = text.trim();
-    if (!value) return;
-    speech.current?.stop();
-    onSubmit({ text: value, refs, mode, options: effectiveOptions });
-    setText("");
-    setTrigger(null);
-    // The client and matter stay in context for the follow-up; files and tasks were for this message.
-    setRefs((r) => r.filter((x) => x.kind === "client" || x.kind === "matter"));
-  };
-
-  const addFiles = (files: FileList | null) => {
-    if (!files?.length) return;
-    const added = Array.from(files).map<ContextRef>((f) => ({ kind: "file", id: `upload:${f.name}:${f.size}`, label: f.name }));
-    setRefs((r) => [...r, ...added.filter((a) => !r.some((x) => x.id === a.id))]);
-    inputRef.current?.focus();
-  };
-
-  const startMention = () => {
-    const el = inputRef.current;
-    if (!el) return;
-    const caret = el.selectionStart ?? text.length;
-    const needsSpace = caret > 0 && !/\s/.test(text[caret - 1] ?? "");
-    const insert = `${needsSpace ? " " : ""}@`;
-    const next = text.slice(0, caret) + insert + text.slice(caret);
-    setText(next);
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(caret + insert.length, caret + insert.length);
-      syncTrigger(next, caret + insert.length);
-    });
-  };
-
-  const toggleVoice = () => {
-    if (listening) {
-      speech.current?.stop();
+  async function run(sub: Submission) {
+    if (sub.kind === "none") return;
+    if (sub.kind === "question") {
+      dispatch({ type: "asked", text: sub.text, citations: sub.citations });
       return;
     }
-    const w = window as unknown as { SpeechRecognition?: SpeechCtor; webkitSpeechRecognition?: SpeechCtor };
-    const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
-    if (!Ctor) {
-      notify("Voice input isn't available in this browser. Try Chrome or Safari.");
+    if (starting || sending.current) return;
+    if (sub.kind === "ask") {
+      if (!chat) return;
+      sending.current = true;
+      try {
+        if (await chat.onAsk(sub.ask)) dispatch({ type: "askSent" });
+      } finally {
+        sending.current = false;
+      }
       return;
     }
-    const base = text.trimEnd();
-    const rec = new Ctor();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = "en-US";
-    rec.onresult = (e) => {
-      let said = "";
-      for (let i = 0; i < e.results.length; i++) said += e.results[i]![0]!.transcript;
-      setText([base, said.trim()].filter(Boolean).join(" "));
-    };
-    rec.onerror = (e) => {
-      if (e.error === "not-allowed") notify("The microphone is blocked. Allow it in your browser's site settings.");
-    };
-    rec.onend = () => {
-      setListening(false);
-      speech.current = null;
-    };
-    speech.current = rec;
-    rec.start();
-    setListening(true);
-  };
+    sending.current = true;
+    setConfirmStop(false); // an offer left over from a check that ended must not open on the next one
+    try {
+      if (await onStart(sub.input)) dispatch({ type: "sent" });
+    } finally {
+      sending.current = false;
+    }
+  }
 
-  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+  function send() {
+    if (!sendable) return;
+    void run(
+      submission(state, {
+        chatOn: chat !== undefined,
+        currentDocument: chat?.currentDocument ?? null,
+      }),
+    );
+  }
+
+  function pick(command: SlashCommand) {
+    dispatch({ type: "pickCommand" });
+    focusInput();
+    switch (command.id) {
+      case "cite-check":
+        if (state.chips.length > 0) void run(submission({ ...state, input: "" }));
+        else dispatch({ type: "needDocument" });
+        break;
+      case "remember":
+        // What to remember is typed after the command; the menu stays closed once a space follows it.
+        dispatch({ type: "input", value: `${command.name} ` });
+        break;
+    }
+  }
+
+  function addFiles(files: File[]) {
+    if (files.length === 0) return;
+    dispatch({ type: "addFiles", files });
+    focusInput();
+  }
+
+  function onPaste(e: ClipboardEvent<HTMLTextAreaElement>) {
+    const text = e.clipboardData?.getData("text") ?? "";
+    if (!isLongPaste(text)) return;
+    e.preventDefault();
+    dispatch({ type: "paste", text });
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
     if (menuOpen) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        const step = e.key === "ArrowDown" ? 1 : -1;
-        setActive((activeIndex + step + menu.length) % menu.length);
+        dispatch({ type: "menuMove", delta: e.key === "ArrowDown" ? 1 : -1 });
         return;
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      if (enter && active) {
         e.preventDefault();
-        choose(menu[activeIndex]);
+        pick(active);
         return;
       }
       if (e.key === "Escape") {
-        e.preventDefault();
-        setTrigger(null);
+        e.preventDefault(); // closes the menu only, not the run or a panel
+        dispatch({ type: "menuClose" });
         return;
       }
     }
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "ArrowUp" && state.input === "" && state.lastSent) {
       e.preventDefault();
-      submit();
-    } else if (e.key === "Backspace" && text === "" && refs.length) {
-      e.preventDefault();
-      setRefs((r) => r.slice(0, -1));
+      dispatch({ type: "restore" });
+      return;
     }
-  };
+    if (enter) {
+      e.preventDefault();
+      send();
+    }
+  }
 
-  const client = clientOf(refs);
+  // Esc anywhere in the composer, while a check runs (and isn't already stopping), offers to stop it.
+  function onComposerKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (e.key !== "Escape" || e.defaultPrevented || !running || !canStop || stopping) return;
+    // Esc in a menu (portalled, but still bubbling through React) closes that menu only.
+    if (!e.currentTarget.contains(e.target as Node)) return;
+    e.preventDefault();
+    setConfirmStop(true);
+  }
+
+  // The whole window takes dropped files.
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth++;
+      setDragging(true);
+    };
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const over = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault();
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth = 0;
+      setDragging(false);
+      dispatch({ type: "addFiles", files: Array.from(e.dataTransfer?.files ?? []) });
+      textarea.current?.focus();
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, []);
 
   return (
-    <div className={clsx("relative w-full", placement === "home" ? "max-w-[680px]" : "max-w-[var(--thread-w)]")}>
-      {menuOpen ? (
-        <div
-          id="composer-menu"
-          role="listbox"
-          aria-label={trigger.kind === "mention" ? "Add context" : "Tasks"}
-          className="scroll-quiet absolute bottom-full left-0 z-[var(--z-overlay)] mb-2 max-h-80 w-[min(380px,100%)] overflow-y-auto rounded-lg bg-card p-1 shadow-float animate-rise"
-        >
-          {menu.map((o, i) => {
-            const group = GROUP_LABEL[o.ref.kind];
-            const header = i === 0 || GROUP_LABEL[menu[i - 1]!.ref.kind] !== group ? group : null;
-            const Icon = REF_ICON[o.ref.kind];
-            return (
-              <div key={`${o.ref.kind}-${o.ref.id}`}>
-                {header ? <div className="px-2 pt-2.5 pb-1 text-xs font-medium text-muted">{header}</div> : null}
-                <div
-                  id={`composer-option-${i}`}
-                  role="option"
-                  aria-selected={i === activeIndex}
-                  aria-disabled={o.disabled ? true : undefined}
-                  onPointerMove={() => i !== activeIndex && setActive(i)}
-                  // Keep focus in the textarea so the caret doesn't jump.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(o)}
-                  className={clsx(
-                    "flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5",
-                    i === activeIndex && "bg-surface",
-                    o.disabled && "cursor-default opacity-60",
-                  )}
+    <>
+      <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
+        <div className="relative">
+          <SlashMenu
+            id={listboxId}
+            open={menuOpen}
+            commands={matches}
+            active={state.menu.active}
+            onPick={pick}
+          />
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className={cn(
+              // 12px inside on every side; chips, the input text and the control row all start on that edge.
+              // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
+              "flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow]",
+              // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
+              "focus-within:border-ring focus-within:shadow-halo",
+              // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
+              "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
+            )}
+          >
+            <ContextChips
+              chips={state.chips}
+              onRemove={(chipId) => dispatch({ type: "remove", id: chipId })}
+              focusInput={focusInput}
+            />
+            <label htmlFor={`${id}-input`} className="sr-only">
+              Message Spector
+            </label>
+            <textarea
+              ref={textarea}
+              id={`${id}-input`}
+              rows={1}
+              value={state.input}
+              onChange={(e) => dispatch({ type: "input", value: e.target.value })}
+              onPaste={onPaste}
+              onKeyDown={onKeyDown}
+              placeholder={PLACEHOLDER}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-haspopup="listbox"
+              aria-expanded={menuOpen}
+              aria-controls={listboxId}
+              aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
+              aria-describedby={statusId}
+              // A bare field inside the bar: no box of its own, the shell's field text.
+              className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
+            />
+            <div className="flex items-center gap-2">
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Add"
+                    className="size-9 rounded-full text-muted hover:text-ink data-[state=open]:bg-surface"
+                  >
+                    <Plus aria-hidden />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent
+                  side="top"
+                  align="start"
+                  sideOffset={8}
+                  collisionPadding={16}
+                  className="w-[300px] max-w-[calc(100vw-2rem)]"
                 >
-                  <Icon aria-hidden className="size-4 shrink-0 text-icon" />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-sm text-ink">{o.ref.label}</span>
-                    {o.detail ? <span className="truncate text-xs text-muted">{o.detail}</span> : null}
-                  </span>
-                  {o.disabled ? (
-                    <span className="flex items-center gap-1 text-xs text-muted">
-                      <Lock aria-hidden className="size-3" />
-                      {o.disabled}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
+                  <MenuRichItem
+                    icon={<FileUp />}
+                    title="Upload a file"
+                    description={FILE_KINDS_COPY}
+                    onSelect={() => fileInput.current?.click()}
+                  />
+                </MenuContent>
+              </Menu>
+              <input
+                ref={fileInput}
+                type="file"
+                accept={ACCEPT}
+                hidden
+                onChange={(e) => {
+                  addFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              <ModeSelect
+                value={state.mode}
+                onChange={(mode) => {
+                  dispatch({ type: "mode", mode });
+                  setStoredMode(mode);
+                }}
+              />
+              <div className="flex-1" />
+              {running && canStop ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9 rounded-full text-sm"
+                  disabled={stopping}
+                  onClick={() => setConfirmStop(true)}
+                >
+                  <Square aria-hidden className="size-3.5" />
+                  {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
+                </Button>
+              ) : null}
+              <button
+                type="submit"
+                className={cn(
+                  // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
+                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-colors select-none hover:bg-cta-hover",
+                  "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
+                  FOCUS_RING,
+                  // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
+                  !sendable && "bg-surface text-muted hover:bg-surface aria-disabled:opacity-100",
+                )}
+                aria-label={starting ? "Starting the check" : "Send"}
+                aria-disabled={!sendable || undefined}
+                aria-describedby={!canSend(state) ? reasonId : undefined}
+              >
+                <ArrowUp aria-hidden />
+              </button>
+              <span id={reasonId} hidden>
+                {NOTHING_TO_SEND_COPY}
+              </span>
+            </div>
+          </form>
         </div>
-      ) : null}
 
-      <div
-        onDragOver={(e) => {
-          if (!e.dataTransfer.types.includes("Files")) return;
-          e.preventDefault();
-          setDragOver(true);
-        }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => {
-          if (!e.dataTransfer.files.length) return;
-          e.preventDefault();
-          setDragOver(false);
-          addFiles(e.dataTransfer.files);
-        }}
-        onClick={(e) => {
-          // Clicking the empty part of the box puts the caret in it, like a real text field.
-          if (e.target === e.currentTarget) inputRef.current?.focus();
-        }}
-        className={clsx(
-          "relative flex flex-col rounded-lg border bg-card shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)]",
-          dragOver ? "border-cta border-dashed bg-cta-soft" : "border-line-strong hover:border-[#c9ced7] focus-within:border-cta-line focus-within:shadow-[0_0_0_3px_rgb(36_87_245/0.08),var(--shadow-raise)]",
-        )}
-      >
-        {refs.length ? (
-          <ul aria-label="Context" className="flex flex-wrap gap-1.5 px-3 pt-3">
-            {refs.map((r) => (
-              <Chip key={`${r.kind}-${r.id}`} item={r} onOpen={() => openRecord(r)} onRemove={() => removeRef(r)} />
-            ))}
+        <p id={statusId} data-testid="composer-status" className="px-3 text-xs text-muted">
+          {chat?.reads ? chatStatusLine(state, chat) : statusLine(state, chat !== undefined)}
+        </p>
+
+        {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
+        <div role="alert" className="max-w-prose px-3 text-sm text-danger empty:hidden">
+          {state.message?.tone === "error" ? state.message.text : null}
+        </div>
+        <div
+          aria-live="polite"
+          className="flex max-w-prose flex-col gap-2 px-3 text-sm empty:hidden"
+        >
+          {state.message?.tone === "hint" ? <p>{state.message.text}</p> : null}
+          {typedTextNotSent(state, chat !== undefined) ? (
+            <p className="text-muted">{TYPED_TEXT_NOT_SENT_COPY}</p>
+          ) : null}
+          {state.announcement ? <p className="sr-only">{state.announcement}</p> : null}
+        </div>
+
+        <div aria-live="polite" className="empty:hidden">
+          {state.reply ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-surface px-3 py-2 text-sm">
+              <p>{ANSWERS_NOT_OPEN_COPY}</p>
+              {state.reply.citations > 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="text-sm"
+                  onClick={() =>
+                    void run({
+                      kind: "check",
+                      input: { text: state.reply!.text, mode: state.mode },
+                    })
+                  }
+                >
+                  {checkCitationsLabel(state.reply.citations)}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {firstRun && state.chips.length === 0 ? (
+          // 16 + the column gap of 8 = 24 between the composer group and the suggestions.
+          <ul aria-label="Suggestions" className="mt-4 flex flex-wrap gap-2">
+            <li>
+              <button
+                type="button"
+                onClick={() => {
+                  dispatch({ type: "needDocument" });
+                  focusInput();
+                }}
+                className={cn(
+                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-colors hover:bg-surface",
+                  FOCUS_RING,
+                )}
+              >
+                Check citations
+              </button>
+            </li>
           </ul>
         ) : null}
 
-        <label htmlFor="composer-input" className="sr-only">
-          Message Specter
-        </label>
-        <textarea
-          id="composer-input"
-          ref={inputRef}
-          rows={1}
-          value={text}
-          autoFocus={autoFocus}
-          placeholder={placement === "home" ? "Ask anything, @ to add a client or file, / for tasks" : "Ask a follow-up, @ to add a file, / for tasks"}
-          onChange={(e) => {
-            setText(e.target.value);
-            syncTrigger(e.target.value, e.target.selectionStart);
-          }}
-          onSelect={(e) => {
-            const el = e.currentTarget;
-            if (trigger) syncTrigger(el.value, el.selectionStart);
-          }}
-          onBlur={() => setTrigger(null)}
-          onKeyDown={onKeyDown}
-          role="combobox"
-          aria-expanded={menuOpen}
-          aria-controls={menuOpen ? "composer-menu" : undefined}
-          aria-activedescendant={menuOpen ? `composer-option-${activeIndex}` : undefined}
-          aria-autocomplete="list"
-          className="block max-h-60 min-h-[52px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-base text-ink outline-none placeholder:text-muted focus-visible:outline-none"
-        />
-
-        <div className="flex items-center gap-1 px-2 pb-2">
-          <AddMenu onUpload={() => fileRef.current?.click()} onMention={startMention} />
-          <ModeMenu mode={mode} onChange={setMode} />
-          <OptionsMenu options={effectiveOptions} onChange={setOptions} detected={Boolean(detected)} />
-          <span className="flex-1" />
-          <Tip label={listening ? "Stop listening" : "Dictate"}>
-            <button
-              type="button"
-              onClick={toggleVoice}
-              aria-label={listening ? "Stop listening" : "Dictate"}
-              aria-pressed={listening}
-              className={clsx(
-                "relative inline-flex size-8 items-center justify-center rounded-md transition-colors [&>svg]:size-4",
-                listening ? "bg-cta-soft text-cta-ink" : "text-icon hover:bg-surface hover:text-ink",
-              )}
-            >
-              <Mic aria-hidden />
-              {listening ? <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 animate-pulse rounded-full bg-cta" /> : null}
-            </button>
-          </Tip>
-          <Tip label="Send" shortcut="Enter">
-            <button
-              type="button"
-              onClick={submit}
-              disabled={!text.trim()}
-              aria-label="Send"
-              className="inline-flex size-8 items-center justify-center rounded-md bg-cta text-cta-fg shadow-button-primary transition-colors hover:bg-cta-hover active:bg-cta-press disabled:bg-surface-strong disabled:text-faint disabled:shadow-none [&>svg]:size-4"
-            >
-              <ArrowUp aria-hidden strokeWidth={2.25} />
-            </button>
-          </Tip>
-        </div>
-
-        <input ref={fileRef} type="file" multiple hidden onChange={(e) => addFiles(e.target.files)} />
+        {dragging ? (
+          <div
+            aria-hidden
+            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-lg border-2 border-dashed border-cta bg-paper/90"
+          >
+            <div className="text-center">
+              <FileUp className="mx-auto mb-3 size-8 text-cta-ink" />
+              <p className="text-lg font-medium tracking-headline">Drop to check citations</p>
+              <p className="text-sm text-muted">{FILE_KINDS_COPY}</p>
+            </div>
+          </div>
+        ) : null}
       </div>
 
-      <StatusLine clientId={client?.id} />
-    </div>
+      {/* Outside the composer's key handler: Esc inside the dialog must not reopen it. */}
+      {/* Nothing to stop once the check is over. */}
+      <Dialog
+        open={confirmStop && running && canStop && !stopping}
+        onOpenChange={setConfirmStop}
+        showClose={false}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          focusInput();
+        }}
+        title={STOP_TITLE}
+        description={STOP_DESCRIPTION}
+        footer={
+          <>
+            <DialogClose asChild>
+              <Button variant="secondary">{STOP_KEEP_LABEL}</Button>
+            </DialogClose>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setConfirmStop(false);
+                void onStop();
+              }}
+            >
+              {STOP_LABEL}
+            </Button>
+          </>
+        }
+      />
+    </>
   );
 }
 
-function Chip({ item: r, onOpen, onRemove }: { item: ContextRef; onOpen: () => void; onRemove: () => void }) {
-  const Icon = REF_ICON[r.kind];
-  const task = r.kind === "action";
-  return (
-    <li
-      className={clsx(
-        "group/chip flex h-7 max-w-[240px] items-center rounded-sm text-sm",
-        task ? "bg-cta-soft text-cta-ink" : "bg-surface text-ink-2",
-      )}
-    >
-      {task ? (
-        <span className="flex min-w-0 items-center gap-1.5 pl-2">
-          <Icon aria-hidden className="size-3.5 shrink-0" />
-          <span className="truncate font-medium">{r.label}</span>
-        </span>
-      ) : (
-        <button
-          type="button"
-          onClick={onOpen}
-          title={`Open ${r.label}`}
-          className="flex h-full min-w-0 items-center gap-1.5 rounded-l-sm pl-2 hover:text-ink"
-        >
-          <Icon aria-hidden className="size-3.5 shrink-0 text-icon" />
-          <span className="truncate">{r.label}</span>
-        </button>
-      )}
-      <button
-        type="button"
-        aria-label={`Remove ${r.label}`}
-        onClick={onRemove}
-        className="ml-0.5 flex h-full w-6 shrink-0 items-center justify-center rounded-r-sm opacity-60 group-hover/chip:opacity-100 hover:bg-surface-strong focus-visible:opacity-100"
-      >
-        <X aria-hidden className="size-3" />
-      </button>
-    </li>
-  );
-}
-
-/** One line under the box that answers "is it safe to ask about this client here?" */
-function StatusLine({ clientId }: { clientId?: string }) {
-  const client = clientById(clientId);
-  if (!client) return null;
-  const ok = client.consent.onFile && !client.walled;
-  return (
-    <p className={clsx("mt-2 flex items-center justify-center gap-1.5 text-xs", ok ? "text-muted" : "text-warn")}>
-      {ok ? <ShieldCheck aria-hidden className="size-3.5 text-ok" /> : <TriangleAlert aria-hidden className="size-3.5 text-warn-mark" />}
-      {client.walled
-        ? `You're screened from ${client.short}. Specter won't use its files for you.`
-        : client.consent.onFile
-          ? `No ethical walls for ${client.short}. AI-use consent on file.`
-          : `No AI-use consent on file for ${client.short}. Specter will only use what you paste here.`}
-    </p>
-  );
+/**
+ * Inside a chat, the status line: what the next answer reads, from the chips (else the check on screen's
+ * document) and the chat's matter, then the mode: "Reads brief.pdf · Bellhaven contract dispute fact sheet ·
+ * 1 filed check · Quick".
+ */
+export function chatStatusLine(state: ComposerState, chat: ComposerChat): string {
+  const doc = state.chips.find((c) => c.kind !== "matter");
+  const matter = state.chips.find((c) => c.kind === "matter");
+  const reads = contextLineText({
+    document: doc?.name ?? chat.currentDocument?.name ?? null,
+    matter: matter?.name ?? null,
+    filedChecks: matter ? (chat.filedChecks ?? 0) : 0,
+  });
+  return `${reads.replace(/\.$/, "")} · ${MODE_LABELS[state.mode]}`;
 }

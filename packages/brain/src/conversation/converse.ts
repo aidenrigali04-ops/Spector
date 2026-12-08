@@ -1,0 +1,231 @@
+import {
+  ASK_DOCUMENT_COPY,
+  ASK_JURISDICTION_COPY,
+  normalizeAnswer,
+  OUT_OF_SCOPE_COPY,
+  type Answer,
+  type ChatEvent,
+  type FactProposal,
+  type GeneralAnswer,
+  type RunMode,
+} from "@spector/core";
+import type { CiteCheckDeps } from "../citecheck/pipeline";
+import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } from "../providers/types";
+import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
+import { composeAnswer } from "./compose";
+import type { ConversationContext } from "./contracts";
+import { generalRequest, holdQuotes, quoteSources } from "./general";
+import { enforceGrounding } from "./grounding";
+import { proposeFacts } from "./propose-facts";
+import { routeMessage } from "./route";
+
+export interface TurnInput {
+  text: string;
+  slash: "cite-check" | "remember" | null;
+  mode: RunMode;
+  ctx: ConversationContext;
+  messageId: string;
+}
+
+/** What a conversation runs on: structured calls, and free text for general answers (`chatModelFromEnv`). */
+export type ConversationModel = StructuredModel & Partial<TextModel>;
+
+export interface ConverseDeps {
+  /** The conversation's model: `chatModelFromEnv`. Without `generateText`, a general question ends in an error. */
+  model: ConversationModel;
+  /** The cite check's dependencies, for checking the answer's cases and quotations. */
+  check: CiteCheckDeps;
+  /** Aborted when the reader goes away (the request's signal): the answer's checks stop. */
+  signal?: AbortSignal;
+}
+
+const outOfScopeAnswer = (): Answer => ({
+  bottomLine: OUT_OF_SCOPE_COPY,
+  why: [],
+  missing: [],
+  nextStep: "",
+  notInRecord: false,
+});
+
+/**
+ * Yields what `start` pushes as it arrives, then returns what it resolved to, or rethrows what it threw.
+ * Stops (without an error, returning undefined) as soon as `signal` is aborted.
+ */
+async function* pushed<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: AbortSignal): AsyncGenerator<T, R | undefined> {
+  const queue: T[] = [];
+  let wake: (() => void) | null = null;
+  let outcome: { value: R } | { error: unknown } | null = null;
+  const signalWake = () => {
+    wake?.();
+    wake = null;
+  };
+  signal.addEventListener("abort", signalWake, { once: true });
+  void start((item) => {
+    queue.push(item);
+    signalWake();
+  }).then(
+    (value) => {
+      outcome = { value };
+      signalWake();
+    },
+    (error: unknown) => {
+      outcome = { error };
+      signalWake();
+    },
+  );
+  for (;;) {
+    if (signal.aborted) return undefined;
+    const next = queue.shift();
+    if (next !== undefined) {
+      yield next;
+      continue;
+    }
+    if (outcome) break;
+    await new Promise<void>((resolve) => (wake = resolve));
+  }
+  const done = outcome as { value: R } | { error: unknown };
+  if ("error" in done) throw done.error;
+  return done.value;
+}
+
+/** The events `checkAnswer` emits as they arrive (see `pushed`); `checkAnswer` stops checking once `signal` is aborted. */
+function streamChecks(answer: Answer, ctx: ConversationContext, deps: CiteCheckDeps, signal: AbortSignal): AsyncGenerator<CheckEvent, unknown> {
+  return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal), signal);
+}
+
+type TextDelta = Extract<ChatEvent, { type: "text_delta" }>;
+
+/**
+ * A general answer: the text streamed as `text_delta` events (a `reset` one when the answer starts again),
+ * then, once complete, its quotations held to the member's own words (`holdQuotes`), its citations found, the
+ * `answer` (labelled general in code, whatever the model wrote), one `mention` per citation with its status,
+ * and `final`. No facts are proposed after it.
+ */
+async function* generalTurn(text: string, ctx: ConversationContext, mode: RunMode, messageId: string, model: ConversationModel, check: CiteCheckDeps, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+  const generateText = model.generateText?.bind(model);
+  if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
+  const written = yield* pushed<TextDelta, string>(async (push) => {
+    let reset = false;
+    const result = await generateText({
+      ...generalRequest(text, ctx, mode),
+      signal,
+      onText: (delta) => {
+        if (!delta) return;
+        push(reset ? { type: "text_delta", text: delta, reset: true } : { type: "text_delta", text: delta });
+        reset = false;
+      },
+      onRestart: () => {
+        reset = true;
+      },
+    });
+    return result.text;
+  }, signal);
+  if (signal.aborted || written === undefined) return;
+  const held = holdQuotes(written.trim(), quoteSources(text, ctx));
+  const found = await findTextCitations(held.text, check.verify, signal);
+  if (signal.aborted) return;
+  const answer: GeneralAnswer = {
+    kind: "general",
+    text: held.text,
+    general: true,
+    citations: (found ?? []).map((c) => c.fullText || c.rawText),
+    quotes: held.quotes,
+  };
+  yield { type: "answer", messageId, answer };
+  yield* pushed<CheckEvent, void>((emit) => checkGeneralText(held.text, found, check, emit, signal), signal);
+  if (signal.aborted) return;
+  yield { type: "final", messageId };
+}
+
+/** `model` with `signal` added to every request, free text included (joined with a request's own signal, if it has one). */
+function withSignal(model: ConversationModel, signal: AbortSignal): ConversationModel {
+  const join = (own?: AbortSignal) => (own ? AbortSignal.any([signal, own]) : signal);
+  const generateText = model.generateText?.bind(model);
+  return {
+    generate: (req) => model.generate({ ...req, signal: join(req.signal) }),
+    ...(generateText ? { generateText: (req) => generateText({ ...req, signal: join(req.signal) }) } : {}),
+  };
+}
+
+const sameFact = (label: string, value: string) => `${label.trim().toLowerCase()}\u0000${value.trim().toLowerCase()}`;
+
+/** The fact finder's proposals, less any the fact sheet already has (the same label and value, any case). */
+async function newFacts(text: string, ctx: ConversationContext, model: StructuredModel): Promise<FactProposal[]> {
+  const known = new Set(ctx.facts.map((f) => sameFact(f.label, f.value)));
+  return (await proposeFacts(text, ctx.documents, model)).filter((p) => !known.has(sameFact(p.label, p.value)));
+}
+
+/**
+ * One conversation turn, as the events the browser receives.
+ *
+ * - `/cite-check` → `start_check` (no model call). `/remember` → `final` only (Task C6 stores the memory).
+ * - Otherwise `routed`, then:
+ *   - something missing → `clarify` with the fixed copy, `final`;
+ *   - a cite-check request → `start_check`;
+ *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`;
+ *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`;
+ *   - else compose, `enforceGrounding`, `normalizeAnswer`, `answer`, one `source` per case and document
+ *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
+ *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
+ *     event). The proposals are stored nowhere; a fact finder failure after `final` is dropped, not an error.
+ * Any failure yields `error` with `publicErrorMessage` (never a model name or a raw provider message) and ends
+ * the turn. `start_check` also ends it: the caller starts a cite check. When `deps.signal` is aborted, or the
+ * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
+ */
+export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGenerator<ChatEvent> {
+  const { text, slash, mode, ctx, messageId } = input;
+  const stop = new AbortController();
+  const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;
+  // The router, the composer and the fact finder are sent the turn's signal: a reader who leaves stops paying.
+  const model = withSignal(deps.model, signal);
+  try {
+    if (slash === "cite-check") {
+      yield { type: "start_check" };
+      return;
+    }
+    if (slash === "remember") {
+      yield { type: "final", messageId };
+      return;
+    }
+
+    const route = await routeMessage(text, ctx, model);
+    yield { type: "routed", intent: route.intent };
+
+    if (route.missing) {
+      yield { type: "clarify", question: route.missing === "jurisdiction" ? ASK_JURISDICTION_COPY : ASK_DOCUMENT_COPY };
+      yield { type: "final", messageId };
+      return;
+    }
+    if (route.intent === "cite_check") {
+      yield { type: "start_check" };
+      return;
+    }
+    if (route.intent === "out_of_scope") {
+      yield { type: "answer", messageId, answer: outOfScopeAnswer() };
+      yield { type: "final", messageId };
+      return;
+    }
+
+    if (route.intent === "general") {
+      yield* generalTurn(text, ctx, mode, messageId, model, deps.check, signal);
+      return;
+    }
+
+    const composed = await composeAnswer(text, ctx, mode, model);
+    const answer = normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer);
+    yield { type: "answer", messageId, answer };
+    yield* streamChecks(answer, ctx, deps.check, signal);
+    if (signal.aborted) return;
+    yield { type: "final", messageId };
+
+    if (!ctx.matterId || ctx.documents.length === 0) return;
+    const proposals = await newFacts(text, ctx, model).catch(() => []);
+    if (signal.aborted || proposals.length === 0) return;
+    yield { type: "facts", proposals };
+  } catch (err) {
+    if (signal.aborted) return;
+    yield { type: "error", message: publicErrorMessage(err) };
+  } finally {
+    stop.abort();
+  }
+}

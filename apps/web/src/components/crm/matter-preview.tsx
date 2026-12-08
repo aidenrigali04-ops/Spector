@@ -1,6 +1,6 @@
 "use client";
 
-import { CONFLICTS_STATUSES, daysInStage, ENGAGEMENT_STATUSES, isStalled, type ConflictsStatus, type EngagementStatus } from "@specter/core";
+import { CONFLICTS_STATUSES, daysInStage, ENGAGEMENT_STATUSES, isStalled, type ConflictsStatus, type EngagementStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Briefcase, ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";

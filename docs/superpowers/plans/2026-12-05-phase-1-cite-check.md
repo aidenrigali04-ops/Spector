@@ -1,8 +1,13 @@
 # Phase 1 Cite Check Implementation Plan
 
+> **Superseded in part (2026-12-06):** `2026-12-06-spector-platform-roadmap.md` now sets the order of work and the fixed decisions. Read it first.
+
+> Tasks 10b and 12 finish as the roadmap's Phase A. Task 13 folds into the Phase B restyle. Tasks 14–16 are paused until go-live.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A team member pastes a brief or uploads a file, Specter finds every case citation, checks each one six ways against CAP and CourtListener, streams it live into the panel, and keeps a replayable record; plus the 17 UI/UX audit fixes.
+**Goal:** A team member pastes a brief or uploads a file, Spector finds every case citation, checks each one six ways against CAP and CourtListener, streams it live into the panel, and keeps a replayable record; plus the 17 UI/UX audit fixes.
 
 **Architecture:** A new server-only `packages/sources` (CAP, CourtListener, LoC overruled table) feeds a `citecheck` module in `packages/brain` whose stage functions run both in-process (evals) and as Vercel Workflow steps (`apps/web/src/workflows/cite-check.ts`). Steps write RunEvents to the workflow's durable stream (read by `GET /api/checks/[runId]/stream`) and, when configured, to Supabase. Code decides facts (existence, metadata, page, quote); models only judge support and classify treatment snippets.
 
@@ -18,9 +23,9 @@
 - A model never decides what code can check (existence, metadata, page, quote).
 - Provider names and provider model ids never reach the browser, user-visible logs, RunEvents or the database. Provider ids live only in `packages/brain/src/profiles.ts`.
 - Claude only through `packages/brain/src/providers/anthropic.ts` (adaptive thinking, explicit effort, structured outputs, refusal fallback).
-- `@specter/brain` and `@specter/sources` start with `import "server-only"`; `@specter/core` stays browser-safe and provider-free.
-- Real checks only when `SPECTER_CHECKS_ENABLED=true` (development, Preview). Production keeps the sample.
-- Cost guards: `SPECTER_MAX_CITATIONS_PER_RUN` default **150**; `SPECTER_DAILY_RUN_CAP` default **50** (enforced when Supabase is configured); `SPECTER_TREATMENT_WAIT_CAP_SECONDS` default **600**.
+- `@spector/brain` and `@spector/sources` start with `import "server-only"`; `@spector/core` stays browser-safe and provider-free.
+- Real checks only when `SPECTOR_CHECKS_ENABLED=true` (development, Preview). Production keeps the sample.
+- Cost guards: `SPECTOR_MAX_CITATIONS_PER_RUN` default **150**; `SPECTOR_DAILY_RUN_CAP` default **50** (enforced when Supabase is configured); `SPECTOR_TREATMENT_WAIT_CAP_SECONDS` default **600**.
 - Live evals: never run without the owner's explicit yes in chat; `EVALS_LIVE_BUDGET_USD` default **25**; stop early and report if the estimate exceeds it.
 - Migrations are new files; every new table has RLS and a PGlite test in `packages/db/test/`.
 - Eval cases need `source`, `reviewed`, and (new) `labelBasis`. Only `reviewed` cases with basis `court_record | official_table | source_record | constructed | attorney | law_student` count; `proposition_support` stays provisional until `law_student`/`attorney` labels exist.
@@ -33,7 +38,7 @@
 - The route extracts uploaded text before starting the workflow; the workflow receives text. The Read step still emits its events.
 - Citations are checked in batch steps of 4 (one workflow step per batch). The emitter's `seq` carries across steps; a retried step re-emits the same seqs, and readers dedupe by seq.
 - Support judges the whole opinion as one ledger passage, capped at **400,000 chars**; when truncated, an `unsupported` verdict becomes `uncertain`.
-- `pnpm evals` starts the real verify service (uv) on a free port when `SPECTER_VERIFY_URL` is unset. CI installs uv in the TypeScript job.
+- `pnpm evals` starts the real verify service (uv) on a free port when `SPECTOR_VERIFY_URL` is unset. CI installs uv in the TypeScript job.
 
 ## Review Focus
 
@@ -67,9 +72,9 @@
   - `runSummary(view: RunView, checkedAt: string): string`, e.g. `"30 citations: 2 problems, 3 need review, 1 not covered, 24 verified · checked Dec 4, 2026"`; zero-count parts omitted; `"No case citations found"` when there are none.
 
 - [ ] **Step 1: Write failing tests** in `run-summary.test.ts`: `runSummary` for the 30-citation example above (exact string); omits zero parts; `"No case citations found"` for an empty done run. In `ui-logic.test.ts`: `displayCitations` keeps found order while running and sorts problems-first when done; `isPartlyVerified` true for grey with the three passes, false when any check failed; `CHECK_LABELS.treatment === "Treatment"`; `RunEvent.parse` accepts the new optional fields and step names.
-- [ ] **Step 2: Run** `pnpm --filter @specter/core test`. Expected: FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @spector/core test`. Expected: FAIL.
 - [ ] **Step 3: Implement** the interfaces above. `reduceRun` copies the new `citation_extracted` fields onto `CitationView`.
-- [ ] **Step 4: Run** `pnpm --filter @specter/core test && pnpm --filter @specter/core typecheck`. Expected: PASS.
+- [ ] **Step 4: Run** `pnpm --filter @spector/core test && pnpm --filter @spector/core typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(core): pipeline steps, citation context, summaries and partly-verified display`.
 
 ### Task 2: `packages/sources` scaffold, result type, cache, CAP client
@@ -80,7 +85,7 @@
 - Create: `packages/sources/scripts/record-fixture.ts` (fetches a URL into `test/fixtures/`, for re-recording)
 
 **Interfaces:**
-- Produces (all exported from `@specter/sources`):
+- Produces (all exported from `@spector/sources`):
   - `type SourceFailureReason = "not_found" | "unavailable" | "rate_limited" | "unknown_reporter" | "ambiguous" | "not_configured"`
   - `type SourceResult<T> = { ok: true; value: T } | { ok: false; reason: SourceFailureReason; detail?: string; retryAt?: string }`
   - `interface SourceCache { get<T>(key: string): Promise<T | undefined>; set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> }`, `class MemoryCache implements SourceCache`
@@ -96,7 +101,7 @@
 
 - [ ] **Step 1: Record fixtures** with `scripts/record-fixture.ts` for `https://static.case.law/us/347/CasesMetadata.json` and Brown's HTML. Check them in.
 - [ ] **Step 2: Write failing tests**: `findCapCase("U.S.", "347", 483)` returns name containing "Brown" and `firstPage 483`; `findCapCase(..., 484)` → `not_found`; `parseCapHtml` puts "inherently unequal" on page 495; a fetch that throws → `{ ok: false, reason: "unavailable" }`; a 404 volume → `not_found`; the second `getCapVolume` call hits the cache (fetch called once); `capReporterSlug("F.3d") === "f3d"`, `capReporterSlug("Westlaw") === null`.
-- [ ] **Step 3: Run** `pnpm --filter @specter/sources test`. Expected: FAIL.
+- [ ] **Step 3: Run** `pnpm --filter @spector/sources test`. Expected: FAIL.
 - [ ] **Step 4: Implement.** Tests inject `fetch` that serves fixture files by URL.
 - [ ] **Step 5: Run** tests and typecheck. Expected: PASS.
 - [ ] **Step 6: Commit** `feat(sources): CAP client with page-aware opinion text and caching`.
@@ -131,8 +136,8 @@
 ### Task 4: Verify service extensions
 
 **Files:**
-- Modify: `services/verify/pyproject.toml` (add `pypdf`, `python-docx`), `src/specter_verify/app.py`, `extract.py`, `quotes.py`
-- Create: `src/specter_verify/documents.py`
+- Modify: `services/verify/pyproject.toml` (add `pypdf`, `python-docx`), `src/spector_verify/app.py`, `extract.py`, `quotes.py`
+- Create: `src/spector_verify/documents.py`
 - Test: `tests/test_documents.py`, `tests/test_extract_api.py`, `tests/test_quotes.py`; fixtures `tests/fixtures/brief.pdf`, `brief.docx`, `scanned.pdf` (generated in the test with pypdf/python-docx where possible)
 
 **Interfaces:**
@@ -157,17 +162,17 @@
 
 **Files:**
 - Create: `packages/brain/src/citecheck/context.ts`, `citecheck/verify-client.ts`, `citecheck/types.ts`, `citecheck/index.ts`
-- Modify: `packages/brain/src/index.ts` (export `./citecheck`), `packages/brain/package.json` (add `@specter/sources`)
+- Modify: `packages/brain/src/index.ts` (export `./citecheck`), `packages/brain/package.json` (add `@spector/sources`)
 - Test: `packages/brain/test/citecheck-context.test.ts`
 
 **Interfaces:**
 - Produces:
   - `interface FoundCitation { id: string; rawText: string; fullText: string; span: {start: number; end: number}; fullSpan: {start: number; end: number}; authorityKind: "case" | "statute" | "record" | "other"; resolvesTo: string | null; volume?: string; reporter?: string; page?: string; pinCite?: string; caseName?: string; year?: string; court?: string; proposition: string | null; quotedText: string | null }`
   - `citationContext(doc: string, fullSpan: {start, end}): { proposition: string | null; quotedText: string | null }`. Heuristic (document it in a comment): the proposition is the text of the sentence containing the citation, before the citation, with leading signals (`See`, `See also`, `Cf.`, `Accord`, `E.g.,`) removed. If that is empty (a citation sentence), use the previous sentence. Sentence ends are `.`/`?`/`!` not inside reporter abbreviations (use a protected-abbreviation list: `U.S.`, `F.`, `So.`, `v.`, `Co.`, `Inc.`, `Cir.`, `Ct.`, `App.`, `Supp.`, `No.`, `Id.`). The quote is the last `"…"` / `“…”` span in the proposition (quotes in the proposition text only).
-  - `interface VerifyClient { extract(text): Promise<FoundCitationRaw[]>; documentText(file: Blob, name: string): Promise<{ text: string; kind: string }>; matchQuote(quote: string, pages: OpinionPage[] | null, text: string): Promise<{ status: "exact" | "exact_with_alterations" | "mismatch" | "not_found"; page: number | null; endPage: number | null; matchedText: string | null; diff: string | null }> }`, `createVerifyClient({ url, key, fetch })`: sends `x-specter-internal-key`; network failure throws `VerifyUnavailableError`.
+  - `interface VerifyClient { extract(text): Promise<FoundCitationRaw[]>; documentText(file: Blob, name: string): Promise<{ text: string; kind: string }>; matchQuote(quote: string, pages: OpinionPage[] | null, text: string): Promise<{ status: "exact" | "exact_with_alterations" | "mismatch" | "not_found"; page: number | null; endPage: number | null; matchedText: string | null; diff: string | null }> }`, `createVerifyClient({ url, key, fetch })`: sends `x-spector-internal-key`; network failure throws `VerifyUnavailableError`.
 
 - [ ] **Step 1: Write failing tests** with exact strings: (a) `Segregation in public schools is inherently unequal. Brown v. Bd. of Educ., 347 U.S. 483, 495 (1954).` → proposition `Segregation in public schools is inherently unequal.`; (b) `The Court held that "separate educational facilities are inherently unequal." Brown, 347 U.S. at 495.` → quote `separate educational facilities are inherently unequal.`; (c) `See Brown v. …` mid-sentence → signal stripped; (d) an abbreviation-heavy sentence isn't split at `U.S.`.
-- [ ] **Step 2: Run** `pnpm --filter @specter/brain test`. Expected: FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @spector/brain test`. Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(brain): citation context extraction and verify client`.
@@ -244,27 +249,27 @@
 **Interfaces:**
 - Consumes: everything in Tasks 5–8.
 - Produces:
-  - `interface CiteCheckDeps { sources: SourceDeps; verify: VerifyClient; model: StructuredModel; specterModel: SpecterModelId; maxCitations: number; today: string }`
+  - `interface CiteCheckDeps { sources: SourceDeps; verify: VerifyClient; model: StructuredModel; spectorModel: SpectorModelId; maxCitations: number; today: string }`
   - `interface CitationWork { citation: FoundCitation; lookup: LookupOutcome | null }` (null for non-case or over-cap)
   - Stage functions (each takes an emitter and is safe to re-run):
-    - `stageStart(emitter, input: { documentName: string; specterModel: SpecterModelId; citationLimit: number })`
+    - `stageStart(emitter, input: { documentName: string; spectorModel: SpectorModelId; citationLimit: number })`
     - `stageFind(emitter, text, deps): Promise<FoundCitation[]>`: emits `read_document` + `find_citations` steps and one `citation_extracted` per citation (with context fields). Citations past `maxCitations` and non-case citations get `check_completed` for all six kinds as `out_of_coverage` and `badge_assigned` `out_of_coverage` right away, reasons "Not checked: this run's limit is 150 citations" / "Statutes and record cites aren't checked yet".
     - `stageLookUp(emitter, text, citations, deps): Promise<Record<string, LookupOutcome>>`: emits `look_up` step and `source_opened` for found cases.
     - `stageCheckBatch(emitter, work: CitationWork[], deps): Promise<{ pendingTreatment: Array<{ id: string; retryAt: string }> }>`: up to 4 concurrently; per citation: existence → if not found, the other five are `out_of_coverage` "Skipped because the case wasn't found" (badge stays red via existence) → else get opinion (CAP, else CourtListener) → metadata, quote (emit `passage_matched` with page), pin cite, support, treatment; emit each `check_completed`; when treatment isn't pending, `decideBadge` → `badge_assigned`.
     - `stageTreatment(emitter, ids, deps, finalAttempt: boolean)`: re-runs treatment for pending ids; on `finalAttempt`, rate limit → `out_of_coverage` "Treatment couldn't be checked: the case database asked us to slow down"; then assigns badges.
     - `stageFinish(emitter, startedAt: number)`: emits `run_completed`.
-  - `runCiteCheck(input: { runId: string; documentName: string; text: string }, deps, sinks: RunEventSink[]): Promise<RunEvent[]>`: the in-process orchestration used by evals and tests (waits for `retryAt` up to `SPECTER_TREATMENT_WAIT_CAP_SECONDS` with `setTimeout`, in tests with fake timers). Any thrown error → `run_failed` with `publicErrorMessage`.
+  - `runCiteCheck(input: { runId: string; documentName: string; text: string }, deps, sinks: RunEventSink[]): Promise<RunEvent[]>`: the in-process orchestration used by evals and tests (waits for `retryAt` up to `SPECTOR_TREATMENT_WAIT_CAP_SECONDS` with `setTimeout`, in tests with fake timers). Any thrown error → `run_failed` with `publicErrorMessage`.
 
 - [ ] **Step 1: Write failing tests** (fixture sources, stub verify, mock model): end-to-end on a 3-citation brief (Brown real, a fake, a misquote) yields badges verified/unverified/unverified-or-caution and `reduceRun` status `done`; `no case citations completes cleanly` (statute-only text → `run_completed`, statute badge out_of_coverage); `citation cap marks the rest not checked` (`maxCitations: 2` with 3 cites); `short cites reuse the full cite's lookup` (fetch call count); seqs are strictly increasing with no duplicates; `new RunEmitter(id, sinks, now, { startSeq: 10 })` starts at 10; no event payload contains a provider name.
 - [ ] **Step 2: Run** tests. Expected: FAIL.
 - [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `pnpm --filter @specter/brain test && pnpm --filter @specter/brain typecheck`. Expected: PASS.
+- [ ] **Step 4: Run** `pnpm --filter @spector/brain test && pnpm --filter @spector/brain typecheck`. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(brain): cite-check stages and in-process pipeline`.
 
 ### Task 10: Eval schema, runners, fixtures and gate report
 
 **Files:**
-- Modify: `packages/evals/src/schema.ts` (`labelBasis`), `src/metrics.ts`, `src/cli.ts`, `package.json` (deps `@specter/brain`, `@specter/sources`; scripts `evals`, `evals:live`, `datasets:build`), root `package.json` (`evals:live`), `.github/workflows/ci.yml` (setup-uv + `uv sync` in the TypeScript job), `CLAUDE.md`, `docs/PLAN.md` §3.7 and the Phase 1 eval list
+- Modify: `packages/evals/src/schema.ts` (`labelBasis`), `src/metrics.ts`, `src/cli.ts`, `package.json` (deps `@spector/brain`, `@spector/sources`; scripts `evals`, `evals:live`, `datasets:build`), root `package.json` (`evals:live`), `.github/workflows/ci.yml` (setup-uv + `uv sync` in the TypeScript job), `CLAUDE.md`, `docs/PLAN.md` §3.7 and the Phase 1 eval list
 - Create: `packages/evals/src/runner.ts`, `src/fixture-model.ts`, `src/fixture-fetch.ts`, `src/verify-server.ts`, `src/report.ts`, `src/cost.ts`, `scripts/build-datasets.ts`, `datasets/cite-check.*.jsonl`, `fixtures/sources/**`, `reports/latest.json`, `reports/latest.md`
 - Test: `packages/evals/src/runner.test.ts`, `src/metrics.test.ts`
 
@@ -277,17 +282,55 @@
   - `runCases(cases, mode: "fixtures" | "live", opts): Promise<CiteCheckOutcome[]>`
   - Gate statuses: `"passed" | "failed" | "not_yet_measured" | "provisional" | "awaiting_live_run"`. Gates are exactly the spec's: fabricated recall ≥ 0.995, fabricated green = 0, real false-red ≤ 0.02, misquote ≥ 0.99, unsupported ≥ 0.90 (provisional / awaiting live run); overruled and wrong-metadata recall are reported, not gated.
   - `pnpm evals` exit rules (spec §7): exit 1 on any fabricated case shown green, on any dataset error, or on a regression vs `reports/latest.json` (a gate value moves the wrong way by more than one case); "not yet measured" never fails until milestone 4 flips `ENFORCE_GATES = true` in `report.ts`.
-  - `scripts/build-datasets.ts` (independent code path: raw `fetch` against CAP bulk metadata and CourtListener, no `@specter/sources` imports): builds real (random CAP federal + state volumes), misquote (one word changed in a real quoted sentence), wrong_metadata (year ±1..3 or court swapped), fabricated (Mata v. Avianca list from the sanctions order with `court_record`; constructed volume/page shifts confirmed absent in CAP metadata and CourtListener lookup), negative_treatment (LoC table, `official_table`), unsupported (real proposition + unrelated real case, `constructed`). Sets `reviewed: true`, `reviewer: "construction-verified:<method>"`. Writes source fixtures the runner needs. Prints a 5% random spot-check list into the report.
+  - `scripts/build-datasets.ts` (independent code path: raw `fetch` against CAP bulk metadata and CourtListener, no `@spector/sources` imports): builds real (random CAP federal + state volumes), misquote (one word changed in a real quoted sentence), wrong_metadata (year ±1..3 or court swapped), fabricated (Mata v. Avianca list from the sanctions order with `court_record`; constructed volume/page shifts confirmed absent in CAP metadata and CourtListener lookup), negative_treatment (LoC table, `official_table`), unsupported (real proposition + unrelated real case, `constructed`). Sets `reviewed: true`, `reviewer: "construction-verified:<method>"`. Writes source fixtures the runner needs. Prints a 5% random spot-check list into the report.
   - `fixture-model.ts`: `FixtureModel implements StructuredModel`, answering each case per its construction (real/misquote/wrong_metadata/fabricated → `supported` with a real sentence from the opinion; unsupported → `unsupported`; treatment snippets per LoC truth).
   - `cost.ts`: `estimateLiveCost(cases): { usd: number; breakdown }` from token estimates × the published prices; `evals:live` prints the estimate and refuses to start above `EVALS_LIVE_BUDGET_USD` (default 25). It also refuses unless `EVALS_LIVE_CONFIRMED=yes` is set, which is only set after the owner approves in chat.
 
 - [ ] **Step 1: Write failing tests**: `countsTowardGates` truth table; `briefFor` exact output; a gate with zero counted cases reports `not_yet_measured` and doesn't fail while `ENFORCE_GATES` is false; one fabricated case shown green fails the run; a regression vs a stored report fails; support gates report `awaiting_live_run` in fixture mode.
-- [ ] **Step 2: Run** `pnpm --filter @specter/evals test`. Expected: FAIL.
-- [ ] **Step 3: Implement** the runner, fixture model and fetch, verify-server launcher (`uv run uvicorn specter_verify.app:app --port <free>`, waits for `/health`), report writer.
-- [ ] **Step 4: Run** `pnpm --filter @specter/evals datasets:build` (network: CAP is free; CourtListener uses the token within its limits). Spot-check 5 cases of each set by hand against the source and note them in `reports/latest.md`.
+- [ ] **Step 2: Run** `pnpm --filter @spector/evals test`. Expected: FAIL.
+- [ ] **Step 3: Implement** the runner, fixture model and fetch, verify-server launcher (`uv run uvicorn spector_verify.app:app --port <free>`, waits for `/health`), report writer.
+- [ ] **Step 4: Run** `pnpm --filter @spector/evals datasets:build` (network: CAP is free; CourtListener uses the token within its limits). Spot-check 5 cases of each set by hand against the source and note them in `reports/latest.md`.
 - [ ] **Step 5: Run** `pnpm evals`. Expected: report written; 0 fabricated green; exit 0.
 - [ ] **Step 6: Amend** CLAUDE.md (label basis rule), PLAN.md §3.7 and the Phase 1 eval list (behavior evals move to Phase 3), per spec §2 and §7.
 - [ ] **Step 7: Commit** `feat(evals): label basis, pipeline runners, fixtures and gate report`.
+
+### Task 10b: Engine fixes found by the evals (added 2026-12-05, ruling R38)
+
+**Why:** Task 10's first measurement found real engine bugs. Real citations shown red were 2.5% (limit 2%), and misquotes caught with a correct diff were 89% (target 99%). A wrong first page could also pass.
+
+**Files:**
+- Modify: `packages/brain/src/citecheck/find.ts` and `context.ts` (case names and quotes), `lookup.ts` (first page), `checks/metadata.ts` and `checks/names.ts` (court, name forms), `services/verify` (quotes that cross a page break).
+- Test: the existing brain and verify test files, plus a regression case per bug in `packages/evals/datasets`.
+
+**Fixes, one failing test each:**
+
+1. **Wrong first page.** CourtListener resolves a page inside a case to that case: `309 U.S. 333` → Helvering v. Clifford, which starts at 331. If the cited first page is not the matched case's first page, metadata fails with "This case starts on page 331, not 333". Pin cites are unaffected.
+2. **Apostrophes cut party names.** "Ass'n" must not become "Ass'".
+3. **A capitalised phrase before the citation is absorbed into the plaintiff's name.** In "… Act. United States v. X", the name must start at "United States".
+4. **"&" and "ex rel." cut case names short.** These now give amber; with the fix, the name and the proposition are kept whole.
+5. **Case names containing quotation marks are read as quotes.**
+6. **Quotes across a page break** in CAP page text fail, because footnotes sit at the end of each page and words split across pages aren't rejoined. Matching must:
+   - skip the page-end footnote block and page markers inside a quote;
+   - rejoin hyphenated or split words;
+   - report the page the quote starts on and its end page.
+7. **A swapped court is missed when CAP supplies the case** (9 of 10). Compare the brief's court with CAP's court and jurisdiction under ruling R23: compare only when both sides are known, and never fail an unknown court.
+8. **Common case names fail on abbreviations** (Task 7 deferred list):
+   - "INS v. Chadha": an all-caps acronym beats the abbreviation map;
+   - "Natural Res. Def. Council": add `res` and `def`;
+   - generic words are skipped when building initials, so "NRDC" matches "Natural Resources Defense Council, Inc.";
+   - "AT&T";
+   - a leading "Mr."
+
+**Steps:**
+- [ ] Step 1: Write a failing test for each fix above, using the evals' real failing cases where they exist.
+- [ ] Step 2: Run the tests. Expected: FAIL.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Run `pnpm evals`. Expected:
+  - real citations shown red ≤ 2%;
+  - misquotes caught with a correct diff ≥ 99%;
+  - 0 fabricated green, with the positive control still green;
+  - no other gate worse.
+- [ ] Step 5: Run the full check suite, then commit `fix(brain): first-page check, case-name parsing, cross-page quotes, court comparison`.
 
 **Milestone 2 gate:** run the full check suite. Expected: all green.
 
@@ -298,16 +341,16 @@
 ### Task 11: Workflow and API routes
 
 **Files:**
-- Modify: `apps/web/package.json` (`workflow`, `@workflow/next`, `@specter/brain`, `@specter/sources`), `apps/web/next.config.ts` (`withWorkflow`), `apps/web/src/lib/env.ts` (new vars), `.env.example`
+- Modify: `apps/web/package.json` (`workflow`, `@workflow/next`, `@spector/brain`, `@spector/sources`), `apps/web/next.config.ts` (`withWorkflow`), `apps/web/src/lib/env.ts` (new vars), `.env.example`
 - Create: `apps/web/src/workflows/cite-check.ts`, `src/workflows/steps.ts`, `src/lib/checks-server.ts`, `src/app/api/checks/route.ts`, `src/app/api/checks/[runId]/stream/route.ts`
 - Test: `apps/web/src/lib/checks-server.test.ts` (add vitest to `apps/web` if absent)
 
 **Interfaces:**
 - Consumes: stage functions (Task 9), `createVerifyClient`, `ModelRouter`.
 - Produces:
-  - Env: `SPECTER_CHECKS_ENABLED` (`"true"|"false"`, default false), `SPECTER_MAX_CITATIONS_PER_RUN` (150), `SPECTER_DAILY_RUN_CAP` (50), `SPECTER_TREATMENT_WAIT_CAP_SECONDS` (600).
-  - `citeCheckWorkflow(input: { runId: string; documentName: string; text: string; specterModel: SpecterModelId })` (`"use workflow"`): calls steps start → find → lookUp → batches of 4 → while pending treatment and waited < cap: `sleep(until)` then treatment step → finish. Each step builds a `RunEmitter` with `startSeq` and returns `nextSeq`; its sink writes JSON lines to `getWritable()` (and Supabase in Task 15).
-  - `POST /api/checks`: JSON `{ text: string, specterModel }` or multipart `{ file, specterModel }` (≤ 4 MB → else 413 "Files up to 4 MB for now"). 404 when checks are disabled (the UI keeps the sample). Text extraction for files via the verify client (422 message passed through). Empty text → 400. Returns `{ runId }` (the workflow run id).
+  - Env: `SPECTOR_CHECKS_ENABLED` (`"true"|"false"`, default false), `SPECTOR_MAX_CITATIONS_PER_RUN` (150), `SPECTOR_DAILY_RUN_CAP` (50), `SPECTOR_TREATMENT_WAIT_CAP_SECONDS` (600).
+  - `citeCheckWorkflow(input: { runId: string; documentName: string; text: string; spectorModel: SpectorModelId })` (`"use workflow"`): calls steps start → find → lookUp → batches of 4 → while pending treatment and waited < cap: `sleep(until)` then treatment step → finish. Each step builds a `RunEmitter` with `startSeq` and returns `nextSeq`; its sink writes JSON lines to `getWritable()` (and Supabase in Task 15).
+  - `POST /api/checks`: JSON `{ text: string, spectorModel }` or multipart `{ file, spectorModel }` (≤ 4 MB → else 413 "Files up to 4 MB for now"). 404 when checks are disabled (the UI keeps the sample). Text extraction for files via the verify client (422 message passed through). Empty text → 400. Returns `{ runId }` (the workflow run id).
   - `GET /api/checks/[runId]/stream?from=N`: SSE; each message `id: <stream index>` and `data: <RunEvent JSON>`; honors `Last-Event-ID`; ends when the run ends.
   - `checksEnabled(env)`, `parseCheckRequest(req): Promise<{ ok: true; text; documentName } | { ok: false; status; message }>` in `checks-server.ts` (pure, testable).
 
@@ -315,7 +358,7 @@
 - [ ] **Step 2: Write failing tests** for `parseCheckRequest`: 413 over 4 MB; 400 on empty text; disabled → 404; JSON text accepted with `documentName: "Pasted text"`.
 - [ ] **Step 3: Run** tests. Expected: FAIL.
 - [ ] **Step 4: Implement** the workflow, steps and routes.
-- [ ] **Step 5: Smoke-test locally**: `pnpm verify:dev` + `pnpm dev` with `SPECTER_CHECKS_ENABLED=true`, POST a 3-citation brief, read the stream with `curl -N`, confirm events through `run_completed`. Reconnect with `?from=5` and confirm it resumes.
+- [ ] **Step 5: Smoke-test locally**: `pnpm verify:dev` + `pnpm dev` with `SPECTOR_CHECKS_ENABLED=true`, POST a 3-citation brief, read the stream with `curl -N`, confirm events through `run_completed`. Reconnect with `?from=5` and confirm it resumes.
 - [ ] **Step 6: Run** web lint, typecheck and tests. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(web): cite-check workflow, start and stream routes`.
 
@@ -344,7 +387,7 @@
 ### Task 13: Remaining audit fixes
 
 **Files:**
-- Modify: `apps/web/src/components/trust-badge.tsx`, `prompt-pill.tsx`, `pill-menus.tsx`, `live-panel.tsx`, `app-shell.tsx`, `left-rail.tsx`, `greeting.tsx`, `apps/web/src/lib/sample-run.ts`, `packages/core/src/specter-models.ts` (copy only), `packages/core/src/ui-logic.test.ts`
+- Modify: `apps/web/src/components/trust-badge.tsx`, `prompt-pill.tsx`, `pill-menus.tsx`, `live-panel.tsx`, `app-shell.tsx`, `left-rail.tsx`, `greeting.tsx`, `apps/web/src/lib/sample-run.ts`, `packages/core/src/spector-models.ts` (copy only), `packages/core/src/ui-logic.test.ts`
 
 **Interfaces:** UI only; no new exports.
 
@@ -371,13 +414,13 @@ Fixes (spec §9 numbers): 3 badge label "Needs review" everywhere (badge, filter
 
 **Interfaces:**
 - Produces:
-  - `workspaces.kind` accepts `'internal'`; `workspaces.created_by` nullable only when `kind = 'internal'` (check constraint); at most one internal workspace (unique partial index); seed the internal workspace named "Specter team".
+  - `workspaces.kind` accepts `'internal'`; `workspaces.created_by` nullable only when `kind = 'internal'` (check constraint); at most one internal workspace (unique partial index); seed the internal workspace named "Spector team".
   - `verification_runs.created_by` nullable only for runs in the internal workspace (trigger or check via function).
   - `public.source_lookups (key text primary key, result jsonb not null, fetched_at timestamptz not null default now())`, RLS on, `select` for `authenticated`, no user writes (service role only).
 - Read `supabase/migrations/20261204000000_foundation.sql` workspace and run definitions first; keep existing policies intact.
 
 - [ ] **Step 1: Write failing tests**: signed-in users can't read internal-workspace runs; `created_by` null is rejected for runs in a personal workspace; a second internal workspace is rejected; `source_lookups`: anon can't read, authenticated can read but not insert; the covering-index test still passes.
-- [ ] **Step 2: Run** `pnpm --filter @specter/db test`. Expected: FAIL.
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test`. Expected: FAIL.
 - [ ] **Step 3: Write the migration.**
 - [ ] **Step 4: Run** tests, then `supabase db push --dry-run`. Expected: PASS; dry run lists only this file.
 - [ ] **Step 5: Commit** `feat(db): internal workspace, system runs and source lookup cache`.
@@ -392,9 +435,9 @@ Fixes (spec §9 numbers): 3 badge label "Needs review" everywhere (badge, filter
 **Interfaces:**
 - Produces:
   - `serverDb(): SupabaseClient | null` (secret key; null when unset).
-  - `SupabaseSink implements RunEventSink`: inserts `run_events` (`on conflict (run_id, seq) do nothing`); on `run_started` upserts `verification_runs` in the internal workspace with `specter_model`; on `badge_assigned` writes `citations` + `check_results` from the citation's accumulated checks.
+  - `SupabaseSink implements RunEventSink`: inserts `run_events` (`on conflict (run_id, seq) do nothing`); on `run_started` upserts `verification_runs` in the internal workspace with `spector_model`; on `badge_assigned` writes `citations` + `check_results` from the citation's accumulated checks.
   - `SupabaseCache implements SourceCache` over `source_lookups`.
-  - Daily cap: `POST /api/checks` counts today's internal-workspace runs and returns 429 "Today's check limit is reached" past `SPECTER_DAILY_RUN_CAP`.
+  - Daily cap: `POST /api/checks` counts today's internal-workspace runs and returns 429 "Today's check limit is reached" past `SPECTOR_DAILY_RUN_CAP`.
 
 - [ ] **Step 1: Write failing tests**: duplicate seq is ignored; a provider name never appears in any written row (scan the fake client's inserts); the cap returns 429 at the limit.
 - [ ] **Step 2: Run** tests. Expected: FAIL.
@@ -409,8 +452,8 @@ Fixes (spec §9 numbers): 3 badge label "Needs review" everywhere (badge, filter
 - Create: `services/verify/vercel.json` (or the entrypoint Vercel's FastAPI detection needs; check Vercel's Python docs first)
 - Modify: `packages/evals/src/report.ts` (`ENFORCE_GATES = true`), `packages/evals/reports/latest.*`, `docs/superpowers/specs/...design.md` status line
 
-- [ ] **Step 1: Create** the Vercel project `specter-verify` (root `services/verify`, region pdx1) and deploy a preview. Set `SPECTER_ENV=production`. The owner adds `SPECTER_VERIFY_KEY` there (secret value; Claude doesn't read or copy it). Check `GET /health` → `{"status":"ok"}` and that `/v1/extract` without the key → 401.
-- [ ] **Step 2: Set** `SPECTER_VERIFY_URL` on the web project (all environments) and `SPECTER_CHECKS_ENABLED=true` for Preview and Development only.
+- [ ] **Step 1: Create** the Vercel project `spector-verify` (root `services/verify`, region pdx1) and deploy a preview. Set `SPECTOR_ENV=production`. The owner adds `SPECTOR_VERIFY_KEY` there (secret value; Claude doesn't read or copy it). Check `GET /health` → `{"status":"ok"}` and that `/v1/extract` without the key → 401.
+- [ ] **Step 2: Set** `SPECTOR_VERIFY_URL` on the web project (all environments) and `SPECTOR_CHECKS_ENABLED=true` for Preview and Development only.
 - [ ] **Step 3: Push** the branch and open the PR (the owner already asked to proceed; still confirm before pushing). On the preview: run one real check of a 3-citation brief end to end and confirm rows, the summary and the Supabase rows.
 - [ ] **Step 4: Flip** `ENFORCE_GATES = true`; run `pnpm evals`. Expected: fabricated ≥ 99.5% caught, 0 green; real false-red ≤ 2%; misquote ≥ 99%; support "awaiting live run". A failed gate is reported as failed, not tuned away.
 - [ ] **Step 5: Run** the full check suite. Expected: all green.

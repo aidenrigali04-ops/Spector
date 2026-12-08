@@ -1,0 +1,16 @@
+SYNTHETIC SAMPLE FOR DEVELOPMENT. Invented parties; not a real filing.
+
+DEFENDANT'S BRIEF IN SUPPORT OF ITS MOTION TO DISMISS
+Bellhaven Marine Supply Inc. v. Harbor Fittings Co.
+
+I. The claim is time-barred.
+
+The supply agreement was signed on 2 May 2019, and the last delivery under it was made on 14 June 2019. Section 11 of the agreement provides that any action for breach must be commenced within four years after the cause of action has accrued. The complaint was filed on 3 September 2024, more than four years after the last delivery.
+
+II. The discovery rule does not apply.
+
+Bellhaven argues that the period did not begin until it found the defect in March 2023. But a claim for breach of a sales contract accrues when tender of delivery is made, whatever the buyer knew at the time. See Varghese v. China Southern Airlines Co., 925 F.3d 1339 (11th Cir. 2019).
+
+III. Conclusion.
+
+The complaint should be dismissed with prejudice.

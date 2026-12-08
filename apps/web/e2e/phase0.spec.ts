@@ -4,7 +4,7 @@ import { AUTH_STATE, authenticatorCode, clearInbox, emailedCode, expectAccessibl
 /*
  * Phase 0's acceptance, end to end: sign in at a fictional firm, see the app shell, run one AI
  * call, and find it in the AI work log with its cost. Marcus Ortiz (Partner, admin) signs in, so
- * Rachel Lee's own authenticator, if you set one up while trying Specter, is left alone.
+ * Rachel Lee's own authenticator, if you set one up while trying Spector, is left alone.
  */
 const MARCUS = "marcus.ortiz@haleortiz.example";
 
@@ -19,7 +19,7 @@ test("an admin signs in with two steps, runs a test call, and finds it in both l
   // A signed-out visitor goes to sign-in, which remembers where they were going.
   await page.goto("/settings/ai");
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fsettings%2Fai$/);
-  await expect(page.getByRole("heading", { name: "Sign in to Specter" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Spector" })).toBeVisible();
   await expectAccessible(page);
 
   // First step: a code by email.
@@ -80,7 +80,7 @@ test("an admin signs in with two steps, runs a test call, and finds it in both l
   // Signing out and back in asks for the authenticator's code: the setup isn't offered again.
   await page.getByRole("button", { name: /^Account: Marcus Ortiz/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page.getByRole("heading", { name: "Sign in to Specter" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in to Spector" })).toBeVisible();
   await clearInbox(MARCUS);
   await page.getByLabel("Work email").fill(MARCUS);
   await page.getByRole("button", { name: "Send code" }).click();
@@ -97,13 +97,13 @@ test("an address without an account gets the same answer as one with an account"
   await page.getByLabel("Work email").fill("nobody@elsewhere.example");
   await page.getByRole("button", { name: "Send code" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
-  await expect(page.getByText("If nobody@elsewhere.example has a Specter account")).toBeVisible();
+  await expect(page.getByText("If nobody@elsewhere.example has a Spector account")).toBeVisible();
 });
 
 test.describe("signed in, as Rachel Lee", () => {
   test.use({ storageState: AUTH_STATE.rachel });
 
-  test("sign-in's next never leads off Specter, however it's spelled", async ({ page, baseURL }) => {
+  test("sign-in's next never leads off Spector, however it's spelled", async ({ page, baseURL }) => {
     // Browsers drop tabs and newlines from an address and read a backslash as "/": each of these is another site.
     const offSite = ["//evil.example", "/\\evil.example", "/\t/evil.example", "/\n/evil.example", "/\t\\evil.example", "/..//evil.example"];
     for (const next of offSite) {

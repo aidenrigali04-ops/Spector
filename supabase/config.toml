@@ -2,7 +2,7 @@
 # https://supabase.com/docs/guides/local-development/cli/config
 # A string used to distinguish different Supabase projects on the same host. Defaults to the
 # working directory name when running `supabase init`.
-project_id = "Specter"
+project_id = "Spector"
 
 [api]
 enabled = true
@@ -167,8 +167,8 @@ enable_refresh_token_rotation = true
 # Allows refresh tokens to be reused after expiry, up to the specified interval in seconds.
 # Requires enable_refresh_token_rotation = true.
 refresh_token_reuse_interval = 10
-# Firms invite their people. Nobody signs themselves up; seeded users sign in with an emailed code.
-enable_signup = false
+# Allow/disallow new user signups to your project.
+enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
 enable_anonymous_sign_ins = false
 # Allow/disallow testing manual linking of accounts
@@ -242,11 +242,11 @@ otp_expiry = 3600
 
 # Uncomment to customize email template
 [auth.email.template.magic_link]
-subject = "Your Specter sign-in code"
+subject = "Your Spector sign-in code"
 content_path = "./supabase/templates/sign-in-code.html"
 
 [auth.email.template.invite]
-subject = "You're invited to Specter"
+subject = "You're invited to Spector"
 content_path = "./supabase/templates/invite.html"
 
 # Uncomment to customize notification email template
@@ -301,8 +301,8 @@ max_enrolled_factors = 10
 
 # Control MFA via App Authenticator (TOTP)
 [auth.mfa.totp]
-enroll_enabled = true
-verify_enabled = true
+enroll_enabled = false
+verify_enabled = false
 
 # Configure MFA via Phone Messaging
 [auth.mfa.phone]
@@ -373,7 +373,7 @@ authorization_url_path = "/oauth/consent"
 allow_dynamic_registration = false
 
 [edge_runtime]
-# Specter runs no edge functions.
+# Spector runs no edge functions.
 enabled = false
 # Supported request policies: `oneshot`, `per_worker`.
 # `per_worker` (default) — enables hot reload during local development.

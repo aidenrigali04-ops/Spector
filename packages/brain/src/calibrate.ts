@@ -1,4 +1,4 @@
-import type { CheckResult } from "@specter/core";
+import type { CheckResult } from "@spector/core";
 import type { ClaimAudit, SupportVerdict } from "./contracts";
 import { quoteAppearsIn } from "./guards";
 import type { EvidenceLedger } from "./ledger";

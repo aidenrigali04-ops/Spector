@@ -1,13 +1,13 @@
 "use client";
 
-import { yearDate, type ClientStatus } from "@specter/core";
+import { yearDate, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
-import { saveProperty } from "@/app/(app)/clients/property-actions";
-import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(app)/clients/record-actions";
+import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
+import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(paper)/(app)/clients/record-actions";
 import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
@@ -21,7 +21,7 @@ import { STATUS_WORD } from "./record-parts";
  * dialog says so, and for a client offers to mark it as a former client instead.
  */
 
-const OFFLINE = "Couldn't reach Specter. Check your connection and try again.";
+const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 
 export type Kept = { reason: "has_matters" | "is_party"; count?: number };
 
@@ -223,8 +223,8 @@ function KeptDialog({
   const on = kept?.count ? matters(kept.count) : "a matter";
   const why =
     kept?.reason === "is_party"
-      ? `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Specter keeps every party to a matter so conflict checks can find them.`
-      : `It has ${kept?.count ? matters(kept.count) : "matters"}. Specter keeps every client the firm has represented so conflict checks can find them.${offer ? " Mark it as a former client instead." : ""}`;
+      ? `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Spector keeps every party to a matter so conflict checks can find them.`
+      : `It has ${kept?.count ? matters(kept.count) : "matters"}. Spector keeps every client the firm has represented so conflict checks can find them.${offer ? " Mark it as a former client instead." : ""}`;
 
   const close = () => {
     setFailed(null);

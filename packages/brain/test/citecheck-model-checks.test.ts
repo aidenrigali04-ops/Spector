@@ -1,22 +1,16 @@
-import { MemoryCache, OVERRULED_CURRENT_THROUGH, overruledBy, type OpinionText, type SourceDeps } from "@specter/sources";
-import type { SourceResult, TreatmentSnippet } from "@specter/sources";
+import { MemoryCache, OVERRULED_CURRENT_THROUGH, overruledBy, type OpinionText, type SourceDeps } from "@spector/sources";
+import type { SourceResult, TreatmentSnippet } from "@spector/sources";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClaimAudit } from "../src/contracts";
 import { findIdentityLeaks } from "../src/identity";
 import type { ResolvedCase } from "../src/citecheck/lookup";
 import type { FoundCitation } from "../src/citecheck/types";
 import { FIXED_ROLES } from "../src/profiles";
-import {
-  BrainError,
-  NO_TOKENS,
-  singleAttemptUsage,
-  type StructuredModel,
-  type StructuredRequest,
-} from "../src/providers/types";
+import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
 
 const sources = vi.hoisted(() => ({ findNegativeTreatment: vi.fn() }));
-vi.mock("@specter/sources", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@specter/sources")>()),
+vi.mock("@spector/sources", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@spector/sources")>()),
   findNegativeTreatment: sources.findNegativeTreatment,
 }));
 
@@ -103,8 +97,7 @@ function mockModel(replies: { auditor?: Reply[]; tiebreaker?: Reply[]; classifie
       if (next === undefined) throw new Error(`unexpected ${role} call`);
       return {
         data: next as T,
-        usage: singleAttemptUsage(req.binding.model, { ...NO_TOKENS, inputTokens: 1, outputTokens: 1 }),
-        servedModel: req.binding.model,
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 },
         servedByFallback: false,
       };
     },
@@ -303,7 +296,7 @@ const COPY_STATE = "Treatment checks cover federal cases first";
 const COPY_UNKNOWN_COURT = "Couldn't tell which court decided this case";
 const COPY_NO_CLUSTER = "Treatment couldn't be checked: this case isn't in CourtListener's citation index";
 const COPY_NO_LIST = "Couldn't check this case against the list of overruled Supreme Court decisions";
-const COPY_RATE_LIMITED = "CourtListener asked us to slow down, so treatment wasn't checked";
+const COPY_RATE_LIMITED = "Treatment couldn't be checked: the case database asked us to slow down";
 const COPY_NOT_AVAILABLE = "Treatment checks aren't available right now";
 const COPY_NOT_FOUND = "This case isn't in CourtListener's citation index";
 const COPY_SEARCH_DOWN = "Treatment couldn't be checked: CourtListener isn't available right now";
@@ -469,6 +462,19 @@ describe("treatmentCheck: coverage and lookups", () => {
     expect(retryAt).toBe("2026-12-05T01:00:00.000Z");
     expect(result).toMatchObject({ outcome: "out_of_coverage", reason: COPY_RATE_LIMITED });
     expect(result.reason).not.toContain("2026");
+  });
+
+  it("R35: a rate limit with no retry time still returns retryAt, 60 seconds from now", async () => {
+    sources.findNegativeTreatment.mockResolvedValue({ ok: false, reason: "rate_limited" });
+    const now = new Date("2026-12-05T01:00:00.000Z");
+    const m = mockModel({});
+    const { result, retryAt } = await treatmentCheck(
+      rc(),
+      { sources: { ...srcDeps, now: () => now }, model: m.model, today: TODAY },
+      fedCite,
+    );
+    expect(retryAt).toBe("2026-12-05T01:01:00.000Z");
+    expect(result).toMatchObject({ outcome: "out_of_coverage", reason: COPY_RATE_LIMITED });
   });
 });
 
@@ -657,3 +663,23 @@ describe("model-backed results", () => {
 });
 
 type CheckResultLike = { reason: string; evidenceText?: string | undefined };
+
+describe("treatmentCheck: a stop on one snippet", () => {
+  it("lets the sibling classify calls finish before it is rethrown, so their cost lands on the case", async () => {
+    const { SpendRefusal } = await import("../src/spend/errors");
+    sources.findNegativeTreatment.mockResolvedValue(found([snippet(), snippet(), snippet()]));
+    let calls = 0;
+    let finished = 0;
+    const model: StructuredModel = {
+      async generate<T>(req: StructuredRequest<T>) {
+        calls += 1;
+        if (calls === 1) throw new SpendRefusal("cap reached");
+        await new Promise((done) => setTimeout(done, 20));
+        finished += 1;
+        return { data: req.schema.parse(label("neutral")), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    await expect(treatmentCheck(rc(), { sources: srcDeps, model, today: TODAY }, fedCite)).rejects.toBeInstanceOf(SpendRefusal);
+    expect(finished).toBe(2);
+  });
+});

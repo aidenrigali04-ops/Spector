@@ -1,4 +1,4 @@
-# Specter
+# Spector
 
 A ChatGPT built for lawyers that is also the platform a firm runs its clients on.
 
@@ -6,15 +6,15 @@ The build plan, architecture, phases and quality gates are in [docs/PLAN.md](doc
 
 ## Repository
 
-| Path | What it is |
-|---|---|
-| `apps/web` | Next.js app (App Router, Tailwind). The product UI and API routes. |
-| `packages/core` | Shared types and rules: checks, trust badges, citations, RunEvents, the public Specter model catalog. Browser-safe. |
-| `packages/brain` | The Specter Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
-| `packages/db` | Database types, the seed (a fictional firm) and tests that run every migration in an in-process Postgres (PGlite) and check row-level security. |
-| `packages/evals` | Eval datasets, metrics and release gates. |
-| `services/verify` | Python service: citation extraction (eyecite) and exact quote matching. |
-| `supabase/migrations` | The database schema. Applied to Supabase as-is. |
+| Path                  | What it is                                                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web`            | Next.js app (App Router, Tailwind). The product UI and API routes.                                                         |
+| `packages/core`       | Shared types and rules: checks, trust badges, citations, RunEvents, the public Spector model catalog. Browser-safe.        |
+| `packages/brain`      | The Spector Brain (server-only): constitution, model profiles, providers, evidence ledger, guards, calibration, event log. |
+| `packages/db`         | The firm database: stores, the seed (a fictional firm) and tests that run every migration in PGlite and check row-level security. |
+| `packages/evals`      | Eval datasets, metrics and release gates.                                                                                  |
+| `services/verify`     | Python service: citation extraction (eyecite) and exact quote matching.                                                    |
+| `supabase/migrations` | The database schema. Applied to Supabase as-is.                                                                            |
 
 ## Getting started
 
@@ -29,9 +29,9 @@ pnpm dev            # web app on http://localhost:3000
 pnpm verify:dev     # verify service on http://localhost:8787
 ```
 
-Sign in as `rachel.lee@haleortiz.example`. The email code lands in Mailpit (http://127.0.0.1:54324), and the first sign-in sets up an authenticator app. To skip signing in while you work, set `SPECTER_DEV_SIGN_IN_AS=rachel.lee@haleortiz.example` in `apps/web/.env.local`; it only works in development against the local stack.
+Sign in as `rachel.lee@haleortiz.example`. The email code lands in Mailpit (http://127.0.0.1:54324), and the first sign-in sets up an authenticator app. To skip signing in while you work, set `SPECTOR_DEV_SIGN_IN_AS=rachel.lee@haleortiz.example` in `apps/web/.env.local`; it only works in development against the local stack.
 
-AI calls go to Claude once this machine is signed in with `ant auth login` (or `ANTHROPIC_API_KEY` is set). Without either, they replay recorded answers at no charge. `SPECTER_AI_MODE` in [.env.example](.env.example) forces one or the other.
+AI calls go to Claude once this machine is signed in with `ant auth login` (or `ANTHROPIC_API_KEY` is set). Without either, they replay recorded answers at no charge. `SPECTOR_AI_MODE` in [.env.example](.env.example) forces one or the other.
 
 `pnpm db:reset` re-applies every migration (run `pnpm db:seed` again after it), and `pnpm db:stop` stops the stack. All data is synthetic: never load a real person's details.
 
@@ -45,16 +45,33 @@ Health check: `GET /api/health` reports which services are reachable and which p
 pnpm lint && pnpm typecheck && pnpm test   # all TypeScript packages
 pnpm evals                                 # validate eval datasets
 pnpm verify:test                           # Python service tests
-pnpm --filter @specter/web e2e             # end to end in a real browser, against the seeded local stack
+pnpm --filter @spector/web e2e             # end to end in a real browser, against the seeded local stack
 ```
 
-The end-to-end tests start their own server on port 3100 beside `pnpm dev`. The first time, install their browser: `pnpm --filter @specter/web exec playwright install --only-shell chromium`.
+The end-to-end tests start their own server on port 3100 beside `pnpm dev`. The first time, install their browser: `pnpm --filter @spector/web exec playwright install --only-shell chromium`.
 
 CI runs all of the above on every pull request.
 
 ## Deploys
 
-Until go-live, Specter runs locally only. Vercel project `specter` (team tradsy) builds `apps/web` on every push: pull requests get a preview, `main` goes to production, so work stays on branches. Each build installs dependencies from scratch against the lockfile ([apps/web/vercel.json](apps/web/vercel.json)), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
+Vercel project `spector` (team tradsy) deploys two services from [vercel.json](vercel.json) on every push: `web` (`apps/web`, public) and `verify` (`services/verify`, private; the web app reaches it through a service binding that sets `SPECTOR_VERIFY_URL`). Pull requests get a preview, `main` goes to production. Each web build installs dependencies from scratch against the lockfile (the `web` service's `installCommand`), so a stale cache can't make preview and production differ. API keys live in Vercel's environment variables, never in the repo.
+
+The web build stops with "the clean install did not run" if that install was skipped (the `web` service's `installCommand` leaves `apps/web/.clean-install-ok` and `apps/web/scripts/require-clean-install.mjs` checks it, on Vercel only). `SPECTOR_VERIFY_URL` must never be set on the Vercel project: the binding sets it for `web`, and a project value would win over it. Keep it set in `.env.local` for local development (`http://127.0.0.1:8787`).
+
+Rollout order, once: switch the project's Root Directory from `apps/web` to the repository root, push the branch, read the branch preview's build log (the `web` install runs `rm -rf` and `pnpm install --frozen-lockfile`; `/api/health` is ok; `/v1/extract` on the preview URL is 404), then merge with no other pushes to `main` in between.
+
+## Sign-in (hosted)
+
+With the hosted database, people sign in with their email and password, then an 8-digit code that Supabase Auth emails them (set Authentication, Email, **Email OTP length** to 8). Setting or resetting a password (`/sign-in/password`) is an email, then the emailed code with the new password (at least 12 characters). Accounts are made only by the owner's command (`pnpm --filter @spector/db owner add-member ...`); a new member has no password and sets one at `/sign-in/password`. There is no open sign-up.
+
+The sign-in email carries a code only, never a link: firms' link scanners open every link on delivery and would use up the code. In Supabase, Authentication, Emails, Templates, set **Magic Link** to a body like:
+
+```
+Your Spector sign-in code is {{ .Token }}
+It expires soon. If you didn't ask for it, ignore this email.
+```
+
+Spector also limits the password step per visitor address and per email with address (a stranger's wrong guesses lock out only the stranger), the code step by wrong codes only (on the reset page, 5 per sent code and 20 a day per email), and sends per address and per email, with the sign-in code and reset codes counted apart (`auth_attempt_counts`). Raise Supabase's **Send OTPs** rate limit (Authentication, Rate Limits) to fit, since every sign-in sends a code. Set `SUPABASE_SECRET_KEY` (an `sb_secret_...` key) on the web service and turn on IP address forwarding in Supabase's rate-limit settings so Supabase's own limits count the visitor, not the server.
 
 ## Rules that protect the product
 

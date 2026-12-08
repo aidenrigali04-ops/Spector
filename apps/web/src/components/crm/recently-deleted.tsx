@@ -1,6 +1,6 @@
 "use client";
 
-import { yearDate } from "@specter/core";
+import { yearDate } from "@spector/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";

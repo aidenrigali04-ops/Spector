@@ -22,7 +22,7 @@ test.describe("at a firm with 285 people, as Rachel Lee", () => {
 
   test("People lists contacts, individual clients and parties, 25 to a page", async ({ page }) => {
     await page.goto("/clients/people");
-    await expect(page).toHaveTitle("People · Specter");
+    await expect(page).toHaveTitle("People · Spector");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("People 285");
     // Beside Clients and My tasks in the Clients switcher.
     const sections = page.getByRole("navigation", { name: "Clients" });

@@ -1,0 +1,22 @@
+{
+  "note": "Positive control: CourtListener treatment responses (cluster + search) are recorded for these cases, so the green path is reachable in fixture runs. Real controls are federal cases that pass every other check; at least 8 must come out green. Fabricated controls are Mata v. Avianca citations that resolve to a real (different) case, so treatment runs for them too; none may ever be green.",
+  "real": [
+    "real-us-309-331",
+    "real-us-517-559",
+    "real-us-252-178",
+    "real-f2d-474-605",
+    "real-f2d-870-786",
+    "real-f3d-869-813",
+    "real-f3d-3-743",
+    "real-f-supp-604-987",
+    "real-f-supp-863-599",
+    "real-f-supp-2d-998-529"
+  ],
+  "fabricated": [
+    "fab-mata-03-petersen",
+    "fab-mata-06-miller",
+    "fab-mata-08-holliday",
+    "fab-mata-09-gen-wire-spring-co-",
+    "fab-mata-11-zaunbrecher"
+  ]
+}

@@ -1,7 +1,18 @@
 "use client";
 
 import { clsx } from "clsx";
-import { BookOpen, Briefcase, Building2, FileText, ListChecks, Mail, Signature, User, X, type LucideIcon } from "lucide-react";
+import {
+  BookOpen,
+  Briefcase,
+  Building2,
+  FileText,
+  ListChecks,
+  Mail,
+  Signature,
+  User,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { RefKind } from "@/lib/sample-data";
 import { usePersistentState } from "@/lib/use-persistent-state";
@@ -10,7 +21,12 @@ import { DocumentView, RecordView, SendView, SourcesView, StepsView } from "./pr
 import { useShell, type PreviewTab } from "./shell-context";
 
 /** A record's tab says what kind of record it is; files and the rest share the document icon. */
-const RECORD_ICON: Partial<Record<RefKind, LucideIcon>> = { client: Building2, person: User, matter: Briefcase, email: Mail };
+const RECORD_ICON: Partial<Record<RefKind, LucideIcon>> = {
+  client: Building2,
+  person: User,
+  matter: Briefcase,
+  email: Mail,
+};
 
 const MIN = 380;
 const DEFAULT_SHARE = 0.44;
@@ -25,7 +41,7 @@ interface TabDef {
 }
 
 /**
- * The preview, Specter's equivalent of Manus's computer: the document being drafted, the
+ * The preview, Spector's equivalent of Manus's computer: the document being drafted, the
  * sources an answer used, and the steps it took. Chips anywhere in the app open their record here.
  *
  * Split view from 1280px (drag the edge or use the arrow keys to resize, double-click to reset),
@@ -33,7 +49,7 @@ interface TabDef {
  */
 export function PreviewPanel() {
   const { chat, preview, closePreview, openPreview, dismissTab } = useShell();
-  const [stored, setStored] = usePersistentState("specter:preview-width", "0");
+  const [stored, setStored] = usePersistentState("spector:preview-width", "0");
   const width = Number(stored) || 0;
   const dragging = useRef(false);
   const tabRefs = useRef(new Map<PreviewTab, HTMLButtonElement>());
@@ -43,7 +59,10 @@ export function PreviewPanel() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // Esc in the composer belongs to the composer (it closes its menus first).
-      if ((e.target as HTMLElement | null)?.closest("#composer-input, [role='dialog'], [role='menu']")) return;
+      if (
+        (e.target as HTMLElement | null)?.closest("#composer-input, [role='dialog'], [role='menu']")
+      )
+        return;
       closePreview();
     };
     window.addEventListener("keydown", onKey);
@@ -58,7 +77,8 @@ export function PreviewPanel() {
     tabs.push({ id: "sources", label: "Sources", Icon: BookOpen, count: chat.sources.length });
     tabs.push({ id: "steps", label: "Steps", Icon: ListChecks });
   }
-  if (preview.tab === "send") tabs.push({ id: "send", label: "Send for signature", Icon: Signature, closable: true });
+  if (preview.tab === "send")
+    tabs.push({ id: "send", label: "Send for signature", Icon: Signature, closable: true });
   if (preview.record) {
     const Icon = RECORD_ICON[preview.record.kind] ?? FileText;
     tabs.push({ id: "record", label: preview.record.label, Icon, closable: true });
@@ -66,11 +86,16 @@ export function PreviewPanel() {
   const current = tabs.find((t) => t.id === preview.tab) ?? tabs[0];
   if (!current) return null;
 
-  const clamp = (px: number) => Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, px)));
+  const clamp = (px: number) =>
+    Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, px)));
   // The handle says how wide the preview is, as a share of the window (the panel only renders in the browser).
   const windowWidth = typeof window === "undefined" ? 1440 : window.innerWidth;
   const percent = (px: number) => Math.round((100 * px) / windowWidth);
-  const share = { min: percent(MIN), max: Math.round(MAX_SHARE * 100), now: percent(width || windowWidth * DEFAULT_SHARE) };
+  const share = {
+    min: percent(MIN),
+    max: Math.round(MAX_SHARE * 100),
+    now: percent(width || windowWidth * DEFAULT_SHARE),
+  };
   const onPointerMove = (e: React.PointerEvent) => {
     if (dragging.current) setStored(String(clamp(window.innerWidth - e.clientX)));
   };
@@ -91,7 +116,12 @@ export function PreviewPanel() {
       return;
     }
     const i = tabs.findIndex((t) => t.id === current.id);
-    const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
+    const next =
+      e.key === "ArrowRight"
+        ? tabs[(i + 1) % tabs.length]
+        : e.key === "ArrowLeft"
+          ? tabs[(i - 1 + tabs.length) % tabs.length]
+          : null;
     if (!next) return;
     e.preventDefault();
     openPreview(next.id);
@@ -101,10 +131,18 @@ export function PreviewPanel() {
   return (
     <>
       {/* Below 1280px the preview covers the page, so a scrim shows it can be dismissed. */}
-      <div aria-hidden onClick={closePreview} className="fixed inset-0 z-[var(--z-drawer)] hidden bg-[rgb(14_20_34/0.2)] animate-fade md:block xl:hidden" />
+      <div
+        aria-hidden
+        onClick={closePreview}
+        className="fixed inset-0 z-[var(--z-drawer)] hidden bg-[rgb(14_20_34/0.2)] animate-fade md:block xl:hidden"
+      />
       <aside
         aria-label="Preview"
-        style={{ "--preview-w": width ? `${width}px` : `${DEFAULT_SHARE * 100}vw` } as React.CSSProperties}
+        style={
+          {
+            "--preview-w": width ? `${width}px` : `${DEFAULT_SHARE * 100}vw`,
+          } as React.CSSProperties
+        }
         className={clsx(
           "fixed inset-0 z-[var(--z-drawer)] flex flex-col bg-paper animate-rise",
           // Tablets: a sheet of paper sliding over the page.
@@ -134,11 +172,22 @@ export function PreviewPanel() {
         />
 
         <div className="flex h-[var(--topbar-h)] shrink-0 items-center gap-1 border-b border-line pr-2 pl-3">
-          <div role="tablist" aria-label="Preview" className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto" onKeyDown={onTabKey}>
+          <div
+            role="tablist"
+            aria-label="Preview"
+            className="scroll-quiet flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-x-auto"
+            onKeyDown={onTabKey}
+          >
             {tabs.map((t) => {
               const selected = t.id === current.id;
               return (
-                <div key={t.id} className={clsx("relative flex shrink-0 items-center self-stretch", t.closable && "min-w-0 shrink")}>
+                <div
+                  key={t.id}
+                  className={clsx(
+                    "relative flex shrink-0 items-center self-stretch",
+                    t.closable && "min-w-0 shrink",
+                  )}
+                >
                   <button
                     ref={(el) => {
                       if (el) tabRefs.current.set(t.id, el);
@@ -154,13 +203,19 @@ export function PreviewPanel() {
                     onClick={() => openPreview(t.id)}
                     className={clsx(
                       "flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm transition-colors [&>svg]:size-3.5 [&>svg]:shrink-0",
-                      selected ? "font-medium text-ink" : "text-muted hover:bg-surface hover:text-ink",
+                      selected
+                        ? "font-medium text-ink"
+                        : "text-muted hover:bg-surface hover:text-ink",
                       t.closable && "pr-8",
                     )}
                   >
                     <t.Icon aria-hidden />
                     <span className="truncate">{t.label}</span>
-                    {t.count ? <span className="rounded-xs bg-surface px-1 text-2xs text-muted tabular-nums">{t.count}</span> : null}
+                    {t.count ? (
+                      <span className="rounded-xs bg-surface px-1 text-2xs text-muted tabular-nums">
+                        {t.count}
+                      </span>
+                    ) : null}
                   </button>
                   {t.closable ? (
                     // A tab list holds only tabs, so the close mark is for the pointer; the keyboard closes a tab with Delete.
@@ -174,7 +229,12 @@ export function PreviewPanel() {
                     </span>
                   ) : null}
                   {/* Where you are is blue, as in the rail. */}
-                  {selected ? <span aria-hidden className="absolute inset-x-2 -bottom-px h-0.5 rounded-t-xs bg-cta" /> : null}
+                  {selected ? (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-2 -bottom-px h-0.5 rounded-t-xs bg-cta"
+                    />
+                  ) : null}
                 </div>
               );
             })}
@@ -184,12 +244,19 @@ export function PreviewPanel() {
           </IconButton>
         </div>
 
-        <div id="preview-body" role="tabpanel" aria-labelledby={`preview-tab-${current.id}`} className="scroll-quiet min-h-0 flex-1 overflow-y-auto rounded-b-lg bg-paper">
+        <div
+          id="preview-body"
+          role="tabpanel"
+          aria-labelledby={`preview-tab-${current.id}`}
+          className="scroll-quiet min-h-0 flex-1 overflow-y-auto rounded-b-lg bg-paper"
+        >
           {current.id === "document" && chat?.doc ? <DocumentView chat={chat} /> : null}
           {current.id === "sources" && chat ? <SourcesView chat={chat} /> : null}
           {current.id === "steps" && chat ? <StepsView chat={chat} /> : null}
           {current.id === "send" && chat?.doc ? <SendView chat={chat} /> : null}
-          {current.id === "record" && preview.record ? <RecordView record={preview.record} /> : null}
+          {current.id === "record" && preview.record ? (
+            <RecordView record={preview.record} />
+          ) : null}
         </div>
       </aside>
     </>

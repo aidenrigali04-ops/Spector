@@ -1,19 +1,32 @@
 {
-  "name": "@specter/evals",
+  "name": "@spector/evals",
   "version": "0.0.0",
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./fixtures": "./src/fixtures.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "evals": "tsx src/cli.ts",
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "evals": "tsx --conditions=react-server src/cli.ts",
+    "evals:live": "tsx --conditions=react-server src/cli.ts --live",
+    "evals:preflight": "tsx --conditions=react-server src/preflight-cli.ts",
+    "datasets:build": "tsx scripts/build-datasets.ts",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "spend:status": "tsx --conditions=react-server scripts/spend.ts status",
+    "spend:reset": "tsx --conditions=react-server scripts/spend.ts reset",
+    "spend:set-cap": "tsx --conditions=react-server scripts/spend.ts set-cap",
+    "spend:estimate": "tsx --conditions=react-server scripts/spend.ts estimate"
   },
   "dependencies": {
-    "@specter/core": "workspace:*",
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
+    "@spector/brain": "workspace:*",
+    "@spector/core": "workspace:*",
+    "@spector/db": "workspace:*",
+    "@spector/sources": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

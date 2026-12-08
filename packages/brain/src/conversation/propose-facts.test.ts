@@ -1,0 +1,98 @@
+import type { ChatEvent } from "@spector/core";
+import { describe, expect, it } from "vitest";
+import { fixtureCheckDeps } from "../../test/conversation-sources";
+import { FIXED_ROLES } from "../profiles";
+import { BrainError, type StructuredModel } from "../providers/types";
+import type { ConversationContext } from "./contracts";
+import { converse, type TurnInput } from "./converse";
+import { FixtureChatModel } from "./fixture";
+import { proposeFacts } from "./propose-facts";
+import { context, recordingModel } from "./test-support";
+
+const LEASE = "THIS LEASE is made on 1 April 2024 between Harbor Lofts LLC and Bellhaven Marine Supply Inc.\nThe term of this lease ends on 31 March 2027.";
+const DOCS = [{ name: "Lease.pdf", text: LEASE }];
+const MATTER = "5eed0000-0000-4000-8000-00000000c0de";
+
+describe("proposeFacts", () => {
+  it("asks the fixed extractor and keeps a proposal only when its quote is in a document", async () => {
+    const { model, requests } = recordingModel(() => ({
+      facts: [
+        { kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." },
+        { kind: "party", label: "Landlord", value: "Harbor Lofts LLC", quote: "between Harbor   Lofts LLC" },
+        { kind: "court", label: "Court", value: "S.D.N.Y.", quote: "filed in the Southern District of New York" },
+      ],
+    }));
+    const proposals = await proposeFacts("When does the lease end?", DOCS, model);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.binding).toBe(FIXED_ROLES.extractor);
+    expect(requests[0]!.user).toContain(LEASE.split("\n")[1]);
+    expect(proposals.map((p) => p.label)).toEqual(["Lease ends", "Landlord"]);
+  });
+
+  it("keeps at most three, and drops empty or overlong labels and values", async () => {
+    const q = "THIS LEASE is made on 1 April 2024";
+    const { model } = recordingModel(() => ({
+      facts: [
+        { kind: "other", label: "", value: "x", quote: q },
+        { kind: "other", label: "L".repeat(121), value: "x", quote: q },
+        { kind: "other", label: "A", value: "1", quote: q },
+        { kind: "other", label: "B", value: "2", quote: q },
+        { kind: "other", label: "C", value: "3", quote: q },
+        { kind: "other", label: "D", value: "4", quote: q },
+      ],
+    }));
+    expect((await proposeFacts("q", DOCS, model)).map((p) => p.label)).toEqual(["A", "B", "C"]);
+  });
+
+  it("makes no call without a document, and a refusal proposes nothing", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    expect(await proposeFacts("q", [], model)).toEqual([]);
+    expect(requests).toHaveLength(0);
+    const refusing: StructuredModel = {
+      generate() {
+        throw new BrainError("declined", "refusal");
+      },
+    };
+    expect(await proposeFacts("q", DOCS, refusing)).toEqual([]);
+  });
+});
+
+describe("converse proposes facts in a matter chat", () => {
+  const turn = (ctx: ConversationContext): TurnInput => ({ text: "When does the lease end?", slash: null, mode: "quick", ctx, messageId: "m-1" });
+  async function collect(input: TurnInput, model: StructuredModel = new FixtureChatModel()) {
+    const events: ChatEvent[] = [];
+    for await (const e of converse(input, { model, check: fixtureCheckDeps() })) events.push(e);
+    return events;
+  }
+
+  it("yields the recorded proposals after final, stored nowhere", async () => {
+    const events = await collect(turn(context({ documents: DOCS, matterId: MATTER })));
+    expect(events.map((e) => e.type).slice(-2)).toEqual(["final", "facts"]);
+    expect(events.at(-1)).toEqual({
+      type: "facts",
+      proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }],
+    });
+  });
+
+  it("proposes nothing outside a matter, nor a fact the sheet already has", async () => {
+    const outside = await collect(turn(context({ documents: DOCS })));
+    expect(outside.at(-1)!.type).toBe("final");
+    const known = await collect(
+      turn(context({ documents: DOCS, matterId: MATTER, facts: [{ id: "f1", label: "lease ends", value: "31 March 2027" }] })),
+    );
+    expect(known.at(-1)!.type).toBe("final");
+  });
+
+  it("an extractor failure after the answer is not an error", async () => {
+    const fixture = new FixtureChatModel();
+    const model: StructuredModel = {
+      generate(req) {
+        if (req.binding === FIXED_ROLES.extractor) throw new Error("boom");
+        return fixture.generate(req);
+      },
+    };
+    const events = await collect(turn(context({ documents: DOCS, matterId: MATTER })), model);
+    expect(events.map((e) => e.type)).not.toContain("error");
+    expect(events.at(-1)!.type).toBe("final");
+  });
+});

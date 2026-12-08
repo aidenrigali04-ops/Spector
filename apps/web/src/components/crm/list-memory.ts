@@ -10,9 +10,9 @@ import { useSyncExternalStore } from "react";
 export type ListName = "clients" | "people" | "matters";
 
 const LISTS: Record<ListName, { key: string; pattern: RegExp; fresh: string }> = {
-  clients: { key: "specter:clients:list", pattern: /^\/clients(\?[^#]*)?$/, fresh: "/clients" },
-  people: { key: "specter:people:list", pattern: /^\/clients\/people(\?[^#]*)?$/, fresh: "/clients/people" },
-  matters: { key: "specter:matters:list", pattern: /^\/matters(\?[^#]*)?$/, fresh: "/matters" },
+  clients: { key: "spector:clients:list", pattern: /^\/clients(\?[^#]*)?$/, fresh: "/clients" },
+  people: { key: "spector:people:list", pattern: /^\/clients\/people(\?[^#]*)?$/, fresh: "/clients/people" },
+  matters: { key: "spector:matters:list", pattern: /^\/matters(\?[^#]*)?$/, fresh: "/matters" },
 };
 
 export function rememberList(list: ListName, href: string): void {

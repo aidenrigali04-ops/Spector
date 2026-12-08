@@ -21,7 +21,7 @@ export const MODULES: Module[] = [
     slug: "clients",
     label: "Clients",
     product: "clients",
-    blurb: "Every client, their matters, and what Specter knows about them.",
+    blurb: "Every client, their matters, and what Spector knows about them.",
     // People (contacts, adverse parties, counsel) is part of Clients, as Contacts is part of HubSpot's CRM.
     alsoAt: ["/people"],
   },

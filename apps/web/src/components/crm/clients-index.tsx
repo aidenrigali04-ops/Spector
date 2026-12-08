@@ -9,7 +9,7 @@ import {
   type ClientStatus,
   type ClientView,
   type PageSize,
-} from "@specter/core";
+} from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
@@ -32,7 +32,7 @@ import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 
 /*
  * Clients on the shared record index: the views, the quick filters and the table's columns.
- * The query lives in the address (see @specter/core's parseClientQuery); this file turns clicks
+ * The query lives in the address (see @spector/core's parseClientQuery); this file turns clicks
  * into new queries, and the server renders the rows for them.
  */
 

@@ -1,14 +1,14 @@
-import { SPECTER_MODEL_IDS } from "@specter/core";
+import { DEFAULT_RUN_MODE, RunMode, SPECTOR_MODEL_IDS } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { findIdentityLeaks, identityLayer, scrubIdentityLeaks } from "../src/identity";
-import { BRAIN_PROFILES, FIXED_ROLES, resolveProfile } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, profileForMode, resolveProfile } from "../src/profiles";
 import { publicErrorMessage, BrainError } from "../src/providers/types";
 
 const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku/i;
 
 describe("Brain profiles", () => {
-  it("resolves every Specter model to a profile", () => {
-    for (const id of SPECTER_MODEL_IDS) expect(resolveProfile(id)).toBeDefined();
+  it("resolves every Spector model to a profile", () => {
+    for (const id of SPECTOR_MODEL_IDS) expect(resolveProfile(id)).toBeDefined();
   });
 
   it("uses a different model family for the auditor than for any composer", () => {
@@ -30,9 +30,29 @@ describe("Brain profiles", () => {
   });
 });
 
+describe("profileForMode", () => {
+  it("runs quick on the profile the app has always run by default", () => {
+    // The app default was "auto"; the cite check resolves it with no complexity signal.
+    expect(profileForMode("quick")).toBe(resolveProfile("auto").id);
+    expect(profileForMode(DEFAULT_RUN_MODE)).toBe("fyse");
+  });
+
+  it("runs thorough on the profile that reviews every disputed claim", () => {
+    const reviewing = Object.values(BRAIN_PROFILES).filter((p) => p.tiebreakEveryDisputedClaim);
+    expect(reviewing.map((p) => p.id)).toEqual(["anton-3"]);
+    expect(profileForMode("thorough")).toBe("anton-3");
+    expect(BRAIN_PROFILES[profileForMode("thorough")].tiebreakEveryDisputedClaim).toBe(true);
+    expect(BRAIN_PROFILES[profileForMode("quick")].tiebreakEveryDisputedClaim).toBe(false);
+  });
+
+  it("maps every mode to a profile", () => {
+    for (const mode of RunMode.options) expect(BRAIN_PROFILES[profileForMode(mode)]).toBeDefined();
+  });
+});
+
 describe("identity", () => {
   it("never names a provider in the persona layer", () => {
-    for (const id of SPECTER_MODEL_IDS) expect(identityLayer(id)).not.toMatch(PROVIDER_TERMS);
+    for (const id of SPECTOR_MODEL_IDS) expect(identityLayer(id)).not.toMatch(PROVIDER_TERMS);
   });
 
   it("detects and scrubs identity leaks", () => {

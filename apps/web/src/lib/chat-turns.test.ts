@@ -1,0 +1,183 @@
+import type { Answer, ChatEvent, CitationView } from "@spector/core";
+import { describe, expect, it } from "vitest";
+import { applyChatEvent, newTurn, sourceKey, turnsFromMessages, type StoredMessage } from "./chat-turns";
+
+const ANSWER: Answer = {
+  bottomLine: "Yes, see Helvering v. Clifford, 309 U.S. 331 (1940).",
+  why: [
+    { point: "The rule.", source: { kind: "case", citation: "Helvering v. Clifford, 309 U.S. 331 (1940)", quote: null } },
+    { point: "The lease.", source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." } },
+  ],
+  missing: [],
+  nextStep: "Read it.",
+  notInRecord: false,
+};
+
+const cite = (id: string, badge?: CitationView["badge"]): CitationView => ({ id, rawText: "309 U.S. 331", checks: {}, ...(badge ? { badge } : {}) });
+
+const play = (events: ChatEvent[]) => events.reduce(applyChatEvent, newTurn("t1", { text: "Q?", mode: "quick", document: null }));
+
+describe("applyChatEvent", () => {
+  it("builds the answer in event order: answer, then each source, then final", () => {
+    let turn = play([{ type: "routed", intent: "case_law_question" }, { type: "answer", messageId: "m1", answer: ANSWER }]);
+    expect(turn.reply).toMatchObject({ kind: "answer", final: false, sources: {} });
+    turn = applyChatEvent(turn, { type: "source", item: "why", index: 0, citation: cite("c0", "verified"), quote: null });
+    turn = applyChatEvent(turn, { type: "source", item: "why", index: 1, citation: null, quote: "exact" });
+    turn = applyChatEvent(turn, { type: "final", messageId: "m1" });
+    expect(turn.reply.kind === "answer" && turn.reply.final).toBe(true);
+    const sources = turn.reply.kind === "answer" ? turn.reply.sources : {};
+    expect(sources[sourceKey("why", 1)]).toEqual({ citation: null, quote: "exact" });
+    // Each answer's citations get their own ids, so two answers never share one in the Sources tab.
+    expect(sources[sourceKey("why", 0)]!.citation!.id).toBe("m1/c0");
+  });
+
+  it("keeps mentions and the text-unchecked note", () => {
+    const turn = play([
+      { type: "answer", messageId: "m1", answer: ANSWER },
+      { type: "mention", field: "bottomLine", index: null, text: "Helvering v. Clifford, 309 U.S. 331 (1940)", citation: cite("c1", "verified") },
+      { type: "text_unchecked" },
+    ]);
+    expect(turn.reply).toMatchObject({ kind: "answer", textUnchecked: true, mentions: [{ field: "bottomLine", citation: { id: "m1/c1" } }] });
+  });
+
+  it("an error keeps what arrived and adds the message", () => {
+    const turn = play([{ type: "answer", messageId: "m1", answer: ANSWER }, { type: "error", message: "Spector hit a problem." }]);
+    expect(turn.reply.kind).toBe("answer");
+    expect(turn.error).toBe("Spector hit a problem.");
+  });
+
+  it("a clarifying question is a plain reply", () => {
+    const turn = play([{ type: "routed", intent: "case_law_question" }, { type: "clarify", question: "Which court or state is this for?" }, { type: "final", messageId: "m2" }]);
+    expect(turn.reply).toEqual({ kind: "clarify", question: "Which court or state is this for?" });
+  });
+});
+
+describe("turnsFromMessages", () => {
+  const user = (id: string, text: string): StoredMessage => ({
+    id,
+    role: "user",
+    content: { text, slash: null, mode: "thorough", document: { name: "brief.pdf", sha256: "x" } },
+  });
+
+  it("shows stored questions and answers, with each source's stored status", () => {
+    const turns = turnsFromMessages([
+      user("u1", "Q?"),
+      {
+        id: "a1",
+        role: "assistant",
+        content: {
+          kind: "answer",
+          answer: ANSWER,
+          sources: [
+            { type: "source", item: "why", index: 0, citation: cite("c0", "unverified"), quote: null },
+            { type: "source", item: "why", index: 1, citation: null, quote: "mismatch" },
+          ],
+          final: true,
+        },
+      },
+      user("u2", "And then?"),
+      { id: "a2", role: "assistant", content: { kind: "clarify", question: "Which document? Add it with + or paste it." } },
+    ]);
+    expect(turns).toHaveLength(2);
+    expect(turns[0]).toMatchObject({ question: "Q?", mode: "thorough", document: "brief.pdf" });
+    const reply = turns[0]!.reply;
+    expect(reply.kind === "answer" && reply.final).toBe(true);
+    expect(reply.kind === "answer" && reply.sources[sourceKey("why", 0)]!.citation!.badge).toBe("unverified");
+    expect(reply.kind === "answer" && reply.sources[sourceKey("why", 1)]!.quote).toBe("mismatch");
+    expect(turns[1]!.reply).toEqual({ kind: "clarify", question: "Which document? Add it with + or paste it." });
+  });
+
+  it("an answer whose checks never settled is shown as over (its unchecked sources read Not finished), never as Checking forever", () => {
+    const turns = turnsFromMessages([user("u1", "Q?"), { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: false } }]);
+    expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, interrupted: true });
+  });
+
+  it("an unreadable stored answer or source is skipped, never shown as checked", () => {
+    const turns = turnsFromMessages([
+      user("u1", "Q?"),
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: { model: "x" }, sources: [], final: true } },
+    ]);
+    expect(turns[0]!.reply.kind).toBe("none");
+    expect(turns[0]!.error).not.toBeNull();
+  });
+
+  it("a stored error shows on its turn", () => {
+    const turns = turnsFromMessages([user("u1", "Q?"), { id: "a1", role: "assistant", content: { kind: "error", message: "Nope." } }]);
+    expect(turns[0]!.error).toBe("Nope.");
+  });
+
+  it("an answer stored after an error on the same question (a retry) replaces the error", () => {
+    const turns = turnsFromMessages([
+      user("u1", "Q?"),
+      { id: "a0", role: "assistant", content: { kind: "error", message: "Nope." } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.error).toBeNull();
+    expect(turns[0]!.reply.kind).toBe("answer");
+  });
+});
+
+describe("general answers (chat phase 1)", () => {
+  const general = { kind: "general" as const, text: "Hello there.", general: true, citations: [], quotes: [] };
+
+  it("shows the text as it arrives, labelled general; a reset starts it again; the answer replaces it", () => {
+    let turn = play([{ type: "routed", intent: "general" }, { type: "text_delta", text: "I can" }]);
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "", final: false, answer: { kind: "general", text: "I can", general: true } });
+    turn = applyChatEvent(turn, { type: "text_delta", text: "Hello ", reset: true });
+    turn = applyChatEvent(turn, { type: "text_delta", text: "there" });
+    expect(turn.reply).toMatchObject({ answer: { text: "Hello there" } });
+    turn = applyChatEvent(turn, { type: "answer", messageId: "m1", answer: general });
+    turn = applyChatEvent(turn, { type: "final", messageId: "m1" });
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: true, answer: general });
+  });
+
+  it("reloads a stored general answer, and still reads a stored fixed-order one", () => {
+    const turns = turnsFromMessages([
+      { id: "q1", role: "user", content: { text: "Hi", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: general, sources: [], final: true } },
+      { id: "q2", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } },
+      { id: "a2", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+    ]);
+    expect(turns.map((t) => [t.reply.kind, t.error])).toEqual([
+      ["answer", null],
+      ["answer", null],
+    ]);
+    expect(turns[0]!.reply).toMatchObject({ answer: general });
+    expect(turns[1]!.reply).toMatchObject({ answer: { bottomLine: ANSWER.bottomLine } });
+  });
+
+  it("Stop or a failure while the text is still arriving: the text stays, marked interrupted and unchecked", () => {
+    for (const message of ["This answer stopped before it finished. Please try again.", "Something went wrong."]) {
+      const turn = play([
+        { type: "routed", intent: "general" },
+        { type: "text_delta", text: "See Helvering v. Clifford, 309 U.S. 331 (1940), which says " },
+        { type: "error", message },
+      ]);
+      expect(turn.error).toBe(message);
+      expect(turn.reply).toMatchObject({
+        kind: "answer",
+        messageId: "",
+        final: true,
+        interrupted: true,
+        textUnchecked: true,
+        mentions: [],
+        answer: { kind: "general", text: "See Helvering v. Clifford, 309 U.S. 331 (1940), which says " },
+      });
+    }
+  });
+
+  it("a failure after the answer but before its checks finished is interrupted and unchecked too; one after final is not", () => {
+    const cited = { ...general, text: "Read 309 U.S. 331.", citations: ["309 U.S. 331"] };
+    const midway = play([{ type: "answer", messageId: "m1", answer: cited }, { type: "error", message: "Something went wrong." }]);
+    expect(midway.reply).toMatchObject({ final: true, interrupted: true, textUnchecked: true });
+    const done = play([
+      { type: "answer", messageId: "m1", answer: cited },
+      { type: "mention", field: "text", index: null, text: "309 U.S. 331", citation: cite("c1") },
+      { type: "final", messageId: "m1" },
+      { type: "error", message: "Something went wrong." },
+    ]);
+    expect(done.reply).toMatchObject({ final: true, textUnchecked: false });
+    expect(done.reply.kind === "answer" && done.reply.interrupted).toBeFalsy();
+  });
+});

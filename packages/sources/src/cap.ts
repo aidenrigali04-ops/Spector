@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cached } from "./cached";
 import { fetchJson, fetchText, type SourceDeps } from "./http";
 import { capReporterSlug } from "./reporters";
 import { fail, ok, type SourceResult } from "./result";
@@ -28,12 +29,33 @@ export interface OpinionPage {
   text: string;
 }
 
+/**
+ * One page of an opinion with its parts kept apart, for matching a quotation: the page's own words, its
+ * footnotes (which CAP prints at the foot of the page that cites them, so they sit between the page's last
+ * word and the next page's first) and whether the page opens by finishing a word the previous page began.
+ */
+export interface PageLayout {
+  page: number;
+  /** The page's own text, footnotes left out. */
+  body: string;
+  /** The footnotes cited on this page, one entry per note. */
+  notes: string[];
+  /**
+   * The page opens in the middle of a word the previous page began (no space between the two in the source):
+   * "word" for "state|ment", "hyphen" for "inter-|ested", where the hyphen may be a line break's or the
+   * word's own ("well-|known").
+   */
+  continues?: "word" | "hyphen";
+}
+
 export interface OpinionText {
   sourceId: string;
   sourceLabel: string;
   url: string;
   text: string;
   pages: OpinionPage[] | null;
+  /** Each page's body, notes and word continuation. Absent for text that has no page breaks or was cached before this existed. */
+  layout?: PageLayout[];
   truncated: boolean;
 }
 
@@ -66,10 +88,16 @@ export async function getCapVolume(
   const vol = volume.trim();
   if (!/^\d+$/.test(vol)) return fail("not_found", `"${volume}" is not a volume number`);
 
-  const key = `cap:vol:${slug}:${vol}`;
-  const cached = await deps.cache.get<CapCaseMeta[]>(key);
-  if (cached) return ok(cached);
+  return cached(deps, `cap:vol:${slug}:${vol}`, VOLUME_TTL_SECONDS, () =>
+    loadCapVolume(slug, vol, deps),
+  );
+}
 
+async function loadCapVolume(
+  slug: string,
+  vol: string,
+  deps: SourceDeps,
+): Promise<SourceResult<CapCaseMeta[]>> {
   const res = await fetchJson(`${CAP_BASE}/${slug}/${vol}/CasesMetadata.json`, deps);
   if (!res.ok) return res;
   const list = rawVolume.safeParse(res.value);
@@ -102,7 +130,6 @@ export async function getCapVolume(
     });
   }
 
-  await deps.cache.set(key, cases, VOLUME_TTL_SECONDS);
   return ok(cases);
 }
 
@@ -165,6 +192,7 @@ interface ParsedPage {
   page: number;
   body: string;
   footnoteIds: string[];
+  continues?: "word" | "hyphen";
 }
 
 const ASIDE_RE = /<aside\b([^>]*)>([\s\S]*?)<\/aside>/gi;
@@ -181,6 +209,17 @@ function hasClass(attrs: string, cls: string): boolean {
 interface ParsedCap {
   pages: ParsedPage[];
   footnotes: Map<string, string>;
+}
+
+/**
+ * Whether a page break fell in the middle of a word: the text before it ends in a letter (or a hyphen after
+ * one) and the text after it starts with a lowercase letter, with no space on either side.
+ */
+function joinKind(before: string, after: string): "word" | "hyphen" | undefined {
+  if (!/^[a-z]/.test(after)) return undefined;
+  if (/[A-Za-z]$/.test(before)) return "word";
+  if (/[A-Za-z]-$/.test(before)) return "hyphen";
+  return undefined;
 }
 
 function parseCap(html: string, firstPage: number): ParsedCap {
@@ -227,8 +266,15 @@ function parseCap(html: string, firstPage: number): ParsedCap {
     if (!label && footnoteRef === undefined) continue;
     current.body += body.slice(cursor, start);
     cursor = start + whole.length;
-    if (label) current = enter(Number(label[1]));
-    else if (footnoteRef) current.footnoteIds.push(footnoteRef);
+    if (label) {
+      const before = current;
+      const known = byNumber.has(Number(label[1]));
+      current = enter(Number(label[1]));
+      if (!known) {
+        const joined = joinKind(htmlToText(before.body), htmlToText(body.slice(cursor, cursor + 400)));
+        if (joined) current.continues = joined;
+      }
+    } else if (footnoteRef) current.footnoteIds.push(footnoteRef);
   }
   current.body += body.slice(cursor);
 
@@ -250,14 +296,31 @@ export function parseCapHtml(html: string, firstPage: number): OpinionPage[] {
   return pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) }));
 }
 
+/** CAP case HTML as pages with body, footnotes and word continuations kept apart (see `PageLayout`). */
+export function parseCapLayout(html: string, firstPage: number): PageLayout[] {
+  const { pages, footnotes } = parseCap(html, firstPage);
+  return pages.map((p) => layoutOf(p, footnotes));
+}
+
+function layoutOf(page: ParsedPage, footnotes: Map<string, string>): PageLayout {
+  return {
+    page: page.page,
+    body: htmlToText(page.body).trim(),
+    notes: page.footnoteIds.map((id) => footnotes.get(id)).filter((t): t is string => !!t),
+    ...(page.continues ? { continues: page.continues } : {}),
+  };
+}
+
 export async function getCapOpinion(
   meta: CapCaseMeta,
   deps: SourceDeps,
 ): Promise<SourceResult<OpinionText>> {
-  const key = `cap:opinion:${meta.id}`;
-  const cached = await deps.cache.get<OpinionText>(key);
-  if (cached) return ok(cached);
+  return cached(deps, `cap:opinion:${meta.id}`, OPINION_TTL_SECONDS, () =>
+    loadCapOpinion(meta, deps),
+  );
+}
 
+async function loadCapOpinion(meta: CapCaseMeta, deps: SourceDeps): Promise<SourceResult<OpinionText>> {
   const url = `${CAP_BASE}/${meta.htmlPath}`;
   const res = await fetchText(url, deps);
   if (!res.ok) return res;
@@ -277,8 +340,8 @@ export async function getCapOpinion(
     url,
     text,
     pages: pages.map((p) => ({ page: p.page, text: pageText(p, footnotes) })),
+    layout: pages.map((p) => layoutOf(p, footnotes)),
     truncated: false,
   };
-  await deps.cache.set(key, value, OPINION_TTL_SECONDS);
   return ok(value);
 }

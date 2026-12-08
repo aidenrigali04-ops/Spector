@@ -1,5 +1,5 @@
-import type { CheckResult } from "@specter/core";
-import type { OpinionText } from "@specter/sources";
+import type { CheckResult } from "@spector/core";
+import type { OpinionText } from "@spector/sources";
 import type { ResolvedCase } from "../lookup";
 import type { FoundCitation } from "../types";
 

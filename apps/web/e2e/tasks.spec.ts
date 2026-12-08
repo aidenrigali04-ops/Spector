@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { zonedParts, zonedTime } from "@specter/core";
+import { zonedParts, zonedTime } from "@spector/core";
 import {
   addClientsWithTasks,
   addMatter,

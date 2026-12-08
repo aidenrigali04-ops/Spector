@@ -23,7 +23,7 @@ describe("RunEmitter", () => {
   it("assigns monotonic sequence numbers and validates events", async () => {
     const sink = new MemorySink();
     const emitter = new RunEmitter("run_1", [sink], () => new Date("2026-12-04T00:00:00Z"));
-    await emitter.emit({ type: "run_started", task: "cite_check", specterModel: "anton-3" });
+    await emitter.emit({ type: "run_started", task: "cite_check", spectorModel: "anton-3" });
     await emitter.step("verify", async () => "done");
     await emitter.emit({ type: "badge_assigned", citationId: "c1", badge: "verified" });
 

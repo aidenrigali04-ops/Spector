@@ -8,7 +8,7 @@ Read with [PLAN.md](../../PLAN.md) (architecture, Brain rules, gates) and [UI-PL
 
 ## 1. Intent
 
-Today Specter looks finished but does nothing: every main action ends in "isn't open yet", and the live panel only replays a recorded sample. Phase 1 makes the launch product real. A person pastes a brief or uploads a file, Specter finds every citation, checks each one six ways against real legal sources, and the live panel shows it happening, step by step, with a permanent record.
+Today Spector looks finished but does nothing: every main action ends in "isn't open yet", and the live panel only replays a recorded sample. Phase 1 makes the launch product real. A person pastes a brief or uploads a file, Spector finds every citation, checks each one six ways against real legal sources, and the live panel shows it happening, step by step, with a permanent record.
 
 Why it matters: verification is the brand ("the AI that checks the AI"). The product's credibility rests on one promise from PLAN.md §3.1: **mistakes are caught or shown, never hidden; uncertain always rounds down.** Phase 1 is where that promise first runs on real data, so quality gates come before features.
 
@@ -23,7 +23,7 @@ The same change fixes the problems found in the 2026-12-04 UI/UX audit (§9), be
 | Typed legal questions | **Point to what works.** No answer pipeline in Phase 1. Questions get an honest reply plus an offer to check any citations they contain. |
 | Implementation choices | Delegated to Claude ("the most effective way possible"). Every choice below that is not in this table is Claude's call. |
 | Supabase | The owner creates the project. The design must work before it exists (§6.4). |
-| Everything passed except treatment (e.g. every state case) | **Grey, but say what passed.** Green keeps meaning "fully verified". The grey badge reads **"Partly verified"** when existence, metadata and support passed and no check failed; the row says what passed and what isn't covered ("Case, quote and support verified. Treatment isn't checked for New York cases yet."). Plain "Not covered" stays for citations Specter couldn't check at all. |
+| Everything passed except treatment (e.g. every state case) | **Grey, but say what passed.** Green keeps meaning "fully verified". The grey badge reads **"Partly verified"** when existence, metadata and support passed and no check failed; the row says what passed and what isn't covered ("Case, quote and support verified. Treatment isn't checked for New York cases yet."). Plain "Not covered" stays for citations Spector couldn't check at all. |
 | Live eval spending | **No live eval run until the owner says so.** Cap $25 per run for now; the owner will raise it to $50 when ready. Runs stop early and report if they would exceed the cap. |
 
 ## 3. Goals, non-goals, anti-goals
@@ -112,7 +112,7 @@ One workflow run per check. Orchestration (`apps/web/src/workflows/cite-check.ts
    - Each check emits `check_completed` with the evidence; then `decideBadge` (unchanged) → `badge_assigned` with the deciding reasons.
 5. **Finish** (`step`): `run_completed` with duration and counts; persist the summary.
 
-The Specter model picker changes nothing about verification (PLAN.md §3.8 rule 1) except that Anton 3 tie-breaks every citation.
+The Spector model picker changes nothing about verification (PLAN.md §3.8 rule 1) except that Anton 3 tie-breaks every citation.
 
 **Prompts** for the auditor, tie-breaker and treatment classifier live in `packages/brain/src/citecheck/prompts/`, versioned, layered per PLAN.md §3.6, with the opinion text wrapped as data (like the evidence ledger). Changes to them require an eval run.
 
@@ -120,7 +120,7 @@ The Specter model picker changes nothing about verification (PLAN.md §3.8 rule 
 
 ### 6.3 Access (team only)
 
-- `POST /api/checks` runs real checks only when `SPECTER_CHECKS_ENABLED=true`. It is set in development and Preview, not in Production. In Production the UI keeps the sample and the existing honest notice.
+- `POST /api/checks` runs real checks only when `SPECTOR_CHECKS_ENABLED=true`. It is set in development and Preview, not in Production. In Production the UI keeps the sample and the existing honest notice.
 - Preview deployments are protected by Vercel Authentication, so only the team reaches them.
 - No user accounts in Phase 1. Runs belong to a single internal workspace (§6.4).
 
@@ -136,7 +136,7 @@ The Specter model picker changes nothing about verification (PLAN.md §3.8 rule 
 
 ### 6.5 Services and deployment
 
-- **Verify service** deploys as its own Vercel project (`specter-verify`, root `services/verify`, FastAPI), with `SPECTER_VERIFY_KEY` and `SPECTER_ENV=production`. New endpoints: `/v1/documents/text`, short-cite resolution inside `/v1/extract`, page-aware `/v1/quotes/match`. pytest coverage for each.
+- **Verify service** deploys as its own Vercel project (`spector-verify`, root `services/verify`, FastAPI), with `SPECTOR_VERIFY_KEY` and `SPECTOR_ENV=production`. New endpoints: `/v1/documents/text`, short-cite resolution inside `/v1/extract`, page-aware `/v1/quotes/match`. pytest coverage for each.
 - **Web**: Workflow SDK added to `apps/web` (`withWorkflow` in `next.config`), workflows under `src/workflows/`. Routes: `POST /api/checks` (start, returns run id), `GET /api/checks/[runId]/stream?from=N` (server-sent events from the durable stream, resumable).
 
 ### 6.6 Interface
@@ -151,7 +151,7 @@ The Specter model picker changes nothing about verification (PLAN.md §3.8 rule 
 
 ## 7. Quality gates and evals
 
-**Label basis.** Each eval case gains `labelBasis`: `court_record` (a court found the citation fake), `official_table` (e.g. LoC overruled table), `source_record` (existence/metadata confirmed in CAP/CourtListener), `constructed` (Specter built the case: one-word misquote mutations, wrong-year/court mutations), `attorney`, `law_student`. Cases with `court_record`, `official_table`, `source_record` or `constructed` count toward gates once confirmed (`reviewed: true`). **Confirmation (Claude's call):** a dataset-building script in `packages/evals` with its own code path, independent of the runtime clients in `packages/sources` (raw CAP bulk metadata scans and direct record checks), confirms each case and records `reviewer: "construction-verified:<method>"`; `court_record` cases cite the order. A random 5% sample is listed in the gate report for a human spot-check whenever someone is available; the gate does not wait on it. `proposition_support` gates stay **provisional** until `law_student` or `attorney` labels exist. CLAUDE.md and PLAN.md §3.7 are amended to say this.
+**Label basis.** Each eval case gains `labelBasis`: `court_record` (a court found the citation fake), `official_table` (e.g. LoC overruled table), `source_record` (existence/metadata confirmed in CAP/CourtListener), `constructed` (Spector built the case: one-word misquote mutations, wrong-year/court mutations), `attorney`, `law_student`. Cases with `court_record`, `official_table`, `source_record` or `constructed` count toward gates once confirmed (`reviewed: true`). **Confirmation (Claude's call):** a dataset-building script in `packages/evals` with its own code path, independent of the runtime clients in `packages/sources` (raw CAP bulk metadata scans and direct record checks), confirms each case and records `reviewer: "construction-verified:<method>"`; `court_record` cases cite the order. A random 5% sample is listed in the gate report for a human spot-check whenever someone is available; the gate does not wait on it. `proposition_support` gates stay **provisional** until `law_student` or `attorney` labels exist. CLAUDE.md and PLAN.md §3.7 are amended to say this.
 
 **Datasets to build (targets)**
 
@@ -196,9 +196,9 @@ Built on `phase-1-cite-check` in milestones, each green on `pnpm lint && pnpm ty
 11. Phone panel opens at about 70% height; filter pills in one horizontally scrolling row.
 12. Notices appear directly under the prompt pill, in reserved space, without shifting the page.
 13. Rail hides items that aren't built ("Courses & Matters", "Case Vault") until they work.
-14. Jurisdiction dot only when Specter actually inferred it; the default reads as a default.
+14. Jurisdiction dot only when Spector actually inferred it; the default reads as a default.
 15. No "Welcome" → greeting flash; locked Pro models say "Coming with Pro" and aren't clickable; Learn-mode copy doesn't assume filing ("before you rely on it").
-16. Grey citations that passed everything Specter could check read "Partly verified", not "Not covered" (§6.6).
+16. Grey citations that passed everything Spector could check read "Partly verified", not "Not covered" (§6.6).
 17. Upload copy drops "photo" until OCR exists (§3 non-goals).
 
 ## 10. Left to the builder

@@ -1,16 +1,41 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Check, ChevronsUpDown, LogOut, PanelLeftClose, PanelLeftOpen, Search, Settings, SquarePen, UserPlus, type LucideIcon } from "lucide-react";
+import {
+  Check,
+  ChevronsUpDown,
+  LogIn,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Settings,
+  ShieldCheck,
+  SquarePen,
+  UserPlus,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
-import { ProductLogo, SpecterMark, type Product } from "@/components/brand/logos";
+import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
-import { CHATS, SAMPLE_TODAY } from "@/lib/sample-data";
-import { Avatar, IconButton, Kbd, Monogram, Skeleton, Tip, floating, menuItem, menuLabel, menuSeparator } from "../ui";
-import { useViewer } from "../viewer";
+import { SAMPLE_TODAY } from "@/lib/sample-data";
+import {
+  Avatar,
+  IconButton,
+  Kbd,
+  Monogram,
+  Skeleton,
+  Tip,
+  floating,
+  menuItem,
+  menuLabel,
+  menuSeparator,
+} from "../ui";
+import { useViewerOrNull } from "../viewer";
+import { RailRecent } from "./rail-recent";
 import { useShell } from "./shell-context";
 
 const row =
@@ -40,21 +65,32 @@ export function Rail({
   return (
     <>
       {drawerOpen ? (
-        <div aria-hidden className="fixed inset-0 z-[var(--z-drawer)] bg-[rgb(14_20_34/0.24)] animate-fade md:hidden" onClick={onDrawerClose} />
+        <div
+          aria-hidden
+          className="fixed inset-0 z-[var(--z-drawer)] bg-[rgb(14_20_34/0.24)] animate-fade md:hidden"
+          onClick={onDrawerClose}
+        />
       ) : null}
       <nav
         aria-label="Main"
         className={clsx(
           "flex shrink-0 flex-col bg-desk",
-          drawerOpen ? "fixed inset-y-0 left-0 z-[var(--z-drawer)] w-[var(--rail-w)] shadow-modal md:static md:shadow-none" : "hidden md:flex",
+          drawerOpen
+            ? "fixed inset-y-0 left-0 z-[var(--z-drawer)] w-[var(--rail-w)] shadow-modal md:static md:shadow-none"
+            : "hidden md:flex",
           narrow ? "md:w-[var(--rail-w-collapsed)]" : "md:w-[var(--rail-w)]",
         )}
       >
-        <div className={clsx("flex h-[52px] shrink-0 items-center", narrow ? "justify-center" : "justify-between pr-1.5 pl-3.5")}>
+        <div
+          className={clsx(
+            "flex h-[52px] shrink-0 items-center",
+            narrow ? "justify-center" : "justify-between pr-1.5 pl-3.5",
+          )}
+        >
           {narrow ? null : (
-            <Link href="/" className="flex items-center gap-2 rounded-md" aria-label="Specter home">
-              <SpecterMark size={22} />
-              <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">Specter</span>
+            <Link href="/" className="flex items-center gap-2 rounded-md" aria-label="Spector home">
+              <SpectorMark size={22} />
+              <span className="text-[15px] font-semibold tracking-[-0.02em] text-ink">Spector</span>
             </Link>
           )}
           <IconButton
@@ -72,8 +108,20 @@ export function Rail({
           <Suspense fallback={<RowSkeleton narrow={narrow} />}>
             <FirmSwitcher narrow={narrow} />
           </Suspense>
-          <RailAction narrow={narrow} label="New chat" Icon={SquarePen} shortcut="⌘⇧O" onClick={() => startChat()} />
-          <RailAction narrow={narrow} label="Search" Icon={Search} shortcut="⌘K" onClick={openPalette} />
+          <RailAction
+            narrow={narrow}
+            label="New chat"
+            Icon={SquarePen}
+            shortcut="⌘⇧O"
+            onClick={() => startChat()}
+          />
+          <RailAction
+            narrow={narrow}
+            label="Search"
+            Icon={Search}
+            shortcut="⌘K"
+            onClick={openPalette}
+          />
         </div>
 
         <div className="scroll-quiet mt-4 min-h-0 flex-1 overflow-y-auto pb-3">
@@ -112,10 +160,14 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
     setKey((k) => ({ top: active.offsetTop, height: active.offsetHeight, ready: k !== null }));
   }, [pathname, narrow]);
 
-  const at = (href: string) => pathname !== null && (pathname === href || pathname.startsWith(`${href}/`));
+  const at = (href: string) =>
+    pathname !== null && (pathname === href || pathname.startsWith(`${href}/`));
 
   return (
-    <div ref={listRef} className={clsx("relative flex flex-col gap-px", narrow ? "items-center px-2" : "px-2")}>
+    <div
+      ref={listRef}
+      className={clsx("relative flex flex-col gap-px", narrow ? "items-center px-2" : "px-2")}
+    >
       {key ? (
         <span
           aria-hidden
@@ -129,18 +181,44 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
       ) : null}
 
       {MODULES.map(({ slug, label, product, attention, alsoAt = [] }) => (
-        <RailLink key={slug} href={`/${slug}`} label={label} product={product} narrow={narrow} active={at(`/${slug}`) || alsoAt.some(at)} dot={attention} />
+        <RailLink
+          key={slug}
+          href={`/${slug}`}
+          label={label}
+          product={product}
+          narrow={narrow}
+          active={at(`/${slug}`) || alsoAt.some(at)}
+          dot={attention}
+        />
       ))}
 
-      {narrow ? null : (
-        <>
-          <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats</h2>
-          {CHATS.map((c) => (
-            <RailLink key={c.id} href={`/c/${c.id}`} label={c.railTitle} narrow={false} active={pathname === `/c/${c.id}`} />
-          ))}
-        </>
-      )}
+      {narrow ? null : <RailChats pathname={pathname} />}
+      <div className="pt-4">
+        <RailLink
+          href="/coverage"
+          label="What Spector checks"
+          Icon={ShieldCheck}
+          narrow={narrow}
+          active={at("/coverage")}
+        />
+      </div>
     </div>
+  );
+}
+
+/** Chats and checks: History (where it is kept) and the latest few. */
+function RailChats({ pathname }: { pathname: string | null }) {
+  const { nav } = useShell();
+  return (
+    <>
+      <h2 className="px-2 pt-6 pb-1.5 text-xs font-medium text-muted">Chats and checks</h2>
+      {nav.history ? (
+        <RailLink href="/checks" label="History" narrow={false} active={pathname === "/checks"} />
+      ) : null}
+      <Suspense fallback={null}>
+        <RailRecent pathname={pathname} />
+      </Suspense>
+    </>
   );
 }
 
@@ -148,6 +226,7 @@ function RailLink({
   href,
   label,
   product,
+  Icon,
   narrow,
   active,
   dot,
@@ -155,6 +234,7 @@ function RailLink({
   href: string;
   label: string;
   product?: Product;
+  Icon?: LucideIcon;
   narrow: boolean;
   active: boolean;
   dot?: boolean;
@@ -170,10 +250,24 @@ function RailLink({
         active && "font-medium text-ink hover:bg-transparent",
       )}
     >
-      {product ? <ProductLogo product={product} size={18} day={SAMPLE_TODAY.getDate()} /> : null}
-      {narrow ? <span className="sr-only">{label}</span> : <span className="min-w-0 flex-1 truncate">{label}</span>}
+      {product ? (
+        <ProductLogo product={product} size={18} day={SAMPLE_TODAY.getDate()} />
+      ) : Icon ? (
+        <Icon aria-hidden />
+      ) : null}
+      {narrow ? (
+        <span className="sr-only">{label}</span>
+      ) : (
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+      )}
       {dot ? (
-        <span aria-label="Needs you" className={clsx("size-1.5 shrink-0 rounded-full bg-cta", narrow && "absolute top-1 right-1")} />
+        <span
+          aria-label="Needs you"
+          className={clsx(
+            "size-1.5 shrink-0 rounded-full bg-cta",
+            narrow && "absolute top-1 right-1",
+          )}
+        />
       ) : null}
     </Link>
   );
@@ -200,14 +294,20 @@ function RailAction({
   narrow: boolean;
 }) {
   const button = (
-    <button type="button" onClick={onClick} className={clsx(row, narrow && "w-8 justify-center px-0")}>
+    <button
+      type="button"
+      onClick={onClick}
+      className={clsx(row, narrow && "w-8 justify-center px-0")}
+    >
       <Icon aria-hidden />
       {narrow ? (
         <span className="sr-only">{label}</span>
       ) : (
         <>
           <span className="flex-1">{label}</span>
-          <Kbd className="opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/row:opacity-100">{shortcut}</Kbd>
+          <Kbd className="opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/row:opacity-100">
+            {shortcut}
+          </Kbd>
         </>
       )}
     </button>
@@ -224,7 +324,10 @@ function RailAction({
 /** Holds a menu's place while the signed-in person loads, so the rail doesn't jump. */
 function RowSkeleton({ narrow, tall }: { narrow: boolean; tall?: boolean }) {
   return (
-    <div aria-hidden className={clsx("flex items-center gap-2.5 p-1.5", tall ? "h-11" : "mb-1 h-8")}>
+    <div
+      aria-hidden
+      className={clsx("flex items-center gap-2.5 p-1.5", tall ? "h-11" : "mb-1 h-8")}
+    >
       <Skeleton className={clsx("shrink-0", tall ? "size-7 rounded-full" : "size-5")} />
       {narrow ? null : <Skeleton className="h-3.5 flex-1" />}
     </div>
@@ -233,12 +336,18 @@ function RowSkeleton({ narrow, tall }: { narrow: boolean; tall?: boolean }) {
 
 function FirmSwitcher({ narrow }: { narrow: boolean }) {
   const { notify } = useShell();
-  const { firm, otherWorkspaces } = useViewer();
+  const viewer = useViewerOrNull();
+  if (!viewer) return null;
+  const { firm, otherWorkspaces } = viewer;
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger
         aria-label={`Workspace: ${firm.name}`}
-        className={clsx(row, "mb-1 data-[state=open]:bg-nav-hover", narrow && "w-8 justify-center px-0")}
+        className={clsx(
+          row,
+          "mb-1 data-[state=open]:bg-nav-hover",
+          narrow && "w-8 justify-center px-0",
+        )}
       >
         <Monogram name={firm.name} className="border-line-ink" />
         {narrow ? null : (
@@ -249,7 +358,12 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="bottom" align="start" sideOffset={4} className={clsx(floating, "w-60")}>
+        <DropdownMenu.Content
+          side="bottom"
+          align="start"
+          sideOffset={4}
+          className={clsx(floating, "w-60")}
+        >
           <DropdownMenu.Label className={menuLabel}>Workspaces</DropdownMenu.Label>
           <DropdownMenu.Item className={menuItem}>
             <Monogram name={firm.name} />
@@ -257,7 +371,11 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
             <Check aria-label="Current" className="size-4 text-cta!" />
           </DropdownMenu.Item>
           {otherWorkspaces.map((w) => (
-            <DropdownMenu.Item key={w.id} className={menuItem} onSelect={() => notify("Switching workspaces arrives with accounts.")}>
+            <DropdownMenu.Item
+              key={w.id}
+              className={menuItem}
+              onSelect={() => notify("Switching workspaces arrives with accounts.")}
+            >
               <Monogram name={w.name} />
               <span className="flex-1">{w.name}</span>
             </DropdownMenu.Item>
@@ -281,9 +399,29 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
   );
 }
 
+/** A visitor's way in: Sign in, and Create account where local testing's sign-in offers it. */
+function SignInRows({ narrow }: { narrow: boolean }) {
+  const { nav } = useShell();
+  return (
+    <div className={clsx("flex flex-col gap-px", narrow && "items-center")}>
+      <RailLink href="/sign-in" label="Sign in" Icon={LogIn} narrow={narrow} active={false} />
+      {nav.signUp ? (
+        <RailLink
+          href="/sign-up"
+          label="Create account"
+          Icon={UserPlus}
+          narrow={narrow}
+          active={false}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function UserMenu({ narrow }: { narrow: boolean }) {
   const { openPalette, signOut } = useShell();
-  const me = useViewer();
+  const me = useViewerOrNull();
+  if (!me) return <SignInRows narrow={narrow} />;
   const subtitle = me.title ?? me.roleLabel;
   return (
     <DropdownMenu.Root>
@@ -303,7 +441,12 @@ function UserMenu({ narrow }: { narrow: boolean }) {
         )}
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content side="top" align="start" sideOffset={6} className={clsx(floating, "w-60")}>
+        <DropdownMenu.Content
+          side="top"
+          align="start"
+          sideOffset={6}
+          className={clsx(floating, "w-60")}
+        >
           <DropdownMenu.Label className="px-2 pt-1.5 pb-2">
             <span className="block text-sm font-medium text-ink">{me.name}</span>
             <span className="block truncate text-xs text-muted">{me.email}</span>

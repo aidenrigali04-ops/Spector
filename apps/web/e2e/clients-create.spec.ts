@@ -3,7 +3,7 @@ import { AUTH_STATE, auditEventsFor, clientsNamed, createTestClient, deleteClien
 
 /*
  * Create client, with the conflict search a firm runs before taking anyone on: as the name is
- * typed, Specter lists the clients, former clients and parties that share a word with it. The
+ * typed, Spector lists the clients, former clients and parties that share a word with it. The
  * lawyer decides; the search on the name that was saved goes into the audit log as evidence.
  */
 

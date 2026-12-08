@@ -8,11 +8,20 @@ import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
 import { PreviewPanel } from "./preview-panel";
 import { Rail } from "./rail";
-import { ShellContext, type NotifyOptions, type PreviewState, type PreviewTab, type Seed, type ShellApi } from "./shell-context";
+import {
+  ShellContext,
+  type NotifyOptions,
+  type PreviewState,
+  type PreviewTab,
+  type Seed,
+  type ShellApi,
+  type ShellNav,
+} from "./shell-context";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 
 const CLOSED: PreviewState = { open: false, tab: "document", nonce: 0 };
+const NO_SHELL_NAV: ShellNav = { checksOn: false, history: false };
 
 /** A fresh number for each preview request (see PreviewState.nonce). */
 let nonceCounter = 0;
@@ -23,10 +32,17 @@ const bump = () => ++nonceCounter;
  *
  * Shortcuts: ⌘K search, ⌘⇧O new chat, ⌘. preview, / jumps to the composer, Esc closes the preview.
  */
-export function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({
+  children,
+  nav = NO_SHELL_NAV,
+}: {
+  children: React.ReactNode;
+  nav?: ShellNav;
+}) {
   const router = useRouter();
+  const [recentKey, refreshRecent] = useState("");
 
-  const [railMode, setRailMode] = usePersistentState("specter:rail", "open");
+  const [railMode, setRailMode] = usePersistentState("spector:rail", "open");
   const [drawer, setDrawer] = useState(false);
   const [chat, setChatState] = useState<Chat | undefined>(undefined);
   const [preview, setPreview] = useState<PreviewState>(CLOSED);
@@ -34,7 +50,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
-  const [contextJson, setContextJson] = usePersistentState("specter:client-context", "{}");
+  const [contextJson, setContextJson] = usePersistentState("spector:client-context", "{}");
 
   const clientContext = useMemo<Record<string, string[]>>(() => {
     try {
@@ -49,11 +65,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text, tone: options?.tone, undo: options?.undo }]);
   }, []);
-  const dismissToast = useCallback((id: number) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+  const dismissToast = useCallback(
+    (id: number) => setToasts((t) => t.filter((x) => x.id !== id)),
+    [],
+  );
   const undoToast = useCallback(async (toast: Toast) => {
     const undo = toast.undo;
     if (!undo || toast.undoing) return;
-    const set = (next: Partial<Toast>) => setToasts((all) => all.map((t) => (t.id === toast.id ? { ...t, ...next } : t)));
+    const set = (next: Partial<Toast>) =>
+      setToasts((all) => all.map((t) => (t.id === toast.id ? { ...t, ...next } : t)));
     set({ undoing: true });
     let undone = false;
     try {
@@ -62,7 +82,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
       undone = false;
     }
     // Undone, it says so and can't be undone again; if not, Undo stays to try again.
-    set(undone ? { text: undo.done, tone: "ok", undo: undefined, undoing: false } : { text: "Couldn't undo. Try again.", tone: "danger", undoing: false });
+    set(
+      undone
+        ? { text: undo.done, tone: "ok", undo: undefined, undoing: false }
+        : { text: "Couldn't undo. Try again.", tone: "danger", undoing: false },
+    );
   }, []);
 
   const setChat = useCallback((next: Chat | undefined) => {
@@ -71,11 +95,22 @@ export function Shell({ children }: { children: React.ReactNode }) {
     // Only where there's room for both side by side; on smaller screens it would cover the answer.
     // Anything else starts with the preview closed, so plain answers get the whole width.
     const split = typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches;
-    setPreview(next?.previewOnOpen && split ? { open: true, tab: next.previewOnOpen, nonce: bump() } : CLOSED);
+    setPreview(
+      next?.previewOnOpen && split
+        ? { open: true, tab: next.previewOnOpen, nonce: bump() }
+        : CLOSED,
+    );
   }, []);
 
   const openPreview = useCallback((tab: PreviewTab, at?: { source?: number; clause?: string }) => {
-    setPreview((p) => ({ ...p, open: true, tab, source: at?.source, clause: at?.clause, nonce: bump() }));
+    setPreview((p) => ({
+      ...p,
+      open: true,
+      tab,
+      source: at?.source,
+      clause: at?.clause,
+      nonce: bump(),
+    }));
   }, []);
 
   const openRecord = useCallback((record: ContextRef) => {
@@ -88,8 +123,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     (tab: "record" | "send") => {
       setPreview((p) => {
         const record = tab === "record" ? undefined : p.record;
-        const back: PreviewTab | null = chat?.doc ? "document" : chat ? "sources" : record ? "record" : null;
-        return back ? { ...p, record, tab: back, open: true, nonce: bump() } : { ...p, record, open: false };
+        const back: PreviewTab | null = chat?.doc
+          ? "document"
+          : chat
+            ? "sources"
+            : record
+              ? "record"
+              : null;
+        return back
+          ? { ...p, record, tab: back, open: true, nonce: bump() }
+          : { ...p, record, open: false };
       });
     },
     [chat],
@@ -104,7 +147,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
       // Reopen where the lawyer left it, or on the most useful tab for this chat.
       const tab: PreviewTab = p.tab === "record" && !p.record ? "document" : p.tab;
       const fallback: PreviewTab = chat?.doc ? "document" : chat ? "sources" : "record";
-      const valid = (tab === "document" && chat?.doc) || ((tab === "sources" || tab === "steps") && chat) || (tab === "record" && p.record);
+      const valid =
+        (tab === "document" && chat?.doc) ||
+        ((tab === "sources" || tab === "steps") && chat) ||
+        (tab === "record" && p.record);
       return { ...p, open: true, tab: valid ? tab : fallback, nonce: bump() };
     });
   }, [chat, previewAvailable]);
@@ -113,6 +159,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     (text = "", refs: ContextRef[] = []) => {
       setSeed({ text, refs, key: Date.now() });
       setDrawer(false);
+      // Home is the composer; the seed's text starts it there.
       if (window.location.pathname !== "/") router.push("/");
       requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
     },
@@ -155,7 +202,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
         togglePreview();
       } else if (e.key === "/" && !mod && !e.altKey) {
         const target = e.target as HTMLElement | null;
-        if (!target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")) {
+        if (
+          !target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")
+        ) {
           e.preventDefault();
           document.getElementById("composer-input")?.focus();
         }
@@ -184,9 +233,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
     sent,
     markSent,
     openPalette: () => setPaletteOpen(true),
+    nav,
+    recentKey,
+    refreshRecent,
     signOut: () => {
       // A full page load, so nothing read as this person stays in the tab's memory for the next.
-      void fetch("/auth/sign-out", { method: "POST" }).finally(() => window.location.replace("/sign-in"));
+      void fetch("/auth/sign-out", { method: "POST" }).finally(() =>
+        window.location.replace("/sign-in"),
+      );
     },
   };
 
@@ -195,13 +249,23 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <TooltipProvider>
         {/* The desk: the rail sits on it, and the work sits on paper panels with a gutter around them. */}
         <div className="flex h-dvh overflow-hidden bg-desk">
+          <a
+            href="#content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-toast)] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-float"
+          >
+            Skip to content
+          </a>
           <Rail
             collapsed={railMode === "collapsed"}
             onToggle={() => setRailMode(railMode === "collapsed" ? "open" : "collapsed")}
             drawerOpen={drawer}
             onDrawerClose={() => setDrawer(false)}
           />
-          <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-paper md:my-[var(--gutter)] md:mr-[var(--gutter)] md:rounded-lg md:border md:border-line md:shadow-xs">
+          <main
+            id="content"
+            tabIndex={-1}
+            className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none bg-paper md:my-[var(--gutter)] md:mr-[var(--gutter)] md:rounded-lg md:border md:border-line md:shadow-xs"
+          >
             <TopBar onOpenMenu={() => setDrawer(true)} />
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>
           </main>

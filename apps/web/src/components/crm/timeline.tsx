@@ -1,6 +1,6 @@
 "use client";
 
-import { exactTime, findMentions, monthHeading } from "@specter/core";
+import { exactTime, findMentions, monthHeading } from "@spector/core";
 import { clsx } from "clsx";
 import { CalendarDays, CircleCheck, Mail, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import { createContext, useContext, useId, useState } from "react";

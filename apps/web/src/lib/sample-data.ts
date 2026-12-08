@@ -3,7 +3,7 @@
  * are invented. Nothing here comes from a real firm or client. The two cases cited in the
  * Smith research are real New York Court of Appeals decisions.
  *
- * When the database arrives, these shapes move to `@specter/core` and the data to seed files.
+ * When the database arrives, these shapes move to `@spector/core` and the data to seed files.
  */
 
 export type RefKind = "client" | "person" | "matter" | "file" | "email" | "template" | "action";
@@ -62,7 +62,7 @@ export interface Source {
   before?: string;
   passage: string;
   after?: string;
-  /** True when `passage` is Specter's summary of the source rather than its words. Never shown as a quote. */
+  /** True when `passage` is Spector's summary of the source rather than its words. Never shown as a quote. */
   summary?: boolean;
   /** Present for case law and statutes: the verification result from the citation checker. */
   check?: "verified" | "not_found" | "mismatch" | "unchecked";

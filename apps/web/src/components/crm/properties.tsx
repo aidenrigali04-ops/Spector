@@ -11,7 +11,7 @@ import {
   type ClientStatus,
   type EditableObject,
   type PropertyValue,
-} from "@specter/core";
+} from "@spector/core";
 import { clsx } from "clsx";
 import { Check, History, Pencil, TriangleAlert } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";

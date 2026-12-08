@@ -1,6 +1,6 @@
 "use client";
 
-import type { PropertyValue } from "@specter/core";
+import type { PropertyValue } from "@spector/core";
 import { CalendarDays, ListTodo, Mail, MessageSquarePlus, NotebookPen, Pencil, Phone, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";

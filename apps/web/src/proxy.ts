@@ -1,66 +1,39 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { devSignInAs, isSignedIn } from "@/lib/dev-sign-in";
-import { safeNext, supabaseConfig } from "@/lib/supabase-config";
-
-/** Pages a signed-out person may open. Everything else needs a full sign-in. */
-const OPEN = ["/sign-in", "/auth/", "/no-firm"];
+import { authCookieOptions } from "@/lib/auth-cookies";
 
 /**
- * Runs before every page: refreshes the Supabase session so pages read a current one, and sends
- * anyone without a full sign-in (both factors) to /sign-in. This is the optimistic check; every
- * page and action checks again on the server, next to the data.
+ * Keeps a real sign-in fresh (@supabase/ssr's Next.js pattern): on each page or route request, Supabase Auth reads
+ * the session cookies, refreshes an expired access token and writes the new cookies to both the request (so the
+ * page sees them) and the response. Off, and a pass-through, unless real sign-in is on: the hosted database
+ * (SPECTOR_DATABASE_URL) with the project URL and publishable key. It authorizes nothing: every page, route and
+ * action checks the member itself (`currentMember`).
  */
 export async function proxy(request: NextRequest) {
+  const env = process.env;
+  const url = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (!env.SPECTOR_DATABASE_URL?.trim() || !url || !key) return NextResponse.next();
+
   let response = NextResponse.next({ request });
-  const { url, publishableKey } = supabaseConfig();
-  const supabase = createServerClient(url, publishableKey, {
+  const supabase = createServerClient(url, key, {
+    cookieOptions: authCookieOptions(env),
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll: (list, headers) => {
-        for (const { name, value } of list) request.cookies.set(name, value);
+      setAll(toSet, headers) {
+        for (const { name, value } of toSet) request.cookies.set(name, value);
         response = NextResponse.next({ request });
-        for (const { name, value, options } of list) response.cookies.set(name, value, options);
-        for (const [key, value] of Object.entries(headers ?? {})) response.headers.set(key, value);
+        for (const { name, value, options } of toSet) response.cookies.set(name, value, options);
+        for (const [name, value] of Object.entries(headers ?? {})) response.headers.set(name, value);
       },
     },
   });
-
-  // Validates the token (and refreshes it when due) before anything renders.
-  const { data } = await supabase.auth.getClaims();
-  const signedIn = isSignedIn(data?.claims?.aal);
-  // Local development may skip signing in altogether (lib/dev-sign-in.ts).
-  const signInPage = devSignInAs() ? "/auth/dev" : "/sign-in";
-  const { pathname, search } = request.nextUrl;
-  const open = OPEN.some((p) => pathname === p || pathname.startsWith(p));
-
-  // Keep any refreshed session cookies on an answer other than the page itself.
-  const answer = (other: NextResponse) => {
-    for (const cookie of response.cookies.getAll()) other.cookies.set(cookie);
-    other.headers.set("Cache-Control", "private, no-store");
-    return other;
-  };
-  const redirectTo = (target: URL) => answer(NextResponse.redirect(target));
-
-  if (!open && !signedIn) {
-    // The app's own API answers in JSON: a sign-in page would read as a broken response.
-    if (pathname.startsWith("/api/")) return answer(NextResponse.json({ error: "signed_out" }, { status: 401 }));
-    const target = new URL(signInPage, request.url);
-    if (pathname !== "/") target.searchParams.set("next", `${pathname}${search}`);
-    return redirectTo(target);
-  }
-  if (pathname === "/sign-in" && (signedIn || signInPage !== "/sign-in")) {
-    const next = safeNext(request.nextUrl.searchParams.get("next"));
-    const target = new URL(signedIn ? next : signInPage, request.url);
-    if (!signedIn && next !== "/") target.searchParams.set("next", next);
-    return redirectTo(target);
-  }
+  // Verifies the token and refreshes it when it has expired; must run before the response is returned.
+  await supabase.auth.getClaims();
   return response;
 }
 
 export const config = {
-  matcher: [
-    // Everything except Next's assets, the health check and static files.
-    "/((?!_next/static|_next/image|api/health|favicon.ico|icon.svg|apple-icon|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|woff2?)$).*)",
-  ],
+  // Not for build output, images or icons.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon.png|apple-icon.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

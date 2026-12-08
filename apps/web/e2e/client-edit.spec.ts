@@ -90,7 +90,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     const id = await createTestClient(RECORD);
     const about = await openRecord(page, id);
     const word = field(about, "AI use").getByText("Not on file", { exact: true });
-    const meaning = field(about, "AI use").getByText("Specter won't read this client's files until consent is on file.");
+    const meaning = field(about, "AI use").getByText("Spector won't read this client's files until consent is on file.");
     const [w, m] = [await word.boundingBox(), await meaning.boundingBox()];
     // A squeezed row set "Not on file" a word to a line, beside its meaning.
     expect(w!.height).toBeLessThan(24);
@@ -304,7 +304,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
   test("the tab keeps its title while saves refresh the record", async ({ page }) => {
     const id = await createTestClient(RECORD, { status: "client", practice_area: "Commercial" });
     const about = await openRecord(page, id);
-    await expect(page).toHaveTitle(`${RECORD} · Specter`);
+    await expect(page).toHaveTitle(`${RECORD} · Spector`);
     // Every change to the page is checked: the tab never falls back to the address, not for a frame.
     await page.evaluate(() => {
       const w = window as unknown as { untitled: number };
@@ -324,7 +324,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
       await page.waitForTimeout(600);
     }
     expect(await page.evaluate(() => (window as unknown as { untitled: number }).untitled)).toBe(0);
-    await expect(page).toHaveTitle(`${RECORD} · Specter`);
+    await expect(page).toHaveTitle(`${RECORD} · Spector`);
   });
 
   test("editing works by keyboard alone, and the record passes axe while editing", async ({ page }) => {
@@ -381,7 +381,7 @@ test.describe("editing a client in place, as Rachel Lee", () => {
     await name.fill(RENAMED);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText(RENAMED);
-    await expect(page).toHaveTitle(`${RENAMED} · Specter`);
+    await expect(page).toHaveTitle(`${RENAMED} · Spector`);
     const check = page.getByRole("region", { name: "Conflict check" });
     await expect(check).toContainText(/The new name matches \d+ records? in the conflict check/);
     await expect(check.getByRole("listitem").filter({ hasText: "Acme Corp" }).first()).toBeVisible();

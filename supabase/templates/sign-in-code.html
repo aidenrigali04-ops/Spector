@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light only" />
-    <title>Your Specter sign-in code</title>
+    <title>Your Spector sign-in code</title>
   </head>
   <body style="margin:0;padding:0;background:#f3f4f7;">
     <!-- Email clients ignore most CSS, so this is tables and inline styles on purpose. -->
@@ -15,7 +15,7 @@
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border:1px solid #e3e6eb;border-radius:6px;">
             <tr>
               <td style="padding:32px 36px 0 36px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;">
-                <!-- The Specter mark: a watchful eye on the brand blue. -->
+                <!-- The Spector mark: a watchful eye on the brand blue. -->
                 <table role="presentation" cellpadding="0" cellspacing="0">
                   <tr>
                     <td style="width:24px;height:24px;background:#2457f5;border-radius:5px;" align="center" valign="middle">
@@ -23,7 +23,7 @@
                         <div style="width:6px;height:6px;margin:0 auto;position:relative;top:2px;background:#1a3fd1;border-radius:50%;"></div>
                       </div>
                     </td>
-                    <td style="padding-left:9px;font-size:15px;font-weight:600;letter-spacing:-0.02em;color:#0e1422;">Specter</td>
+                    <td style="padding-left:9px;font-size:15px;font-weight:600;letter-spacing:-0.02em;color:#0e1422;">Spector</td>
                   </tr>
                 </table>
               </td>
@@ -31,17 +31,12 @@
             <tr>
               <td style="padding:24px 36px 0 36px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#0e1422;">
                 <p style="margin:0;font-size:21px;line-height:28px;font-weight:600;letter-spacing:-0.02em;">Your sign-in code</p>
-                <p style="margin:8px 0 0 0;font-size:14px;line-height:22px;color:#3d4656;">Enter this code on the Specter sign-in page. It works once and expires in one hour.</p>
+                <p style="margin:8px 0 0 0;font-size:14px;line-height:22px;color:#3d4656;">Enter this code on the Spector sign-in page. It works once and expires in one hour.</p>
               </td>
             </tr>
             <tr>
               <td style="padding:24px 36px 0 36px;">
                 <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:32px;line-height:40px;font-weight:600;letter-spacing:0.3em;font-variant-numeric:tabular-nums;color:#0e1422;background:#f3f4f7;border:1px solid #e3e6eb;border-radius:4px;padding:16px 0 16px 0.3em;text-align:center;">{{ .Token }}</div>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:20px 36px 0 36px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;line-height:22px;color:#3d4656;">
-                Reading this on the device you're signing in on? <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&amp;type=email" style="color:#1d47d1;font-weight:500;text-decoration:none;">Sign in with one click</a>.
               </td>
             </tr>
             <tr>

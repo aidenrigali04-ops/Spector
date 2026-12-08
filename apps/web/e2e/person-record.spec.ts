@@ -70,7 +70,7 @@ test.describe("a person's record, as Rachel Lee", () => {
     await card(page, "People").getByRole("link", { name: "Jordan Park" }).click();
     await expect(page).toHaveURL(/\/clients\/people\/[0-9a-f-]{36}$/);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Jordan Park");
-    await expect(page).toHaveTitle("Jordan Park · Specter");
+    await expect(page).toHaveTitle("Jordan Park · Spector");
     await expect(page.getByText("General counsel at Acme Corp", { exact: true })).toBeVisible();
 
     // The way back is to People; the client they work for is one click away under their name.
@@ -136,7 +136,7 @@ test.describe("a person's record, as Rachel Lee", () => {
     await first.fill("Odila");
     await first.press("Enter");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Odila Marchetti");
-    await expect(page).toHaveTitle("Odila Marchetti · Specter");
+    await expect(page).toHaveTitle("Odila Marchetti · Spector");
     await expect.poll(() => personRow(id)).toMatchObject({ first_name: "Odila", title: "Operations director" });
 
     await page.reload();
@@ -228,7 +228,7 @@ test.describe("a person's record, as Rachel Lee", () => {
     await actions(page).click();
     await page.getByRole("menuitem", { name: "Delete" }).click();
     const dialog = page.getByRole("dialog", { name: "Bram Okafor can't be deleted" });
-    await expect(dialog).toContainText("Bram Okafor is a party on 1 matter. Specter keeps every party to a matter so conflict checks can find them.");
+    await expect(dialog).toContainText("Bram Okafor is a party on 1 matter. Spector keeps every party to a matter so conflict checks can find them.");
     expect(await buttonNames(dialog)).toEqual(["OK", "Close"]);
     await expect(dialog.getByRole("button", { name: "OK" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -272,7 +272,7 @@ test.describe("a person's record, as Rachel Lee", () => {
     await page.goto("/clients/people/00000000-0000-4000-8000-000000000000");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Person not found");
     await expect(page.getByText("This person doesn't exist, or you don't have access to them.")).toBeVisible();
-    await expect(page).toHaveTitle("Person not found · Specter");
+    await expect(page).toHaveTitle("Person not found · Spector");
   });
 });
 

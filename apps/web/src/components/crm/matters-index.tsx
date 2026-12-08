@@ -10,7 +10,7 @@ import {
   type MatterStatus,
   type MatterView,
   type PageSize,
-} from "@specter/core";
+} from "@spector/core";
 import { clsx } from "clsx";
 import { Check, ChevronDown, Kanban, Table2 } from "lucide-react";
 import Link from "next/link";
@@ -36,7 +36,7 @@ import { ViewTabs } from "./view-tabs";
 
 /*
  * Matters on the shared record index, as HubSpot's deals: the views, the quick filters and the
- * table's columns. The query lives in the address (see @specter/core's parseMatterQuery); this file
+ * table's columns. The query lives in the address (see @spector/core's parseMatterQuery); this file
  * turns clicks into new queries, and the server renders the rows for them.
  */
 

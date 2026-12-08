@@ -54,7 +54,7 @@ test.describe("a matter's record, as Rachel Lee", () => {
     await expect(page).toHaveURL(`/matters/${await matterIdByNumber("1001.014")}`);
     await expectHydrated(actions(page));
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Vendor NDA");
-    await expect(page).toHaveTitle("1001.014 Vendor NDA · Specter");
+    await expect(page).toHaveTitle("1001.014 Vendor NDA · Spector");
     await expect(page.getByText("1001.014 · Acme Corp", { exact: true }).getByRole("link", { name: "Acme Corp" })).toHaveAttribute("href", `/clients/${acme}`);
 
     // The way back is to Matters; the record's own name ends the trail.

@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { normalizeSearch } from "@specter/core";
+import { normalizeSearch } from "@spector/core";
 import { DropdownMenu } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { floating, menuItem, menuLabel, menuSeparator } from "../ui";
@@ -58,7 +58,12 @@ export function SearchBox({
       // The shell also hears "/" (for the chat composer, which this page doesn't have).
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']")) return;
+      if (
+        target?.closest(
+          "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='menu']",
+        )
+      )
+        return;
       e.preventDefault();
       input.current?.focus();
     };
@@ -68,7 +73,10 @@ export function SearchBox({
 
   return (
     <div className="relative w-full sm:w-72">
-      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon" />
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-icon"
+      />
       <input
         ref={input}
         type="search"
@@ -93,7 +101,7 @@ export function SearchBox({
             send("");
           }
         }}
-        className="h-8 w-full rounded-md border border-line-strong bg-paper pr-8 pl-8 text-sm text-ink shadow-xs transition-[border-color,box-shadow] duration-[var(--dur-fast)] outline-none placeholder:text-faint hover:border-[#c6ccd5] focus-visible:border-cta focus-visible:shadow-focus disabled:bg-surface max-sm:text-[16px] [&::-webkit-search-cancel-button]:appearance-none"
+        className="h-8 w-full rounded-md border border-line-strong bg-paper pr-8 pl-8 text-sm text-ink shadow-xs transition-[border-color,box-shadow] duration-[var(--dur-fast)] outline-none placeholder:text-faint hover:border-[#c6ccd5] focus-visible:border-cta focus-visible:shadow-focus disabled:bg-surface max-sm:text-doc [&::-webkit-search-cancel-button]:appearance-none"
       />
       {text ? (
         <button
@@ -179,11 +187,24 @@ export function FilterMenu({
         <ChevronDown aria-hidden />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content align="start" sideOffset={4} collisionPadding={8} className={clsx(floating, "max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto")}>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={4}
+          collisionPadding={8}
+          className={clsx(
+            floating,
+            "max-h-[min(420px,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto",
+          )}
+        >
           <DropdownMenu.Label className={menuLabel}>{label}</DropdownMenu.Label>
-          {options.length === 0 ? <p className="px-2 py-1.5 text-sm text-muted">{emptyText}</p> : null}
+          {options.length === 0 ? (
+            <p className="px-2 py-1.5 text-sm text-muted">{emptyText}</p>
+          ) : null}
           {single ? (
-            <DropdownMenu.RadioGroup value={selected[0] ?? ""} onValueChange={(v) => onChange(v ? [v] : [])}>
+            <DropdownMenu.RadioGroup
+              value={selected[0] ?? ""}
+              onValueChange={(v) => onChange(v ? [v] : [])}
+            >
               {options.map((o) => (
                 <DropdownMenu.RadioItem key={o.value} value={o.value} className={itemClass}>
                   {indicator}
@@ -196,7 +217,9 @@ export function FilterMenu({
               <DropdownMenu.CheckboxItem
                 key={o.value}
                 checked={selected.includes(o.value)}
-                onCheckedChange={(on) => onChange(on ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
+                onCheckedChange={(on) =>
+                  onChange(on ? [...selected, o.value] : selected.filter((v) => v !== o.value))
+                }
                 onSelect={(e) => e.preventDefault()}
                 className={itemClass}
               >

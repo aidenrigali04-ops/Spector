@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from "react";
 import type { Chat, ContextRef } from "@/lib/sample-data";
+import type { NavFeatures } from "./nav";
 import type { Toast, Undo } from "./toasts";
 
 export type PreviewTab = "document" | "sources" | "steps" | "record" | "send";
@@ -65,6 +66,18 @@ export interface ShellApi {
 
   /** Ends the session and returns to sign-in. */
   signOut: () => void;
+
+  /** What the server allows here: chat, checks, history and accounts (`navFeatures(env)`). */
+  nav: ShellNav;
+  /** Changes when a run starts or settles, so the rail's Recent is fetched again. */
+  recentKey: string;
+  refreshRecent: (key: string) => void;
+}
+
+/** `navFeatures(env)`, plus whether a visitor's checks are kept here (a local store) and whether sign-up is offered. */
+export interface ShellNav extends NavFeatures {
+  visitorHistory?: boolean;
+  signUp?: boolean;
 }
 
 export const ShellContext = createContext<ShellApi | null>(null);

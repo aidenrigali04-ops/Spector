@@ -1,6 +1,6 @@
 "use client";
 
-import type { RunEvent } from "@specter/core";
+import type { RunEvent } from "@spector/core";
 import { useEffect, useState } from "react";
 
 export interface RunReplay {

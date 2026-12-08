@@ -1,12 +1,12 @@
 "use client";
 
-import { dueChoices, dueGroup, dueLabel, dueShort, exactTime, reminderFor, relativeTime, type DueGroup } from "@specter/core";
+import { dueChoices, dueGroup, dueLabel, dueShort, exactTime, reminderFor, relativeTime, type DueGroup } from "@spector/core";
 import { clsx } from "clsx";
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { editTask } from "@/app/(app)/clients/task-actions";
+import { editTask } from "@/app/(paper)/(app)/clients/task-actions";
 import type { MyTask } from "@/server/crm/tasks";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
@@ -381,7 +381,7 @@ function Queue({
                   assigneeId: viewerId,
                   target: contextOf(task, matters).target,
                   matterId: task.matter?.id ?? null,
-                }).catch(() => ({ ok: false as const, message: "Couldn't reach Specter. Check your connection and try again." }));
+                }).catch(() => ({ ok: false as const, message: "Couldn't reach Spector. Check your connection and try again." }));
                 if (!result.ok) notify(result.message, { tone: "danger" });
                 return result.ok;
               })

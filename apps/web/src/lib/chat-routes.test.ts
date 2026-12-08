@@ -1,0 +1,416 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { PROVIDER_MODELS } from "@spector/brain";
+import { citationStatusWord, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
+import {
+  createConversation,
+  getConversation,
+  listAnswerFeedback,
+  listWork,
+  memberOf,
+  openLocalDb,
+  SEED,
+  seedLocalFirm,
+  type LocalDb,
+  type MemberRow,
+} from "@spector/db";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+// Recorded sources and a stand-in verify service: never a paid call, never the network, never port 8787.
+import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
+
+vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
+
+// `createConversation` can be made to throw, as it does when the database fails.
+let createFails = false;
+vi.mock("@spector/db", async (importActual) => {
+  const actual = await importActual<typeof import("@spector/db")>();
+  return {
+    ...actual,
+    createConversation: async (...args: Parameters<typeof actual.createConversation>) => {
+      if (createFails) throw new Error("insert failed: Ridgeway matter");
+      return actual.createConversation(...args);
+    },
+  };
+});
+
+// The signed-in member, and the local firm database on a fresh folder (the real migrations and seed).
+let member: MemberRow | null = null;
+vi.mock("@/lib/member", async (importActual) => ({ ...(await importActual<typeof import("@/lib/member")>()), currentMember: async () => member }));
+let db: LocalDb;
+vi.mock("@/lib/local-db", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/local-db")>();
+  return { ...actual, localDbFromEnv: async (env: Record<string, string | undefined>) => (actual.localDbOn(env) ? db : null) };
+});
+const documentText = vi.fn(async () => ({ text: "The extracted text of the file." }));
+// A chat id is not a workflow run: reading its status fails, as it does for real. The route's own deps are
+// built for real, and only their `stopped` (if any) is kept on top of the recorded sources.
+vi.mock("workflow/api", () => ({
+  getRun: () => ({ status: Promise.reject(new Error("WorkflowRunNotFoundError")) }),
+}));
+vi.mock("@/lib/checks-deps", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/checks-deps")>();
+  return {
+    citeCheckDeps: async (...args: Parameters<typeof actual.citeCheckDeps>) => {
+      const { stopped } = await actual.citeCheckDeps(...args);
+      return { ...fixtureCheckDeps(), ...(stopped ? { stopped } : {}) };
+    },
+    verifyClientFromEnv: () => ({ documentText }),
+  };
+});
+
+const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
+const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
+const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
+const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
+const { turnsFromMessages } = await import("./chat-turns");
+
+const BRIEF = (await import("node:fs")).readFileSync(
+  resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "conversation", "sample-brief.txt"),
+  "utf8",
+);
+const LIMITATIONS = "What does the brief say about the limitations period?";
+const TRUST = "Is a grantor who keeps control of a short-term trust taxed on its income?";
+
+let dana: MemberRow;
+let sam: MemberRow;
+let priya: MemberRow;
+
+beforeAll(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "spector-chat-"));
+  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(db);
+  dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
+  sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
+  priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
+}, 120_000);
+
+afterAll(async () => {
+  await db?.close();
+});
+
+beforeEach(() => {
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("SPECTOR_FIXTURE_MODE", "true");
+  vi.stubEnv("SPECTOR_CHAT_LIVE", "");
+  vi.stubEnv("VERCEL", "");
+  member = dana;
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+const create = (body: unknown = {}) =>
+  CREATE(new Request("http://localhost/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+
+const send = (id: string, body: unknown, signal?: AbortSignal) =>
+  SEND(
+    new Request(`http://localhost/api/chats/${id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      ...(signal ? { signal } : {}),
+    }),
+    { params: Promise.resolve({ id }) } as never,
+  );
+
+async function newChat(): Promise<string> {
+  const res = await create();
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { id: string }).id;
+}
+
+async function events(res: Response): Promise<{ events: ChatEvent[]; raw: string }> {
+  const raw = await res.clone().text();
+  const out: ChatEvent[] = [];
+  await readChatStream(res, (e) => out.push(e));
+  return { events: out, raw };
+}
+
+const of = <K extends ChatEvent["type"]>(events: ChatEvent[], type: K) =>
+  events.filter((e): e is Extract<ChatEvent, { type: K }> => e.type === type);
+
+describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () => {
+  it("streams routed, answer, a source per case and quote, then final, and stores the settled answer", async () => {
+    const id = await newChat();
+    const res = await send(id, { text: LIMITATIONS, mode: "quick", document: { name: "sample-brief.txt", text: BRIEF } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/x-ndjson/);
+    const { events: got } = await events(res);
+    const types = got.map((e) => e.type);
+    expect(types[0]).toBe("routed");
+    expect(types[1]).toBe("answer");
+    expect(types.at(-1)).toBe("final");
+    // One source per case or document quote, in answer order, before any mention.
+    expect(of(got, "source").map((s) => `${s.item}:${s.index}`)).toEqual(["why:0", "why:1", "why:2"]);
+    const lastSource = types.lastIndexOf("source");
+    expect(types.slice(lastSource + 1).every((t) => t === "mention" || t === "text_unchecked" || t === "final")).toBe(true);
+
+    const [q1, q2, fabricated] = of(got, "source");
+    expect(q1!.quote).toBe("exact");
+    expect(q2!.quote).toBe("exact");
+    // The invented case: Not found with its word, never Verified.
+    expect(citationStatusWord(fabricated!.citation!)).toBe("Not found");
+
+    const answerId = of(got, "answer")[0]!.messageId;
+    expect(of(got, "final")[0]!.messageId).toBe(answerId);
+    const stored = await getConversation(db, dana, id);
+    const reply = stored!.messages.find((m) => m.id === answerId)!;
+    expect(reply.content).toMatchObject({ kind: "answer", final: true });
+    expect((reply.content as { sources: unknown[] }).sources).toHaveLength(of(got, "source").length + of(got, "mention").length + of(got, "text_unchecked").length);
+    // The question is stored with the document's name and hash, never its text.
+    const question = stored!.messages.find((m) => m.role === "user")!;
+    expect(question.content).toMatchObject({ text: LIMITATIONS, document: { name: "sample-brief.txt" } });
+    expect(JSON.stringify(question.content)).not.toContain("time-barred");
+  }, 60_000);
+
+  it("shows a fabricated case as Not found, never Verified", async () => {
+    const id = await newChat();
+    const { events: got } = await events(await send(id, { text: TRUST, mode: "quick" }));
+    const words = of(got, "source").map((s) => citationStatusWord(s.citation!));
+    expect(words).toEqual(["Verified", "Not found"]);
+  }, 60_000);
+
+  it("checks every citation, however many status reads a chat makes, and every later turn the same", async () => {
+    // A chat is not a workflow run, so nothing may read a run status for it: more than three citations in one
+    // chat (each read before every citation and model call) once made the rest come back Unchecked for good.
+    const id = await newChat();
+    const words = async (text: string) =>
+      [...of((await events(await send(id, { text, mode: "quick" }))).events, "source")].map((s) => citationStatusWord(s.citation!));
+    expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
+    expect(await words("What cases say retained control makes the grantor the owner of a trust?")).not.toContain("Unchecked");
+    expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
+  }, 60_000);
+
+  it("no response body names a provider model", async () => {
+    const id = await newChat();
+    const bodies = [
+      (await events(await send(id, { text: TRUST, mode: "thorough" }))).raw,
+      (await events(await send(id, { text: "Write me a poem about autumn", mode: "quick" }))).raw,
+      await (await create()).text(),
+      await (await LIST(new Request("http://localhost/api/chats"))).text(),
+    ];
+    for (const body of bodies) {
+      for (const model of Object.values(PROVIDER_MODELS)) expect(body).not.toContain(model);
+      expect(body).not.toMatch(/anthropic|claude|gemini/i);
+    }
+  }, 60_000);
+
+  it("answers a question with no recording (out of scope on fixtures) with the engine's refusal copy", async () => {
+    const id = await newChat();
+    const { events: got } = await events(await send(id, { text: "Write me a poem about autumn", mode: "quick" }));
+    expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
+    expect(of(got, "answer")[0]!.answer).toMatchObject({ bottomLine: OUT_OF_SCOPE_COPY });
+  });
+
+  it("streams a general answer as text, stores it labelled, and reloads it", async () => {
+    const id = await newChat();
+    const { events: got } = await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    expect(got[0]).toEqual({ type: "routed", intent: "general" });
+    const deltas = of(got, "text_delta");
+    expect(deltas.map((d) => d.text).join("")).toBe("Canberra is the capital of Australia.");
+    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages[1]!.content).toMatchObject({
+      kind: "answer",
+      final: true,
+      answer: { kind: "general", text: "Canberra is the capital of Australia.", general: true },
+    });
+    const turns = turnsFromMessages(stored!.messages);
+    expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, answer: { kind: "general", general: true } });
+    const work = await listWork(db, dana, { limit: 20 });
+    expect(work.some((w) => w.purpose === "chat_general" && w.conversationId === id && w.outcome === "ok")).toBe(true);
+  }, 60_000);
+
+  it("records feedback on an answer for its member only, and refuses anything else alike", async () => {
+    const id = await newChat();
+    await events(await send(id, { text: "What is the capital of Australia?", mode: "quick" }));
+    const stored = await getConversation(db, dana, id);
+    const [question, answer] = stored!.messages.map((m) => m.id);
+    const give = (chat: string, body: unknown) =>
+      FEEDBACK(new Request(`http://localhost/api/chats/${chat}/feedback`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), {
+        params: Promise.resolve({ id: chat }),
+      } as never);
+    const ok = await give(id, { messageId: answer, rating: "down", reason: "Too short.", sentenceIndex: 0 });
+    expect(ok.status).toBe(201);
+    expect(await listAnswerFeedback(db, dana, answer!)).toMatchObject([{ rating: "down", reason: "Too short.", sentenceIndex: 0 }]);
+    expect((await give(id, { messageId: answer, rating: "sideways" })).status).toBe(400);
+    expect((await give(id, { messageId: question, rating: "up" })).status).toBe(404);
+    expect((await give(crypto.randomUUID(), { messageId: answer, rating: "up" })).status).toBe(404);
+    member = priya;
+    const walled = await give(id, { messageId: answer, rating: "up" });
+    expect([walled.status, await walled.json()]).toEqual([404, { error: "This answer wasn't found." }]);
+    member = null;
+    expect((await give(id, { messageId: answer, rating: "up" })).status).toBe(401);
+  }, 60_000);
+
+  it("stores a clarifying question as the reply", async () => {
+    const id = await newChat();
+    const { events: got } = await events(await send(id, { text: "How long do I have to sue for fraud?", mode: "quick" }));
+    expect(got.map((e) => e.type)).toEqual(["routed", "clarify", "final"]);
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(stored!.messages[1]!.content).toEqual({ kind: "clarify", question: "Which court or state is this for?" });
+  });
+
+  it("stops when the reader leaves: nothing more is sent and the answer stays unsettled", async () => {
+    const id = await newChat();
+    const leave = new AbortController();
+    const res = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    while (!text.includes('"type":"answer"')) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    leave.abort();
+    await reader.cancel();
+    const stored = await getConversation(db, dana, id);
+    const answer = stored!.messages.find((m) => m.role === "assistant");
+    expect(answer?.content).toMatchObject({ kind: "answer", final: false });
+  }, 60_000);
+});
+
+describe("starting a chat when the database fails", () => {
+  it("answers 503 with fixed copy, never the error", async () => {
+    createFails = true;
+    try {
+      const res = await create();
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({ error: "The chat couldn't be started. Please try again." });
+    } finally {
+      createFails = false;
+    }
+  });
+});
+
+describe("who may ask", () => {
+  it("signed out: 401 with the copy, for starting a chat and for asking", async () => {
+    const id = await newChat();
+    member = null;
+    const a = await create();
+    expect(a.status).toBe(401);
+    expect(await a.json()).toEqual({ error: "Sign in to ask a question." });
+    const b = await send(id, { text: TRUST, mode: "quick" });
+    expect(b.status).toBe(401);
+    expect(await b.json()).toEqual({ error: "Sign in to ask a question." });
+  });
+
+  it("Priya posting to Sam's Ridgeway chat gets exactly what an unknown id gets, and nothing is stored", async () => {
+    const made = await createConversation(db, sam, { matterId: SEED.matters.ridgewayAcquisition });
+    if ("error" in made) throw new Error("Sam couldn't start a Ridgeway chat");
+    member = priya;
+    const walled = await send(made.id, { text: TRUST, mode: "quick" });
+    const unknown = await send("5eed0000-0000-4000-8000-0000000fffff", { text: TRUST, mode: "quick" });
+    expect(walled.status).toBe(404);
+    expect(unknown.status).toBe(404);
+    expect(await walled.text()).toBe(await unknown.text());
+    member = sam;
+    expect((await getConversation(db, sam, made.id))!.messages).toHaveLength(0);
+  });
+
+  it("a malformed id is the same 404", async () => {
+    const res = await send("not-a-uuid", { text: TRUST, mode: "quick" });
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "This chat wasn't found." });
+  });
+
+  it("a chat on a matter Priya is walled from can't be started; it reads like a missing matter", async () => {
+    member = priya;
+    const walled = await create({ matterId: SEED.matters.ridgewayAcquisition });
+    const missing = await create({ matterId: "5eed0000-0000-4000-8000-0000000fffff" });
+    expect(walled.status).toBe(404);
+    expect(await walled.text()).toBe(await missing.text());
+  });
+
+  it("with chat off (no recorded replies, or live asked for) both routes answer 404", async () => {
+    vi.stubEnv("SPECTOR_FIXTURE_MODE", "");
+    vi.stubEnv("SPECTOR_CHAT_LIVE", "true");
+    // Never the live hosted path, whatever the shell exports.
+    vi.stubEnv("SPECTOR_DATABASE_URL", "");
+    vi.stubEnv("SPECTOR_SPEND_CAP_USD", "");
+    expect((await create()).status).toBe(404);
+    expect((await send("5eed0000-0000-4000-8000-0000000fffff", { text: TRUST, mode: "quick" })).status).toBe(404);
+  });
+
+  it("at the member's daily limit a question is refused with 429 before anything is stored or asked; /remember still answers", async () => {
+    const id = await newChat();
+    vi.stubEnv("SPECTOR_CHAT_DAILY_TURNS", "0");
+    const refused = await send(id, { text: TRUST, mode: "quick" });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: "You've asked today's limit of questions. Try again tomorrow." });
+    expect((await getConversation(db, dana, id))!.messages).toHaveLength(0);
+    const remembered = await send(id, { text: "/remember Prefer short answers.", mode: "quick" });
+    expect(remembered.status).toBe(200);
+    expect(of((await events(remembered)).events, "final")).toHaveLength(1);
+  });
+
+  it("each question is counted for its member in the firm database", async () => {
+    const count = async () =>
+      (
+        await db.asServer((q) =>
+          q.query<{ runs: number }>("select coalesce(sum(runs), 0)::int as runs from public.daily_run_counts where scope = $1", [`chat:${dana.userId}`]),
+        )
+      ).rows[0]!.runs;
+    const before = await count();
+    const id = await newChat();
+    await events(await send(id, { text: TRUST, mode: "quick" }));
+    expect(await count()).toBe(before + 1);
+  });
+
+  it("Recent lists only the member's own chats", async () => {
+    const mine = await newChat();
+    member = priya;
+    const body = (await (await LIST(new Request("http://localhost/api/chats?limit=50"))).json()) as { chats: { id: string }[] };
+    expect(body.chats.map((c) => c.id)).not.toContain(mine);
+  });
+});
+
+void STREAM_ERROR_COPY;
+
+describe("fix round 1", () => {
+  it("a file sent to a chat the member can't use is never read: the 404 comes first", async () => {
+    const made = await createConversation(db, sam, { matterId: SEED.matters.ridgewayAcquisition });
+    if ("error" in made) throw new Error("Sam couldn't start a Ridgeway chat");
+    member = priya;
+    documentText.mockClear();
+    const form = new FormData();
+    form.set("text", "What does it say?");
+    form.set("mode", "quick");
+    form.set("file", new File(["%PDF"], "brief.pdf"));
+    const res = await SEND(new Request(`http://localhost/api/chats/${made.id}/messages`, { method: "POST", body: form }), {
+      params: Promise.resolve({ id: made.id }),
+    } as never);
+    expect(res.status).toBe(404);
+    expect(documentText).not.toHaveBeenCalled();
+  });
+
+  it("a retry after a failed attempt keeps the question once; a reload shows it once, with its answer", async () => {
+    const id = await newChat();
+    // The first attempt: the question is stored, then the reader leaves before the answer.
+    const leave = new AbortController();
+    const first = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
+    const reader = first.body!.getReader();
+    await reader.read();
+    leave.abort();
+    await reader.cancel();
+    await events(await send(id, { text: TRUST, mode: "quick", retry: true }));
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(1);
+    const turns = turnsFromMessages(stored!.messages);
+    expect(turns).toHaveLength(1);
+    expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true });
+    expect(turns[0]!.error).toBeNull();
+  }, 60_000);
+
+  it("a retry of a different question is stored as asked", async () => {
+    const id = await newChat();
+    await events(await send(id, { text: TRUST, mode: "quick" }));
+    await events(await send(id, { text: "Write me a poem about autumn", mode: "quick", retry: true }));
+    const stored = await getConversation(db, dana, id);
+    expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(2);
+  }, 60_000);
+});

@@ -8,7 +8,7 @@ import {
   type CitationView,
   type RunEvent,
   type RunTick,
-} from "@specter/core";
+} from "@spector/core";
 import { clsx } from "clsx";
 import { ChevronDown, CircleDashed, Radio, RotateCcw } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -23,7 +23,7 @@ const TICK_TONE: Record<RunTick["tone"], string> = {
   caution: "bg-trust-caution",
   unverified: "bg-trust-unverified",
   out_of_coverage: "bg-trust-grey",
-  neutral: "bg-border",
+  neutral: "bg-line-strong",
 };
 
 /**
@@ -50,9 +50,13 @@ export function RunPanel({
   const [filter, setFilter] = useState<Badge | "all">("all");
   const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
-  const rows = sortCitationsForReview(view.citations).filter((c) => filter === "all" || c.badge === filter);
-  const firstProblem = view.status === "done" ? rows.find((c) => c.badge === "unverified")?.id : undefined;
-  const isExpanded = (c: CitationView) => toggled[c.id] ?? (c.id === focusCitationId || c.id === firstProblem);
+  const rows = sortCitationsForReview(view.citations).filter(
+    (c) => filter === "all" || c.badge === filter,
+  );
+  const firstProblem =
+    view.status === "done" ? rows.find((c) => c.badge === "unverified")?.id : undefined;
+  const isExpanded = (c: CitationView) =>
+    toggled[c.id] ?? (c.id === focusCitationId || c.id === firstProblem);
 
   const live = replay.following && view.status === "running";
   const checked = view.citations.length - view.counts.pending;
@@ -75,7 +79,9 @@ export function RunPanel({
           <span className="text-trust-unverified">Stopped</span>
         ) : null}
         <p className="sr-only" aria-live="polite">
-          {view.citations.length > 0 ? `${checked} of ${view.citations.length} citations checked` : ""}
+          {view.citations.length > 0
+            ? `${checked} of ${view.citations.length} citations checked`
+            : ""}
         </p>
       </div>
 
@@ -87,7 +93,11 @@ export function RunPanel({
           {FILTER_ORDER.filter((b) => view.counts[b] > 0).map((b) => {
             const { Icon, label, text } = BADGE_UI[b];
             return (
-              <FilterPill key={b} active={filter === b} onClick={() => setFilter(filter === b ? "all" : b)}>
+              <FilterPill
+                key={b}
+                active={filter === b}
+                onClick={() => setFilter(filter === b ? "all" : b)}
+              >
                 <Icon aria-hidden className={clsx("size-3.5", text)} strokeWidth={2.25} />
                 {view.counts[b]} {label}
               </FilterPill>
@@ -96,7 +106,7 @@ export function RunPanel({
         </div>
       ) : null}
 
-      <ol className="min-h-0 flex-1 overflow-y-auto border-t border-border">
+      <ol className="min-h-0 flex-1 overflow-y-auto border-t border-line">
         {view.citations.length === 0 ? (
           <li className="px-5 py-6 text-sm text-muted">
             <span className="thinking-shimmer font-medium">
@@ -125,7 +135,15 @@ export function RunPanel({
   );
 }
 
-function FilterPill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function FilterPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -133,7 +151,9 @@ function FilterPill({ active, onClick, children }: { active: boolean; onClick: (
       onClick={onClick}
       className={clsx(
         "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors",
-        active ? "border-text bg-text text-bg" : "border-border bg-surface text-text hover:bg-surface-2",
+        active
+          ? "border-text bg-text text-bg"
+          : "border-line bg-surface text-text hover:bg-surface-2",
       )}
     >
       {children}
@@ -154,7 +174,7 @@ function CitationRow({
   const Icon = ui?.Icon ?? CircleDashed;
   const panelId = `citation-${citation.id}`;
   return (
-    <li className="border-b border-border last:border-b-0">
+    <li className="border-b border-line last:border-b-0">
       <button
         type="button"
         aria-expanded={expanded}
@@ -164,7 +184,10 @@ function CitationRow({
       >
         <Icon
           aria-hidden
-          className={clsx("mt-0.5 size-4 shrink-0", ui?.text ?? "text-muted motion-safe:animate-spin [animation-duration:3s]")}
+          className={clsx(
+            "mt-0.5 size-4 shrink-0",
+            ui?.text ?? "text-muted motion-safe:animate-spin [animation-duration:3s]",
+          )}
           strokeWidth={2.25}
         />
         <span className="min-w-0 flex-1">
@@ -176,7 +199,10 @@ function CitationRow({
         </span>
         <ChevronDown
           aria-hidden
-          className={clsx("mt-0.5 size-4 shrink-0 text-muted transition-transform", expanded && "rotate-180")}
+          className={clsx(
+            "mt-0.5 size-4 shrink-0 text-muted transition-transform",
+            expanded && "rotate-180",
+          )}
         />
       </button>
       {expanded ? (
@@ -207,9 +233,12 @@ function Timeline({
 }) {
   const allTicks = marks.length;
   return (
-    <div className="border-t border-border bg-surface px-5 pt-3 pb-4">
+    <div className="border-t border-line bg-surface px-5 pt-3 pb-4">
       <div className="relative h-6">
-        <div aria-hidden className="absolute inset-x-0 top-1/2 flex h-4 -translate-y-1/2 items-center">
+        <div
+          aria-hidden
+          className="absolute inset-x-0 top-1/2 flex h-4 -translate-y-1/2 items-center"
+        >
           {Array.from({ length: allTicks }, (_, i) => {
             const tick = marks[i];
             const arrived = i < replay.arrived;
@@ -218,7 +247,11 @@ function Timeline({
                 <span
                   className={clsx(
                     "w-[3px] rounded-full transition-[height,opacity] duration-200",
-                    !arrived ? "h-1.5 bg-border" : tick ? TICK_TONE[tick.tone] : "bg-border",
+                    !arrived
+                      ? "h-1.5 bg-line-strong"
+                      : tick
+                        ? TICK_TONE[tick.tone]
+                        : "bg-line-strong",
                     arrived && (!tick || tick.tone === "neutral" ? "h-2" : "h-4"),
                     arrived && i >= replay.position && "opacity-25",
                   )}
@@ -243,12 +276,14 @@ function Timeline({
         />
       </div>
       <div className="mt-2 flex min-h-8 items-center justify-between gap-3">
-        <p className="min-w-0 truncate text-xs text-muted">{currentLabel ?? "Waiting for the first step"}</p>
+        <p className="min-w-0 truncate text-xs text-muted">
+          {currentLabel ?? "Waiting for the first step"}
+        </p>
         {!replay.following ? (
           <button
             type="button"
             onClick={replay.jumpToLive}
-            className="h-8 shrink-0 rounded-full bg-accent px-3 text-[13px] font-medium text-accent-fg"
+            className="h-8 shrink-0 rounded-full bg-surface px-3 text-[13px] font-medium text-accent-fg"
           >
             {done ? "Jump to end" : "Jump to live"}
           </button>

@@ -167,7 +167,7 @@ export interface DocComment {
 export interface DocVersion {
   id: ID;
   at: string;
-  authorId: ID | "specter";
+  authorId: ID | "spector";
   name?: string;
   html: string;
 }
@@ -182,7 +182,7 @@ export interface Doc {
   ownerId: ID;
   created: string;
   updated: string;
-  updatedById: ID | "specter";
+  updatedById: ID | "spector";
   status: "Draft" | "In review" | "Final" | "Signed" | "Received";
   origin: "Drafted in chat" | "From template" | "Client upload" | "Imported Word file" | "Written in Docs";
   templateId?: ID;
@@ -206,7 +206,7 @@ export interface Template {
   approvedById?: ID;
   reviewed: string;
   uses: number;
-  source: "Firm" | "Specter";
+  source: "Firm" | "Spector";
   description: string;
 }
 
@@ -437,14 +437,14 @@ export interface Channel {
 export interface TeamMessage {
   id: ID;
   channelId: ID;
-  /** A user id, or "specter" for @Specter's replies. */
+  /** A user id, or "spector" for @Spector's replies. */
   authorId: ID;
   at: string;
   text: string;
   parentId?: ID;
   reactions: Array<{ emoji: string; userIds: ID[] }>;
   edited?: boolean;
-  /** Sources behind an @Specter reply. */
+  /** Sources behind an @Spector reply. */
   sources?: string[];
 }
 
@@ -496,7 +496,7 @@ export interface DocRequest {
 export interface AuditEvent {
   id: ID;
   at: string;
-  actorId: ID | "specter";
+  actorId: ID | "spector";
   action: string;
   target?: { kind: RecordKind; id: ID; label: string };
 }

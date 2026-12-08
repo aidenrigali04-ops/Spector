@@ -1,6 +1,6 @@
 "use client";
 
-import { CONTACT_ROLES } from "@specter/core";
+import { CONTACT_ROLES } from "@spector/core";
 import { Search } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -10,7 +10,7 @@ import {
   type ContactRole,
   type FoundPerson,
   type PersonField,
-} from "@/app/(app)/clients/connect-actions";
+} from "@/app/(paper)/(app)/clients/connect-actions";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, Callout, Checkbox, DialogClose, Field, Input, Sheet } from "../ui";
 import { ROLE_LABEL } from "./record-parts";
@@ -21,7 +21,7 @@ import { ROLE_LABEL } from "./record-parts";
  * Either way they join the client, and the toast says "Person added".
  */
 
-const OFFLINE = "Couldn't reach Specter. Check your connection and try again.";
+const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 
 export function AddPersonSheet({
   client,

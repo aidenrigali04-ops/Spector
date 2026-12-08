@@ -1,0 +1,89 @@
+"use client";
+
+import { cn } from "@/lib/cn";
+import { MODE_LABELS, RunMode } from "@spector/core";
+import { ChevronDown } from "lucide-react";
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRichRadioItem,
+  MenuTrigger,
+  Meter,
+  FOCUS_RING,
+} from "@/components/ui";
+
+const MODES = RunMode.options;
+
+/**
+ * Speed and depth per mode, out of 4, for the meters in the Mode menu. They are relative (Quick is
+ * faster, Thorough goes deeper), not measured: no benchmark stands behind the numbers.
+ */
+export const MODE_METERS: Readonly<Record<RunMode, { speed: number; depth: number }>> = {
+  quick: { speed: 4, depth: 2 },
+  thorough: { speed: 2, depth: 4 },
+};
+
+/** What each mode is for, in two or three words, like the old picker's taglines (owner, 2026-12-06: no long explanations). */
+export const MODE_USES: Readonly<Record<RunMode, string>> = {
+  quick: "Fast checks",
+  thorough: "Deepest review",
+};
+
+/** The quiet chip inside the composer bar: transparent until hovered or open, then a soft tint. */
+export const BAR_CHIP = cn(
+  "tap-target inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-sm font-medium text-muted",
+  "transition-colors hover:bg-surface hover:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink",
+  FOCUS_RING,
+);
+
+/**
+ * "Mode": a quiet chip ("Quick ▾") that opens a menu downward (it flips up only when there is no room
+ * below): one row per mode with a check on the selected one, its short use and Speed and Depth meters. A Radix
+ * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
+ * focus to the chip. It names depth, never a model; nothing is locked or gated.
+ */
+export function ModeSelect({
+  value,
+  onChange,
+}: {
+  value: RunMode;
+  onChange: (mode: RunMode) => void;
+}) {
+  return (
+    <Menu>
+      <MenuTrigger className={BAR_CHIP} aria-label={`Mode: ${MODE_LABELS[value]}`}>
+        {MODE_LABELS[value]}
+        <ChevronDown aria-hidden className="size-3.5" />
+      </MenuTrigger>
+      <MenuContent
+        side="bottom"
+        align="start"
+        sideOffset={8}
+        collisionPadding={16}
+        className="w-[280px] max-w-[calc(100vw-2rem)]"
+      >
+        <MenuRadioGroup
+          aria-label="Mode"
+          value={value}
+          onValueChange={(v) => onChange(RunMode.parse(v))}
+        >
+          {MODES.map((mode) => (
+            <MenuRichRadioItem
+              key={mode}
+              value={mode}
+              title={MODE_LABELS[mode]}
+              description={MODE_USES[mode]}
+              extra={
+                <span className="mt-1 flex gap-3">
+                  <Meter label="Speed" value={MODE_METERS[mode].speed} />
+                  <Meter label="Depth" value={MODE_METERS[mode].depth} />
+                </span>
+              }
+            />
+          ))}
+        </MenuRadioGroup>
+      </MenuContent>
+    </Menu>
+  );
+}

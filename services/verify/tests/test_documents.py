@@ -1,8 +1,8 @@
 from conftest import make_docx_xml, make_text_pdf
 from fastapi.testclient import TestClient
 
-from specter_verify.app import app
-from specter_verify.extract import extract_citations
+from spector_verify.app import app
+from spector_verify.extract import extract_citations
 
 client = TestClient(app)
 
@@ -80,7 +80,7 @@ def test_exactly_4mb_is_accepted():
 
 
 def test_internal_key_is_enforced(monkeypatch):
-    monkeypatch.setenv("SPECTER_VERIFY_KEY", "s3cret")
+    monkeypatch.setenv("SPECTOR_VERIFY_KEY", "s3cret")
     r = _upload("brief.txt", b"hello", "text/plain")
     assert r.status_code == 401
 

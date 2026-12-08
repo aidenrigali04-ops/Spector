@@ -1,0 +1,463 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import {
+  chatModelFromEnv,
+  converse,
+  publicErrorMessage,
+  summarizeTurns,
+  VerifyRejectedError,
+  type ChatModel,
+  type CiteCheckDeps,
+  type ConversationModel,
+  type StructuredModel,
+} from "@spector/brain";
+import { RunMode, type ChatEvent } from "@spector/core";
+import {
+  addMemory,
+  addMessage,
+  buildChatContext,
+  getConversation,
+  MEMORY_TEXT_MAX,
+  saveSummary,
+  settleAnswer,
+  summaryDue,
+  type Actor,
+  type ConversationContext,
+  type SpectorDb,
+} from "@spector/db";
+import { z } from "zod";
+import { REMEMBER_EMPTY_COPY, REMEMBER_FAILED_COPY, REMEMBER_TOO_LONG_COPY, REMEMBERED_COPY } from "./answer-settings-copy";
+import { ChatEventSchema } from "./chat-stream-client";
+import { chatLiveConfigured, TOO_LARGE_COPY, UPLOAD_LIMIT_BYTES, type DailyRunCounter } from "./checks-server";
+import { ChatEnv } from "./env";
+import { localDbOn } from "./local-db";
+import { chatTurnCounter, liveChatRefusal } from "./shared-stores";
+import { errorSummary } from "./error-summary";
+import { flushWorkLog, workLogged } from "./work-log";
+
+/**
+ * The chat routes' request handling, kept apart from the route files so it can be tested without a server:
+ * whether chat is on, reading a turn, and running one turn (store the question, build the context behind
+ * the wall, converse, store the answer and settle it once its checks are in).
+ */
+
+type Env = Record<string, string | undefined>;
+
+export { TOO_LARGE_COPY };
+export const SIGN_IN_TO_ASK_COPY = "Sign in to ask a question.";
+/** An unknown chat, and one this member may not read: the same words and status for both. */
+export const CHAT_NOT_FOUND_COPY = "This chat wasn't found.";
+const BAD_REQUEST_COPY = "The request couldn't be read.";
+const EMPTY_QUESTION_COPY = "Type a question to send.";
+const EMPTY_FILE_COPY = "This file has no text to read.";
+const VERIFY_DOWN_COPY = "Spector couldn't read the file right now. Please try again.";
+const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
+
+/**
+ * The model chat runs on, or null (chat off):
+ * - the local firm database (development): the recorded replies when fixture mode is on; never live, whatever
+ *   SPECTOR_CHAT_LIVE says;
+ * - the hosted firm database: live answers (paid) only when `chatLiveConfigured` holds (SPECTOR_CHAT_LIVE=true,
+ *   fixture mode off, the hosted ledger asked for with a cap). Every call reserves in the spend ledger first.
+ * Fixture mode never reaches a hosted or production chat: there it keeps chat off.
+ */
+export function chatModel(env: Env): ChatModel | null {
+  if (localDbOn(env)) return chatModelFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+  if (!chatLiveConfigured(env)) return null;
+  return chatModelFromEnv({ ...env, SPECTOR_FIXTURE_MODE: undefined });
+}
+
+/** Chat is on: the local firm database with the recorded replies, or the hosted one with live answers configured. */
+export function chatOn(env: Env): boolean {
+  return chatModel(env) !== null;
+}
+
+/** Chat answers live (paid) here: the hosted path of `chatModel`. */
+export function chatLive(env: Env): boolean {
+  return !localDbOn(env) && chatLiveConfigured(env);
+}
+
+export const CHAT_DAILY_LIMIT_COPY = "You've asked today's limit of questions. Try again tomorrow.";
+export const CHAT_UNAVAILABLE_COPY = "Chat isn't available right now. Please try again later.";
+
+export interface TurnGateDeps {
+  /** Why a live turn may not start, or null (`liveChatRefusal`). */
+  liveRefusal?: (env: Env) => Promise<string | null>;
+  /** The member's daily question counter (`chatTurnCounter`). */
+  counter?: (cap: number) => DailyRunCounter;
+}
+
+/**
+ * Whether a member's question may go to the model, checked before any model call, so nothing is spent on a refused
+ * turn: a live chat needs its hosted ledger with a cap (503 otherwise), and then the question is counted against the
+ * member's daily limit (SPECTOR_CHAT_DAILY_TURNS, default 200) in the firm database: 429 at the limit, 503 when the
+ * count can't be made. Null when it may go. A `/remember` never reaches the model and is not counted (the route
+ * skips this for it).
+ */
+export async function turnRefusal(
+  env: Env,
+  member: Pick<Actor, "userId">,
+  deps: TurnGateDeps = {},
+): Promise<{ status: number; message: string } | null> {
+  if (chatLive(env)) {
+    const why = await (deps.liveRefusal ?? liveChatRefusal)(env).catch(() => "the live chat gate could not be read");
+    if (why !== null) {
+      // The reason names settings only, never a value.
+      console.error("A live chat turn was refused:", why);
+      return { status: 503, message: CHAT_UNAVAILABLE_COPY };
+    }
+  }
+  const cap = ChatEnv.parse(env).SPECTOR_CHAT_DAILY_TURNS;
+  const started = await Promise.resolve()
+    .then(() => (deps.counter ? deps.counter(cap) : chatTurnCounter(member, cap, env)).tryStart())
+    .catch(() => null);
+  if (started === null) return { status: 503, message: CHAT_UNAVAILABLE_COPY };
+  return started ? null : { status: 429, message: CHAT_DAILY_LIMIT_COPY };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Requests
+
+export const CreateChatBody = z.object({ matterId: z.string().uuid().optional() }).strict();
+
+const DocumentBody = z.object({ name: z.string().trim().min(1).max(200), text: z.string().min(1) }).strict();
+
+const TurnBody = z
+  .object({
+    text: z.string().trim().min(1, EMPTY_QUESTION_COPY),
+    mode: RunMode,
+    slash: z.enum(["cite-check", "remember"]).nullable().optional(),
+    document: DocumentBody.optional(),
+    /** The same question asked again after a failure: kept once (see `runTurn`). */
+    retry: z.boolean().optional(),
+  })
+  .strict();
+
+export interface Turn {
+  text: string;
+  mode: RunMode;
+  slash: "cite-check" | "remember" | null;
+  document: { name: string; text: string } | null;
+  retry: boolean;
+}
+
+export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
+
+const fail = (status: number, message: string): ParsedTurn => ({ ok: false, status, message });
+const bytes = (s: string) => new TextEncoder().encode(s).byteLength;
+
+function turnFrom(body: unknown): ParsedTurn {
+  const parsed = TurnBody.safeParse(body);
+  if (!parsed.success) {
+    return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
+  }
+  const { text, mode, slash, document, retry } = parsed.data;
+  // Up to 4 MB, as checks: the question and the document together.
+  if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
+  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null, retry: retry === true } };
+}
+
+/**
+ * Reads a turn: JSON `{ text, mode, slash?, document?: { name, text } }`, or a form upload with the same
+ * fields and a `file` (its text comes from `extractText`, the verify service). Up to 4 MB, as checks.
+ */
+export async function parseTurnRequest(
+  req: Request,
+  extractText: (file: Blob, name: string) => Promise<{ text: string }>,
+): Promise<ParsedTurn> {
+  const length = Number(req.headers.get("content-length"));
+  if (Number.isFinite(length) && length > UPLOAD_LIMIT_BYTES + MULTIPART_OVERHEAD_BYTES) return fail(413, TOO_LARGE_COPY);
+  const type = (req.headers.get("content-type") ?? "").toLowerCase();
+
+  if (type.startsWith("multipart/form-data")) {
+    let form: FormData;
+    try {
+      form = await req.formData();
+    } catch {
+      return fail(400, BAD_REQUEST_COPY);
+    }
+    const file = form.get("file");
+    const fields = {
+      text: form.get("text"),
+      mode: form.get("mode"),
+      ...(form.get("slash") ? { slash: form.get("slash") } : {}),
+      ...(form.get("retry") === "true" ? { retry: true } : {}),
+    };
+    if (!(file instanceof Blob)) return turnFrom(fields);
+    if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
+    const name = (file instanceof File ? file.name : "").replace(/[\u0000-\u001f]/g, "").trim().slice(0, 200) || "Uploaded document";
+    let text: string;
+    try {
+      ({ text } = await extractText(file, name));
+    } catch (err) {
+      if (err instanceof VerifyRejectedError) return fail(err.status, err.message);
+      return fail(503, VERIFY_DOWN_COPY);
+    }
+    if (!text.trim()) return fail(400, EMPTY_FILE_COPY);
+    return turnFrom({ ...fields, document: { name, text } });
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return fail(400, BAD_REQUEST_COPY);
+  }
+  return turnFrom(body);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The stream
+
+/** One NDJSON line: the event with its own fields only (anything else on the object is dropped). */
+export function chatLine(event: ChatEvent): string {
+  return `${JSON.stringify(publicChatEvent(event))}\n`;
+}
+
+/** The event with only the fields the browser may see (the same shape is stored with an answer). */
+export function publicChatEvent<E extends ChatEvent>(event: E): E | Extract<ChatEvent, { type: "error" }> {
+  const parsed = ChatEventSchema.safeParse(event);
+  return parsed.success ? (parsed.data as E) : { type: "error", message: publicErrorMessage(null) };
+}
+
+export const NDJSON_HEADERS = {
+  "content-type": "application/x-ndjson; charset=utf-8",
+  "cache-control": "no-cache, no-transform",
+  "x-accel-buffering": "no",
+};
+
+/**
+ * A turn's events as an NDJSON response body; when the reader goes away the turn is stopped. `onClose` is
+ * called when the body ends, fails or is cancelled (a turn stopped before it started never runs its own
+ * `finally`).
+ */
+export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: AbortSignal, onClose?: () => void): Response {
+  const encoder = new TextEncoder();
+  const stop = () => {
+    void events.return(undefined);
+    onClose?.();
+  };
+  // A request aborted before the listener is added never fires `abort`: stop at once.
+  if (signal?.aborted) stop();
+  else signal?.addEventListener("abort", stop, { once: true });
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const next = await events.next();
+        if (next.done) {
+          controller.close();
+          onClose?.();
+        } else controller.enqueue(encoder.encode(chatLine(next.value)));
+      } catch {
+        controller.close();
+        onClose?.();
+      }
+    },
+    async cancel() {
+      await events.return(undefined);
+      onClose?.();
+    },
+  });
+  return new Response(body, { headers: NDJSON_HEADERS });
+}
+
+/**
+ * The context a chat's next turn may read, or null when the member can't read the chat (the route answers
+ * 404). Called before the request body is read, so a file is never sent to be read for a chat the member
+ * can't use; the turn's document is added with `withDocument`.
+ */
+export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Promise<ConversationContext | null> {
+  return buildChatContext(db, m, conversationId, []);
+}
+
+/** The context with the turn's document (Choice 5: sent with each turn, never stored). */
+export function withDocument(ctx: ConversationContext, turn: Turn): ConversationContext {
+  return { ...ctx, documents: turn.document ? [turn.document] : [] };
+}
+
+/** A retry whose question is already the chat's last question is not stored again. */
+async function alreadyAsked(db: SpectorDb, m: Actor, conversationId: string, text: string): Promise<boolean> {
+  const chat = await getConversation(db, m, conversationId);
+  const lastQuestion = chat?.messages.filter((x) => x.role === "user").at(-1);
+  return lastQuestion?.role === "user" && lastQuestion.content.text === text;
+}
+
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** The answer's check results, stored with it so a reload shows the same statuses. */
+type CheckResult = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
+
+/** The text after `/remember`, when the turn is one: sent with `slash: "remember"`, or typed as `/remember …`. */
+export function rememberText(turn: Pick<Turn, "text" | "slash">): string | null {
+  const typed = /^\/remember(?=\s|$)/i.exec(turn.text.trimStart());
+  if (turn.slash !== "remember" && !typed) return null;
+  return (typed ? turn.text.trimStart().slice(typed[0].length) : turn.text).trim();
+}
+
+/**
+ * `/remember <text>`: stores the command, saves the item (to the chat's matter in a matter chat, else to all
+ * the member's chats; Choice 9) and replies with the fixed copy. Never sent to the model; the command and
+ * its reply are marked `slash: "remember"` so they never become history turns. A save that fails still
+ * stores and streams a reply (REMEMBER_FAILED_COPY), so the command is never left unanswered.
+ */
+async function* rememberTurn(db: SpectorDb, member: Actor, conversationId: string, turn: Turn, text: string, matterId: string | null): AsyncGenerator<ChatEvent> {
+  await addMessage(db, member, conversationId, "user", { text: turn.text, slash: "remember", mode: turn.mode, document: null });
+  let reply = REMEMBERED_COPY;
+  if (text === "") reply = REMEMBER_EMPTY_COPY;
+  else if (text.length > MEMORY_TEXT_MAX) reply = REMEMBER_TOO_LONG_COPY;
+  else {
+    const saved = await addMemory(db, member, { text, matterId }).catch((err: unknown) => errorSummary(err));
+    if (saved !== "ok") {
+      // The outcome, or the error's name and code: never the item's text.
+      console.error("Remembering an item failed", saved);
+      reply = REMEMBER_FAILED_COPY;
+    }
+  }
+  const { id } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: reply, slash: "remember" });
+  yield { type: "clarify", question: reply };
+  yield { type: "final", messageId: id };
+}
+
+/**
+ * Folds a long chat's older turns into its summary, once they pass SUMMARIZE_AFTER_CHARS (all but the last
+ * six). Runs after the turn; any failure leaves the chat as it was and is logged without its detail.
+ */
+export async function summarizeIfDue(db: SpectorDb, member: Actor, conversationId: string, model: StructuredModel): Promise<void> {
+  try {
+    const due = await summaryDue(db, member, conversationId);
+    if (!due) return;
+    const logged = workLogged(model, db, { firmId: member.firmId, memberId: member.userId, conversationId });
+    let summary: Awaited<ReturnType<typeof summarizeTurns>>;
+    try {
+      summary = await summarizeTurns(due.turns, logged, { previous: due.previous });
+    } finally {
+      await flushWorkLog(logged);
+    }
+    await saveSummary(db, member, conversationId, due, summary);
+  } catch (err) {
+    console.error("Summarizing a chat failed", err instanceof Error ? err.name : "unknown");
+  }
+}
+
+/**
+ * Schedules a chat's summarizing with `schedule` (the route passes next/server's `after`), called right
+ * away, inside the request. The task waits until the returned callback is called with whether the turn
+ * finished (call it on success, error and abort alike; the first call wins), then runs `summarizeIfDue` for
+ * a finished turn. A failure to schedule is logged and the turn goes on.
+ */
+export function scheduleSummary(
+  schedule: (task: () => Promise<void>) => void,
+  db: SpectorDb,
+  member: Actor,
+  conversationId: string,
+  model: StructuredModel,
+): (finished: boolean) => void {
+  let settle: (finished: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((resolve) => (settle = resolve));
+  try {
+    schedule(async () => {
+      if (await done) await summarizeIfDue(db, member, conversationId, model);
+    });
+  } catch (err) {
+    console.error("Scheduling a chat summary failed", err instanceof Error ? err.message : "unknown");
+  }
+  return settle;
+}
+
+/**
+ * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
+ * (built before the question was stored, so it isn't in its own history). The answer is stored when it
+ * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
+ * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ * A `/remember` is handled here and never reaches the model. When the turn ends (finished, failed or
+ * stopped) `onDone` is called with whether it finished (see `scheduleSummary`); without `onDone`, a finished
+ * turn's summarizing runs unawaited. Either way it never delays or breaks the answer.
+ */
+export async function* runTurn(opts: {
+  db: SpectorDb;
+  member: Actor;
+  conversationId: string;
+  turn: Turn;
+  ctx: ConversationContext;
+  model: ConversationModel;
+  check: CiteCheckDeps;
+  signal?: AbortSignal;
+  /** Called once when the turn ends, with whether it finished (`scheduleSummary`'s callback). */
+  onDone?: (finished: boolean) => void;
+}): AsyncGenerator<ChatEvent> {
+  const { db, member, conversationId, turn, ctx } = opts;
+  // Every model call of the turn (the answer and its checks) goes in the AI work log; the chat's matter is the database's to set.
+  const ids = { firmId: member.firmId, memberId: member.userId, conversationId, matterId: ctx.matterId };
+  const model = workLogged(opts.model, db, ids);
+  const check = { ...opts.check, model: workLogged(opts.check.model, db, ids) };
+  const remember = rememberText(turn);
+  if (remember !== null) {
+    try {
+      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
+    } catch (err) {
+      if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
+    } finally {
+      opts.onDone?.(false);
+    }
+    return;
+  }
+  let finished = false;
+  let answerId: string | null = null;
+  let replyId: string | null = null;
+  const checked: CheckResult[] = [];
+  try {
+    if (!(turn.retry && (await alreadyAsked(db, member, conversationId, turn.text)))) await addMessage(db, member, conversationId, "user", {
+      text: turn.text,
+      slash: turn.slash,
+      mode: turn.mode,
+      document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
+    });
+    const events = converse(
+      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
+      { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
+    );
+    for await (const e of events) {
+      switch (e.type) {
+        case "answer": {
+          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", { kind: "answer", answer: e.answer, sources: [], final: false }));
+          replyId = answerId;
+          yield { ...e, messageId: answerId };
+          break;
+        }
+        case "source":
+        case "mention":
+        case "text_unchecked":
+          checked.push(publicChatEvent(e) as CheckResult);
+          yield e;
+          break;
+        case "clarify":
+          ({ id: replyId } = await addMessage(db, member, conversationId, "assistant", { kind: "clarify", question: e.question }));
+          yield e;
+          break;
+        case "error":
+          await addMessage(db, member, conversationId, "assistant", { kind: "error", message: e.message }).catch(() => undefined);
+          yield e;
+          return;
+        case "final":
+          if (answerId) await settleAnswer(db, member, answerId, checked);
+          finished = true;
+          yield { type: "final", messageId: replyId ?? "none" };
+          break;
+        case "facts":
+          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one.
+          yield publicChatEvent(e);
+          return;
+        default:
+          yield e;
+      }
+    }
+  } catch (err) {
+    if (opts.signal?.aborted) return;
+    yield { type: "error", message: publicErrorMessage(err) };
+  } finally {
+    // The turn's work-log rows are written before it ends (bounded: the log never holds a turn up for long).
+    await Promise.all([flushWorkLog(model), flushWorkLog(check.model)]);
+    if (opts.onDone) opts.onDone(finished);
+    else if (finished) void summarizeIfDue(db, member, conversationId, opts.model);
+  }
+}

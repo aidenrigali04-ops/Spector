@@ -1,7 +1,7 @@
-import type { SpecterModelId } from "@specter/core";
+import type { RunMode, SpectorModelId } from "@spector/core";
 
 /**
- * SERVER-ONLY mapping from Specter models to provider models (PLAN.md §3.3, §3.8).
+ * SERVER-ONLY mapping from Spector models to provider models (PLAN.md §3.3, §3.8).
  * Nothing in this file may be sent to the browser.
  */
 
@@ -20,69 +20,86 @@ export const PROVIDER_MODELS = {
   opus: "claude-opus-5-5",
   sonnet: "claude-sonnet-5-5",
   haiku: "claude-haiku-5-5",
-  /** Bound to no feature yet: available for the hardest research once an evaluation shows it helps. */
-  fable: "claude-fable-5-2",
   /** Resolved from GEMINI_AUDITOR_MODEL at call time; see providers/gemini.ts. */
   geminiAuditor: "env:GEMINI_AUDITOR_MODEL",
 } as const;
 
-/**
- * Models a server-side refusal fallback can hand a request to. They never serve a request first,
- * but the work log must price and name them when they finish one.
- */
-const FALLBACK_TARGETS = {
-  opus5: "claude-opus-5",
-  opus48: "claude-opus-4-8",
-  sonnet5: "claude-sonnet-5",
-} as const;
-
-/** USD per million tokens. Cache writes cost 1.25× input (5-minute cache) or 2× input (1-hour cache). */
+/** Price of one model in US dollars per million tokens. */
 export interface ModelPrice {
-  input: number;
-  output: number;
-  cacheRead: number;
-  /** A higher tier for long prompts: input, cache reads and cache writes together above `above` tokens. */
-  longPrompt?: { above: number; input: number; output: number; cacheRead: number };
+  /** What the spend ledger records for this model: a tier name, never a provider model id. */
+  ledgerKey: "top" | "mid" | "small" | "auditor";
+  inputPerMTok: number;
+  outputPerMTok: number;
 }
 
 /**
- * List prices on the Claude API (first party), checked against Anthropic's pricing on 2026-12-06.
- * Claude through other platforms is priced by that platform.
+ * Prices beside the models they belong to, keyed like PROVIDER_MODELS, so a model added there without a price
+ * fails to typecheck. Owner-supplied (2026-12-06). Thinking is billed as output on both providers.
  */
-export const MODEL_PRICES: Readonly<Record<string, ModelPrice>> = {
-  [PROVIDER_MODELS.opus]: { input: 4, output: 20, cacheRead: 0.2 },
-  [PROVIDER_MODELS.sonnet]: { input: 2, output: 10, cacheRead: 0.1 },
-  [PROVIDER_MODELS.haiku]: {
-    input: 0.1,
-    output: 0.5,
-    cacheRead: 0.01,
-    longPrompt: { above: 100_000, input: 0.5, output: 2.5, cacheRead: 0.05 },
-  },
-  [PROVIDER_MODELS.fable]: { input: 8, output: 40, cacheRead: 0.2 },
-  [FALLBACK_TARGETS.opus5]: { input: 5, output: 25, cacheRead: 0.5 },
-  [FALLBACK_TARGETS.opus48]: { input: 5, output: 25, cacheRead: 0.5 },
-  [FALLBACK_TARGETS.sonnet5]: { input: 2, output: 10, cacheRead: 0.2 },
-};
+export const MODEL_PRICES = {
+  opus: { ledgerKey: "top", inputPerMTok: 4, outputPerMTok: 20 },
+  sonnet: { ledgerKey: "mid", inputPerMTok: 2, outputPerMTok: 10 },
+  haiku: { ledgerKey: "small", inputPerMTok: 0.1, outputPerMTok: 0.5 },
+  geminiAuditor: { ledgerKey: "auditor", inputPerMTok: 3, outputPerMTok: 15 },
+} as const satisfies Record<keyof typeof PROVIDER_MODELS, ModelPrice>;
 
-const MODEL_NAMES: Readonly<Record<string, string>> = {
-  [PROVIDER_MODELS.opus]: "Claude Opus 5.5",
-  [PROVIDER_MODELS.sonnet]: "Claude Sonnet 5.5",
-  [PROVIDER_MODELS.haiku]: "Claude Haiku 5.5",
-  [PROVIDER_MODELS.fable]: "Claude Fable 5.2",
-  [FALLBACK_TARGETS.opus5]: "Claude Opus 5",
-  [FALLBACK_TARGETS.opus48]: "Claude Opus 4.8",
-  [FALLBACK_TARGETS.sonnet5]: "Claude Sonnet 5",
-};
+/** Cache reads at 10% of the input price, cache writes (5-minute ephemeral cache) at 125%. */
+export const CACHE_READ_PRICE_FACTOR = 0.1;
+export const CACHE_WRITE_PRICE_FACTOR = 1.25;
 
 /**
- * A model's plain name for the AI work log, where partners need to know exactly which AI produced
- * a piece of work. Everyday screens show modes, not model names. Unknown ids come back unchanged.
+ * Resolved GEMINI_AUDITOR_MODEL ids the auditor price above was quoted for. The price is keyed on the env
+ * reference, so any other id (a pricier model, a long-context tier) is charged at the highest listed price
+ * until its id is added here. Empty until the owner confirms the deployed id.
  */
-export function modelName(id: string): string {
-  return MODEL_NAMES[id] ?? id;
+export const AUDITOR_PRICED_IDS: readonly string[] = [];
+
+/** The listed price of a binding's model (a PROVIDER_MODELS value), for estimates; null when it has none. */
+export function listedPriceForModel(model: string): ModelPrice | null {
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => PROVIDER_MODELS[k] === model);
+  return key ? MODEL_PRICES[key] : null;
 }
 
-/** Roles that are fixed for every Specter model. Users can never pick a weaker verifier. */
+/**
+ * The price of a binding's model (a PROVIDER_MODELS value), or null: a model with no price must never run.
+ * For a model named by an env reference, `resolvedId` is the id it resolved to: unless it is in `pricedIds`,
+ * it is charged at the highest listed price (under its own ledger key; the id itself is never recorded).
+ */
+export function priceForModel(
+  model: string,
+  resolvedId?: string,
+  pricedIds: readonly string[] = AUDITOR_PRICED_IDS,
+): ModelPrice | null {
+  const price = listedPriceForModel(model);
+  if (!price) return null;
+  if (!model.startsWith("env:") || (resolvedId !== undefined && pricedIds.includes(resolvedId))) return price;
+  const top = highestModelPrice();
+  return { ledgerKey: price.ledgerKey, inputPerMTok: top.inputPerMTok, outputPerMTok: top.outputPerMTok };
+}
+
+/**
+ * The price of a model a provider reports having served (a canonical id, possibly dated), or null. Used for
+ * server-side fallback attempts, whose model the request did not name.
+ */
+export function priceForServedModel(served: string): ModelPrice | null {
+  const exact = served.startsWith("env:") ? null : listedPriceForModel(served);
+  if (exact) return exact;
+  const key = (Object.keys(PROVIDER_MODELS) as Array<keyof typeof PROVIDER_MODELS>).find((k) => {
+    const id: string = PROVIDER_MODELS[k];
+    return !id.startsWith("env:") && served.startsWith(`${id}-`);
+  });
+  return key ? MODEL_PRICES[key] : null;
+}
+
+/** The most expensive listed price: what an unknown served model is charged at, so it can't count as cheap. */
+export function highestModelPrice(): ModelPrice {
+  return Object.values(MODEL_PRICES).reduce<ModelPrice>(
+    (a, b) => (b.inputPerMTok + b.outputPerMTok > a.inputPerMTok + a.outputPerMTok ? b : a),
+    MODEL_PRICES.haiku,
+  );
+}
+
+/** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
   router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
   extractor: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
@@ -93,10 +110,33 @@ export const FIXED_ROLES = {
   treatmentClassifier: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
 } as const satisfies Record<string, ModelBinding>;
 
+/**
+ * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of the
+ * second model family, so a live test can run without the second family's key. It is a different model from the
+ * tie-breaker, but the same family: it loses "different training, different mistakes", so results under it
+ * describe a test configuration, never the product. Refused in production.
+ */
+export const AUDITOR_STAND_IN = { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "high" } as const satisfies ModelBinding;
+
+export function auditorStandInEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  const value = env.SPECTOR_AUDITOR_STAND_IN?.trim();
+  if (!value) return false;
+  if (value !== "same-family") throw new Error('SPECTOR_AUDITOR_STAND_IN accepts only "same-family".');
+  if (env.NODE_ENV === "production" || env.VERCEL) {
+    throw new Error("SPECTOR_AUDITOR_STAND_IN is for test runs only and is refused in production.");
+  }
+  return true;
+}
+
+/** The binding the auditor role's calls are sent on: the second family, or the test stand-in. */
+export function auditorBinding(env: Record<string, string | undefined> = process.env): ModelBinding {
+  return auditorStandInEnabled(env) ? AUDITOR_STAND_IN : FIXED_ROLES.auditor;
+}
+
 export type Depth = "quick" | "standard" | "deep" | "deep_plus";
 
 export interface BrainProfile {
-  id: Exclude<SpecterModelId, "auto">;
+  id: Exclude<SpectorModelId, "auto">;
   depth: Depth;
   /** Writes the answer (and plans/critiques at deep depths). */
   composer: ModelBinding;
@@ -164,9 +204,23 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
 /** Complexity signal from the router; "auto" maps it to a profile. Auto never picks Anton 3 (metered). */
 export type Complexity = "simple" | "moderate" | "complex";
 
-export function resolveProfile(model: SpecterModelId, complexity: Complexity = "moderate"): BrainProfile {
+export function resolveProfile(model: SpectorModelId, complexity: Complexity = "moderate"): BrainProfile {
   if (model !== "auto") return BRAIN_PROFILES[model];
   if (complexity === "simple") return BRAIN_PROFILES.lyxe;
   if (complexity === "complex") return BRAIN_PROFILES.sylis;
   return BRAIN_PROFILES.fyse;
+}
+
+/**
+ * The profile each run mode runs. Quick is what the app ran by default before modes existed: "auto" with no
+ * complexity signal, which is Fyse. Thorough is the profile that runs the tie-breaker on every disputed claim
+ * (`tiebreakEveryDisputedClaim`), the second opinion on every citation: Anton 3. No binding changes here.
+ */
+const MODE_PROFILES: Readonly<Record<RunMode, BrainProfile["id"]>> = {
+  quick: resolveProfile("auto").id,
+  thorough: "anton-3",
+};
+
+export function profileForMode(mode: RunMode): BrainProfile["id"] {
+  return MODE_PROFILES[mode];
 }

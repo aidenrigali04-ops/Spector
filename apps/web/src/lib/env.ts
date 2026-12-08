@@ -1,41 +1,171 @@
 import "server-only";
+import { databaseTarget } from "@spector/db/connection-url";
 import { z } from "zod";
+
+/** An empty value (`NAME=` copied from .env.example) means unset, so the default applies. */
+const unsetIfBlank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? undefined : v);
+
+/**
+ * The one reading of an on/off setting: "true" in any case, spaces ignored, is on. Anything else, even
+ * "1" or "yes", is off, and an odd value never makes parsing throw.
+ */
+export function flagOn(value: unknown): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === "true";
+}
+
+const flag = z
+  .string()
+  .optional()
+  .catch(undefined)
+  .transform((v): "true" | "false" => (flagOn(v) ? "true" : "false"));
+/** A whole number in range, else the default: an odd value never breaks `serverEnv()` or /api/health. */
+const count = (min: number, max: number, fallback: number) =>
+  z.preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback)).catch(fallback);
+
+/**
+ * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
+ * sample run. They also stay off in a production deployment until a durable run counter exists (Task 15;
+ * see `checksEnabled`). Fixture mode (development only) runs checks on the eval fixtures and the fixture
+ * model, so no model is paid for and no live source is asked.
+ */
+export const ChecksEnv = z.object({
+  SPECTOR_CHECKS_ENABLED: flag,
+  /** Case citations checked per run (the rest are shown as unchecked). At most 150. */
+  SPECTOR_MAX_CITATIONS_PER_RUN: count(1, 150, 150),
+  /** Runs started per day. Until accounts exist (Task 15) this counts per server instance. */
+  SPECTOR_DAILY_RUN_CAP: count(0, 1_000_000, 50),
+  /** How long a run waits, in total, for a rate-limited treatment check. */
+  SPECTOR_TREATMENT_WAIT_CAP_SECONDS: count(0, 86_400, 600),
+  SPECTOR_FIXTURE_MODE: flag,
+  /** Fixture mode only: how long each step of a run waits, in ms, so Stop can be tried in a browser. Ignored elsewhere. */
+  SPECTOR_FIXTURE_DELAY_MS: count(0, 5000, 0),
+});
+
+export type ChecksEnv = z.infer<typeof ChecksEnv>;
+
+/**
+ * Chat settings. Live answers (paid) also need SPECTOR_CHAT_LIVE=true, the hosted database and its spend ledger
+ * with a cap (checks-server's `chatLiveConfigured`).
+ */
+export const ChatEnv = z.object({
+  /** Questions one member may ask per UTC day, counted in the firm database before any model call. 0 stops them. */
+  SPECTOR_CHAT_DAILY_TURNS: count(0, 1_000_000, 200),
+});
+
+export type ChatEnv = z.infer<typeof ChatEnv>;
+
+/** A postgres:// or postgresql:// URL (the hosted firm database). Never a NEXT_PUBLIC_ variable: it holds a password. */
+const DatabaseUrl = z
+  .string()
+  .trim()
+  .refine((v) => usableDatabaseUrl(v));
+
+/** A URL postgres.js will connect to where it says: one host, no `?host=`/`?port=`, no plaintext off this computer. */
+function usableDatabaseUrl(v: string): boolean {
+  try {
+    databaseTarget(v);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** SPECTOR_DATABASE_URL is set (not blank). Set, the hosted database is the firm database and the local one is off. */
+export function hostedDbAsked(env: Record<string, string | undefined>): boolean {
+  return Boolean(env.SPECTOR_DATABASE_URL?.trim());
+}
+
+/**
+ * The hosted firm database's URL, or null when SPECTOR_DATABASE_URL is unset. A value that is not a usable postgres URL
+ * throws (never a quiet fall back to the local database); the message never repeats the value.
+ */
+export function hostedDatabaseUrl(env: Record<string, string | undefined>): string | null {
+  if (!hostedDbAsked(env)) return null;
+  const parsed = DatabaseUrl.safeParse(env.SPECTOR_DATABASE_URL);
+  if (!parsed.success) {
+    // The reason, never the value (it holds a password).
+    try {
+      databaseTarget(env.SPECTOR_DATABASE_URL ?? "");
+    } catch (err) {
+      throw new Error(`SPECTOR_DATABASE_URL is not usable: ${(err as Error).message}`);
+    }
+    throw new Error("SPECTOR_DATABASE_URL is not usable.");
+  }
+  return parsed.data;
+}
+
+const LOCAL_SITE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * This site's address (SPECTOR_SITE_URL), for the link in a sign-in email: https, or http on this computer in development;
+ * its origin, without a path. Null when unset or unusable: never taken from a request's headers.
+ */
+export function siteUrl(env: Record<string, string | undefined>): string | null {
+  const raw = env.SPECTOR_SITE_URL?.trim();
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  // http only on this computer, and never on a deployed server (where the link must be https).
+  const deployed = env.NODE_ENV === "production" || Boolean(env.VERCEL) || env.SPECTOR_ENV === "production";
+  const local = LOCAL_SITE_HOSTS.has(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !deployed)) return null;
+  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return null;
+  return url.origin;
+}
+
+/** The hosted database is configured with a usable URL. */
+export function hostedDbConfigured(env: Record<string, string | undefined>): boolean {
+  try {
+    return hostedDatabaseUrl(env) !== null;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Server environment, validated once. Every variable is optional in development so the app boots
- * without keys; production requirements are enforced by `missingProductionEnv`.
+ * without keys; production requirements are enforced by `assertProductionEnv`.
  */
 const ServerEnv = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  SPECTER_ENV: z.enum(["development", "preview", "production"]).default("development"),
+  SPECTOR_ENV: z.enum(["development", "preview", "production"]).default("development"),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
   ANTHROPIC_API_KEY: z.string().min(1).optional(),
-  /** A bearer token instead of a key (rare). An `ant auth login` sign-in needs neither. */
-  ANTHROPIC_AUTH_TOKEN: z.string().min(1).optional(),
-  /** live or replay; unset picks live when Claude credentials exist. Production is always live. */
-  SPECTER_AI_MODE: z.enum(["live", "replay"]).optional(),
-  /** "1" saves each successful live run for replay (development only). */
-  SPECTER_AI_RECORD: z.enum(["0", "1"]).optional(),
-  /** Development only: skip signing in and be this seeded person (lib/dev-sign-in.ts). */
-  SPECTER_DEV_SIGN_IN_AS: z.email().optional(),
-  /** Where local email lands (Supabase's Mailpit), linked from sign-in in development. */
-  SPECTER_DEV_MAILBOX_URL: z.string().url().default("http://127.0.0.1:54324"),
   GEMINI_API_KEY: z.string().min(1).optional(),
   GEMINI_AUDITOR_MODEL: z.string().min(1).optional(),
-  SPECTER_VERIFY_URL: z.string().url().optional(),
-  SPECTER_VERIFY_KEY: z.string().min(16).optional(),
+  SPECTOR_VERIFY_URL: z.string().url().optional(),
+  SPECTOR_VERIFY_KEY: z.string().min(16).optional(),
   COURTLISTENER_API_TOKEN: z.string().min(1).optional(),
+  /** The hosted firm database (Supabase's transaction pooler, port 6543). Server only. */
+  // An unusable value reads as unset (so /api/health names it missing, never fails); hostedDatabaseUrl and
+  // sessionSecret refuse it where it is used.
+  SPECTOR_DATABASE_URL: z.preprocess(unsetIfBlank, DatabaseUrl.optional()).catch(undefined),
+  /** Signs the visitor cookie (and the local session). Required on a server: no secret file is written there. */
+  SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()).catch(undefined),
+  /** This site's https address, for the sign-in email's link (`siteUrl`). */
+  // Checked with the rest of the environment in readServerEnv (`siteUrl`).
+  SPECTOR_SITE_URL: z.preprocess(unsetIfBlank, z.string().optional()).catch(undefined),
+  ...ChecksEnv.shape,
+  ...ChatEnv.shape,
 });
 
 export type ServerEnv = z.infer<typeof ServerEnv>;
 
 let cached: ServerEnv | undefined;
 
+/** `env` read as the server's settings; an odd value reads as unset where that is safe, so it never throws for one. */
+export function readServerEnv(env: Record<string, string | undefined>): ServerEnv {
+  return { ...ServerEnv.parse(env), SPECTOR_SITE_URL: siteUrl(env) ?? undefined };
+}
+
 export function serverEnv(): ServerEnv {
-  // An empty value (`NAME=` copied from .env.example) means unset.
-  cached ??= ServerEnv.parse(Object.fromEntries(Object.entries(process.env).filter(([, v]) => v !== "")));
+  cached ??= readServerEnv(process.env);
   return cached;
 }
 
@@ -46,12 +176,15 @@ const REQUIRED_IN_PRODUCTION = [
   "ANTHROPIC_API_KEY",
   "GEMINI_API_KEY",
   "GEMINI_AUDITOR_MODEL",
-  "SPECTER_VERIFY_URL",
-  "SPECTER_VERIFY_KEY",
+  "SPECTOR_VERIFY_URL",
+  "SPECTOR_VERIFY_KEY",
+  "SPECTOR_DATABASE_URL",
+  "SPECTOR_SESSION_SECRET",
+  "SPECTOR_SITE_URL",
 ] as const satisfies ReadonlyArray<keyof ServerEnv>;
 
 /** Names (never values) of required variables that are missing in production. */
 export function missingProductionEnv(env: ServerEnv = serverEnv()): string[] {
-  if (env.SPECTER_ENV !== "production") return [];
+  if (env.SPECTOR_ENV !== "production") return [];
   return REQUIRED_IN_PRODUCTION.filter((k) => !env[k]);
 }

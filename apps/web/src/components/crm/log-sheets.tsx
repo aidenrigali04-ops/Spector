@@ -1,6 +1,6 @@
 "use client";
 
-import { zonedParts, zonedTime } from "@specter/core";
+import { zonedParts, zonedTime } from "@spector/core";
 import { clsx } from "clsx";
 import { MoreHorizontal, Phone } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
@@ -15,7 +15,7 @@ import {
   type ActivityField,
   type ActivityInput,
   type ActivityKind,
-} from "@/app/(app)/clients/activity-actions";
+} from "@/app/(paper)/(app)/clients/activity-actions";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { CallOutcome, RecordRef, TimelineItem } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
@@ -386,7 +386,7 @@ function LogForm({
       } else if (result.field) show({ [result.field]: result.message });
       else setFailed(result.message);
     } catch {
-      setFailed("Couldn't reach Specter. Check your connection and try again.");
+      setFailed("Couldn't reach Spector. Check your connection and try again.");
     } finally {
       busy.current = false;
       onSaving(false);

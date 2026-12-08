@@ -1,6 +1,6 @@
 import "server-only";
 import { cache } from "react";
-import { createSupabase } from "@/server/supabase";
+import { asViewer, row, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
 import { firmMembers, type Member } from "./members";
@@ -21,7 +21,7 @@ export interface ClientDetail extends ClientRow {
   address: string | null;
   /** A calendar date, "2021-03-15". */
   clientSince: string | null;
-  /** Whether the client agreed to Specter reading their files; null when no one has asked. */
+  /** Whether the client agreed to Spector reading their files; null when no one has asked. */
   aiConsent: boolean | null;
   originatingId: string | null;
   originatingName: string | null;
@@ -110,57 +110,72 @@ const contactRank = (roles: ContactRole[]) => (roles.includes("primary_contact")
  */
 export const getClientRecord = cache(async (id: string): Promise<ClientRecord | null> => {
   if (!UUID.test(id)) return null;
-  const [viewer, supabase] = await Promise.all([getViewer(), createSupabase()]);
-  const firm = viewer.firm.id;
-
   const target = { object: "client", id } as const;
-  const [client, matters, people, tasks, firstPage, pinned, follow] = await Promise.all([
-    supabase.from("client_records").select(DETAIL_COLUMNS).eq("workspace_id", firm).eq("id", id).maybeSingle(),
-    supabase
-      .from("matters")
-      .select(
-        "id, number, name, status, practice_area, lead_id, opened_on, closed_on, created_at, intake_stage:pipeline_stages!matters_intake_stage_fkey(name), work_stage:pipeline_stages!matters_work_stage_fkey(name)",
-      )
-      .eq("workspace_id", firm)
-      .eq("client_id", id),
-    supabase
-      .from("people")
-      .select("id, first_name, last_name, title, email, phone, client_roles")
-      .eq("workspace_id", firm)
-      .eq("client_id", id)
-      .is("deleted_at", null)
-      .order("last_name", { nullsFirst: false })
-      .order("first_name"),
-    // Open tasks: the finished ones are on the timeline.
-    supabase
-      .from("tasks")
-      .select("id, title, notes, due_at, remind_at, assignee_id, matter_id")
-      .eq("workspace_id", firm)
-      .eq("client_id", id)
-      .is("deleted_at", null)
-      .is("completed_at", null),
+  const [read, firstPage, pinned] = await Promise.all([
+    asViewer(async (q, viewer) => {
+      const firm = viewer.firm.id;
+      const client = await row<Record<string, unknown>>(q, `select ${DETAIL_COLUMNS} from public.client_records where workspace_id = $1 and id = $2`, [firm, id]);
+      if (!client) return null;
+      const matters = await rows<{
+        id: string;
+        number: string;
+        name: string;
+        status: MatterStatus;
+        practice_area: string | null;
+        lead_id: string | null;
+        opened_on: string | null;
+        closed_on: string | null;
+        created_at: string;
+        intake_stage: string | null;
+        work_stage: string | null;
+      }>(
+        q,
+        `select m.id, m.number, m.name, m.status, m.practice_area, m.lead_id, m.opened_on, m.closed_on, m.created_at,
+                i.name as intake_stage, w.name as work_stage
+         from public.matters m
+         left join public.pipeline_stages i on i.id = m.intake_stage_id
+         left join public.pipeline_stages w on w.id = m.work_stage_id
+         where m.workspace_id = $1 and m.client_id = $2`,
+        [firm, id],
+      );
+      const people = await rows<{ id: string; first_name: string; last_name: string | null; title: string | null; email: string | null; phone: string | null; client_roles: string[] }>(
+        q,
+        `select id, first_name, last_name, title, email, phone, client_roles from public.people
+         where workspace_id = $1 and client_id = $2 and deleted_at is null
+         order by last_name asc nulls last, first_name`,
+        [firm, id],
+      );
+      // Open tasks: the finished ones are on the timeline.
+      const tasks = await rows<{ id: string; title: string; notes: string | null; due_at: string | null; remind_at: string | null; assignee_id: string; matter_id: string | null }>(
+        q,
+        `select id, title, notes, due_at, remind_at, assignee_id, matter_id from public.tasks
+         where workspace_id = $1 and client_id = $2 and deleted_at is null and completed_at is null`,
+        [firm, id],
+      );
+      const follow = await row(q, "select record_id from public.follows where user_id = $1 and object = 'client' and record_id = $2", [viewer.id, id]);
+      // Names for the matters' leads and the tasks' assignees.
+      const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
+      const profiles = userIds.length
+        ? await rows<{ id: string; name: string | null }>(
+            q,
+            "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])",
+            [userIds],
+          )
+        : [];
+      return { client, matters, people, tasks, following: follow !== null, profiles };
+    }),
     getTimeline(target),
     getPinned(target),
-    supabase.from("follows").select("record_id").eq("user_id", viewer.id).eq("object", "client").eq("record_id", id).maybeSingle(),
   ]);
-  for (const r of [client, matters, people, tasks, follow]) if (r.error) throw r.error;
-  if (!client.data) return null;
-
-  // Names for the matters' leads and the tasks' assignees, in one more read.
-  const userIds = new Set<string>();
-  for (const m of matters.data ?? []) if (m.lead_id) userIds.add(m.lead_id);
-  for (const t of tasks.data ?? []) userIds.add(t.assignee_id);
-  const profiles = userIds.size
-    ? await supabase.from("profiles").select("id, display_name, email").in("id", [...userIds])
-    : { data: [], error: null };
-  if (profiles.error) throw profiles.error;
-  const names = new Map(profiles.data.map((p) => [p.id, p.display_name || p.email || "Former member"]));
+  if (!read) return null;
+  const { matters, people, tasks } = read;
+  const names = new Map(read.profiles.map((p) => [p.id, p.name || "Former member"]));
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? "Former member") : null);
 
-  const numberOf = new Map((matters.data ?? []).map((m) => [m.id, m.number]));
+  const numberOf = new Map(matters.map((m) => [m.id, m.number]));
   const matterNumber = (matterId: string | null) => (matterId ? (numberOf.get(matterId) ?? null) : null);
 
-  const row = client.data as IndexRow & {
+  const client = read.client as IndexRow & {
     domain: string | null;
     industry: string | null;
     source: string | null;
@@ -175,30 +190,30 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
 
   return {
     client: {
-      ...toClientRow(row),
-      domain: row.domain,
-      industry: row.industry,
-      source: row.source,
-      address: row.address,
-      clientSince: row.client_since,
-      aiConsent: row.ai_consent,
-      originatingId: row.originating_id,
-      originatingName: row.originating_name,
-      deleted: row.deleted_at
+      ...toClientRow(client),
+      domain: client.domain,
+      industry: client.industry,
+      source: client.source,
+      address: client.address,
+      clientSince: client.client_since,
+      aiConsent: client.ai_consent,
+      originatingId: client.originating_id,
+      originatingName: client.originating_name,
+      deleted: client.deleted_at
         ? {
-            at: row.deleted_at,
-            byName: row.deleted_by_name,
-            restoreBy: new Date(Date.parse(row.deleted_at) + RESTORE_DAYS * 86_400_000).toISOString(),
+            at: client.deleted_at,
+            byName: client.deleted_by_name,
+            restoreBy: new Date(Date.parse(client.deleted_at) + RESTORE_DAYS * 86_400_000).toISOString(),
           }
         : null,
     },
-    matters: (matters.data ?? [])
+    matters: matters
       .map((m) => ({
         id: m.id,
         number: m.number,
         name: m.name,
         status: m.status,
-        stage: m.status === "open" ? (m.work_stage?.name ?? null) : m.status === "intake" ? (m.intake_stage?.name ?? null) : null,
+        stage: m.status === "open" ? m.work_stage : m.status === "intake" ? m.intake_stage : null,
         practiceArea: m.practice_area,
         leadName: nameOf(m.lead_id),
         openedOn: m.opened_on,
@@ -207,7 +222,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       }))
       .sort((x, y) => STATUS_ORDER[x.status] - STATUS_ORDER[y.status] || x.number.localeCompare(y.number, "en", { numeric: true })),
     // The primary contact first, then decision makers and billing, then everyone else, A to Z.
-    people: (people.data ?? [])
+    people: people
       .map((p) => ({
         id: p.id,
         name: fullName(p.first_name, p.last_name),
@@ -217,7 +232,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         roles: p.client_roles as ContactRole[],
       }))
       .sort((x, y) => contactRank(x.roles) - contactRank(y.roles)),
-    upcoming: (tasks.data ?? [])
+    upcoming: tasks
       .sort((x, y) => (x.due_at ?? "9999").localeCompare(y.due_at ?? "9999"))
       .map((t) => ({
         id: t.id,
@@ -233,7 +248,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
     timeline: firstPage.items,
     timelineNext: firstPage.next,
     pinned,
-    following: follow.data !== null,
+    following: read.following,
   };
 });
 

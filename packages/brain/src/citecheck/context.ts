@@ -27,6 +27,7 @@
  * proposition, never a fabricated one.
  */
 
+import { ABBREVIATIONS } from "./checks/names";
 import type { Span } from "./types";
 
 /** How far back from a citation the proposition search reads. */
@@ -248,4 +249,292 @@ export function citationContext(
   }
   if (!proposition) return { proposition: null, quotedText: null };
   return { proposition, quotedText: lastQuote(proposition) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Case names
+
+/**
+ * Words that start a sentence or a citation signal rather than a case name, so a name never reaches back
+ * over them ("See Smith v. Jones", "Thus Smith v. Jones"). Lowercase, without punctuation.
+ */
+const NOT_NAME = new Set([
+  "see", "cf", "accord", "compare", "contra", "but", "also", "and", "or", "in", "on", "at", "as", "if",
+  "under", "per", "by", "with", "from", "that", "this", "thus", "hence", "here", "there", "then", "when",
+  "while", "where", "because", "although", "since", "even", "indeed", "e.g", "i.e", "citing", "quoting",
+  "following", "holding", "applying", "to", "is", "are", "was", "were", "held",
+]);
+
+/** Sentence-opening adverbs and the like that take a comma: "Moreover, Smith v. Jones". */
+const LEAD_INS = new Set([
+  "moreover", "however", "furthermore", "thus", "hence", "indeed", "here", "there", "therefore",
+  "finally", "also", "instead", "rather", "again", "likewise", "nevertheless", "nonetheless", "notably",
+  "importantly", "specifically", "first", "second", "third", "next", "then", "yet", "still", "otherwise",
+  "conversely", "meanwhile", "further", "additionally", "overall", "similarly", "accordingly", "so",
+  "but", "and", "or", "for", "see", "cf", "accord", "contra", "compare",
+]);
+
+/** Lowercase words that sit inside a case name. */
+const NAME_CONNECTORS = new Set([
+  "of", "the", "and", "for", "ex", "rel", "rel.", "re", "on", "in", "de", "la", "le", "del", "du",
+  "van", "von", "der", "den", "a", "an", "et", "al", "al.", "parte", "&", "against", "to",
+]);
+
+/** Lowercase connectors a name does not start with ("held that the Smith v. Jones"). */
+const LEADING_FILLER = new Set(["the", "of", "and", "for", "a", "an", "on", "in", "to", "at", "et", "against"]);
+
+/**
+ * First words of a sentence-opening phrase that ends in "on" or "to" ("Relying on", "According to"). Such a
+ * phrase is an opener only when it begins with one of these or holds a role noun (see `ROLE_NOUNS`).
+ */
+const OPENER_FIRST_WORDS = new Set([
+  "according", "relying", "contrary", "pursuant", "due", "subject", "based", "turning", "looking",
+  "focusing", "deferring", "applying", "following", "citing", "quoting", "reversed", "affirmed",
+]);
+
+/** Institution and role nouns: a capitalised run holding one and ending in "in"/"on"/... is an opener ("The Court of Appeals in"). */
+const ROLE_NOUNS = new Set([
+  "court", "courts", "circuit", "justice", "judge", "panel", "appeals", "district", "tribunal", "majority",
+  "dissent", "plaintiff", "plaintiffs", "defendant", "defendants", "government", "state", "legislature",
+  "congress",
+]);
+
+/** The lowercase prepositions that end an opener ("The Court in", "Reversed in", "Relying on", "According to"). */
+const OPENER_PREPOSITIONS = new Set(["in", "on", "to", "under", "by", "from"]);
+
+/**
+ * LEAD-IN WORDS (ruling R41a). A word that opens a sentence or a citation and is not part of a case name:
+ * a Bluebook signal, an adverb or conjunction that starts a sentence, or a preposition that ends a lead-in
+ * ("Because of", "Relying on"). Written lowercase, letters only ("e.g." is "eg"). One list, in one place.
+ *
+ * Besides these, a capitalised word at the start of a sentence that ends in "-ing" ("Following", "Rejecting",
+ * "Overruling") is a lead-in word too; see `isLeadInRun`. The ordinals "First", "Second" and "Third" are left
+ * out on purpose: "First National Bank" is a name.
+ *
+ * Why dropping them is safe: removing a lead-in word can only shorten the brief's name toward the text
+ * immediately before the citation, and `metadataCheck` still compares both parties with the source, so a
+ * wrong case does not become a right one. The most a drop can do is compare fewer words of a real name that
+ * begins with one ("Under Armour", "Reading Co.").
+ */
+export const LEAD_IN_WORDS: ReadonlySet<string> = new Set([
+  // Bluebook signals
+  "see", "also", "generally", "eg", "cf", "compare", "with", "accord", "contra", "but",
+  // Function words and sentence-opening adverbs
+  "under", "per", "thus", "here", "since", "because", "given", "like", "unlike", "contrast", "of", "and",
+  "yet", "so", "still", "then", "indeed", "moreover", "however", "therefore", "accordingly", "similarly",
+  "likewise", "conversely", "notably", "importantly", "critically", "significantly", "finally",
+  "specifically", "additionally", "furthermore", "nevertheless", "nonetheless", "meanwhile", "overall",
+  "otherwise", "instead", "further", "hence", "there", "when", "while", "where", "although", "though",
+  "despite", "notwithstanding", "unless", "whereas", "if", "after", "before", "or", "for",
+  // The words that end a lead-in phrase
+  "in", "on", "to", "by", "from", "as",
+  // First words of the lead-in phrases ("Relying on", "According to", "Reversed in")
+  ...OPENER_FIRST_WORDS,
+]);
+
+const isParticiple = (word: string) => /^[A-Z][a-z]{3,}ing$/.test(word);
+
+/** A word as the lead-in list spells it: lowercase letters only. */
+const lettersOf = (w: string) => w.toLowerCase().replace(/[^a-z]/g, "");
+
+/**
+ * True when `words` (the last of them a lowercase "in", "on", "to", "under", "by" or "from") are a
+ * sentence-opening phrase: the words before the preposition are capitalised (lowercase "of", "for", "the" and
+ * "and" may sit between them) and either hold a role noun ("The Court of Appeals in", "Justice Blackmun in")
+ * or begin with an opener word ("Reversed in", "According to"). "Bank in Illinois" is not an opener.
+ */
+export function isOpenerPhrase(words: readonly string[]): boolean {
+  const prep = words[words.length - 1];
+  if (prep === undefined || !OPENER_PREPOSITIONS.has(prep)) return false;
+  const run = words.slice(0, -1);
+  if (run.length === 0) return false;
+  const inside = new Set(["of", "for", "the", "and"]);
+  if (!run.every((w) => /^[("“‘'\[]*[A-Z0-9]/.test(w) || inside.has(w))) return false;
+  return run.some((w) => ROLE_NOUNS.has(lettersOf(w))) || OPENER_FIRST_WORDS.has(lettersOf(run[0]!));
+}
+
+/**
+ * True when every word in `words` is a lead-in word, so the run can be dropped from the front of a plaintiff.
+ * `sentenceInitial` says the run starts a sentence, which is what lets a first word ending in "-ing" count.
+ */
+export function isLeadInRun(words: readonly string[], sentenceInitial: boolean): boolean {
+  if (words.length === 0) return false;
+  if (isOpenerPhrase(words)) return true;
+  return words.every(
+    (w, i) =>
+      LEAD_IN_WORDS.has(lettersOf(w)) || (i === 0 && sentenceInitial && isParticiple(w.replace(/[^A-Za-z]/g, ""))),
+  );
+}
+
+/** Lowercase words that sit inside the second party's name; any other lowercase word ends it. */
+const DEFENDANT_LOWERCASE = new Set([...NAME_CONNECTORS, "at", "by", "as", "with", "from", "into", "under", "over"]);
+
+/** Words that say what kind of party it is, not which one: a plaintiff of only these is not a name. */
+const GENERIC_WORDS = new Set(["co", "company", "inc", "corp", "corporation", "llc", "ltd", "lp", "of", "the", "and", "et", "al", "v"]);
+
+const MAX_NAME_WORDS = 25;
+const NAME_LOOKBACK = 600;
+const VERSUS_ONLY = /\s(?:v|vs)\.?\s+/gi;
+const CLOSERS = /["”’')\]]+$/;
+
+/** An abbreviation that ends in a period without ending a sentence: "Co.", "Bros.", "U.S.A.", "Comm'n.". */
+export function isAbbreviation(token: string): boolean {
+  const bare = token.replace(CLOSERS, "").replace(/^[("'“‘\[]+/, "");
+  if (isProtected(bare)) return true;
+  const key = bare.replace(/[.'’]/g, "").toLowerCase();
+  return ABBREVIATIONS[key] !== undefined || /^(?:[A-Za-z]{1,2}\.){2,}$/.test(bare);
+}
+
+interface Tok {
+  text: string;
+  start: number;
+  end: number;
+}
+
+function tokens(text: string): Tok[] {
+  const out: Tok[] = [];
+  for (const m of text.matchAll(/\S+/g)) out.push({ text: m[0], start: m.index!, end: m.index! + m[0].length });
+  return out;
+}
+
+/**
+ * Whether a word to the left of a name can be part of it; false ends the name's start. `left` is the word
+ * before it, `next` the one after (the name's words so far, or "v." when this is the last word of the
+ * plaintiff).
+ */
+function joinsName(tok: string, left: string | undefined, next: string): boolean {
+  const lead = tok.replace(/^[("“‘'\[]+/, "");
+  const closed = tok.replace(CLOSERS, "");
+  const bare = lead.replace(CLOSERS, "").replace(/[.,]+$/, "");
+  if (!bare) return false;
+  const lower = bare.toLowerCase();
+  // "ex rel." and "et al." end in a period without ending anything.
+  if (lower === "rel" || lower === "al") return true;
+  if (/[;:]$/.test(closed)) return false;
+  // A sentence ends here, unless the period belongs to an abbreviation.
+  if (/[?!]$/.test(closed)) return false;
+  if (/\.$/.test(closed) && !isAbbreviation(tok)) return false;
+  // A word that closes a quotation opened earlier ends a quoted passage: it is only part of a name when the
+  // name's own title ends in a quotation, which must be the word right before "v.".
+  if (/["”’]$/.test(tok) && !/^["“‘]/.test(tok) && next !== "v." && next !== "vs." && next !== "v" && next !== "vs") {
+    return false;
+  }
+  if (/\)$/.test(tok) && /\d/.test(tok)) return false;
+  if (/^\d+$/.test(bare)) {
+    // "Route 675": a number inside a name stands after a word. A year or page of an earlier citation has
+    // punctuation around it, or follows another number.
+    return bare === tok && left !== undefined && /^[A-Z]/.test(left);
+  }
+  if (/,$/.test(closed)) {
+    if (LEAD_INS.has(lower) || /ly$/.test(lower) || /^[a-z]/.test(lead)) return false;
+  }
+  if (lower === "in" && next.toLowerCase() === "re") return true;
+  if (/^[A-Z]/.test(lead) && (lower === "in" || lower === "on")) return false;
+  if (NOT_NAME.has(lower) && !NAME_CONNECTORS.has(lower)) return false;
+  if (/^[A-Z0-9]/.test(lead)) return /[A-Za-z]/.test(lead);
+  return NAME_CONNECTORS.has(lower);
+}
+
+/**
+ * Where a plaintiff really starts: past a capitalised opening phrase that ends in a lowercase preposition
+ * ("The Court in", "The Court of Appeals in", "Justice Blackmun in", "According to"; see `isOpenerPhrase`),
+ * and then past the lead-in words that open the sentence ("Importantly", "Following", "Because of"). Never
+ * past the last word, and never to leave only generic words ("Co."). Returns the index of the first token that
+ * belongs to the name.
+ */
+function afterOpeners(toks: Tok[], first: number): number {
+  const isCap = (t: Tok) => /^[("“‘'\[]*[A-Z0-9]/.test(t.text);
+  let at = first;
+  for (let j = toks.length - 2; j > at; j--) {
+    if (!OPENER_PREPOSITIONS.has(toks[j]!.text) || !isCap(toks[j + 1]!)) continue;
+    if (isOpenerPhrase(toks.slice(at, j + 1).map((t) => t.text))) {
+      at = j + 1;
+      break;
+    }
+  }
+  // The text before the name ends a sentence (or there is none), so a leading "-ing" word is a lead-in.
+  const prior = toks[first - 1]?.text;
+  const sentenceInitial = at === first && (prior === undefined || /[.!?:;,)]["”’')\]]*$/.test(prior));
+  while (at < toks.length - 1) {
+    const word = toks[at]!.text;
+    const lead = LEAD_IN_WORDS.has(lettersOf(word)) && isCap(toks[at]!);
+    const participle = sentenceInitial && at === first && isParticiple(word.replace(/[^A-Za-z]/g, ""));
+    if (!lead && !participle) break;
+    // Leave a name, not just "Co." or "Inc.".
+    const rest = toks.slice(at + 1).map((t) => lettersOf(t.text));
+    if (rest.every((w) => w === "" || GENERIC_WORDS.has(w))) break;
+    at += 1;
+  }
+  return at;
+}
+
+/**
+ * The case name that ends right before a citation, read from the text: "Aspen Mining & Smelting Co. v.
+ * Billings" before "150 U.S. 31". The extractor cuts names short at an ampersand, a comma, "ex rel.", an
+ * apostrophe or a quotation mark, and runs on past a sentence that ends in a word it does not know ("... by
+ * the Naturalization Act. United States v. Schwimmer"), so the name is read here: the last "v." before the
+ * citation, then back over the words that can be part of a name until a sentence ends or a word that cannot
+ * be (a signal, a lowercase word, a year). Returns null when the text before the citation does not look like
+ * `A v. B,` (the caller then keeps what the extractor said). `start` is the offset in `text` of the name's
+ * first character.
+ */
+export function caseNameBefore(text: string, coreStart: number): { name: string; start: number } | null {
+  const end = Math.max(0, Math.min(coreStart, text.length));
+  const from = Math.max(0, end - NAME_LOOKBACK);
+  const head = text.slice(from, end).replace(/[\s,]+$/, "");
+  let split: RegExpExecArray | null = null;
+  for (const m of head.matchAll(VERSUS_ONLY)) split = m as RegExpExecArray;
+  if (!split) return null;
+
+  // "In re Gault" and "Ex parte Wisner" have no second party: a "v." name earlier in the sentence is another
+  // case's, never theirs.
+  const lastSingle = [...head.matchAll(/(?:^|\s)(?:In re|Ex parte|In the Matter of|Matter of)\s/gi)].pop();
+  if (lastSingle && lastSingle.index! > split.index) return null;
+
+  const defendant = head.slice(split.index + split[0].length);
+  const defTokens = tokens(defendant);
+  if (defTokens.length === 0 || defTokens.length > MAX_NAME_WORDS) return null;
+  // The second party ends at the first clause break: a comma and then a lowercase word, or a lowercase word
+  // no name holds ("also", "controls", "held"). The name must then run right up to the citation.
+  for (let i = 0; i < defTokens.length; i++) {
+    const word = defTokens[i]!.text.replace(/^[("“‘'\[]+/, "");
+    if (/^[a-z]/.test(word) && !DEFENDANT_LOWERCASE.has(word.replace(/[^a-z.&]/g, "").replace(/\.$/, "")) && !DEFENDANT_LOWERCASE.has(word.replace(/[^a-z&]/g, ""))) {
+      return null;
+    }
+    if (/,$/.test(defTokens[i]!.text) && /^[a-z]/.test(defTokens[i + 1]?.text ?? "")) return null;
+  }
+  // Anything but the second party's name (a parenthetical, an earlier cite, a clause break) is not `A v. B,`.
+  if (/[;()\[\]]|\d+\s+[A-Z][\w.' ]*\s+\d/.test(defendant)) return null;
+  for (let i = 0; i < defTokens.length - 1; i++) {
+    const t = defTokens[i]!.text.replace(CLOSERS, "");
+    if (/[.?!]$/.test(t) && !isAbbreviation(t) && !/^(?:rel|al)\.$/i.test(t)) return null;
+  }
+
+  const left = head.slice(0, split.index);
+  const toks = tokens(left);
+  let first = toks.length;
+  while (first > 0 && toks.length - first < MAX_NAME_WORDS) {
+    const tok = toks[first - 1]!;
+    const accepted = joinsName(tok.text, toks[first - 2]?.text, toks[first]?.text ?? "v.");
+    if (!accepted) break;
+    first -= 1;
+    // An opening parenthesis or bracket begins the name's clause: it goes no further back.
+    if (/^[(\[]/.test(tok.text)) break;
+  }
+  first = afterOpeners(toks, first);
+  while (first < toks.length && LEADING_FILLER.has(toks[first]!.text.toLowerCase().replace(/[^a-z]/g, "")) && /^[a-z]/.test(toks[first]!.text)) {
+    first += 1;
+  }
+  if (first >= toks.length) return null;
+
+  const startInHead = toks[first]!.start;
+  const nameStart = from + startInHead + (toks[first]!.text.match(/^[("\[]+/)?.[0].length ?? 0);
+  const name = text
+    .slice(nameStart, from + head.length)
+    .replace(/\s+/g, " ")
+    .trim();
+  // A quotation inside the name must open and close inside it.
+  const straight = (name.match(/"/g) ?? []).length;
+  if (straight % 2 !== 0 || (name.match(/“/g) ?? []).length !== (name.match(/”/g) ?? []).length) return null;
+  return { name, start: nameStart };
 }

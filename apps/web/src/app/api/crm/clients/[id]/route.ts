@@ -17,7 +17,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/crm/clients
     return Response.json(summary, { headers: PRIVATE });
   } catch (err) {
     unstable_rethrow(err);
-    console.error("[specter] Could not read a client's summary", err);
+    console.error("[spector] Could not read a client's summary", err);
     return Response.json({ error: "unavailable" }, { status: 500, headers: PRIVATE });
   }
 }
