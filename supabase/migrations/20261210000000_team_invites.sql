@@ -420,8 +420,10 @@ begin
   insert into public.member_invites (workspace_id, user_id, role, invited_by, auto_join)
   values (ws, person, new_role, me, private.unused_account(person));
   select u.email into person_email from auth.users u where u.id = person;
-  perform private.audit(ws, 'member.invited', format('Invited %s as %s', coalesce(person_email, 'someone'), new_role),
-    'member', person::text, jsonb_build_object('role', new_role));
+  -- Written here, not through private.audit, which refuses calls from a member's session outside a trigger
+  -- (20261209000100). The audit triggers fill in the actor's name and the time.
+  insert into public.audit_events (workspace_id, actor_id, action, summary, target_type, target_id, detail)
+  values (ws, (select auth.uid()), 'member.invited', left(format('Invited %s as %s', coalesce(person_email, 'someone'), new_role), 500), 'member', person::text, jsonb_build_object('role', new_role));
 end;
 $$;
 revoke all on function public.invite_firm_member(uuid, uuid, public.member_role) from public;
@@ -520,8 +522,10 @@ declare
 begin
   delete from public.member_invites where workspace_id = ws and user_id = person;
   select u.email into person_email from auth.users u where u.id = person;
-  perform private.audit(ws, 'member.invite_cancelled', format('Cancelled the invite for %s', coalesce(person_email, 'someone')),
-    'member', person::text, jsonb_build_object('role', held));
+  -- Written here, not through private.audit, which refuses calls from a member's session outside a trigger
+  -- (20261209000100). The audit triggers fill in the actor's name and the time.
+  insert into public.audit_events (workspace_id, actor_id, action, summary, target_type, target_id, detail)
+  values (ws, (select auth.uid()), 'member.invite_cancelled', left(format('Cancelled the invite for %s', coalesce(person_email, 'someone')), 500), 'member', person::text, jsonb_build_object('role', held));
   return private.unused_account(person);
 end;
 $$;
@@ -559,8 +563,10 @@ declare
 begin
   update public.member_invites set invited_at = now(), invited_by = me where workspace_id = ws and user_id = person;
   select u.email into person_email from auth.users u where u.id = person;
-  perform private.audit(ws, 'member.invite_resent', format('Renewed the invite for %s', coalesce(person_email, 'someone')),
-    'member', person::text, jsonb_build_object('role', held));
+  -- Written here, not through private.audit, which refuses calls from a member's session outside a trigger
+  -- (20261209000100). The audit triggers fill in the actor's name and the time.
+  insert into public.audit_events (workspace_id, actor_id, action, summary, target_type, target_id, detail)
+  values (ws, (select auth.uid()), 'member.invite_resent', left(format('Renewed the invite for %s', coalesce(person_email, 'someone')), 500), 'member', person::text, jsonb_build_object('role', held));
 end;
 $$;
 revoke all on function public.note_member_invite_resent(uuid, uuid) from public;
