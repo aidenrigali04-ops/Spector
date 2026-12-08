@@ -4,6 +4,7 @@ import { cache } from "react";
 import type { Queryable } from "@spector/db";
 import { asViewer, row } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
+import { shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { ContactRole, LogChoices, TaskItem } from "./client-record";
@@ -38,6 +39,8 @@ export interface PersonRow {
   partyRoles: PartyRole[];
   lastActivityAt: string | null;
   createdAt: string;
+  /** Its values of the firm's own properties the table shows, by key; none for the rest. */
+  custom: Record<string, unknown>;
 }
 
 const PERSON_COLUMNS =
@@ -66,6 +69,7 @@ type IndexRow = {
   party_roles: string[] | null;
   last_activity_at: string | null;
   created_at: string | null;
+  custom?: Record<string, unknown> | null;
 };
 
 function toPersonRow(r: IndexRow): PersonRow {
@@ -84,6 +88,7 @@ function toPersonRow(r: IndexRow): PersonRow {
     partyRoles: (r.party_roles ?? []) as PartyRole[],
     lastActivityAt: r.last_activity_at,
     createdAt: r.created_at!,
+    custom: r.custom ?? {},
   };
 }
 
@@ -120,7 +125,7 @@ export async function listPeople(query: PersonQuery, read: IndexRead = {}): Prom
     if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
     const got = await pageOf<IndexRow>(q, {
       from: "public.person_index",
-      columns: PERSON_COLUMNS,
+      columns: `${PERSON_COLUMNS}, ${await shownCustomSql(q, viewer, "person", query.cols)}`,
       where,
       order: personOrder(query),
       page: query.page,

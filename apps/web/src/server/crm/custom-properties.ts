@@ -1,5 +1,5 @@
 import "server-only";
-import type { CustomProperty } from "@spector/core";
+import { customColumns, customKey, type ColumnSpec, type CustomProperty } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
@@ -31,3 +31,21 @@ export function propertyIn(q: Queryable, id: string): Promise<PropertyDefinition
 
 /** The same for a page: Settings, the records and the index read a kind's properties once a request. */
 export const firmProperties = cache(async (object: RecordObject): Promise<PropertyDefinition[]> => asViewer((q, viewer) => propertiesIn(q, viewer, object)));
+
+/** The SQL for an index row's values of these properties alone, as `custom`. Each key is a live property's,
+ *  held to ^[a-z][a-z0-9_]{0,39}$ by the database and by customKey, so it can't leave the literal naming it. */
+export function customValuesSql(keys: readonly string[]): string {
+  return keys.length ? `jsonb_build_object(${keys.map((k) => `'${k}', properties -> '${k}'`).join(", ")}) as custom` : "'{}'::jsonb as custom";
+}
+
+/**
+ * What an index reads of the firm's own properties for the columns it shows: the live ones among them, and just
+ * their values. Never a record's `properties` whole, so an archived property's values, and those of any property
+ * the table doesn't show, stay on the server.
+ */
+export async function shownCustomSql(q: Queryable, viewer: Viewer, object: RecordObject, cols: readonly ColumnSpec[] | null): Promise<string> {
+  const asked = new Set((cols ?? []).map((c) => customKey(c.key)).filter((k): k is string => k !== null));
+  if (!asked.size) return customValuesSql([]);
+  const live = customColumns(await propertiesIn(q, viewer, object)).map((c) => customKey(c.key)!);
+  return customValuesSql(live.filter((k) => asked.has(k)));
+}
