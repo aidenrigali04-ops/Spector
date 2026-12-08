@@ -1,7 +1,8 @@
 import "server-only";
 import { type ClientStatus, type PersonQuery, type PersonSortKey } from "@spector/core";
 import { cache } from "react";
-import { asViewer } from "@/server/sql";
+import type { Queryable } from "@spector/db";
+import { asViewer, row } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { ContactRole, LogChoices, TaskItem } from "./client-record";
@@ -161,4 +162,14 @@ export async function getPersonSummary(id: string): Promise<PersonSummary | null
     timeZone: viewer.firm.timezone,
     choices: toPersonLogChoices(record, members, viewer.id),
   };
+}
+
+/** Someone in People with this email, whatever its case: who to point to instead of entering them twice. */
+export async function personWithEmail(q: Queryable, firm: string, email: string): Promise<{ name: string; clientId: string | null } | null> {
+  const p = await row<{ first_name: string; last_name: string | null; client_id: string | null }>(
+    q,
+    "select first_name, last_name, client_id from public.people where workspace_id = $1 and deleted_at is null and lower(email) = lower($2) limit 1",
+    [firm, email],
+  );
+  return p ? { name: [p.first_name, p.last_name].filter(Boolean).join(" "), clientId: p.client_id } : null;
 }

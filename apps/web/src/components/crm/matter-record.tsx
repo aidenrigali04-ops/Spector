@@ -2,14 +2,7 @@
 
 import type { PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
-import {
-  Briefcase,
-  CalendarDays,
-  ListTodo,
-  MessageSquarePlus,
-  NotebookPen,
-  Phone,
-} from "lucide-react";
+import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -24,29 +17,13 @@ import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { ConflictsPanel } from "./conflicts-panel";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
-import { EditableProperty, propertyDef, RecordAnnouncer, type PropertyChoices } from "./properties";
-import {
-  dateOnly,
-  MATTER_STATUS,
-  OPPOSED,
-  PARTY_ROLE,
-  PersonValue,
-  Prop,
-  STATUS_WORD,
-  UpcomingTasks,
-} from "./record-parts";
-import { RecordActionsMenu } from "./record-actions";
+import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type PropertyChoices } from "./properties";
+import { AddPartySheet } from "./party-sheet";
+import { PartyMenu, usePartyChanges, type PartyChanges } from "./party-menu";
+import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, STATUS_WORD, UpcomingTasks } from "./record-parts";
+import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
-import {
-  Highlight,
-  QuickAction,
-  Quiet,
-  RecentActivity,
-  RecordCrumbs,
-  RecordFrame,
-  Section,
-  SubHeading,
-} from "./record-frame";
+import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { StageTrack, type Blocker } from "./stage-track";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineSubject } from "./timeline";
@@ -54,16 +31,13 @@ import { TimelineSubject } from "./timeline";
 /*
  * A matter's record, as HubSpot's deal record: what the matter is and its properties on the left, with
  * its conflict search; where it stands in the firm's pipelines and what happened on it in the middle;
- * its client and its parties at the right (see RecordFrame).
+ * its client and its parties at the right (see RecordFrame). A deleted matter's record says so across
+ * the top, with Restore, and nothing in it changes until it's restored.
  */
 
 type MatterTab = "overview" | "activities";
 
-const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = {
-  intake: "blue",
-  open: "ok",
-  closed: "neutral",
-};
+const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
 
 export function MatterRecordView({
   record,
@@ -86,6 +60,10 @@ export function MatterRecordView({
   const router = useRouter();
   const { matter, client } = record;
   const reread = () => router.refresh();
+  const readOnly = matter.deleted !== null;
+  const parties = usePartyChanges({ id: matter.id, name: matter.name }, record.parties);
+  const [addingParty, setAddingParty] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
   const target: RecordRef = { object: "matter", id: matter.id };
   // A task made here is on this matter; it offers no other.
   const taskContext: TaskContext = { target, subject: matter.name, matters: [] };
@@ -108,40 +86,50 @@ export function MatterRecordView({
         : about.current?.querySelector<HTMLElement>('button[aria-label="Edit Engagement"]');
     if (!el) return;
     const folded = el.closest<HTMLElement>("[hidden]");
-    if (folded)
-      document.querySelector<HTMLButtonElement>(`[aria-controls="${folded.id}"]`)?.click();
+    if (folded) document.querySelector<HTMLButtonElement>(`[aria-controls="${folded.id}"]`)?.click();
     requestAnimationFrame(() => el.focus());
   };
 
   const layout = (
     <TimelineSubject value={target}>
       <RecordFrame
+        banner={
+          matter.deleted ? (
+            <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
+          ) : null
+        }
         side={
           <>
-            <Identity record={record} taskContext={taskContext} onChanged={reread} />
+            <Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />
             <Section title="About this matter">
               <div ref={about}>
-                <About matter={matter} choices={known} timeZone={timeZone} onSaved={reread} />
+                <About matter={matter} choices={known} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
               </div>
             </Section>
             <Section title="Conflicts">
               <div ref={conflicts}>
-                <ConflictsPanel matter={matter} choices={known} timeZone={timeZone} />
+                <ConflictsPanel matter={matter} choices={known} timeZone={timeZone} readOnly={readOnly} />
               </div>
             </Section>
           </>
         }
-        connected={<Connected client={client} parties={record.parties} />}
+        connected={
+          <Connected
+            client={client}
+            parties={record.parties}
+            changes={parties}
+            onAdd={
+              readOnly
+                ? undefined
+                : (button) => {
+                    opener.current = button;
+                    setAddingParty(true);
+                  }
+            }
+          />
+        }
       >
-        <StageTrack
-          matter={matter}
-          intake={record.intake}
-          work={record.work}
-          now={now}
-          timeZone={timeZone}
-          choices={known}
-          onGoTo={goTo}
-        />
+        <StageTrack matter={matter} intake={record.intake} work={record.work} now={now} timeZone={timeZone} choices={known} readOnly={readOnly} onGoTo={goTo} />
         <Tabs
           value={tab}
           onValueChange={setTab}
@@ -153,44 +141,37 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
-            <Overview
-              record={record}
-              now={now}
-              timeZone={timeZone}
-              taskContext={taskContext}
-              onAllActivity={() => setTab("activities")}
-            />
+            <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
           </TabPanel>
           <TabPanel value="activities" className="pt-5">
-            <RecordActivities
-              target={target}
-              first={{ items: record.timeline, next: record.timelineNext }}
-              pinned={record.pinned}
-              members={members}
-              timeZone={timeZone}
-            />
+            <RecordActivities target={target} first={{ items: record.timeline, next: record.timelineNext }} pinned={record.pinned} members={members} timeZone={timeZone} />
           </TabPanel>
         </Tabs>
       </RecordFrame>
     </TimelineSubject>
   );
 
+  // A deleted matter's record has nothing to log, assign or add to: no sheets, and no menus.
+  if (readOnly) return <RecordAnnouncer>{layout}</RecordAnnouncer>;
   return (
     <RecordAnnouncer>
-      <ActivityProvider
-        target={target}
-        subject={{ name: matter.name, phone: client.phone }}
-        choices={logChoices}
-        timeZone={timeZone}
-        onChanged={reread}
-      >
-        <TaskProvider
-          members={logChoices.members}
-          viewerId={logChoices.viewerId}
-          timeZone={timeZone}
-          onChanged={reread}
-        >
+      <ActivityProvider target={target} subject={{ name: matter.name, phone: client.phone }} choices={logChoices} timeZone={timeZone} onChanged={reread}>
+        <TaskProvider members={logChoices.members} viewerId={logChoices.viewerId} timeZone={timeZone} onChanged={reread}>
           {layout}
+          <AddPartySheet
+            matter={{
+              id: matter.id,
+              number: matter.number,
+              name: matter.name,
+              searched: matter.conflictsCheckedAt !== null || matter.conflictsStatus === "cleared",
+            }}
+            open={addingParty}
+            onOpenChange={(open) => {
+              if (!open) setAddingParty(false);
+            }}
+            opener={opener}
+            onAdded={() => setAddingParty(false)}
+          />
         </TaskProvider>
       </ActivityProvider>
     </RecordAnnouncer>
@@ -202,10 +183,13 @@ export function MatterRecordView({
 function Identity({
   record,
   taskContext,
+  readOnly,
   onChanged,
 }: {
   record: MatterRecord;
   taskContext: TaskContext;
+  /** A deleted matter's: its actions are put away until it's restored. */
+  readOnly: boolean;
   onChanged: () => void;
 }) {
   const listHref = useListHref("matters");
@@ -221,34 +205,30 @@ function Identity({
       <title>{tabTitle(title)}</title>
       <RecordCrumbs root="matters" current={title} />
 
-      {/* As HubSpot's record: Follow and Copy link, above what the matter is. Deleting a matter comes with its own rules. */}
-      <div className="-mt-1.5 mb-1.5 flex items-center justify-end gap-2">
-        {/* The matter file (checks, team, access) is the record's second page. */}
-        <Button asChild variant="ghost" size="sm">
-          <Link href={`/matters/${matter.id}/file`}>Matter file</Link>
-        </Button>
-        <RecordActionsMenu
-          target={{ object: "matter", id: matter.id }}
-          name={matter.name}
-          following={record.following}
-          kept={null}
-          leaveTo={listHref}
-          deletable={false}
-          onChanged={onChanged}
-        />
-      </div>
+      {/* As HubSpot's record: Follow, Copy link and Delete, above what the matter is. */}
+      {readOnly ? null : (
+        <div className="-mt-1.5 mb-1.5 flex items-center justify-end gap-2">
+          {/* The matter file (checks, team, access) is the record's second page. */}
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/matters/${matter.id}/file`}>Matter file</Link>
+          </Button>
+          <RecordActionsMenu
+            target={{ object: "matter", id: matter.id }}
+            name={matter.name}
+            following={record.following}
+            kept={null}
+            leaveTo={listHref}
+            onChanged={onChanged}
+          />
+        </div>
+      )}
 
       <div className="flex items-start gap-3">
-        <span
-          aria-hidden
-          className="flex size-12 shrink-0 items-center justify-center rounded-md bg-cta-soft text-cta-ink"
-        >
+        <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-md bg-cta-soft text-cta-ink">
           <Briefcase className="size-5" />
         </span>
         <div className="min-w-0 flex-1 pt-0.5">
-          <h1 className="text-xl leading-tight font-semibold break-words text-ink">
-            {matter.name}
-          </h1>
+          <h1 className="text-xl leading-tight font-semibold break-words text-ink">{matter.name}</h1>
           <p className="mt-1 text-sm text-muted">
             <span className="tabular-nums">{matter.number}</span> ·{" "}
             <Link
@@ -266,25 +246,15 @@ function Identity({
 
       {/* As HubSpot's deal: log what happened on it, give it a task, or ask about it. Email waits for
           Messages, which files mail to matters. */}
-      <div
-        role="group"
-        aria-label="Quick actions"
-        className="mt-4 grid auto-cols-fr grid-flow-col gap-1"
-      >
-        <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
-        <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
-        <QuickAction
-          Icon={ListTodo}
-          label="Task"
-          onClick={(el) => tasks?.create(taskContext, el)}
-        />
-        <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-        <QuickAction
-          Icon={MessageSquarePlus}
-          label="Chat"
-          onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])}
-        />
-      </div>
+      {readOnly ? null : (
+        <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
+          <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
+          <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
+          <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
+          <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])} />
+        </div>
+      )}
     </header>
   );
 }
@@ -293,25 +263,21 @@ function About({
   matter,
   choices,
   timeZone,
+  readOnly,
   onSaved,
 }: {
   matter: MatterDetail;
   choices: PropertyChoices;
   timeZone: string;
+  readOnly: boolean;
   onSaved: () => void;
 }) {
-  const property = (key: string, value: PropertyValue) => (
-    <EditableProperty
-      key={key}
-      object="matter"
-      id={matter.id}
-      def={propertyDef("matter", key)}
-      value={value}
-      choices={choices}
-      timeZone={timeZone}
-      onSaved={onSaved}
-    />
-  );
+  const property = (key: string, value: PropertyValue) =>
+    readOnly ? (
+      <ReadOnlyProperty key={key} def={propertyDef("matter", key)} value={value} choices={choices} />
+    ) : (
+      <EditableProperty key={key} object="matter" id={matter.id} def={propertyDef("matter", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
+    );
   return (
     <dl className="flex flex-col gap-3">
       {property("name", matter.name)}
@@ -376,13 +342,7 @@ function Overview({
 
       <section aria-labelledby={upcomingId}>
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
-        <UpcomingTasks
-          tasks={upcoming}
-          now={at}
-          timeZone={timeZone}
-          context={taskContext}
-          empty={<Quiet>No open tasks on this matter.</Quiet>}
-        />
+        <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks on this matter.</Quiet>} />
       </section>
 
       <RecentActivity
@@ -399,16 +359,21 @@ function Overview({
 
 /* ───────────────────────────── right: its client and parties ───────────────────────────── */
 
-const linkClass =
-  "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
+const linkClass = "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
 
 function Connected({
   client,
   parties,
+  changes,
+  onAdd,
 }: {
   client: MatterRecord["client"];
   parties: MatterParty[];
+  changes: PartyChanges;
+  /** Absent on a deleted matter's record: nothing is added, and parties have no menu. */
+  onAdd?: (button: HTMLButtonElement) => void;
 }) {
+  const shown = changes.visible(parties);
   return (
     <>
       <Section title="Client">
@@ -423,34 +388,31 @@ function Connected({
         </div>
       </Section>
 
-      <Section title="Parties" count={parties.length}>
-        {parties.length ? (
-          <ul className="flex flex-col">
-            {parties.map((p) => (
-              <li key={p.id} className="py-1.5">
-                {p.recordId ? (
-                  <Link
-                    href={
-                      p.kind === "client"
-                        ? `/clients/${p.recordId}`
-                        : `/clients/people/${p.recordId}`
-                    }
-                    className={linkClass}
-                  >
-                    {p.name}
-                  </Link>
-                ) : (
-                  <p className="truncate text-sm font-medium text-ink">{p.name}</p>
-                )}
-                {/* The other side of the matter is marked, as the conflict search marks it. */}
-                <p className="text-xs text-muted">
-                  {p.detail ? `${p.detail} · ` : null}
-                  <span className={clsx(OPPOSED.has(p.role) && "font-medium text-warn")}>
-                    {PARTY_ROLE[p.role]}
-                  </span>
-                </p>
-              </li>
-            ))}
+      <Section title="Parties" count={shown.length} action={onAdd ? <AddButton label="Add party" onClick={onAdd} /> : undefined}>
+        {shown.length ? (
+          <ul data-parties-root tabIndex={-1} className="flex flex-col outline-none">
+            {shown.map((p) => {
+              const role = changes.role(p);
+              return (
+                <li key={p.id} className="group/card flex items-start gap-2 py-1.5">
+                  <div className="min-w-0 flex-1">
+                    {p.recordId ? (
+                      <Link href={p.kind === "client" ? `/clients/${p.recordId}` : `/clients/people/${p.recordId}`} className={linkClass}>
+                        {p.name}
+                      </Link>
+                    ) : (
+                      <p className="truncate text-sm font-medium text-ink">{p.name}</p>
+                    )}
+                    {/* The other side of the matter is marked, as the conflict search marks it. */}
+                    <p className="text-xs text-muted">
+                      {p.detail ? `${p.detail} · ` : null}
+                      <span className={clsx(OPPOSED.has(role) && "font-medium text-warn")}>{PARTY_ROLE[role]}</span>
+                    </p>
+                  </div>
+                  {onAdd ? <PartyMenu party={p} role={role} changes={changes} /> : null}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="text-sm text-muted">No parties on this matter yet.</p>

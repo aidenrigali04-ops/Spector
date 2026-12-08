@@ -30,6 +30,8 @@ export interface ConflictHit {
    * client, and the firm owes them a conflict check like any other.
    */
   deleted: boolean;
+  /** A party since removed from that matter: once on it, so still a possible conflict. */
+  removed: boolean;
 }
 
 /** A name, not a document: longer queries are cut here. */
@@ -57,6 +59,8 @@ export interface ConflictRow {
   status: string | null;
   /** Absent from checks saved before deleted records were searched. */
   deleted?: boolean | null;
+  /** Absent from checks saved before removed parties were marked. */
+  removed?: boolean | null;
 }
 
 export function toConflictHit(h: ConflictRow): ConflictHit {
@@ -68,5 +72,6 @@ export function toConflictHit(h: ConflictRow): ConflictHit {
     role: (h.role as PartyRole | null) ?? null,
     matter: h.matter_number ? { number: h.matter_number, name: h.matter_name ?? "" } : null,
     deleted: h.deleted ?? false,
+    removed: h.removed ?? false,
   };
 }

@@ -18,8 +18,10 @@ import { TimelineCard } from "./timeline";
  * What a client's record and a person's share, as HubSpot's records do: three columns (who they are,
  * what's due and what happened, what they're connected to), the side column's folding sections, the
  * quick actions under the name, recent activity, the top bar's trail, and the shape a record has
- * while it loads. From 1024px the left column and the middle scroll on their own; from 1440px the
- * connected records get their own column, and below that they sit under the left column's sections.
+ * while it loads. The columns follow the room the record has, not the window's width, since the
+ * preview can sit beside it: from 760px the left column and the middle scroll on their own; from
+ * 1120px the connected records get their own column, and below that they sit under the left
+ * column's sections. Narrower than 760px, everything stacks.
  */
 
 export function RecordFrame({
@@ -38,15 +40,15 @@ export function RecordFrame({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container/record flex min-h-0 flex-1 flex-col">
       {banner}
-      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
-        <div className="scroll-quiet shrink-0 border-line lg:w-[300px] lg:overflow-y-auto lg:border-r">
+      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto @min-[760px]/record:flex-row @min-[760px]/record:overflow-hidden">
+        <div className="scroll-quiet shrink-0 border-line @min-[760px]/record:w-[300px] @min-[760px]/record:overflow-y-auto @min-[760px]/record:border-r">
           {side}
-          <div className="min-[1440px]:hidden">{connected}</div>
+          <div className="@min-[1120px]/record:hidden">{connected}</div>
         </div>
-        <div className="scroll-quiet @container min-w-0 flex-1 px-4 pt-2 pb-10 md:px-6 lg:overflow-y-auto">{children}</div>
-        <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line min-[1440px]:block">{connected}</div>
+        <div className="scroll-quiet @container min-w-0 flex-1 px-4 pt-2 pb-10 md:px-6 @min-[760px]/record:overflow-y-auto">{children}</div>
+        <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line @min-[1120px]/record:block">{connected}</div>
       </div>
     </div>
   );
@@ -253,53 +255,55 @@ export function RecentActivity({
 
 /* ───────────────────────────── loading, not found and failed ───────────────────────────── */
 
-/** A record's shape while it loads. */
+/** A record's shape while it loads, in the same columns as the record it stands for. */
 export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
   return (
-    <div aria-busy="true" className="flex min-h-0 flex-1 flex-col lg:flex-row">
+    <div aria-busy="true" className="@container/record flex min-h-0 flex-1 flex-col">
       <span role="status" className="sr-only">
         Loading
       </span>
-      <div className="shrink-0 border-line px-4 pt-4 lg:w-[300px] lg:border-r">
-        <Skeleton className="h-4 w-16" />
-        <div className="mt-5 flex items-start gap-3">
-          <Skeleton className="size-12 rounded-md" />
-          <div className="flex-1 pt-1">
-            <Skeleton className="h-5 w-36" />
-            <Skeleton className="mt-2 h-3.5 w-28" />
+      <div className="flex min-h-0 flex-1 flex-col @min-[760px]/record:flex-row">
+        <div className="shrink-0 border-line px-4 pt-4 @min-[760px]/record:w-[300px] @min-[760px]/record:border-r">
+          <Skeleton className="h-4 w-16" />
+          <div className="mt-5 flex items-start gap-3">
+            <Skeleton className="size-12 rounded-md" />
+            <div className="flex-1 pt-1">
+              <Skeleton className="h-5 w-36" />
+              <Skeleton className="mt-2 h-3.5 w-28" />
+            </div>
+          </div>
+          <Skeleton className="mt-4 h-3.5 w-44" />
+          <Skeleton className="mt-2 h-3.5 w-32" />
+          <div className="mt-5 flex gap-4">
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="size-9 rounded-md" />
+            ))}
+          </div>
+          <div className="mt-6 flex flex-col gap-4 border-t border-line pt-4">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i}>
+                <Skeleton className="h-3 w-24" />
+                <Skeleton className="mt-1.5 h-4 w-36" />
+              </div>
+            ))}
           </div>
         </div>
-        <Skeleton className="mt-4 h-3.5 w-44" />
-        <Skeleton className="mt-2 h-3.5 w-32" />
-        <div className="mt-5 flex gap-4">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="size-9 rounded-md" />
-          ))}
+        <div className="@container min-w-0 flex-1 px-4 pt-3 md:px-6">
+          <div className="flex gap-5 border-b border-line pb-3">
+            {["w-16", "w-16", "w-14"].slice(0, tabs).map((w, i) => (
+              <Skeleton key={i} className={clsx("h-4", w)} />
+            ))}
+          </div>
+          <div className="mt-6 grid grid-cols-2 gap-2 @xl:grid-cols-4">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} className="h-16 rounded-md" />
+            ))}
+          </div>
+          <Skeleton className="mt-8 h-4 w-24" />
+          <Skeleton className="mt-3 h-24 rounded-md" />
+          <Skeleton className="mt-8 h-4 w-28" />
+          <Skeleton className="mt-3 h-28 rounded-md" />
         </div>
-        <div className="mt-6 flex flex-col gap-4 border-t border-line pt-4">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i}>
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="mt-1.5 h-4 w-36" />
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="min-w-0 flex-1 px-4 pt-3 md:px-6">
-        <div className="flex gap-5 border-b border-line pb-3">
-          {["w-16", "w-16", "w-14"].slice(0, tabs).map((w, i) => (
-            <Skeleton key={i} className={clsx("h-4", w)} />
-          ))}
-        </div>
-        <div className="mt-6 grid grid-cols-2 gap-2 xl:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-16 rounded-md" />
-          ))}
-        </div>
-        <Skeleton className="mt-8 h-4 w-24" />
-        <Skeleton className="mt-3 h-24 rounded-md" />
-        <Skeleton className="mt-8 h-4 w-28" />
-        <Skeleton className="mt-3 h-28 rounded-md" />
       </div>
     </div>
   );

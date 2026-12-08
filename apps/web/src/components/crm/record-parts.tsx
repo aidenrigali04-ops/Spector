@@ -42,6 +42,22 @@ export const PARTY_ROLE: Record<PartyRole, string> = {
 /** Roles on the other side of a matter: marked wherever they're listed, as the likeliest conflicts. */
 export const OPPOSED = new Set<PartyRole>(["adverse_party", "opposing_counsel"]);
 
+/** The roles a matter's conflict search looks for: the other side, counsel beside the firm, related parties. */
+export const SEARCHED = new Set<PartyRole>(["adverse_party", "opposing_counsel", "co_counsel", "related_party"]);
+
+/** Roles as Add party and a party's menu offer them: the likeliest first. */
+export const PARTY_ROLE_ORDER: PartyRole[] = [
+  "adverse_party",
+  "opposing_counsel",
+  "co_counsel",
+  "related_party",
+  "witness",
+  "expert",
+  "referral_source",
+  "decision_maker",
+  "billing_contact",
+];
+
 /** A calendar date ("2021-03-15") as written, never shifted a day by a time zone. */
 export const dateOnly = (day: string) => calendarDate(new Date(`${day}T12:00:00Z`), "UTC");
 

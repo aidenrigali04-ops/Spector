@@ -477,6 +477,23 @@ describe("moving a matter", () => {
     expect(got.worked).toMatchObject({ status: "open", intake: "Open", work: "Discovery" });
   });
 
+  it("opening asks for what the first stage of the matter's practice area requires", async () => {
+    const at = await intakeStages(firm);
+    const pleadings = await stageId(firm, "Litigation", "Pleadings");
+    // Ready to open, with all that Open asks for, but no jurisdiction.
+    const matter = await newMatter({ practice_area: "Litigation", fee_terms: "hourly", ...READY });
+    const got = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("update public.pipeline_stages set required = '{jurisdiction}' where id = $1", [pleadings]);
+      const asked = await move(tx, matter, at("Open"), at("New lead"));
+      await tx.query("update public.matters set jurisdiction = 'New York' where id = $1", [matter]);
+      const opened = await move(tx, matter, at("Open"), at("New lead"));
+      return { asked, opened, placed: await placement(tx, matter) };
+    });
+    expect(got.asked).toEqual({ moved: false, reason: "required", missing: ["jurisdiction"] });
+    expect(got.opened).toEqual({ moved: true });
+    expect(got.placed).toMatchObject({ status: "open", work: "Pleadings" });
+  });
+
   it("a matter is audited once as added, whatever stage it starts in", async () => {
     const lead = await newMatter({ name: "Fence dispute" });
     const opened = await newMatter({ name: "Lease review", status: "open", ...READY });
@@ -757,6 +774,593 @@ describe("the Matters index", () => {
     await newMatter({ client_id: calm, name: "Fresh", intake_entered_at: await daysAgo(0) });
     expect(await stalled(RACHEL, calm)).toEqual([{ n: 0 }]);
     expect(await stalled(OUTSIDER, waiting)).toEqual([]);
+  });
+});
+
+describe("a matter's parties", () => {
+  type Conflicts = { conflicts_status: string; conflicts_stale: boolean; checked_at: string | null; hits: unknown[] };
+  type Added = { added: boolean; id?: string; reason?: string };
+  const conflictsOf = (on: TestPg | TestTx, matter: string) =>
+    one<Conflicts>(
+      "select conflicts_status, conflicts_stale, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at, conflicts_hits as hits from public.matters where id = $1",
+      [matter],
+      on,
+    );
+  const addParty = async (tx: TestTx, matter: string, role: string, who: { person?: string; client?: string; org?: string }) =>
+    (
+      await one<{ a: Added }>("select public.add_matter_party($1, $2::public.party_role, $3, $4, $5) as a", [
+        matter,
+        role,
+        who.person ?? null,
+        who.client ?? null,
+        who.org ?? null,
+      ], tx)
+    ).a;
+  const person = (first: string, last: string) =>
+    id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, $2, $3, $4) returning id", [firm, first, last, RACHEL]);
+  const clear = (tx: TestTx, matter: string) => tx.query(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"')`, [matter]);
+
+  it("adding an opposing party after clearance sends conflicts back to review; a witness doesn't", async () => {
+    const matter = await newMatter({ name: "Dockside lease", ...READY });
+    // A search on record whose hits wait for review: Mark cleared mustn't skip a party added since.
+    const reviewing = await newMatter({ name: "Harbor dredging", conflicts_status: "in_review", conflicts_checked_at: "2026-12-01T15:00:00Z" });
+    // The server's writes (an import, the seed) are taken as they are.
+    const imported = await newMatter({ name: "Pier rebuild", ...READY });
+    await db.query("insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Saltmarsh Dredging Co', $3)", [
+      firm,
+      imported,
+      RACHEL,
+    ]);
+    const [moss, quint] = [await person("Albin", "Moss"), await person("Petra", "Quint")];
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const before = await conflictsOf(tx, matter);
+      const witness = await addParty(tx, matter, "witness", { person: moss });
+      const afterWitness = await conflictsOf(tx, matter);
+      const adverse = await addParty(tx, matter, "adverse_party", { org: "Pellucid Holdings" });
+      const afterAdverse = await conflictsOf(tx, matter);
+      const audit = await tx.query<{ summary: string; details: unknown }>(
+        "select summary, detail as details from public.audit_events where action = 'matter.conflicts_reopened' and target_id = $1",
+        [matter],
+      );
+      // Clearing waits for a search that covers the new party, and nobody can say one does.
+      const clearing = await refused(tx, () => clear(tx, matter));
+      const forged = await refused(tx, () => tx.query("update public.matters set conflicts_stale = false where id = $1", [matter]));
+      await tx.query("select public.check_matter_conflicts($1)", [matter]);
+      const searched = await conflictsOf(tx, matter);
+      const cleared = (await one<{ s: { saved: boolean } }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"') as s`, [matter], tx)).s;
+      // A witness who becomes co-counsel is searched from then on, so clearing waits again.
+      const changed = (await one<{ a: { changed: boolean } }>("select public.change_party_role($1, 'witness', 'co_counsel') as a", [witness.id], tx)).a;
+      const afterRole = await conflictsOf(tx, matter);
+
+      await addParty(tx, reviewing, "opposing_counsel", { person: quint });
+      const reviewed = await conflictsOf(tx, reviewing);
+      const skipping = await refused(tx, () => clear(tx, reviewing));
+      return {
+        before,
+        witness,
+        afterWitness,
+        adverse,
+        afterAdverse,
+        audit: audit.rows,
+        clearing: clearing.code,
+        forged: forged.code,
+        searched,
+        cleared,
+        changed,
+        afterRole,
+        reviewed,
+        skipping: skipping.code,
+      };
+    });
+    expect(got.before).toMatchObject({ conflicts_status: "cleared", conflicts_stale: false });
+    expect(got.witness).toMatchObject({ added: true, id: expect.any(String) });
+    expect(got.afterWitness).toEqual(got.before);
+    expect(got.adverse).toMatchObject({ added: true });
+    // Back to review, waiting for a search; the last one stays on record, its time and hits as they were.
+    expect(got.afterAdverse).toEqual({ ...got.before, conflicts_status: "in_review", conflicts_stale: true });
+    expect(got.audit).toEqual([{ summary: expect.stringContaining("Dockside lease"), details: { party: "Pellucid Holdings", role: "adverse_party" } }]);
+    expect(got).toMatchObject({ clearing: "23514", forged: "42501", skipping: "23514" });
+    expect(got.searched).toMatchObject({ conflicts_status: "in_review", conflicts_stale: false });
+    expect(got.cleared.saved).toBe(true);
+    expect(got.changed.changed).toBe(true);
+    expect(got.afterRole).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
+    expect(got.reviewed).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
+    expect(await conflictsOf(db, imported)).toMatchObject({ conflicts_status: "cleared", conflicts_stale: false });
+  });
+
+  it("a removed party is dated by the database, stays in conflict searches marked removed, and comes back with Undo", async () => {
+    const matter = await newMatter({ name: "Quarry dispute" });
+    const party = await id(
+      "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Quarry Hill Partners', $3) returning id",
+      [firm, matter, RACHEL],
+    );
+    const brandt = await person("Lio", "Brandt");
+    const witness = await id("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'witness', $3, $4) returning id", [
+      firm,
+      matter,
+      brandt,
+      RACHEL,
+    ]);
+    type Found = { matter_name: string | null; role: string | null; removed: boolean };
+    const found = async (tx: TestTx) =>
+      (await tx.query<Found>("select matter_name, role, removed from public.conflict_search('Quarry Hill', $1) where kind = 'organization'", [firm])).rows;
+    const rolesOf = async (tx: TestTx) => (await one<{ roles: string[] | null }>("select party_roles as roles from public.person_index where id = $1", [brandt], tx)).roles;
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      // Remove asks for no date: the database dates it now, whatever the request says, and names who.
+      const removed = await one<{ removed_by: string; dated_now: boolean }>(
+        "update public.matter_parties set removed_at = '2020-01-01' where id = $1 returning removed_by, removed_at = now() as dated_now",
+        [party],
+        tx,
+      );
+      const backdate = await refused(tx, () => tx.query("update public.matter_parties set removed_at = '2020-01-01' where id = $1", [party]));
+      const reattribute = await refused(tx, () => tx.query("update public.matter_parties set removed_by = $2 where id = $1", [party, MARCUS]));
+      const hard = await refused(tx, () => tx.query("delete from public.matter_parties where id = $1", [party]));
+      const whileRemoved = await found(tx);
+      // The matter's own search covers who is on it now.
+      await tx.query("select public.check_matter_conflicts($1)", [matter]);
+      const asked = (
+        await one<{ q: { query: string; as: string }[] }>(
+          "select detail -> 'queries' as q from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1",
+          [matter],
+          tx,
+        )
+      ).q;
+      await tx.query("update public.matter_parties set removed_at = now() where id = $1", [witness]);
+      const witnessRoles = await rolesOf(tx);
+
+      // Undo takes the removal back.
+      const undone = await one<{ removed_at: string | null; removed_by: string | null }>(
+        "update public.matter_parties set removed_at = null where id = $1 returning removed_at, removed_by",
+        [party],
+        tx,
+      );
+      const afterUndo = await found(tx);
+      // The same role twice is refused; added again after a removal, it's the same party back, one row.
+      const twice = await addParty(tx, matter, "adverse_party", { org: "quarry hill partners" });
+      await tx.query("update public.matter_parties set removed_at = now() where id = $1", [party]);
+      const again = await addParty(tx, matter, "adverse_party", { org: "Quarry Hill Partners" });
+      const rows = await tx.query<{ id: string; removed_at: string | null }>("select id, removed_at from public.matter_parties where matter_id = $1 and organization is not null", [
+        matter,
+      ]);
+      // The same person in two roles is fine.
+      const secondRole = await addParty(tx, matter, "expert", { person: brandt });
+      return {
+        removed,
+        backdate: backdate.code,
+        reattribute: reattribute.code,
+        hard: hard.code,
+        whileRemoved,
+        asked,
+        witnessRoles,
+        undone,
+        afterUndo,
+        twice,
+        again,
+        rows: rows.rows,
+        secondRole,
+      };
+    });
+    expect(got.removed).toEqual({ removed_by: RACHEL, dated_now: true });
+    expect(got).toMatchObject({ backdate: "42501", reattribute: "42501", hard: "42501" });
+    expect(got.whileRemoved).toEqual([{ matter_name: "Quarry dispute", role: "adverse_party", removed: true }]);
+    expect(got.asked).toEqual([{ query: "Acme Corp", as: "client" }]);
+    expect(got.witnessRoles ?? []).toEqual([]);
+    expect(got.undone).toEqual({ removed_at: null, removed_by: null });
+    expect(got.afterUndo).toEqual([{ matter_name: "Quarry dispute", role: "adverse_party", removed: false }]);
+    expect(got.twice).toEqual({ added: false, reason: "taken" });
+    expect(got.again).toEqual({ added: true, id: party });
+    expect(got.rows).toEqual([{ id: party, removed_at: null }]);
+    expect(got.secondRole).toMatchObject({ added: true });
+  });
+
+  it("a party's name, record and matter can't be changed in place", async () => {
+    const matter = await newMatter({ name: "Lighthouse lease", ...READY });
+    const other = await newMatter({ name: "Lighthouse repairs" });
+    const [moss, quint] = [await person("Ilse", "Moss"), await person("Tomas", "Quint")];
+    // The server's writes, so the matter stays cleared.
+    const witness = await id("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'witness', $3, $4) returning id", [
+      firm,
+      matter,
+      moss,
+      RACHEL,
+    ]);
+    const adverse = await id(
+      "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Seawall Partners', $3) returning id",
+      [firm, matter, RACHEL],
+    );
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const swap = async (column: string, party: string, value: string) =>
+        (await refused(tx, () => tx.query(`update public.matter_parties set ${column} = $2 where id = $1`, [party, value]))).code;
+      return {
+        // Someone else in a witness's place, or an opposing party renamed, would be a new name the last search never saw.
+        person: await swap("person_id", witness, quint),
+        organization: await swap("organization", adverse, "Breakwater Holdings"),
+        matter: await swap("matter_id", adverse, other),
+        // A party's note is still the member's to change.
+        note: (await tx.query("update public.matter_parties set note = 'Harbor master' where id = $1 returning note", [witness])).rows,
+      };
+    });
+    expect(got).toMatchObject({ person: "42501", organization: "42501", matter: "42501" });
+    expect(got.note).toEqual([{ note: "Harbor master" }]);
+  });
+
+  it("a deleted matter's parties can't be added, changed, taken off or brought back", async () => {
+    const matter = await newMatter({ name: "Saltworks lease" });
+    const [kell, roan] = [await person("Mara", "Kell"), await person("Jory", "Roan")];
+    const on = await id("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'witness', $3, $4) returning id", [
+      firm,
+      matter,
+      kell,
+      RACHEL,
+    ]);
+    const off = await id(
+      "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Brine Co', $3) returning id",
+      [firm, matter, RACHEL],
+    );
+    await db.query("update public.matter_parties set removed_at = now() where id = $1", [off]);
+    await db.query("update public.matters set deleted_at = now(), deleted_by = $2 where id = $1", [matter, RACHEL]);
+
+    const got = await asUser(db, RACHEL, async (tx) => ({
+      added: await addParty(tx, matter, "witness", { person: roan }),
+      inserted: (
+        await refused(tx, () =>
+          tx.query("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'expert', $3, $4)", [firm, matter, roan, RACHEL]),
+        )
+      ).code,
+      changed: (await one<{ a: unknown }>("select public.change_party_role($1, 'witness', 'expert') as a", [on], tx)).a,
+      takenOff: (await tx.query("update public.matter_parties set removed_at = now() where id = $1 returning id", [on])).rows,
+      broughtBack: (await tx.query("update public.matter_parties set removed_at = null where id = $1 returning id", [off])).rows,
+      // Whoever was on it is still a possible conflict.
+      seen: (await tx.query("select id from public.matter_parties where matter_id = $1 order by role", [matter])).rows.length,
+    }));
+    expect(got.added).toEqual({ added: false, reason: "missing" });
+    expect(got.inserted).toBe("42501");
+    expect(got.changed).toEqual({ changed: false, reason: "missing" });
+    expect(got.takenOff).toEqual([]);
+    expect(got.broughtBack).toEqual([]);
+    expect(got.seen).toBe(2);
+  });
+
+  it("a matter's creator and client can't be changed", async () => {
+    const harbor = await id("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Harbor Freight Lines', 'client', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    const matter = await newMatter({ name: "Freight contract", ...READY });
+    const got = await asUser(db, RACHEL, async (tx) => ({
+      creator: (await refused(tx, () => tx.query("update public.matters set created_by = $2 where id = $1", [matter, MARCUS]))).code,
+      client: (await refused(tx, () => tx.query("update public.matters set client_id = $2 where id = $1", [matter, harbor]))).code,
+    }));
+    expect(got).toEqual({ creator: "23514", client: "23514" });
+  });
+});
+
+describe("deleting a matter", () => {
+  type Counts = { open_matters: number; intake_matters: number; matter_numbers: string };
+  const countsOf = (on: TestPg | TestTx, client: string) =>
+    one<Counts>("select open_matters::int as open_matters, intake_matters::int as intake_matters, matter_numbers from public.client_index where id = $1", [client], on);
+  const listed = async (on: TestPg | TestTx, matter: string) =>
+    (await one<{ n: number }>("select count(*)::int as n from public.matter_index where id = $1", [matter], on)).n;
+  /** The intake board's Open column, as the board counts it. */
+  const openColumn = async (on: TestPg | TestTx) =>
+    (await one<{ n: number }>("select count(*)::int as n from public.matter_index where workspace_id = $1 and intake_stage = 'Open'", [firm], on)).n;
+  const rolesOf = async (on: TestPg | TestTx, person: string) =>
+    (await one<{ roles: string[] }>("select party_roles as roles from public.person_index where id = $1", [person], on)).roles;
+
+  it("a deleted matter leaves the index, the board's counts, its client's counts and People's roles, and comes back on restore within 90 days", async () => {
+    const kestrel = await id("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Kestrel Works', 'client', $2) returning id", [
+      firm,
+      RACHEL,
+    ]);
+    await newMatter({ client_id: kestrel, name: "Kestrel lease review" });
+    const open = await newMatter({ client_id: kestrel, name: "Kestrel supply dispute", status: "open", ...READY });
+    const odile = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Odile', 'Brandt', $2) returning id", [firm, RACHEL]);
+    await db.query("insert into public.matter_parties (workspace_id, matter_id, role, person_id, created_by) values ($1, $2, 'adverse_party', $3, $4)", [firm, open, odile, RACHEL]);
+    const { number } = await one<{ number: string }>("select number from public.matters where id = $1", [open]);
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const read = async () => ({ counts: await countsOf(tx, kestrel), listed: await listed(tx, open), board: await openColumn(tx), roles: await rolesOf(tx, odile) });
+      const before = await read();
+      await tx.query("update public.matters set deleted_at = now() where id = $1", [open]);
+      const stamp = await one<{ deleted_by: string }>("select deleted_by from public.matters where id = $1", [open], tx);
+      const after = await read();
+      // Whoever was on the other side of it is still a possible conflict, marked as no longer on a live matter.
+      const search = (
+        await tx.query("select name, matter_number, removed from public.conflict_search('Odile Brandt', $1) where kind = 'person' and matter_id = $2", [firm, open])
+      ).rows;
+      const listedDeleted = (await tx.query("select object, name, deleted_by_name from public.deleted_records where id = $1", [open])).rows;
+      await tx.query("update public.matters set deleted_at = null where id = $1", [open]);
+      const restored = await read();
+      const audit = (
+        await tx.query("select action, summary from public.audit_events where target_id = $1 and action in ('matter.deleted', 'matter.restored') order by id", [open])
+      ).rows;
+      return { before, stamp, after, search, listedDeleted, restored, audit };
+    });
+
+    expect(got.before).toMatchObject({ counts: { open_matters: 1, intake_matters: 1 }, listed: 1, roles: ["adverse_party"] });
+    expect(got.before.counts.matter_numbers).toContain(number);
+    expect(got.stamp).toEqual({ deleted_by: RACHEL });
+    expect(got.after).toMatchObject({ counts: { open_matters: 0, intake_matters: 1 }, listed: 0, board: got.before.board - 1, roles: [] });
+    expect(got.after.counts.matter_numbers).not.toContain(number);
+    expect(got.search).toEqual([{ name: "Odile Brandt", matter_number: number, removed: true }]);
+    expect(got.listedDeleted).toEqual([{ object: "matter", name: `Kestrel supply dispute (${number})`, deleted_by_name: "Rachel Lee" }]);
+    expect(got.restored).toEqual(got.before);
+    expect(got.audit).toEqual([
+      { action: "matter.deleted", summary: `Deleted the matter Kestrel supply dispute (${number})` },
+      { action: "matter.restored", summary: `Restored the matter Kestrel supply dispute (${number})` },
+    ]);
+  });
+
+  it("restore after 90 days is refused, and an open matter comes back open, whatever its conflicts became", async () => {
+    const lapsed = await newMatter({ name: "Lapsed charter" });
+    await db.query("update public.matters set deleted_at = now() - interval '91 days', deleted_by = $2 where id = $1", [lapsed, RACHEL]);
+    const recent = await newMatter({ name: "Recent charter" });
+    await db.query("update public.matters set deleted_at = now() - interval '89 days', deleted_by = $2 where id = $1", [recent, RACHEL]);
+    const reopened = await newMatter({ name: "Reopened charter", status: "open", ...READY });
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const lapsedRestore = await refused(tx, () => tx.query("update public.matters set deleted_at = null where id = $1", [lapsed]));
+      const recentRestore = (await tx.query("update public.matters set deleted_at = null where id = $1 returning deleted_at, deleted_by", [recent])).rows;
+      // An opposing party joins the open matter, which sends its conflicts back to review; then it's deleted.
+      await tx.query("select public.add_matter_party($1, 'adverse_party', null, null, 'Tidewater Shipping')", [reopened]);
+      await tx.query("update public.matters set deleted_at = now() where id = $1", [reopened]);
+      const back = (await tx.query("update public.matters set deleted_at = null where id = $1 returning status, conflicts_status, conflicts_stale", [reopened])).rows;
+      return { lapsed: lapsedRestore, recent: recentRestore, back };
+    });
+    expect(got.lapsed).toMatchObject({ code: "P0001", message: "restore_expired" });
+    expect(got.recent).toEqual([{ deleted_at: null, deleted_by: null }]);
+    expect(got.back).toEqual([{ status: "open", conflicts_status: "in_review", conflicts_stale: true }]);
+  });
+});
+
+describe("editing stages", () => {
+  it("a member can't write a flow's audit line directly", async () => {
+    const got = await asUser(db, RACHEL, (tx) =>
+      refused(tx, () => tx.query("select private.audit_flow($1, 'pipeline.stages_edited', 'Edited the stages of Intake')", [firm])),
+    );
+    expect(got).toMatchObject({ code: "42501", message: "only the database calls this" });
+  });
+
+  interface Draft {
+    id?: string;
+    name: string;
+    stalled_after_days: number | null;
+    required: string[];
+  }
+  /** What the editor opens with: the pipeline as last saved, and its stages in order. */
+  const editable = async (tx: TestTx, pipeline: string) => ({
+    updated_at: (await one<{ at: string }>("select to_jsonb(updated_at) #>> '{}' as at from public.pipelines where id = $1", [pipeline], tx)).at,
+    stages: (
+      await tx.query<Draft & { id: string }>(
+        "select id, name, stalled_after_days, required from public.pipeline_stages where pipeline_id = $1 order by position",
+        [pipeline],
+      )
+    ).rows,
+  });
+  const save = async (tx: TestTx, pipeline: string, expected: string, stages: Draft[], moves: Record<string, string>) =>
+    (
+      await one<{ answer: Record<string, unknown> }>("select public.save_pipeline($1, $2, $3::jsonb, $4::jsonb) as answer", [
+        pipeline,
+        expected,
+        JSON.stringify(stages),
+        JSON.stringify(moves),
+      ], tx)
+    ).answer;
+  const stagesOf = async (tx: TestTx, pipeline: string) =>
+    (
+      await tx.query<{ id: string; name: string; kind: string; stalled: number | null; required: string[] }>(
+        "select id, name, kind::text as kind, stalled_after_days as stalled, required from public.pipeline_stages where pipeline_id = $1 order by position",
+        [pipeline],
+      )
+    ).rows;
+
+  it("only an admin saves a pipeline", async () => {
+    const intake = await pipelineId(firm, "Intake");
+    const at = await intakeStages(firm);
+    const renamed = (stages: Draft[]) => stages.map((s) => (s.name === "Consultation" ? { ...s, name: "Intake call" } : s));
+
+    const byAttorney = await asUser(db, PRIYA, async (tx) => {
+      const opened = await editable(tx, intake);
+      return { answer: await save(tx, intake, opened.updated_at, renamed(opened.stages), {}), names: (await stagesOf(tx, intake)).map((s) => s.name) };
+    });
+    expect(byAttorney).toEqual({ answer: { saved: false, reason: "forbidden" }, names: INTAKE.map((s) => s.name) });
+    // Another firm's pipeline is no more theirs to edit than to read.
+    const byOutsider = await asUser(db, OUTSIDER, (tx) => save(tx, intake, "2026-12-01T15:00:00Z", [], {}));
+    expect(byOutsider).toEqual({ saved: false, reason: "forbidden" });
+
+    const byAdmin = await asUser(db, MARCUS, async (tx) => {
+      const opened = await editable(tx, intake);
+      const s = (name: string) => opened.stages.find((x) => x.name === name)!;
+      // Renamed, reordered, a stall limit taken off, a stage added, and Open asks for one more property.
+      const answer = await save(
+        tx,
+        intake,
+        opened.updated_at,
+        [
+          s("New lead"),
+          s("Conflicts"),
+          { ...s("Consultation"), name: "Intake call" },
+          { ...s("Engagement"), stalled_after_days: null },
+          { name: "Referral review", stalled_after_days: 5, required: ["jurisdiction"] },
+          { ...s("Open"), required: ["lead_id", "jurisdiction", "practice_area", "fee_terms"] },
+          s("Closed"),
+        ],
+        {},
+      );
+      const saved = await stagesOf(tx, intake);
+      const audit = await one<{ action: string; summary: string; actor_label: string }>(
+        "select action, summary, actor_label from public.audit_events where target_id = $1 order by id desc limit 1",
+        [intake],
+        tx,
+      );
+
+      // Two names traded in one save, with Open and Closed sent first: they stay last, and fixed.
+      const reopened = await editable(tx, intake);
+      const r = (name: string) => reopened.stages.find((x) => x.name === name)!;
+      const traded = await save(
+        tx,
+        intake,
+        reopened.updated_at,
+        [
+          { ...r("Open"), name: "Opened" },
+          r("Closed"),
+          { ...r("New lead"), name: "Conflicts" },
+          { ...r("Conflicts"), name: "New lead" },
+          r("Intake call"),
+          r("Engagement"),
+          r("Referral review"),
+        ],
+        {},
+      );
+      const after = (await stagesOf(tx, intake)).map((x) => x.name);
+      // The intake pipeline keeps a stage before Open.
+      const latest = await editable(tx, intake);
+      const empty = await refused(tx, () => save(tx, intake, latest.updated_at, latest.stages.filter((x) => x.id === at("Open") || x.id === at("Closed")), {}));
+      return { answer, saved, audit, traded, after, empty: empty.code };
+    });
+    expect(byAdmin.answer).toEqual({ saved: true });
+    expect(byAdmin.saved).toEqual([
+      { id: at("New lead"), name: "New lead", kind: "active", stalled: 1, required: [] },
+      { id: at("Conflicts"), name: "Conflicts", kind: "active", stalled: 3, required: [] },
+      // A renamed stage is the same stage: its matters stay in it.
+      { id: at("Consultation"), name: "Intake call", kind: "active", stalled: 7, required: [] },
+      { id: at("Engagement"), name: "Engagement", kind: "active", stalled: null, required: ["fee_terms"] },
+      { id: expect.any(String), name: "Referral review", kind: "active", stalled: 5, required: ["jurisdiction"] },
+      // Kept in the order the app lists properties.
+      { id: at("Open"), name: "Open", kind: "open", stalled: null, required: ["practice_area", "jurisdiction", "fee_terms", "lead_id"] },
+      { id: at("Closed"), name: "Closed", kind: "closed", stalled: null, required: [] },
+    ]);
+    expect(byAdmin.audit).toEqual({ action: "pipeline.stages_edited", summary: "Edited the stages of Intake", actor_label: "Marcus Ortiz" });
+    expect(byAdmin.traded).toEqual({ saved: true });
+    expect(byAdmin.after).toEqual(["Conflicts", "New lead", "Intake call", "Engagement", "Referral review", "Open", "Closed"]);
+    expect(byAdmin.empty).toBe("23514");
+  });
+
+  it("removing a stage moves its matters, and refuses Open for unready ones", async () => {
+    // A firm of its own, so no other test's matters are in its stages.
+    const ws = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Weir & Lade LLP', $1) returning id", [RACHEL]);
+    const client = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Brightwater Mills', 'client', $2) returning id",
+      [ws, RACHEL],
+    );
+    const at = await intakeStages(ws);
+    const intake = await pipelineId(ws, "Intake");
+    const litigation = await pipelineId(ws, "Litigation");
+    const pleadings = await stageId(ws, "Litigation", "Pleadings");
+    const discovery = await stageId(ws, "Litigation", "Discovery");
+    let n = 0;
+    const add = (fields: Record<string, unknown>) => {
+      n += 1;
+      const row: Record<string, unknown> = { workspace_id: ws, client_id: client, number: `WL-${n}`, lead_id: RACHEL, created_by: RACHEL, ...fields };
+      const keys = Object.keys(row);
+      return id(`insert into public.matters (${keys.join(", ")}) values (${keys.map((_, i) => `$${i + 1}`).join(", ")}) returning id`, Object.values(row));
+    };
+    const filled = { practice_area: "Litigation", fee_terms: "hourly", ...READY };
+    const ready = await add({ name: "Mill lease", intake_stage_id: at("Consultation"), ...filled });
+    const unready = await add({ name: "Weir easement", intake_stage_id: at("Consultation") });
+    const gone = await add({ name: "Sluice permit", intake_stage_id: at("Consultation"), deleted_at: "2026-12-01T15:00:00Z" });
+    // Deleted, and the only matter in Engagement.
+    const shelved = await add({ name: "Leat repair", intake_stage_id: at("Engagement"), deleted_at: "2026-12-01T15:00:00Z" });
+    const working = await add({ name: "Dam dispute", status: "open", ...filled });
+    await db.query("update public.matters set work_stage_id = $1 where id = $2", [discovery, working]);
+
+    const got = await asUser(db, RACHEL, async (tx) => {
+      const opened = await editable(tx, intake);
+      const without = (name: string) => opened.stages.filter((s) => s.name !== name);
+      const noDestination = await save(tx, intake, opened.updated_at, without("Consultation"), {});
+      const toItself = await save(tx, intake, opened.updated_at, without("Consultation"), { [at("Consultation")]: at("Consultation") });
+      const toAnotherPipeline = await save(tx, intake, opened.updated_at, without("Consultation"), { [at("Consultation")]: pleadings });
+      const toOpen = await save(tx, intake, opened.updated_at, without("Consultation"), { [at("Consultation")]: at("Open") });
+      const saved = await save(tx, intake, opened.updated_at, without("Consultation"), { [at("Consultation")]: at("Conflicts") });
+      const placed = (
+        await tx.query<{ name: string; stage: string; reset: boolean }>(
+          `select m.name, s.name as stage, m.intake_entered_at = now() as reset
+           from public.matters m join public.pipeline_stages s on s.id = m.intake_stage_id
+           where m.id = any($1) order by m.name`,
+          [[ready, unready, gone]],
+        )
+      ).rows;
+      const names = (await stagesOf(tx, intake)).map((s) => s.name);
+
+      // A stage that holds only a deleted matter needs nowhere: it goes to the first stage.
+      const reopened = await editable(tx, intake);
+      const shelvedSaved = await save(tx, intake, reopened.updated_at, reopened.stages.filter((s) => s.name !== "Engagement"), {});
+      const shelvedIn = await placement(tx, shelved);
+
+      // A practice area's stage moves its matters within the practice area's pipeline.
+      const work = await editable(tx, litigation);
+      const workSaved = await save(tx, litigation, work.updated_at, work.stages.filter((s) => s.name !== "Discovery"), { [discovery]: pleadings });
+      return {
+        noDestination,
+        toItself,
+        toAnotherPipeline,
+        toOpen,
+        saved,
+        placed,
+        names,
+        shelvedSaved,
+        shelvedIn,
+        workSaved,
+        worked: await placement(tx, working),
+      };
+    });
+    const needs = { saved: false, reason: "needs_destination", stages: [{ id: at("Consultation"), name: "Consultation", matters: 2 }] };
+    expect(got.noDestination).toEqual(needs);
+    expect(got.toItself).toEqual(needs);
+    expect(got.toAnotherPipeline).toEqual(needs);
+    // The deleted matter isn't counted: no one sees it on the board.
+    expect(got.toOpen).toEqual({ saved: false, reason: "not_ready", id: at("Consultation"), stage: "Consultation", matters: 1 });
+    expect(got.saved).toEqual({ saved: true });
+    expect(got.placed).toEqual([
+      { name: "Mill lease", stage: "Conflicts", reset: true },
+      { name: "Sluice permit", stage: "Conflicts", reset: true },
+      { name: "Weir easement", stage: "Conflicts", reset: true },
+    ]);
+    expect(got.names).toEqual(["New lead", "Conflicts", "Engagement", "Open", "Closed"]);
+    expect(got.shelvedSaved).toEqual({ saved: true });
+    expect(got.shelvedIn).toMatchObject({ intake: "New lead", status: "intake" });
+    expect(got.workSaved).toEqual({ saved: true });
+    expect(got.worked).toMatchObject({ status: "open", intake: "Open", work: "Pleadings", work_reset: true });
+  });
+
+  it("a save over someone else's is refused", async () => {
+    const intake = await pipelineId(firm, "Intake");
+    const got = await asUser(db, MARCUS, async (tx) => {
+      // Marcus and Rachel open the editor at the same time; Marcus saves first.
+      const opened = await editable(tx, intake);
+      const byMarcus = await save(
+        tx,
+        intake,
+        opened.updated_at,
+        opened.stages.map((s) => (s.name === "Consultation" ? { ...s, name: "Intake call" } : s)),
+        {},
+      );
+      await actAs(tx, RACHEL);
+      const byRachel = await save(
+        tx,
+        intake,
+        opened.updated_at,
+        opened.stages.map((s) => (s.name === "New lead" ? { ...s, stalled_after_days: 2 } : s)),
+        {},
+      );
+      // A stage someone else removed is as stale as the save.
+      const missing = await save(tx, intake, (await editable(tx, intake)).updated_at, [{ id: "00000000-0000-4000-8000-00000000dead", name: "Gone", stalled_after_days: null, required: [] }, ...opened.stages], {});
+      const now = (await one<{ now: string }>("select to_jsonb(now()) #>> '{}' as now", [], tx)).now;
+      return { byMarcus, byRachel, missing, now, stages: await stagesOf(tx, intake) };
+    });
+    expect(got.byMarcus).toEqual({ saved: true });
+    expect(got.byRachel).toEqual({ saved: false, reason: "changed", by: "Marcus Ortiz", at: got.now });
+    expect(got.missing).toEqual({ saved: false, reason: "changed", by: "Marcus Ortiz", at: got.now });
+    expect(got.stages.map((s) => [s.name, s.stalled])).toEqual([
+      ["New lead", 1],
+      ["Intake call", 7],
+      ["Conflicts", 3],
+      ["Engagement", 7],
+      ["Open", null],
+      ["Closed", null],
+    ]);
   });
 });
 

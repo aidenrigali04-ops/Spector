@@ -38,7 +38,7 @@ export interface DeletedState {
 }
 
 /** How long a deleted record can be restored, as the database's check_deletion allows. */
-const RESTORE_DAYS = 90;
+export const RESTORE_DAYS = 90;
 
 export type MatterStatus = "intake" | "open" | "closed";
 
@@ -83,6 +83,8 @@ export interface TaskItem {
 export interface ClientRecord {
   client: ClientDetail;
   matters: MatterSummary[];
+  /** Every matter number the client has had, deleted matters' too, oldest first: a new one follows them. */
+  matterNumbers: string[];
   people: PersonSummary[];
   /** Open tasks, soonest due first; those with no due date last. */
   upcoming: TaskItem[];
@@ -126,11 +128,12 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         opened_on: string | null;
         closed_on: string | null;
         created_at: string;
+        deleted_at: string | null;
         intake_stage: string | null;
         work_stage: string | null;
       }>(
         q,
-        `select m.id, m.number, m.name, m.status, m.practice_area, m.lead_id, m.opened_on, m.closed_on, m.created_at,
+        `select m.id, m.number, m.name, m.status, m.practice_area, m.lead_id, m.opened_on, m.closed_on, m.created_at, m.deleted_at,
                 i.name as intake_stage, w.name as work_stage
          from public.matters m
          left join public.pipeline_stages i on i.id = m.intake_stage_id
@@ -154,7 +157,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
       );
       const follow = await row(q, "select record_id from public.follows where user_id = $1 and object = 'client' and record_id = $2", [viewer.id, id]);
       // Names for the matters' leads and the tasks' assignees.
-      const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
+      const userIds = [...new Set([...matters.flatMap((m) => (m.lead_id && m.deleted_at === null ? [m.lead_id] : [])), ...tasks.map((t) => t.assignee_id)])];
       const profiles = userIds.length
         ? await rows<{ id: string; name: string | null }>(
             q,
@@ -169,10 +172,12 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   ]);
   if (!read) return null;
   const { matters, people, tasks } = read;
+  // The record lists the live matters; a deleted one keeps its number until it's removed for good.
+  const live = matters.filter((m) => m.deleted_at === null);
   const names = new Map(read.profiles.map((p) => [p.id, p.name || "Former member"]));
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? "Former member") : null);
 
-  const numberOf = new Map(matters.map((m) => [m.id, m.number]));
+  const numberOf = new Map(live.map((m) => [m.id, m.number]));
   const matterNumber = (matterId: string | null) => (matterId ? (numberOf.get(matterId) ?? null) : null);
 
   const client = read.client as IndexRow & {
@@ -207,7 +212,8 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
           }
         : null,
     },
-    matters: matters
+    matterNumbers: [...matters].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.number.localeCompare(b.number)).map((m) => m.number),
+    matters: live
       .map((m) => ({
         id: m.id,
         number: m.number,
@@ -232,7 +238,9 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
         roles: p.client_roles as ContactRole[],
       }))
       .sort((x, y) => contactRank(x.roles) - contactRank(y.roles)),
+    // A task on a deleted matter goes with it until the matter is restored.
     upcoming: tasks
+      .filter((t) => t.matter_id === null || numberOf.has(t.matter_id))
       .sort((x, y) => (x.due_at ?? "9999").localeCompare(y.due_at ?? "9999"))
       .map((t) => ({
         id: t.id,

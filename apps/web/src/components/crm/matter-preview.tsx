@@ -7,10 +7,10 @@ import Link from "next/link";
 import type { MatterSummary } from "@/server/crm/matters";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
-import { Badge, Button, buttonClass, Tip, type BadgeTone } from "../ui";
+import { Badge, Button, Tip, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
-import { Block, Empty, more, PreviewLoad } from "./preview-parts";
+import { Block, Empty, more, OpenRecordLink, PreviewLoad } from "./preview-parts";
 import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, UpcomingTasks } from "./record-parts";
 import { summaryStore } from "./summary-store";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
@@ -98,9 +98,7 @@ function SummaryBody({ summary }: { summary: MatterSummary }) {
           </span>
         </header>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={record} className={buttonClass("primary", "sm")}>
-            Open record
-          </Link>
+          <OpenRecordLink href={record} />
           <Button size="sm" onClick={(e) => actions?.log("note", e.currentTarget)}>
             <NotebookPen aria-hidden />
             Note
