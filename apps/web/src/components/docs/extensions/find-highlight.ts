@@ -1,0 +1,212 @@
+import { findMatches, type FindOptions } from "@spector/core/docs";
+import { Extension, type Editor } from "@tiptap/core";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import {
+  Plugin,
+  PluginKey,
+  TextSelection,
+  type EditorState,
+  type Transaction,
+} from "@tiptap/pm/state";
+import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { textIndex, toDocRange } from "../text-index";
+
+/*
+ * Find's matches, highlighted as Google Docs does: every match tinted, the current one darker. The
+ * highlights are decorations drawn over the text, never marks in it, and every change find makes is a
+ * transaction with no steps: finding never changes the document, so it never saves and never
+ * enters the undo history. While find is on (the find box or the dialog is open), the matches follow
+ * the text as it changes. The query and its options outlast closing find, for the next ⌘F.
+ */
+
+export interface FindState {
+  /** The find box or the Find and replace dialog is open, and its matches are highlighted. */
+  active: boolean;
+  query: string;
+  options: FindOptions;
+  /** The matches, as document positions, in order. */
+  matches: readonly { from: number; to: number }[];
+  /** Which match is current (where Next goes from, and what Replace replaces); -1 with none. */
+  current: number;
+  /** Use regular expressions is on and the query isn't one. */
+  invalid: boolean;
+  decorations: DecorationSet;
+}
+
+/** What a transaction asks of find. */
+export type FindAction =
+  | { search: { query: string; options: FindOptions } }
+  | { step: 1 | -1 }
+  | { end: true }
+  /** After a replace: the current match is the first one from here. */
+  | { after: number };
+
+export const findKey = new PluginKey<FindState>("findHighlight");
+
+const IDLE: FindState = {
+  active: false,
+  query: "",
+  options: { matchCase: false, regex: false },
+  matches: [],
+  current: -1,
+  invalid: false,
+  decorations: DecorationSet.empty,
+};
+
+/** The query's matches in the document, as positions. */
+function search(doc: ProseMirrorNode, query: string, options: FindOptions) {
+  if (!query) return { matches: [], invalid: false };
+  const index = textIndex(doc);
+  const found = findMatches(index.text, query, options);
+  if (!Array.isArray(found)) return { matches: [], invalid: true };
+  const matches: { from: number; to: number }[] = [];
+  for (const { from, to } of found) {
+    const range = toDocRange(index, from, to);
+    if (range) matches.push(range);
+  }
+  return { matches, invalid: false };
+}
+
+/** The first match at or after `pos`, going round to the first; -1 with none. */
+function firstFrom(matches: FindState["matches"], pos: number): number {
+  if (!matches.length) return -1;
+  const at = matches.findIndex((m) => m.from >= pos);
+  return at < 0 ? 0 : at;
+}
+
+function withDecorations(doc: ProseMirrorNode, state: Omit<FindState, "decorations">): FindState {
+  const decorations = state.matches.length
+    ? DecorationSet.create(
+        doc,
+        state.matches.map((m, i) =>
+          Decoration.inline(m.from, m.to, {
+            "data-find": i === state.current ? "current" : "match",
+          }),
+        ),
+      )
+    : DecorationSet.empty;
+  return { ...state, decorations };
+}
+
+function apply(tr: Transaction, prev: FindState, state: EditorState): FindState {
+  const action = tr.getMeta(findKey) as FindAction | undefined;
+  if (action && "search" in action) {
+    const { query, options } = action.search;
+    const found = search(state.doc, query, options);
+    // The same search again (the find box handing over to Find and replace) stays on its match.
+    const same =
+      prev.active &&
+      prev.query === query &&
+      prev.options.matchCase === options.matchCase &&
+      prev.options.regex === options.regex &&
+      prev.current < found.matches.length;
+    return withDecorations(state.doc, {
+      active: true,
+      query,
+      options,
+      ...found,
+      current: same ? prev.current : firstFrom(found.matches, state.selection.from),
+    });
+  }
+  if (action && "end" in action) return { ...IDLE, query: prev.query, options: prev.options };
+  if (!prev.active) return prev;
+  if (tr.docChanged) {
+    const found = search(state.doc, prev.query, prev.options);
+    const was = prev.matches[prev.current];
+    const anchor =
+      action && "after" in action
+        ? action.after
+        : was
+          ? tr.mapping.map(was.from, -1)
+          : state.selection.from;
+    return withDecorations(state.doc, {
+      ...prev,
+      ...found,
+      current: firstFrom(found.matches, anchor),
+    });
+  }
+  if (action && "step" in action && prev.matches.length) {
+    const count = prev.matches.length;
+    const current =
+      prev.current < 0
+        ? firstFrom(prev.matches, state.selection.from)
+        : (prev.current + action.step + count) % count;
+    return withDecorations(state.doc, { ...prev, current });
+  }
+  return prev;
+}
+
+/** Find's state in the editor: what's searched for, the matches, and which is current. */
+export function findStateOf(state: EditorState): FindState {
+  return findKey.getState(state) ?? IDLE;
+}
+
+/** The current match, or null. */
+export function currentMatch(state: EditorState): { from: number; to: number } | null {
+  const find = findStateOf(state);
+  return find.matches[find.current] ?? null;
+}
+
+function send(editor: Editor, action: FindAction) {
+  if (editor.isDestroyed) return;
+  editor.view.dispatch(editor.state.tr.setMeta(findKey, action));
+}
+
+/** Searches for the query, highlighting its matches, from the first at or after the selection. */
+export function setFind(editor: Editor, query: string, options: FindOptions): void {
+  send(editor, { search: { query, options } });
+}
+
+/** The next match (1) or the one before (-1), going round. */
+export function stepFind(editor: Editor, by: 1 | -1): void {
+  send(editor, { step: by });
+}
+
+/** Turns find off, its highlights gone; `select` leaves the current match selected, as Escape does in Google Docs. */
+export function endFind(editor: Editor, { select }: { select: boolean }): void {
+  if (editor.isDestroyed) return;
+  const match = select ? currentMatch(editor.state) : null;
+  const tr = editor.state.tr.setMeta(findKey, { end: true } satisfies FindAction);
+  if (match) tr.setSelection(TextSelection.create(tr.doc, match.from, match.to)).scrollIntoView();
+  editor.view.dispatch(tr);
+}
+
+/** Scrolls the current match into the middle of the page when it isn't well in view. */
+export function revealCurrentMatch(editor: Editor): void {
+  if (editor.isDestroyed) return;
+  const match = editor.view.dom.querySelector<HTMLElement>('[data-find="current"]');
+  if (!match) return;
+  const desk = match.closest<HTMLElement>("[data-doc-desk]");
+  if (desk) {
+    const at = match.getBoundingClientRect();
+    const view = desk.getBoundingClientRect();
+    // Clear of the find box above and the word count below.
+    const margin = 56;
+    const visible =
+      at.top >= view.top + margin &&
+      at.bottom <= view.bottom - margin &&
+      at.left >= view.left &&
+      at.right <= view.right;
+    if (visible) return;
+  }
+  match.scrollIntoView({ block: "center", inline: "nearest" });
+}
+
+export const FindHighlight = Extension.create({
+  name: "findHighlight",
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin<FindState>({
+        key: findKey,
+        state: {
+          init: () => IDLE,
+          apply: (tr, prev, _old, state) => apply(tr, prev, state),
+        },
+        props: {
+          decorations: (state) => findKey.getState(state)?.decorations,
+        },
+      }),
+    ];
+  },
+});
