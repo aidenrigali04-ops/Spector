@@ -44,20 +44,26 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 
 ## Case status, part 1: treatment (2026-12-07)
 
-Built on feat/case-treatment; awaiting review. Spec: `docs/superpowers/specs/2026-12-07-case-treatment-design.md`.
+Built on feat/case-treatment; review fix round 1 done. Spec: `docs/superpowers/specs/2026-12-07-case-treatment-design.md`.
 
-- The passage reader (`treatmentPassage`, Sonnet at medium effort) has never run against the live model. Its recall and precision gates read "awaiting live run"; the code-side gates pass on recorded data.
-- Caps: 6 later opinions read per case (history first, then the most recent and the most cited), 2 flagged passages per opinion, 8 per case, 5 findings shown. Each read costs up to about 10 CourtListener requests per case, against the free limits of 5 a minute, 50 an hour and 125 a day; a 429 stops the reading and the status says what was read.
-- 33 opinion-text requests in the eval run are unrecorded and are read from the search excerpt instead. Record them on the next live recording run.
-- In the eval fixtures, the "most cited" and "history" searches are derived from the recorded "recent" search, not recorded on their own.
+- **Blocks the eval gate:** the eval fixtures hold no later opinion's full text (33 opinion-text requests are unrecorded). Treatment never passes on an excerpt alone (fix round 1), so on fixtures the positive control is 1 of 10 real cases green (8 needed) and `treatment.no_treatment_flagged` reaches "none found" for 1 of 8. The texts must be recorded. The only recorder is a live eval run, which also pays for model calls; a CourtListener-only recorder (free, needs the API token) would be cheaper. Owner's decision.
+- The passage reader (`treatmentPassage`, Sonnet at medium effort) has never run against the live model. Its recall and precision gates read "awaiting live run".
+- Budget (fix round 1): treatment reads later opinions for the first 3 cases per run, by position (SPECTOR_TREATMENT_MAX_CASES); the rest say it wasn't checked and why, so their status is "Unchecked", as for a state case. Treatment may make 20 CourtListener requests per clock hour (SPECTOR_TREATMENT_HOURLY_REQUESTS); past that it stops for the run, without waiting. Its 429 is remembered apart from the other checks' (`cl:blocked-until:treatment`), so it never blocks them. The share is counted in the source cache by read-then-write, so two runs at once can go a request or two over.
+- Per case: 6 later opinions read (history first, then the most recent and the most cited), 2 flagged passages per opinion, 8 per case, 5 findings shown; up to about 10 CourtListener requests.
+- A CourtListener 429 while reading throws away the partial read; the run waits (up to the wait cap) and reads the case again.
+- In the eval fixtures, the "most cited" and "history" searches are derived from the recorded "recent" search, not recorded on their own. The `source_record` negatives are labelled from that same recorded search (older query terms), so `no_treatment_flagged` is partly circular.
 - Subsequent history (a reversal on appeal) is found only when the appellate opinion cites the case in CourtListener.
 - The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
 - `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
-- Chat finds a treatment question by its words ("good law", "overruled", "reversed" and similar) plus a case name or citation, before the router. A question worded otherwise goes to the router as before.
+- Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
+- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
 
 ### Add to client context
 
 - With no matter open (a chat outside a matter, a check not filed to one), selecting text offers nothing (decided 2026-12-07). A client-level record without a matter is parked: chat context reads matter facts only.
+- The source link is checked by kind (CourtListener https for a case; `/checks/<run id>` or `/chats/<uuid>`), and the text is checked on the server against that source. Not found word for word, or a source that can't be read (including the overruled-decisions table's link, which names no opinion), it is kept as the member's note ("Note on …", no quote).
+- A selection that runs across parts of a chat answer with headings between them isn't found word for word, so it is kept as a note.
+- Parked minor: the fact sheet shows a fact's source only through its "From …" or "Note on …" label; the link itself isn't shown.
 - The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
 - A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
 - Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
