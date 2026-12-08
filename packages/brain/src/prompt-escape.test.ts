@@ -77,6 +77,7 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
             checks: [{ runRef: "r1", documentName: "d.pdf", line: v }],
             documents: [{ name: "d.pdf", text: v }],
           }),
+          "2026-12-07",
         ),
       WRAPPED_TAGS,
     );
@@ -99,7 +100,7 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
 
   it("the jurisdiction layer of the system prompt", () => {
     expectNoForgedTags(
-      (v) => buildSystemLayers({ rolePlaybook: "# Role\nTest.", spectorModel: "auto", mode: "work", jurisdiction: v }).map((l) => l.text).join("\n"),
+      (v) => buildSystemLayers({ rolePlaybook: "# Role\nTest.", evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: v }).map((l) => l.text).join("\n"),
       ["jurisdiction"],
     );
   });

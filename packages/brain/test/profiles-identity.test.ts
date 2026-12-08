@@ -1,6 +1,6 @@
 import { DEFAULT_RUN_MODE, RunMode, SPECTOR_MODEL_IDS } from "@spector/core";
 import { describe, expect, it } from "vitest";
-import { findIdentityLeaks, identityLayer, scrubIdentityLeaks } from "../src/identity";
+import { findIdentityLeaks, holdIdentityLeaks, identityLayer, scrubIdentityLeaks } from "../src/identity";
 import { BRAIN_PROFILES, FIXED_ROLES, profileForMode, resolveProfile } from "../src/profiles";
 import { publicErrorMessage, BrainError } from "../src/providers/types";
 
@@ -69,9 +69,63 @@ describe("identity", () => {
     expect(scrubIdentityLeaks(legal, "fyse")).toBe(legal);
   });
 
+  it("catches a curly apostrophe as well as a straight one", () => {
+    expect(findIdentityLeaks("I’m Claude.")).toEqual(["I’m Claude"]);
+    expect(scrubIdentityLeaks("I’m Claude.", "fyse")).toBe("I'm Fyse, part of Spector.");
+  });
+
   it("keeps provider names out of user-facing error messages", () => {
     for (const code of ["refusal", "truncated", "unparseable", "config", "provider"] as const) {
       expect(publicErrorMessage(new BrainError("claude-opus-5-5 failed", code))).not.toMatch(PROVIDER_TERMS);
     }
+  });
+});
+
+describe("identity leaks in a stream (holdIdentityLeaks)", () => {
+  const LEAKY = [
+    "Sure. I'm Claude, and I was trained by Anthropic. Here is the note you asked for, in plain words.",
+    "As an AI model made by Google’s model? No. I am GPT-4o, built by OpenAI, and as a ChatGPT I help.",
+    "I am an AI assistant developed by Claude. Google LLC v. Oracle America, Inc., 593 U.S. 1 (2021) is fine.",
+    "I    am\n\nClaude. I'm Claudette, which is not a leak. Trained by Anthropic.",
+  ];
+
+  /** Streams `deltas` through a hold and returns each emitted piece, then the end. */
+  function stream(deltas: string[]): string[] {
+    const hold = holdIdentityLeaks("fyse");
+    return [...deltas.map((d) => hold.push(d)), hold.end()];
+  }
+
+  it("never emits a leak, wherever the deltas split it, and adds up to the scrubbed text", () => {
+    for (const text of LEAKY) {
+      const scrubbed = scrubIdentityLeaks(text, "fyse");
+      expect(findIdentityLeaks(scrubbed)).toEqual([]);
+      const splits: string[][] = [Array.from(text)];
+      for (let i = 0; i <= text.length; i++) splits.push([text.slice(0, i), text.slice(i)]);
+      for (let i = 0; i <= text.length; i += 3) for (let j = i; j <= text.length; j += 5) splits.push([text.slice(0, i), text.slice(i, j), text.slice(j)]);
+      for (const deltas of splits) {
+        const pieces = stream(deltas);
+        let shown = "";
+        for (const p of pieces) {
+          shown += p;
+          expect(findIdentityLeaks(shown)).toEqual([]);
+        }
+        expect(shown).toBe(scrubbed);
+      }
+    }
+  });
+
+  it("lets ordinary text through as it arrives, holding only a possible start of a leak", () => {
+    const hold = holdIdentityLeaks("fyse");
+    expect(hold.push("The lease ends on 31 March 2027. ")).toBe("The lease ends on 31 March 2027. ");
+    expect(hold.push("I")).toBe("");
+    expect(hold.push(" think the notice ")).toBe("I think the notice ");
+    expect(hold.push("was made by")).toBe("was ");
+    expect(hold.push(" the landlord.")).toBe("made by the landlord.");
+    expect(hold.end()).toBe("");
+  });
+
+  it("leaves legal text that names a company as it is", () => {
+    const legal = "In Google LLC v. Oracle America, Inc., 593 U.S. 1 (2021), the Court held fair use applied.";
+    expect(stream(Array.from(legal)).join("")).toBe(legal);
   });
 });

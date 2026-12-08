@@ -4,7 +4,7 @@ import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
-import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn } from "./prompt";
+import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIso } from "./prompt";
 
 /** Output budget per general answer. Thinking counts against it, so it is far larger than the answer needs. */
 export const GENERAL_MAX_TOKENS = 16_000;
@@ -12,7 +12,7 @@ export const GENERAL_MAX_TOKENS = 16_000;
 /** The general answer's system prompt: the shared layers (jurisdiction included), then the member's preferences. */
 export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): SystemLayer[] {
   return [
-    ...buildSystemLayers({ rolePlaybook: GENERAL_PLAYBOOK, spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
+    ...buildSystemLayers({ rolePlaybook: GENERAL_PLAYBOOK, evidence: "chat", spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
     generalPreferencesLayer(ctx.preferences),
   ];
 }
@@ -26,7 +26,7 @@ export function generalRequest(question: string, ctx: ConversationContext, mode:
   return {
     binding: BRAIN_PROFILES[profileForMode(mode)].composer,
     system: generalSystemLayers(own, mode),
-    user: generalUserTurn(question, own),
+    user: generalUserTurn(question, own, todayIso()),
     maxTokens: GENERAL_MAX_TOKENS,
     context: { purpose: "chat_general" },
   };

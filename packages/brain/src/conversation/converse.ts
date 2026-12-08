@@ -8,8 +8,11 @@ import {
   type FactProposal,
   type GeneralAnswer,
   type RunMode,
+  type SpectorModelId,
 } from "@spector/core";
 import type { CiteCheckDeps } from "../citecheck/pipeline";
+import { holdIdentityLeaks, scrubIdentityLeaks } from "../identity";
+import { profileForMode } from "../profiles";
 import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } from "../providers/types";
 import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
@@ -93,35 +96,55 @@ function streamChecks(answer: Answer, ctx: ConversationContext, deps: CiteCheckD
   return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal), signal);
 }
 
+/** The answer's text fields with identity leaks scrubbed (`scrubIdentityLeaks`). Sources, quotes included, are never altered. */
+function scrubAnswer(a: Answer, self: SpectorModelId): Answer {
+  const scrub = (t: string) => scrubIdentityLeaks(t, self);
+  return {
+    ...a,
+    bottomLine: scrub(a.bottomLine),
+    why: a.why.map((w) => ({ ...w, point: scrub(w.point) })),
+    missing: a.missing.map((m) => ({ ...m, flag: scrub(m.flag) })),
+    nextStep: scrub(a.nextStep),
+  };
+}
+
 type TextDelta = Extract<ChatEvent, { type: "text_delta" }>;
 
 /**
  * A general answer: the text streamed as `text_delta` events (a `reset` one when the answer starts again),
- * then, once complete, its quotations held to the member's own words (`holdQuotes`), its citations found, the
+ * identity leaks scrubbed as it streams (`holdIdentityLeaks` holds back only a tail that could still become
+ * one, so a leak never streams), then, once complete, its quotations held to the member's own words (`holdQuotes`), its citations found, the
  * `answer` (labelled general in code, whatever the model wrote), one `mention` per citation with its status,
  * and `final`. No facts are proposed after it.
  */
 async function* generalTurn(text: string, ctx: ConversationContext, mode: RunMode, messageId: string, model: ConversationModel, check: CiteCheckDeps, signal: AbortSignal): AsyncGenerator<ChatEvent> {
   const generateText = model.generateText?.bind(model);
   if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
+  const self = profileForMode(mode);
   const written = yield* pushed<TextDelta, string>(async (push) => {
     let reset = false;
+    let hold = holdIdentityLeaks(self);
+    const show = (shown: string) => {
+      if (!shown) return;
+      push(reset ? { type: "text_delta", text: shown, reset: true } : { type: "text_delta", text: shown });
+      reset = false;
+    };
     const result = await generateText({
       ...generalRequest(text, ctx, mode),
       signal,
       onText: (delta) => {
-        if (!delta) return;
-        push(reset ? { type: "text_delta", text: delta, reset: true } : { type: "text_delta", text: delta });
-        reset = false;
+        if (delta) show(hold.push(delta));
       },
       onRestart: () => {
         reset = true;
+        hold = holdIdentityLeaks(self);
       },
     });
+    show(hold.end());
     return result.text;
   }, signal);
   if (signal.aborted || written === undefined) return;
-  const held = holdQuotes(written.trim(), quoteSources(text, ctx));
+  const held = holdQuotes(scrubIdentityLeaks(written.trim(), self), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
   if (signal.aborted) return;
   const answer: GeneralAnswer = {
@@ -164,7 +187,7 @@ async function newFacts(text: string, ctx: ConversationContext, model: Structure
  *   - a cite-check request → `start_check`;
  *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`;
  *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`;
- *   - else compose, `enforceGrounding`, `normalizeAnswer`, `answer`, one `source` per case and document
+ *   - else compose, `enforceGrounding`, `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
  *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
  *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
  *     event). The proposals are stored nowhere; a fact finder failure after `final` is dropped, not an error.
@@ -212,7 +235,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
 
     const composed = await composeAnswer(text, ctx, mode, model);
-    const answer = normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer);
+    const answer = scrubAnswer(normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer), profileForMode(mode));
     yield { type: "answer", messageId, answer };
     yield* streamChecks(answer, ctx, deps.check, signal);
     if (signal.aborted) return;

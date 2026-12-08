@@ -58,7 +58,7 @@ export async function summarizeTurns(turns: Turns, model: StructuredModel, opts:
   try {
     ({ data: raw } = await model.generate({
       binding: FIXED_ROLES.extractor,
-      system: buildSystemLayers({ rolePlaybook: SUMMARY_PLAYBOOK, spectorModel: "auto", mode: "work", jurisdiction: null }),
+      system: buildSystemLayers({ rolePlaybook: SUMMARY_PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: null }),
       user: summaryUserTurn(turns, opts.previous ?? null),
       schema: RawSummary,
       maxTokens: SUMMARY_MAX_TOKENS,

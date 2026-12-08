@@ -29,7 +29,7 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
   try {
     const { data } = await model.generate({
       binding: FIXED_ROLES.router,
-      system: buildSystemLayers({ rolePlaybook: ROUTE_PLAYBOOK, spectorModel: "auto", mode: "work", jurisdiction: ctx.jurisdiction }),
+      system: buildSystemLayers({ rolePlaybook: ROUTE_PLAYBOOK, evidence: "chat", spectorModel: "auto", mode: "work", jurisdiction: ctx.jurisdiction }),
       user: routeUserTurn(text, ctx),
       schema: RouteDecision,
       maxTokens: ROUTE_MAX_TOKENS,
