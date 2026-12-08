@@ -519,7 +519,7 @@ describe("filters on the index views", () => {
       return out;
     });
     expect(failures).toEqual([]);
-  });
+  }, 30_000); // Every operator on every property: a few hundred queries, slow on a loaded machine.
 
   it("finds what it says: matters, segments, roles, groups, and text as itself", async () => {
     await db.query("update public.clients set source = 'Referral (old) *50%' where id = $1", [acme]);
