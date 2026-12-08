@@ -2,7 +2,7 @@ import "server-only";
 import type { ClientStatus, ConflictsStatus, EngagementStatus, FeeTerms, RequirableProperty } from "@spector/core";
 import { cache } from "react";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
-import type { MatterStatus, TaskItem } from "./client-record";
+import { RESTORE_DAYS, type DeletedState, type MatterStatus, type TaskItem } from "./client-record";
 import { toConflictHit, type ConflictHit, type ConflictRow, type PartyRole } from "./conflicts";
 import { getPinned, getTimeline, lastActivityAt, UUID, type TimelineItem } from "./timeline";
 
@@ -58,6 +58,8 @@ export interface MatterDetail {
   /** When the last conflict search ran; null before the first. */
   conflictsCheckedAt: string | null;
   conflictsHits: MatterConflictHit[];
+  /** A name joined the matter's conflict search after the last one ran: clearing waits for the next. */
+  conflictsStale: boolean;
   intakeStageId: string;
   intakeEnteredAt: string;
   /** Its stage in its practice area's pipeline, while open. */
@@ -69,6 +71,8 @@ export interface MatterDetail {
   createdAt: string;
   /** When something was last done on it: a note, call, meeting, email or finished task. */
   lastActivityAt: string | null;
+  /** Set while a deleted matter can still be restored: the record is read-only until it is. */
+  deleted: DeletedState | null;
 }
 
 export interface MatterParty {
@@ -125,7 +129,8 @@ const toHit = (row: ConflictRow & { query?: string; as?: string }): MatterConfli
 
 /**
  * The matter's record, or null when there's no such matter for this reader: a malformed id, one
- * that never existed, another firm's (the database's walls decide), or one that was deleted.
+ * that never existed, another firm's (the database's walls decide), or one deleted more than 90 days
+ * ago. A matter deleted since then is returned with `matter.deleted` set.
  */
 export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | null> => {
   if (!UUID.test(id)) return null;
@@ -157,6 +162,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         conflicts_status: ConflictsStatus;
         conflicts_checked_at: string | null;
         conflicts_hits: unknown;
+        conflicts_stale: boolean;
         intake_stage_id: string;
         intake_entered_at: string;
         work_stage_id: string | null;
@@ -165,16 +171,16 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         closed_on: string | null;
         created_at: string;
         deleted_at: string | null;
+        deleted_by: string | null;
       }>(
         q,
         `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
-                conflicts_status, conflicts_checked_at, conflicts_hits, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
-                opened_on, closed_on, created_at, deleted_at
+                conflicts_status, conflicts_checked_at, conflicts_hits, conflicts_stale, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
+                opened_on, closed_on, created_at, deleted_at, deleted_by
          from public.matters where workspace_id = $1 and id = $2`,
         [firm, id],
       );
-      // A deleted matter is gone for its readers until it can be restored from its record (Task 24).
-      if (!row || row.deleted_at) return null;
+      if (!row) return null;
       const pipelines = await rows<{ id: string; name: string; kind: "intake" | "work"; position: number; practice_area: string | null; pipeline_stages: StageRow[] }>(
         q,
         `select p.id, p.name, p.kind, p.position, p.practice_area,
@@ -193,7 +199,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
          from public.matter_parties mp
          left join public.clients c on c.id = mp.client_id
          left join public.people pe on pe.id = mp.person_id
-         where mp.workspace_id = $1 and mp.matter_id = $2 order by mp.created_at`,
+         where mp.workspace_id = $1 and mp.matter_id = $2 and mp.removed_at is null order by mp.created_at`,
         [firm, id],
       );
       // Open tasks: the finished ones are on the timeline.
@@ -215,7 +221,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         "select id, first_name, last_name, phone from public.people where workspace_id = $1 and client_id = $2 and deleted_at is null",
         [firm, row.client_id],
       );
-      const userIds = [...new Set([row.lead_id, row.originating_id, ...tasks.map((t) => t.assignee_id)].filter((u): u is string => Boolean(u)))];
+      const userIds = [...new Set([row.lead_id, row.originating_id, row.deleted_by, ...tasks.map((t) => t.assignee_id)].filter((u): u is string => Boolean(u)))];
       const profiles = userIds.length
         ? await rows<{ id: string; name: string | null }>(q, "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])", [userIds])
         : [];
@@ -227,6 +233,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
   ]);
   if (!read || !read.client) return null;
   const { row, tasks, parties, contacts } = read;
+  // Deleted: it opens read-only while it can be restored, and is gone after that.
+  const restoreBy = row.deleted_at ? Date.parse(row.deleted_at) + RESTORE_DAYS * 86_400_000 : null;
+  if (restoreBy !== null && restoreBy <= Date.now()) return null;
   const client = read.client;
   const names = new Map(read.profiles.map((p) => [p.id, p.name || "Former member"]));
   const nameOf = (userId: string | null) => (userId ? (names.get(userId) ?? "Former member") : null);
@@ -271,6 +280,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       conflictsStatus: row.conflicts_status,
       conflictsCheckedAt: row.conflicts_checked_at,
       conflictsHits: ((row.conflicts_hits ?? []) as unknown as (ConflictRow & { query?: string; as?: string })[]).map(toHit),
+      conflictsStale: row.conflicts_stale,
       intakeStageId: row.intake_stage_id,
       intakeEnteredAt: row.intake_entered_at,
       workStageId: row.work_stage_id,
@@ -279,6 +289,11 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       closedOn: row.closed_on,
       createdAt: row.created_at,
       lastActivityAt: lastActivity,
+      // Who deleted it, when they can still be shown (not someone who has since left the firm).
+      deleted:
+        row.deleted_at && restoreBy !== null
+          ? { at: row.deleted_at, byName: (row.deleted_by && names.get(row.deleted_by)) || null, restoreBy: new Date(restoreBy).toISOString() }
+          : null,
     },
     client: { id: client.id, name: client.name, status: client.status, phone: client.phone },
     intake,

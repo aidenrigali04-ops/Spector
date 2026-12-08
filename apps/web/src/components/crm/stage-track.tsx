@@ -21,9 +21,9 @@ import { RequiredDialog, type Refused, type RequiredAsk } from "./required-dialo
 type Track = "intake" | "work";
 export type Blocker = "conflicts" | "engagement";
 
-/** Why a move didn't happen, as the track and the board say it. */
+/** Why a move didn't happen, as the track and the board say it. not_ready: what the database found missing. */
 export type Refusal =
-  | { reason: "not_ready" }
+  | { reason: "not_ready"; blockers: Blocker[] }
   | { reason: "changed"; stage: string | null; by: string | null; at: string | null; seen: string }
   | { reason: "taken"; property: RequirableProperty; by: string | null; at: string | null; seen: string }
   | { reason: "stale" | "missing" | "failed" };
@@ -34,7 +34,7 @@ export function toRefusal(result: Exclude<MoveResult, { ok: true } | { reason: "
   const seen = new Date().toISOString();
   switch (result.reason) {
     case "not_ready":
-      return { reason: "not_ready" };
+      return { reason: "not_ready", blockers: result.blockers };
     case "changed":
       return { reason: "changed", stage: result.stage?.name ?? null, by: result.by, at: result.at, seen };
     case "taken":
@@ -44,6 +44,19 @@ export function toRefusal(result: Exclude<MoveResult, { ok: true } | { reason: "
   }
 }
 
+/**
+ * What Open still waits for, as a refusal says it: what the database found missing, until the page's
+ * own reading of the matter changes (it reads again after the refusal, and as the person clears
+ * conflicts or signs the engagement); from then on, the page's. A page read before someone sent the
+ * conflicts back still says what's missing.
+ */
+export function useOpenBlockers(page: Blocker[], refused: Blocker[]): Blocker[] {
+  const key = page.join();
+  const [read, setRead] = useState({ key, changed: false });
+  if (read.key !== key) setRead({ key, changed: true });
+  return read.changed || read.key !== key ? page : refused;
+}
+
 export function StageTrack({
   matter,
   intake,
@@ -51,6 +64,7 @@ export function StageTrack({
   now,
   timeZone,
   choices,
+  readOnly = false,
   onGoTo,
 }: {
   matter: MatterDetail;
@@ -60,6 +74,8 @@ export function StageTrack({
   timeZone: string;
   /** Who and what the dialog for a stage's required properties offers. */
   choices: PropertyChoices;
+  /** A deleted matter's: where it stands, with nothing to press. */
+  readOnly?: boolean;
   /** Takes the keyboard to what stands in Open's way. */
   onGoTo: (blocker: Blocker) => void;
 }) {
@@ -147,12 +163,19 @@ export function StageTrack({
   return (
     <section aria-label="Stages" className="flex flex-col gap-2 pt-3">
       <TrackHead label="Intake" dwell={live === "intake" ? dwell : null} />
-      <StageBar label="Intake stages" pipeline={intake} current={placed.intake} asking={asking} busy={pending} onPick={(s, el) => go("intake", s, el)} />
+      <StageBar label="Intake stages" pipeline={intake} current={placed.intake} asking={asking} busy={pending} onPick={readOnly ? undefined : (s, el) => go("intake", s, el)} />
       {note("intake")}
       {work && placed.work ? (
         <>
           <TrackHead label={work.name} dwell={dwell} className="mt-2" />
-          <StageBar label={`${work.name} stages`} pipeline={work} current={placed.work} asking={asking} busy={pending} onPick={(s, el) => go("work", s, el)} />
+          <StageBar
+            label={`${work.name} stages`}
+            pipeline={work}
+            current={placed.work}
+            asking={asking}
+            busy={pending}
+            onPick={readOnly ? undefined : (s, el) => go("work", s, el)}
+          />
           {note("work")}
         </>
       ) : null}
@@ -218,6 +241,9 @@ const TONE = {
   ahead: "bg-surface text-ink-2 hover:bg-surface-strong hover:text-ink",
 } as const;
 
+/** The same path with nothing to press: a deleted matter's. */
+const STILL = { done: "bg-cta-soft text-cta-ink", current: "bg-cta font-medium text-cta-fg", ahead: "bg-surface text-ink-2" } as const;
+
 /** One pipeline's stages, as a path. One stop for Tab: the stage last focused, else where the matter is. */
 function StageBar({
   label,
@@ -233,7 +259,8 @@ function StageBar({
   asking: string | null;
   /** A move is on its way: the track waits for it before taking another. */
   busy: boolean;
-  onPick: (stage: Stage, button: HTMLButtonElement) => void;
+  /** Absent on a deleted matter: the stages are a list, not buttons. */
+  onPick?: (stage: Stage, button: HTMLButtonElement) => void;
 }) {
   const [stop, setStop] = useState<string | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
@@ -249,11 +276,28 @@ function StageBar({
     if (stage) buttons.current.get(stage.id)?.focus();
   };
 
+  const stateOf = (i: number) => (at === -1 || i > at ? "ahead" : i === at ? "current" : "done");
+  if (!onPick) {
+    return (
+      <ol aria-label={label} className="scroll-quiet -m-1 flex gap-0.5 overflow-x-auto p-1">
+        {stages.map((s, i) => {
+          const state = stateOf(i);
+          return (
+            <li key={s.id} aria-current={state === "current" ? "step" : undefined} className={clsx(SEGMENT, STILL[state])}>
+              {state === "done" ? <Check aria-hidden /> : null}
+              {s.name}
+            </li>
+          );
+        })}
+      </ol>
+    );
+  }
+
   return (
     // Room around the path, so a focused stage's ring isn't cut off where the path scrolls.
     <div role="toolbar" aria-label={label} aria-busy={busy || undefined} className="scroll-quiet -m-1 flex gap-0.5 overflow-x-auto p-1 aria-busy:cursor-progress">
       {stages.map((s, i) => {
-        const state = at === -1 || i > at ? "ahead" : i === at ? "current" : "done";
+        const state = stateOf(i);
         return (
           <button
             key={s.id}
@@ -297,6 +341,7 @@ function RefusalNote({
   onDismiss: () => void;
 }) {
   const ago = (at: string | null, seen: string) => (at ? ` ${changedAgo(new Date(at), new Date(seen), timeZone)}` : "");
+  const missing = useOpenBlockers(blockers, what.reason === "not_ready" ? what.blockers : blockers);
   let tone: "warn" | "info" | "danger" = "info";
   let body: React.ReactNode;
   switch (what.reason) {
@@ -305,9 +350,9 @@ function RefusalNote({
       body = (
         <>
           <p className="font-medium text-ink">{matterName} can&apos;t open yet.</p>
-          {blockers.length ? (
+          {missing.length ? (
             <ul className="mt-1 flex flex-col gap-0.5">
-              {blockers.includes("conflicts") ? (
+              {missing.includes("conflicts") ? (
                 <li className="flex flex-wrap items-center gap-x-2 text-ink-2">
                   Conflicts aren&apos;t cleared.
                   <Button variant="link" size="sm" onClick={() => onGoTo("conflicts")}>
@@ -315,7 +360,7 @@ function RefusalNote({
                   </Button>
                 </li>
               ) : null}
-              {blockers.includes("engagement") ? (
+              {missing.includes("engagement") ? (
                 <li className="flex flex-wrap items-center gap-x-2 text-ink-2">
                   The engagement isn&apos;t signed.
                   <Button variant="link" size="sm" onClick={() => onGoTo("engagement")}>

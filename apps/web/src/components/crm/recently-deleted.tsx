@@ -10,7 +10,7 @@ import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, EmptyState, Skeleton, TBody, TD, TH, THead, Table } from "../ui";
 import { EmptyCell } from "./cells";
 import { useClientListHref } from "./list-memory";
-import { useRestore } from "./record-actions";
+import { recordHref, useRestore } from "./record-actions";
 
 /*
  * Recently deleted's list: name, type, who deleted it and when, when it's removed for good, and
@@ -18,7 +18,7 @@ import { useRestore } from "./record-actions";
  * On a phone the rows stack, so Restore is never scrolled out of reach.
  */
 
-const TYPE = { client: "Client", person: "Person" } as const;
+const TYPE = { client: "Client", person: "Person", matter: "Matter" } as const;
 
 /** "Clients / Recently deleted" in the top bar: back to the list as it was left. */
 export function DeletedCrumbs() {
@@ -92,7 +92,7 @@ export function RecentlyDeleted({ records, limited, now, timeZone }: { records: 
   // A deleted record still opens, read-only, with its banner and Restore.
   const name = (r: DeletedRecord) => (
     <Link
-      href={r.object === "client" ? `/clients/${r.id}` : `/clients/people/${r.id}`}
+      href={recordHref(r)}
       className="rounded-sm text-ink hover:text-cta-ink hover:underline hover:underline-offset-2"
     >
       {r.name}

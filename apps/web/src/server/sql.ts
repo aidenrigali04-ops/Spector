@@ -11,10 +11,11 @@ import { getViewer, type Viewer } from "./viewer";
 
 /**
  * The rows of `sql` as JSON values, the way the screens expect them: timestamps as ISO strings, nested objects
- * (json_build_object) as objects, numerics as numbers.
+ * (json_build_object) as objects, numerics as numbers. Also what an update or insert ... returning returns.
  */
 export async function rows<T>(q: Queryable, sql: string, params: unknown[] = []): Promise<T[]> {
-  const r = await q.query<{ j: T }>(`select to_json(r) as j from (${sql}) r`, params);
+  // A CTE, not a subquery: Postgres takes an update or insert ... returning there, never in FROM.
+  const r = await q.query<{ j: T }>(`with r as (${sql}) select to_json(r) as j from r`, params);
   return r.rows.map((x) => x.j);
 }
 

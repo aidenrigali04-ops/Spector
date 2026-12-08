@@ -2,12 +2,12 @@ import "server-only";
 import { asViewer, rows } from "@/server/sql";
 
 /*
- * Recently deleted, as HubSpot's restore list: the firm's clients and people deleted in the last 90
+ * Recently deleted, as HubSpot's restore list: the firm's clients, people and matters deleted in the last 90
  * days, newest first, read as the signed-in person. After 90 days a record is removed for good.
  */
 
 export interface DeletedRecord {
-  object: "client" | "person";
+  object: "client" | "person" | "matter";
   id: string;
   name: string;
   deletedAt: string;
@@ -31,7 +31,7 @@ export async function listDeleted(): Promise<DeletedRecord[]> {
   );
   // A view's columns all read as nullable; these never are.
   return data.flatMap((r) =>
-    r.id && r.deleted_at && r.purge_after && (r.object === "client" || r.object === "person")
+    r.id && r.deleted_at && r.purge_after && (r.object === "client" || r.object === "person" || r.object === "matter")
       ? [{ object: r.object, id: r.id, name: r.name ?? "", deletedAt: r.deleted_at, deletedByName: r.deleted_by_name, purgeAfter: r.purge_after }]
       : [],
   );

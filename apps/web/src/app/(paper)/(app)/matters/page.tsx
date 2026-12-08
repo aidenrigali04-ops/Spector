@@ -19,7 +19,7 @@ import { toSearchParams } from "@/lib/search-params";
 import { getBoard } from "@/server/crm/board";
 import type { Option } from "@/server/crm/clients";
 import { createMatterOptions, listMatters, matterFacets, mattersCount } from "@/server/crm/matters";
-import { getViewer } from "@/server/viewer";
+import { administers, getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "Matters" };
 
@@ -57,11 +57,17 @@ async function MatterTotal() {
 
 async function MattersIndex({ searchParams }: { searchParams: PageProps<"/matters">["searchParams"] }) {
   const query = parseMatterQuery(toSearchParams(await searchParams));
-  const [counts, facets] = await Promise.all([mattersCount(), matterFacets()]);
+  const [counts, facets, viewer] = await Promise.all([mattersCount(), matterFacets(), getViewer()]);
   return (
     <IndexStateProvider query={query}>
       <MatterViewTabs stalled={counts.stalled} />
-      <MatterToolbar leads={facets.leads} practices={facets.practices} pipelines={facets.pipelines} />
+      <MatterToolbar
+        leads={facets.leads}
+        practices={facets.practices}
+        pipelines={facets.pipelines}
+        canEditStages={administers(viewer.role)}
+        timeZone={viewer.firm.timezone}
+      />
       {/* Keyed apart, so switching layouts shows the other's shape at once rather than holding the old one. */}
       {query.layout === "board" ? (
         <Suspense key="board" fallback={<MatterBoardSkeleton />}>

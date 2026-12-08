@@ -23,6 +23,7 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
+    "db:seed": "pnpm --filter @spector/db seed",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

@@ -423,9 +423,9 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
 - The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
 - The command palette and several module screens still show sample data.
-- The shell's local seed (`packages/db/seed/seed.ts`) used supabase-js and was removed. Port it to the database package's postgres client.
+- The local seed is back (`pnpm db:seed`, 2026-12-07): Hale & Ortiz LLP on the local stack through `SpectorDb`, with accounts made by Supabase Auth's admin API. Docs seed rows are not in it yet. The shell's development sign-in shortcut (`SPECTOR_DEV_SIGN_IN_AS`) did not come over: on the stack every sign-in is a password, then an emailed code.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
-- The shell's Playwright specs (`apps/web/e2e`) rely on the removed seed and the shell's old sign-in. They are not in the gate and have not been run since the merge.
+- The shell's Playwright specs (`apps/web/e2e`) rely on the shell's development sign-in shortcut, which did not come over. They are not in the gate and have not been run since the merge.
 - Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (warmed up, best of five, under 1s locally and 2s on CI) and the web test "signs a seeded person in and goes home" (60s timeout).
 - Minor findings left from the migrations review (2026-12-07):
   - Some new foreign keys have no ON DELETE: a matter's lead and originating member, a client's responsible and originating member, and a task's assignee. Removing a member who is still in one of those places fails (23503), so the app needs a reassign step. `property_changes` and `audit_events` reference the firm without cascade, so a firm with history can't be deleted. That matches the applied audit design.
@@ -435,6 +435,16 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - A conflict check's audit line keeps the hits the searcher could see. Anyone who can read that client or matter later reads those hits, even ones on matters walled off from them. Store hit ids only, or filter hits on read.
   - The new `profiles.email` is readable by firm colleagues (applied `profiles_select_firm`).
   - A conflict search is marked by `spector.conflicts_search`, a setting any caller can set. A member who sets it can write a matter's search time and hits ("searched, nothing found") without running the search. They still can't clear the conflicts; only In review is theirs. Recording the search inside a security-definer step would close this.
+
+### From the Slice 3 review (parties, deleting a matter, stages; 2026-12-07)
+
+- Who may delete a matter: any member who can read it, as with clients and people (main's `*_update_readers` policies). Deleting is audited and can be undone for 90 days. If the firm wants it narrower (the lead, the team, or owners and admins), that is a policy on `deleted_at`.
+- A matter whose party is behind a wall the searcher isn't on can be searched only by someone who can see every party. Until they do, its search stays stale and it can't be cleared. When such a person searches, the hits they see are stored on the matter, as the migrations review above notes for every search.
+- Minor findings left:
+  - A stage save moves matters into the stage picked without checking what that stage requires (`move_matter` checks). Matters missing a required property should go to the first stage kept, as matters that can't open do.
+  - Renaming a party's person or client doesn't mark the matter's last search stale. A trigger on their name changes could.
+  - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
+  - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
 ## Not started
 

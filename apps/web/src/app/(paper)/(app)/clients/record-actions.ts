@@ -1,6 +1,8 @@
 "use server";
 
+import { yearDate } from "@spector/core";
 import { z } from "zod";
+import { RESTORE_DAYS } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { rows, tryAsViewer } from "@/server/sql";
 
@@ -12,7 +14,13 @@ import { rows, tryAsViewer } from "@/server/sql";
  */
 
 export type Done = { ok: true } | { ok: false; message: string };
-export type DeleteResult = { ok: true; name: string } | { ok: false; reason: "has_matters" | "is_party" | "failed"; count?: number };
+/**
+ * Refused: how many matters keep the record. A client whose matters are all deleted is kept by those,
+ * restorable until `deletedUntil` (the last of them, as the firm writes the day); unset when none still is.
+ */
+export type DeleteResult =
+  | { ok: true; name: string }
+  | { ok: false; reason: "has_matters" | "is_party" | "failed"; count?: number; deleted?: boolean; deletedUntil?: string };
 export type RestoreResult = { ok: true } | { ok: false; reason: "restore_expired" | "failed" };
 
 /** A record that can be followed: a client or person now; a matter once matters have records. */
@@ -21,7 +29,8 @@ export interface FollowTarget {
   id: string;
 }
 
-const Deletable = z.object({ object: z.enum(["client", "person"]), id: z.uuid() });
+const Deletable = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid() });
+const TABLE = { client: "clients", person: "people", matter: "matters" } as const;
 const Followable = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid() });
 
 const NOUN = { client: "client", person: "person", matter: "matter" } as const;
@@ -52,18 +61,18 @@ export async function setFollowing(target: FollowTarget, on: boolean): Promise<D
 }
 
 /**
- * Deletes a client or person, for 90 days. Refused, it says why and how many matters keep it, so
- * the page can say so ("It has 2 matters.").
+ * Deletes a client, person or matter, for 90 days. A client or person can be refused: it says why and
+ * how many matters keep it, so the page can say so ("It has 2 matters."). A matter never is.
  */
 export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   const parsed = Deletable.safeParse(target);
   if (!parsed.success) return { ok: false, reason: "failed" };
   const { object, id } = parsed.data;
   const { data: name, error: failure } = await tryAsViewer(async (q, viewer) => {
-    if (object === "client") {
+    if (object === "client" || object === "matter") {
       const r = await rows<{ name: string }>(
         q,
-        "update public.clients set deleted_at = now() where workspace_id = $1 and id = $2 and deleted_at is null returning name",
+        `update public.${TABLE[object]} set deleted_at = now() where workspace_id = $1 and id = $2 and deleted_at is null returning name`,
         [viewer.firm.id, id],
       );
       return r[0]?.name;
@@ -77,9 +86,9 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   });
 
   if (failure) {
-    if (failure.code === "P0001" && KEPT.has(failure.message)) {
+    if (failure.code === "P0001" && KEPT.has(failure.message) && object !== "matter") {
       const reason = failure.message as "has_matters" | "is_party";
-      return { ok: false, reason, count: await keptBy(reason, object, id) };
+      return { ok: false, reason, ...(await keptBy(reason, object, id)) };
     }
     console.error("[spector] Could not delete a record", failure);
     return { ok: false, reason: "failed" };
@@ -89,27 +98,46 @@ export async function deleteRecord(target: RecordRef): Promise<DeleteResult> {
   return { ok: true, name };
 }
 
-/** How many matters keep a record: the client's own, or those it's a party on. Undefined if unknown. */
-async function keptBy(reason: "has_matters" | "is_party", object: "client" | "person", id: string): Promise<number | undefined> {
-  const { data } = await tryAsViewer(async (q, viewer) => {
-    const r =
-      reason === "has_matters"
-        ? await q.query<{ n: number }>("select count(*)::int as n from public.matters where workspace_id = $1 and client_id = $2", [viewer.firm.id, id])
-        : await q.query<{ n: number }>(
-            `select count(distinct matter_id)::int as n from public.matter_parties where workspace_id = $1 and ${object === "client" ? "client_id" : "person_id"} = $2`,
-            [viewer.firm.id, id],
-          );
-    return r.rows[0]?.n ?? 0;
+type KeptBy = { count?: number; deleted?: boolean; deletedUntil?: string };
+
+/**
+ * How many matters keep a record: the client's own, or those it's a party on; nothing if unknown. A
+ * client's live matters are what its record lists; when it has none, its deleted ones keep it.
+ */
+async function keptBy(reason: "has_matters" | "is_party", object: "client" | "person", id: string): Promise<KeptBy> {
+  const { data } = await tryAsViewer(async (q, viewer): Promise<KeptBy> => {
+    if (reason === "is_party") {
+      const r = await q.query<{ n: number }>(
+        `select count(distinct matter_id)::int as n from public.matter_parties where workspace_id = $1 and ${object === "client" ? "client_id" : "person_id"} = $2`,
+        [viewer.firm.id, id],
+      );
+      const n = r.rows[0]?.n ?? 0;
+      return n ? { count: n } : {};
+    }
+    const matters = await rows<{ deleted_at: string | null }>(q, "select deleted_at from public.matters where workspace_id = $1 and client_id = $2", [
+      viewer.firm.id,
+      id,
+    ]);
+    if (!matters.length) return {};
+    const live = matters.filter((m) => m.deleted_at === null).length;
+    if (live) return { count: live };
+    const now = Date.now();
+    const restorable = matters.map((m) => Date.parse(m.deleted_at!) + RESTORE_DAYS * 86_400_000).filter((until) => until > now);
+    return {
+      count: matters.length,
+      deleted: true,
+      ...(restorable.length ? { deletedUntil: yearDate(new Date(Math.max(...restorable)), new Date(now), viewer.firm.timezone) } : {}),
+    };
   });
-  return data || undefined;
+  return data ?? {};
 }
 
-/** Brings back a deleted client or person, as they were. Done if it's already back. */
+/** Brings back a deleted client, person or matter, as it was. Done if it's already back. */
 export async function restoreRecord(target: RecordRef): Promise<RestoreResult> {
   const parsed = Deletable.safeParse(target);
   if (!parsed.success) return { ok: false, reason: "failed" };
   const { object, id } = parsed.data;
-  const table = object === "client" ? "clients" : "people";
+  const table = TABLE[object];
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     const restored = await q.query(`update public.${table} set deleted_at = null where workspace_id = $1 and id = $2 and deleted_at is not null`, [
       viewer.firm.id,

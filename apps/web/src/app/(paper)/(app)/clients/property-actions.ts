@@ -73,7 +73,7 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
     }
     // Clearing conflicts is the record of a search: there has to be one.
     if (code === "23514" && object === "matter" && property === "conflicts_status") {
-      return { ok: false, reason: "invalid", message: "Run a conflict search before clearing conflicts." };
+      return { ok: false, reason: "invalid", message: "Run a conflict search that includes every party before clearing conflicts." };
     }
     if (code && BAD_VALUE.has(code)) return { ok: false, reason: "invalid", message: "That value can't be saved. Check it and try again." };
     console.error("[spector] Could not save a property", error);

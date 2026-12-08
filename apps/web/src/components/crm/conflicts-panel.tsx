@@ -38,14 +38,29 @@ function byName(hits: MatterConflictHit[]): Group[] {
 
 const found = (n: number) => (n ? `${n} possible ${n === 1 ? "conflict" : "conflicts"}` : "no possible conflicts");
 
-export function ConflictsPanel({ matter, choices, timeZone }: { matter: MatterDetail; choices: PropertyChoices; timeZone: string }) {
+export function ConflictsPanel({
+  matter,
+  choices,
+  timeZone,
+  readOnly = false,
+}: {
+  matter: MatterDetail;
+  choices: PropertyChoices;
+  timeZone: string;
+  /** A deleted matter's: the search and the decision wait for it to be restored. */
+  readOnly?: boolean;
+}) {
   const announce = useAnnounce();
   const [, startTransition] = useTransition();
   const [doing, setDoing] = useState<"search" | ConflictsStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // The person's last search here couldn't see every party: someone on the matter's team runs the next.
+  const [partial, setPartial] = useState(false);
   const status = useRef<HTMLElement>(null);
   const def = propertyDef("matter", "conflicts_status");
   const searched = matter.conflictsCheckedAt !== null;
+  // A name joined the search after it ran: the next search comes before any clearing.
+  const stale = matter.conflictsStale;
   const current = matter.conflictsStatus;
 
   const search = () => {
@@ -60,7 +75,8 @@ export function ConflictsPanel({ matter, choices, timeZone }: { matter: MatterDe
         result = { ok: false, reason: "failed" };
       }
       setDoing(null);
-      if (result.ok) announce(`Search finished: ${found(result.hits)}`);
+      setPartial(result.ok && result.partial);
+      if (result.ok) announce(`Search finished: ${found(result.hits)}${result.partial ? ". It couldn't see every party" : ""}`);
       else setFailure(result.reason === "missing" ? GONE : "Couldn't run the conflict search. Try again.");
     });
   };
@@ -108,25 +124,35 @@ export function ConflictsPanel({ matter, choices, timeZone }: { matter: MatterDe
         </div>
       </dl>
 
+      {stale ? (
+        <p className="flex items-start gap-1.5 text-sm font-medium text-warn">
+          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {partial
+            ? "Your search couldn't see every party on this matter, so it doesn't cover them. Someone on the matter's team needs to run it before conflicts can be cleared."
+            : "Parties changed after the last search. Search again before clearing."}
+        </p>
+      ) : null}
       {searched ? <Results hits={matter.conflictsHits} /> : <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>}
 
       {/* The reviewer's call comes first, neither one favored; searching again is the quieter way. Each
           button keeps its place as the others come and go, so the one pressed keeps the keyboard. */}
-      <div data-conflicts-actions className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        {searched && (current === "in_review" || current === "conflict") ? (
-          <Button size="sm" loading={doing === "cleared"} onClick={() => decide("cleared")}>
-            Mark cleared
+      {readOnly ? null : (
+        <div data-conflicts-actions className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
+          {searched && !stale && (current === "in_review" || current === "conflict") ? (
+            <Button size="sm" loading={doing === "cleared"} onClick={() => decide("cleared")}>
+              Mark cleared
+            </Button>
+          ) : null}
+          {searched && (current === "in_review" || current === "cleared") ? (
+            <Button size="sm" loading={doing === "conflict"} onClick={() => decide("conflict")}>
+              Mark conflict
+            </Button>
+          ) : null}
+          <Button size="sm" variant={searched && !stale ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
+            {searched ? "Search again" : "Run conflict search"}
           </Button>
-        ) : null}
-        {searched && (current === "in_review" || current === "cleared") ? (
-          <Button size="sm" loading={doing === "conflict"} onClick={() => decide("conflict")}>
-            Mark conflict
-          </Button>
-        ) : null}
-        <Button size="sm" variant={searched ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
-          {searched ? "Search again" : "Run conflict search"}
-        </Button>
-      </div>
+        </div>
+      )}
       {failure ? (
         <p role="alert" className="text-xs text-danger">
           {failure}
