@@ -129,10 +129,17 @@ export async function runCiteCheck(
     const lookups = await stage((e) => stageLookUp(e, input.text, found, deps));
 
     let pending: PendingTreatment[] = [];
-    for (const batch of chunks(
-      citationWork(found, lookups, deps.maxCitations, treatmentCaseCap(deps)),
-      CHECK_BATCH_SIZE,
-    )) {
+    // Citations whose support is reviewed go first (in document order), so those reviews start together; the
+    // ones given a result without review (`supportPlan`) make no model call for it and follow.
+    const work = citationWork(found, lookups, deps.maxCitations, treatmentCaseCap(deps));
+    const unreviewed = (w: (typeof work)[number]) => {
+      const plan = deps.supportPlan?.(w.citation);
+      return plan !== undefined && "result" in plan;
+    };
+    const ordered = deps.supportPlan
+      ? [...work.filter((w) => !unreviewed(w)), ...work.filter(unreviewed)]
+      : work;
+    for (const batch of chunks(ordered, CHECK_BATCH_SIZE)) {
       const { pendingTreatment } = await stage((e) => stageCheckBatch(e, batch, deps, memo));
       pending.push(...pendingTreatment);
     }

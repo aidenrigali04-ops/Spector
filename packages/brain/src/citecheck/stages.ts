@@ -59,6 +59,14 @@ export interface CiteCheckDeps {
    * `RunStoppedError` (a call already in flight finishes). Absent: never stopped.
    */
   stopped?: () => boolean | Promise<boolean>;
+  /**
+   * How a citation's support is settled (absent, or undefined for a citation: reviewed for the claim the finder
+   * read). `{ proposition }`: reviewed for that claim instead. `{ result }`: not reviewed (no model call), that
+   * result given. An answer's check uses it for a mention of a case: reviewed for the claim its own words make,
+   * or, for one that only names the case, a neutral result. Asked more than once per citation (`runCiteCheck`
+   * checks the reviewed ones first), so it must give the same answer each time.
+   */
+  supportPlan?: (citation: FoundCitation) => { proposition: string } | { result: CheckResult } | undefined;
 }
 
 /**
@@ -624,10 +632,15 @@ async function checkCitation(
   };
   await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
+  const plan = deps.supportPlan?.(c);
   const [support, treatment] = await Promise.all([
-    guard("proposition_support", () =>
-      supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
-    ),
+    plan && "result" in plan
+      ? plan.result
+      : guard("proposition_support", () =>
+          supportCheck(plan ? { ...c, proposition: plan.proposition } : c, opinion, stoppableModel(deps), {
+            tiebreakAlways,
+          }),
+        ),
     // Over the cap: no CourtListener reading, never stored (a later run may read it in full).
     work.treatmentCap !== undefined
       ? runTreatment(rc, cite, deps, treatmentCapCopy(work.treatmentCap))
