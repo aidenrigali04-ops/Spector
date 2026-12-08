@@ -8,7 +8,7 @@ import { usePathname } from "next/navigation";
 import { Popover as RadixPopover } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
-import type { Notice } from "@/server/notifications";
+import type { Notice, NoticeKey } from "@/server/notifications";
 import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
 import { useViewerOrNull } from "../viewer";
 import { RAIL_ROW } from "./rail-row";
@@ -19,13 +19,15 @@ import { useShell } from "./shell-context";
  * with how many are unread, and a panel of mentions, assignments and changes to followed records. Each notice
  * is a link that reads itself as it opens. The count is fetched as the rail mounts, on each page, when the
  * window comes back, and every minute; the database decides what a person may see (walls included).
+ * A notice is named by its group's key, however many records one change touched.
  */
 
 type Tab = "unread" | "all";
 
 interface Page {
   notices: Notice[];
-  more: boolean;
+  /** The cursor for the page after this one, or null when there's no more. */
+  next: string | null;
   unread: number;
 }
 
@@ -34,6 +36,7 @@ const FRESH: RequestInit = { cache: "no-store", headers: { accept: "application/
 const DEFAULT_ZONE = "America/New_York";
 
 const countText = (n: number) => (n > 99 ? "99+" : String(n));
+const idOf = (k: NoticeKey) => `${k.kind}|${k.object ?? ""}|${k.actor ?? ""}|${k.at}`;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const RECORDS = { client: ["client", "clients"], person: ["person", "people"], matter: ["matter", "matters"] } as const;
 
@@ -96,53 +99,56 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
   const [older, setOlder] = useState(false);
   // Only the latest list asked for is shown: a slow answer for the other tab can't land on this one.
   const asked = useRef(0);
-
-  // As the rail mounts and on each page (a count asked for on the page before can't land after it), when the window
-  // comes back, and every minute.
-  useEffect(() => {
-    let current = true;
+  // Every change to the count takes the next number, and a count from the server lands only while its number is
+  // the latest: one asked for before a notice was read, or on the page before, can't put back what was.
+  const countSeq = useRef(0);
+  const changeCount = useCallback((to: (u: number) => number) => {
+    countSeq.current += 1;
+    setUnread(to);
+  }, []);
+  const fetchCount = useCallback(() => {
+    const mine = ++countSeq.current;
     void unreadNow().then((n) => {
-      if (current && n !== null) setUnread(n);
+      if (n !== null && mine === countSeq.current) setUnread(n);
     });
-    return () => {
-      current = false;
-    };
-  }, [pathname]);
+  }, []);
+
+  // As the rail mounts and on each page, when the window comes back, and every minute.
   useEffect(() => {
-    const again = () =>
-      void unreadNow().then((n) => {
-        if (n !== null) setUnread(n);
-      });
-    window.addEventListener("focus", again);
-    const timer = window.setInterval(again, MINUTE);
+    fetchCount();
+  }, [pathname, fetchCount]);
+  useEffect(() => {
+    window.addEventListener("focus", fetchCount);
+    const timer = window.setInterval(fetchCount, MINUTE);
     return () => {
-      window.removeEventListener("focus", again);
+      window.removeEventListener("focus", fetchCount);
       window.clearInterval(timer);
     };
-  }, []);
+  }, [fetchCount]);
 
   const load = useCallback(async (which: Tab) => {
     const mine = ++asked.current;
+    const count = ++countSeq.current;
     setFailed(false);
     setPage(null);
     try {
       const got = await read<Page>(`/api/notifications?tab=${which}`);
       if (mine !== asked.current) return;
       setPage(got);
-      setUnread(got.unread);
+      if (count === countSeq.current) setUnread(got.unread);
     } catch {
       if (mine === asked.current) setFailed(true);
     }
   }, []);
 
   const showOlder = async () => {
-    const last = page?.notices.at(-1);
-    if (!page || !last || older) return;
+    const cursor = page?.next;
+    if (!cursor || older) return;
     const mine = asked.current;
     setOlder(true);
     try {
-      const got = await read<Page>(`/api/notifications?tab=${tab}&before=${encodeURIComponent(last.at)}`);
-      if (mine === asked.current) setPage((p) => (p ? { notices: [...p.notices, ...got.notices], more: got.more, unread: got.unread } : p));
+      const got = await read<Page>(`/api/notifications?tab=${tab}&cursor=${encodeURIComponent(cursor)}`);
+      if (mine === asked.current) setPage((p) => (p ? { notices: [...p.notices, ...got.notices], next: got.next, unread: got.unread } : p));
     } catch {
       notify("Couldn't load older notifications. Try again.");
     } finally {
@@ -162,12 +168,13 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
   /** Marks one notice read or unread at once, and puts it back, saying so, if the database didn't take it. */
   const setRead = async (n: Notice, readNow: boolean) => {
     if (n.read === readNow) return;
+    const id = idOf(n.key);
     const flip = (to: boolean) => {
-      setPage((p) => (p ? { ...p, notices: p.notices.map((x) => (x.ids[0] === n.ids[0] ? { ...x, read: to } : x)) } : p));
-      setUnread((u) => Math.max(0, u + (to ? -1 : 1)));
+      setPage((p) => (p ? { ...p, notices: p.notices.map((x) => (idOf(x.key) === id ? { ...x, read: to } : x)) } : p));
+      changeCount((u) => Math.max(0, u + (to ? -1 : 1)));
     };
     flip(readNow);
-    const done = await (readNow ? markRead(n.ids) : markUnread(n.ids)).catch(() => ({ ok: false }));
+    const done = await (readNow ? markRead(n.key) : markUnread(n.key)).catch(() => ({ ok: false }));
     if (!done.ok) {
       flip(!readNow);
       notify(readNow ? "Couldn't mark it read. Try again." : "Couldn't mark it unread. Try again.");
@@ -175,19 +182,20 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
   };
 
   const readAll = async () => {
-    const shown = page?.notices ?? [];
-    const newest = shown[0];
-    if (!newest) return;
+    if (!page) return;
     const before = page;
-    const fresh = shown.filter((n) => !n.read).length;
-    // Read up to the newest notice shown: one that arrives meanwhile stays unread.
-    setPage((p) => (p ? { ...p, notices: tab === "unread" ? [] : p.notices.map((n) => ({ ...n, read: true })), more: tab === "unread" ? false : p.more } : p));
-    setUnread((u) => Math.max(0, u - fresh));
-    const done = await markAllRead({ through: newest.at }).catch(() => ({ ok: false }));
+    const shown = page.notices.filter((n) => !n.read);
+    // The notices shown and the pages after them: one that arrives meanwhile stays unread.
+    setPage((p) => (p ? { ...p, notices: tab === "unread" ? [] : p.notices.map((n) => ({ ...n, read: true })), next: tab === "unread" ? null : p.next } : p));
+    changeCount((u) => Math.max(0, u - shown.length));
+    const done = await markAllRead({ shown: shown.map((n) => n.key), after: before.next }).catch(() => ({ ok: false }));
     if (!done.ok) {
       setPage(before);
-      setUnread((u) => u + fresh);
+      changeCount((u) => u + shown.length);
       notify("Couldn't mark them read. Try again.");
+    } else if (before.next) {
+      // The pages not loaded had unread ones too: the server knows how many are left.
+      fetchCount();
     }
   };
 
@@ -250,7 +258,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
         >
           <header className="flex items-center gap-2 px-3 pt-3 pb-2">
             <h2 className="flex-1 text-sm font-semibold text-ink">Notifications</h2>
-            <Button variant="ghost" size="xs" onClick={readAll} disabled={!notices.some((n) => !n.read)}>
+            <Button variant="ghost" size="xs" onClick={readAll} disabled={!page || !unread}>
               Mark all as read
             </Button>
             <Tip label="Notification settings">
@@ -299,7 +307,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
             ) : notices.length ? (
               <ul ref={list} onKeyDown={move} className="flex flex-col py-1">
                 {notices.map((n) => (
-                  <li key={n.ids[0]} className="group/notice relative">
+                  <li key={idOf(n.key)} className="group/notice relative">
                     <Link
                       href={n.href}
                       data-notice
@@ -334,7 +342,7 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
                     </div>
                   </li>
                 ))}
-                {page.more ? (
+                {page.next ? (
                   <li className="px-3 py-2">
                     <Button variant="ghost" size="sm" className="w-full" onClick={() => void showOlder()} disabled={older}>
                       {older ? "Loading…" : "Show older"}

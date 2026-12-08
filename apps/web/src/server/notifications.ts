@@ -1,19 +1,29 @@
 import "server-only";
+import type { Queryable } from "@spector/db";
+import { z } from "zod";
 import { firmMembers } from "@/server/crm/members";
 import { asViewer, rows } from "@/server/sql";
 
 /*
  * The signed-in person's notices in this firm, as the rail's Notifications shows them (Slice 7, Task 41).
  * Row-level security keeps each to its recipient and to records they can still see. The rows one change
- * made (same kind, same person, same moment: a bulk change) read as one notice.
+ * made (same kind, same person, same moment: a bulk change) read as one notice, its group; tasks group
+ * whatever records they're on, so one change that hands out tasks is one notice.
  */
 
 export type NoticeKind = "mention" | "assigned" | "team" | "task" | "activity" | "stage";
 export type NoticeObject = "client" | "person" | "matter";
 
+/** A notice's group: what marking it and paging past it name, instead of every row it stands for. */
+export interface NoticeKey {
+  kind: NoticeKind;
+  object: NoticeObject | null;
+  actor: string | null;
+  at: string;
+}
+
 export interface Notice {
-  /** The rows it stands for: one, or each one a bulk change made. Marking it marks them all. */
-  ids: string[];
+  key: NoticeKey;
   kind: NoticeKind;
   /** How many records it's about: more than one for a bulk change. */
   count: number;
@@ -28,7 +38,7 @@ export interface Notice {
   task: { title: string } | null;
   /** The stage a followed matter moved to, as it was named then. */
   stage: string | null;
-  /** When it happened, exactly: the cursor for older ones, and how far Mark all as read reaches. */
+  /** When it happened, exactly. */
   at: string;
   read: boolean;
   href: string;
@@ -36,10 +46,56 @@ export interface Notice {
 
 /** Notices a panel shows at once; older ones come a page at a time. */
 export const NOTICE_PAGE = 30;
+/** How far back the panel and its count look. Older notices are left for the retention job (OPEN-ITEMS). */
+const WINDOW = "interval '90 days'";
 const EXCERPT = 140;
 
+export const NoticeKeySchema = z.object({
+  kind: z.enum(["mention", "assigned", "team", "task", "activity", "stage"]),
+  object: z.enum(["client", "person", "matter"]).nullable(),
+  actor: z.uuid().nullable(),
+  at: z.iso.datetime({ offset: true }),
+});
+
+/** The cursor for the page after a notice, as the route hands it out. */
+export function cursorOf(key: NoticeKey): string {
+  return Buffer.from(JSON.stringify(key)).toString("base64url");
+}
+
+/** The notice a cursor names, or null when it isn't one of ours. */
+export function keyOfCursor(cursor: string): NoticeKey | null {
+  try {
+    const parsed = NoticeKeySchema.safeParse(JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/*
+ * The group a row belongs to, and the panel's order: newest first, then by kind, record kind and person, so
+ * that groups made at one moment have an order too. Every row of a group shares these, so a row comes after a
+ * group exactly when its group does.
+ */
+const GROUP_OBJECT = "(case when n.kind = 'task' then null else n.object end)";
+const ORDER = `n.created_at desc, n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, '')`;
+
+/** Rows in the window, of groups after the one whose key is at $p…$p+3 (all four null: from the start). */
+function afterSql(p: number): string {
+  return `n.created_at > now() - ${WINDOW} and ($${p}::timestamptz is null or n.created_at < $${p}::timestamptz
+    or (n.created_at = $${p}::timestamptz and (n.kind, coalesce(${GROUP_OBJECT}, ''), coalesce(n.actor_id::text, ''))
+      > ($${p + 1}::text, coalesce($${p + 2}::text, ''), coalesce($${p + 3}::text, ''))))`;
+}
+const afterParams = (key: NoticeKey | null) => [key?.at ?? null, key?.kind ?? null, key?.object ?? null, key?.actor ?? null];
+
+/** Rows of a group named at $p…$p+3. */
+function groupSql(p: number): string {
+  return `n.kind = $${p}::text and ${GROUP_OBJECT} is not distinct from $${p + 1}::text
+    and n.actor_id is not distinct from $${p + 2}::uuid and n.created_at = $${p + 3}::timestamptz`;
+}
+const groupParams = (key: NoticeKey) => [key.kind, key.object, key.actor, key.at];
+
 type Row = {
-  ids: string[];
   kind: NoticeKind;
   object: NoticeObject | null;
   record_id: string | null;
@@ -57,10 +113,16 @@ type Row = {
 
 const RECORD_PATH: Record<NoticeObject, string> = { client: "/clients", person: "/clients/people", matter: "/matters" };
 
-/** Where a notice goes: its record; My tasks for a task; the person's own list for a bulk change. */
+/**
+ * Where a notice goes: its record; My tasks for a task. A bulk change opens the list: the person's own when
+ * it gave them the records, the plain one otherwise (until there's a list of the records you follow).
+ */
 function hrefOf(r: Row): string {
   if (r.kind === "task") return "/clients/tasks";
-  if (r.count > 1) return r.object === "client" ? "/clients?view=mine" : r.object === "matter" ? "/matters?view=mine" : "/clients";
+  if (r.count > 1) {
+    if (!r.object) return "/clients";
+    return r.kind === "assigned" && r.object !== "person" ? `${RECORD_PATH[r.object]}?view=mine` : RECORD_PATH[r.object];
+  }
   return r.object && r.record_id ? `${RECORD_PATH[r.object]}/${r.record_id}` : "/clients";
 }
 
@@ -70,18 +132,14 @@ function excerptOf(body: string | null, title: string | null): string {
   return line.length > EXCERPT ? `${line.slice(0, EXCERPT - 1).trimEnd()}…` : line;
 }
 
-/**
- * A page of notices, newest first: all of them, or those with something unread. `before` is the last
- * one's `at`, for the page after.
- */
-export async function inbox({ unread, before = null, limit = NOTICE_PAGE }: { unread: boolean; before?: string | null; limit?: number }): Promise<Notice[]> {
+/** A page of notices, newest first: all of them, or those with something unread; `after` a notice, for the page after it. */
+export async function inbox({ unread, after = null, limit = NOTICE_PAGE }: { unread: boolean; after?: NoticeKey | null; limit?: number }): Promise<Notice[]> {
   const [found, members] = await Promise.all([
     asViewer((q, viewer) =>
       rows<Row>(
         q,
         `with g as (
-           select n.kind, n.object, n.actor_id, n.created_at,
-             array_agg(n.id order by n.id) as ids,
+           select n.kind, ${GROUP_OBJECT} as object, n.actor_id, n.created_at,
              count(*)::int as count,
              bool_and(n.read_at is not null) as read,
              (array_agg(n.record_id))[1] as record_id,
@@ -89,13 +147,13 @@ export async function inbox({ unread, before = null, limit = NOTICE_PAGE }: { un
              (array_agg(n.task_id))[1] as task_id,
              (array_agg(n.detail))[1] as detail
            from public.notifications n
-           where n.workspace_id = $1 and ($2::timestamptz is null or n.created_at < $2::timestamptz)
-           group by n.kind, n.object, n.actor_id, n.created_at
-           having not $3::boolean or bool_or(n.read_at is null)
-           order by n.created_at desc, n.kind
-           limit $4
+           where n.workspace_id = $1 and ${afterSql(4)}
+           group by n.kind, ${GROUP_OBJECT}, n.actor_id, n.created_at
+           having not $2::boolean or bool_or(n.read_at is null)
+           order by ${ORDER}
+           limit $3
          )
-         select g.ids, g.kind, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
+         select g.kind, g.object, g.record_id, g.actor_id, to_jsonb(g.created_at) #>> '{}' as at, g.count, g.read, g.detail,
            case when g.count = 1 then coalesce(c.name, nullif(btrim(concat_ws(' ', p.first_name, p.last_name)), ''), m.name) end as record_name,
            a.kind::text as activity_kind, a.title as activity_title, a.body, t.title as task_title
          from g
@@ -104,15 +162,15 @@ export async function inbox({ unread, before = null, limit = NOTICE_PAGE }: { un
          left join public.matters m on g.object = 'matter' and m.id = g.record_id
          left join public.activities a on a.id = g.activity_id
          left join public.tasks t on t.id = g.task_id
-         order by g.created_at desc, g.kind`,
-        [viewer.firm.id, before, unread, limit],
+         order by g.created_at desc, g.kind, coalesce(g.object, ''), coalesce(g.actor_id::text, '')`,
+        [viewer.firm.id, unread, limit, ...afterParams(after)],
       ),
     ),
     firmMembers(),
   ]);
   const nameOf = new Map(members.map((m) => [m.id, m.name]));
   return found.map((r) => ({
-    ids: r.ids,
+    key: { kind: r.kind, object: r.object, actor: r.actor_id, at: r.at },
     kind: r.kind,
     count: r.count,
     object: r.object,
@@ -134,12 +192,40 @@ export async function unreadCount(): Promise<number> {
     const [found] = await rows<{ n: number }>(
       q,
       `select count(*)::int as n from (
-         select 1 from public.notifications where workspace_id = $1 and read_at is null group by kind, object, actor_id, created_at
+         select 1 from public.notifications n
+         where n.workspace_id = $1 and n.read_at is null and n.created_at > now() - ${WINDOW}
+         group by n.kind, ${GROUP_OBJECT}, n.actor_id, n.created_at
        ) g`,
       [viewer.firm.id],
     );
     return found?.n ?? 0;
   });
+}
+
+/** Marks every row of one notice read or unread. Row-level security keeps it to the person's own. */
+export function markNotice(q: Queryable, firm: string, key: NoticeKey, read: boolean) {
+  return q.query(
+    `update public.notifications n set read_at = ${read ? "now()" : "null"}
+     where n.workspace_id = $1 and n.read_at is ${read ? "null" : "not null"} and ${groupSql(2)}`,
+    [firm, ...groupParams(key)],
+  );
+}
+
+/**
+ * Mark all as read: the notices the person was shown, and every one in the pages after them (`after`, the last
+ * one shown, when there were more). One that arrived since, newer than the last shown, stays unread.
+ */
+export function markAllNotices(q: Queryable, firm: string, shown: NoticeKey[], after: NoticeKey | null) {
+  return q.query(
+    `update public.notifications n set read_at = now()
+     where n.workspace_id = $1 and n.read_at is null
+       and (exists (
+              select 1 from jsonb_to_recordset($2::jsonb) as k(kind text, object text, actor uuid, at timestamptz)
+              where n.kind = k.kind and ${GROUP_OBJECT} is not distinct from k.object
+                and n.actor_id is not distinct from k.actor and n.created_at = k.at)
+            or ($3::timestamptz is not null and ${afterSql(3)}))`,
+    [firm, JSON.stringify(shown), ...afterParams(after)],
+  );
 }
 
 export interface NotificationPreferences {

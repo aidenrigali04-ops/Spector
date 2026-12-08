@@ -1,47 +1,48 @@
 "use server";
 
 import { z } from "zod";
-import { asViewer } from "@/server/sql";
+import { keyOfCursor, markAllNotices, markNotice, NoticeKeySchema, type NoticeKey } from "@/server/notifications";
+import { tryAsViewer } from "@/server/sql";
 
 /*
- * Marking the rail's notices read or unread (Slice 7, Task 41). Row-level security lets a person change
- * only their own, and only `read_at`.
+ * Marking the rail's notices read or unread (Slice 7, Task 41). A notice is named by its group's key, so one
+ * that stands for a bulk change of thousands of records is as small to mark as one. Row-level security lets a
+ * person change only their own, and only `read_at`. A session that has run out goes to sign-in.
  */
 
 export type NoticeMarked = { ok: boolean };
 
-const Ids = z.array(z.uuid()).min(1).max(1_000);
-const Through = z.object({ through: z.iso.datetime({ offset: true }) });
+/** At most the notices of 33 pages: more than anyone opens before marking them all. */
+const MarkAll = z.object({ shown: z.array(NoticeKeySchema).max(1_000), after: z.string().max(400).nullable() });
 
-async function mark(sql: string, params: unknown[]): Promise<NoticeMarked> {
-  try {
-    await asViewer((q, viewer) => q.query(sql, [viewer.firm.id, ...params]));
-    return { ok: true };
-  } catch (err) {
-    console.error("[spector] Could not mark notifications", err);
-    return { ok: false };
-  }
+async function mark(run: Parameters<typeof tryAsViewer>[0]): Promise<NoticeMarked> {
+  const { error } = await tryAsViewer(run);
+  if (error) console.error("[spector] Could not mark notifications", error);
+  return { ok: !error };
 }
 
 /** Reads a notice: every row it stands for. */
-export async function markRead(ids: string[]): Promise<NoticeMarked> {
-  const parsed = Ids.safeParse(ids);
+export async function markRead(key: NoticeKey): Promise<NoticeMarked> {
+  const parsed = NoticeKeySchema.safeParse(key);
   if (!parsed.success) return { ok: false };
-  return mark("update public.notifications set read_at = now() where workspace_id = $1 and id = any($2::uuid[]) and read_at is null", [parsed.data]);
+  return mark((q, viewer) => markNotice(q, viewer.firm.id, parsed.data, true));
 }
 
 /** Puts a notice back among the unread. */
-export async function markUnread(ids: string[]): Promise<NoticeMarked> {
-  const parsed = Ids.safeParse(ids);
+export async function markUnread(key: NoticeKey): Promise<NoticeMarked> {
+  const parsed = NoticeKeySchema.safeParse(key);
   if (!parsed.success) return { ok: false };
-  return mark("update public.notifications set read_at = null where workspace_id = $1 and id = any($2::uuid[]) and read_at is not null", [parsed.data]);
+  return mark((q, viewer) => markNotice(q, viewer.firm.id, parsed.data, false));
 }
 
-/** Reads everything up to the newest notice the person was shown; one that arrived since stays unread. */
-export async function markAllRead(input: { through: string }): Promise<NoticeMarked> {
-  const parsed = Through.safeParse(input);
+/**
+ * Reads the notices the person was shown and, when there were more, every one after them (`after`, the cursor
+ * the panel was given for its next page). One that arrived since, newer than those, stays unread.
+ */
+export async function markAllRead(input: { shown: NoticeKey[]; after: string | null }): Promise<NoticeMarked> {
+  const parsed = MarkAll.safeParse(input);
   if (!parsed.success) return { ok: false };
-  return mark("update public.notifications set read_at = now() where workspace_id = $1 and read_at is null and created_at <= $2::timestamptz", [
-    parsed.data.through,
-  ]);
+  const after = parsed.data.after === null ? null : keyOfCursor(parsed.data.after);
+  if (parsed.data.after !== null && !after) return { ok: false };
+  return mark((q, viewer) => markAllNotices(q, viewer.firm.id, parsed.data.shown, after));
 }

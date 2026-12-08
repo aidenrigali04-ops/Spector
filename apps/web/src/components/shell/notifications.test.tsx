@@ -27,23 +27,26 @@ vi.mock("next/link", () => ({
 
 const { NotificationsRow } = await import("./notifications");
 
-const notice = (n: Partial<Notice> & Pick<Notice, "ids" | "kind">): Notice => ({
-  count: 1,
-  object: "matter",
-  recordId: "m1",
-  recordName: "Bellhaven contract dispute",
-  actorName: "Sam Reyes",
-  activity: null,
-  task: null,
-  stage: null,
-  at: "2026-12-08T14:55:00.123456+00:00",
-  read: false,
-  href: "/matters/m1",
-  ...n,
-});
-const MENTION = notice({ ids: ["n1"], kind: "mention", activity: { kind: "note", excerpt: "@Dana Okafor can you review the draft before Friday?" } });
+const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "kind"> & { actor: string }): Notice => {
+  const shown = {
+    count: 1,
+    object: "matter" as const,
+    recordId: "m1",
+    recordName: "Bellhaven contract dispute",
+    actorName: "Sam Reyes",
+    activity: null,
+    task: null,
+    stage: null,
+    at: "2026-12-08T14:55:00.123456+00:00",
+    read: false,
+    href: "/matters/m1",
+    ...n,
+  };
+  return { ...shown, key: { kind: shown.kind, object: shown.object, actor, at: shown.at } };
+};
+const MENTION = notice({ actor: "u-sam", kind: "mention", activity: { kind: "note", excerpt: "@Dana Okafor can you review the draft before Friday?" } });
 const BULK = notice({
-  ids: ["n2", "n3"],
+  actor: "u-dana",
   kind: "assigned",
   count: 2,
   object: "client",
@@ -54,7 +57,7 @@ const BULK = notice({
   href: "/clients?view=mine",
 });
 const STAGE = notice({
-  ids: ["n4"],
+  actor: "u-priya",
   kind: "stage",
   recordId: "m2",
   recordName: "Bellhaven lease renewal",
@@ -65,13 +68,24 @@ const STAGE = notice({
   href: "/matters/m2",
 });
 
-/** What the route answers, by address. */
+/** What the route answers, by address. A count asked for while `holdCount` is set waits until `release`. */
 let unread = 2;
+let next: string | null = null;
+let holdCount = false;
+let release: (() => void) | null = null;
 const fetchMock = vi.fn(async (url: string) => {
-  const tab = new URL(url, "http://localhost").searchParams.get("tab");
-  const body =
-    tab === "unread" ? { notices: [MENTION, BULK], more: false, unread } : tab === "all" ? { notices: [MENTION, BULK, STAGE], more: false, unread } : { unread };
-  return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  const params = new URL(url, "http://localhost").searchParams;
+  const tab = params.get("tab");
+  const body = params.get("cursor")
+    ? { notices: [STAGE], next: null, unread }
+    : tab === "unread"
+      ? { notices: [MENTION, BULK], next, unread }
+      : tab === "all"
+        ? { notices: [MENTION, BULK, STAGE], next, unread }
+        : { unread };
+  const response = new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  if (tab === null && holdCount) return new Promise<Response>((done) => (release = () => done(response)));
+  return response;
 });
 
 beforeAll(() => {
@@ -90,6 +104,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
   unread = 2;
+  next = null;
+  holdCount = false;
+  release = null;
   vi.stubGlobal("fetch", fetchMock);
   actions.markRead.mockResolvedValue({ ok: true });
   actions.markAllRead.mockResolvedValue({ ok: true });
@@ -166,8 +183,33 @@ describe("Notifications in the rail", () => {
     await render();
     await click(row());
     await click(items()[1]!);
-    expect(actions.markRead).toHaveBeenCalledWith(["n2", "n3"]);
+    expect(actions.markRead).toHaveBeenCalledWith(BULK.key);
     expect(row().getAttribute("aria-label")).toBe("Notifications, 1 unread");
+  });
+
+  it("a count asked for before a notice was read can't put the old number back", async () => {
+    await render();
+    await click(row());
+    holdCount = true;
+    act(() => window.dispatchEvent(new Event("focus")));
+    await settle();
+    holdCount = false;
+    await click(items()[0]!);
+    expect(row().getAttribute("aria-label")).toBe("Notifications, 1 unread");
+    // The count the server gave before the read lands now: it's older than what the rail knows.
+    await act(async () => release!());
+    await settle();
+    expect(row().getAttribute("aria-label")).toBe("Notifications, 1 unread");
+  });
+
+  it("Show older asks for the page after the last one shown", async () => {
+    next = "c1";
+    await render();
+    await click(row());
+    await click(byText("Show older"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/notifications?tab=unread&cursor=c1", expect.anything());
+    expect(items()).toHaveLength(3);
+    expect(document.body.textContent).not.toContain("Show older");
   });
 
   it("puts a notice back and says so when it couldn't be marked read", async () => {
@@ -179,11 +221,14 @@ describe("Notifications in the rail", () => {
     expect(row().getAttribute("aria-label")).toBe("Notifications, 2 unread");
   });
 
-  it("Mark all as read reads up to the newest notice shown", async () => {
+  it("Mark all as read reads the notices shown and the pages after them", async () => {
+    next = "c1";
     await render();
     await click(row());
+    // What the server counts once they're read: the rail asks again, since older pages had unread ones too.
+    unread = 0;
     await click(byText("Mark all as read"));
-    expect(actions.markAllRead).toHaveBeenCalledWith({ through: MENTION.at });
+    expect(actions.markAllRead).toHaveBeenCalledWith({ shown: [MENTION.key, BULK.key], after: "c1" });
     expect(items()).toEqual([]);
     expect(panel()!.textContent).toContain("You're all caught up.");
     expect(row().getAttribute("aria-label")).toBe("Notifications");

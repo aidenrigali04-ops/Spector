@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Notice } from "./notifications";
 
 /**
  * Notifications as the rail reads and marks them: against a local Postgres on disk with the seeded firm
@@ -13,15 +14,23 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 let db: SpectorDb | null = null;
 const { dana, sam, priya } = SEED.people;
 let me: string = dana;
+/** A session that has run out: the viewer sends the person to sign in, as requireMember does. */
+let signedOut = false;
 
 vi.mock("next/cache", () => ({ refresh: () => {} }));
 vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
-vi.mock("@/server/viewer", () => ({
-  administers: (role: string) => role === "owner" || role === "admin",
-  getViewer: async () => ({ id: me, role: me === dana ? "owner" : "attorney", firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" } }),
-}));
+vi.mock("@/server/viewer", async () => {
+  const { redirect } = await import("next/navigation");
+  return {
+    administers: (role: string) => role === "owner" || role === "admin",
+    getViewer: async () => {
+      if (signedOut) redirect("/sign-in");
+      return { id: me, role: me === dana ? "owner" : "attorney", firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" } };
+    },
+  };
+});
 
-const { inbox, notificationPreferences, unreadCount } = await import("./notifications");
+const { cursorOf, inbox, notificationPreferences, unreadCount } = await import("./notifications");
 const actions = await import("@/app/(paper)/(app)/notification-actions");
 const preferences = await import("@/app/(paper)/(app)/settings/notifications/actions");
 const { GET } = await import("@/app/api/notifications/route");
@@ -30,6 +39,8 @@ const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", imp
 const { bellhaven, ridgeway } = SEED.clients;
 const { contractDispute, ridgewayAcquisition } = SEED.matters;
 let dir: string;
+
+const route = (query: string, headers: Record<string, string> = {}) => GET(new Request(`http://localhost/api/notifications${query}`, { headers }));
 
 /** A note someone logs, as they would from the record. */
 const note = (by: string, on: { client?: string; matter?: string }, body: string, mentions: string[]) =>
@@ -58,6 +69,7 @@ beforeAll(async () => {
 }, 60_000);
 
 beforeEach(async () => {
+  signedOut = false;
   await db!.asServer((q) => q.query("delete from public.notifications"));
 });
 
@@ -84,58 +96,163 @@ describe("notifications", () => {
       read: false,
     });
 
-    await expect(actions.markRead(notice!.ids)).resolves.toEqual({ ok: true });
+    await expect(actions.markRead(notice!.key)).resolves.toEqual({ ok: true });
     expect(await unreadCount()).toBe(0);
     expect(await inbox({ unread: true })).toEqual([]);
     expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "mention", read: true })]);
 
-    await expect(actions.markUnread(notice!.ids)).resolves.toEqual({ ok: true });
+    await expect(actions.markUnread(notice!.key)).resolves.toEqual({ ok: true });
     expect(await unreadCount()).toBe(1);
     // Sam's own note tells Sam nothing.
     expect(await as(sam, () => inbox({ unread: false }))).toEqual([]);
   });
 
-  it("a bulk assignment reads as one notice, and reading it reads them all", async () => {
+  it("a bulk assignment of 3 clients reads as one notice, and reading it reads them all", async () => {
+    const calloway = await db!.asServer(async (q) =>
+      (
+        await q.query<{ id: string }>(
+          "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Calloway Freight Co', 'client', $2) returning id",
+          [SEED.firmId, dana],
+        )
+      ).rows[0]!.id,
+    );
     await db!.asMember(dana, (q) =>
-      q.query("select public.bulk_update('client', $1::uuid[], 'responsible_id', to_jsonb($2::text))", [[bellhaven, ridgeway], sam]),
+      q.query("select public.bulk_update('client', $1::uuid[], 'responsible_id', to_jsonb($2::text))", [[bellhaven, ridgeway, calloway], sam]),
     );
     const got = await as(sam, async () => ({ unread: await unreadCount(), notices: await inbox({ unread: false }) }));
     expect(got.unread).toBe(1);
     expect(got.notices).toEqual([
-      expect.objectContaining({ kind: "assigned", count: 2, object: "client", recordName: null, actorName: "Dana Okafor", href: "/clients?view=mine" }),
+      expect.objectContaining({ kind: "assigned", count: 3, object: "client", recordName: null, actorName: "Dana Okafor", href: "/clients?view=mine" }),
     ]);
-    expect(got.notices[0]!.ids).toHaveLength(2);
-    await as(sam, () => actions.markRead(got.notices[0]!.ids));
+    // A notice carries its group's key, not the id of every row it stands for.
+    expect(got.notices[0]).not.toHaveProperty("ids");
+    await as(sam, () => actions.markRead(got.notices[0]!.key));
     expect(await as(sam, unreadCount)).toBe(0);
+    await db!.asServer((q) => q.query("delete from public.clients where id = $1", [calloway]));
+  });
+
+  it("one change that gives someone two tasks is one notice, whatever records they're on", async () => {
+    await db!.asMember(sam, async (q) => {
+      await q.query("insert into public.tasks (workspace_id, title, assignee_id, matter_id) values ($1, 'Draft the answer', $2, $3)", [SEED.firmId, dana, contractDispute]);
+      await q.query("insert into public.tasks (workspace_id, title, assignee_id) values ($1, 'Renew the bar card', $2)", [SEED.firmId, dana]);
+    });
+    expect(await unreadCount()).toBe(1);
+    expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "task", count: 2, object: null, href: "/clients/tasks" })]);
+  });
+
+  it("Show older carries on from the last notice shown, even when the next was made at the same moment", async () => {
+    // One change, two kinds: a mention and a task, made at one moment.
+    await db!.asMember(sam, async (q) => {
+      await q.query("insert into public.activities (workspace_id, kind, client_id, body, mentions) values ($1, 'note', $2, '@Dana Okafor see the task.', $3::uuid[])", [
+        SEED.firmId,
+        bellhaven,
+        [dana],
+      ]);
+      await q.query("insert into public.tasks (workspace_id, title, assignee_id) values ($1, 'Renew the bar card', $2)", [SEED.firmId, dana]);
+    });
+    const first = await inbox({ unread: false, limit: 1 });
+    const second = await inbox({ unread: false, after: first[0]!.key, limit: 1 });
+    const third = await inbox({ unread: false, after: second[0]!.key, limit: 1 });
+    expect(first).toHaveLength(1);
+    expect(second).toHaveLength(1);
+    expect(second[0]!.at).toBe(first[0]!.at);
+    expect(new Set([first[0]!.kind, second[0]!.kind])).toEqual(new Set(["mention", "task"]));
+    expect(third).toEqual([]);
+
+    // The route pages the same way, by the cursor it hands out.
+    const page = (await (await route(`?tab=all&cursor=${encodeURIComponent(cursorOf(first[0]!.key))}`)).json()) as { notices: { kind: string }[]; next: string | null };
+    expect(page).toMatchObject({ notices: [{ kind: second[0]!.kind }], next: null });
+  });
+
+  it("a bulk change to records someone follows opens the plain list, not the person's own", async () => {
+    await db!.asMember(dana, async (q) => {
+      await q.query("insert into public.follows (workspace_id, object, record_id) values ($1, 'client', $2), ($1, 'client', $3)", [SEED.firmId, bellhaven, ridgeway]);
+    });
+    await db!.asMember(sam, async (q) => {
+      await q.query("insert into public.activities (workspace_id, kind, client_id, body) values ($1, 'note', $2, 'Sent the renewal.'), ($1, 'note', $3, 'Sent the renewal.')", [
+        SEED.firmId,
+        bellhaven,
+        ridgeway,
+      ]);
+    });
+    expect(await inbox({ unread: false })).toEqual([expect.objectContaining({ kind: "activity", count: 2, object: "client", href: "/clients" })]);
+    await db!.asServer((q) => q.query("delete from public.follows where user_id = $1", [dana]));
   });
 
   it("a walled matter's notices stay out of the inbox of someone off its team", async () => {
     await note(sam, { matter: ridgewayAcquisition }, "@Priya Natarajan the data room opens Monday.", [priya]);
+    // The control: the same kind of note on a matter she can see reaches her.
+    await note(sam, { matter: contractDispute }, "@Priya Natarajan the deposition moved.", [priya]);
     const got = await as(priya, async () => {
-      const response = await GET(new Request("http://localhost/api/notifications?tab=all"));
+      const response = await route("?tab=all");
       return { unread: await unreadCount(), notices: await inbox({ unread: false }), body: await response.json(), cache: response.headers.get("cache-control") };
     });
-    expect(got.unread).toBe(0);
-    expect(got.notices).toEqual([]);
-    expect(got.body).toMatchObject({ notices: [], unread: 0 });
+    expect(got.unread).toBe(1);
+    expect(got.notices).toEqual([expect.objectContaining({ kind: "mention", recordId: contractDispute })]);
+    expect(got.body).toMatchObject({ notices: [{ recordId: contractDispute }], unread: 1 });
     expect(got.cache).toBe("private, no-store");
   });
 
   it("Mark all as read reads what was shown, not what arrived since", async () => {
     await note(sam, { client: bellhaven }, "@Dana Okafor the client called back.", [dana]);
-    const response = await GET(new Request("http://localhost/api/notifications?tab=unread"));
-    const shown = (await response.json()) as { notices: { at: string }[]; unread: number };
+    const response = await route("?tab=unread");
+    const shown = (await response.json()) as { notices: Notice[]; next: string | null; unread: number };
     expect(shown.unread).toBe(1);
     await note(sam, { client: bellhaven }, "@Dana Okafor and they signed.", [dana]);
 
-    await expect(actions.markAllRead({ through: shown.notices[0]!.at })).resolves.toEqual({ ok: true });
+    await expect(actions.markAllRead({ shown: shown.notices.map((n) => n.key), after: shown.next })).resolves.toEqual({ ok: true });
     expect((await inbox({ unread: true })).map((n) => n.activity?.excerpt)).toEqual(["@Dana Okafor and they signed."]);
   });
 
-  it("refuses ids that aren't ids, and a time that isn't one", async () => {
-    await expect(actions.markRead(["nope"])).resolves.toEqual({ ok: false });
-    await expect(actions.markAllRead({ through: "yesterday" })).resolves.toEqual({ ok: false });
+  it("Mark all as read reads the pages not yet shown too", async () => {
+    await note(sam, { client: bellhaven }, "@Dana Okafor first.", [dana]);
+    await note(sam, { client: bellhaven }, "@Dana Okafor second.", [dana]);
+    await note(sam, { client: bellhaven }, "@Dana Okafor third.", [dana]);
+    const shown = await inbox({ unread: true, limit: 1 });
+    await expect(actions.markAllRead({ shown: shown.map((n) => n.key), after: cursorOf(shown[0]!.key) })).resolves.toEqual({ ok: true });
+    expect(await unreadCount()).toBe(0);
   });
+
+  it("refuses a key that isn't one, and a cursor or a time that isn't one", async () => {
+    await expect(actions.markRead({ kind: "nope" } as never)).resolves.toEqual({ ok: false });
+    await expect(actions.markRead({ kind: "mention", object: "client", actor: sam, at: "yesterday" })).resolves.toEqual({ ok: false });
+    await expect(actions.markAllRead({ shown: [], after: "not-a-cursor" })).resolves.toEqual({ ok: false });
+    expect((await route("?tab=all&cursor=1")).status).toBe(400);
+    expect((await route(`?tab=all&cursor=${encodeURIComponent(Buffer.from('{"at":"1"}').toString("base64url"))}`)).status).toBe(400);
+  });
+
+  it("answers no other site", async () => {
+    const response = await route("?tab=all", { "sec-fetch-site": "cross-site" });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect((await route("?tab=all", { "sec-fetch-site": "same-origin" })).status).toBe(200);
+  });
+
+  it("an expired session goes to sign-in instead of failing quietly", async () => {
+    await note(sam, { client: bellhaven }, "@Dana Okafor one more.", [dana]);
+    const [notice] = await inbox({ unread: true });
+    signedOut = true;
+    await expect(actions.markRead(notice!.key)).rejects.toThrow("NEXT_REDIRECT");
+    await expect(actions.markAllRead({ shown: [notice!.key], after: null })).rejects.toThrow("NEXT_REDIRECT");
+    await expect(preferences.savePreference({ kind: "mentions", on: false })).rejects.toThrow("NEXT_REDIRECT");
+  });
+
+  it("a bulk change of more than 1,000 records is one notice, and opening it reads it", async () => {
+    const ids = await db!.asServer(async (q) =>
+      (
+        await q.query<{ id: string }>(
+          "insert into public.clients (workspace_id, kind, name, status, created_by) select $1, 'organization', 'Bulk client ' || g, 'client', $2 from generate_series(1, 1001) g returning id",
+          [SEED.firmId, dana],
+        )
+      ).rows.map((r) => r.id),
+    );
+    await db!.asMember(dana, (q) => q.query("select public.bulk_update('client', $1::uuid[], 'responsible_id', to_jsonb($2::text))", [ids, sam]));
+    const [notice, ...rest] = await as(sam, () => inbox({ unread: true }));
+    expect(rest).toEqual([]);
+    expect(notice).toMatchObject({ kind: "assigned", count: 1001 });
+    await expect(as(sam, () => actions.markRead(notice!.key))).resolves.toEqual({ ok: true });
+    expect(await as(sam, unreadCount)).toBe(0);
+  }, 60_000);
 });
 
 describe("notification preferences", () => {
