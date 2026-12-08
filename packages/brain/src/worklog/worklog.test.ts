@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR, PROVIDER_MODELS } from "../profiles";
-import { AnthropicModel } from "../providers/anthropic";
+import { AnthropicModel, NONSTREAMED_MAX_TOKENS } from "../providers/anthropic";
 import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "../providers/types";
 import { SpendLedger, watchSettlements, type SettledSpend } from "../spend";
 import { meteredCall } from "../spend/meter";
@@ -478,6 +478,24 @@ describe("free text (chat phase 1): metered and logged like a structured call", 
     await loggedModel(inner, sink, clock()).generateText!(textReq({ onText: (d: string) => seen.push(d) }));
     expect(seen).toEqual(["Hello ", "there."]);
     expect(sink.entries[0]).toMatchObject({ firstTokenMs: 250, durationMs: 500 });
+  });
+
+  it("records the time to the first text of a streamed structured answer (a compose over the non-streamed budget)", async () => {
+    const answer = message({ parsed_output: { answer: "ok" }, content: [{ type: "text", text: '{"answer":"ok"}' }] });
+    const stream = fakeStream(answer, ['{"answer"', ':"ok"}']);
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    // The clock moves 250 ms each time it is read: at the start, at the first delta, at the end.
+    const r = await loggedModel(inner, sink, clock()).generate(req({ maxTokens: NONSTREAMED_MAX_TOKENS + 1 }));
+    expect(r.data).toEqual({ answer: "ok" });
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: 250, durationMs: 500 });
+  });
+
+  it("a structured answer that is not streamed has no first-token time: none arrives before the whole answer", async () => {
+    const sink = new MemoryWorkLogSink();
+    const inner = new AnthropicModel(fakeClient(vi.fn(async () => okResponse)), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    await loggedModel(inner, sink, clock()).generate(req());
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: null });
   });
 
   it("a stream that never wrote text has no first-token time", async () => {

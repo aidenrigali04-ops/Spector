@@ -30,6 +30,12 @@ export interface StructuredRequest<T> {
   signal?: AbortSignal;
   /** Who asked and why, for the AI work log. Ids and a purpose only; never sent to a model. */
   context?: CallContext;
+  /**
+   * Called with each piece of the answer's text as it arrives, when the provider streams it (an output budget
+   * too large to wait for in one response). Never called for an answer that is not streamed. The work log
+   * reads the first one as the time to first text.
+   */
+  onText?: (delta: string) => void;
 }
 
 /** A call's tokens. `cacheWriteTokens`: input written to the cache (absent where a model doesn't say). */

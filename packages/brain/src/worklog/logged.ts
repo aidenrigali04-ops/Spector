@@ -90,7 +90,7 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
 
   /**
    * One call, timed and logged: its outcome is `stopped` when its signal was aborted. `firstText` says when the
-   * first streamed text arrived (free text only).
+   * first streamed text arrived (null for an answer that was not streamed).
    */
   const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>, firstText: () => Date | null = () => null): Promise<R> => {
     let started: Date | null = null;
@@ -111,8 +111,12 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
     return result;
   };
 
-  /** A free-text call, logged with when its first text arrived. Reading the clock never reaches the stream. */
-  const timedText = (req: TextRequest, generateText: (r: TextRequest) => Promise<TextResult>): Promise<TextResult> => {
+  /**
+   * A call logged with when its first text arrived: free text always streams; a structured answer streams only
+   * when its output budget is too large to wait for (otherwise its time stays null: nothing arrives before the
+   * whole answer). Reading the clock never reaches the stream.
+   */
+  const timed = <Q extends { onText?: (delta: string) => void } & LoggedRequest, R extends LoggedResult>(req: Q, call: (r: Q) => Promise<R>): Promise<R> => {
     let first: Date | null = null;
     const onText = (delta: string) => {
       if (first === null && delta) {
@@ -124,13 +128,14 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
       }
       req.onText?.(delta);
     };
-    return run(req, () => generateText({ ...req, onText }), () => first);
+    return run(req, () => call({ ...req, onText }), () => first);
   };
 
+  const generate = inner.generate.bind(inner);
   const generateText = inner.generateText?.bind(inner);
   return {
-    generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => run(req, () => inner.generate(req)),
-    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => timedText(req, generateText) } : {}),
+    generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => timed(req, generate<T>),
+    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => timed(req, generateText) } : {}),
     async flush() {
       try {
         while (pending.size) await Promise.all([...pending]);
