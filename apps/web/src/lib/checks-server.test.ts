@@ -55,6 +55,8 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: "lots",
       SPECTOR_DAILY_RUN_CAP: "-3",
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: "",
+      SPECTOR_TREATMENT_MAX_CASES: "all",
+      SPECTOR_TREATMENT_HOURLY_REQUESTS: "-1",
       SPECTOR_FIXTURE_DELAY_MS: "9000",
     });
     expect(parsed).toEqual({
@@ -63,6 +65,8 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: 150,
       SPECTOR_DAILY_RUN_CAP: 50,
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: 600,
+      SPECTOR_TREATMENT_MAX_CASES: 3,
+      SPECTOR_TREATMENT_HOURLY_REQUESTS: 20,
       SPECTOR_FIXTURE_DELAY_MS: 0,
     });
     expect(ChecksEnv.parse({ SPECTOR_CHECKS_ENABLED: " TRUE " }).SPECTOR_CHECKS_ENABLED).toBe("true");
