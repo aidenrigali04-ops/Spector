@@ -58,7 +58,7 @@ async function DocsHomeLoader({ searchParams }: Pick<PageProps<"/docs">, "search
     <CreateClientProvider
       options={hasClients ? Promise.resolve(NO_CREATE_CLIENT) : createClientOptions()}
     >
-      <IndexStateProvider query={query}>
+      <IndexStateProvider query={query} noun={["document", "documents"]}>
         <DocsHome viewerId={viewer.id} templates={templates} hasClients={hasClients}>
           <Suspense fallback={<RecentsSkeleton />}>
             <RecentsLoader query={query} />
