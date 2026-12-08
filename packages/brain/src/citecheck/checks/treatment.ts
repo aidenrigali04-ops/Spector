@@ -10,6 +10,7 @@ import {
   readLimit,
   tableLimit,
   unconfirmedLine,
+  unreadLine,
   type CheckResult,
   type TreatmentFinding,
   type TreatmentSource,
@@ -49,11 +50,18 @@ const NOT_IN_INDEX_COPY = "This case isn't in CourtListener's citation index";
 /** Shown only once the caller has stopped waiting out a rate limit (its final attempt). */
 export const TREATMENT_RATE_LIMITED_COPY =
   "Treatment couldn't be checked: the case database asked us to slow down";
+/**
+ * Spector's own hourly share of CourtListener for treatment is used up. Final for this run: the existence and
+ * quote checks keep the rest of the allowance, and waiting up to an hour would hold the whole run.
+ */
+export const TREATMENT_SHARE_USED_COPY =
+  "Treatment wasn't checked: Spector's hourly allowance of CourtListener requests for this check is used up, so the existence and quote checks keep theirs. Check again in an hour";
 /** How long to wait when a rate limit names no retry time. */
 export const DEFAULT_TREATMENT_RETRY_SECONDS = 60;
 const NOT_AVAILABLE_COPY = "Treatment checks aren't available right now";
 const SEARCH_DOWN_COPY = "Treatment couldn't be checked: CourtListener isn't available right now";
-const NO_LIST_CHECK_COPY = "Couldn't check this case against the list of overruled Supreme Court decisions";
+const NO_LIST_CHECK_COPY =
+  "Couldn't check this case against the list of overruled Supreme Court decisions";
 
 /** Flagged passages read by the model per case, at most: one call each, never one per citing opinion. */
 export const MAX_FLAGGED_PASSAGES = 8;
@@ -68,7 +76,13 @@ const result = (
   outcome: CheckResult["outcome"],
   reason: string,
   extra: Partial<CheckResult> = {},
-): CheckResult => ({ kind: "treatment", outcome, performedBy: "treatment_graph", reason, ...extra });
+): CheckResult => ({
+  kind: "treatment",
+  outcome,
+  performedBy: "treatment_graph",
+  reason,
+  ...extra,
+});
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const SUPREME_COURT_REPORTERS = new Set(["U.S.", "S. Ct.", "L. Ed.", "L. Ed. 2d"].map(squash));
@@ -93,7 +107,10 @@ const US_CITE = /^\s*(\d+)\s+U\.\s?S\.\s+(\d+)\s*$/;
  * Reports, and those the sources list. The table is keyed by U.S. Reports citation, and a brief may cite
  * the same decision in S. Ct. or L. Ed.
  */
-function usCites(rc: ResolvedCase, c: Pick<FoundCitation, "volume" | "reporter" | "page">): string[] {
+function usCites(
+  rc: ResolvedCase,
+  c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+): string[] {
   const own =
     c.reporter !== undefined && squash(c.reporter) === "us" && c.volume && c.page
       ? [`${c.volume} U.S. ${c.page}`]
@@ -105,7 +122,20 @@ function usCites(rc: ResolvedCase, c: Pick<FoundCitation, "volume" | "reporter" 
   return [...new Set(found)];
 }
 
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 /** "2022-06-24" → "June 2022". */
 function monthYear(iso: string): string {
   const m = /^(\d{4})-(\d{2})/.exec(iso);
@@ -114,12 +144,7 @@ function monthYear(iso: string): string {
 
 const yearOf = (date: string) => /^\d{4}/.exec(date)?.[0] ?? "";
 const norm = (s: string) =>
-  s
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
 
 /** Whether `quote` is in `text`, word for word (whitespace and curly quotes aside). An empty quote never is. */
 export function quoteIsIn(quote: string, text: string): boolean {
@@ -127,14 +152,53 @@ export function quoteIsIn(quote: string, text: string): boolean {
   return q.length > 0 && norm(text).includes(q);
 }
 
-const ABBREVIATIONS = new Set(["v", "vs", "co", "corp", "inc", "ltd", "no", "nos", "ct", "ed", "app", "cir", "supp", "mr", "ms", "mrs", "dr", "jr", "sr", "st", "art", "sec", "id", "cf", "e.g", "i.e", "u.s", "n.y", "cal", "rev", "stat", "ann", "dist", "div", "dept"]);
+const ABBREVIATIONS = new Set([
+  "v",
+  "vs",
+  "co",
+  "corp",
+  "inc",
+  "ltd",
+  "no",
+  "nos",
+  "ct",
+  "ed",
+  "app",
+  "cir",
+  "supp",
+  "mr",
+  "ms",
+  "mrs",
+  "dr",
+  "jr",
+  "sr",
+  "st",
+  "art",
+  "sec",
+  "id",
+  "cf",
+  "e.g",
+  "i.e",
+  "u.s",
+  "n.y",
+  "cal",
+  "rev",
+  "stat",
+  "ann",
+  "dist",
+  "div",
+  "dept",
+]);
 
 /** Where sentences end in `text`: after . ! or ? and a space before a capital, but not after "v." or "U.S.". */
 function sentenceEnds(text: string): number[] {
   const ends: number[] = [];
   for (const m of text.matchAll(/[.!?]["')\]]*\s+(?=["'(]?[A-Z])/g)) {
     const before = /(\S+)$/.exec(text.slice(0, m.index + 1))?.[1] ?? "";
-    const word = before.replace(/^[("']+/, "").replace(/\.$/, "").toLowerCase();
+    const word = before
+      .replace(/^[("']+/, "")
+      .replace(/\.$/, "")
+      .toLowerCase();
     if (word.length <= 1 || ABBREVIATIONS.has(word) || /\.[a-z]$/.test(word)) continue;
     ends.push(m.index + m[0].length);
   }
@@ -211,14 +275,16 @@ export async function treatmentCheck(
   const now = () => deps.sources.now?.() ?? new Date();
   const retryLater = (retryAt?: string) => ({
     result: result("out_of_coverage", TREATMENT_RATE_LIMITED_COPY),
-    retryAt: retryAt ?? new Date(now().getTime() + DEFAULT_TREATMENT_RETRY_SECONDS * 1000).toISOString(),
+    retryAt:
+      retryAt ?? new Date(now().getTime() + DEFAULT_TREATMENT_RETRY_SECONDS * 1000).toISOString(),
   });
+  const shareUsed = () => ({ result: result("out_of_coverage", TREATMENT_SHARE_USED_COPY) });
 
   const search = await findCitingOpinions(rc.clusterId, deps.sources, { history: !supreme });
   if (!search.ok) {
     switch (search.reason) {
       case "rate_limited":
-        return retryLater(search.retryAt);
+        return search.budget ? shareUsed() : retryLater(search.retryAt);
       case "not_configured":
         return { result: result("out_of_coverage", NOT_AVAILABLE_COPY) };
       case "not_found":
@@ -234,8 +300,9 @@ export async function treatmentCheck(
   let excerpts = 0;
   for (const opinion of search.value.opinions) {
     if (deps.stopped && (await deps.stopped())) throw new RunStoppedError();
-    const read = await getClOpinionText(opinion.clusterId, deps.sources);
-    if (!read.ok && read.reason === "rate_limited") return retryLater(read.retryAt);
+    const read = await getClOpinionText(opinion.clusterId, deps.sources, { group: "treatment" });
+    if (!read.ok && read.reason === "rate_limited")
+      return read.budget ? shareUsed() : retryLater(read.retryAt);
     const text = read.ok ? read.value.text : opinion.snippet;
     if (!read.ok) excerpts += 1;
     const passages = scanForTreatment(text, refs, MAX_PASSAGES_PER_OPINION);
@@ -247,7 +314,9 @@ export async function treatmentCheck(
 
   // Every call is let finish before a stop (spend cap, owner) is rethrown, so the cost of the calls already sent
   // is recorded on this case before it is saved.
-  const settled = await Promise.allSettled(flagged.map((f) => classify(rc.name, citedCite, f, deps)));
+  const settled = await Promise.allSettled(
+    flagged.map((f) => classify(rc.name, citedCite, f, deps)),
+  );
   const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
   if (rejected) throw rejected.reason;
   const labels = settled.map((r) => (r as PromiseFulfilledResult<ClassifiedPassage>).value);
@@ -266,8 +335,14 @@ export async function treatmentCheck(
       unconfirmed += 1;
       return;
     }
-    const signal = l.label.signal === "none" ? passage.signals[0]?.word ?? "questioned" : l.label.signal;
-    const base = { label: l.label.label, signal, caseName: opinion.caseName, year: yearOf(opinion.dateFiled) };
+    const signal =
+      l.label.signal === "none" ? (passage.signals[0]?.word ?? "questioned") : l.label.signal;
+    const base = {
+      label: l.label.label,
+      signal,
+      caseName: opinion.caseName,
+      year: yearOf(opinion.dateFiled),
+    };
     findings.push({
       ...base,
       line: findingLine(base, l.label.byThisOpinion),
@@ -281,7 +356,8 @@ export async function treatmentCheck(
   });
 
   // One finding per later opinion: its most serious passage.
-  const rank = (f: (typeof findings)[number]) => (f.label === "negative" ? (f.byThisOpinion ? 0 : 1) : 2);
+  const rank = (f: (typeof findings)[number]) =>
+    f.label === "negative" ? (f.byThisOpinion ? 0 : 1) : 2;
   const ordered = findings.sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
   const perOpinion = ordered.filter((f, i) => ordered.findIndex((g) => g.url === f.url) === i);
   const negatives = perOpinion.filter((f) => f.label === "negative");
@@ -305,15 +381,29 @@ export async function treatmentCheck(
 
   if (negatives.length > 0) {
     const top = negatives[0]!;
-    const t = status({ status: top.signal === "overruled" || top.signal === "abrogated" ? "overruled" : "negative", line: top.line });
+    const t = status({
+      status: top.signal === "overruled" || top.signal === "abrogated" ? "overruled" : "negative",
+      line: top.line,
+    });
     return { result: result("warn", t.line, { evidenceText: top.quote, treatment: t }) };
   }
   if (cautions.length > 0) {
-    const t = status({ status: "caution", line: cautionLine(cautions.length) });
+    const t = status({
+      status: "caution",
+      line: cautionLine(
+        cautions.length,
+        cautions.map((f) => f.signal),
+      ),
+    });
     return { result: result("warn", t.line, { evidenceText: cautions[0]!.quote, treatment: t }) };
   }
   if (unconfirmed > 0) {
     const t = status({ status: "unconfirmed", line: unconfirmedLine(unconfirmed) });
+    return { result: result("uncertain", t.line, { treatment: t }) };
+  }
+  // A later opinion read only from its excerpt may treat the case in words the excerpt left out: never a pass.
+  if (excerpts > 0) {
+    const t = status({ status: "unconfirmed", line: unreadLine(excerpts) });
     return { result: result("uncertain", t.line, { treatment: t }) };
   }
   // A Supreme Court case that could not be looked up in the table is never given a pass.
@@ -359,11 +449,17 @@ async function tableResult(
       read = search.value.opinions.length;
       found = search.value.found;
       const key = squash(entry.cite);
-      const overruling = search.value.opinions.find((o) => o.citation && squash(o.citation) === key);
+      const overruling = search.value.opinions.find(
+        (o) => o.citation && squash(o.citation) === key,
+      );
       if (overruling) {
-        const text = await getClOpinionText(overruling.clusterId, deps.sources);
+        const text = await getClOpinionText(overruling.clusterId, deps.sources, {
+          group: "treatment",
+        });
         if (text.ok) {
-          const passage = scanForTreatment(text.value.text, refs).find((p) => p.signals.some((s) => s.word === "overruled"));
+          const passage = scanForTreatment(text.value.text, refs).find((p) =>
+            p.signals.some((s) => s.word === "overruled"),
+          );
           const quote = passage ? sentenceWith(passage.text, /\boverrul/i) : "";
           if (quote && quoteIsIn(quote, text.value.text)) {
             finding.quote = quote;
@@ -384,7 +480,10 @@ async function tableResult(
     found,
     limits: limits(read, found, searched),
   };
-  return result("warn", finding.line, { ...(finding.quote ? { evidenceText: finding.quote } : {}), treatment });
+  return result("warn", finding.line, {
+    ...(finding.quote ? { evidenceText: finding.quote } : {}),
+    treatment,
+  });
 }
 
 /** CourtListener's citation address for a U.S. Reports cite ("539 U.S. 558"); its search when it has none. */
@@ -395,7 +494,8 @@ function tableUrl(cite: string): string {
     : `https://www.courtlistener.com/?q=${encodeURIComponent(cite)}`;
 }
 
-type ClassifiedPassage = { kind: "labelled"; label: TreatmentPassageLabel } | { kind: "unconfirmed" };
+type ClassifiedPassage =
+  { kind: "labelled"; label: TreatmentPassageLabel } | { kind: "unconfirmed" };
 
 /** One flagged passage, read for the cited case only. Cached by prompt version, case and passage. */
 async function classify(
@@ -405,7 +505,15 @@ async function classify(
   deps: TreatmentDeps,
 ): Promise<ClassifiedPassage> {
   const key = `treatment-label:${createHash("sha256")
-    .update(JSON.stringify([TREATMENT_PROMPT_VERSION, citedCaseName, citedCite, f.opinion.clusterId, f.passage.text]))
+    .update(
+      JSON.stringify([
+        TREATMENT_PROMPT_VERSION,
+        citedCaseName,
+        citedCite,
+        f.opinion.clusterId,
+        f.passage.text,
+      ]),
+    )
     .digest("hex")}`;
   const hit = await Promise.resolve()
     .then(() => deps.sources.cache.get<TreatmentPassageLabel>(key))
@@ -435,7 +543,11 @@ async function classify(
   } catch (err) {
     // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner.
     // A refusal or any other model failure leaves the passage unconfirmed, never neutral.
-    if (err instanceof BrainError && !(err instanceof SpendRefusal) && !(err instanceof RunStoppedError)) {
+    if (
+      err instanceof BrainError &&
+      !(err instanceof SpendRefusal) &&
+      !(err instanceof RunStoppedError)
+    ) {
       return { kind: "unconfirmed" };
     }
     throw err;

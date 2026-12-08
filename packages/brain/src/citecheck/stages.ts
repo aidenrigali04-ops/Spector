@@ -7,7 +7,12 @@ import {
   type RunMode,
   type SpectorModelId,
 } from "@spector/core";
-import { getCapOpinion, getClOpinionText, type OpinionText, type SourceDeps } from "@spector/sources";
+import {
+  getCapOpinion,
+  getClOpinionText,
+  type OpinionText,
+  type SourceDeps,
+} from "@spector/sources";
 import type { RunEmitter } from "../events";
 import { resolveProfile } from "../profiles";
 import { BrainError, RunStoppedError, type StructuredModel } from "../providers/types";
@@ -43,6 +48,11 @@ export interface CiteCheckDeps {
   today: string;
   /** How long `runCiteCheck` waits for a rate-limited treatment check. Default: SPECTOR_TREATMENT_WAIT_CAP_SECONDS, else 600. */
   treatmentWaitCapSeconds?: number;
+  /**
+   * How many cases per run get the treatment check, the first by position in the document. The rest show
+   * that treatment wasn't checked and why. Default: SPECTOR_TREATMENT_MAX_CASES, else 3.
+   */
+  treatmentMaxCases?: number;
   /**
    * True once the owner has stopped the run. Asked before each citation's checks start, before its source and
    * model calls, and before each retried treatment: once true, nothing new starts and the stage throws
@@ -84,7 +94,38 @@ export interface CitationWork {
   lookup: LookupOutcome | null;
   /** For a short form (Id., supra, a short cite): the full citation it resolves to. */
   fullCitation?: FoundCitation;
+  /** Set when this case is past the run's treatment cap: the cap, for the line that says so. */
+  treatmentCap?: number;
 }
+
+/** The default number of cases per run that get the treatment check (SPECTOR_TREATMENT_MAX_CASES). */
+export const DEFAULT_TREATMENT_MAX_CASES = 3;
+
+/**
+ * The run's treatment cap: the deps' value, else SPECTOR_TREATMENT_MAX_CASES, else 3. Anything but a whole
+ * number of 0 or more is a configuration error (thrown).
+ */
+export function treatmentCaseCap(
+  deps: Pick<CiteCheckDeps, "treatmentMaxCases">,
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const raw = deps.treatmentMaxCases ?? (env.SPECTOR_TREATMENT_MAX_CASES?.trim() || undefined);
+  if (raw === undefined) return DEFAULT_TREATMENT_MAX_CASES;
+  const cap = Number(raw);
+  if (!Number.isInteger(cap) || cap < 0) {
+    throw new BrainError(
+      `The treatment case cap must be a whole number, 0 or more (got ${raw}).`,
+      "config",
+    );
+  }
+  return cap;
+}
+
+/** The line for a case past the run's treatment cap. */
+export const treatmentCapCopy = (cap: number) =>
+  cap === 0
+    ? "Treatment wasn't checked: reading later opinions is turned off, to stay within CourtListener's limits"
+    : `Treatment wasn't checked: Spector reads later opinions for the first ${cap} ${cap === 1 ? "case" : "cases"} in a document, to stay within CourtListener's limits`;
 
 /**
  * A citation whose checks are done except treatment, which was rate limited. Carries everything needed to
@@ -107,7 +148,8 @@ export const overCapCopy = (limit: number) => `Unchecked: this run's limit is ${
 export const NOT_FOUND_SKIP_COPY = "Skipped because the case wasn't found";
 export const UNCONFIRMED_SKIP_COPY = "Skipped because the case couldn't be confirmed";
 export const COULD_NOT_FINISH_COPY = "This check couldn't finish";
-export const OPINION_UNAVAILABLE_COPY = "The opinion's text couldn't be fetched, so this couldn't be checked";
+export const OPINION_UNAVAILABLE_COPY =
+  "The opinion's text couldn't be fetched, so this couldn't be checked";
 export const LOOKUP_MISSING_COPY = "The case lookup didn't finish";
 const SHORT_FORM_UNTIED_COPY =
   "Couldn't tie this short citation to its full citation to compare the name, court and year";
@@ -134,7 +176,10 @@ const check = (kind: CheckKind, outcome: CheckResult["outcome"], reason: string)
 // Which citations are checked
 
 /** Case citations, in document order, up to the run's limit. Everything else is settled by `stageFind`. */
-export function citationsToCheck(citations: readonly FoundCitation[], maxCitations: number): FoundCitation[] {
+export function citationsToCheck(
+  citations: readonly FoundCitation[],
+  maxCitations: number,
+): FoundCitation[] {
   return citations.filter((c) => c.authorityKind === "case").slice(0, Math.max(0, maxCitations));
 }
 
@@ -143,11 +188,28 @@ export function citationWork(
   citations: readonly FoundCitation[],
   lookups: Record<string, LookupOutcome>,
   maxCitations: number,
+  treatmentCases: number = DEFAULT_TREATMENT_MAX_CASES,
 ): CitationWork[] {
   const byId = new Map(citations.map((c) => [c.id, c]));
+  // The first `treatmentCases` distinct cases found, by position; a short form shares its case's place.
+  const treated = new Set<string>();
   return citationsToCheck(citations, maxCitations).map((c) => {
     const full = c.resolvesTo !== null ? byId.get(c.resolvesTo) : undefined;
-    return { citation: c, lookup: lookups[c.id] ?? null, ...(full ? { fullCitation: full } : {}) };
+    const lookup = lookups[c.id] ?? null;
+    let capped = false;
+    if (lookup?.kind === "found") {
+      const key = lookup.case.sourceId;
+      if (!treated.has(key)) {
+        if (treated.size < treatmentCases) treated.add(key);
+        else capped = true;
+      }
+    }
+    return {
+      citation: c,
+      lookup,
+      ...(full ? { fullCitation: full } : {}),
+      ...(capped ? { treatmentCap: treatmentCases } : {}),
+    };
   });
 }
 
@@ -198,7 +260,10 @@ export function createRunMemo(treatment: TreatmentStore = memoryTreatmentStore()
 }
 
 /** The opinion text: CAP first (it has page breaks), else CourtListener. Any failure is "unavailable" (R9). */
-async function fetchOpinion(rc: ResolvedCase, sources: SourceDeps): Promise<OpinionText | OpinionUnavailable> {
+async function fetchOpinion(
+  rc: ResolvedCase,
+  sources: SourceDeps,
+): Promise<OpinionText | OpinionUnavailable> {
   try {
     if (rc.cap) {
       const cap = await getCapOpinion(rc.cap, sources);
@@ -235,7 +300,12 @@ async function runTreatment(
   try {
     return await treatmentCheck(
       rc,
-      { sources: deps.sources, model: stoppableModel(deps), today: deps.today, ...(deps.stopped ? { stopped: deps.stopped } : {}) },
+      {
+        sources: deps.sources,
+        model: stoppableModel(deps),
+        today: deps.today,
+        ...(deps.stopped ? { stopped: deps.stopped } : {}),
+      },
       cite,
     );
   } catch (err) {
@@ -245,7 +315,10 @@ async function runTreatment(
 }
 
 /** The store's outcome for `key`, or undefined when it has none or fails: a store failure means a live search. */
-async function storedTreatment(store: TreatmentStore, key: string): Promise<TreatmentOutcome | undefined> {
+async function storedTreatment(
+  store: TreatmentStore,
+  key: string,
+): Promise<TreatmentOutcome | undefined> {
   try {
     return await store.get(key);
   } catch {
@@ -254,7 +327,11 @@ async function storedTreatment(store: TreatmentStore, key: string): Promise<Trea
 }
 
 /** Keeps a settled outcome. A store failure only costs a later search; it never fails the check. */
-async function keepTreatment(store: TreatmentStore, key: string, outcome: TreatmentOutcome): Promise<void> {
+async function keepTreatment(
+  store: TreatmentStore,
+  key: string,
+  outcome: TreatmentOutcome,
+): Promise<void> {
   try {
     await store.set(key, outcome);
   } catch {
@@ -297,7 +374,10 @@ function treatmentFor(
  * "couldn't finish". A BrainError has already been handled inside the model checks; one that escapes
  * (a configuration error) is a run-level failure.
  */
-async function guard(kind: CheckKind, fn: () => CheckResult | Promise<CheckResult>): Promise<CheckResult> {
+async function guard(
+  kind: CheckKind,
+  fn: () => CheckResult | Promise<CheckResult>,
+): Promise<CheckResult> {
   try {
     return await fn();
   } catch (err) {
@@ -313,7 +393,11 @@ type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
  * Settled, so a failure that is not awaited yet is never an unhandled rejection. After the first failure no
  * new item starts (items already running finish); an item that never started settles with that failure.
  */
-function pool<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<Settled<R>>[] {
+function pool<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<Settled<R>>[] {
   let active = 0;
   let failure: { error: unknown } | null = null;
   const waiting: Array<() => void> = [];
@@ -367,7 +451,12 @@ const badgeEvent = (citationId: string, results: CheckResult[]): RunEventInput =
 
 export async function stageStart(
   emitter: RunEmitter,
-  input: { documentName: string; spectorModel: SpectorModelId; mode?: RunMode; citationLimit: number },
+  input: {
+    documentName: string;
+    spectorModel: SpectorModelId;
+    mode?: RunMode;
+    citationLimit: number;
+  },
 ): Promise<void> {
   await emitter.emit({
     type: "run_started",
@@ -385,7 +474,11 @@ export async function stageStart(
  * case, and case citations past the run's limit) are settled here: all six checks `out_of_coverage` and an
  * `out_of_coverage` badge, so none is silently dropped. Returns every citation found.
  */
-export async function stageFind(emitter: RunEmitter, text: string, deps: CiteCheckDeps): Promise<FoundCitation[]> {
+export async function stageFind(
+  emitter: RunEmitter,
+  text: string,
+  deps: CiteCheckDeps,
+): Promise<FoundCitation[]> {
   await emitter.step("read_document", async () => undefined);
   const found = await emitter.step("find_citations", () => findCitations(text, deps.verify));
 
@@ -427,7 +520,12 @@ export async function stageLookUp(
   for (const c of toCheck) {
     const o = lookups[c.id];
     if (o?.kind !== "found") continue;
-    await emitter.emit({ type: "source_opened", citationId: c.id, sourceId: o.case.sourceId, sourceLabel: o.case.label });
+    await emitter.emit({
+      type: "source_opened",
+      citationId: c.id,
+      sourceId: o.case.sourceId,
+      sourceLabel: o.case.label,
+    });
   }
   return lookups;
 }
@@ -456,7 +554,10 @@ async function checkCitation(
   if (existence.outcome !== "pass" || lookup?.kind !== "found") {
     // R31: nothing else can be checked against a case that wasn't found or couldn't be confirmed.
     const reason = existence.outcome === "fail" ? NOT_FOUND_SKIP_COPY : UNCONFIRMED_SKIP_COPY;
-    const results = [existence, ...OTHER_KINDS.map((kind) => check(kind, "out_of_coverage", reason))];
+    const results = [
+      existence,
+      ...OTHER_KINDS.map((kind) => check(kind, "out_of_coverage", reason)),
+    ];
     for (const r of results.slice(1)) emit(r);
     events.push(badgeEvent(c.id, results));
     return { events, pending: null };
@@ -478,7 +579,11 @@ async function checkCitation(
     quote = await quoteCheck(c, opinion, deps.verify);
   } catch (err) {
     if (err instanceof BrainError) throw err;
-    quote = { result: check("quote_fidelity", "uncertain", COULD_NOT_FINISH_COPY), page: null, endPage: null };
+    quote = {
+      result: check("quote_fidelity", "uncertain", COULD_NOT_FINISH_COPY),
+      page: null,
+      endPage: null,
+    };
   }
   // Only a quote that matched has a page. A misquote's nearest passage, or a quote the check couldn't
   // settle or place, says nothing about the pin page.
@@ -515,8 +620,14 @@ async function checkCitation(
   await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
   const [support, treatment] = await Promise.all([
-    guard("proposition_support", () => supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways })),
-    treatmentFor(rc, cite, deps, memo.treatment, treatmentInFlight),
+    guard("proposition_support", () =>
+      supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
+    ),
+    work.treatmentCap !== undefined
+      ? Promise.resolve<TreatmentOutcome>({
+          result: check("treatment", "out_of_coverage", treatmentCapCopy(work.treatmentCap)),
+        })
+      : treatmentFor(rc, cite, deps, memo.treatment, treatmentInFlight),
   ]);
   emit(support);
 
@@ -552,7 +663,9 @@ export async function stageCheckBatch(
   const todo = work.filter((w) => w.citation.authorityKind === "case");
   const inFlight = new Map<string, Promise<TreatmentOutcome>>();
   const pendingTreatment: PendingTreatment[] = [];
-  for (const settled of pool(todo, CHECK_BATCH_SIZE, (w) => checkCitation(w, deps, memo, inFlight))) {
+  for (const settled of pool(todo, CHECK_BATCH_SIZE, (w) =>
+    checkCitation(w, deps, memo, inFlight),
+  )) {
     const r = await settled;
     if (!r.ok) throw r.error;
     for (const e of r.value.events) await emitter.emit(e);

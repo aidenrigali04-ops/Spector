@@ -27,7 +27,13 @@ export const TreatmentFinding = z.object({
 });
 export type TreatmentFinding = z.infer<typeof TreatmentFinding>;
 
-export const TREATMENT_STATUSES = ["overruled", "negative", "caution", "unconfirmed", "none_found"] as const;
+export const TREATMENT_STATUSES = [
+  "overruled",
+  "negative",
+  "caution",
+  "unconfirmed",
+  "none_found",
+] as const;
 
 export const TreatmentStatus = z.object({
   status: z.enum(TREATMENT_STATUSES),
@@ -58,27 +64,55 @@ export function overruledByLine(overruledBy: string, inPart: boolean): string {
  * One later opinion's treatment. When that opinion itself did it: "Reversed by X (1990)". When it only reports
  * it: "Overruled, as noted in X (2010)". Caution: "Questioned in X (2015)".
  */
-export function findingLine(f: { label: "negative" | "caution"; signal: string; caseName: string; year: string }, byThisOpinion: boolean): string {
+export function findingLine(
+  f: { label: "negative" | "caution"; signal: string; caseName: string; year: string },
+  byThisOpinion: boolean,
+): string {
   const name = `${f.caseName || "a later opinion"}${yearPart(f.year)}`;
   if (f.label === "caution") return `${sentenceCase(f.signal)} in ${name}`;
   if (f.signal === "superseded") return `Superseded, as noted in ${name}`;
-  return byThisOpinion ? `${sentenceCase(f.signal)} by ${name}` : `${sentenceCase(f.signal)}, as noted in ${name}`;
+  return byThisOpinion
+    ? `${sentenceCase(f.signal)} by ${name}`
+    : `${sentenceCase(f.signal)}, as noted in ${name}`;
 }
 
-export const cautionLine = (n: number) => `Caution: questioned in ${n} later ${plural(n, "opinion", "opinions")}`;
+/** The caution signal as the status line says it. Several different signals: "treated with caution". */
+const CAUTION_WORDS: Record<string, string> = {
+  questioned: "questioned",
+  criticized: "criticized",
+  limited: "limited",
+  "limited to its facts": "limited",
+  "declined to follow": "not followed",
+  "called into doubt": "called into doubt",
+  undermined: "undermined",
+};
+
+/** "Caution: questioned in 3 later opinions"; with mixed signals, "Caution: treated with caution in 3 later opinions". */
+export function cautionLine(n: number, signals: readonly string[] = ["questioned"]): string {
+  const words = [...new Set(signals.map((s) => CAUTION_WORDS[s] ?? "questioned"))];
+  const word = words.length === 1 ? words[0]! : "treated with caution";
+  return `Caution: ${word} in ${n} later ${plural(n, "opinion", "opinions")}`;
+}
+
+/** Nothing flagged, but some later opinions were read only from an excerpt: never a green line. */
+export const unreadLine = (n: number) =>
+  `Treatment couldn't be confirmed: ${n} later ${plural(n, "opinion", "opinions")} that ${plural(n, "cites", "cite")} this case couldn't be read in full. Read ${plural(n, "it", "them")} in CourtListener`;
 
 export const unconfirmedLine = (n: number) =>
   `${n} later ${plural(n, "passage", "passages")} may treat this case negatively but couldn't be confirmed. Read ${plural(n, "it", "them")} in CourtListener`;
 
-export const noneFoundLine = (asOf: string) => `No negative treatment found in CourtListener as of ${asOf}`;
+export const noneFoundLine = (asOf: string) =>
+  `No negative treatment found in CourtListener as of ${asOf}`;
 
-export const COVERAGE_LIMIT = "CourtListener's coverage has gaps, and unpublished state decisions are thin.";
+export const COVERAGE_LIMIT =
+  "CourtListener's coverage has gaps, and unpublished state decisions are thin.";
 
 export const tableLimit = (through: string) =>
   `The Library of Congress table of overruled decisions runs only through ${through}.`;
 
 export function readLimit(read: number, found: number): string {
-  if (found === 0) return "No later opinion in CourtListener cites this case with words like overruled or questioned.";
+  if (found === 0)
+    return "No later opinion in CourtListener cites this case with words like overruled or questioned.";
   if (read >= found) {
     return `Read all ${found} later ${plural(found, "opinion", "opinions")} in CourtListener that ${plural(found, "cites", "cite")} this case with words like overruled or questioned.`;
   }

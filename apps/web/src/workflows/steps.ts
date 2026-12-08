@@ -2,6 +2,7 @@ import {
   BrainError,
   CHECK_BATCH_SIZE,
   citationWork,
+  treatmentCaseCap,
   createRunMemo,
   MemorySink,
   publicErrorMessage,
@@ -62,7 +63,8 @@ async function runStage<T>(
     const value = await fn(emitter, deps);
     return { ok: true, nextSeq: emitter.nextSeq, events: sink.events, value };
   } catch (err) {
-    if (err instanceof BrainError || lastAttempt()) return { ok: false, error: publicErrorMessage(err) };
+    if (err instanceof BrainError || lastAttempt())
+      return { ok: false, error: publicErrorMessage(err) };
     throw err;
   } finally {
     if (deps) await flushWorkLog(deps.model);
@@ -102,7 +104,11 @@ export async function startStep(
   });
 }
 
-export async function findStep(ctx: RunContext, seq: number, text: string): Promise<StepResult<FoundCitation[]>> {
+export async function findStep(
+  ctx: RunContext,
+  seq: number,
+  text: string,
+): Promise<StepResult<FoundCitation[]>> {
   "use step";
   return runStage(ctx, seq, (emitter, deps) => stageFind(emitter, text, deps));
 }
@@ -117,7 +123,10 @@ export async function lookUpStep(
   "use step";
   return runStage(ctx, seq, async (emitter, deps) => {
     const lookups = await stageLookUp(emitter, text, citations, deps);
-    return chunk(citationWork(citations, lookups, deps.maxCitations), CHECK_BATCH_SIZE);
+    return chunk(
+      citationWork(citations, lookups, deps.maxCitations, treatmentCaseCap(deps)),
+      CHECK_BATCH_SIZE,
+    );
   });
 }
 
@@ -145,12 +154,22 @@ export async function treatmentStep(
   "use step";
   return runStage(ctx, seq, async (emitter, deps) => {
     const { store, settled } = carriedStore(carried);
-    const { pendingTreatment } = await stageTreatment(emitter, pending, deps, finalAttempt, createRunMemo(store));
+    const { pendingTreatment } = await stageTreatment(
+      emitter,
+      pending,
+      deps,
+      finalAttempt,
+      createRunMemo(store),
+    );
     return { pendingTreatment, settled: settled() };
   });
 }
 
-export async function finishStep(ctx: RunContext, seq: number, startedAt: number): Promise<StepResult<null>> {
+export async function finishStep(
+  ctx: RunContext,
+  seq: number,
+  startedAt: number,
+): Promise<StepResult<null>> {
   "use step";
   return runStage(ctx, seq, async (emitter) => {
     await stageFinish(emitter, startedAt);
@@ -162,7 +181,11 @@ export async function finishStep(ctx: RunContext, seq: number, startedAt: number
  * The `run_failed` event at `seq`, for `emitStep` to write. `error` is already a public message (from a
  * step); null means a failure the workflow could not name, which gets the generic message.
  */
-export async function failStep(ctx: RunContext, seq: number, error: string | null): Promise<RunEvent[]> {
+export async function failStep(
+  ctx: RunContext,
+  seq: number,
+  error: string | null,
+): Promise<RunEvent[]> {
   "use step";
   const sink = new MemorySink();
   const emitter = new RunEmitter(ctx.runId, [sink], undefined, { startSeq: seq });

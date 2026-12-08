@@ -20,7 +20,9 @@ const flag = z
   .transform((v): "true" | "false" => (flagOn(v) ? "true" : "false"));
 /** A whole number in range, else the default: an odd value never breaks `serverEnv()` or /api/health. */
 const count = (min: number, max: number, fallback: number) =>
-  z.preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback)).catch(fallback);
+  z
+    .preprocess(unsetIfBlank, z.coerce.number().int().min(min).max(max).default(fallback))
+    .catch(fallback);
 
 /**
  * Cite-check settings (Task 11). Checks are off by default: the routes answer 404 and the UI keeps the
@@ -36,6 +38,10 @@ export const ChecksEnv = z.object({
   SPECTOR_DAILY_RUN_CAP: count(0, 1_000_000, 50),
   /** How long a run waits, in total, for a rate-limited treatment check. */
   SPECTOR_TREATMENT_WAIT_CAP_SECONDS: count(0, 86_400, 600),
+  /** Cases per run that get the treatment check, the first by position; the rest say it wasn't checked. */
+  SPECTOR_TREATMENT_MAX_CASES: count(0, 150, 3),
+  /** CourtListener requests the treatment check may make per clock hour, so the other checks keep theirs. */
+  SPECTOR_TREATMENT_HOURLY_REQUESTS: count(0, 100_000, 20),
   SPECTOR_FIXTURE_MODE: flag,
   /** Fixture mode only: how long each step of a run waits, in ms, so Stop can be tried in a browser. Ignored elsewhere. */
   SPECTOR_FIXTURE_DELAY_MS: count(0, 5000, 0),
@@ -110,10 +116,18 @@ export function siteUrl(env: Record<string, string | undefined>): string | null 
     return null;
   }
   // http only on this computer, and never on a deployed server (where the link must be https).
-  const deployed = env.NODE_ENV === "production" || Boolean(env.VERCEL) || env.SPECTOR_ENV === "production";
+  const deployed =
+    env.NODE_ENV === "production" || Boolean(env.VERCEL) || env.SPECTOR_ENV === "production";
   const local = LOCAL_SITE_HOSTS.has(url.hostname);
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local && !deployed)) return null;
-  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) return null;
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.pathname !== "/" && url.pathname !== "")
+  )
+    return null;
   return url.origin;
 }
 
@@ -147,7 +161,9 @@ const ServerEnv = z.object({
   // sessionSecret refuse it where it is used.
   SPECTOR_DATABASE_URL: z.preprocess(unsetIfBlank, DatabaseUrl.optional()).catch(undefined),
   /** Signs the visitor cookie (and the local session). Required on a server: no secret file is written there. */
-  SPECTOR_SESSION_SECRET: z.preprocess(unsetIfBlank, z.string().trim().min(32).optional()).catch(undefined),
+  SPECTOR_SESSION_SECRET: z
+    .preprocess(unsetIfBlank, z.string().trim().min(32).optional())
+    .catch(undefined),
   /** This site's https address, for the sign-in email's link (`siteUrl`). */
   // Checked with the rest of the environment in readServerEnv (`siteUrl`).
   SPECTOR_SITE_URL: z.preprocess(unsetIfBlank, z.string().optional()).catch(undefined),

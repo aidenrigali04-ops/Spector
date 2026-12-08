@@ -1,5 +1,10 @@
 import { after, connection } from "next/server";
-import { profileForMode, publicErrorMessage, validateCiteCheckDeps, type CiteCheckDeps } from "@spector/brain";
+import {
+  profileForMode,
+  publicErrorMessage,
+  validateCiteCheckDeps,
+  type CiteCheckDeps,
+} from "@spector/brain";
 import { isUuid } from "@spector/db";
 import {
   CHAT_NOT_FOUND_COPY,
@@ -45,7 +50,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const readable = await turnContext(db, member, id);
   if (!readable) return error(404, CHAT_NOT_FOUND_COPY);
 
-  const parsed = await parseTurnRequest(request, (file, name) => verifyClientFromEnv(process.env).documentText(file, name));
+  const parsed = await parseTurnRequest(request, (file, name) =>
+    verifyClientFromEnv(process.env).documentText(file, name),
+  );
   if (!parsed.ok) return error(parsed.status, parsed.message);
   const { turn } = parsed;
   const context = withDocument(readable, turn);
@@ -60,7 +67,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   let check: CiteCheckDeps;
   try {
     const settings = ChecksEnv.parse(process.env);
-    const limits = { maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN, treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS };
+    const limits = {
+      maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
+      treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
+      treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
+    };
     validateCiteCheckDeps(limits);
     check = await citeCheckDeps({
       runId: `chat-${id}`,
@@ -76,6 +87,16 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
   const onDone = scheduleSummary(after, db, member, id, model);
-  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal, onDone });
+  const events = runTurn({
+    db,
+    member,
+    conversationId: id,
+    turn,
+    ctx: context,
+    model,
+    check,
+    signal: request.signal,
+    onDone,
+  });
   return ndjsonResponse(events, request.signal, () => onDone(false));
 }

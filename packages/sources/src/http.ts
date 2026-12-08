@@ -10,6 +10,11 @@ export interface SourceDeps {
    * without asking. Off by default: a caller that waits out 429s itself (the eval recorder) must see each one.
    */
   rememberRateLimits?: boolean;
+  /**
+   * The most CourtListener requests the treatment check may make in one clock hour, so it never uses up the
+   * allowance the existence and quote checks need. Counted in `cache`. Absent: no share (recorded fixtures).
+   */
+  treatmentHourlyRequests?: number;
   now?: () => Date;
   timeoutMs?: number;
 }

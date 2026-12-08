@@ -11,6 +11,9 @@ import {
 import {
   citationWork,
   createRunMemo,
+  DEFAULT_TREATMENT_MAX_CASES,
+  treatmentCapCopy,
+  treatmentCaseCap,
   OPINION_UNAVAILABLE_COPY,
   stageCheckBatch,
   stageFind,
@@ -22,7 +25,13 @@ import type { ClaimAudit } from "../src/contracts";
 import { MemorySink, RunEmitter } from "../src/events";
 import { findIdentityLeaks } from "../src/identity";
 import { FIXED_ROLES } from "../src/profiles";
-import { BrainError, publicErrorMessage, RunStoppedError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import {
+  BrainError,
+  publicErrorMessage,
+  RunStoppedError,
+  type StructuredModel,
+  type StructuredRequest,
+} from "../src/providers/types";
 import { SpendCapReached } from "../src/spend/errors";
 
 // ---------------------------------------------------------------------------------------------
@@ -40,6 +49,8 @@ const CAP_US_347 = "https://static.case.law/us/347/CasesMetadata.json";
 const CAP_BROWN_HTML = "https://static.case.law/us/347/html/0483-01.html";
 
 const CAP_US = fixture("cap", "us-347-CasesMetadata.json");
+const CITING_TEXT =
+  "The district court relied on Brown v. Board of Education, 347 U.S. 483 (1954), and so do we.";
 const BROWN_HTML = fixture("cap", "us-347-0483-01.html");
 const CLUSTER = fixture("courtlistener", "cluster-105221.json");
 const TREATMENT = fixture("courtlistener", "treatment-brown.json");
@@ -153,7 +164,10 @@ const LONG_RAWS: FoundCitationRaw[] = [
 ];
 
 /** CourtListener's citation-lookup answer for a text, built from the recorded hits at this text's offsets. */
-function lookupFor(text: string, hits: Array<Record<string, unknown> & { citation: string }>): string {
+function lookupFor(
+  text: string,
+  hits: Array<Record<string, unknown> & { citation: string }>,
+): string {
   return JSON.stringify(
     hits
       .filter((h) => text.includes(h.citation))
@@ -169,7 +183,10 @@ function lookupFor(text: string, hits: Array<Record<string, unknown> & { citatio
 
 type Handler = (url: string, init?: RequestInit) => Response | undefined;
 
-function makeSources(text: string, override: Handler = () => undefined): SourceDeps & { calls: string[] } {
+function makeSources(
+  text: string,
+  override: Handler = () => undefined,
+): SourceDeps & { calls: string[] } {
   const calls: string[] = [];
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -181,6 +198,14 @@ function makeSources(text: string, override: Handler = () => undefined): SourceD
     if (url === CAP_BROWN_HTML) return new Response(BROWN_HTML);
     if (url === CLUSTER_URL) return new Response(CLUSTER);
     if (url.startsWith(`${SEARCH_URL}?`)) return new Response(TREATMENT);
+    // Each later opinion's full text: it cites Brown and says nothing against it.
+    if (url.startsWith(`${CL_OPINIONS_URL}?cluster=`)) {
+      return new Response(
+        JSON.stringify({
+          results: [{ id: 1, plain_text: CITING_TEXT, absolute_url: "/opinion/1/later/" }],
+        }),
+      );
+    }
     return new Response("not found", { status: 404 });
   }) as typeof fetch;
   return {
@@ -207,15 +232,39 @@ async function stubMatchQuote(
   const q = squash(quote);
   const hit = pages?.find((p) => squash(p.text).includes(q));
   if (hit) {
-    return { status: "exact", similarity: 1, page: hit.page, endPage: hit.page, matchedText: quote, diff: null };
+    return {
+      status: "exact",
+      similarity: 1,
+      page: hit.page,
+      endPage: hit.page,
+      matchedText: quote,
+      diff: null,
+    };
   }
   if (!pages && squash(text).includes(q)) {
-    return { status: "exact", similarity: 1, page: null, endPage: null, matchedText: quote, diff: null };
+    return {
+      status: "exact",
+      similarity: 1,
+      page: null,
+      endPage: null,
+      matchedText: quote,
+      diff: null,
+    };
   }
-  return { status: "not_found", similarity: 0, page: null, endPage: null, matchedText: null, diff: null };
+  return {
+    status: "not_found",
+    similarity: 0,
+    page: null,
+    endPage: null,
+    matchedText: null,
+    diff: null,
+  };
 }
 
-function makeVerify(raws: FoundCitationRaw[], over: Partial<VerifyClient> = {}): VerifyClient & { quoteCalls: string[] } {
+function makeVerify(
+  raws: FoundCitationRaw[],
+  over: Partial<VerifyClient> = {},
+): VerifyClient & { quoteCalls: string[] } {
   const quoteCalls: string[] = [];
   return {
     async extract() {
@@ -253,7 +302,11 @@ function makeModel(over: { auditor?: () => unknown } = {}) {
       } else {
         data = { treatment: "neutral", reason: "Cites the case without questioning it." };
       }
-      return { data: data as T, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 }, servedByFallback: false };
+      return {
+        data: data as T,
+        usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 },
+        servedByFallback: false,
+      };
     },
   };
   return { model, calls };
@@ -297,11 +350,22 @@ type Of<K extends RunEvent["type"]> = Extract<RunEvent, { type: K }>;
 const ofType = <K extends RunEvent["type"]>(events: RunEvent[], type: K) =>
   events.filter((e): e is Of<K> => e.type === type);
 const checks = (events: RunEvent[], id: string) =>
-  Object.fromEntries(ofType(events, "check_completed").filter((e) => e.citationId === id).map((e) => [e.kind, e]));
+  Object.fromEntries(
+    ofType(events, "check_completed")
+      .filter((e) => e.citationId === id)
+      .map((e) => [e.kind, e]),
+  );
 const badgeOf = (events: RunEvent[], id: string) =>
   ofType(events, "badge_assigned").find((e) => e.citationId === id)?.badge;
 
-const SIX = ["existence", "metadata", "pin_cite", "quote_fidelity", "proposition_support", "treatment"];
+const SIX = [
+  "existence",
+  "metadata",
+  "pin_cite",
+  "quote_fidelity",
+  "proposition_support",
+  "treatment",
+];
 
 afterEach(() => {
   vi.useRealTimers();
@@ -312,7 +376,9 @@ afterEach(() => {
 describe("RunEmitter continuation", () => {
   it("starts at startSeq and reports the next seq", async () => {
     const sink = new MemorySink();
-    const emitter = new RunEmitter("r", [sink], () => new Date("2026-12-04T00:00:00Z"), { startSeq: 10 });
+    const emitter = new RunEmitter("r", [sink], () => new Date("2026-12-04T00:00:00Z"), {
+      startSeq: 10,
+    });
     expect(emitter.nextSeq).toBe(10);
     await emitter.emit({ type: "run_started", task: "t", spectorModel: "auto" });
     expect(sink.events[0]!.seq).toBe(10);
@@ -339,10 +405,13 @@ describe("runCiteCheck: a 3-citation brief", () => {
     const view = reduceRun(events);
     expect(view.status).toBe("done");
     expect(view.citations.map((c) => c.id)).toEqual(["c0", "c1", "c2"]);
-    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("3 citations: 1 not found, 1 mismatch, 1 verified · checked Dec 4, 2026");
+    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe(
+      "3 citations: 1 not found, 1 mismatch, 1 verified · checked Dec 4, 2026",
+    );
 
     // Every case citation gets all six checks.
-    for (const id of ["c0", "c1", "c2"]) expect(Object.keys(checks(events, id)).sort()).toEqual([...SIX].sort());
+    for (const id of ["c0", "c1", "c2"])
+      expect(Object.keys(checks(events, id)).sort()).toEqual([...SIX].sort());
 
     const brown = checks(events, "c0");
     expect(brown.existence!.outcome).toBe("pass");
@@ -351,26 +420,41 @@ describe("runCiteCheck: a 3-citation brief", () => {
     expect(brown.pin_cite!.outcome).toBe("pass");
     expect(brown.proposition_support!.outcome).toBe("pass");
     expect(brown.treatment).toMatchObject({ outcome: "pass" });
-    expect(brown.treatment!.reason).toBe("No negative treatment found in CourtListener as of 2026-12-04");
+    expect(brown.treatment!.reason).toBe(
+      "No negative treatment found in CourtListener as of 2026-12-04",
+    );
 
     const fake = checks(events, "c1");
-    expect(fake.existence).toMatchObject({ outcome: "fail", reason: "Could not find this case in CourtListener" });
+    expect(fake.existence).toMatchObject({
+      outcome: "fail",
+      reason: "Could not find this case in CourtListener",
+    });
     for (const kind of SIX.slice(1)) {
-      expect(fake[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Skipped because the case wasn't found" });
+      expect(fake[kind]).toMatchObject({
+        outcome: "out_of_coverage",
+        reason: "Skipped because the case wasn't found",
+      });
     }
 
     const misquote = checks(events, "c2");
     expect(misquote.existence!.outcome).toBe("pass");
     expect(misquote.quote_fidelity!.outcome).toBe("fail");
     // The short form's metadata is its full citation's.
-    expect(misquote.metadata).toMatchObject({ outcome: brown.metadata!.outcome, reason: brown.metadata!.reason });
+    expect(misquote.metadata).toMatchObject({
+      outcome: brown.metadata!.outcome,
+      reason: brown.metadata!.reason,
+    });
 
     // The quote was matched on page 495.
     expect(ofType(events, "passage_matched")).toEqual([
       expect.objectContaining({ citationId: "c0", page: 495 }),
     ]);
     // Steps in order.
-    expect(ofType(events, "step_started").map((e) => e.step)).toEqual(["read_document", "find_citations", "look_up"]);
+    expect(ofType(events, "step_started").map((e) => e.step)).toEqual([
+      "read_document",
+      "find_citations",
+      "look_up",
+    ]);
     expect(events[0]!.type).toBe("run_started");
     expect(events[0]).not.toHaveProperty("mode");
     expect(events.at(-1)!.type).toBe("run_completed");
@@ -423,13 +507,16 @@ describe("runCiteCheck: short forms", () => {
     expect(count((c) => c.includes("/clusters/105221/"))).toBe(1);
     expect(count((c) => c.includes("/search/"))).toBe(2);
     const opened = ofType(events, "source_opened");
-    expect(opened.find((e) => e.citationId === "c2")!.sourceId).toBe(opened.find((e) => e.citationId === "c0")!.sourceId);
+    expect(opened.find((e) => e.citationId === "c2")!.sourceId).toBe(
+      opened.find((e) => e.citationId === "c0")!.sourceId,
+    );
   });
 });
 
 describe("runCiteCheck: coverage", () => {
   it("no case citations completes cleanly", async () => {
-    const text = "Every person who deprives another of a federal right is liable. 42 U.S.C. § 1983.";
+    const text =
+      "Every person who deprives another of a federal right is liable. 42 U.S.C. § 1983.";
     const raws: FoundCitationRaw[] = [
       raw(text, "42 U.S.C. § 1983", "42 U.S.C. § 1983", { id: "c0", type: "law", section: "1983" }),
     ];
@@ -439,12 +526,17 @@ describe("runCiteCheck: coverage", () => {
     expect(badgeOf(events, "c0")).toBe("out_of_coverage");
     const statute = checks(events, "c0");
     for (const kind of SIX) {
-      expect(statute[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Statutes and record cites aren't checked yet" });
+      expect(statute[kind]).toMatchObject({
+        outcome: "out_of_coverage",
+        reason: "Statutes and record cites aren't checked yet",
+      });
     }
     expect(ofType(events, "citation_extracted")[0]).toMatchObject({ authorityKind: "statute" });
     const view = reduceRun(events);
     expect(view.status).toBe("done");
-    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe("No case citations found · 1 other citation unchecked");
+    expect(runSummary(view, "2026-12-04T12:00:00Z")).toBe(
+      "No case citations found · 1 other citation unchecked",
+    );
     expect(sources.calls).toEqual([]);
   });
 
@@ -454,10 +546,17 @@ describe("runCiteCheck: coverage", () => {
     expect(badgeOf(events, "c2")).toBe("out_of_coverage");
     const over = checks(events, "c2");
     for (const kind of SIX) {
-      expect(over[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Unchecked: this run's limit is 2 citations" });
+      expect(over[kind]).toMatchObject({
+        outcome: "out_of_coverage",
+        reason: "Unchecked: this run's limit is 2 citations",
+      });
     }
     // Never silently dropped: it was extracted and shown.
-    expect(ofType(events, "citation_extracted").map((e) => e.citationId)).toEqual(["c0", "c1", "c2"]);
+    expect(ofType(events, "citation_extracted").map((e) => e.citationId)).toEqual([
+      "c0",
+      "c1",
+      "c2",
+    ]);
     expect(badgeOf(events, "c0")).toBe("verified");
     expect(badgeOf(events, "c1")).toBe("unverified");
     // The over-cap misquote was never checked.
@@ -479,7 +578,10 @@ describe("runCiteCheck: failures stay with their citation", () => {
     const events = await run(deps);
     expect(events.at(-1)!.type).toBe("run_completed");
     const brown = checks(events, "c0");
-    expect(brown.quote_fidelity).toMatchObject({ outcome: "uncertain", reason: "This check couldn't finish" });
+    expect(brown.quote_fidelity).toMatchObject({
+      outcome: "uncertain",
+      reason: "This check couldn't finish",
+    });
     // The pin cite does not use a quote location that was never found.
     expect(brown.pin_cite!.outcome).toBe("uncertain");
     expect(brown.proposition_support!.outcome).toBe("pass");
@@ -498,8 +600,12 @@ describe("runCiteCheck: failures stay with their citation", () => {
     const events = await run(deps);
     const last = events.at(-1)!;
     expect(last.type).toBe("run_failed");
-    expect(last).toMatchObject({ error: publicErrorMessage(new SpendCapReached("cap_reached", "x")) });
-    expect(JSON.stringify(last)).not.toMatch(/\$30|cap of|claude|gemini|anthropic|google|opus|sonnet|haiku/i);
+    expect(last).toMatchObject({
+      error: publicErrorMessage(new SpendCapReached("cap_reached", "x")),
+    });
+    expect(JSON.stringify(last)).not.toMatch(
+      /\$30|cap of|claude|gemini|anthropic|google|opus|sonnet|haiku/i,
+    );
     expect(events.some((e) => e.type === "run_completed")).toBe(false);
   });
 
@@ -519,7 +625,8 @@ describe("runCiteCheck: failures stay with their citation", () => {
   });
 
   it("R31: an existence the lookup couldn't settle skips the other five", async () => {
-    const text = "A panel held that agencies always deserve deference here. Smith v. Jones, 925 F.3d 1339 (11th Cir. 2019).";
+    const text =
+      "A panel held that agencies always deserve deference here. Smith v. Jones, 925 F.3d 1339 (11th Cir. 2019).";
     const raws = [
       raw(text, "925 F.3d 1339", "Smith v. Jones, 925 F.3d 1339 (11th Cir. 2019)", {
         id: "c0",
@@ -540,7 +647,10 @@ describe("runCiteCheck: failures stay with their citation", () => {
     const c = checks(events, "c0");
     expect(c.existence!.outcome).toBe("uncertain");
     for (const kind of SIX.slice(1)) {
-      expect(c[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Skipped because the case couldn't be confirmed" });
+      expect(c[kind]).toMatchObject({
+        outcome: "out_of_coverage",
+        reason: "Skipped because the case couldn't be confirmed",
+      });
     }
     expect(badgeOf(events, "c0")).toBe("caution");
     expect(events.at(-1)!.type).toBe("run_completed");
@@ -581,7 +691,10 @@ describe("runCiteCheck: failures stay with their citation", () => {
     });
     const events = await run(deps);
     const last = events.at(-1)!;
-    expect(last).toMatchObject({ type: "run_failed", error: "Something went wrong. Please try again." });
+    expect(last).toMatchObject({
+      type: "run_failed",
+      error: "Something went wrong. Please try again.",
+    });
     expect(reduceRun(events).status).toBe("failed");
   });
 
@@ -594,7 +707,11 @@ describe("runCiteCheck: failures stay with their citation", () => {
         if (writes === 5) throw new Error("disk full");
       },
     };
-    const events = await runCiteCheck({ runId: "run-1", documentName: "brief.docx", text: BRIEF }, deps, [flaky]);
+    const events = await runCiteCheck(
+      { runId: "run-1", documentName: "brief.docx", text: BRIEF },
+      deps,
+      [flaky],
+    );
     expect(events.at(-1)).toMatchObject({ type: "run_failed" });
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
   });
@@ -602,7 +719,9 @@ describe("runCiteCheck: failures stay with their citation", () => {
 
 describe("runCiteCheck: treatment waits for a rate limit", () => {
   const throttled = () =>
-    new Response(JSON.stringify({ wait_until: new Date(Date.now() + 60_000).toISOString() }), { status: 429 });
+    new Response(JSON.stringify({ wait_until: new Date(Date.now() + 60_000).toISOString() }), {
+      status: 429,
+    });
 
   it("holds the badge, waits until retryAt, then finishes treatment", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-04T12:00:00Z") });
@@ -631,7 +750,11 @@ describe("runCiteCheck: treatment waits for a rate limit", () => {
     expect(checks(events, "c0").treatment!.outcome).toBe("pass");
     expect(badgeOf(events, "c0")).toBe("verified");
     expect(badgeOf(events, "c2")).toBe("unverified");
-    expect(ofType(events, "check_completed").filter((e) => e.kind === "treatment" && e.citationId === "c0")).toHaveLength(1);
+    expect(
+      ofType(events, "check_completed").filter(
+        (e) => e.kind === "treatment" && e.citationId === "c0",
+      ),
+    ).toHaveLength(1);
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
     expect(events.at(-1)!.type).toBe("run_completed");
   });
@@ -690,7 +813,9 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
     const { sink, emitter, work } = await prepare(deps);
     const sourceCalls = sources.calls.length;
     const before = sink.events.length;
-    await expect(stageCheckBatch(emitter, work, { ...deps, stopped: () => true })).rejects.toBeInstanceOf(RunStoppedError);
+    await expect(
+      stageCheckBatch(emitter, work, { ...deps, stopped: () => true }),
+    ).rejects.toBeInstanceOf(RunStoppedError);
     expect(modelCalls.length).toBe(0);
     expect(sources.calls.length).toBe(sourceCalls);
     expect(sink.events.length).toBe(before);
@@ -701,11 +826,15 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
     const { sink, emitter, work } = await prepare(deps);
     // Stop is pressed once the first quote check has run, before any citation reaches its model calls.
     const stopped = () => verify.quoteCalls.length > 0;
-    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(RunStoppedError);
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(
+      RunStoppedError,
+    );
     expect(verify.quoteCalls.length).toBeGreaterThan(0);
     await new Promise((r) => setTimeout(r, 20));
     expect(modelCalls.length).toBe(0);
-    expect(ofType(sink.events, "check_completed").some((e) => e.outcome === "uncertain")).toBe(false);
+    expect(ofType(sink.events, "check_completed").some((e) => e.outcome === "uncertain")).toBe(
+      false,
+    );
   });
 
   it("stageTreatment starts nothing once stopped", async () => {
@@ -719,25 +848,30 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
     const { pendingTreatment } = await stageCheckBatch(emitter, work, deps);
     expect(pendingTreatment.length).toBeGreaterThan(0);
     const calls = modelCalls.length;
-    await expect(stageTreatment(emitter, pendingTreatment, { ...deps, stopped: async () => true }, false)).rejects.toBeInstanceOf(
-      RunStoppedError,
-    );
+    await expect(
+      stageTreatment(emitter, pendingTreatment, { ...deps, stopped: async () => true }, false),
+    ).rejects.toBeInstanceOf(RunStoppedError);
     expect(modelCalls.length).toBe(calls);
   });
 
   const isAuditor = (r: StructuredRequest<unknown>) => r.binding.provider === "google";
-  const isClassifier = (r: StructuredRequest<unknown>) => r.binding.model === FIXED_ROLES.treatmentPassage.model;
+  const isClassifier = (r: StructuredRequest<unknown>) =>
+    r.binding.model === FIXED_ROLES.treatmentPassage.model;
 
   it("stopped while the auditor is in flight: its call finishes, the tie-break never starts, and it is not uncertain", async () => {
     // anton-3 sends every citation to the tie-breaker as well.
     const { deps, modelCalls } = makeDeps(BRIEF, { spectorModel: "anton-3" });
     const { sink, emitter, work } = await prepare(deps);
     const stopped = () => modelCalls.some(isAuditor);
-    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(RunStoppedError);
+    await expect(stageCheckBatch(emitter, work, { ...deps, stopped })).rejects.toBeInstanceOf(
+      RunStoppedError,
+    );
     await new Promise((r) => setTimeout(r, 20));
     expect(modelCalls.some(isAuditor)).toBe(true);
     expect(modelCalls.some((r) => r.binding.model === FIXED_ROLES.tiebreaker.model)).toBe(false);
-    expect(ofType(sink.events, "check_completed").some((e) => e.kind === "proposition_support")).toBe(false);
+    expect(
+      ofType(sink.events, "check_completed").some((e) => e.kind === "proposition_support"),
+    ).toBe(false);
   });
 
   it("stopped during the source search: no classifier call starts, and it is not uncertain", async () => {
@@ -749,7 +883,9 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
       },
     });
     const { sink, emitter, work } = await prepare(deps);
-    await expect(stageCheckBatch(emitter, work, { ...deps, stopped: () => searched })).rejects.toBeInstanceOf(RunStoppedError);
+    await expect(
+      stageCheckBatch(emitter, work, { ...deps, stopped: () => searched }),
+    ).rejects.toBeInstanceOf(RunStoppedError);
     expect(searched).toBe(true);
     await new Promise((r) => setTimeout(r, 20));
     expect(modelCalls.filter(isClassifier)).toHaveLength(0);
@@ -824,9 +960,15 @@ describe("fix round 1", () => {
     await stageCheckBatch(emitter, work, deps);
     for (const id of ["c0", "c1", "c2"]) {
       const c = checks(sink.events, id);
-      expect(c.existence).toMatchObject({ outcome: "uncertain", reason: "The case lookup didn't finish" });
+      expect(c.existence).toMatchObject({
+        outcome: "uncertain",
+        reason: "The case lookup didn't finish",
+      });
       for (const kind of SIX.slice(1)) {
-        expect(c[kind]).toMatchObject({ outcome: "out_of_coverage", reason: "Skipped because the case couldn't be confirmed" });
+        expect(c[kind]).toMatchObject({
+          outcome: "out_of_coverage",
+          reason: "Skipped because the case couldn't be confirmed",
+        });
       }
       expect(badgeOf(sink.events, id)).toBe("caution");
     }
@@ -870,27 +1012,39 @@ describe("fix round 1", () => {
       },
     });
     const events = await run(deps);
-    expect(events.at(-1)).toMatchObject({ type: "run_failed", error: "Spector is not fully configured yet." });
+    expect(events.at(-1)).toMatchObject({
+      type: "run_failed",
+      error: "Spector is not fully configured yet.",
+    });
     expect(JSON.stringify(events)).not.toMatch(/claude|opus/i);
   });
 
   it("records the mode on run_started when the run has one", async () => {
     const { deps } = makeDeps(BRIEF, { mode: "thorough", spectorModel: "anton-3" });
     const events = await run(deps);
-    expect(ofType(events, "run_started")).toEqual([expect.objectContaining({ mode: "thorough", spectorModel: "anton-3" })]);
+    expect(ofType(events, "run_started")).toEqual([
+      expect.objectContaining({ mode: "thorough", spectorModel: "anton-3" }),
+    ]);
   });
 
   it("validates the run's limits before run_started", async () => {
     for (const maxCitations of [0, -1, 1.5, 151, Number.NaN]) {
       const { deps } = makeDeps(BRIEF, { maxCitations });
       const sink = new MemorySink();
-      await expect(run(deps, BRIEF, [sink])).rejects.toMatchObject({ name: "BrainError", code: "config" });
+      await expect(run(deps, BRIEF, [sink])).rejects.toMatchObject({
+        name: "BrainError",
+        code: "config",
+      });
       expect(sink.events).toEqual([]);
     }
     const { deps } = makeDeps(BRIEF, { treatmentWaitCapSeconds: -1 });
     await expect(run(deps)).rejects.toMatchObject({ code: "config" });
-    expect(validateCiteCheckDeps({ maxCitations: 1 }, {})).toEqual({ treatmentWaitCapSeconds: 600 });
-    expect(validateCiteCheckDeps({ maxCitations: 150 }, {})).toEqual({ treatmentWaitCapSeconds: 600 });
+    expect(validateCiteCheckDeps({ maxCitations: 1 }, {})).toEqual({
+      treatmentWaitCapSeconds: 600,
+    });
+    expect(validateCiteCheckDeps({ maxCitations: 150 }, {})).toEqual({
+      treatmentWaitCapSeconds: 600,
+    });
   });
 
   it("parses SPECTOR_TREATMENT_WAIT_CAP_SECONDS", () => {
@@ -911,7 +1065,14 @@ describe("fix round 1", () => {
       verify: {
         async matchQuote(quote, pages, text) {
           if (quote === MISQUOTE) {
-            return { status: "mismatch", similarity: 0.6, page: 496, endPage: 496, matchedText: "segregation is", diff: "-x+y" };
+            return {
+              status: "mismatch",
+              similarity: 0.6,
+              page: 496,
+              endPage: 496,
+              matchedText: "segregation is",
+              diff: "-x+y",
+            };
           }
           return stubMatchQuote(quote, pages, text);
         },
@@ -920,7 +1081,10 @@ describe("fix round 1", () => {
     const events = await run(deps);
     const c = checks(events, "c2");
     expect(c.quote_fidelity!.outcome).toBe("fail");
-    expect(c.pin_cite).toMatchObject({ outcome: "uncertain", reason: "Couldn't locate the quote to check it sits on the pin page" });
+    expect(c.pin_cite).toMatchObject({
+      outcome: "uncertain",
+      reason: "Couldn't locate the quote to check it sits on the pin page",
+    });
     expect(c.pin_cite!.reason).not.toContain("496");
     expect(ofType(events, "passage_matched").map((e) => e.citationId)).toEqual(["c0"]);
   });
@@ -930,7 +1094,9 @@ describe("fix round 1", () => {
     const events = await run(deps, LONG);
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
     expect(events.at(-1)!.type).toBe("run_completed");
-    expect(Object.fromEntries(ofType(events, "badge_assigned").map((e) => [e.citationId, e.badge]))).toEqual({
+    expect(
+      Object.fromEntries(ofType(events, "badge_assigned").map((e) => [e.citationId, e.badge])),
+    ).toEqual({
       c0: "verified",
       c1: "unverified",
       c2: "unverified",
@@ -956,9 +1122,12 @@ describe("fix round 1", () => {
       fetch: (url) => {
         if (!url.startsWith(`${SEARCH_URL}?`)) return undefined;
         searchedAt.push(Date.now() - start);
-        return new Response(JSON.stringify({ wait_until: new Date(Date.now() + 60_000).toISOString() }), {
-          status: 429,
-        });
+        return new Response(
+          JSON.stringify({ wait_until: new Date(Date.now() + 60_000).toISOString() }),
+          {
+            status: 429,
+          },
+        );
       },
     });
     const done = run(deps);
@@ -970,7 +1139,51 @@ describe("fix round 1", () => {
       outcome: "out_of_coverage",
       reason: "Treatment couldn't be checked: the case database asked us to slow down",
     });
-    expect(ofType(events, "check_completed").filter((e) => e.kind === "treatment" && e.citationId === "c0")).toHaveLength(1);
+    expect(
+      ofType(events, "check_completed").filter(
+        (e) => e.kind === "treatment" && e.citationId === "c0",
+      ),
+    ).toHaveLength(1);
     expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i));
+  });
+});
+
+describe("the run's treatment cap", () => {
+  const found = (sourceId: string) => ({ kind: "found", case: { sourceId } }) as never;
+
+  it("gives treatment to the first N distinct cases by position; a short form shares its case's place", () => {
+    const raws = [
+      { id: "a", authorityKind: "case", resolvesTo: null },
+      { id: "b", authorityKind: "case", resolvesTo: null },
+      { id: "a2", authorityKind: "case", resolvesTo: "a" },
+      { id: "c", authorityKind: "case", resolvesTo: null },
+    ] as never[];
+    const lookups = { a: found("cl:1"), b: found("cl:2"), a2: found("cl:1"), c: found("cl:3") };
+    const work = citationWork(raws, lookups, 150, 2);
+    expect(work.map((w) => w.treatmentCap)).toEqual([undefined, undefined, undefined, 2]);
+    expect(
+      citationWork(raws, lookups, 150).filter((w) => w.treatmentCap !== undefined),
+    ).toHaveLength(0);
+    expect(DEFAULT_TREATMENT_MAX_CASES).toBe(3);
+  });
+
+  it("past the cap, treatment says it wasn't checked and why, and makes no treatment request", async () => {
+    const { deps, sources } = makeDeps(BRIEF);
+    const events = await run({ ...deps, treatmentMaxCases: 0 });
+    expect(checks(events, "c0").treatment).toMatchObject({
+      outcome: "out_of_coverage",
+      reason: treatmentCapCopy(0),
+    });
+    expect(sources.calls.filter((c) => c.includes("/search/"))).toHaveLength(0);
+  });
+
+  it("reads its cap from SPECTOR_TREATMENT_MAX_CASES, and refuses a bad one", () => {
+    expect(treatmentCaseCap({}, {})).toBe(3);
+    expect(treatmentCaseCap({}, { SPECTOR_TREATMENT_MAX_CASES: "5" })).toBe(5);
+    expect(treatmentCaseCap({ treatmentMaxCases: 1 }, { SPECTOR_TREATMENT_MAX_CASES: "5" })).toBe(
+      1,
+    );
+    expect(() => treatmentCaseCap({}, { SPECTOR_TREATMENT_MAX_CASES: "-1" })).toThrow(BrainError);
+    expect(() => treatmentCaseCap({}, { SPECTOR_TREATMENT_MAX_CASES: "two" })).toThrow(BrainError);
   });
 });
