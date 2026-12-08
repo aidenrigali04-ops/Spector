@@ -39,7 +39,10 @@ const RECORDS = { client: ["client", "clients"], person: ["person", "people"], m
 
 /** What a notice is about: its record by name, or how many when one change touched several. */
 function about(n: Notice): string {
-  if (n.count > 1 && n.object) return plural(n.count, ...RECORDS[n.object]);
+  if (n.count > 1 && n.object) {
+    const [one, many] = RECORDS[n.object];
+    return plural(n.count, one, many);
+  }
   return n.recordName ?? (n.object ? `a ${RECORDS[n.object][0]}` : "a record");
 }
 
