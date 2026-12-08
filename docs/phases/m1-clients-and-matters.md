@@ -1048,6 +1048,80 @@ Every work stage stalls after 30 days.
 - [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(matters): admins edit stages`.
 
+## Slice 5: Import and clean data
+
+Two pull requests: custom properties and record layouts first (Tasks 26 to 29), then import, merge and data quality (Tasks 30 to 33), which import into the properties the first one makes.
+
+### Calls made for this slice
+
+- **A custom property belongs to one kind of record** (clients, people or matters), as in HubSpot. Its value lives in the record's `properties`, under the property's key.
+- **Six types:**
+  - Text (one line, up to 500 characters).
+  - Number.
+  - Money (US dollars, to the cent).
+  - Date.
+  - Choice (one of up to 100 options).
+  - Person (a member of the firm).
+- **Owners and admins make and change properties.** Everyone sees them and fills them in on the records they can edit.
+- **The key and the type are fixed once the property is made.** A new type would leave stored values and their history meaning something else. The label, group, description and options can change.
+  - An option still in use can't be removed.
+  - A property is archived, never deleted. Its values stay on the records, hidden, and come back when it's restored.
+- **The database checks every value on every write** (the app, an import, a bulk edit, the seed). A value for a property that doesn't exist, or that's archived, is refused.
+- **At most 100 live custom properties per kind of record.**
+- **A record layout is the firm's, set by owners and admins.** It says which properties the About card shows, and in what order. Every property is still one click away, in All properties (HubSpot's "View all properties").
+- **Custom properties are columns, filters and bulk edits on the index,** like the built-in ones. Sorting by them waits for Slice 7.
+
+### Review focus (Slice 5)
+
+1. **A property's key in SQL.** A key is checked against `^[a-z][a-z0-9_]{0,39}$` in the database, so it can never break out of the filter or column expression that names it. Pinned in Tasks 26 and 27.
+2. **A value that isn't its type** (a number as text, a date like `2026-02-30`, an option that isn't offered, someone outside the firm) is refused by the database however it arrives. Pinned in Task 26.
+3. **An archived property.** Its values aren't shown, filtered on, exported or edited, and they come back unchanged when it's restored. Pinned in Tasks 26 and 28.
+4. **Two admins edit the same property at once.** The second save is refused, saying who changed it. Pinned in Task 28.
+5. **Walls.** A property's values are only as readable as the record they're on. Pinned in Task 26.
+
+### Task 26: Custom properties in the database
+
+- Create `supabase/migrations/20261211000900_custom_properties.sql` and `packages/db/test/custom-properties.test.ts`.
+- **Produces:**
+  - `public.property_definitions`: id, workspace_id, object, key, label, type, options, group_name, description, position, archived_at, created_by, updated_at.
+  - `matters.properties`.
+  - A before-write check on clients, people and matters that holds each changed key to its live definition.
+  - `update_property` accepting `properties.<key>`, with the same "someone else changed it" answer.
+  - `properties` on the three index views.
+  - Audit lines for a property made, changed, archived and restored.
+- **Tests:**
+  - only an admin makes or changes a property, and another firm sees none;
+  - each type's good and bad values are held by the database;
+  - an archived property's values stay and can't be changed;
+  - an option in use can't be removed;
+  - update_property saves a custom value with history, and refuses a stale one;
+  - a walled record's custom values are as hidden as the record.
+
+### Task 27: Custom properties in core
+
+- **Produces:**
+  - `CustomProperty` and `checkCustomValue(def, value)`.
+  - `customFilterProperties(defs)` and `customColumns(defs)`, whose SQL expressions only ever hold a checked key.
+  - `PropertyValue` gains numbers.
+- **Tests:** each type's value rules, and the filter SQL for each type with a hostile key refused.
+
+### Task 28: Settings, Properties
+
+- `settings/properties`: tabs for Clients, People and Matters, the properties in their groups, and an Archived view. Create property and Edit property open in a sheet; Archive comes with Undo.
+- **Tests:** action tests on PGlite for create, edit, archive and restore; a member refused; a stale edit refused, naming who changed it.
+
+### Task 29: Custom properties on records, in the index, and record layouts
+
+- The About card shows the layout's properties, and All properties lists every one, grouped.
+- Custom values edit in place, with history.
+- The index offers them in Edit columns, More filters and bulk Edit.
+- Settings, Record layouts lets owners and admins choose and order the About card's properties for each kind of record.
+- **Tests:** a layout saved and read back; a custom value edited, filtered on and bulk-edited.
+
+### Tasks 30 to 33 (the second pull request; detailed when it starts)
+
+Import runs with mapping, a dry run and undo; import history with each row's outcome; suggested duplicates and a side-by-side merge; the data quality list.
+
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
 **4. Views and bulk work.** Tables `saved_views` (private or firm), per-person tab order, `segments` (fixed or filter-based) with members. AND/OR filter groups on any property, including linked records ("has an open litigation matter", "adverse party on any matter"), turned into PostgREST filters by a pure, tested builder. Save view or Reset when a saved view's filters change, All views, drag to reorder tabs, Edit columns (choose, order, resize) saved with the view. Selecting rows swaps the filter row for the bulk bar: Assign attorney, Edit, Add to segment, Export, Delete, each with Undo; Select all 150 after a page. Export to CSV or Excel, recorded in the audit log.
