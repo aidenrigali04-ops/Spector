@@ -1,0 +1,383 @@
+import "server-only";
+import type { Queryable } from "@spector/db";
+import { SEED } from "@spector/db";
+import { z } from "zod";
+import { localDbFromEnv } from "@/lib/local-db";
+import { localSignInAllowed } from "@/lib/member";
+import { row, rows } from "@/server/sql";
+
+/*
+ * Test data for Docs' browser tests (apps/web/e2e/docs-*.spec.ts), and nothing else. The local database lives
+ * inside the dev server (PGlite takes one process), so the tests ask the server to plant what they need and to
+ * report what it stored. It answers only in local mode (no SPECTOR_DATABASE_URL, never a production server,
+ * never on Vercel) and only to this computer; anywhere else the route is a plain 404.
+ */
+
+type Env = Record<string, string | undefined>;
+
+/**
+ * True only in local mode, for a request addressed to this computer, on a server that Playwright started:
+ * SPECTOR_E2E_DATA=1 is set by playwright.config.ts's web server and by nothing else (never in an .env file),
+ * so an everyday `pnpm dev` doesn't serve this route at all.
+ */
+export const e2eDataOn = (env: Env, host: string | null) =>
+  env.SPECTOR_E2E_DATA === "1" && localSignInAllowed(env, host);
+
+const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** True when an Origin header names this computer. */
+function localOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  try {
+    return LOCAL_NAMES.has(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this request may use the route: the gate above, JSON only (a page cannot send it without a
+ * preflight, which the route never answers), and not from another site. The tests' own requests come from
+ * Node and carry no sec-fetch-site; a browser sends it, and "same-site" (another port or subdomain) only
+ * passes from a local Origin. Anything else is a plain 404.
+ */
+export function e2eRequestAllowed(env: Env, headers: Headers): boolean {
+  if (!e2eDataOn(env, headers.get("host"))) return false;
+  const type = headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/json") return false;
+  const site = headers.get("sec-fetch-site");
+  if (site === "cross-site") return false;
+  if (site === "same-site" && !localOrigin(headers.get("origin"))) return false;
+  return true;
+}
+
+/** A request the route will not run: answered as a 400, never as a failure. */
+class Refused extends Error {}
+
+/** The seeded firm's own rows (sample documents, clients, matters) all have ids under this prefix. */
+const SEEDED_ID = "5eed0000-";
+
+const uuid = z.string().uuid();
+const person = z.enum(["dana", "sam", "priya"]);
+const content = z.record(z.string(), z.unknown());
+
+export const e2eOp = z.discriminatedUnion("op", [
+  /** A document, as `owner` (Dana unless given): on a matter by number, or on a client by name. */
+  z.object({
+    op: z.literal("create"),
+    title: z.string(),
+    matter: z.string().optional(),
+    client: z.string().optional(),
+    content: content.optional(),
+    removed: z.boolean().optional(),
+    owner: person.optional(),
+  }),
+  /** Many empty documents at once, on Bellhaven. */
+  z.object({ op: z.literal("createMany"), titles: z.array(z.string()).max(500) }),
+  z.object({ op: z.literal("row"), id: uuid }),
+  z.object({ op: z.literal("content"), id: uuid }),
+  z.object({ op: z.literal("state"), id: uuid, person }),
+  z.object({ op: z.literal("opened"), id: uuid, person, at: z.string() }),
+  z.object({ op: z.literal("remove"), id: uuid, person: person.optional() }),
+  z.object({ op: z.literal("filing"), id: uuid }),
+  z.object({ op: z.literal("uses"), template: z.string() }),
+  z.object({ op: z.literal("idByTitle"), title: z.string() }),
+  z.object({ op: z.literal("clientId"), name: z.string() }),
+  z.object({ op: z.literal("matterId"), number: z.string() }),
+  z.object({ op: z.literal("personId"), person }),
+  /** A client of the firm's, deleted or not. */
+  z.object({ op: z.literal("addClient"), name: z.string(), deleted: z.boolean().optional() }),
+  /** A matter on a client by name: in intake (the default) or closed. */
+  z.object({
+    op: z.literal("addMatter"),
+    client: z.string(),
+    name: z.string(),
+    status: z.enum(["intake", "closed"]).optional(),
+  }),
+  /** Deletes for good: these documents, or those whose title starts with a prefix. */
+  z.object({
+    op: z.literal("deleteDocuments"),
+    ids: z.array(uuid).optional(),
+    titleStartsWith: z.string().min(1).optional(),
+  }),
+  /** Deletes for good the clients with this name, with their matters and documents. */
+  z.object({ op: z.literal("deleteClients"), name: z.string() }),
+]);
+export type E2eOp = z.infer<typeof e2eOp>;
+
+const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
+
+/** The plain text the editor saves beside the content: one line per block. */
+function bodyTextOf(node: { type?: unknown; text?: unknown; content?: unknown }): string {
+  const inline = (n: typeof node): string =>
+    typeof n.text === "string"
+      ? n.text
+      : ((n.content as (typeof node)[] | undefined) ?? []).map(inline).join("");
+  if (node.type === "paragraph" || node.type === "heading") return inline(node);
+  return ((node.content as (typeof node)[] | undefined) ?? [])
+    .map(bodyTextOf)
+    .filter(Boolean)
+    .join("\n");
+}
+
+async function must<T>(value: Promise<T | null>, what: string): Promise<T> {
+  const found = await value;
+  if (found === null) throw new Error(`No ${what}.`);
+  return found;
+}
+
+/** Runs one op as the server (past the walls), and returns its answer. */
+export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
+  const firm = SEED.firmId;
+  const who = (p: z.infer<typeof person> | undefined) => SEED.people[p ?? "dana"];
+  switch (op.op) {
+    case "create": {
+      let clientId: string;
+      let matterId: string | null = null;
+      if (op.matter) {
+        const m = await must(
+          row<{ id: string; client_id: string }>(
+            q,
+            "select id, client_id from public.matters where workspace_id = $1 and number = $2",
+            [firm, op.matter],
+          ),
+          `matter ${op.matter}`,
+        );
+        clientId = m.client_id;
+        matterId = m.id;
+      } else {
+        const c = await must(
+          row<{ id: string }>(
+            q,
+            "select id from public.clients where workspace_id = $1 and name = $2 and deleted_at is null",
+            [firm, op.client ?? "Bellhaven Marine Supply Inc."],
+          ),
+          `client ${op.client}`,
+        );
+        clientId = c.id;
+      }
+      const doc = op.content ?? EMPTY;
+      const owner = who(op.owner);
+      const made = await must(
+        row<{ id: string }>(
+          q,
+          `insert into public.documents (workspace_id, client_id, matter_id, title, content, body_text, owner_id, created_by, updated_by, deleted_at, deleted_by)
+           values ($1, $2, $3, $4, $5::jsonb, $6, $7, $7, $7, case when $8::boolean then now() end, case when $8::boolean then $7::uuid end)
+           returning id`,
+          [
+            firm,
+            clientId,
+            matterId,
+            op.title,
+            JSON.stringify(doc),
+            bodyTextOf(doc),
+            owner,
+            op.removed === true,
+          ],
+        ),
+        "document",
+      );
+      return made.id;
+    }
+    case "createMany": {
+      const c = await must(
+        row<{ id: string }>(
+          q,
+          "select id from public.clients where workspace_id = $1 and name = 'Bellhaven Marine Supply Inc.'",
+          [firm],
+        ),
+        "Bellhaven",
+      );
+      const made = await rows<{ id: string }>(
+        q,
+        `insert into public.documents (workspace_id, client_id, title, content, owner_id, created_by, updated_by)
+         select $1, $2, t, $3::jsonb, $4, $4, $4 from unnest($5::text[]) as t returning id`,
+        [firm, c.id, JSON.stringify(EMPTY), SEED.people.dana, op.titles],
+      );
+      return made.map((d) => d.id);
+    }
+    case "row":
+      return must(
+        row(
+          q,
+          "select title, body_text, revision, deleted_at, updated_at from public.documents where id = $1",
+          [op.id],
+        ),
+        "document",
+      );
+    case "content":
+      return (
+        await must(
+          row<{ content: unknown }>(q, "select content from public.documents where id = $1", [
+            op.id,
+          ]),
+          "document",
+        )
+      ).content;
+    case "state":
+      return (
+        (await row(
+          q,
+          "select starred, last_opened_at from public.document_user_state where document_id = $1 and user_id = $2",
+          [op.id, who(op.person)],
+        )) ?? {
+          starred: false,
+          last_opened_at: null,
+        }
+      );
+    case "opened":
+      await q.query(
+        `insert into public.document_user_state (document_id, workspace_id, user_id, last_opened_at)
+         select id, workspace_id, $2, $3::timestamptz from public.documents where id = $1
+         on conflict (document_id, user_id) do update set last_opened_at = excluded.last_opened_at`,
+        [op.id, who(op.person), op.at],
+      );
+      return null;
+    case "remove":
+      await q.query(
+        "update public.documents set deleted_at = now(), deleted_by = $2 where id = $1",
+        [op.id, who(op.person)],
+      );
+      return null;
+    case "filing": {
+      const r = await must(
+        row<{ client_name: string; matter_number: string | null }>(
+          q,
+          `select c.name as client_name, m.number as matter_number
+         from public.documents d join public.clients c on c.id = d.client_id left join public.matters m on m.id = d.matter_id where d.id = $1`,
+          [op.id],
+        ),
+        "document",
+      );
+      return { client: r.client_name, matter: r.matter_number };
+    }
+    case "uses": {
+      const r = await row<{ n: number }>(
+        q,
+        `select count(*)::int as n from public.documents d join public.document_templates t on t.id = d.template_id
+         where d.workspace_id = $1 and t.source = 'spector' and t.name = $2`,
+        [firm, op.template],
+      );
+      return r?.n ?? 0;
+    }
+    case "idByTitle":
+      return (
+        await must(
+          row<{ id: string }>(
+            q,
+            "select id from public.documents where workspace_id = $1 and title = $2",
+            [firm, op.title],
+          ),
+          `document ${op.title}`,
+        )
+      ).id;
+    case "clientId":
+      return (
+        await must(
+          row<{ id: string }>(
+            q,
+            "select id from public.clients where workspace_id = $1 and name = $2",
+            [firm, op.name],
+          ),
+          `client ${op.name}`,
+        )
+      ).id;
+    case "matterId":
+      return (
+        await must(
+          row<{ id: string }>(
+            q,
+            "select id from public.matters where workspace_id = $1 and number = $2",
+            [firm, op.number],
+          ),
+          `matter ${op.number}`,
+        )
+      ).id;
+    case "personId":
+      return SEED.people[op.person];
+    case "addClient": {
+      const made = await must(
+        row<{ id: string }>(
+          q,
+          `insert into public.clients (workspace_id, name, kind, created_by, deleted_at, deleted_by)
+           values ($1, $2, 'organization', $3, case when $4::boolean then now() end, case when $4::boolean then $3::uuid end) returning id`,
+          [firm, op.name, SEED.people.dana, op.deleted === true],
+        ),
+        "client",
+      );
+      return made.id;
+    }
+    case "addMatter": {
+      const c = await must(
+        row<{ id: string }>(
+          q,
+          "select id from public.clients where workspace_id = $1 and name = $2 and deleted_at is null",
+          [firm, op.client],
+        ),
+        `client ${op.client}`,
+      );
+      const made = await must(
+        row<{ id: string; number: string }>(
+          q,
+          `insert into public.matters (workspace_id, client_id, name, status, closed_on, created_by)
+           values ($1, $2, $3, $4::public.matter_status, case when $4 = 'closed' then current_date end, $5) returning id, number`,
+          [firm, c.id, op.name, op.status ?? "intake", SEED.people.dana],
+        ),
+        "matter",
+      );
+      return made;
+    }
+    case "deleteDocuments":
+      // Only what a test made: never the sample documents, whatever the ids or the prefix.
+      if (op.ids?.some((id) => id.startsWith(SEEDED_ID)))
+        throw new Refused("A sample document is not for tests to delete.");
+      if (op.ids?.length)
+        await q.query(
+          "delete from public.documents where workspace_id = $1 and id = any($2::uuid[])",
+          [firm, op.ids],
+        );
+      if (op.titleStartsWith)
+        await q.query(
+          "delete from public.documents where workspace_id = $1 and left(title, $3) = $2 and id::text not like $4",
+          [firm, op.titleStartsWith, op.titleStartsWith.length, `${SEEDED_ID}%`],
+        );
+      return null;
+    case "deleteClients": {
+      const ids = (
+        await rows<{ id: string }>(
+          q,
+          "select id from public.clients where workspace_id = $1 and name = $2",
+          [firm, op.name],
+        )
+      ).map((c) => c.id);
+      if (ids.some((id) => id.startsWith(SEEDED_ID)))
+        throw new Refused("A sample client is not for tests to delete.");
+      if (ids.length) {
+        await q.query("delete from public.documents where client_id = any($1::uuid[])", [ids]);
+        await q.query("delete from public.matters where client_id = any($1::uuid[])", [ids]);
+        await q.query("delete from public.clients where id = any($1::uuid[])", [ids]);
+      }
+      return null;
+    }
+  }
+}
+
+/** Reads the request and runs it on the local database; a plain 404 when the request is not allowed here. */
+export async function handleE2eRequest(request: Request): Promise<Response> {
+  if (!e2eRequestAllowed(process.env, request.headers)) return new Response(null, { status: 404 });
+  const parsed = e2eOp.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "bad_request" }, { status: 400 });
+  // The local database only: this route can never reach a hosted one, even if its gate changed.
+  const db = await localDbFromEnv(process.env);
+  if (!db) return new Response(null, { status: 404 });
+  try {
+    return Response.json(
+      { result: await db.asServer((q) => runE2eOp(q, parsed.data)) },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (err) {
+    if (err instanceof Refused) return Response.json({ error: err.message }, { status: 400 });
+    console.error("[spector] A Docs test-data request failed", err);
+    return Response.json({ error: err instanceof Error ? err.message : "failed" }, { status: 500 });
+  }
+}
