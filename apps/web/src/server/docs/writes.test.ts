@@ -540,6 +540,32 @@ describe("the save route", () => {
     expect((await docRow(id))?.revision).toBe(0);
   });
 
+  it("saves from the address the page was opened at, though `next dev -H 127.0.0.1` calls itself localhost", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    const from = (origin: string) =>
+      SAVE(
+        new NextRequest(`http://localhost:3001/api/docs/${id}/save`, {
+          method: "POST",
+          body: body(0),
+          headers: {
+            "content-type": "application/json",
+            host: "127.0.0.1:3001",
+            origin,
+            "sec-fetch-site": "same-origin",
+          },
+        }),
+        { params: Promise.resolve({ id }) } as never,
+      );
+    await expect(answer(await from("http://127.0.0.1:3002"))).resolves.toMatchObject({
+      status: 403,
+    });
+    await expect(answer(await from("http://127.0.0.1:3001"))).resolves.toEqual({
+      status: 200,
+      cache: PRIVATE,
+      body: { revision: 1 },
+    });
+  });
+
   it("401 when signed out, before the body is read", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
     member = null;

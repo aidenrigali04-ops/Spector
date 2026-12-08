@@ -12,6 +12,23 @@ const MAX_BODY = MAX_CONTENT + 10_000;
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 /**
+ * Sent by the app's own pages: its origin is the host the request was sent to, as Next checks a server action's.
+ * Not `nextUrl.origin`, which `next dev -H 127.0.0.1` calls localhost while the page is open at 127.0.0.1.
+ */
+function fromThisSite(request: NextRequest): boolean {
+  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  const host =
+    request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Saves a document's text: { revision, attempt, content } in. The editor's saves come here rather than through a
  * server action, whose body Next caps at 1 MB, so a long document saves as a short one does, up to 5 million
  * characters of content.
@@ -24,13 +41,7 @@ const answer = (body: unknown, status = 200) => Response.json(body, { status, he
  */
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/docs/[id]/save">) {
   // Only the app's own pages may save: a form or script on another site can't.
-  const origin = request.headers.get("origin");
-  if (
-    (origin && origin !== request.nextUrl.origin) ||
-    request.headers.get("sec-fetch-site") === "cross-site"
-  ) {
-    return answer({ error: "forbidden" }, 403);
-  }
+  if (!fromThisSite(request)) return answer({ error: "forbidden" }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
     return answer({ error: "unsupported" }, 415);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY)

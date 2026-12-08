@@ -149,6 +149,8 @@ beforeAll(async () => {
     resolve(process.cwd(), "..", "..", "supabase", "migrations"),
   );
   await seedLocalFirm(db);
+  // The local firm's own documents (seed.ts) aside: these tests read only the fixtures below.
+  await server("delete from public.documents where workspace_id = $1", [SEED.firmId]);
 
   // Two more firms: one with a client, a template and a document of its own; one with nothing yet.
   await server(
