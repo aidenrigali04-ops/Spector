@@ -27,7 +27,14 @@ function mount(ui: ReactNode) {
   act(() => root!.render(ui));
 }
 
-const zero = { Verified: 0, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 };
+const zero = {
+  Verified: 0,
+  "Needs review": 0,
+  "Not found": 0,
+  Mismatch: 0,
+  Unchecked: 0,
+  "Not finished": 0,
+};
 const record = (id: string, extra: Partial<CheckRecord> = {}): CheckRecord => ({
   id,
   documentName: `${id}.pdf`,
@@ -41,14 +48,20 @@ const record = (id: string, extra: Partial<CheckRecord> = {}): CheckRecord => ({
   ...extra,
 });
 
-const rows = () => [...document.querySelectorAll("main ul > li, ul > li")].filter((li) => li.querySelector("a[href^='/checks/']"));
+const rows = () =>
+  [...document.querySelectorAll("main ul > li, ul > li")].filter((li) =>
+    li.querySelector("a[href^='/checks/']"),
+  );
 
 describe("HistoryList", () => {
   it("lists rows newest first, each a link to its check", () => {
     mount(
       <HistoryList
         checksOn
-        checks={[record("older", { startedAt: "2026-12-05T09:00:00.000Z" }), record("newer", { startedAt: "2026-12-06T14:14:00.000Z" })]}
+        checks={[
+          record("older", { startedAt: "2026-12-05T09:00:00.000Z" }),
+          record("newer", { startedAt: "2026-12-06T14:14:00.000Z" }),
+        ]}
       />,
     );
     expect(document.querySelectorAll("ul")).toHaveLength(1);
@@ -62,7 +75,14 @@ describe("HistoryList", () => {
   });
 
   it("shows a stopped row's word, an icon and its unfinished count", () => {
-    mount(<HistoryList checksOn checks={[record("s", { state: "stopped", counts: { ...zero, Verified: 1, "Not finished": 1 } })]} />);
+    mount(
+      <HistoryList
+        checksOn
+        checks={[
+          record("s", { state: "stopped", counts: { ...zero, Verified: 1, "Not finished": 1 } }),
+        ]}
+      />,
+    );
     const row = rows()[0]!;
     expect(row.textContent).toContain("Stopped");
     expect(row.querySelector("svg")).not.toBeNull();
@@ -70,7 +90,20 @@ describe("HistoryList", () => {
   });
 
   it("shows a running row as Checking, In progress", () => {
-    mount(<HistoryList checksOn checks={[record("r", { state: "running", finishedAt: null, counts: null, summary: null, mode: "thorough" })]} />);
+    mount(
+      <HistoryList
+        checksOn
+        checks={[
+          record("r", {
+            state: "running",
+            finishedAt: null,
+            counts: null,
+            summary: null,
+            mode: "thorough",
+          }),
+        ]}
+      />,
+    );
     const row = rows()[0]!;
     expect(row.textContent).toContain("Checking");
     expect(row.textContent).toContain("In progress");
@@ -78,7 +111,12 @@ describe("HistoryList", () => {
   });
 
   it("says nothing more for a stopped check with no citations", () => {
-    mount(<HistoryList checksOn checks={[record("g", { state: "not_finished", counts: null, summary: "" })]} />);
+    mount(
+      <HistoryList
+        checksOn
+        checks={[record("g", { state: "not_finished", counts: null, summary: "" })]}
+      />,
+    );
     expect(rows()[0]!.textContent).toContain("Not finished");
     expect(rows()[0]!.textContent).not.toContain("No case citations found");
   });
@@ -86,7 +124,11 @@ describe("HistoryList", () => {
   it("has an empty state with a New check button", () => {
     mount(<HistoryList checksOn checks={[]} />);
     expect(document.body.textContent).toContain("Checks you run appear here.");
-    expect([...document.querySelectorAll("a")].find((a) => a.textContent?.trim() === "New check")?.getAttribute("href")).toBe("/");
+    expect(
+      [...document.querySelectorAll("a")]
+        .find((a) => a.textContent?.trim() === "New check")
+        ?.getAttribute("href"),
+    ).toBe("/");
   });
 
   it("says checks aren't open when they are off", () => {
@@ -96,15 +138,21 @@ describe("HistoryList", () => {
 
   it("says where checks are kept", () => {
     mount(<HistoryList checksOn checks={[record("a")]} />);
-    expect(document.body.textContent).toContain("Kept on this computer for 30 days. The latest 50 checks.");
+    expect(document.body.textContent).toContain(
+      "Kept on this computer for 30 days. The latest 50 checks.",
+    );
   });
 
   it("says the retention it is given, in days", () => {
     mount(<HistoryList checksOn checks={[record("a")]} retentionDays={7} />);
-    expect(document.body.textContent).toContain("Kept on this computer for 7 days. The latest 50 checks.");
+    expect(document.body.textContent).toContain(
+      "Kept on this computer for 7 days. The latest 50 checks.",
+    );
     act(() => root?.unmount());
     mount(<HistoryList checksOn checks={[record("a")]} retentionDays={1} />);
-    expect(document.body.textContent).toContain("Kept on this computer for 1 day. The latest 50 checks.");
+    expect(document.body.textContent).toContain(
+      "Kept on this computer for 1 day. The latest 50 checks.",
+    );
   });
 });
 
@@ -112,7 +160,8 @@ describe("deleting a check from History", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-  const buttonByText = (root: ParentNode, text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+  const buttonByText = (root: ParentNode, text: string) =>
+    [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
   const dialog = () => document.querySelector('[role="dialog"]');
 
   /** GET lists `checks`; DELETE answers with `deleteAnswers` in turn (the last repeats). */
@@ -123,10 +172,14 @@ describe("deleting a check from History", () => {
       if (init?.method === "DELETE") {
         calls.push(`DELETE ${url}`);
         const [status, body] = deleteAnswers[Math.min(n++, deleteAnswers.length - 1)]!;
-        return status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body ?? {}), { status });
+        return status === 204
+          ? new Response(null, { status })
+          : new Response(JSON.stringify(body ?? {}), { status });
       }
       // The server always says whose each check is; these are the viewer's.
-      return new Response(JSON.stringify({ checks: checks.map((c) => ({ mine: true, ...c })) }), { status: 200 });
+      return new Response(JSON.stringify({ checks: checks.map((c) => ({ mine: true, ...c })) }), {
+        status: 200,
+      });
     });
     vi.stubGlobal("fetch", fetchMock);
     return calls;
@@ -140,13 +193,21 @@ describe("deleting a check from History", () => {
   }
 
   it("puts a quiet Delete on each finished or stopped row, never on a running one", async () => {
-    serve([record("done"), record("halted", { state: "stopped" }), record("live", { state: "running", finishedAt: null, counts: null, summary: null })]);
+    serve([
+      record("done"),
+      record("halted", { state: "stopped" }),
+      record("live", { state: "running", finishedAt: null, counts: null, summary: null }),
+    ]);
     mount(<HistoryScreen checksOn />);
     await flush();
-    const has = (id: string) => buttonByText(rows().find((li) => li.querySelector(`a[href="/checks/${id}"]`))!, "Delete") !== undefined;
+    const has = (id: string) =>
+      buttonByText(
+        rows().find((li) => li.querySelector(`a[href="/checks/${id}"]`))!,
+        "Delete",
+      ) !== undefined;
     expect([has("done"), has("halted"), has("live")]).toEqual([true, true, false]);
     // A quiet action: no primary button in a row, and the row's link is still the whole link.
-    expect(rows()[0]!.querySelector("button")!.className).not.toContain("bg-primary");
+    expect(rows()[0]!.querySelector("button")!.className).not.toContain("bg-cta");
   });
 
   it("asks first, in the plan's words, with Delete and Cancel", async () => {
@@ -156,7 +217,9 @@ describe("deleting a check from History", () => {
     await open("a");
     const d = dialog()!;
     expect(d.textContent).toContain("Delete this check?");
-    expect(d.textContent).toContain("The brief's text and its results are removed from this computer. This can't be undone.");
+    expect(d.textContent).toContain(
+      "The brief's text and its results are removed from this computer. This can't be undone.",
+    );
     expect(buttonByText(d, "Delete")).toBeDefined();
     expect(buttonByText(d, "Cancel")).toBeDefined();
     expect(calls).toEqual([]);
@@ -176,7 +239,13 @@ describe("deleting a check from History", () => {
   });
 
   it("deletes, removes the row, and returns focus to the list", async () => {
-    const calls = serve([record("a", { startedAt: "2026-12-06T10:00:00.000Z" }), record("b", { startedAt: "2026-12-05T10:00:00.000Z" })], [204]);
+    const calls = serve(
+      [
+        record("a", { startedAt: "2026-12-06T10:00:00.000Z" }),
+        record("b", { startedAt: "2026-12-05T10:00:00.000Z" }),
+      ],
+      [204],
+    );
     mount(<HistoryScreen checksOn />);
     await flush();
     await open("a");
@@ -200,7 +269,9 @@ describe("deleting a check from History", () => {
     await flush();
     expect(document.body.textContent).toContain("Checks you run appear here.");
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.querySelector("main, [data-page-body]")!.contains(document.activeElement)).toBe(true);
+    expect(document.querySelector("main, [data-page-body]")!.contains(document.activeElement)).toBe(
+      true,
+    );
   });
 
   it("Escape closes the dialog when idle, and deletes nothing", async () => {
@@ -208,7 +279,12 @@ describe("deleting a check from History", () => {
     mount(<HistoryScreen checksOn />);
     await flush();
     const row = await open("a");
-    act(() => void dialog()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    act(
+      () =>
+        void dialog()!.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        ),
+    );
     await flush();
     expect(dialog()).toBeNull();
     expect(calls).toEqual([]);
@@ -238,7 +314,9 @@ describe("deleting a check from History", () => {
         await gate;
         return new Response(null, { status: 204 });
       }
-      return new Response(JSON.stringify({ checks: [record("a", { mine: true })] }), { status: 200 });
+      return new Response(JSON.stringify({ checks: [record("a", { mine: true })] }), {
+        status: 200,
+      });
     });
     vi.stubGlobal("fetch", fetchMock);
     mount(<HistoryScreen checksOn />);
@@ -267,14 +345,20 @@ describe("deleting a check from History", () => {
   });
 
   it("on 503 keeps the row and the dialog, says why, and Try again deletes", async () => {
-    const calls = serve([record("a")], [503, { error: "This check couldn't be deleted. Please try again." }], [204]);
+    const calls = serve(
+      [record("a")],
+      [503, { error: "This check couldn't be deleted. Please try again." }],
+      [204],
+    );
     mount(<HistoryScreen checksOn />);
     await flush();
     await open("a");
     act(() => buttonByText(dialog()!, "Delete")!.click());
     await flush();
     const d = dialog()!;
-    expect(d.querySelector('[role="alert"]')?.textContent).toBe("Spector couldn't delete this check right now. Please try again.");
+    expect(d.querySelector('[role="alert"]')?.textContent).toBe(
+      "Spector couldn't delete this check right now. Please try again.",
+    );
     expect(rows()).toHaveLength(1);
     act(() => buttonByText(d, "Try again")!.click());
     await flush();
@@ -291,7 +375,9 @@ describe("deleting a check from History", () => {
     act(() => buttonByText(dialog()!, "Delete")!.click());
     await flush();
     const d = dialog()!;
-    expect(d.querySelector('[role="alert"]')?.textContent).toBe("This check is still running. Stop it first.");
+    expect(d.querySelector('[role="alert"]')?.textContent).toBe(
+      "This check is still running. Stop it first.",
+    );
     expect(buttonByText(d, "Delete")).toBeUndefined();
     expect(buttonByText(d, "Try again")).toBeUndefined();
     expect(buttonByText(d, "Cancel")).toBeDefined();
@@ -310,7 +396,10 @@ describe("History when the list can't load (fix round 1)", () => {
   });
 
   it("says it couldn't load, with Try again, and never the empty state", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ error: "History couldn't be read." }), { status: 503 }));
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "History couldn't be read." }), { status: 503 }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     mount(<HistoryScreen checksOn />);
     await act(async () => {
@@ -318,8 +407,12 @@ describe("History when the list can't load (fix round 1)", () => {
     });
     expect(document.body.textContent).toContain("Couldn't load your checks.");
     expect(document.body.textContent).not.toContain("Checks you run appear here.");
-    const again = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Try again")!;
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ checks: [record("back")] }), { status: 200 }));
+    const again = [...document.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Try again",
+    )!;
+    fetchMock.mockImplementation(
+      async () => new Response(JSON.stringify({ checks: [record("back")] }), { status: 200 }),
+    );
     await act(async () => {
       again.click();
       await new Promise((r) => setTimeout(r, 0));
@@ -329,7 +422,10 @@ describe("History when the list can't load (fix round 1)", () => {
   });
 
   it("treats a network failure the same way", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("offline"))));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Promise.reject(new TypeError("offline"))),
+    );
     mount(<HistoryScreen checksOn />);
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
@@ -340,10 +436,20 @@ describe("History when the list can't load (fix round 1)", () => {
 
 describe("History in the nav", () => {
   it("is listed right under New check only when checks are on and there is a store", () => {
-    expect(navItems({ checksOn: false, history: true }).some((i) => i.label === "History")).toBe(false);
-    expect(navItems({ checksOn: true, history: false }).some((i) => i.label === "History")).toBe(false);
+    expect(navItems({ checksOn: false, history: true }).some((i) => i.label === "History")).toBe(
+      false,
+    );
+    expect(navItems({ checksOn: true, history: false }).some((i) => i.label === "History")).toBe(
+      false,
+    );
     const items = navItems({ checksOn: true, history: true });
-    expect(items[0]).toMatchObject({ href: "/checks", label: "History", place: "main", group: "main", built: true });
+    expect(items[0]).toMatchObject({
+      href: "/checks",
+      label: "History",
+      place: "main",
+      group: "main",
+      built: true,
+    });
   });
 });
 
@@ -352,7 +458,10 @@ describe("History rows and matters (F6 screens)", () => {
     mount(
       <HistoryList
         checksOn
-        checks={[record("filed", { matter: { id: "m1", name: "Bellhaven contract dispute" } }), record("loose", { startedAt: "2026-12-05T09:00:00.000Z", matter: null })]}
+        checks={[
+          record("filed", { matter: { id: "m1", name: "Bellhaven contract dispute" } }),
+          record("loose", { startedAt: "2026-12-05T09:00:00.000Z", matter: null }),
+        ]}
       />,
     );
     const [filed, loose] = rows();
@@ -363,7 +472,16 @@ describe("History rows and matters (F6 screens)", () => {
   });
 
   it("offers Delete only on the viewer's own checks", () => {
-    mount(<HistoryList checksOn onDeleted={() => {}} checks={[record("mine", { mine: true }), record("theirs", { mine: false, startedAt: "2026-12-05T09:00:00.000Z" })]} />);
+    mount(
+      <HistoryList
+        checksOn
+        onDeleted={() => {}}
+        checks={[
+          record("mine", { mine: true }),
+          record("theirs", { mine: false, startedAt: "2026-12-05T09:00:00.000Z" }),
+        ]}
+      />,
+    );
     const [mine, theirs] = rows();
     expect(mine!.querySelector('button[aria-label="Delete mine.pdf"]')).not.toBeNull();
     expect(theirs!.querySelector("button")).toBeNull();
@@ -376,7 +494,17 @@ describe("History rows and matters (F6 screens)", () => {
 
   it("CheckRows lists a matter's checks with the same row, without repeating the matter", async () => {
     const { CheckRows } = await import("./history-list");
-    mount(<CheckRows checks={[record("filed", { matter: { id: "m1", name: "Bellhaven contract dispute" }, mine: false })]} showMatter={false} />);
+    mount(
+      <CheckRows
+        checks={[
+          record("filed", {
+            matter: { id: "m1", name: "Bellhaven contract dispute" },
+            mine: false,
+          }),
+        ]}
+        showMatter={false}
+      />,
+    );
     const row = rows()[0]!;
     expect(row.querySelector("a")!.getAttribute("href")).toBe("/checks/filed");
     expect(row.textContent).toContain("2 citations: 2 verified");

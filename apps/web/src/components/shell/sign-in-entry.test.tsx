@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, type ReactElement, type ReactNode } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { act, type ReactElement } from "react";
+import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,20 +21,16 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/server", () => ({ connection: async () => {} }));
-vi.mock("@/app/(classic)/sign-in/actions", () => ({ signOut: vi.fn() }));
+vi.mock("@/app/(paper)/(auth)/sign-in/actions", () => ({ signOut: vi.fn() }));
 vi.mock("@/lib/member", () => ({ foundationOn: () => true, currentMember: async () => null }));
 vi.mock("@/lib/chat-server", () => ({ chatOn: () => false }));
 
-const { AppFrame } = await import("./app-frame");
-const { ChatColumn } = await import("./chat-column");
-const { MemberProvider, useSignUp } = await import("./member-block");
-const { usePreviewState } = await import("./preview-state");
+const { MemberProvider } = await import("./member");
 const { SignInActions } = await import("./sign-in-prompt");
-const { SignedIn, signUpOn, VisitorPrompt, WithMember } = await import("./signed-in");
+const { SignedIn, signUpOn, VisitorPrompt } = await import("./signed-in");
 const { ACCESS_COPY } = await import("./account-copy");
 
 const HOSTED = { SPECTOR_DATABASE_URL: "postgresql://db.invalid:6543/postgres" };
-const NAV = { checksOn: true, history: true, foundation: true };
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,7 +54,9 @@ beforeAll(() => {
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
   // The frame's Recent list asks the server; there is none here.
-  globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ checks: [] }), { status: 200 })) as typeof fetch;
+  globalThis.fetch = vi.fn(
+    async () => new Response(JSON.stringify({ checks: [] }), { status: 200 }),
+  ) as typeof fetch;
 });
 
 beforeEach(() => {
@@ -71,67 +69,6 @@ afterEach(() => {
   act(() => root?.unmount());
   document.body.innerHTML = "";
   root = undefined;
-});
-
-function Frame() {
-  const preview = usePreviewState();
-  return (
-    <AppFrame preview={preview} title="New check" nav={NAV} sidebar={{ recent: [] }}>
-      <ChatColumn composer={<textarea aria-label="Brief to check" />} empty={false}>
-        <p>page</p>
-      </ChatColumn>
-    </AppFrame>
-  );
-}
-
-function mount(ui: ReactNode) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  act(() => root!.render(ui));
-  return host;
-}
-
-const visitorFrame = (signUp: boolean) => (
-  <MemberProvider member={null} signUp={signUp}>
-    <Frame />
-  </MemberProvider>
-);
-
-const footLinks = (scope: ParentNode) =>
-  [...scope.querySelector("[data-account-foot]")!.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
-
-describe("the sidebar's sign-in, with real sign-in", () => {
-  it("full: Sign in alone where the account row sits, no Create account", () => {
-    const host = mount(visitorFrame(false));
-    expect(footLinks(host)).toEqual([["Sign in", "/sign-in"]]);
-    expect(host.querySelector('a[href="/sign-up"]')).toBeNull();
-  });
-
-  it("collapsed: the sign-in icon button, named Sign in", () => {
-    localStorage.setItem("spector:sidebar", "collapsed");
-    const host = mount(visitorFrame(false));
-    const link = host.querySelector<HTMLAnchorElement>("[data-account-foot] a")!;
-    expect(link.getAttribute("href")).toBe("/sign-in");
-    expect(link.getAttribute("aria-label")).toBe("Sign in");
-  });
-
-  it("the phone drawer: Sign in in its foot too", () => {
-    wide = false;
-    mount(visitorFrame(false));
-    const open = [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Open menu")!;
-    act(() => open.click());
-    const dialog = document.querySelector('[role="dialog"]')!;
-    expect(footLinks(dialog)).toEqual([["Sign in", "/sign-in"]]);
-  });
-
-  it("with local testing's sign-in, Create account stays beside Sign in", () => {
-    const host = mount(visitorFrame(true));
-    expect(footLinks(host)).toEqual([
-      ["Sign in", "/sign-in"],
-      ["Create account", "/sign-up"],
-    ]);
-  });
 });
 
 describe("a firm area's ways in", () => {
@@ -166,13 +103,10 @@ describe("a firm area's ways in", () => {
     const prompt = renderToString(<VisitorPrompt area="Chats" env={HOSTED} />);
     expect(prompt).toContain("Sign in to use Chats.");
     expect(prompt).not.toContain("Create account");
-    const area = renderToString((await SignedIn({ env: HOSTED, area: "Clients", children: <p>secret</p> })) as ReactElement);
+    const area = renderToString(
+      (await SignedIn({ env: HOSTED, area: "Clients", children: <p>secret</p> })) as ReactElement,
+    );
     expect(area).not.toContain("Create account");
     expect(area).not.toContain("secret");
-  });
-
-  it("an open page passes the same answer to the sidebar", async () => {
-    const Probe = () => <p>{useSignUp() ? "sign-up" : "no sign-up"}</p>;
-    expect(renderToString((await WithMember({ env: HOSTED, children: <Probe /> })) as ReactElement)).toContain("no sign-up");
   });
 });

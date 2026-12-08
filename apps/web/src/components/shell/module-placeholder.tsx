@@ -28,10 +28,10 @@ export function ModulePlaceholder({ line }: { line: string }) {
     <PageBody>
       <div
         data-module-placeholder=""
-        className="flex flex-col items-center gap-2 rounded-control border border-dashed border-border px-4 py-12 text-center"
+        className="flex flex-col items-center gap-2 rounded-md border border-dashed border-line px-4 py-12 text-center"
       >
-        <p className="text-small font-medium">{line}</p>
-        <p className="text-small text-muted-foreground">Not built yet.</p>
+        <p className="text-sm font-medium">{line}</p>
+        <p className="text-sm text-muted">Not built yet.</p>
       </div>
     </PageBody>
   );

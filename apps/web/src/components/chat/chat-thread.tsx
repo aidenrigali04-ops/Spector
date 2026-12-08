@@ -10,11 +10,15 @@ import { FactProposals } from "./fact-proposals";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";
-import { HIDE_SUMMARY_COPY, SHOW_SUMMARY_COPY, SUMMARIZED_NOTICE } from "@/lib/answer-settings-copy";
+import {
+  HIDE_SUMMARY_COPY,
+  SHOW_SUMMARY_COPY,
+  SUMMARIZED_NOTICE,
+} from "@/lib/answer-settings-copy";
 import { peekHandOff, takeHandOff, useChat } from "@/lib/use-chat";
 import { emptyRunView, type CitationView, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
@@ -24,7 +28,8 @@ import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
 export const ANSWERING_COPY = "Spector is answering…";
-export const CHECK_NEEDS_DOCUMENT_COPY = "Add a file or paste a brief, then send it to check its citations.";
+export const CHECK_NEEDS_DOCUMENT_COPY =
+  "Add a file or paste a brief, then send it to check its citations.";
 
 export interface ChatThreadProps {
   chatId: string;
@@ -59,7 +64,16 @@ function threadView(turns: Turn[]): RunView {
  * every checked citation; the Document tab shows the document sent with the questions, while this page
  * holds it (Choice 5: its text is never stored).
  */
-export function ChatThread({ chatId, title, messages, matter, filedChecks, summary = null, summaryThrough = null, nav }: ChatThreadProps) {
+export function ChatThread({
+  chatId,
+  title,
+  messages,
+  matter,
+  filedChecks,
+  summary = null,
+  summaryThrough = null,
+  nav,
+}: ChatThreadProps) {
   const initial = useMemo(() => turnsFromMessages(messages), [messages]);
   const chat = useChat(chatId, initial);
   const preview = usePreviewState("sources", null);
@@ -77,7 +91,8 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, summa
   }
 
   async function ask(a: ChatAsk): Promise<boolean> {
-    if (a.document && "text" in a.document) setDocument({ name: a.document.name, text: a.document.text });
+    if (a.document && "text" in a.document)
+      setDocument({ name: a.document.name, text: a.document.text });
     return chat.send({ ...a, matterId: matter?.id ?? null });
   }
 
@@ -130,13 +145,16 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, summa
       preview={preview}
       nav={nav}
       title={title ?? last?.question ?? NEW_CHAT_TITLE}
+      titleIn="bar"
       recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
       // A panel only once there is something to show in it: a document, or a checked citation.
       previewContent={
         document || view.citations.length > 0
           ? {
               sources: <SourceView view={view} settled={settled} live={!settled} />,
-              document: document ? <QuoteDocument name={document.name} text={document.text} passage={passage} /> : undefined,
+              document: document ? (
+                <QuoteDocument name={document.name} text={document.text} passage={passage} />
+              ) : undefined,
             }
           : undefined
       }
@@ -153,7 +171,11 @@ export function ChatThread({ chatId, title, messages, matter, filedChecks, summa
             chat={{
               onAsk: ask,
               matter: matter ? { ...matter, locked: true } : null,
-              initialDocument: handed?.document ?? (handed?.ask?.document && "text" in handed.ask.document ? handed.ask.document : null),
+              initialDocument:
+                handed?.document ??
+                (handed?.ask?.document && "text" in handed.ask.document
+                  ? handed.ask.document
+                  : null),
               filedChecks,
               reads: true,
               // Only a member reaches a chat.
@@ -189,13 +211,22 @@ function SummaryNotice({ summary, through }: { summary: string; through: string 
   return (
     <div className="flex flex-col items-start gap-2" data-summary-through={through ?? undefined}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="text-small text-muted-foreground">{SUMMARIZED_NOTICE}</p>
-        <Button variant="ghost" size="sm" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((o) => !o)}>
+        <p className="text-sm text-muted">{SUMMARIZED_NOTICE}</p>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-expanded={open}
+          aria-controls={open ? id : undefined}
+          onClick={() => setOpen((o) => !o)}
+        >
           {open ? HIDE_SUMMARY_COPY : SHOW_SUMMARY_COPY}
         </Button>
       </div>
       {open ? (
-        <p id={id} className="max-w-prose rounded-control bg-muted px-4 py-3 text-small whitespace-pre-wrap">
+        <p
+          id={id}
+          className="max-w-prose rounded-md bg-surface px-4 py-3 text-sm whitespace-pre-wrap"
+        >
           {summary}
         </p>
       ) : null}
@@ -226,7 +257,10 @@ function ChatTurn({
   const { reply } = turn;
   return (
     <div ref={anchor} className="flex scroll-mt-6 flex-col gap-4" data-testid="chat-turn">
-      <SentLine question text={turn.document ? `${turn.question} · ${turn.document}` : turn.question} />
+      <SentLine
+        question
+        text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
+      />
       {reply.kind === "answer" ? (
         <ChatAnswerCard
           answer={reply.answer}
@@ -238,27 +272,34 @@ function ChatTurn({
           onOpenQuote={onOpenQuote}
         />
       ) : reply.kind === "clarify" ? (
-        <p className="max-w-prose text-body">{reply.question}</p>
+        <p className="max-w-prose text-base">{reply.question}</p>
       ) : reply.kind === "start_check" ? (
         <div className="flex flex-col items-start gap-2">
           {document ? (
-            <Button variant="outline" onClick={() => void onCheck({ text: document.text, name: document.name, mode: turn.mode })}>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                void onCheck({ text: document.text, name: document.name, mode: turn.mode })
+              }
+            >
               Check the citations in {document.name}
             </Button>
           ) : (
-            <p className="max-w-prose text-body">{CHECK_NEEDS_DOCUMENT_COPY}</p>
+            <p className="max-w-prose text-base">{CHECK_NEEDS_DOCUMENT_COPY}</p>
           )}
         </div>
       ) : busy && !turn.error ? (
-        <p className="text-small text-muted-foreground" aria-live="polite">
+        <p className="text-sm text-muted" aria-live="polite">
           {ANSWERING_COPY}
         </p>
       ) : null}
-      {matterId && reply.kind === "answer" && turn.factProposals?.length ? <FactProposals matterId={matterId} proposals={turn.factProposals} /> : null}
+      {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
+        <FactProposals matterId={matterId} proposals={turn.factProposals} />
+      ) : null}
       {turn.error ? (
-        <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-small">
+        <div role="alert" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
           <p>{turn.error}</p>
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="secondary" size="sm" onClick={onRetry}>
             <RotateCcw aria-hidden />
             Try again
           </Button>

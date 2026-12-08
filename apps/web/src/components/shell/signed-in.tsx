@@ -2,7 +2,7 @@ import { Suspense, type ReactNode } from "react";
 import { navFeatures } from "@/lib/checks-server";
 import { currentMember, foundationOn, type Member } from "@/lib/member";
 import { supabaseAuthOn } from "@/lib/supabase-auth";
-import { MemberProvider, type MemberSummary } from "./member-block";
+import { MemberProvider, type MemberSummary } from "./member";
 import { SignInPrompt } from "./sign-in-prompt";
 
 type Env = Record<string, string | undefined>;
@@ -30,7 +30,13 @@ export function withMember(content: ReactNode, env: Env = process.env): ReactNod
   );
 }
 
-export async function WithMember({ env = process.env, children }: { env?: Env; children: ReactNode }) {
+export async function WithMember({
+  env = process.env,
+  children,
+}: {
+  env?: Env;
+  children: ReactNode;
+}) {
   if (!foundationOn(env)) return <>{children}</>;
   const member = await currentMember();
   return (
@@ -52,7 +58,15 @@ export function membersOnly(content: ReactNode, area: string, env: Env = process
   );
 }
 
-export async function SignedIn({ env = process.env, area, children }: { env?: Env; area: string; children: ReactNode }) {
+export async function SignedIn({
+  env = process.env,
+  area,
+  children,
+}: {
+  env?: Env;
+  area: string;
+  children: ReactNode;
+}) {
   if (!foundationOn(env)) return <>{children}</>;
   const member = await currentMember();
   if (!member) return <VisitorPrompt area={area} env={env} />;

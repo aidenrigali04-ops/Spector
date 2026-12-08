@@ -4,8 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Composer, MODE_KEY } from "@/components/composer/composer";
-import { TooltipProvider } from "@/components/ui-classic/tooltip";
-import { readTheme, setTheme, THEME_KEY } from "@/lib/theme";
+import { TooltipProvider } from "@/components/ui";
 import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { SettingsForm } from "./settings-form";
 
@@ -23,7 +22,6 @@ beforeAll(() => {
 beforeEach(() => {
   forgetPersistentStateForTests();
   localStorage.clear();
-  document.documentElement.className = "";
 });
 
 let root: Root | undefined;
@@ -42,49 +40,28 @@ function mount(ui: React.ReactElement): HTMLElement {
 }
 
 const radio = (host: ParentNode, name: string) =>
-  [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent?.startsWith(name))!;
-const checked = (group: Element) => [...group.querySelectorAll('[role="radio"]')].filter((r) => r.getAttribute("aria-checked") === "true");
+  [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) =>
+    r.textContent?.startsWith(name),
+  )!;
+const checked = (group: Element) =>
+  [...group.querySelectorAll('[role="radio"]')].filter(
+    (r) => r.getAttribute("aria-checked") === "true",
+  );
 const click = (el: HTMLElement) => act(() => el.click());
-const key = (el: HTMLElement, k: string) => act(() => void el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+const key = (el: HTMLElement, k: string) =>
+  act(
+    () =>
+      void el.dispatchEvent(
+        new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }),
+      ),
+  );
 
 describe("Settings: the intro", () => {
-  it("says only Theme and Mode are kept in this browser", () => {
+  it("says only the mode is kept in this browser (the shell is light only: no theme)", () => {
     const host = mount(<SettingsForm />);
-    expect(host.querySelector("[data-page-intro] p")!.textContent).toBe("Theme and mode are kept in this browser and take effect as you choose them.");
-  });
-});
-
-describe("Settings: theme", () => {
-  it("starts on System with neither class on <html>", () => {
-    const host = mount(<SettingsForm />);
-    expect(radio(host, "System").getAttribute("aria-checked")).toBe("true");
-    expect(document.documentElement.classList.contains("dark") || document.documentElement.classList.contains("light")).toBe(false);
-  });
-
-  it("choosing Dark stores dark and puts it on <html>; System removes both classes", () => {
-    const host = mount(<SettingsForm />);
-    click(radio(host, "Dark"));
-    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
-    expect(document.documentElement.classList.contains("dark")).toBe(true);
-    click(radio(host, "Light"));
-    expect(localStorage.getItem(THEME_KEY)).toBe("light");
-    expect(document.documentElement.classList.contains("light")).toBe(true);
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-    click(radio(host, "System"));
-    expect(document.documentElement.classList.contains("light") || document.documentElement.classList.contains("dark")).toBe(false);
-    expect(radio(host, "System").getAttribute("aria-checked")).toBe("true");
-  });
-
-  it("shows a stored theme as chosen, and a bad stored value as System", () => {
-    localStorage.setItem(THEME_KEY, "dark");
-    let host = mount(<SettingsForm />);
-    expect(radio(host, "Dark").getAttribute("aria-checked")).toBe("true");
-    act(() => root!.unmount());
-    document.body.innerHTML = "";
-    forgetPersistentStateForTests();
-    localStorage.setItem(THEME_KEY, "nonsense");
-    host = mount(<SettingsForm />);
-    expect(radio(host, "System").getAttribute("aria-checked")).toBe("true");
+    expect(host.querySelector("[data-page-intro] p")!.textContent).toBe(
+      "The mode is kept in this browser and takes effect as you choose it.",
+    );
   });
 });
 
@@ -97,7 +74,9 @@ describe("Settings: mode for new checks", () => {
     expect(host.textContent).toContain("Thorough");
     expect(host.textContent).toContain("Deepest review");
     expect(host.textContent).toContain("You can change it for any check in the bar.");
-    expect(host.textContent).not.toMatch(/Lyxe|Fyse|Sylis|Anton|Claude|Gemini|Anthropic|Google|OpenAI|Opus|Sonnet|Haiku|GPT/);
+    expect(host.textContent).not.toMatch(
+      /Lyxe|Fyse|Sylis|Anton|Claude|Gemini|Anthropic|Google|OpenAI|Opus|Sonnet|Haiku|GPT/,
+    );
     expect(radio(host, "Quick").getAttribute("aria-checked")).toBe("true");
   });
 
@@ -108,7 +87,14 @@ describe("Settings: mode for new checks", () => {
     act(() => root!.unmount());
     document.body.innerHTML = "";
 
-    const bar = mount(<Composer onStart={vi.fn(async () => true)} onStop={vi.fn()} starting={false} running={false} />);
+    const bar = mount(
+      <Composer
+        onStart={vi.fn(async () => true)}
+        onStop={vi.fn()}
+        starting={false}
+        running={false}
+      />,
+    );
     expect(bar.querySelector('[aria-label="Mode: Thorough"]')).not.toBeNull();
   });
 
@@ -123,11 +109,15 @@ describe("Settings: structure and keys", () => {
   it("is a list of sections: each a fieldset with a legend, one radio checked, roving tab stop", () => {
     const host = mount(<SettingsForm />);
     const sets = [...host.querySelectorAll("fieldset")];
-    expect(sets.map((s) => s.querySelector("legend")?.textContent)).toEqual(["Theme", "Mode for new checks"]);
+    expect(sets.map((s) => s.querySelector("legend")?.textContent)).toEqual([
+      "Mode for new checks",
+    ]);
     for (const set of sets) {
       expect(set.getAttribute("role")).toBe("radiogroup");
       expect(checked(set)).toHaveLength(1);
-      const stops = [...set.querySelectorAll<HTMLElement>('[role="radio"]')].filter((r) => r.tabIndex === 0);
+      const stops = [...set.querySelectorAll<HTMLElement>('[role="radio"]')].filter(
+        (r) => r.tabIndex === 0,
+      );
       expect(stops).toHaveLength(1);
       expect(stops[0]).toBe(checked(set)[0]);
     }
@@ -136,28 +126,19 @@ describe("Settings: structure and keys", () => {
 
   it("moves with the arrow keys, wrapping, and chooses as it goes", () => {
     const host = mount(<SettingsForm />);
-    const theme = host.querySelectorAll("fieldset")[0]!;
-    // Starts on System (last): ArrowRight wraps to Light.
-    key(radio(host, "System"), "ArrowRight");
-    expect(checked(theme)[0]!.textContent).toMatch(/^Light/);
-    expect(document.activeElement).toBe(radio(host, "Light"));
-    key(radio(host, "Light"), "ArrowDown");
-    expect(checked(theme)[0]!.textContent).toMatch(/^Dark/);
-    expect(localStorage.getItem(THEME_KEY)).toBe("dark");
-    key(radio(host, "Dark"), "ArrowLeft");
-    expect(checked(theme)[0]!.textContent).toMatch(/^Light/);
-    key(radio(host, "Light"), "ArrowUp");
-    expect(checked(theme)[0]!.textContent).toMatch(/^System/);
-    const mode = host.querySelectorAll("fieldset")[1]!;
+    const mode = host.querySelectorAll("fieldset")[0]!;
     key(radio(host, "Quick"), "ArrowDown");
     expect(checked(mode)[0]!.textContent).toMatch(/^Thorough/);
+    expect(document.activeElement).toBe(radio(host, "Thorough"));
     expect(localStorage.getItem(MODE_KEY)).toBe("thorough");
+    key(radio(host, "Thorough"), "ArrowRight");
+    expect(checked(mode)[0]!.textContent).toMatch(/^Quick/);
   });
 
   it("makes every option at least 44px tall", () => {
     const host = mount(<SettingsForm />);
     const options = host.querySelectorAll('[role="radio"]');
-    expect(options).toHaveLength(5);
+    expect(options).toHaveLength(2);
     for (const o of options) expect(o.className).toMatch(/\bmin-h-11\b/);
   });
 
@@ -170,18 +151,5 @@ describe("Settings: structure and keys", () => {
     expect(page.querySelectorAll("h1")).toHaveLength(0);
     // Saves on change: no primary button.
     expect(page.querySelectorAll("button:not([role=radio]), a")).toHaveLength(0);
-  });
-});
-
-describe("Settings: theme follows the shared store", () => {
-  it("a change made through setTheme moves the radios, and the radios move the store", () => {
-    const host = mount(<SettingsForm />);
-    expect(radio(host, "System").getAttribute("aria-checked")).toBe("true");
-    act(() => setTheme("dark"));
-    expect(radio(host, "Dark").getAttribute("aria-checked")).toBe("true");
-    act(() => setTheme("light"));
-    expect(radio(host, "Light").getAttribute("aria-checked")).toBe("true");
-    click(radio(host, "System"));
-    expect(readTheme()).toBe("system");
   });
 });

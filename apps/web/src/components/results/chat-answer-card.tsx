@@ -1,7 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui-classic/button";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Button, FOCUS_RING } from "@/components/ui";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
@@ -23,7 +22,13 @@ import { ChevronDown } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { CitationChip } from "./citation-chip";
 import { ResultBadge } from "./result-badge";
-import { PENDING_WORD, resultStatus, shortCite, UNFINISHED_WORD, type ResultStatus } from "./results";
+import {
+  PENDING_WORD,
+  resultStatus,
+  shortCite,
+  UNFINISHED_WORD,
+  type ResultStatus,
+} from "./results";
 
 /** The most "What you might be missing" rows shown before "More (n)". */
 export const MISSING_SHOWN = 3;
@@ -52,13 +57,20 @@ const checkable = (s: SourceRef) => s.kind === "case" || s.kind === "document";
  * The status a checked source shows: its own result once its event arrived; "Checking" until then; and
  * "Not finished" when the answer is over without one. Never a guess.
  */
-function sourceStatus(source: SourceRef, state: SourceState | undefined, final: boolean): ResultStatus {
+function sourceStatus(
+  source: SourceRef,
+  state: SourceState | undefined,
+  final: boolean,
+): ResultStatus {
   if (state) {
     if (source.kind === "case" && state.citation) return resultStatus(state.citation, true);
-    if (source.kind === "document") return state.quote ? QUOTE_STATUS[state.quote] : { kind: "unchecked", word: "Unchecked" };
+    if (source.kind === "document")
+      return state.quote ? QUOTE_STATUS[state.quote] : { kind: "unchecked", word: "Unchecked" };
     return { kind: "unchecked", word: "Unchecked" };
   }
-  return final ? { kind: "unfinished", word: UNFINISHED_WORD } : { kind: "pending", word: PENDING_WORD };
+  return final
+    ? { kind: "unfinished", word: UNFINISHED_WORD }
+    : { kind: "pending", word: PENDING_WORD };
 }
 
 /**
@@ -91,7 +103,15 @@ export function ChatAnswerCard({
   onOpenQuote?: (quote: string) => void;
 }) {
   if (isGeneralAnswer(answer)) {
-    return <GeneralAnswerText answer={answer} final={final} mentions={mentions} textUnchecked={textUnchecked} interrupted={interrupted} />;
+    return (
+      <GeneralAnswerText
+        answer={answer}
+        final={final}
+        mentions={mentions}
+        textUnchecked={textUnchecked}
+        interrupted={interrupted}
+      />
+    );
   }
   // Three reasons at most (core's `normalizeAnswer` caps them; a stored or streamed answer is held to it here too).
   const why = answer.why.slice(0, MAX_ANSWER_ITEMS);
@@ -100,7 +120,8 @@ export function ChatAnswerCard({
     ...answer.missing.map((m, i) => ({ item: "missing" as const, index: i, source: m.source })),
   ].filter((x) => checkable(x.source));
   const results = items.filter((x) => sources[sourceKey(x.item, x.index)]).length;
-  const caseChecked = mentions.length > 0 || Object.values(sources).some((s) => s.citation !== null);
+  const caseChecked =
+    mentions.length > 0 || Object.values(sources).some((s) => s.citation !== null);
   const mark = (field: AnswerField, index: number | null, text: string) =>
     marked(
       text,
@@ -110,7 +131,7 @@ export function ChatAnswerCard({
 
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
+      <p data-testid="bottom-line" className="text-lg font-medium tracking-headline">
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
 
@@ -119,8 +140,13 @@ export function ChatAnswerCard({
           <ul data-testid="why" className="flex flex-col gap-4">
             {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
-                <p className="text-body">{mark("why", i, w.point)}</p>
-                <SourceLine source={w.source} state={sources[sourceKey("why", i)]} final={final} onOpenQuote={onOpenQuote} />
+                <p className="text-base">{mark("why", i, w.point)}</p>
+                <SourceLine
+                  source={w.source}
+                  state={sources[sourceKey("why", i)]}
+                  final={final}
+                  onOpenQuote={onOpenQuote}
+                />
               </li>
             ))}
           </ul>
@@ -131,8 +157,15 @@ export function ChatAnswerCard({
         <Missing
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
-              <p className="text-body">{mark("missing", i, m.flag)}</p>
-              {m.source.kind !== "none" ? <SourceLine source={m.source} state={sources[sourceKey("missing", i)]} final={final} onOpenQuote={onOpenQuote} /> : null}
+              <p className="text-base">{mark("missing", i, m.flag)}</p>
+              {m.source.kind !== "none" ? (
+                <SourceLine
+                  source={m.source}
+                  state={sources[sourceKey("missing", i)]}
+                  final={final}
+                  onOpenQuote={onOpenQuote}
+                />
+              ) : null}
             </li>
           ))}
         />
@@ -140,20 +173,25 @@ export function ChatAnswerCard({
 
       {answer.nextStep ? (
         <Section title="Next step">
-          <p className="text-body">{mark("nextStep", null, answer.nextStep)}</p>
+          <p className="text-base">{mark("nextStep", null, answer.nextStep)}</p>
         </Section>
       ) : null}
 
       {interrupted ? (
-        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-small text-muted-foreground">
+        <div
+          data-testid="answer-unfinished"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-sm text-muted"
+        >
           <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
           <span>Spector stopped before every check on this answer ran.</span>
         </div>
       ) : null}
 
       {items.length > 0 || textUnchecked || caseChecked ? (
-        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-caption text-muted-foreground">
-          {!final && items.length > 0 ? <p>Checking {plural(items.length, "source", "sources")}</p> : null}
+        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
+          {!final && items.length > 0 ? (
+            <p>Checking {plural(items.length, "source", "sources")}</p>
+          ) : null}
           {final && results > 0 ? <p>{plural(results, "source", "sources")} checked</p> : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
           {final && caseChecked ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
@@ -184,22 +222,31 @@ function GeneralAnswerText({
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
       {/* Every general answer carries the label, whatever its flag says. */}
-      <p data-testid="general-label" className="text-caption font-medium text-muted-foreground">
+      <p data-testid="general-label" className="text-xs font-medium text-muted">
         {GENERAL_ANSWER_LABEL}
       </p>
-      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-body">
-        {marked(answer.text, mentions.filter((m) => m.field === "text"), final)}
+      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-base">
+        {marked(
+          answer.text,
+          mentions.filter((m) => m.field === "text"),
+          final,
+        )}
       </div>
       {interrupted ? (
         // Stopped before it finished (while written, or while checked): none of it counts as checked.
-        <div data-testid="answer-unfinished" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-small text-muted-foreground">
+        <div
+          data-testid="answer-unfinished"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-6 text-sm text-muted"
+        >
           <ResultBadge status={{ kind: "unfinished", word: UNFINISHED_WORD }} />
           <span>{GENERAL_STOPPED_COPY}</span>
         </div>
       ) : null}
       {!interrupted && (citations > 0 || textUnchecked) ? (
-        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-caption text-muted-foreground">
-          {!final && citations > 0 ? <p>Checking {plural(citations, "citation", "citations")}</p> : null}
+        <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
+          {!final && citations > 0 ? (
+            <p>Checking {plural(citations, "citation", "citations")}</p>
+          ) : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
           {final && mentions.length > 0 ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
         </div>
@@ -212,7 +259,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="flex flex-col gap-2 pt-6">
-      <h3 id={id} className="text-caption font-medium text-muted-foreground">
+      <h3 id={id} className="text-xs font-medium text-muted">
         {title}
       </h3>
       {children}
@@ -234,13 +281,19 @@ function Missing({ flags }: { flags: ReactNode[] }) {
           <Button
             variant="ghost"
             size="sm"
-            className="-ml-3 text-muted-foreground"
+            className="-ml-3 text-muted"
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => setExpanded((e) => !e)}
           >
             {expanded ? "Fewer" : `More (${hidden})`}
-            <ChevronDown aria-hidden className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "transition-transform motion-reduce:transition-none",
+                expanded && "rotate-180",
+              )}
+            />
           </Button>
         </div>
       ) : null}
@@ -270,7 +323,7 @@ function SourceLine({
   const preview = usePreview();
   if (source.kind !== "case" && source.kind !== "document") {
     return (
-      <p data-testid="source-line" className="text-small text-muted-foreground">
+      <p data-testid="source-line" className="text-sm text-muted">
         {SOURCE_LINE[source.kind]}
       </p>
     );
@@ -285,13 +338,19 @@ function SourceLine({
     const citation = state?.citation ?? null;
     const label = shortCite(source.citation);
     return (
-      <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+      <div
+        data-testid="source-line"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+      >
         {badge}
         {citation ? (
           <button
             type="button"
             onClick={() => preview.openCitation(citation.id)}
-            className={cn("tap-target min-w-0 cursor-pointer truncate text-left underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+            className={cn(
+              "tap-target min-w-0 cursor-pointer truncate text-left underline decoration-current/40 underline-offset-4",
+              FOCUS_RING,
+            )}
           >
             {label}
           </button>
@@ -303,16 +362,21 @@ function SourceLine({
   }
   const line = state ? (state.quote ? QUOTE_LINE[state.quote] : QUOTE_UNCHECKED_LINE) : null;
   return (
-    <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+    <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       {badge}
       <button
         type="button"
-        onClick={() => (onOpenQuote ? onOpenQuote(source.quote) : preview.show("document", { user: true }))}
-        className={cn("tap-target cursor-pointer text-left underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+        onClick={() =>
+          onOpenQuote ? onOpenQuote(source.quote) : preview.show("document", { user: true })
+        }
+        className={cn(
+          "tap-target cursor-pointer text-left underline decoration-current/40 underline-offset-4",
+          FOCUS_RING,
+        )}
       >
         From the document
       </button>
-      {line ? <span className="text-muted-foreground">{line}</span> : null}
+      {line ? <span className="text-muted">{line}</span> : null}
     </div>
   );
 }
@@ -340,7 +404,14 @@ function marked(text: string, mentions: Mention[], final: boolean): ReactNode {
   let at = 0;
   spots.forEach((s, i) => {
     if (s.start > at) out.push(text.slice(at, s.start));
-    out.push(<CitationChip key={i} citation={s.m.citation} settled={final} label={text.slice(s.start, s.end)} />);
+    out.push(
+      <CitationChip
+        key={i}
+        citation={s.m.citation}
+        settled={final}
+        label={text.slice(s.start, s.end)}
+      />,
+    );
     at = s.end;
   });
   if (at < text.length) out.push(text.slice(at));

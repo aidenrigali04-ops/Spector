@@ -7,7 +7,7 @@ import { clientById, matterById, ME } from "@/lib/sample-data";
 import { CrmNavHere } from "../crm/crm-nav";
 import { Avatar, Button, IconButton, Monogram, floating } from "../ui";
 import { useShell } from "./shell-context";
-import { TOP_BAR_CRUMBS } from "./top-bar-crumbs";
+import { TOP_BAR_ACTIONS, TOP_BAR_CRUMBS } from "./top-bar-crumbs";
 
 /**
  * Only what applies to the whole page. Left: in a chat, the client (one click from its record) and
@@ -54,10 +54,15 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
         </ol>
       </nav>
 
-      <div className="flex shrink-0 items-center gap-1">
+      <div id={TOP_BAR_ACTIONS} className="flex shrink-0 items-center gap-1">
         {chat ? <ShareButton /> : null}
         {previewAvailable ? (
-          <IconButton label={preview.open ? "Close preview" : "Open preview"} shortcut="⌘." aria-pressed={preview.open} onClick={togglePreview}>
+          <IconButton
+            label={preview.open ? "Close preview" : "Open preview"}
+            shortcut="⌘."
+            aria-pressed={preview.open}
+            onClick={togglePreview}
+          >
             {preview.open ? <PanelRightClose /> : <PanelRight />}
           </IconButton>
         ) : null}
@@ -90,11 +95,16 @@ function ShareButton() {
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content align="end" sideOffset={6} collisionPadding={12} className={`${floating} w-80 p-3`}>
+        <Popover.Content
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          className={`${floating} w-80 p-3`}
+        >
           <p className="font-medium">Share this chat</p>
           <p className="mt-1 text-sm text-muted">
-            People on the {matter?.title ?? "matter"} team can open it. Anyone screened from {client?.short ?? "this client"} can&apos;t,
-            even with the link.
+            People on the {matter?.title ?? "matter"} team can open it. Anyone screened from{" "}
+            {client?.short ?? "this client"} can&apos;t, even with the link.
           </p>
           <ul className="mt-3 flex flex-col gap-2">
             <li className="flex items-center gap-2.5">

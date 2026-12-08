@@ -1,6 +1,6 @@
 "use client";
 
-import { Chip } from "@/components/ui-classic/chip";
+import { Chip } from "@/components/ui";
 import type { ComposerChip } from "@/lib/composer-state";
 import { Briefcase, ClipboardPaste, FileText } from "lucide-react";
 import { useRef } from "react";
@@ -33,14 +33,26 @@ export function ContextChips({
 
   if (chips.length === 0) return null;
   return (
-    <ul aria-label="In context" data-testid="context-chips" className="flex flex-wrap gap-2 px-1 pt-1">
+    <ul
+      aria-label="In context"
+      data-testid="context-chips"
+      className="flex flex-wrap gap-2 px-1 pt-1"
+    >
       {chips.map((chip, i) => (
         <li key={chip.id} className="max-w-full">
           <Chip
             label={chip.name}
             detail={chip.detail}
             removeLabel={chip.removeLabel}
-            icon={chip.kind === "file" ? <FileText /> : chip.kind === "matter" ? <Briefcase /> : <ClipboardPaste />}
+            icon={
+              chip.kind === "file" ? (
+                <FileText />
+              ) : chip.kind === "matter" ? (
+                <Briefcase />
+              ) : (
+                <ClipboardPaste />
+              )
+            }
             // A chat's matter is fixed once the chat has a message.
             onRemove={chip.kind === "matter" && chip.locked ? undefined : () => remove(i)}
             removeRef={(el) => {

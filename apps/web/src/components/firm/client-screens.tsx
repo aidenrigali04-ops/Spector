@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageBody } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
@@ -60,7 +60,9 @@ export async function ClientScreen({ id }: { id: string }) {
   const { db, member } = await firmContext();
   const loaded = await tryLoad(async () => {
     const client = await getClient(db, member, id);
-    return client ? { client, matters: await listMatters(db, member, { clientId: client.id }) } : null;
+    return client
+      ? { client, matters: await listMatters(db, member, { clientId: client.id }) }
+      : null;
   });
   if (!loaded.ok) return <ClientLoadError />;
   // Walled, missing or a bad id: the same not-found.
@@ -100,7 +102,7 @@ export function ClientNotFound() {
       line="Find it in Clients."
       nav={nav()}
       actions={
-        <Button asChild variant="primary" size="lg" className="px-4 text-small">
+        <Button asChild variant="primary" size="lg" className="px-4 text-sm">
           <Link href="/clients">Clients</Link>
         </Button>
       }

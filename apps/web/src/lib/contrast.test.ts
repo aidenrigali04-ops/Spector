@@ -10,7 +10,10 @@ describe("contrastRatio", () => {
   });
 
   it("does not depend on the order of the colours", () => {
-    expect(contrastRatio("#ffffff", "#616a74")).toBeCloseTo(contrastRatio("#616a74", "#ffffff"), 10);
+    expect(contrastRatio("#ffffff", "#616a74")).toBeCloseTo(
+      contrastRatio("#616a74", "#ffffff"),
+      10,
+    );
   });
 
   it("accepts three-digit hex and any case", () => {
@@ -28,101 +31,78 @@ describe("contrastRatio", () => {
   });
 });
 
-const css = readFileSync(fileURLToPath(new URL("../app/(classic)/classic.css", import.meta.url)), "utf8");
+const css = readFileSync(
+  fileURLToPath(new URL("../app/(paper)/globals.css", import.meta.url)),
+  "utf8",
+);
 const tokens = parseDesignTokens(css);
 
 /** Text pairs: [text token, background token]. WCAG 2.2 AA body text needs 4.5:1. */
 const TEXT_PAIRS: [string, string][] = [
-  ["foreground", "background"],
-  ["card-foreground", "card"],
-  ["popover-foreground", "popover"],
-  ["muted-foreground", "background"],
-  ["muted-foreground", "muted"],
-  ["muted-foreground", "card"],
-  ["secondary-foreground", "secondary"],
-  ["accent-foreground", "accent"],
-  ["primary-foreground", "primary"],
-  ["primary-foreground", "primary-hover"],
-  ["primary", "background"],
-  ["destructive-foreground", "destructive"],
-  ["destructive", "background"],
-  ["success", "background"],
-  // Real pairs in the components: a destructive menu item, resting and highlighted; links and
-  // muted text on a hovered row; the tooltip's inverted colours.
-  ["destructive", "popover"],
-  ["destructive-subtle-foreground", "destructive-subtle"],
-  ["primary", "accent"],
-  ["muted-foreground", "accent"],
-  ["background", "foreground"],
+  ["ink", "paper"],
+  ["ink", "desk"],
+  ["ink-2", "paper"],
+  ["muted", "paper"],
+  ["muted", "surface"],
+  ["muted", "desk"],
+  ["cta-fg", "cta"],
+  ["cta-fg", "cta-hover"],
+  ["cta-ink", "paper"],
+  ["cta-ink", "cta-soft"],
+  ["danger", "paper"],
+  ["danger", "danger-soft"],
+  ["ok", "paper"],
+  ["ok", "ok-soft"],
+  ["warn", "warn-soft"],
 ];
 
 const STATUSES = ["verified", "review", "problem", "unchecked"] as const;
 for (const s of STATUSES) {
-  TEXT_PAIRS.push([`status-${s}-fg`, `status-${s}-bg`], [`status-${s}-fg`, "background"], [`status-${s}-fg`, "card"]);
+  TEXT_PAIRS.push(
+    [`color-status-${s}-fg`, `color-status-${s}-bg`],
+    [`color-status-${s}-fg`, "paper"],
+  );
 }
 
-/** Non-text pairs (WCAG 1.4.11): focus ring and the edge of a text field need 3:1. */
+/** Non-text pairs (WCAG 1.4.11): the focus ring and the calendar's event marks need 3:1. */
 const UI_PAIRS: [string, string][] = [
-  ["ring", "background"],
-  ["ring", "card"],
-  ["input", "background"],
-  ["input", "card"],
-  // Calendar event types: legend icons and the bar on each event.
-  ...["court", "deadline", "meeting", "consultation"].flatMap((k): [string, string][] => [
-    [`event-${k}`, "card"],
-    [`event-${k}`, "background"],
+  ["cta", "paper"],
+  ["cta", "desk"],
+  ...["court", "deadline", "consultation"].map((k): [string, string] => [
+    `color-event-${k}`,
+    "paper",
   ]),
 ];
 
 describe("design tokens", () => {
-  it("are found in globals.css, every one with a light and a dark value", () => {
-    expect(Object.keys(tokens.light).length).toBeGreaterThan(30);
-    expect(Object.keys(tokens.dark).sort()).toEqual(Object.keys(tokens.light).sort());
+  it("are found in globals.css, the citation statuses included", () => {
+    for (const name of [
+      "ink",
+      "paper",
+      "muted",
+      "cta",
+      ...STATUSES.flatMap((s) => [
+        `color-status-${s}`,
+        `color-status-${s}-bg`,
+        `color-status-${s}-fg`,
+      ]),
+    ]) {
+      expect(tokens, name).toHaveProperty(name);
+    }
   });
 
-  it("include the shadcn names and Spector's status tokens", () => {
-    const required = [
-      "background", "foreground", "primary", "primary-foreground", "muted", "muted-foreground", "border",
-      "input", "ring", "card", "card-foreground", "popover", "popover-foreground", "destructive",
-      "destructive-foreground", "secondary", "secondary-foreground", "accent", "accent-foreground",
-      ...STATUSES.flatMap((s) => [`status-${s}`, `status-${s}-bg`, `status-${s}-fg`]),
-    ];
-    for (const name of required) expect(tokens.light, name).toHaveProperty(name);
+  it("keep the locked status colours (owner, 2026-12-06)", () => {
+    expect(tokens["color-status-verified-fg"]).toBe("#00722e");
+    expect(tokens["color-status-review-fg"]).toBe("#8a5300");
+    expect(tokens["color-status-problem-fg"]).toBe("#b80010");
+    expect(tokens["color-status-unchecked-fg"]).toBe("#4f5862");
   });
 
-  it("keep the owner's starting values in light mode", () => {
-    expect(tokens.light.background).toBe("#fbfdfe");
-    expect(tokens.light.foreground).toBe("#0c121a");
-    expect(tokens.light.border).toBe("#dce0e4");
-    expect(tokens.light.muted).toBe("#f1f4f7");
-    expect(tokens.light["muted-foreground"]).toBe("#616a74");
+  it.each(TEXT_PAIRS)("%s on %s is at least 4.5:1", (fg, bg) => {
+    expect(contrastRatio(tokens[fg]!, tokens[bg]!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("have a light-theme fallback for browsers without light-dark(), matching the light values", () => {
-    const start = css.indexOf("@fallback:start");
-    const end = css.indexOf("@fallback:end");
-    expect(start).toBeGreaterThan(-1);
-    const block = css.slice(start, end);
-    expect(block).toContain("@supports not (color: light-dark(white, black))");
-    const fallback = Object.fromEntries(
-      [...block.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-f]+)\s*;/gi)].map((m) => [m[1], m[2].toLowerCase()]),
-    );
-    expect(fallback).toEqual(tokens.light);
+  it.each(UI_PAIRS)("%s against %s is at least 3:1", (fg, bg) => {
+    expect(contrastRatio(tokens[fg]!, tokens[bg]!)).toBeGreaterThanOrEqual(3);
   });
-
-  it("use a primary blue tuned away from the reference site's #166fe5", () => {
-    expect(tokens.light.primary).not.toBe("#166fe5");
-  });
-
-  for (const mode of ["light", "dark"] as const) {
-    describe(`${mode} mode`, () => {
-      it.each(TEXT_PAIRS)("%s on %s is at least 4.5:1", (fg, bg) => {
-        expect(contrastRatio(tokens[mode][fg], tokens[mode][bg])).toBeGreaterThanOrEqual(4.5);
-      });
-
-      it.each(UI_PAIRS)("%s against %s is at least 3:1", (fg, bg) => {
-        expect(contrastRatio(tokens[mode][fg], tokens[mode][bg])).toBeGreaterThanOrEqual(3);
-      });
-    });
-  }
 });

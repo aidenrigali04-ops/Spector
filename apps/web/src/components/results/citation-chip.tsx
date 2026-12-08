@@ -1,8 +1,12 @@
 "use client";
 
-import { STATUS_UI } from "@/components/ui-classic/badge";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui-classic/hover-card";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import {
+  STATUS_UI,
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+  FOCUS_RING,
+} from "@/components/ui";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
 import { NOT_A_CITATOR, type CitationView } from "@spector/core";
@@ -10,7 +14,7 @@ import { CircleDashed, Clock3, LoaderCircle } from "lucide-react";
 import { ResultBadge } from "./result-badge";
 import { citationReason, comparedPassage, resultStatus, speaksToTreatment } from "./results";
 
-const RUN_STATE_TONE = "bg-muted text-muted-foreground";
+const RUN_STATE_TONE = "bg-surface text-muted";
 
 /**
  * A citation in the document, marked with its status (icon and tint; the word is in its name and its
@@ -18,13 +22,25 @@ const RUN_STATE_TONE = "bg-muted text-muted-foreground";
  * or Enter opens the Sources tab at this citation.
  */
 /** `live`: the run is checking over an open stream (a pending chip may show the loader); still otherwise. */
-export function CitationChip({ citation, settled, live = false, label }: { citation: CitationView; settled: boolean; live?: boolean; label?: string }) {
+export function CitationChip({
+  citation,
+  settled,
+  live = false,
+  label,
+}: {
+  citation: CitationView;
+  settled: boolean;
+  live?: boolean;
+  label?: string;
+}) {
   const preview = usePreview();
   const status = resultStatus(citation, settled);
   const reason = citationReason(citation, settled);
   const passage = comparedPassage(citation);
-  const ui = status.kind === "pending" || status.kind === "unfinished" ? null : STATUS_UI[status.kind];
-  const Icon = ui?.Icon ?? (status.kind === "pending" ? (live ? LoaderCircle : Clock3) : CircleDashed);
+  const ui =
+    status.kind === "pending" || status.kind === "unfinished" ? null : STATUS_UI[status.kind];
+  const Icon =
+    ui?.Icon ?? (status.kind === "pending" ? (live ? LoaderCircle : Clock3) : CircleDashed);
   const text = label ?? citation.rawText;
 
   return (
@@ -51,7 +67,11 @@ export function CitationChip({ citation, settled, live = false, label }: { citat
             ui?.tone ?? RUN_STATE_TONE,
           )}
         >
-          <Icon aria-hidden className="mr-1 inline size-3.5 -translate-y-px align-middle" strokeWidth={2.25} />
+          <Icon
+            aria-hidden
+            className="mr-1 inline size-3.5 -translate-y-px align-middle"
+            strokeWidth={2.25}
+          />
           {text}
         </span>
       </HoverCardTrigger>
@@ -59,14 +79,16 @@ export function CitationChip({ citation, settled, live = false, label }: { citat
         <span className="self-start">
           <ResultBadge status={status} withNote live={live} />
         </span>
-        {reason ? <p className="text-small">{reason}</p> : null}
+        {reason ? <p className="text-sm">{reason}</p> : null}
         {passage ? (
-          <blockquote className="line-clamp-4 border-l-2 border-border pl-3 text-small text-muted-foreground">
+          <blockquote className="line-clamp-4 border-l-2 border-line pl-3 text-sm text-muted">
             {passage.text}
           </blockquote>
         ) : null}
-        {speaksToTreatment(citation, settled) ? <p className="text-caption text-muted-foreground">{NOT_A_CITATOR}</p> : null}
-        <p className="text-caption text-muted-foreground">Select to open its source.</p>
+        {speaksToTreatment(citation, settled) ? (
+          <p className="text-xs text-muted">{NOT_A_CITATOR}</p>
+        ) : null}
+        <p className="text-xs text-muted">Select to open its source.</p>
       </HoverCardContent>
     </HoverCard>
   );

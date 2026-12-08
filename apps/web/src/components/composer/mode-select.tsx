@@ -3,9 +3,15 @@
 import { cn } from "@/lib/cn";
 import { MODE_LABELS, RunMode } from "@spector/core";
 import { ChevronDown } from "lucide-react";
-import { Menu, MenuContent, MenuRadioGroup, MenuRichRadioItem, MenuTrigger } from "@/components/ui-classic/menu";
-import { Meter } from "@/components/ui-classic/meter";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import {
+  Menu,
+  MenuContent,
+  MenuRadioGroup,
+  MenuRichRadioItem,
+  MenuTrigger,
+  Meter,
+  FOCUS_RING,
+} from "@/components/ui";
 
 const MODES = RunMode.options;
 
@@ -26,8 +32,8 @@ export const MODE_USES: Readonly<Record<RunMode, string>> = {
 
 /** The quiet chip inside the composer bar: transparent until hovered or open, then a soft tint. */
 export const BAR_CHIP = cn(
-  "tap-target inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-small font-medium text-muted-foreground",
-  "transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground",
+  "tap-target inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 rounded-full px-3 text-sm font-medium text-muted",
+  "transition-colors hover:bg-surface hover:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink",
   FOCUS_RING,
 );
 
@@ -37,15 +43,31 @@ export const BAR_CHIP = cn(
  * menu with a radio group: Enter, Space or ↓ opens it, arrows move, Enter picks, Escape closes and returns
  * focus to the chip. It names depth, never a model; nothing is locked or gated.
  */
-export function ModeSelect({ value, onChange }: { value: RunMode; onChange: (mode: RunMode) => void }) {
+export function ModeSelect({
+  value,
+  onChange,
+}: {
+  value: RunMode;
+  onChange: (mode: RunMode) => void;
+}) {
   return (
     <Menu>
       <MenuTrigger className={BAR_CHIP} aria-label={`Mode: ${MODE_LABELS[value]}`}>
         {MODE_LABELS[value]}
         <ChevronDown aria-hidden className="size-3.5" />
       </MenuTrigger>
-      <MenuContent side="bottom" align="start" sideOffset={8} collisionPadding={16} className="w-[280px] max-w-[calc(100vw-2rem)]">
-        <MenuRadioGroup aria-label="Mode" value={value} onValueChange={(v) => onChange(RunMode.parse(v))}>
+      <MenuContent
+        side="bottom"
+        align="start"
+        sideOffset={8}
+        collisionPadding={16}
+        className="w-[280px] max-w-[calc(100vw-2rem)]"
+      >
+        <MenuRadioGroup
+          aria-label="Mode"
+          value={value}
+          onValueChange={(v) => onChange(RunMode.parse(v))}
+        >
           {MODES.map((mode) => (
             <MenuRichRadioItem
               key={mode}

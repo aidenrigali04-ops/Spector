@@ -1,17 +1,22 @@
 "use client";
 
 import { LEGEND } from "@/components/firm/form-bits";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
-import { Card, CardBody, CardDescription, CardHeader, CardTitle } from "@/components/ui-classic/card";
+import {
+  FOCUS_RING,
+  Card,
+  CardBody,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui";
 import { MODE_KEY } from "@/components/composer/composer";
 import { MODE_USES } from "@/components/composer/mode-select";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { cn } from "@/lib/cn";
-import { readTheme, setTheme, subscribeTheme, type ThemeChoice } from "@/lib/theme";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import { Check } from "lucide-react";
-import { useId, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export interface Option<T extends string> {
   value: T;
@@ -43,7 +48,12 @@ export function RadioOptions<T extends string>({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   function onKeyDown(event: KeyboardEvent, index: number) {
-    const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+    const step =
+      event.key === "ArrowDown" || event.key === "ArrowRight"
+        ? 1
+        : event.key === "ArrowUp" || event.key === "ArrowLeft"
+          ? -1
+          : 0;
     if (!step) return;
     event.preventDefault();
     const next = (index + step + options.length) % options.length;
@@ -70,16 +80,19 @@ export function RadioOptions<T extends string>({
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, index)}
             className={cn(
-              "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-control border px-3 py-2 text-left transition-colors",
-              selected ? "border-primary bg-accent" : "border-border bg-card hover:bg-accent",
+              "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+              selected ? "border-cta bg-surface" : "border-line bg-card hover:bg-surface",
               FOCUS_RING,
             )}
           >
-            <Check aria-hidden className={cn("size-4 shrink-0", selected ? "text-primary" : "invisible")} />
+            <Check
+              aria-hidden
+              className={cn("size-4 shrink-0", selected ? "text-cta-ink" : "invisible")}
+            />
             <span className="flex min-w-0 flex-col">
-              <span className={cn("text-body", selected && "font-medium")}>{option.label}</span>
+              <span className={cn("text-base", selected && "font-medium")}>{option.label}</span>
               {option.use ? (
-                <span id={`${id}-${option.value}`} className="text-small text-muted-foreground">
+                <span id={`${id}-${option.value}`} className="text-sm text-muted">
                   {option.use}
                 </span>
               ) : null}
@@ -92,46 +105,43 @@ export function RadioOptions<T extends string>({
 }
 
 /** A settings section: a panel with its title (an h2 under the frame's h1) and what it is for. */
-export function Section({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+export function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
   return (
     <Card>
       <CardHeader>
         <CardTitle as="h2">{title}</CardTitle>
-        {description ? <CardDescription className="text-small">{description}</CardDescription> : null}
+        {description ? <CardDescription className="text-sm">{description}</CardDescription> : null}
       </CardHeader>
       <CardBody>{children}</CardBody>
     </Card>
   );
 }
 
-const THEMES: readonly Option<ThemeChoice>[] = [
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "system", label: "System", use: "Follows your device" },
-];
-
-function ThemeSection() {
-  const choice = useSyncExternalStore(subscribeTheme, readTheme, () => "system" as const);
-  return (
-    <Section title="Theme">
-      <RadioOptions
-        legend="Theme"
-        options={THEMES}
-        value={choice}
-        onChange={setTheme}
-      />
-    </Section>
-  );
-}
-
-const MODES: readonly Option<RunMode>[] = RunMode.options.map((mode) => ({ value: mode, label: MODE_LABELS[mode], use: MODE_USES[mode] }));
+const MODES: readonly Option<RunMode>[] = RunMode.options.map((mode) => ({
+  value: mode,
+  label: MODE_LABELS[mode],
+  use: MODE_USES[mode],
+}));
 
 function ModeSection() {
   const [stored, setStored] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
   const parsed = RunMode.safeParse(stored);
   return (
     <Section title="Mode for new checks" description="You can change it for any check in the bar.">
-      <RadioOptions legend="Mode for new checks" options={MODES} value={parsed.success ? parsed.data : DEFAULT_RUN_MODE} onChange={setStored} />
+      <RadioOptions
+        legend="Mode for new checks"
+        options={MODES}
+        value={parsed.success ? parsed.data : DEFAULT_RUN_MODE}
+        onChange={setStored}
+      />
     </Section>
   );
 }
@@ -141,7 +151,6 @@ function ModeSection() {
  * (these save on change, in this browser); add one here and it joins the page.
  */
 const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
-  { id: "theme", Section: ThemeSection },
   { id: "mode", Section: ModeSection },
 ];
 
@@ -152,7 +161,7 @@ const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
 export function SettingsForm({ children }: { children?: ReactNode }) {
   return (
     <PageBody>
-      <PageIntro description="Theme and mode are kept in this browser and take effect as you choose them." />
+      <PageIntro description="The mode is kept in this browser and takes effect as you choose it." />
       {SECTIONS.map(({ id, Section }) => (
         <Section key={id} />
       ))}

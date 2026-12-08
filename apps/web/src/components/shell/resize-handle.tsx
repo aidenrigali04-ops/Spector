@@ -22,7 +22,11 @@ export function clampWidth(width: number, min: number, max: number): number {
  * The width a key gives (the WAI-ARIA window splitter pattern): Left and Right move the handle one step,
  * Home and End jump to the smallest and largest panel. Null for any other key.
  */
-export function keyWidth(key: string, value: number, { min, max, step, side = "right" }: Limits): number | null {
+export function keyWidth(
+  key: string,
+  value: number,
+  { min, max, step, side = "right" }: Limits,
+): number | null {
   const grow = side === "right" ? "ArrowLeft" : "ArrowRight";
   const shrink = side === "right" ? "ArrowRight" : "ArrowLeft";
   if (key === grow) return clampWidth(value + step, min, max);
@@ -112,7 +116,7 @@ export function ResizeHandle({
   }
 
   return (
-    <div className={cn("relative w-px shrink-0 bg-border", className)}>
+    <div className={cn("relative w-px shrink-0 bg-line-strong", className)}>
       <div
         role="separator"
         aria-orientation="vertical"
@@ -137,7 +141,7 @@ export function ResizeHandle({
           aria-hidden
           className={cn(
             "h-full w-px transition-colors motion-reduce:transition-none",
-            "group-hover:w-0.5 group-hover:bg-primary group-focus-visible:w-1 group-focus-visible:bg-ring group-active:bg-primary",
+            "group-hover:w-0.5 group-hover:bg-cta group-focus-visible:w-1 group-focus-visible:bg-ring group-active:bg-cta",
             "forced-colors:group-focus-visible:bg-[Highlight]",
           )}
         />

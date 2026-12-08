@@ -1,6 +1,17 @@
 import { AlarmClock, CircleCheck, Plus, Send, Sparkles, type LucideIcon } from "lucide-react";
 import { INVOICE, PAYMENTS, TIME_ENTRIES, type PaymentStatus } from "./sample-data";
-import { Avatar, DataTable, InertButton, ListRow, ModuleScreen, PageHeader, Panel, StatusTag, type Column, type Tone } from "./shared";
+import {
+  Avatar,
+  DataTable,
+  InertButton,
+  ListRow,
+  ModuleScreen,
+  PageHeader,
+  Panel,
+  StatusTag,
+  type Column,
+  type Tone,
+} from "./shared";
 
 type Entry = (typeof TIME_ENTRIES)[number];
 
@@ -20,7 +31,7 @@ const ENTRY_COLUMNS: Column<Entry>[] = [
     cell: (e) => (
       <span className="flex flex-col gap-1">
         <span>{e.description}</span>
-        <span className="text-caption text-muted-foreground">
+        <span className="text-xs text-muted">
           {e.matter} · Drafted from: {e.from}
         </span>
       </span>
@@ -59,10 +70,23 @@ const PAYMENT: Record<PaymentStatus, { label: string; icon: LucideIcon; tone: To
 export function InvoicingScreen() {
   return (
     <ModuleScreen>
-      <PageHeader purpose="Approve time, send invoices and see what each client has paid." action="New invoice" icon={Plus} />
+      <PageHeader
+        purpose="Approve time, send invoices and see what each client has paid."
+        action="New invoice"
+        icon={Plus}
+      />
 
-      <Panel title="Time entries" description="Drafted from the work log. Each one is billed only after its lawyer approves it.">
-        <DataTable caption="Time entries" columns={ENTRY_COLUMNS} rows={TIME_ENTRIES} rowKey={(e) => `${e.date}-${e.description}`} minWidth="min-w-[720px]" />
+      <Panel
+        title="Time entries"
+        description="Drafted from the work log. Each one is billed only after its lawyer approves it."
+      >
+        <DataTable
+          caption="Time entries"
+          columns={ENTRY_COLUMNS}
+          rows={TIME_ENTRIES}
+          rowKey={(e) => `${e.date}-${e.description}`}
+          minWidth="min-w-[720px]"
+        />
       </Panel>
 
       <div className="grid gap-6 @4xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -74,12 +98,15 @@ export function InvoicingScreen() {
           <div className="flex flex-col gap-4">
             <ul className="flex flex-col">
               {INVOICE.lines.map((l) => (
-                <li key={l.item} className="flex items-baseline justify-between gap-4 border-b border-border py-3 text-small first:pt-0">
+                <li
+                  key={l.item}
+                  className="flex items-baseline justify-between gap-4 border-b border-line py-3 text-sm first:pt-0"
+                >
                   <span className="min-w-0">{l.item}</span>
                   <span className="shrink-0 tabular-nums">{l.amount}</span>
                 </li>
               ))}
-              <li className="flex items-baseline justify-between gap-4 py-3 text-body font-medium">
+              <li className="flex items-baseline justify-between gap-4 py-3 text-base font-medium">
                 <span>Total</span>
                 <span className="tabular-nums">{INVOICE.total}</span>
               </li>

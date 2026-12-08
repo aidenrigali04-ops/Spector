@@ -29,7 +29,16 @@ export interface ChatColumnProps {
  * composer keeps its place in the tree in both layouts, so it never remounts (or loses focus) when the
  * first check starts.
  */
-export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PROMPT, intro, pending = false, notice, className }: ChatColumnProps) {
+export function ChatColumn({
+  composer,
+  children,
+  empty,
+  prompt = NEW_SESSION_PROMPT,
+  intro,
+  pending = false,
+  notice,
+  className,
+}: ChatColumnProps) {
   if (pending) return <div aria-busy="true" className={cn("min-h-0 flex-1", className)} />;
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
@@ -43,16 +52,23 @@ export function ChatColumn({ composer, children, empty, prompt = NEW_SESSION_PRO
           {empty && intro ? (
             intro
           ) : empty ? (
-            <p className="text-center text-title font-medium tracking-headline text-balance">{prompt}</p>
+            <p className="text-center text-lg font-medium tracking-headline text-balance">
+              {prompt}
+            </p>
           ) : (
             children
           )}
         </div>
       </div>
-      <div className={cn("flex flex-col items-center px-4 md:px-6", empty ? "flex-1 justify-start pb-16" : "pt-2 pb-4")}>
+      <div
+        className={cn(
+          "flex flex-col items-center px-4 md:px-6",
+          empty ? "flex-1 justify-start pb-16" : "pt-2 pb-4",
+        )}
+      >
         <div className="flex w-full max-w-[760px] flex-col gap-2">
           {composer}
-          <div aria-live="polite" className="min-h-6 max-w-prose text-small">
+          <div aria-live="polite" className="min-h-6 max-w-prose text-sm">
             {notice}
           </div>
         </div>

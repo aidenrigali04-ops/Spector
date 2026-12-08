@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { deleteMemoryAction, savePreferencesAction, type RememberedItem } from "@/app/(classic)/(modules)/preferences/actions";
+import {
+  deleteMemoryAction,
+  savePreferencesAction,
+  type RememberedItem,
+} from "@/app/(paper)/(app)/settings/answers/actions";
 import { FieldError, LABEL } from "@/components/firm/form-bits";
 import { useGuardedForm } from "@/components/firm/guarded-form";
 import { SignInActions, signInToUse } from "@/components/shell/sign-in-prompt";
-import { Button } from "@/components/ui-classic/button";
-import { Input } from "@/components/ui-classic/input";
+import { Button, Input } from "@/components/ui";
 import {
   ANSWERS_DESCRIPTION,
   ANSWER_LENGTH_LABEL,
@@ -43,7 +46,6 @@ export interface AnswerPreferences {
   citationStyle: CitationStyle;
 }
 
-
 const options = <T extends string>(labels: Record<T, string>): Option<T>[] =>
   (Object.keys(labels) as T[]).map((value) => ({ value, label: labels[value] }));
 const LENGTHS = options(ANSWER_LENGTH_OPTIONS);
@@ -64,11 +66,13 @@ function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {
     setJurisdiction((v) => v.trim());
   });
   const id = useId();
-  const serverFieldError = save.state?.field === "defaultJurisdiction" && !fieldEdited ? save.state.error : undefined;
+  const serverFieldError =
+    save.state?.field === "defaultJurisdiction" && !fieldEdited ? save.state.error : undefined;
   const fieldError = clientError ?? serverFieldError;
   const otherError = save.state && !save.state.field ? save.state.error : undefined;
   const changed = () => setSaved(false);
-  const count = jurisdiction.length >= JURISDICTION_COUNT_FROM ? jurisdictionCount(jurisdiction.length) : null;
+  const count =
+    jurisdiction.length >= JURISDICTION_COUNT_FROM ? jurisdictionCount(jurisdiction.length) : null;
 
   return (
     <Section title={ANSWERS_HEADING} description={ANSWERS_DESCRIPTION}>
@@ -115,17 +119,23 @@ function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {
               changed();
             }}
             invalid={Boolean(fieldError)}
-            aria-describedby={cn(`${id}-hint`, count && `${id}-count`, fieldError && `${id}-jurisdiction-error`)}
+            aria-describedby={cn(
+              `${id}-hint`,
+              count && `${id}-count`,
+              fieldError && `${id}-jurisdiction-error`,
+            )}
           />
-          <p id={`${id}-hint`} className="text-caption text-muted-foreground">
+          <p id={`${id}-hint`} className="text-xs text-muted">
             {DEFAULT_JURISDICTION_HINT}
           </p>
           {count ? (
-            <p id={`${id}-count`} className="text-caption text-muted-foreground">
+            <p id={`${id}-count`} className="text-xs text-muted">
               {count}
             </p>
           ) : null}
-          {fieldError ? <FieldError id={`${id}-jurisdiction-error`}>{fieldError}</FieldError> : null}
+          {fieldError ? (
+            <FieldError id={`${id}-jurisdiction-error`}>{fieldError}</FieldError>
+          ) : null}
         </div>
         <RadioOptions
           legend={CITATION_STYLE_LABEL}
@@ -139,11 +149,17 @@ function AnswersSection({ preferences }: { preferences: AnswerPreferences }) {
         />
         <div className="flex flex-col items-start gap-2">
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit" size="lg" className="px-4 text-small" disabled={save.pending}>
+            <Button
+              variant="primary"
+              type="submit"
+              size="lg"
+              className="px-4 text-sm"
+              disabled={save.pending}
+            >
               {SAVE_COPY}
             </Button>
             {/* Polite and always present, so a save is announced when it fills. */}
-            <p role="status" className="text-small text-muted-foreground">
+            <p role="status" className="text-sm text-muted">
               {saved && !save.pending ? PREFERENCES_SAVED_COPY : ""}
             </p>
           </div>
@@ -159,13 +175,13 @@ function MemoryRow({ item, onDeleted }: { item: RememberedItem; onDeleted: (id: 
   const remove = useGuardedForm(deleteMemoryAction, MEMORY_FAILED_COPY, () => onDeleted(item.id));
   const id = useId();
   return (
-    <li className="flex flex-col gap-2 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0">
+    <li className="flex flex-col gap-2 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <span id={`${id}-text`} className="text-body break-words">
+          <span id={`${id}-text`} className="text-base break-words">
             {item.text}
           </span>
-          <span className="text-caption text-muted-foreground">{item.scope}</span>
+          <span className="text-xs text-muted">{item.scope}</span>
         </div>
         <form onSubmit={remove.onSubmit} className="shrink-0 sm:-mr-2">
           <input type="hidden" name="memoryId" value={item.id} />
@@ -181,7 +197,9 @@ function MemoryRow({ item, onDeleted }: { item: RememberedItem; onDeleted: (id: 
           </Button>
         </form>
       </div>
-      {remove.state?.error ? <FieldError id={`${id}-error`}>{remove.state.error}</FieldError> : null}
+      {remove.state?.error ? (
+        <FieldError id={`${id}-error`}>{remove.state.error}</FieldError>
+      ) : null}
     </li>
   );
 }
@@ -208,7 +226,10 @@ function RememberedSection({ memories }: { memories: readonly RememberedItem[] }
     if (!pending) return;
     focusAfter.current = null;
     const root = list.current;
-    const next = pending.next === null ? null : root?.querySelector<HTMLElement>(`[data-memory-delete="${CSS.escape(pending.next)}"]`);
+    const next =
+      pending.next === null
+        ? null
+        : root?.querySelector<HTMLElement>(`[data-memory-delete="${CSS.escape(pending.next)}"]`);
     (next ?? root?.querySelector<HTMLElement>("[data-memory-empty]"))?.focus();
   }, [gone]);
 
@@ -216,7 +237,7 @@ function RememberedSection({ memories }: { memories: readonly RememberedItem[] }
     <Section title={REMEMBERED_HEADING} description={REMEMBERED_DESCRIPTION}>
       <div ref={list}>
         {rows.length === 0 ? (
-          <p data-memory-empty="" tabIndex={-1} className="text-body">
+          <p data-memory-empty="" tabIndex={-1} className="text-base">
             {REMEMBERED_EMPTY_COPY}
           </p>
         ) : (
@@ -238,7 +259,13 @@ function RememberedSection({ memories }: { memories: readonly RememberedItem[] }
  * Settings' account sections (C6), below this browser's Theme and Mode: "Answers" saves with its own Save
  * (the page's one primary button); "Remembered" deletes an item at once.
  */
-export function AnswerSettings({ preferences, memories }: { preferences: AnswerPreferences; memories: readonly RememberedItem[] }) {
+export function AnswerSettings({
+  preferences,
+  memories,
+}: {
+  preferences: AnswerPreferences;
+  memories: readonly RememberedItem[];
+}) {
   return (
     <>
       <AnswersSection preferences={preferences} />
@@ -251,7 +278,7 @@ export function AnswerSettings({ preferences, memories }: { preferences: AnswerP
 export function AnswerSettingsSignIn() {
   return (
     <div className="flex flex-col items-start gap-4">
-      <p className="text-body">{signInToUse(`${ANSWERS_HEADING} and ${REMEMBERED_HEADING}`)}</p>
+      <p className="text-base">{signInToUse(`${ANSWERS_HEADING} and ${REMEMBERED_HEADING}`)}</p>
       <SignInActions />
     </div>
   );

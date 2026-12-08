@@ -7,9 +7,16 @@ import { cite, runEvents } from "@/components/results/test-run";
 import { reduceRun } from "@spector/core";
 
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/checks/run_1" }));
-vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock("./chat-column", () => ({ ChatColumn: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push }),
+  usePathname: () => "/checks/run_1",
+}));
+vi.mock("./app-frame", () => ({
+  AppFrame: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("./chat-column", () => ({
+  ChatColumn: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 vi.mock("@/components/composer/composer", () => ({ Composer: () => null }));
 vi.mock("@/components/results/answer-card", () => ({ AnswerCard: () => <p>answer</p> }));
 vi.mock("@/components/results/sent-line", () => ({ SentLine: () => null }));
@@ -36,7 +43,7 @@ vi.mock("@/lib/use-check-session", () => ({
 }));
 
 const { CheckWorkspace } = await import("./check-workspace");
-const { MemberProvider } = await import("./member-block");
+const { MemberProvider } = await import("./member");
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,7 +55,10 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const askButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Ask about this document")!;
+const askButton = () =>
+  [...document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === "Ask about this document",
+  )!;
 
 describe("Ask about this document", () => {
   it("opens one chat on a fast double click, and is disabled while it opens", async () => {
@@ -57,8 +67,13 @@ describe("Ask about this document", () => {
     root = createRoot(host);
     act(() =>
       root!.render(
-        <MemberProvider member={{ name: "Priya Natarajan", role: "paralegal", firmName: "Marrow & Lisle LLP" }}>
-          <CheckWorkspace runId="run 1" nav={{ checksOn: true, history: false, foundation: false, chatOn: true }} />
+        <MemberProvider
+          member={{ name: "Priya Natarajan", role: "paralegal", firmName: "Marrow & Lisle LLP" }}
+        >
+          <CheckWorkspace
+            runId="run 1"
+            nav={{ checksOn: true, history: false, foundation: false, chatOn: true }}
+          />
         </MemberProvider>,
       ),
     );

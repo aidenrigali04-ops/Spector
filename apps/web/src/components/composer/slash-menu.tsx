@@ -1,6 +1,6 @@
 "use client";
 
-import { MENU_ROW, MENU_SURFACE } from "@/components/ui-classic/menu";
+import { MENU_ROW, MENU_SURFACE } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { SlashCommand } from "@/lib/composer-state";
 
@@ -46,11 +46,12 @@ export function SlashMenu({
             MENU_ROW,
             "cursor-pointer flex-col gap-0",
             // Forced-colours mode drops the tint; the transparent outline is painted in the system highlight.
-            i === active && "bg-accent text-accent-foreground outline-2 -outline-offset-2 outline-transparent outline-solid forced-colors:outline-[Highlight]",
+            i === active &&
+              "bg-surface text-ink outline-2 -outline-offset-2 outline-transparent outline-solid forced-colors:outline-[Highlight]",
           )}
         >
-          <span className="text-small font-medium">{command.name}</span>
-          <span className="text-caption text-muted-foreground">{command.description}</span>
+          <span className="text-sm font-medium">{command.name}</span>
+          <span className="text-xs text-muted">{command.description}</span>
         </li>
       ))}
     </ul>

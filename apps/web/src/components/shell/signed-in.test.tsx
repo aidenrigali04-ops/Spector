@@ -16,7 +16,14 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/server", () => ({ connection: async () => {} }));
 
 // The firm database is on; who is signed in is the test's to say.
-type TestMember = { userId: string; firmId: string; firmName: string; name: string; email: string; role: "owner" | "paralegal" };
+type TestMember = {
+  userId: string;
+  firmId: string;
+  firmName: string;
+  name: string;
+  email: string;
+  role: "owner" | "paralegal";
+};
 let foundation = true;
 let member: TestMember | null = null;
 const requireMember = vi.fn(async () => {
@@ -30,14 +37,24 @@ vi.mock("@/lib/member", () => ({
 }));
 // Any read of the firm database, from any screen: a signed-out page must make none.
 const dbReads = vi.fn(async () => null);
-vi.mock("@/lib/local-db", async (importActual) => ({ ...(await importActual<object>()), localDbFromEnv: dbReads }));
+vi.mock("@/lib/local-db", async (importActual) => ({
+  ...(await importActual<object>()),
+  localDbFromEnv: dbReads,
+}));
 vi.mock("@/lib/chat-server", () => ({ chatOn: () => true }));
 
 const { SignedIn, WithMember, membersOnly, withMember } = await import("./signed-in");
 const { SignInPrompt } = await import("./sign-in-prompt");
-const { useMember } = await import("./member-block");
+const { useMember } = await import("./member");
 
-const PRIYA: TestMember = { userId: "u-priya", firmId: "f1", firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
+const PRIYA: TestMember = {
+  userId: "u-priya",
+  firmId: "f1",
+  firmName: "Marrow & Lisle LLP",
+  name: "Priya Natarajan",
+  email: "p@x",
+  role: "paralegal",
+};
 
 afterEach(() => {
   foundation = true;
@@ -66,7 +83,9 @@ describe("A pages: open to a visitor", () => {
   it("renders the page for a visitor with no member, and for a member with them", async () => {
     expect(renderToString(await WithMember({ children: <Who /> }))).toContain("visitor");
     member = PRIYA;
-    expect(renderToString(await WithMember({ children: <Who /> }))).toContain("member:Priya Natarajan");
+    expect(renderToString(await WithMember({ children: <Who /> }))).toContain(
+      "member:Priya Natarajan",
+    );
   });
 
   it("leaves the page alone with the firm database off", async () => {
@@ -94,47 +113,66 @@ describe("B pages: firm areas ask a visitor to sign in", () => {
 
   it("renders the page for a member", async () => {
     member = PRIYA;
-    const html = renderToString((await SignedIn({ area: "Clients", children: <Who /> })) as ReactElement);
+    const html = renderToString(
+      (await SignedIn({ area: "Clients", children: <Who /> })) as ReactElement,
+    );
     expect(html).toContain("member:Priya Natarajan");
     expect(html).not.toContain("Sign in to use");
   });
 
   it("is the page as it was with the firm database off", async () => {
     foundation = false;
-    expect(renderToString((await SignedIn({ area: "Clients", children: <Who /> })) as ReactElement)).toContain("visitor");
+    expect(
+      renderToString((await SignedIn({ area: "Clients", children: <Who /> })) as ReactElement),
+    ).toContain("visitor");
     const content = <Who />;
     expect(membersOnly(content, "Clients")).toBe(content);
   });
 
-  const pages: Array<[string, string, () => Promise<{ default: (p: never) => ReactNode }>, Record<string, unknown>]> = [
+  const pages: Array<
+    [string, string, () => Promise<{ default: (p: never) => ReactNode }>, Record<string, unknown>]
+  > = [
     // The shell's Clients and Matters screens sit behind its own layout; the matter's file (facts, team, access) is the
     // backend's screen.
-    ["/matters/[id]/file", "Matters", () => import("@/app/(classic)/matters/[id]/file/page"), { id: true }],
+    [
+      "/matters/[id]/file",
+      "Matters",
+      () => import("@/app/(paper)/(app)/matters/[id]/file/page"),
+      { id: true },
+    ],
   ];
 
-  it.each(pages)("%s signed out: the same prompt for any id, and no database read", async (_route, area, load, extra) => {
-    const { default: Page } = await load();
-    const render = async (id: string) => {
-      const props = extra.id ? { params: Promise.resolve({ id }) } : extra;
-      const gate = find(Page(props as never), SignedIn);
-      expect(gate, "the page sits behind SignedIn").toBeDefined();
-      return renderToString((await SignedIn(gate!.props as never)) as ReactElement);
-    };
-    const a = await render("5eed0000-0000-4000-8000-00000000c001");
-    const b = await render("00000000-0000-4000-8000-000000000000");
-    expect(a).toContain(`Sign in to use ${area}.`);
-    expect(a).toBe(b);
-    expect(dbReads).not.toHaveBeenCalled();
-    expect(requireMember).not.toHaveBeenCalled();
-  });
+  it.each(pages)(
+    "%s signed out: the same prompt for any id, and no database read",
+    async (_route, area, load, extra) => {
+      const { default: Page } = await load();
+      const render = async (id: string) => {
+        const props = extra.id ? { params: Promise.resolve({ id }) } : extra;
+        const gate = find(Page(props as never), SignedIn);
+        expect(gate, "the page sits behind SignedIn").toBeDefined();
+        return renderToString((await SignedIn(gate!.props as never)) as ReactElement);
+      };
+      const a = await render("5eed0000-0000-4000-8000-00000000c001");
+      const b = await render("00000000-0000-4000-8000-000000000000");
+      expect(a).toContain(`Sign in to use ${area}.`);
+      expect(a).toBe(b);
+      expect(dbReads).not.toHaveBeenCalled();
+      expect(requireMember).not.toHaveBeenCalled();
+    },
+  );
 
   it("/chats/[id] signed out: the same prompt for any id, and no database read", async () => {
-    const { default: ChatPage } = await import("@/app/(classic)/chats/[id]/page");
+    const { default: ChatPage } = await import("@/app/(paper)/(app)/chats/[id]/page");
     const render = async (id: string) => {
       const suspense = [...walk(ChatPage({ params: Promise.resolve({ id }) } as never))].find(
-        (el) => typeof el.type === "function" && (el.type as { name?: string }).name === "ChatScreen",
+        (el) =>
+          typeof el.type === "function" && (el.type as { name?: string }).name === "ChatScreen",
       )!;
-      return renderToString((await (suspense.type as (p: unknown) => Promise<ReactElement>)(suspense.props)) as ReactElement);
+      return renderToString(
+        (await (suspense.type as (p: unknown) => Promise<ReactElement>)(
+          suspense.props,
+        )) as ReactElement,
+      );
     };
     const a = await render("5eed0000-0000-4000-8000-00000000c001");
     const b = await render("not-an-id");
@@ -146,8 +184,8 @@ describe("B pages: firm areas ask a visitor to sign in", () => {
 
   it("the area not-found screens ask a visitor to sign in too", async () => {
     for (const [load, area] of [
-      [() => import("@/app/(classic)/matters/[id]/file/not-found"), "Matters"],
-      [() => import("@/app/(classic)/chats/[id]/not-found"), "Chats"],
+      [() => import("@/app/(paper)/(app)/matters/[id]/file/not-found"), "Matters"],
+      [() => import("@/app/(paper)/(app)/chats/[id]/not-found"), "Chats"],
     ] as const) {
       const { default: Screen } = await load();
       const gate = find((Screen as () => ReactNode)(), SignedIn)!;

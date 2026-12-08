@@ -2,7 +2,14 @@
 
 import type { PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
-import { Briefcase, CalendarDays, ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
+import {
+  Briefcase,
+  CalendarDays,
+  ListTodo,
+  MessageSquarePlus,
+  NotebookPen,
+  Phone,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
@@ -12,16 +19,34 @@ import type { Member } from "@/server/crm/members";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
 import { useShell } from "../shell/shell-context";
-import { Badge, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
+import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { ConflictsPanel } from "./conflicts-panel";
 import { useListHref } from "./list-memory";
 import { ActivityProvider, useActivityActions } from "./log-sheets";
 import { EditableProperty, propertyDef, RecordAnnouncer, type PropertyChoices } from "./properties";
-import { dateOnly, MATTER_STATUS, OPPOSED, PARTY_ROLE, PersonValue, Prop, STATUS_WORD, UpcomingTasks } from "./record-parts";
+import {
+  dateOnly,
+  MATTER_STATUS,
+  OPPOSED,
+  PARTY_ROLE,
+  PersonValue,
+  Prop,
+  STATUS_WORD,
+  UpcomingTasks,
+} from "./record-parts";
 import { RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
-import { Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
+import {
+  Highlight,
+  QuickAction,
+  Quiet,
+  RecentActivity,
+  RecordCrumbs,
+  RecordFrame,
+  Section,
+  SubHeading,
+} from "./record-frame";
 import { StageTrack, type Blocker } from "./stage-track";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineSubject } from "./timeline";
@@ -34,7 +59,11 @@ import { TimelineSubject } from "./timeline";
 
 type MatterTab = "overview" | "activities";
 
-const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = { intake: "blue", open: "ok", closed: "neutral" };
+const STATUS_TONE: Record<MatterDetail["status"], BadgeTone> = {
+  intake: "blue",
+  open: "ok",
+  closed: "neutral",
+};
 
 export function MatterRecordView({
   record,
@@ -79,7 +108,8 @@ export function MatterRecordView({
         : about.current?.querySelector<HTMLElement>('button[aria-label="Edit Engagement"]');
     if (!el) return;
     const folded = el.closest<HTMLElement>("[hidden]");
-    if (folded) document.querySelector<HTMLButtonElement>(`[aria-controls="${folded.id}"]`)?.click();
+    if (folded)
+      document.querySelector<HTMLButtonElement>(`[aria-controls="${folded.id}"]`)?.click();
     requestAnimationFrame(() => el.focus());
   };
 
@@ -103,7 +133,15 @@ export function MatterRecordView({
         }
         connected={<Connected client={client} parties={record.parties} />}
       >
-        <StageTrack matter={matter} intake={record.intake} work={record.work} now={now} timeZone={timeZone} choices={known} onGoTo={goTo} />
+        <StageTrack
+          matter={matter}
+          intake={record.intake}
+          work={record.work}
+          now={now}
+          timeZone={timeZone}
+          choices={known}
+          onGoTo={goTo}
+        />
         <Tabs
           value={tab}
           onValueChange={setTab}
@@ -115,10 +153,22 @@ export function MatterRecordView({
           ]}
         >
           <TabPanel value="overview" className="pt-5">
-            <Overview record={record} now={now} timeZone={timeZone} taskContext={taskContext} onAllActivity={() => setTab("activities")} />
+            <Overview
+              record={record}
+              now={now}
+              timeZone={timeZone}
+              taskContext={taskContext}
+              onAllActivity={() => setTab("activities")}
+            />
           </TabPanel>
           <TabPanel value="activities" className="pt-5">
-            <RecordActivities target={target} first={{ items: record.timeline, next: record.timelineNext }} pinned={record.pinned} members={members} timeZone={timeZone} />
+            <RecordActivities
+              target={target}
+              first={{ items: record.timeline, next: record.timelineNext }}
+              pinned={record.pinned}
+              members={members}
+              timeZone={timeZone}
+            />
           </TabPanel>
         </Tabs>
       </RecordFrame>
@@ -127,8 +177,19 @@ export function MatterRecordView({
 
   return (
     <RecordAnnouncer>
-      <ActivityProvider target={target} subject={{ name: matter.name, phone: client.phone }} choices={logChoices} timeZone={timeZone} onChanged={reread}>
-        <TaskProvider members={logChoices.members} viewerId={logChoices.viewerId} timeZone={timeZone} onChanged={reread}>
+      <ActivityProvider
+        target={target}
+        subject={{ name: matter.name, phone: client.phone }}
+        choices={logChoices}
+        timeZone={timeZone}
+        onChanged={reread}
+      >
+        <TaskProvider
+          members={logChoices.members}
+          viewerId={logChoices.viewerId}
+          timeZone={timeZone}
+          onChanged={reread}
+        >
           {layout}
         </TaskProvider>
       </ActivityProvider>
@@ -138,7 +199,15 @@ export function MatterRecordView({
 
 /* ───────────────────────────── left: what the matter is ───────────────────────────── */
 
-function Identity({ record, taskContext, onChanged }: { record: MatterRecord; taskContext: TaskContext; onChanged: () => void }) {
+function Identity({
+  record,
+  taskContext,
+  onChanged,
+}: {
+  record: MatterRecord;
+  taskContext: TaskContext;
+  onChanged: () => void;
+}) {
   const listHref = useListHref("matters");
   const { startChat } = useShell();
   const log = useActivityActions()?.log;
@@ -153,7 +222,11 @@ function Identity({ record, taskContext, onChanged }: { record: MatterRecord; ta
       <RecordCrumbs root="matters" current={title} />
 
       {/* As HubSpot's record: Follow and Copy link, above what the matter is. Deleting a matter comes with its own rules. */}
-      <div className="-mt-1.5 mb-1.5 flex justify-end">
+      <div className="-mt-1.5 mb-1.5 flex items-center justify-end gap-2">
+        {/* The matter file (checks, team, access) is the record's second page. */}
+        <Button asChild variant="ghost" size="sm">
+          <Link href={`/matters/${matter.id}/file`}>Matter file</Link>
+        </Button>
         <RecordActionsMenu
           target={{ object: "matter", id: matter.id }}
           name={matter.name}
@@ -166,11 +239,16 @@ function Identity({ record, taskContext, onChanged }: { record: MatterRecord; ta
       </div>
 
       <div className="flex items-start gap-3">
-        <span aria-hidden className="flex size-12 shrink-0 items-center justify-center rounded-md bg-cta-soft text-cta-ink">
+        <span
+          aria-hidden
+          className="flex size-12 shrink-0 items-center justify-center rounded-md bg-cta-soft text-cta-ink"
+        >
           <Briefcase className="size-5" />
         </span>
         <div className="min-w-0 flex-1 pt-0.5">
-          <h1 className="text-xl leading-tight font-semibold break-words text-ink">{matter.name}</h1>
+          <h1 className="text-xl leading-tight font-semibold break-words text-ink">
+            {matter.name}
+          </h1>
           <p className="mt-1 text-sm text-muted">
             <span className="tabular-nums">{matter.number}</span> ·{" "}
             <Link
@@ -188,20 +266,51 @@ function Identity({ record, taskContext, onChanged }: { record: MatterRecord; ta
 
       {/* As HubSpot's deal: log what happened on it, give it a task, or ask about it. Email waits for
           Messages, which files mail to matters. */}
-      <div role="group" aria-label="Quick actions" className="mt-4 grid auto-cols-fr grid-flow-col gap-1">
+      <div
+        role="group"
+        aria-label="Quick actions"
+        className="mt-4 grid auto-cols-fr grid-flow-col gap-1"
+      >
         <QuickAction Icon={NotebookPen} label="Note" onClick={(el) => log?.("note", el)} />
         <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
-        <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
+        <QuickAction
+          Icon={ListTodo}
+          label="Task"
+          onClick={(el) => tasks?.create(taskContext, el)}
+        />
         <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-        <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])} />
+        <QuickAction
+          Icon={MessageSquarePlus}
+          label="Chat"
+          onClick={() => startChat("", [{ kind: "matter", id: matter.id, label: matter.name }])}
+        />
       </div>
     </header>
   );
 }
 
-function About({ matter, choices, timeZone, onSaved }: { matter: MatterDetail; choices: PropertyChoices; timeZone: string; onSaved: () => void }) {
+function About({
+  matter,
+  choices,
+  timeZone,
+  onSaved,
+}: {
+  matter: MatterDetail;
+  choices: PropertyChoices;
+  timeZone: string;
+  onSaved: () => void;
+}) {
   const property = (key: string, value: PropertyValue) => (
-    <EditableProperty key={key} object="matter" id={matter.id} def={propertyDef("matter", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
+    <EditableProperty
+      key={key}
+      object="matter"
+      id={matter.id}
+      def={propertyDef("matter", key)}
+      value={value}
+      choices={choices}
+      timeZone={timeZone}
+      onSaved={onSaved}
+    />
   );
   return (
     <dl className="flex flex-col gap-3">
@@ -267,7 +376,13 @@ function Overview({
 
       <section aria-labelledby={upcomingId}>
         <SubHeading id={upcomingId}>Upcoming</SubHeading>
-        <UpcomingTasks tasks={upcoming} now={at} timeZone={timeZone} context={taskContext} empty={<Quiet>No open tasks on this matter.</Quiet>} />
+        <UpcomingTasks
+          tasks={upcoming}
+          now={at}
+          timeZone={timeZone}
+          context={taskContext}
+          empty={<Quiet>No open tasks on this matter.</Quiet>}
+        />
       </section>
 
       <RecentActivity
@@ -284,9 +399,16 @@ function Overview({
 
 /* ───────────────────────────── right: its client and parties ───────────────────────────── */
 
-const linkClass = "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
+const linkClass =
+  "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
 
-function Connected({ client, parties }: { client: MatterRecord["client"]; parties: MatterParty[] }) {
+function Connected({
+  client,
+  parties,
+}: {
+  client: MatterRecord["client"];
+  parties: MatterParty[];
+}) {
   return (
     <>
       <Section title="Client">
@@ -307,7 +429,14 @@ function Connected({ client, parties }: { client: MatterRecord["client"]; partie
             {parties.map((p) => (
               <li key={p.id} className="py-1.5">
                 {p.recordId ? (
-                  <Link href={p.kind === "client" ? `/clients/${p.recordId}` : `/clients/people/${p.recordId}`} className={linkClass}>
+                  <Link
+                    href={
+                      p.kind === "client"
+                        ? `/clients/${p.recordId}`
+                        : `/clients/people/${p.recordId}`
+                    }
+                    className={linkClass}
+                  >
                     {p.name}
                   </Link>
                 ) : (
@@ -316,7 +445,9 @@ function Connected({ client, parties }: { client: MatterRecord["client"]; partie
                 {/* The other side of the matter is marked, as the conflict search marks it. */}
                 <p className="text-xs text-muted">
                   {p.detail ? `${p.detail} · ` : null}
-                  <span className={clsx(OPPOSED.has(p.role) && "font-medium text-warn")}>{PARTY_ROLE[p.role]}</span>
+                  <span className={clsx(OPPOSED.has(p.role) && "font-medium text-warn")}>
+                    {PARTY_ROLE[p.role]}
+                  </span>
                 </p>
               </li>
             ))}

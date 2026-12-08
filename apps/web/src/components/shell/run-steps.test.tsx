@@ -19,7 +19,14 @@ afterEach(() => {
 });
 
 const log = (inputs: RunEventInput[]): RunEvent[] =>
-  inputs.map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: new Date(Date.UTC(2026, 11, 6, 10, 0, seq)).toISOString() }));
+  inputs.map((e, seq) =>
+    RunEvent.parse({
+      ...e,
+      runId: "r1",
+      seq,
+      at: new Date(Date.UTC(2026, 11, 6, 10, 0, seq)).toISOString(),
+    }),
+  );
 
 // A run whose second stage is still going.
 const EVENTS = log([

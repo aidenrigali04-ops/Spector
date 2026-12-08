@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import type { NavFeatures } from "./nav";
 import { ACCESS_COPY } from "./account-copy";
-import { useSignUp } from "./member-block";
+import { useSignUp } from "./member";
 import { PageBody } from "./page-body";
 import { PageFrame } from "./page-frame";
 
@@ -19,7 +19,7 @@ export function SignInPrompt({ area, nav }: { area: string; nav?: NavFeatures })
   return (
     <PageFrame title={area} nav={nav}>
       <PageBody className="items-start">
-        <p className="text-body">{signInToUse(area)}</p>
+        <p className="text-base">{signInToUse(area)}</p>
         <SignInActions />
       </PageBody>
     </PageFrame>
@@ -35,16 +35,16 @@ export function SignInActions() {
   return (
     <div className="flex flex-col items-start gap-3">
       <div className="flex flex-wrap gap-2">
-        <Button asChild size="lg" className="px-4 text-small">
+        <Button variant="primary" asChild size="lg" className="px-4 text-sm">
           <Link href="/sign-in">Sign in</Link>
         </Button>
         {signUp ? (
-          <Button asChild variant="outline" size="lg" className="px-4 text-small">
+          <Button asChild variant="secondary" size="lg" className="px-4 text-sm">
             <Link href="/sign-up">Create account</Link>
           </Button>
         ) : null}
       </div>
-      {signUp ? null : <p className="text-small text-muted-foreground">{ACCESS_COPY}</p>}
+      {signUp ? null : <p className="text-sm text-muted">{ACCESS_COPY}</p>}
     </div>
   );
 }

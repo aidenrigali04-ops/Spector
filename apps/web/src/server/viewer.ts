@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import { firmDbFromEnv } from "@/lib/db";
-import { requireMember } from "@/lib/member";
+import { currentMember, requireMember } from "@/lib/member";
 
-export type FirmRole = "owner" | "admin" | "member" | "attorney" | "paralegal" | "staff" | "billing";
+export type FirmRole =
+  "owner" | "admin" | "member" | "attorney" | "paralegal" | "staff" | "billing";
 
 /** The signed-in person and the firm they're working in: what every signed-in screen may show. */
 export interface Viewer {
@@ -55,7 +56,11 @@ export const getViewer = cache(async (): Promise<Viewer> => {
        order by m.created_at`,
       [member.userId, member.firmId],
     );
-    return { title: me.rows[0]?.title ?? null, timezone: me.rows[0]?.timezone ?? "America/New_York", others: ws.rows };
+    return {
+      title: me.rows[0]?.title ?? null,
+      timezone: me.rows[0]?.timezone ?? "America/New_York",
+      others: ws.rows,
+    };
   });
   const role = member.role as FirmRole;
   return {
@@ -66,6 +71,20 @@ export const getViewer = cache(async (): Promise<Viewer> => {
     firm: { id: member.firmId, name: member.firmName, timezone },
     role,
     roleLabel: ROLE_LABELS[role] ?? role,
-    otherWorkspaces: others.map((w) => ({ id: w.id, name: w.kind === "personal" ? "Personal workspace" : w.name })),
+    otherWorkspaces: others.map((w) => ({
+      id: w.id,
+      name: w.kind === "personal" ? "Personal workspace" : w.name,
+    })),
   };
+});
+
+/**
+ * The signed-in person, or null for a visitor: for the shell's frame, which also holds the pages open to a
+ * visitor (home, checks, the shown modules). A members' page still calls `getViewer`, which sends a visitor
+ * to sign in.
+ */
+export const getViewerOrNull = cache(async (): Promise<Viewer | null> => {
+  const member = await currentMember();
+  if (!member) return null;
+  return getViewer();
 });

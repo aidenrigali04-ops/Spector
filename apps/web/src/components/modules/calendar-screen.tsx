@@ -1,6 +1,17 @@
-import { Chip } from "@/components/ui-classic/chip";
+import { Chip } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { CalendarCheck, ChevronLeft, ChevronRight, Copy, Flag, Gavel, Link2, Plus, Users, type LucideIcon } from "lucide-react";
+import {
+  CalendarCheck,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Flag,
+  Gavel,
+  Link2,
+  Plus,
+  Users,
+  type LucideIcon,
+} from "lucide-react";
 import { BOOKING, CALENDAR_EVENTS, type EventKind } from "./sample-data";
 import { Facts, InertButton, ModuleScreen, PageHeader, Panel, PillGroup } from "./shared";
 
@@ -8,10 +19,28 @@ import { Facts, InertButton, ModuleScreen, PageHeader, Panel, PillGroup } from "
  * Each type's colour (the event tokens, never a status hue): the icon's colour, and on an event a 2px
  * bar and a faint tint, so the month reads like the legend. Text stays the foreground colour.
  */
-const KIND: Record<EventKind, { label: string; icon: LucideIcon; className: string; block: string }> = {
-  court: { label: "Court date", icon: Gavel, className: "text-event-court", block: "border-event-court bg-event-court/10" },
-  deadline: { label: "Deadline", icon: Flag, className: "text-event-deadline", block: "border-event-deadline bg-event-deadline/10" },
-  meeting: { label: "Meeting", icon: Users, className: "text-event-meeting", block: "border-event-meeting bg-event-meeting/10" },
+const KIND: Record<
+  EventKind,
+  { label: string; icon: LucideIcon; className: string; block: string }
+> = {
+  court: {
+    label: "Court date",
+    icon: Gavel,
+    className: "text-event-court",
+    block: "border-event-court bg-event-court/10",
+  },
+  deadline: {
+    label: "Deadline",
+    icon: Flag,
+    className: "text-event-deadline",
+    block: "border-event-deadline bg-event-deadline/10",
+  },
+  meeting: {
+    label: "Meeting",
+    icon: Users,
+    className: "text-event-meeting",
+    block: "border-event-meeting bg-event-meeting/10",
+  },
   consultation: {
     label: "Consultation",
     icon: CalendarCheck,
@@ -83,8 +112,8 @@ export function CalendarScreen() {
       >
         <div className="grid gap-6 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
           <div className="flex flex-col gap-4">
-            <p className="flex items-center gap-2 text-small break-all">
-              <Link2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            <p className="flex items-center gap-2 text-sm break-all">
+              <Link2 aria-hidden className="size-4 shrink-0 text-muted" />
               {BOOKING.link}
             </p>
             <Facts
@@ -97,7 +126,7 @@ export function CalendarScreen() {
             />
           </div>
           <div className="flex flex-col gap-2">
-            <p className="text-caption text-muted-foreground">Next open times</p>
+            <p className="text-xs text-muted">Next open times</p>
             <ul className="flex flex-wrap gap-2">
               {BOOKING.slots.map((slot) => (
                 <li key={slot}>
@@ -116,7 +145,7 @@ function Legend() {
   return (
     <ul aria-label="Event types" className="flex flex-wrap gap-x-4 gap-y-2">
       {Object.values(KIND).map((k) => (
-        <li key={k.label} className="flex items-center gap-1 text-caption text-muted-foreground">
+        <li key={k.label} className="flex items-center gap-1 text-xs text-muted">
           <k.icon aria-hidden className={cn("size-3.5", k.className)} />
           {k.label}
         </li>
@@ -127,16 +156,20 @@ function Legend() {
 
 function MonthGrid() {
   return (
-    <div role="table" aria-label="December 2026" className="overflow-hidden rounded-control border border-border">
-      <div role="row" className="grid grid-cols-7 border-b border-border bg-muted">
+    <div
+      role="table"
+      aria-label="December 2026"
+      className="overflow-hidden rounded-md border border-line"
+    >
+      <div role="row" className="grid grid-cols-7 border-b border-line bg-surface">
         {WEEKDAYS.map((d) => (
-          <div key={d} role="columnheader" className="px-2 py-2 text-caption font-medium text-muted-foreground">
+          <div key={d} role="columnheader" className="px-2 py-2 text-xs font-medium text-muted">
             {d}
           </div>
         ))}
       </div>
       {Array.from({ length: CELLS.length / 7 }, (_, w) => (
-        <div key={w} role="row" className="grid grid-cols-7 border-b border-border last:border-b-0">
+        <div key={w} role="row" className="grid grid-cols-7 border-b border-line last:border-b-0">
           {CELLS.slice(w * 7, w * 7 + 7).map((c, i) => {
             const events = c.inMonth ? CALENDAR_EVENTS.filter((e) => e.day === c.day) : [];
             const today = c.inMonth && c.day === TODAY;
@@ -144,12 +177,19 @@ function MonthGrid() {
               <div
                 key={`${w}-${i}`}
                 role="cell"
-                className={cn("flex min-h-24 min-w-0 flex-col gap-1 border-r border-border p-1 last:border-r-0", !c.inMonth && "bg-muted")}
+                className={cn(
+                  "flex min-h-24 min-w-0 flex-col gap-1 border-r border-line p-1 last:border-r-0",
+                  !c.inMonth && "bg-surface",
+                )}
               >
                 <span
                   className={cn(
-                    "inline-flex size-6 items-center justify-center rounded-full text-caption",
-                    today ? "bg-primary font-medium text-primary-foreground" : c.inMonth ? "text-foreground" : "text-muted-foreground",
+                    "inline-flex size-6 items-center justify-center rounded-full text-xs",
+                    today
+                      ? "bg-cta font-medium text-cta-fg"
+                      : c.inMonth
+                        ? "text-ink"
+                        : "text-muted",
                   )}
                 >
                   {c.day}
@@ -161,15 +201,18 @@ function MonthGrid() {
                     <span
                       key={e.title}
                       data-kind={e.kind}
-                      className={cn("flex min-w-0 flex-col gap-1 rounded-sm border-l-2 p-1 text-caption", k.block)}
+                      className={cn(
+                        "flex min-w-0 flex-col gap-1 rounded-sm border-l-2 p-1 text-xs",
+                        k.block,
+                      )}
                       title={`${e.title} · ${e.matter}`}
                     >
-                      <span className="flex min-w-0 items-center gap-1 text-muted-foreground">
+                      <span className="flex min-w-0 items-center gap-1 text-muted">
                         <k.icon aria-hidden className={cn("size-3 shrink-0", k.className)} />
                         <span className="sr-only">{k.label}, </span>
                         <span className="whitespace-nowrap tabular-nums">{e.time}</span>
                       </span>
-                      <span className="line-clamp-3 min-w-0 hyphens-auto text-foreground">{e.title}</span>
+                      <span className="line-clamp-3 min-w-0 hyphens-auto text-ink">{e.title}</span>
                     </span>
                   );
                 })}
@@ -184,16 +227,16 @@ function MonthGrid() {
 
 function Agenda() {
   return (
-    <ol className="flex flex-col border-t border-border">
+    <ol className="flex flex-col border-t border-line">
       {CALENDAR_EVENTS.map((e) => {
         const k = KIND[e.kind];
         return (
-          <li key={e.title} className="flex items-start gap-3 border-b border-border py-3">
-            <span className="w-16 shrink-0 text-small font-medium">Dec {e.day}</span>
+          <li key={e.title} className="flex items-start gap-3 border-b border-line py-3">
+            <span className="w-16 shrink-0 text-sm font-medium">Dec {e.day}</span>
             <k.icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", k.className)} />
             <span className="flex min-w-0 flex-col gap-1">
-              <span className="text-small">{e.title}</span>
-              <span className="text-caption text-muted-foreground">
+              <span className="text-sm">{e.title}</span>
+              <span className="text-xs text-muted">
                 {k.label} · {e.time} · {e.matter}
               </span>
             </span>

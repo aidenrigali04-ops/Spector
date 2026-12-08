@@ -1,10 +1,15 @@
 "use client";
 
-import { Button } from "@/components/ui-classic/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-classic/dialog";
-import { Menu, MenuContent, MenuRichItem, MenuTrigger } from "@/components/ui-classic/menu";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
-import { Textarea } from "@/components/ui-classic/textarea";
+import {
+  Button,
+  Dialog,
+  DialogClose,
+  Menu,
+  MenuContent,
+  MenuRichItem,
+  MenuTrigger,
+  FOCUS_RING,
+} from "@/components/ui";
 import type { CheckInput } from "@/lib/check-session";
 import { cn } from "@/lib/cn";
 import {
@@ -53,6 +58,8 @@ export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
 export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
 
 export interface ComposerProps {
+  /** Text to start with: the shell's New chat or a module's "start in chat" hands it over. */
+  initialText?: string;
   /** Starts a check. Resolves true once the run has started; the composer then clears. */
   onStart: (input: CheckInput) => Promise<boolean>;
   /** A start request is in flight: Send waits. */
@@ -92,11 +99,20 @@ export interface ComposerChat {
 }
 
 /** The first state with the chat's matter and starting document as chips. */
-function initWithChat(storedMode: string, chat: ComposerChat | undefined): ComposerState {
+function initWithChat(
+  storedMode: string,
+  chat: ComposerChat | undefined,
+  initialText = "",
+): ComposerState {
   let state = initComposer(storedMode);
+  if (initialText) state = { ...state, input: initialText };
   if (chat?.remember) state = { ...state, remember: true };
   if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
-  if (chat?.initialDocument) state = { ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }), announcement: null };
+  if (chat?.initialDocument)
+    state = {
+      ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }),
+      announcement: null,
+    };
   return state;
 }
 
@@ -105,10 +121,22 @@ function initWithChat(storedMode: string, chat: ComposerChat | undefined): Compo
  * context chips (one file or one pasted brief), the mode and the slash menu (`composerReducer`).
  * Pasted text and files stay in memory only; the mode is the only thing remembered between visits.
  */
-export function Composer({ onStart, starting, running, stopping = false, onStop, canStop = true, firstRun = false, chat }: ComposerProps) {
+export function Composer({
+  onStart,
+  starting,
+  running,
+  stopping = false,
+  onStop,
+  canStop = true,
+  firstRun = false,
+  chat,
+  initialText,
+}: ComposerProps) {
   const [storedMode, setStoredMode] = usePersistentState(MODE_KEY, DEFAULT_RUN_MODE);
   // Start in the remembered mode (the default while hydrating, then the effect below catches up).
-  const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) => initWithChat(mode, chat));
+  const [state, dispatch] = useReducer(composerReducer, storedMode, (mode) =>
+    initWithChat(mode, chat, initialText),
+  );
   const [confirmStop, setConfirmStop] = useState(false);
   const [dragging, setDragging] = useState(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -160,7 +188,12 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
 
   function send() {
     if (!sendable) return;
-    void run(submission(state, { chatOn: chat !== undefined, currentDocument: chat?.currentDocument ?? null }));
+    void run(
+      submission(state, {
+        chatOn: chat !== undefined,
+        currentDocument: chat?.currentDocument ?? null,
+      }),
+    );
   }
 
   function pick(command: SlashCommand) {
@@ -271,7 +304,13 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
     <>
       <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
         <div className="relative">
-          <SlashMenu id={listboxId} open={menuOpen} commands={matches} active={state.menu.active} onPick={pick} />
+          <SlashMenu
+            id={listboxId}
+            open={menuOpen}
+            commands={matches}
+            active={state.menu.active}
+            onPick={pick}
+          />
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -279,18 +318,23 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
             }}
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
-              "flex flex-col gap-2 rounded-composer border border-border bg-card p-3 shadow-float transition-[border-color,box-shadow]",
+              // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
+              "flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow]",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
               "focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-solid focus-within:outline-transparent forced-colors:focus-within:outline-[Highlight]",
             )}
           >
-            <ContextChips chips={state.chips} onRemove={(chipId) => dispatch({ type: "remove", id: chipId })} focusInput={focusInput} />
+            <ContextChips
+              chips={state.chips}
+              onRemove={(chipId) => dispatch({ type: "remove", id: chipId })}
+              focusInput={focusInput}
+            />
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
-            <Textarea
+            <textarea
               ref={textarea}
               id={`${id}-input`}
               rows={1}
@@ -306,19 +350,28 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
               aria-controls={listboxId}
               aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
               aria-describedby={statusId}
-              className={cn(
-                "min-h-12 resize-none rounded-none border-0 bg-transparent px-0 py-1 text-body [field-sizing:content] hover:border-0",
-                "max-h-[40dvh] focus-visible:outline-none",
-              )}
+              // A bare field inside the bar: no box of its own, the shell's field text.
+              className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
             />
             <div className="flex items-center gap-2">
               <Menu>
                 <MenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="Add" className="size-9 rounded-full text-muted-foreground hover:text-foreground data-[state=open]:bg-accent">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="Add"
+                    className="size-9 rounded-full text-muted hover:text-ink data-[state=open]:bg-surface"
+                  >
                     <Plus aria-hidden />
                   </Button>
                 </MenuTrigger>
-                <MenuContent side="top" align="start" sideOffset={8} collisionPadding={16} className="w-[300px] max-w-[calc(100vw-2rem)]">
+                <MenuContent
+                  side="top"
+                  align="start"
+                  sideOffset={8}
+                  collisionPadding={16}
+                  className="w-[300px] max-w-[calc(100vw-2rem)]"
+                >
                   <MenuRichItem
                     icon={<FileUp />}
                     title="Upload a file"
@@ -346,25 +399,33 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
               />
               <div className="flex-1" />
               {running && canStop ? (
-                <Button variant="outline" size="sm" className="h-9 rounded-full text-small" disabled={stopping} onClick={() => setConfirmStop(true)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="h-9 rounded-full text-sm"
+                  disabled={stopping}
+                  onClick={() => setConfirmStop(true)}
+                >
                   <Square aria-hidden className="size-3.5" />
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
                 </Button>
               ) : null}
-              <Button
+              <button
                 type="submit"
-                size="icon"
                 className={cn(
-                  "size-9 rounded-full",
+                  // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
+                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-colors select-none hover:bg-cta-hover",
+                  "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
+                  FOCUS_RING,
                   // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
-                  !sendable && "bg-muted text-muted-foreground hover:bg-muted aria-disabled:opacity-100",
+                  !sendable && "bg-surface text-muted hover:bg-surface aria-disabled:opacity-100",
                 )}
                 aria-label={starting ? "Starting the check" : "Send"}
                 aria-disabled={!sendable || undefined}
                 aria-describedby={!canSend(state) ? reasonId : undefined}
               >
                 <ArrowUp aria-hidden />
-              </Button>
+              </button>
               <span id={reasonId} hidden>
                 {NOTHING_TO_SEND_COPY}
               </span>
@@ -372,30 +433,40 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
           </form>
         </div>
 
-        <p id={statusId} data-testid="composer-status" className="px-3 text-caption text-muted-foreground">
+        <p id={statusId} data-testid="composer-status" className="px-3 text-xs text-muted">
           {chat?.reads ? chatStatusLine(state, chat) : statusLine(state, chat !== undefined)}
         </p>
 
         {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
-        <div role="alert" className="max-w-prose px-3 text-small text-destructive-subtle-foreground empty:hidden">
+        <div role="alert" className="max-w-prose px-3 text-sm text-danger empty:hidden">
           {state.message?.tone === "error" ? state.message.text : null}
         </div>
-        <div aria-live="polite" className="flex max-w-prose flex-col gap-2 px-3 text-small empty:hidden">
+        <div
+          aria-live="polite"
+          className="flex max-w-prose flex-col gap-2 px-3 text-sm empty:hidden"
+        >
           {state.message?.tone === "hint" ? <p>{state.message.text}</p> : null}
-          {typedTextNotSent(state, chat !== undefined) ? <p className="text-muted-foreground">{TYPED_TEXT_NOT_SENT_COPY}</p> : null}
+          {typedTextNotSent(state, chat !== undefined) ? (
+            <p className="text-muted">{TYPED_TEXT_NOT_SENT_COPY}</p>
+          ) : null}
           {state.announcement ? <p className="sr-only">{state.announcement}</p> : null}
         </div>
 
         <div aria-live="polite" className="empty:hidden">
           {state.reply ? (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-muted px-3 py-2 text-small">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-surface px-3 py-2 text-sm">
               <p>{ANSWERS_NOT_OPEN_COPY}</p>
               {state.reply.citations > 0 ? (
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
-                  className="text-small"
-                  onClick={() => void run({ kind: "check", input: { text: state.reply!.text, mode: state.mode } })}
+                  className="text-sm"
+                  onClick={() =>
+                    void run({
+                      kind: "check",
+                      input: { text: state.reply!.text, mode: state.mode },
+                    })
+                  }
                 >
                   {checkCitationsLabel(state.reply.citations)}
                 </Button>
@@ -415,7 +486,7 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
                   focusInput();
                 }}
                 className={cn(
-                  "tap-target h-9 cursor-pointer rounded-full border border-border bg-card px-4 text-small text-foreground transition-colors hover:bg-accent",
+                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-colors hover:bg-surface",
                   FOCUS_RING,
                 )}
               >
@@ -428,12 +499,12 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
         {dragging ? (
           <div
             aria-hidden
-            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-composer border-2 border-dashed border-primary bg-background/90"
+            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-lg border-2 border-dashed border-cta bg-paper/90"
           >
             <div className="text-center">
-              <FileUp className="mx-auto mb-3 size-8 text-primary" />
-              <p className="text-title font-medium tracking-headline">Drop to check citations</p>
-              <p className="text-small text-muted-foreground">{FILE_KINDS_COPY}</p>
+              <FileUp className="mx-auto mb-3 size-8 text-cta-ink" />
+              <p className="text-lg font-medium tracking-headline">Drop to check citations</p>
+              <p className="text-sm text-muted">{FILE_KINDS_COPY}</p>
             </div>
           </div>
         ) : null}
@@ -441,25 +512,23 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
 
       {/* Outside the composer's key handler: Esc inside the dialog must not reopen it. */}
       {/* Nothing to stop once the check is over. */}
-      <Dialog open={confirmStop && running && canStop && !stopping} onOpenChange={setConfirmStop}>
-        <DialogContent
-          showClose={false}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            focusInput();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{STOP_TITLE}</DialogTitle>
-            <DialogDescription>
-              {STOP_DESCRIPTION}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
+      <Dialog
+        open={confirmStop && running && canStop && !stopping}
+        onOpenChange={setConfirmStop}
+        showClose={false}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault();
+          focusInput();
+        }}
+        title={STOP_TITLE}
+        description={STOP_DESCRIPTION}
+        footer={
+          <>
             <DialogClose asChild>
-              <Button variant="outline">{STOP_KEEP_LABEL}</Button>
+              <Button variant="secondary">{STOP_KEEP_LABEL}</Button>
             </DialogClose>
             <Button
+              variant="primary"
               onClick={() => {
                 setConfirmStop(false);
                 void onStop();
@@ -467,9 +536,9 @@ export function Composer({ onStart, starting, running, stopping = false, onStop,
             >
               {STOP_LABEL}
             </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </>
+        }
+      />
     </>
   );
 }

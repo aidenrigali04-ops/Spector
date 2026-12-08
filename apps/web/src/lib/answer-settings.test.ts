@@ -1,7 +1,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { FIXED_ROLES, FixtureChatModel, type StructuredModel, type StructuredRequest } from "@spector/brain";
+import {
+  FIXED_ROLES,
+  FixtureChatModel,
+  type StructuredModel,
+  type StructuredRequest,
+} from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
 import {
   addMessage,
@@ -28,7 +33,10 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
 const afterTasks: (() => unknown)[] = [];
 const keepTask = (task: () => unknown) => void afterTasks.push(task);
 let afterImpl: (task: () => unknown) => void = keepTask;
-vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => afterImpl(task) }));
+vi.mock("next/server", () => ({
+  connection: async () => undefined,
+  after: (task: () => unknown) => afterImpl(task),
+}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
@@ -53,7 +61,11 @@ vi.mock("@/lib/member", async (importActual) => {
 let db: LocalDb;
 vi.mock("@/lib/local-db", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/local-db")>();
-  return { ...actual, localDbFromEnv: async (env: Record<string, string | undefined>) => (actual.localDbOn(env) ? db : null) };
+  return {
+    ...actual,
+    localDbFromEnv: async (env: Record<string, string | undefined>) =>
+      actual.localDbOn(env) ? db : null,
+  };
 });
 vi.mock("@/lib/checks-deps", () => ({
   citeCheckDeps: async () => fixtureCheckDeps(),
@@ -63,7 +75,8 @@ vi.mock("@/lib/checks-deps", () => ({
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
 const { runTurn, scheduleSummary, turnContext } = await import("./chat-server");
 const { readChatStream } = await import("./chat-stream-client");
-const { deleteMemoryAction, getPreferencesAction, listMemoriesAction, savePreferencesAction } = await import("@/app/(classic)/(modules)/preferences/actions");
+const { deleteMemoryAction, getPreferencesAction, listMemoriesAction, savePreferencesAction } =
+  await import("@/app/(paper)/(app)/settings/answers/actions");
 const copy = await import("./answer-settings-copy");
 
 const TRUST = "Is a grantor who keeps control of a short-term trust taxed on its income?";
@@ -76,7 +89,10 @@ let priya: MemberRow;
 
 beforeAll(async () => {
   const dir = mkdtempSync(join(tmpdir(), "spector-memory-"));
-  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  db = await openLocalDb(
+    join(dir, "db"),
+    resolve(process.cwd(), "..", "..", "supabase", "migrations"),
+  );
   await seedLocalFirm(db);
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
@@ -108,11 +124,15 @@ function recorder(opts: { failSummary?: boolean } = {}) {
   const model: StructuredModel = {
     async generate(req) {
       requests.push(req as StructuredRequest<unknown>);
-      if (opts.failSummary && req.user.endsWith("Summarize the conversation.")) throw new Error("upstream 529 from the provider");
+      if (opts.failSummary && req.user.endsWith("Summarize the conversation."))
+        throw new Error("upstream 529 from the provider");
       return inner.generate(req);
     },
   };
-  const summaries = () => requests.filter((r) => r.binding === FIXED_ROLES.extractor && r.user.endsWith("Summarize the conversation."));
+  const summaries = () =>
+    requests.filter(
+      (r) => r.binding === FIXED_ROLES.extractor && r.user.endsWith("Summarize the conversation."),
+    );
   return { model, requests, summaries };
 }
 
@@ -123,7 +143,13 @@ async function chat(m: MemberRow, matterId: string | null): Promise<string> {
 }
 
 /** One turn through runTurn, with background work collected so a test can wait for it. */
-async function turn(m: MemberRow, id: string, text: string, model: StructuredModel, slash: "remember" | null = null) {
+async function turn(
+  m: MemberRow,
+  id: string,
+  text: string,
+  model: StructuredModel,
+  slash: "remember" | null = null,
+) {
   const ctx = (await turnContext(db, m, id))!;
   const tasks: Promise<unknown>[] = [];
   const out: ChatEvent[] = [];
@@ -157,20 +183,36 @@ describe("/remember in a chat", () => {
     expect(events.map((e) => e.type)).toEqual(["clarify", "final"]);
     expect(events[0]).toEqual({ type: "clarify", question: copy.REMEMBERED_COPY });
     expect(requests).toHaveLength(0);
-    expect(await listMemories(db, dana)).toMatchObject([{ text: "The client prefers settlement.", matterId: dispute }]);
+    expect(await listMemories(db, dana)).toMatchObject([
+      { text: "The client prefers settlement.", matterId: dispute },
+    ]);
     // The command and its reply are stored, but are not turns the model sees.
     const stored = await getConversation(db, dana, id);
-    expect(stored!.messages.map((x) => x.content)).toMatchObject([{ slash: "remember" }, { kind: "clarify", question: copy.REMEMBERED_COPY }]);
+    expect(stored!.messages.map((x) => x.content)).toMatchObject([
+      { slash: "remember" },
+      { kind: "clarify", question: copy.REMEMBERED_COPY },
+    ]);
     expect((await turnContext(db, dana, id))!.history.turns).toEqual([]);
   });
 
   it("outside a matter applies to all chats; the slash field works too; an empty one is not stored", async () => {
     const { model } = recorder();
     const id = await chat(sam, null);
-    expect((await turn(sam, id, "I bill in tenths of an hour.", model, "remember"))[0]).toEqual({ type: "clarify", question: copy.REMEMBERED_COPY });
-    expect((await turn(sam, id, "/remember   ", model))[0]).toEqual({ type: "clarify", question: copy.REMEMBER_EMPTY_COPY });
-    expect((await turn(sam, id, `/remember ${"x".repeat(501)}`, model))[0]).toEqual({ type: "clarify", question: copy.REMEMBER_TOO_LONG_COPY });
-    expect(await listMemories(db, sam)).toMatchObject([{ text: "I bill in tenths of an hour.", matterId: null }]);
+    expect((await turn(sam, id, "I bill in tenths of an hour.", model, "remember"))[0]).toEqual({
+      type: "clarify",
+      question: copy.REMEMBERED_COPY,
+    });
+    expect((await turn(sam, id, "/remember   ", model))[0]).toEqual({
+      type: "clarify",
+      question: copy.REMEMBER_EMPTY_COPY,
+    });
+    expect((await turn(sam, id, `/remember ${"x".repeat(501)}`, model))[0]).toEqual({
+      type: "clarify",
+      question: copy.REMEMBER_TOO_LONG_COPY,
+    });
+    expect(await listMemories(db, sam)).toMatchObject([
+      { text: "I bill in tenths of an hour.", matterId: null },
+    ]);
   });
 
   it("a failed save still stores and streams a reply, so the command is never left unanswered", async () => {
@@ -183,7 +225,13 @@ describe("/remember in a chat", () => {
       db,
       member: dana,
       conversationId: id,
-      turn: { text: "/remember Never saved.", mode: "quick", slash: null, document: null, retry: false },
+      turn: {
+        text: "/remember Never saved.",
+        mode: "quick",
+        slash: null,
+        document: null,
+        retry: false,
+      },
       // A matter that doesn't exist: the database refuses the item.
       ctx: { ...ctx, matterId: "0badc0de-0000-4000-8000-000000000000" },
       model,
@@ -191,10 +239,16 @@ describe("/remember in a chat", () => {
     })) {
       out.push(e);
     }
-    expect(out).toMatchObject([{ type: "clarify", question: copy.REMEMBER_FAILED_COPY }, { type: "final" }]);
+    expect(out).toMatchObject([
+      { type: "clarify", question: copy.REMEMBER_FAILED_COPY },
+      { type: "final" },
+    ]);
     expect(requests).toHaveLength(0);
     const stored = await getConversation(db, dana, id);
-    expect(stored!.messages.map((x) => x.content)).toMatchObject([{ slash: "remember" }, { kind: "clarify", question: copy.REMEMBER_FAILED_COPY, slash: "remember" }]);
+    expect(stored!.messages.map((x) => x.content)).toMatchObject([
+      { slash: "remember" },
+      { kind: "clarify", question: copy.REMEMBER_FAILED_COPY, slash: "remember" },
+    ]);
     expect((await listMemories(db, dana)).map((x) => x.text)).not.toContain("Never saved.");
     // The failure is logged, without the item's text.
     expect(log).toHaveBeenCalledWith("Remembering an item failed", "not_allowed");
@@ -222,24 +276,44 @@ describe("/remember in a chat", () => {
     );
     const events: ChatEvent[] = [];
     await readChatStream(res, (e) => events.push(e));
-    expect(events).toMatchObject([{ type: "clarify", question: copy.REMEMBERED_COPY }, { type: "final" }]);
-    expect((await listMemories(db, priya)).map((x) => x.text)).toEqual(["Draft in British English."]);
+    expect(events).toMatchObject([
+      { type: "clarify", question: copy.REMEMBERED_COPY },
+      { type: "final" },
+    ]);
+    expect((await listMemories(db, priya)).map((x) => x.text)).toEqual([
+      "Draft in British English.",
+    ]);
   });
 });
 
 describe("Settings actions", () => {
   it("save and read the member's preferences, and \"Short\" reaches the composer's preferences layer", async () => {
     member = dana;
-    expect(await getPreferencesAction()).toEqual({ answerLength: "standard", defaultJurisdiction: null, citationStyle: "bluebook" });
-    expect(await savePreferencesAction(undefined, form({ answerLength: "short", defaultJurisdiction: "New York", citationStyle: "plain" }))).toBeUndefined();
-    expect(await getPreferencesAction()).toEqual({ answerLength: "short", defaultJurisdiction: "New York", citationStyle: "plain" });
+    expect(await getPreferencesAction()).toEqual({
+      answerLength: "standard",
+      defaultJurisdiction: null,
+      citationStyle: "bluebook",
+    });
+    expect(
+      await savePreferencesAction(
+        undefined,
+        form({ answerLength: "short", defaultJurisdiction: "New York", citationStyle: "plain" }),
+      ),
+    ).toBeUndefined();
+    expect(await getPreferencesAction()).toEqual({
+      answerLength: "short",
+      defaultJurisdiction: "New York",
+      citationStyle: "plain",
+    });
     member = sam;
     expect((await getPreferencesAction()).answerLength).toBe("standard");
 
     const { model, requests } = recorder();
     const id = await chat(dana, null);
     await turn(dana, id, TRUST, model);
-    const composer = requests.find((r) => r.binding !== FIXED_ROLES.router && r.binding !== FIXED_ROLES.extractor)!;
+    const composer = requests.find(
+      (r) => r.binding !== FIXED_ROLES.router && r.binding !== FIXED_ROLES.extractor,
+    )!;
     const prefs = composer.system.find((l) => l.name === "preferences")!.text;
     expect(prefs).toMatch(/Answer length: Short/);
     expect(prefs).toMatch(/Citation style: Plain/);
@@ -249,8 +323,22 @@ describe("Settings actions", () => {
 
   it("refuse a bad choice or an overlong jurisdiction", async () => {
     member = dana;
-    expect(await savePreferencesAction(undefined, form({ answerLength: "long", citationStyle: "plain" }))).toMatchObject({ error: expect.any(String) });
-    expect(await savePreferencesAction(undefined, form({ answerLength: "short", defaultJurisdiction: "x".repeat(121), citationStyle: "plain" }))).toEqual({
+    expect(
+      await savePreferencesAction(
+        undefined,
+        form({ answerLength: "long", citationStyle: "plain" }),
+      ),
+    ).toMatchObject({ error: expect.any(String) });
+    expect(
+      await savePreferencesAction(
+        undefined,
+        form({
+          answerLength: "short",
+          defaultJurisdiction: "x".repeat(121),
+          citationStyle: "plain",
+        }),
+      ),
+    ).toEqual({
       error: copy.JURISDICTION_TOO_LONG,
       field: "defaultJurisdiction",
     });
@@ -259,12 +347,20 @@ describe("Settings actions", () => {
   it("list the member's items with where each applies, and delete only their own", async () => {
     member = dana;
     const items = await listMemoriesAction();
-    expect(items).toMatchObject([{ text: "The client prefers settlement.", scope: "This matter: Bellhaven contract dispute" }]);
+    expect(items).toMatchObject([
+      { text: "The client prefers settlement.", scope: "This matter: Bellhaven contract dispute" },
+    ]);
     member = sam;
     const samItems = await listMemoriesAction();
-    expect(samItems).toMatchObject([{ text: "I bill in tenths of an hour.", scope: copy.ALL_CHATS_COPY }]);
-    expect(await deleteMemoryAction(undefined, form({ memoryId: items[0]!.id }))).toEqual({ error: copy.MEMORY_NOT_FOUND_COPY });
-    expect(await deleteMemoryAction(undefined, form({ memoryId: samItems[0]!.id }))).toBeUndefined();
+    expect(samItems).toMatchObject([
+      { text: "I bill in tenths of an hour.", scope: copy.ALL_CHATS_COPY },
+    ]);
+    expect(await deleteMemoryAction(undefined, form({ memoryId: items[0]!.id }))).toEqual({
+      error: copy.MEMORY_NOT_FOUND_COPY,
+    });
+    expect(
+      await deleteMemoryAction(undefined, form({ memoryId: samItems[0]!.id })),
+    ).toBeUndefined();
     expect(await listMemoriesAction()).toEqual([]);
     member = dana;
     expect(await listMemoriesAction()).toHaveLength(1);
@@ -281,8 +377,16 @@ describe("summarized history", () => {
     const id = await chat(m, null);
     // 30,000 characters of stored turns.
     for (let i = 0; i < 10; i++) {
-      await addMessage(db, m, id, "user", { text: `Question ${i}: ${"q".repeat(1_490)}`, slash: null, mode: "quick", document: null });
-      await addMessage(db, m, id, "assistant", { kind: "clarify", question: `Reply ${i}: ${"a".repeat(1_490)}` });
+      await addMessage(db, m, id, "user", {
+        text: `Question ${i}: ${"q".repeat(1_490)}`,
+        slash: null,
+        mode: "quick",
+        document: null,
+      });
+      await addMessage(db, m, id, "assistant", {
+        kind: "clarify",
+        question: `Reply ${i}: ${"a".repeat(1_490)}`,
+      });
     }
     return id;
   }

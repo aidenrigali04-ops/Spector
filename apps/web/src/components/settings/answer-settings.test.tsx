@@ -2,17 +2,17 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { RememberedItem } from "@/app/(classic)/(modules)/preferences/actions";
+import type { RememberedItem } from "@/app/(paper)/(app)/settings/answers/actions";
 
 const savePreferencesAction = vi.fn();
 const deleteMemoryAction = vi.fn();
-vi.mock("@/app/(classic)/(modules)/preferences/actions", () => ({
+vi.mock("@/app/(paper)/(app)/settings/answers/actions", () => ({
   savePreferencesAction: (...a: unknown[]) => savePreferencesAction(...a),
   deleteMemoryAction: (...a: unknown[]) => deleteMemoryAction(...a),
 }));
 
 const { AnswerSettings, AnswerSettingsSignIn } = await import("./answer-settings");
-const { MemberProvider } = await import("@/components/shell/member-block");
+const { MemberProvider } = await import("@/components/shell/member");
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -34,9 +34,13 @@ function mount(ui: ReactNode) {
   return host;
 }
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-const buttons = (t: string, within: ParentNode = document) => [...within.querySelectorAll("button")].filter((b) => b.textContent?.trim() === t);
+const buttons = (t: string, within: ParentNode = document) =>
+  [...within.querySelectorAll("button")].filter((b) => b.textContent?.trim() === t);
 const button = (t: string, within: ParentNode = document) => buttons(t, within)[0];
-const radio = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent?.trim() === name)!;
+const radio = (name: string) =>
+  [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (r) => r.textContent?.trim() === name,
+  )!;
 const labelled = (t: string) => {
   const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.trim() === t)!;
   return document.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`)!;
@@ -46,12 +50,35 @@ const type = (el: HTMLInputElement, value: string) =>
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
-const status = () => [...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join(" ");
+const status = () =>
+  [...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join(" ");
 
-const DEFAULTS = { answerLength: "standard" as const, defaultJurisdiction: null, citationStyle: "bluebook" as const };
-const GLOBAL: RememberedItem = { id: "m-1", text: "Prefer plain English", matterId: null, scope: "All chats", createdAt: "2026-12-06T10:00:00Z" };
-const MATTER: RememberedItem = { id: "m-2", text: "Client is Ridgeway", matterId: "x", scope: "This matter: Harbor lease renewal", createdAt: "2026-12-06T09:00:00Z" };
-const THIRD: RememberedItem = { id: "m-3", text: "Cite the Second Circuit first", matterId: null, scope: "All chats", createdAt: "2026-12-06T08:00:00Z" };
+const DEFAULTS = {
+  answerLength: "standard" as const,
+  defaultJurisdiction: null,
+  citationStyle: "bluebook" as const,
+};
+const GLOBAL: RememberedItem = {
+  id: "m-1",
+  text: "Prefer plain English",
+  matterId: null,
+  scope: "All chats",
+  createdAt: "2026-12-06T10:00:00Z",
+};
+const MATTER: RememberedItem = {
+  id: "m-2",
+  text: "Client is Ridgeway",
+  matterId: "x",
+  scope: "This matter: Harbor lease renewal",
+  createdAt: "2026-12-06T09:00:00Z",
+};
+const THIRD: RememberedItem = {
+  id: "m-3",
+  text: "Cite the Second Circuit first",
+  matterId: null,
+  scope: "All chats",
+  createdAt: "2026-12-06T08:00:00Z",
+};
 
 describe("Settings: Answers", () => {
   it("has exactly this copy: the heading, two radio groups, the field with its hint, and Save", () => {
@@ -60,23 +87,37 @@ describe("Settings: Answers", () => {
     expect(headings).toEqual(["Answers", "Remembered"]);
     const legends = [...document.querySelectorAll("legend")].map((l) => l.textContent);
     expect(legends).toEqual(["Answer length", "Citation style"]);
-    const groups = [...document.querySelectorAll('[role="radiogroup"]')].map((g) => [...g.querySelectorAll('[role="radio"]')].map((r) => r.textContent?.trim()));
+    const groups = [...document.querySelectorAll('[role="radiogroup"]')].map((g) =>
+      [...g.querySelectorAll('[role="radio"]')].map((r) => r.textContent?.trim()),
+    );
     expect(groups).toEqual([
       ["Short", "Standard"],
       ["Bluebook", "Plain"],
     ]);
     const field = labelled("Default jurisdiction");
     expect(field.value).toBe("");
-    expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toBe("Used when a matter doesn't set one.");
-    const descriptions = [...document.querySelectorAll("h2")].map((h) => h.nextElementSibling?.textContent);
-    expect(descriptions).toEqual(["Saved to your account when you select Save.", "Saved to your account. Spector uses these in your chats."]);
+    expect(document.getElementById(field.getAttribute("aria-describedby")!)!.textContent).toBe(
+      "Used when a matter doesn't set one.",
+    );
+    const descriptions = [...document.querySelectorAll("h2")].map(
+      (h) => h.nextElementSibling?.textContent,
+    );
+    expect(descriptions).toEqual([
+      "Saved to your account when you select Save.",
+      "Saved to your account. Spector uses these in your chats.",
+    ]);
     // One primary action on the page: Save.
     expect(buttons("Save")).toHaveLength(1);
     expect(button("Save")!.getAttribute("type")).toBe("submit");
   });
 
   it("starts on the stored choices", () => {
-    mount(<AnswerSettings preferences={{ answerLength: "short", defaultJurisdiction: "N.Y.", citationStyle: "plain" }} memories={[]} />);
+    mount(
+      <AnswerSettings
+        preferences={{ answerLength: "short", defaultJurisdiction: "N.Y.", citationStyle: "plain" }}
+        memories={[]}
+      />,
+    );
     expect(radio("Short").getAttribute("aria-checked")).toBe("true");
     expect(radio("Plain").getAttribute("aria-checked")).toBe("true");
     expect(labelled("Default jurisdiction").value).toBe("N.Y.");
@@ -96,27 +137,41 @@ describe("Settings: Answers", () => {
     });
     expect(savePreferencesAction).toHaveBeenCalledTimes(1);
     const data = savePreferencesAction.mock.calls[0]![1] as FormData;
-    expect(Object.fromEntries(data)).toEqual({ answerLength: "short", defaultJurisdiction: "S.D.N.Y.", citationStyle: "plain" });
+    expect(Object.fromEntries(data)).toEqual({
+      answerLength: "short",
+      defaultJurisdiction: "S.D.N.Y.",
+      citationStyle: "plain",
+    });
     await act(async () => resolve(undefined));
     await flush();
     expect(status()).toContain("Answer settings saved.");
   });
 
   it("shows the action's error copy inline: a field's under the field, any other under Save", async () => {
-    savePreferencesAction.mockResolvedValueOnce({ error: "Use 120 characters or fewer.", field: "defaultJurisdiction" });
+    savePreferencesAction.mockResolvedValueOnce({
+      error: "Use 120 characters or fewer.",
+      field: "defaultJurisdiction",
+    });
     mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
     await act(async () => button("Save")!.click());
     await flush();
     const field = labelled("Default jurisdiction");
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    const described = field.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+    const described = field
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id)!.textContent);
     expect(described).toContain("Use 120 characters or fewer.");
     expect(status()).not.toContain("Answer settings saved.");
 
-    savePreferencesAction.mockResolvedValueOnce({ error: "Your answer settings couldn't be saved. Please try again." });
+    savePreferencesAction.mockResolvedValueOnce({
+      error: "Your answer settings couldn't be saved. Please try again.",
+    });
     await act(async () => button("Save")!.click());
     await flush();
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Your answer settings couldn't be saved. Please try again.");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "Your answer settings couldn't be saved. Please try again.",
+    );
   });
 
   it("a thrown action shows the failed copy in place, and Save works again", async () => {
@@ -124,7 +179,9 @@ describe("Settings: Answers", () => {
     mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
     await act(async () => button("Save")!.click());
     await flush();
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Your answer settings couldn't be saved. Please try again.");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "Your answer settings couldn't be saved. Please try again.",
+    );
     savePreferencesAction.mockResolvedValueOnce(undefined);
     await act(async () => button("Save")!.click());
     await flush();
@@ -144,7 +201,9 @@ describe("Settings: the jurisdiction field", () => {
     await flush();
     expect(savePreferencesAction).not.toHaveBeenCalled();
     expect(field.getAttribute("aria-invalid")).toBe("true");
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Use 120 characters or fewer.");
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+      "Use 120 characters or fewer.",
+    );
   });
 
   it("shows a count near the limit, in the caption style, and none before", () => {
@@ -154,12 +213,18 @@ describe("Settings: the jurisdiction field", () => {
     expect(document.body.textContent).not.toContain("of 120 characters");
     type(field, "x".repeat(110));
     expect(document.body.textContent).toContain("110 of 120 characters");
-    const described = field.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!.textContent);
+    const described = field
+      .getAttribute("aria-describedby")!
+      .split(" ")
+      .map((id) => document.getElementById(id)!.textContent);
     expect(described).toContain("110 of 120 characters");
   });
 
   it("a field error clears when the person edits the field", async () => {
-    savePreferencesAction.mockResolvedValueOnce({ error: "Use 120 characters or fewer.", field: "defaultJurisdiction" });
+    savePreferencesAction.mockResolvedValueOnce({
+      error: "Use 120 characters or fewer.",
+      field: "defaultJurisdiction",
+    });
     mount(<AnswerSettings preferences={DEFAULTS} memories={[]} />);
     await act(async () => button("Save")!.click());
     await flush();
@@ -196,7 +261,9 @@ describe("Settings: Remembered", () => {
     expect(rows[1]!.textContent).toContain("This matter: Harbor lease renewal");
     const del = button("Delete", rows[0]!)!;
     expect(del.getAttribute("aria-label")).toBeNull();
-    expect(document.getElementById(del.getAttribute("aria-describedby")!)!.textContent).toBe("Prefer plain English");
+    expect(document.getElementById(del.getAttribute("aria-describedby")!)!.textContent).toBe(
+      "Prefer plain English",
+    );
     expect(document.body.textContent).not.toContain("Nothing remembered yet.");
   });
 
@@ -239,7 +306,9 @@ describe("Settings: Remembered", () => {
     deleteMemoryAction.mockRejectedValueOnce(new Error("network"));
     await act(async () => button("Delete")!.click());
     await flush();
-    expect(document.querySelector("li [role='alert']")!.textContent).toBe("This item couldn't be deleted. Please try again.");
+    expect(document.querySelector("li [role='alert']")!.textContent).toBe(
+      "This item couldn't be deleted. Please try again.",
+    );
   });
 });
 
@@ -252,7 +321,10 @@ describe("Settings for a visitor", () => {
       </MemberProvider>,
     );
     expect(document.body.textContent).toContain("Sign in to use Answers and Remembered.");
-    const links = [...document.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
+    const links = [...document.querySelectorAll("a")].map((a) => [
+      a.textContent,
+      a.getAttribute("href"),
+    ]);
     expect(links).toEqual([
       ["Sign in", "/sign-in"],
       ["Create account", "/sign-up"],

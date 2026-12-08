@@ -1,10 +1,18 @@
 import "server-only";
-import { FIRM_ROLE_LABELS, getMatter, listActivity, listClients, listFacts, listFirmPeople, listMatters } from "@spector/db";
+import {
+  FIRM_ROLE_LABELS,
+  getMatter,
+  listActivity,
+  listClients,
+  listFacts,
+  listFirmPeople,
+  listMatters,
+} from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
 import { canCreateWork } from "@/lib/firm-rules";
@@ -90,14 +98,19 @@ export async function MatterScreen({ id }: { id: string }) {
     role: FIRM_ROLE_LABELS[t.role],
     lead: t.teamRole === "lead",
   }));
-  const candidates = people.filter((p) => !onTeam.has(p.userId)).map((p) => ({ id: p.userId, name: personName(p.name) }));
+  const candidates = people
+    .filter((p) => !onTeam.has(p.userId))
+    .map((p) => ({ id: p.userId, name: personName(p.name) }));
   return (
     <PageFrame title={matter.name} nav={nav()}>
       <PageBody>
         <PageIntro
           description={
             <span className="flex flex-wrap items-center gap-2">
-              <Link href={`/clients/${matter.clientId}`} className="text-primary underline-offset-4 hover:underline">
+              <Link
+                href={`/clients/${matter.clientId}`}
+                className="text-cta-ink underline-offset-4 hover:underline"
+              >
                 {matter.clientName}
               </Link>
               <span aria-hidden>·</span>
@@ -107,15 +120,30 @@ export async function MatterScreen({ id }: { id: string }) {
         />
         <FactSheet
           matterId={matter.id}
-          facts={facts.map((f) => ({ id: f.id, kind: f.kind, label: f.label, value: f.value, sourceQuote: f.sourceQuote }))}
+          facts={facts.map((f) => ({
+            id: f.id,
+            kind: f.kind,
+            label: f.label,
+            value: f.value,
+            sourceQuote: f.sourceQuote,
+          }))}
         />
         <section aria-labelledby="matter-checks" className="flex flex-col gap-3">
           <SectionHeading id="matter-checks">Checks</SectionHeading>
-          {checks.length === 0 ? <p className="text-body">No checks filed yet.</p> : <CheckRows checks={checks} showMatter={false} />}
+          {checks.length === 0 ? (
+            <p className="text-base">No checks filed yet.</p>
+          ) : (
+            <CheckRows checks={checks} showMatter={false} />
+          )}
         </section>
         <section aria-labelledby="matter-team" className="flex flex-col gap-3">
           <SectionHeading id="matter-team">Team</SectionHeading>
-          <TeamPanel matterId={matter.id} team={team} candidates={candidates} canManage={matter.canManage} />
+          <TeamPanel
+            matterId={matter.id}
+            team={team}
+            candidates={candidates}
+            canManage={matter.canManage}
+          />
           {matter.canManage ? <AccessForm matterId={matter.id} access={matter.access} /> : null}
         </section>
         <section aria-labelledby="matter-activity" className="flex flex-col gap-3">
@@ -154,7 +182,7 @@ export function MatterNotFound() {
       line="Find it in Matters."
       nav={nav()}
       actions={
-        <Button asChild variant="primary" size="lg" className="px-4 text-small">
+        <Button asChild variant="primary" size="lg" className="px-4 text-sm">
           <Link href="/matters">Matters</Link>
         </Button>
       }

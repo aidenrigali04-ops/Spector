@@ -1,16 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui-classic/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui-classic/dialog";
+import { Button, Dialog, DialogClose } from "@/components/ui";
 import { announceChecksChanged } from "@/lib/use-recent-checks";
 import {
   DELETE_CANCEL_LABEL,
@@ -74,40 +64,27 @@ export function DeleteCheck({
         setOpen(next);
         if (next) setFailure(null);
       }}
-    >
-      <DialogTrigger asChild>
+
+      showClose={false}
+      // Nothing dismisses it while the request is out: the answer decides what happens next.
+      onEscapeKeyDown={(e) => busy && e.preventDefault()}
+      onPointerDownOutside={(e) => busy && e.preventDefault()}
+      // After a delete the owner places focus; otherwise it goes back to this button.
+      onCloseAutoFocus={(e) => {
+        if (done.current) e.preventDefault();
+      }}
+      trigger={
         <Button variant="ghost" size="sm" aria-label={name ? `${DELETE_LABEL} ${name}` : undefined}>
           <Trash2 aria-hidden />
           {DELETE_LABEL}
         </Button>
-      </DialogTrigger>
-      <DialogContent
-        showClose={false}
-        // Nothing dismisses it while the request is out: the answer decides what happens next.
-        onEscapeKeyDown={(e) => busy && e.preventDefault()}
-        onPointerDownOutside={(e) => busy && e.preventDefault()}
-        onInteractOutside={(e) => busy && e.preventDefault()}
-        // After a delete the owner places focus; otherwise it goes back to this button.
-        onCloseAutoFocus={(e) => {
-          if (done.current) e.preventDefault();
-        }}
-      >
-        <DialogHeader>
-          <DialogTitle>{DELETE_TITLE}</DialogTitle>
-          <DialogDescription>{DELETE_DESCRIPTION}</DialogDescription>
-        </DialogHeader>
-        {failure ? (
-          <p role="alert" className="text-small">
-            {failure.message}
-          </p>
-        ) : null}
-        {/* Polite, and always present, so the change is announced when it fills. */}
-        <p role="status" className="sr-only">
-          {busy ? "Deleting" : ""}
-        </p>
-        <DialogFooter>
+      }
+      title={DELETE_TITLE}
+      description={DELETE_DESCRIPTION}
+      footer={
+        <>
           <DialogClose asChild>
-            <Button variant="outline" disabled={busy}>
+            <Button variant="secondary" disabled={busy}>
               {DELETE_CANCEL_LABEL}
             </Button>
           </DialogClose>
@@ -116,8 +93,18 @@ export function DeleteCheck({
               {busy ? "Deleting…" : failure ? "Try again" : DELETE_LABEL}
             </Button>
           )}
-        </DialogFooter>
-      </DialogContent>
+        </>
+      }
+    >
+      {failure ? (
+        <p role="alert" className="text-sm">
+          {failure.message}
+        </p>
+      ) : null}
+      {/* Polite, and always present, so the change is announced when it fills. */}
+      <p role="status" className="sr-only">
+        {busy ? "Deleting" : ""}
+      </p>
     </Dialog>
   );
 }

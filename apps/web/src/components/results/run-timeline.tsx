@@ -1,8 +1,6 @@
 "use client";
 
-import { STATUS_UI } from "@/components/ui-classic/badge";
-import { SegmentedBar } from "@/components/ui-classic/meter";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { STATUS_UI, SegmentedBar, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { durationText, type StepState, type TimelineStep } from "@/lib/run-timeline";
 import type { RunPhase } from "@/lib/run-ui";
@@ -26,7 +24,11 @@ export function WorkingIcon({ moving, className }: { moving: boolean; className?
   return (
     <LoaderCircle
       aria-hidden
-      className={cn("size-4 shrink-0", moving ? "animate-spin text-primary motion-reduce:animate-none" : "text-muted-foreground", className)}
+      className={cn(
+        "size-4 shrink-0",
+        moving ? "animate-spin text-cta-ink motion-reduce:animate-none" : "text-muted",
+        className,
+      )}
     />
   );
 }
@@ -34,17 +36,17 @@ export function WorkingIcon({ moving, className }: { moving: boolean; className?
 function StepIcon({ state, moving }: { state: StepState; moving: boolean }) {
   switch (state) {
     case "done":
-      return <Check aria-hidden className="size-4 shrink-0 text-success" />;
+      return <Check aria-hidden className="size-4 shrink-0 text-ok" />;
     case "running":
       return <WorkingIcon moving={moving} />;
     case "waiting":
-      return <Clock3 aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+      return <Clock3 aria-hidden className="size-4 shrink-0 text-muted" />;
     case "unfinished":
-      return <CircleDashed aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+      return <CircleDashed aria-hidden className="size-4 shrink-0 text-muted" />;
     default:
       return (
         <span aria-hidden className="flex size-4 shrink-0 items-center justify-center">
-          <span className="size-1.5 rounded-full bg-border" />
+          <span className="size-1.5 rounded-full bg-line-strong" />
         </span>
       );
   }
@@ -76,28 +78,60 @@ export function RunTimeline({
     <ol className={cn("flex flex-col", compact ? "gap-3" : "gap-0")}>
       {steps.map((s, i) => {
         const rail = !compact && i < steps.length - 1;
-        const outcome = s.state === "unfinished" ? [s.outcome, "Not finished"].filter(Boolean).join(". ") : s.outcome;
-        const showCitations = !compact && citations && citations.length > 0 && (s.id === "check" || s.id === "verify") && s.state !== "not_started";
+        const outcome =
+          s.state === "unfinished"
+            ? [s.outcome, "Not finished"].filter(Boolean).join(". ")
+            : s.outcome;
+        const showCitations =
+          !compact &&
+          citations &&
+          citations.length > 0 &&
+          (s.id === "check" || s.id === "verify") &&
+          s.state !== "not_started";
         return (
-          <li key={s.id} className={cn("relative flex gap-3", !compact && "pb-5 last:pb-0")} data-step={s.id} data-state={s.state}>
-            {rail ? <span aria-hidden className="absolute top-6 bottom-1 left-2 w-px -translate-x-1/2 bg-border" /> : null}
+          <li
+            key={s.id}
+            className={cn("relative flex gap-3", !compact && "pb-5 last:pb-0")}
+            data-step={s.id}
+            data-state={s.state}
+          >
+            {rail ? (
+              <span
+                aria-hidden
+                className="absolute top-6 bottom-1 left-2 w-px -translate-x-1/2 bg-line-strong"
+              />
+            ) : null}
             <span className="flex h-5 items-center">
               <StepIcon state={s.state} moving={moving} />
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex items-baseline gap-3">
-                <span className={cn("min-w-0 flex-1 text-small", s.state === "not_started" ? "text-muted-foreground" : "font-medium")}>
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 text-sm",
+                    s.state === "not_started" ? "text-muted" : "font-medium",
+                  )}
+                >
                   {s.label}
                   <span className="sr-only">: {STATE_WORD[s.state]}</span>
                 </span>
-                {s.durationMs !== undefined ? <span className="shrink-0 text-caption text-muted-foreground tabular-nums">{durationText(s.durationMs)}</span> : null}
+                {s.durationMs !== undefined ? (
+                  <span className="shrink-0 text-xs text-muted tabular-nums">
+                    {durationText(s.durationMs)}
+                  </span>
+                ) : null}
               </div>
-              {outcome ? <p className="text-caption text-muted-foreground">{outcome}</p> : null}
+              {outcome ? <p className="text-xs text-muted">{outcome}</p> : null}
               {showCitations ? (
                 <ul className="-mx-2 mt-1 flex flex-col" aria-label="Citations">
                   {citations.map((c) => (
                     <li key={c.id}>
-                      <CitationLine citation={c} settled={settled} moving={moving} onOpen={onOpenCitation} />
+                      <CitationLine
+                        citation={c}
+                        settled={settled}
+                        moving={moving}
+                        onOpen={onOpenCitation}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -124,9 +158,9 @@ function CitationLine({
   const status = resultStatus(citation, settled);
   const content = (
     <>
-      <span className="min-w-0 flex-1 truncate text-small">{shortCite(citation.rawText)}</span>
+      <span className="min-w-0 flex-1 truncate text-sm">{shortCite(citation.rawText)}</span>
       {status.kind === "pending" ? (
-        <span className="shrink-0 text-caption text-muted-foreground">{status.word}</span>
+        <span className="shrink-0 text-xs text-muted">{status.word}</span>
       ) : (
         <span className="shrink-0">
           <ResultBadge status={status} live={moving} />
@@ -134,9 +168,18 @@ function CitationLine({
       )}
     </>
   );
-  const row = "flex min-h-11 w-full items-center gap-3 rounded-control px-2 py-2 text-left";
+  const row = "flex min-h-11 w-full items-center gap-3 rounded-md px-2 py-2 text-left";
   return onOpen ? (
-    <button type="button" onClick={() => onOpen(citation.id)} className={cn(row, "cursor-pointer transition-colors hover:bg-accent", FOCUS_RING, "focus-visible:outline-offset-[-2px]")}>
+    <button
+      type="button"
+      onClick={() => onOpen(citation.id)}
+      className={cn(
+        row,
+        "cursor-pointer transition-colors hover:bg-surface",
+        FOCUS_RING,
+        "focus-visible:outline-offset-[-2px]",
+      )}
+    >
       {content}
     </button>
   ) : (
@@ -145,27 +188,39 @@ function CitationLine({
 }
 
 /** The count per result, problems first, each with its status icon and colour, then those still checking. */
-export function ResultStripLine({ view, phase, placeholder }: { view: RunView; phase: RunPhase; placeholder?: string | null }) {
+export function ResultStripLine({
+  view,
+  phase,
+  placeholder,
+}: {
+  view: RunView;
+  phase: RunPhase;
+  placeholder?: string | null;
+}) {
   const strip = resultStrip(view, phase);
   if (strip.total === 0) {
-    return placeholder ? <p className="text-small text-muted-foreground">{placeholder}</p> : null;
+    return placeholder ? <p className="text-sm text-muted">{placeholder}</p> : null;
   }
   return (
-    <p data-testid="result-strip" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
+    <p data-testid="result-strip" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span className="font-medium">
         {strip.total} {strip.total === 1 ? "citation" : "citations"}
       </span>
       {strip.items.map(({ kind, count }) => {
         const { Icon, label, text } = STATUS_UI[kind];
         return (
-          <span key={kind} data-status={kind} className={cn("inline-flex items-center gap-1", text)}>
+          <span
+            key={kind}
+            data-status={kind}
+            className={cn("inline-flex items-center gap-1", text)}
+          >
             <Icon aria-hidden className="size-3.5" strokeWidth={2.25} />
             {count} {label}
           </span>
         );
       })}
       {strip.pending ? (
-        <span className="text-muted-foreground">
+        <span className="text-muted">
           {strip.pending.count} {strip.pending.word}
         </span>
       ) : null}
@@ -180,7 +235,10 @@ export function ResultBar({ view, phase }: { view: RunView; phase: RunPhase }) {
   const over = phase === "done" || phase === "incomplete";
   const segments = view.citations.map((c) => {
     const kind = resultStatus(c, over).kind;
-    return { key: c.id, tone: kind === "pending" || kind === "unfinished" ? undefined : STATUS_UI[kind].dot };
+    return {
+      key: c.id,
+      tone: kind === "pending" || kind === "unfinished" ? undefined : STATUS_UI[kind].dot,
+    };
   });
   return <SegmentedBar segments={segments} label={strip.text} />;
 }

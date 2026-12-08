@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { createMatterAction } from "@/app/(classic)/matters/actions";
-import { Button } from "@/components/ui-classic/button";
-import { FIELD_CLASSES, Input } from "@/components/ui-classic/input";
+import { createMatterAction } from "@/app/(paper)/(app)/matters/firm-actions";
+import { Button, fieldClass, Input } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { AccessOptions } from "./access-options";
 import { FieldError, LABEL, type FormState } from "./form-bits";
@@ -21,12 +20,17 @@ export function MatterForm({
   clientId?: string;
   initial?: FormState;
 }) {
-  const { state, pending, onSubmit } = useGuardedForm(createMatterAction, MATTER_FAILED_COPY, undefined, initial);
+  const { state, pending, onSubmit } = useGuardedForm(
+    createMatterAction,
+    MATTER_FAILED_COPY,
+    undefined,
+    initial,
+  );
   if (clients.length === 0) {
     return (
       <div className="flex flex-col items-start gap-4 py-8">
-        <p className="text-body">Create a client first.</p>
-        <Button asChild variant="primary" size="lg" className="px-4 text-small">
+        <p className="text-base">Create a client first.</p>
+        <Button asChild variant="primary" size="lg" className="px-4 text-sm">
           <Link href="/clients/new">New client</Link>
         </Button>
       </div>
@@ -61,7 +65,7 @@ export function MatterForm({
           defaultValue={clientId ?? clients[0]!.id}
           aria-invalid={clientError ? true : undefined}
           aria-describedby={clientError ? "matter-client-error" : undefined}
-          className={cn(FIELD_CLASSES, "h-11 px-3")}
+          className={cn(fieldClass, "h-11 px-3")}
         >
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
@@ -73,14 +77,20 @@ export function MatterForm({
       </div>
       <div className="flex flex-col gap-2">
         <AccessOptions value="team" />
-        <p className="px-3 text-caption text-muted-foreground">You are added to the team as lead.</p>
+        <p className="px-3 text-xs text-muted">You are added to the team as lead.</p>
       </div>
       {formError ? <FieldError id="matter-form-error">{formError}</FieldError> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" variant="primary" size="lg" className="px-4 text-small" disabled={pending}>
+        <Button
+          type="submit"
+          variant="primary"
+          size="lg"
+          className="px-4 text-sm"
+          disabled={pending}
+        >
           Create matter
         </Button>
-        <Button asChild variant="outline" size="lg" className="px-4 text-small">
+        <Button asChild variant="secondary" size="lg" className="px-4 text-sm">
           <Link href="/matters">Cancel</Link>
         </Button>
       </div>
