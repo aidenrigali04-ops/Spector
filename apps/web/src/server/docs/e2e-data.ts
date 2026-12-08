@@ -2,7 +2,7 @@ import "server-only";
 import type { Queryable } from "@spector/db";
 import { SEED } from "@spector/db";
 import { z } from "zod";
-import { firmDbFromEnv } from "@/lib/db";
+import { localDbFromEnv } from "@/lib/local-db";
 import { localSignInAllowed } from "@/lib/member";
 import { row, rows } from "@/server/sql";
 
@@ -13,9 +13,49 @@ import { row, rows } from "@/server/sql";
  * never on Vercel) and only to this computer; anywhere else the route is a plain 404.
  */
 
-/** True only in local mode, for a request addressed to this computer. */
-export const e2eDataOn = (env: Record<string, string | undefined>, host: string | null) =>
-  localSignInAllowed(env, host);
+type Env = Record<string, string | undefined>;
+
+/**
+ * True only in local mode, for a request addressed to this computer, on a server that Playwright started:
+ * SPECTOR_E2E_DATA=1 is set by playwright.config.ts's web server and by nothing else (never in an .env file),
+ * so an everyday `pnpm dev` doesn't serve this route at all.
+ */
+export const e2eDataOn = (env: Env, host: string | null) =>
+  env.SPECTOR_E2E_DATA === "1" && localSignInAllowed(env, host);
+
+const LOCAL_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** True when an Origin header names this computer. */
+function localOrigin(origin: string | null): boolean {
+  if (!origin) return false;
+  try {
+    return LOCAL_NAMES.has(new URL(origin).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether this request may use the route: the gate above, JSON only (a page cannot send it without a
+ * preflight, which the route never answers), and not from another site. The tests' own requests come from
+ * Node and carry no sec-fetch-site; a browser sends it, and "same-site" (another port or subdomain) only
+ * passes from a local Origin. Anything else is a plain 404.
+ */
+export function e2eRequestAllowed(env: Env, headers: Headers): boolean {
+  if (!e2eDataOn(env, headers.get("host"))) return false;
+  const type = headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/json") return false;
+  const site = headers.get("sec-fetch-site");
+  if (site === "cross-site") return false;
+  if (site === "same-site" && !localOrigin(headers.get("origin"))) return false;
+  return true;
+}
+
+/** A request the route will not run: answered as a 400, never as a failure. */
+class Refused extends Error {}
+
+/** The seeded firm's own rows (sample documents, clients, matters) all have ids under this prefix. */
+const SEEDED_ID = "5eed0000-";
 
 const uuid = z.string().uuid();
 const person = z.enum(["dana", "sam", "priya"]);
@@ -58,7 +98,7 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("deleteDocuments"),
     ids: z.array(uuid).optional(),
-    titleStartsWith: z.string().optional(),
+    titleStartsWith: z.string().min(1).optional(),
   }),
   /** Deletes for good the clients with this name, with their matters and documents. */
   z.object({ op: z.literal("deleteClients"), name: z.string() }),
@@ -288,6 +328,9 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       return made;
     }
     case "deleteDocuments":
+      // Only what a test made: never the sample documents, whatever the ids or the prefix.
+      if (op.ids?.some((id) => id.startsWith(SEEDED_ID)))
+        throw new Refused("A sample document is not for tests to delete.");
       if (op.ids?.length)
         await q.query(
           "delete from public.documents where workspace_id = $1 and id = any($2::uuid[])",
@@ -295,8 +338,8 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
         );
       if (op.titleStartsWith)
         await q.query(
-          "delete from public.documents where workspace_id = $1 and left(title, $3) = $2",
-          [firm, op.titleStartsWith, op.titleStartsWith.length],
+          "delete from public.documents where workspace_id = $1 and left(title, $3) = $2 and id::text not like $4",
+          [firm, op.titleStartsWith, op.titleStartsWith.length, `${SEEDED_ID}%`],
         );
       return null;
     case "deleteClients": {
@@ -307,6 +350,8 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
           [firm, op.name],
         )
       ).map((c) => c.id);
+      if (ids.some((id) => id.startsWith(SEEDED_ID)))
+        throw new Refused("A sample client is not for tests to delete.");
       if (ids.length) {
         await q.query("delete from public.documents where client_id = any($1::uuid[])", [ids]);
         await q.query("delete from public.matters where client_id = any($1::uuid[])", [ids]);
@@ -317,13 +362,13 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
   }
 }
 
-/** Reads the request and runs it on the local database; null when the request is not allowed here. */
+/** Reads the request and runs it on the local database; a plain 404 when the request is not allowed here. */
 export async function handleE2eRequest(request: Request): Promise<Response> {
-  if (!e2eDataOn(process.env, request.headers.get("host")))
-    return new Response(null, { status: 404 });
+  if (!e2eRequestAllowed(process.env, request.headers)) return new Response(null, { status: 404 });
   const parsed = e2eOp.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "bad_request" }, { status: 400 });
-  const db = await firmDbFromEnv();
+  // The local database only: this route can never reach a hosted one, even if its gate changed.
+  const db = await localDbFromEnv(process.env);
   if (!db) return new Response(null, { status: 404 });
   try {
     return Response.json(
@@ -331,6 +376,7 @@ export async function handleE2eRequest(request: Request): Promise<Response> {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {
+    if (err instanceof Refused) return Response.json({ error: err.message }, { status: 400 });
     console.error("[spector] A Docs test-data request failed", err);
     return Response.json({ error: err instanceof Error ? err.message : "failed" }, { status: 500 });
   }

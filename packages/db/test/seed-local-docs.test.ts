@@ -147,4 +147,20 @@ describe("the local firm's documents", () => {
     expect(titles).toContain("Demand letter (sent)");
     expect(titles).not.toContain(TITLE.demand);
   }, 60_000);
+  it("never stop the database from opening: a removed member or a deleted first document just skips rows", async () => {
+    await pg.query("delete from public.documents where workspace_id = $1", [SEED.firmId]);
+    await pg.query("delete from public.matter_team where user_id = $1", [priya]);
+    await pg.query(
+      "delete from public.workspace_members where workspace_id = $1 and user_id = $2",
+      [SEED.firmId, priya],
+    );
+    await expect(seedLocalFirm(testSpectorDb(pg))).resolves.toBeUndefined();
+    const titles = (await firmDocs()).map((d) => d.title);
+    expect(titles).toHaveLength(5);
+    expect(titles).not.toContain(TITLE.lease);
+    // Again, with the first document gone and the rest there: their ids are skipped, not an error.
+    await pg.query("delete from public.documents where title = $1", [TITLE.demand]);
+    await expect(seedLocalFirm(testSpectorDb(pg))).resolves.toBeUndefined();
+    expect(await firmDocs()).toHaveLength(5);
+  }, 60_000);
 });

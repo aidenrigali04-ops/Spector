@@ -1,7 +1,7 @@
 import "server-only";
 import { bodyText, type DocJSON } from "@spector/core/docs";
 import { z } from "zod";
-import { call, tryAsViewer } from "@/server/sql";
+import { call, tryAsMember } from "@/server/sql";
 
 /*
  * Saving a document's text, as the signed-in person: what the editor's saves go through (the route handler at
@@ -63,14 +63,19 @@ function staleDetail(detail: string | undefined): StaleSave {
  * is the request as sent: { revision, attempt, content }. A document behind a wall is missing, as one that isn't
  * there is.
  */
-export async function saveDocumentText(id: string, input: unknown): Promise<SaveResult> {
+export async function saveDocumentText(
+  id: string,
+  input: unknown,
+  /** The signed-in member, as the caller already read them: a save doesn't read the session again. */
+  member: { userId: string },
+): Promise<SaveResult> {
   const parsed = Save.safeParse(input);
   if (!UUID.safeParse(id).success || !parsed.success) return { error: "invalid" };
   const json = JSON.stringify(parsed.data.content);
   if (json.length > MAX_CONTENT) return { error: "too_large" };
   const { revision, attempt } = parsed.data;
   const content = parsed.data.content as DocJSON;
-  const { data, error } = await tryAsViewer((q) =>
+  const { data, error } = await tryAsMember(member.userId, (q) =>
     call<number>(
       q,
       "public.document_save(doc => $1, expected_revision => $2, content => $3::jsonb, body_text => $4, attempt => $5)",

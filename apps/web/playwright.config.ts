@@ -1,6 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
-import { existsSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 /*
@@ -11,8 +10,9 @@ import { join } from "node:path";
  * even when your .env.local turns on SPECTOR_DEV_SIGN_IN_AS.
  *
  * Docs' specs (docs-*.spec.ts) run on main's local mode instead: the same server, on its own PGlite
- * database with the seeded firm and "Sign in as". `SPECTOR_E2E_PORT=3200 pnpm exec playwright test docs-`
- * runs them on port 3200.
+ * database with the seeded firm and "Sign in as". `SPECTOR_E2E_PORT=3200 pnpm e2e:docs` runs them on port 3200.
+ * Main's projects (setup, chromium) and the docs projects need different servers (the local stack against local
+ * mode), so run them apart: `pnpm e2e` is main's, `pnpm e2e:docs` is Docs'.
  */
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -20,18 +20,18 @@ const port = Number(process.env.SPECTOR_E2E_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
 
 /*
- * The test server's own local data: a fresh database, seeded on first open, for every run
- * (SPECTOR_E2E_DATA_DIR names another place, which is emptied too, so it must have "e2e" in its path).
- * Workers load this file as well: only the process that starts the server clears it.
+ * The test server's own local data: a fresh database, seeded on first open, for every run (SPECTOR_E2E_DATA_DIR
+ * names another place, which is emptied too, so it must have "e2e" in its path). By default it lives in this
+ * checkout's git-ignored .spector-data, one folder per port, so two worktrees (or two ports) never share one.
+ * It is emptied by the web server's own start-up command below, so only a run that starts the server clears it:
+ * not listing tests, the editor's test list, or the workers that load this file.
  */
-const dataDir = process.env.SPECTOR_E2E_DATA_DIR ?? join(tmpdir(), "spector-e2e-data");
-if (process.env.TEST_WORKER_INDEX === undefined) {
-  if (!dataDir.includes("e2e"))
-    throw new Error(
-      `SPECTOR_E2E_DATA_DIR must have "e2e" in its path: ${dataDir} is emptied on every run.`,
-    );
-  rmSync(dataDir, { recursive: true, force: true });
-}
+const dataDir =
+  process.env.SPECTOR_E2E_DATA_DIR ?? join(process.cwd(), ".spector-data", `e2e-${port}`);
+if (!dataDir.includes("e2e"))
+  throw new Error(
+    `SPECTOR_E2E_DATA_DIR must have "e2e" in its path: ${dataDir} is emptied on every run.`,
+  );
 
 export default defineConfig({
   testDir: "./e2e",
@@ -72,7 +72,9 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `pnpm exec next dev --port ${port}`,
+    // Empties the run's data first, then binds this computer only (as main's `pnpm dev` does): in local mode
+    // "Sign in as" and the test-data route are for the machine in front of it, not the network.
+    command: `rm -rf ${JSON.stringify(dataDir)} && pnpm exec next dev --port ${port} -H 127.0.0.1`,
     url: `${baseURL}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000,
@@ -83,6 +85,8 @@ export default defineConfig({
       SPECTOR_DEV_SIGN_IN_AS: "",
       // The same: this puts the run's database (and its session secret) here, not where .env.local points.
       SPECTOR_DATA_DIR: dataDir,
+      // Turns on Docs' test-data route (/api/docs/e2e), which only this server serves: never set it in an .env file.
+      SPECTOR_E2E_DATA: "1",
     },
   },
 });

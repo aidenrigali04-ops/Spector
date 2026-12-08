@@ -4,11 +4,12 @@ import { clsx } from "clsx";
 import { CornerDownLeft, FileText, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MODULES } from "@/lib/modules";
 import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
+import { useViewerOrNull } from "../viewer";
 import { useShell } from "./shell-context";
 
 interface Command {
@@ -40,7 +41,11 @@ export function CommandPalette({
         >
           <Dialog.Title className="sr-only">Search Spector</Dialog.Title>
           {/* Mounted only while open, so every visit starts with an empty box. */}
-          {open ? <PaletteBody close={() => onOpenChange(false)} /> : null}
+          {open ? (
+            <Suspense fallback={null}>
+              <PaletteBody close={() => onOpenChange(false)} />
+            </Suspense>
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -89,11 +94,13 @@ function PaletteBody({ close }: { close: () => void }) {
     [router, startChat],
   );
 
-  // Documents are found by the server, by title and by their text: at most five, after a short pause.
+  // Documents are found by the server, by title and by their text: at most five, after a short pause. Only for a
+  // signed-in member: a visitor has no documents, and the search would be sent to sign in.
   const [found, setFound] = useState<{ q: string; docs: PaletteDoc[] } | null>(null);
+  const signedIn = useViewerOrNull() !== null;
   const term = query.trim();
   useEffect(() => {
-    if (!term) return;
+    if (!term || !signedIn) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       fetch("/api/docs/search", {
@@ -110,7 +117,7 @@ function PaletteBody({ close }: { close: () => void }) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [term]);
+  }, [term, signedIn]);
 
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);

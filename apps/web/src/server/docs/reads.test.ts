@@ -515,6 +515,42 @@ describe("the home's recents", () => {
     expect(ids(await search("holdings"))).toEqual([]);
   });
 
+  it("search finds a client or matter by its accented name, as the CRM's search does (folded on both sides)", async () => {
+    const client = "d0c00000-0000-4000-8000-0000000cafe1";
+    const matter = "d0c00000-0000-4000-8000-0000000cafe2";
+    const accented = "d0c00000-0000-4000-8000-0000000cafe3";
+    await server(
+      "insert into public.clients (id, workspace_id, name, kind, created_by) values ($1, $2, 'Société Générale', 'organization', $3)",
+      [client, SEED.firmId, dana],
+    );
+    await server(
+      "insert into public.matters (id, workspace_id, client_id, name, status, created_by) values ($1, $2, $3, 'Réorganisation Älvdalen', 'intake', $4)",
+      [matter, SEED.firmId, client, dana],
+    );
+    await insertDoc({
+      id: accented,
+      client,
+      matter,
+      title: "Memo",
+      owner: dana,
+      updatedHoursAgo: 1,
+    });
+    try {
+      as("dana");
+      const search = async (q: string) =>
+        ids((await queries.listRecentDocuments(home({ q }))).docs);
+      expect(await search("societe")).toEqual([accented]);
+      expect(await search("Société Générale")).toEqual([accented]);
+      expect(await search("GENERALE")).toEqual([accented]);
+      expect(await search("reorganisation alvdalen")).toEqual([accented]);
+      expect(await search("Älvdalen")).toEqual([accented]);
+    } finally {
+      await server("delete from public.documents where id = $1", [accented]);
+      await server("delete from public.matters where id = $1", [matter]);
+      await server("delete from public.clients where id = $1", [client]);
+    }
+  });
+
   it("show the top of each page in the grid", async () => {
     as("dana");
     const grid = (

@@ -41,7 +41,7 @@ type Answer =
   | { stale: Newer }
   | { removed: true }
   /** Worth trying again (the connection, the server), or not until the text changes. */
-  | { failed: "retry" | "final" };
+  | { failed: "retry" | "final"; tooLarge?: true };
 
 const DELAY_MS = 800;
 const MAX_WAIT_MS = 5000;
@@ -60,6 +60,8 @@ export class DocSaves {
   revision: number;
   status: SaveStatus = "saved";
   newer: Newer | null = null;
+  /** The last save was refused as too long (413): its own message, and no Retry, which would get the same. */
+  tooLarge = false;
 
   /** Changed and not sent yet. */
   private waiting: Snapshot | null = null;
@@ -233,6 +235,7 @@ export class DocSaves {
       if (this.stopped) return;
       if ("saved" in answer) {
         this.failures = 0;
+        this.tooLarge = false;
         this.lastSaved = { snapshot, revision: this.revision };
         continue;
       }
@@ -249,6 +252,7 @@ export class DocSaves {
       // Kept to try again, unless something newer is already waiting.
       this.waiting ??= snapshot;
       this.failures += 1;
+      this.tooLarge = "tooLarge" in answer && answer.tooLarge === true;
       this.set("error");
       if (answer.failed === "retry") this.scheduleRetry();
       return;
@@ -312,6 +316,7 @@ export class DocSaves {
       this.lost.clear();
       return { removed: true };
     }
+    if (res.status === 413) return { failed: "final", tooLarge: true };
     // The server failed partway: it may have saved before it did.
     if (res.status >= 500) this.noteLost(attempt, snapshot);
     // Refused as it is (signed out, not from this app, no such document for this person, too large, not a
@@ -403,6 +408,7 @@ function changed(saves: DocSaves) {
       id: saves.id,
       title: saves.title,
       status: saves.status as "error" | "stale" | "removed",
+      tooLarge: saves.status === "error" && saves.tooLarge,
     });
   else hideSaveAlert(saves.id);
 }

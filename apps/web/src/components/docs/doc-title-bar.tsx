@@ -9,7 +9,7 @@ import { Tip } from "../ui";
 import { TITLE_BAR } from "./doc-page";
 import type { SaveStatus } from "./use-autosave";
 
-/** Where a document is filed, as its chip says it: "1001.014 · Vendor NDA", or the client's name. */
+/** Where a document is filed, as its chip says it: "2026-0001 · Bellhaven contract dispute", or the client's name. */
 export interface DocFiling {
   kind: "matter" | "client";
   id: string;
@@ -33,6 +33,7 @@ export function DocTitleBar({
   filing,
   onOpenFiling,
   status,
+  tooLarge = false,
   onRetry,
 }: {
   title: string;
@@ -46,6 +47,8 @@ export function DocTitleBar({
   filing: DocFiling;
   onOpenFiling: () => void;
   status: SaveStatus;
+  /** The last save was refused as too long. */
+  tooLarge?: boolean;
   onRetry: () => void;
 }) {
   return (
@@ -89,7 +92,7 @@ export function DocTitleBar({
           </button>
         </Tip>
       </div>
-      <SaveState status={status} onRetry={onRetry} />
+      <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
     </div>
   );
 }
@@ -175,7 +178,15 @@ function DocTitle({
 }
 
 /** Whether it's saved, as Google Docs says it beside the title; a save that failed offers Retry. */
-function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => void }) {
+function SaveState({
+  status,
+  tooLarge,
+  onRetry,
+}: {
+  status: SaveStatus;
+  tooLarge: boolean;
+  onRetry: () => void;
+}) {
   return (
     <div
       role="status"
@@ -191,6 +202,11 @@ function SaveState({ status, onRetry }: { status: SaveStatus; onRetry: () => voi
         <>
           <CloudUpload aria-hidden className="size-4 text-icon" />
           Saving…
+        </>
+      ) : status === "error" && tooLarge ? (
+        <>
+          <CloudAlert aria-hidden className="size-4 text-danger-mark" />
+          <span className="text-danger">This document is too long to save</span>
         </>
       ) : status === "error" ? (
         <>

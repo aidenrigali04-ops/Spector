@@ -6,8 +6,11 @@ import { MAX_CONTENT, saveDocumentText } from "@/server/docs/save";
 /** Private to the person who saved: no shared cache may keep it. */
 const PRIVATE = { "Cache-Control": "private, no-store" };
 
-/** The request as sent: the content's JSON, with the revision and the attempt around it. */
-const MAX_BODY = MAX_CONTENT + 10_000;
+/**
+ * The request as sent, in bytes: the content's JSON (at most MAX_CONTENT characters, up to 4 bytes each in UTF-8,
+ * which the save checks once it has parsed it) with the revision and the attempt around it.
+ */
+const MAX_BODY_BYTES = MAX_CONTENT * 4 + 10_000;
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
@@ -31,7 +34,7 @@ function fromThisSite(request: NextRequest): boolean {
 /**
  * Saves a document's text: { revision, attempt, content } in. The editor's saves come here rather than through a
  * server action, whose body Next caps at 1 MB, so a long document saves as a short one does, up to 5 million
- * characters of content.
+ * characters of content (the body may be a few times that in bytes).
  *
  * - 200 { revision }: saved; the next save names this revision.
  * - 409 { stale: { revision, updated_by_name, updated_at, save_id } }: someone saved since.
@@ -44,24 +47,25 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/docs/[i
   if (!fromThisSite(request)) return answer({ error: "forbidden" }, 403);
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
     return answer({ error: "unsupported" }, 415);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY)
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES)
     return answer({ error: "too_large" }, 413);
 
   try {
     // Signed out answers as such, before the body is read, rather than sending the save to sign in.
-    if (!(await currentMember())) return answer({ error: "signed_out" }, 401);
+    const member = await currentMember();
+    if (!member) return answer({ error: "signed_out" }, 401);
 
     let body: unknown;
     try {
       const text = await request.text();
-      if (text.length > MAX_BODY) return answer({ error: "too_large" }, 413);
+      if (Buffer.byteLength(text) > MAX_BODY_BYTES) return answer({ error: "too_large" }, 413);
       body = JSON.parse(text);
     } catch {
       return answer({ error: "bad_request" }, 400);
     }
 
     const { id } = await ctx.params;
-    const result = await saveDocumentText(id, body);
+    const result = await saveDocumentText(id, body, member);
     if ("revision" in result) return answer({ revision: result.revision });
     if ("stale" in result) return answer({ stale: result.stale }, 409);
     if ("removed" in result) return answer({ error: "removed" }, 410);

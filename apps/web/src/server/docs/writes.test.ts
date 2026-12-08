@@ -40,6 +40,7 @@ const { getDocument } = await import("./queries");
 const { searchDocuments } = await import("./record-queries");
 const { MAX_CONTENT, saveDocumentText } = await import("./save");
 const { POST: SAVE } = await import("@/app/api/docs/[id]/save/route");
+const { runE2eOp } = await import("./e2e-data");
 
 const { dana, sam, priya } = SEED.people;
 const { bellhaven, ridgeway } = SEED.clients;
@@ -402,7 +403,7 @@ describe("stars and opening", () => {
 
 describe("saving a document's text", () => {
   const save = (id: string, revision: number, content: unknown, attempt: string = randomUUID()) =>
-    saveDocumentText(id, { revision, attempt, content });
+    saveDocumentText(id, { revision, attempt, content }, member!);
 
   it("saves the revision it read, with its plain text for search, and names the next revision", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
@@ -445,16 +446,20 @@ describe("saving a document's text", () => {
   it("refuses what isn't a save, or is too large, before the database is asked", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
     await expect(
-      saveDocumentText("x", { revision: 0, attempt: randomUUID(), content: text("x") }),
+      saveDocumentText("x", { revision: 0, attempt: randomUUID(), content: text("x") }, member!),
     ).resolves.toEqual({ error: "invalid" });
     await expect(
-      saveDocumentText(id, { revision: 0, attempt: "nope", content: text("x") }),
+      saveDocumentText(id, { revision: 0, attempt: "nope", content: text("x") }, member!),
     ).resolves.toEqual({ error: "invalid" });
     await expect(
-      saveDocumentText(id, { revision: -1, attempt: randomUUID(), content: text("x") }),
+      saveDocumentText(id, { revision: -1, attempt: randomUUID(), content: text("x") }, member!),
     ).resolves.toEqual({ error: "invalid" });
     await expect(
-      saveDocumentText(id, { revision: 0, attempt: randomUUID(), content: { type: "paragraph" } }),
+      saveDocumentText(
+        id,
+        { revision: 0, attempt: randomUUID(), content: { type: "paragraph" } },
+        member!,
+      ),
     ).resolves.toEqual({ error: "invalid" });
     await expect(save(id, 0, text("x".repeat(MAX_CONTENT)))).resolves.toEqual({
       error: "too_large",
@@ -578,19 +583,19 @@ describe("the save route", () => {
     expect((await docRow(id))?.revision).toBe(0);
   });
 
-  it("415 for what isn't JSON, 413 past 5 MB, 400 for what isn't a save", async () => {
+  it("415 for what isn't JSON, 413 past the body's byte limit, 400 for what isn't a save", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
     await expect(
       answer(await post(id, body(0), { "content-type": "text/plain" })),
     ).resolves.toEqual({ status: 415, cache: PRIVATE, body: { error: "unsupported" } });
     await expect(
-      answer(await post(id, body(0), { "content-length": String(MAX_CONTENT + 20_000) })),
+      answer(await post(id, body(0), { "content-length": String(MAX_CONTENT * 4 + 20_000) })),
     ).resolves.toEqual({
       status: 413,
       cache: PRIVATE,
       body: { error: "too_large" },
     });
-    await expect(answer(await post(id, "x".repeat(MAX_CONTENT + 20_000)))).resolves.toEqual({
+    await expect(answer(await post(id, "x".repeat(MAX_CONTENT * 4 + 20_000)))).resolves.toEqual({
       status: 413,
       cache: PRIVATE,
       body: { error: "too_large" },
@@ -612,6 +617,63 @@ describe("the save route", () => {
     expect((await docRow(id))?.revision).toBe(0);
   });
 
+  it("compares bytes with a byte limit: a body past 5 MB, as non-ASCII text makes under 5 million characters, isn't refused for its size", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    // 2 bytes a character: 3 million characters is 6 MB, under MAX_CONTENT characters and over MAX_CONTENT bytes.
+    const long = "é".repeat(3_000_000);
+    const res = await post(id, body(0, text(long)));
+    expect(Buffer.byteLength(body(0, text(long)))).toBeGreaterThan(MAX_CONTENT);
+    await expect(answer(res)).resolves.toEqual({
+      status: 200,
+      cache: PRIVATE,
+      body: { revision: 1 },
+    });
+    // The limit on the document itself is still in characters.
+    await expect(answer(await post(id, body(1, text("é".repeat(MAX_CONTENT)))))).resolves.toEqual({
+      status: 413,
+      cache: PRIVATE,
+      body: { error: "too_large" },
+    });
+  }, 60_000);
+
+  it("behind a proxy (Vercel), the origin is checked against x-forwarded-host, not the host it forwarded to", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    const from = (headers: Record<string, string>) =>
+      SAVE(
+        new NextRequest(`http://localhost:3001/api/docs/${id}/save`, {
+          method: "POST",
+          body: body(0),
+          headers: {
+            "content-type": "application/json",
+            "sec-fetch-site": "same-origin",
+            ...headers,
+          },
+        }),
+        { params: Promise.resolve({ id }) } as never,
+      );
+    // The forwarded host is the address the page was opened at, and matches the Origin; `host` is internal.
+    await expect(
+      answer(
+        await from({
+          origin: "https://app.spector.example",
+          "x-forwarded-host": "app.spector.example",
+          host: "internal-service:3000",
+        }),
+      ),
+    ).resolves.toEqual({ status: 200, cache: PRIVATE, body: { revision: 1 } });
+    // The opposite: the Origin matches `host` but not the forwarded host.
+    await expect(
+      answer(
+        await from({
+          origin: "https://internal-service:3000",
+          "x-forwarded-host": "app.spector.example",
+          host: "internal-service:3000",
+        }),
+      ),
+    ).resolves.toEqual({ status: 403, cache: PRIVATE, body: { error: "forbidden" } });
+    expect((await docRow(id))?.revision).toBe(1);
+  });
+
   it("500 when the database fails, worth trying again", async () => {
     const id = await started({ clientId: bellhaven, matterId: null });
     let res: Response | undefined;
@@ -624,5 +686,46 @@ describe("the save route", () => {
       body: { error: "unavailable" },
     });
     expect(logged).toEqual(["[spector] Could not save a document"]);
+  });
+});
+
+describe("the test-data route's deletes", () => {
+  const asServer = <T>(fn: (q: Parameters<typeof runE2eOp>[0]) => Promise<T>) => db.asServer(fn);
+
+  it("never delete the sample documents or clients, by id, by title prefix or by name", async () => {
+    const before = (
+      await server<{ n: number }>("select count(*)::int as n from public.documents")
+    )[0]!.n;
+    const seeded = await server<{ id: string; title: string }>(
+      "select id, title from public.documents where id::text like '5eed0000-%' limit 1",
+    );
+    expect(seeded).toHaveLength(1);
+    await expect(
+      asServer((q) => runE2eOp(q, { op: "deleteDocuments", ids: [seeded[0]!.id] })),
+    ).rejects.toThrow(/sample document/);
+    await asServer((q) =>
+      runE2eOp(q, { op: "deleteDocuments", titleStartsWith: seeded[0]!.title.slice(0, 3) }),
+    );
+    await expect(
+      asServer((q) => runE2eOp(q, { op: "deleteClients", name: "Bellhaven Marine Supply Inc." })),
+    ).rejects.toThrow(/sample client/);
+    const after = (
+      await server<{ n: number }>("select count(*)::int as n from public.documents")
+    )[0]!.n;
+    expect(after).toBe(before);
+  });
+
+  it("still delete what a test made, by prefix", async () => {
+    await asServer((q) =>
+      runE2eOp(q, {
+        op: "create",
+        title: "e2e-prefix doc",
+        client: "Bellhaven Marine Supply Inc.",
+      }),
+    );
+    await asServer((q) => runE2eOp(q, { op: "deleteDocuments", titleStartsWith: "e2e-prefix" }));
+    expect(
+      await server("select 1 from public.documents where title = 'e2e-prefix doc'"),
+    ).toHaveLength(0);
   });
 });

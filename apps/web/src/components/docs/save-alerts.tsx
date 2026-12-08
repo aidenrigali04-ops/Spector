@@ -17,6 +17,8 @@ export interface SaveAlert {
   title: string;
   /** Failing and trying again; refused for a newer revision; or the document went to the trash. */
   status: "error" | "stale" | "removed";
+  /** The save was refused as too long: said as that, not as a failure that will pass. */
+  tooLarge?: boolean;
 }
 
 const LINE: Record<SaveAlert["status"], string> = {
@@ -39,7 +41,13 @@ export function setSaveNavigator(push: (href: string) => void) {
 export function showSaveAlert(alert: SaveAlert) {
   const at = alerts.findIndex((a) => a.id === alert.id);
   const was = alerts[at];
-  if (was && was.title === alert.title && was.status === alert.status) return;
+  if (
+    was &&
+    was.title === alert.title &&
+    was.status === alert.status &&
+    was.tooLarge === alert.tooLarge
+  )
+    return;
   alerts = at >= 0 ? alerts.map((a, i) => (i === at ? alert : a)) : [...alerts, alert];
   mount();
   for (const listener of listeners) listener();
@@ -79,7 +87,11 @@ function SaveAlerts() {
       {shown.map((alert) => (
         <ToastCard key={alert.id} tone="danger" role="alert" className="w-full">
           <span className="block font-medium">Couldn&apos;t save &quot;{alert.title}&quot;</span>
-          <span className="block text-ink-2">{LINE[alert.status]}</span>
+          <span className="block text-ink-2">
+            {alert.tooLarge
+              ? "This document is too long to save. Your latest changes are kept here until it's shorter."
+              : LINE[alert.status]}
+          </span>
           <a
             href={`/docs/${alert.id}`}
             aria-label={`Open ${alert.title}`}

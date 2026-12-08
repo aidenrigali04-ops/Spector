@@ -72,7 +72,12 @@ const SEED_MATTERS: SeedMatter[] = [
 export async function seedLocalFirm(db: SpectorDb): Promise<void> {
   await seedPeople(db);
   await seedClientsAndMatters(db);
-  await seedLocalDocs(db);
+  // Sample documents must never stop a database from opening: a person may have removed a member or a client since.
+  try {
+    await seedLocalDocs(db);
+  } catch (err) {
+    console.warn("[spector] The sample documents were not added", err);
+  }
 }
 
 async function seedClientsAndMatters(db: SpectorDb): Promise<void> {
@@ -217,11 +222,17 @@ async function seedLocalDocs(db: SpectorDb): Promise<void> {
       };
       // Its text is the editor's: one line per block. Made two days before its last change.
       const bodyText = [d.title, ...d.paragraphs].join("\n");
+      // Each row goes in only where it still fits: its people, client and matter must still be there.
       await q.query(
         `insert into public.documents (id, workspace_id, client_id, matter_id, title, content, body_text, owner_id,
            created_by, updated_by, created_at, updated_at)
-         values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $8, $9,
-           now() - make_interval(hours => $10 + 48), now() - make_interval(hours => $10))`,
+         select $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $8, $9,
+           now() - make_interval(hours => $10 + 48), now() - make_interval(hours => $10)
+         where exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $8)
+           and exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $9)
+           and exists (select 1 from public.clients where id = $3 and workspace_id = $2 and deleted_at is null)
+           and ($4::uuid is null or exists (select 1 from public.matters where id = $4 and workspace_id = $2 and deleted_at is null))
+         on conflict (id) do nothing`,
         [d.id, SEED.firmId, d.clientId, d.matterId, d.title, JSON.stringify(content), bodyText, d.owner, d.updatedBy, d.hoursAgo],
       );
     }

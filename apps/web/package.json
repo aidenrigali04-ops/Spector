@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test --project=setup --project=chromium",
+    "e2e:docs": "playwright test --project=docs-setup --project=docs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",

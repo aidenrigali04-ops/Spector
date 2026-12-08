@@ -393,6 +393,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         filing={filing}
         onOpenFiling={() => openRecord({ kind: filing.kind, id: filing.id, label: filing.label })}
         status={status}
+        tooLarge={saves.tooLarge}
         onRetry={() => void saves.flush()}
       />
       <DocToolbar

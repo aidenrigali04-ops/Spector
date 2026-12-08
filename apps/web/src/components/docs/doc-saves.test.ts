@@ -58,6 +58,25 @@ describe("a save the route refuses", () => {
     },
   );
 
+  it("413 is said as too long, not as a failure that will pass; any other answer clears it", async () => {
+    fetchMock.mockResolvedValue(json(413, { error: "too_large" }));
+    const saves = new DocSaves(DOC);
+    saves.change(snapshot("Huge"));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("error");
+    expect(saves.tooLarge).toBe(true);
+    fetchMock.mockResolvedValue(json(500, { error: "unavailable" }));
+    await saves.flush();
+    expect(saves.tooLarge).toBe(false);
+    fetchMock.mockResolvedValue(json(413, { error: "too_large" }));
+    await saves.flush();
+    expect(saves.tooLarge).toBe(true);
+    fetchMock.mockResolvedValue(json(200, { revision: 1 }));
+    await saves.flush();
+    expect(saves.getStatus()).toBe("saved");
+    expect(saves.tooLarge).toBe(false);
+  });
+
   it("a 500 or a lost connection is tried again by itself", async () => {
     fetchMock
       .mockResolvedValueOnce(json(500, { error: "unavailable" }))

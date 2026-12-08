@@ -184,8 +184,20 @@ export function docsSearchPattern(q: string): string | null {
   return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/** What the home's search reads: a document's folded title and text, its client's name, its matter's number and name. */
-const SEARCHED = ["search_text", "client_name", "matter_number", "matter_title"] as const;
+/**
+ * What the home's search reads, as SQL on the index: a document's folded title and text (stored folded), and its
+ * client's name, matter's number and name, folded here by the same `private.fold` the CRM's search uses, so
+ * "societe" finds "Société Générale" as the pattern is folded too.
+ */
+const SEARCHED = [
+  "i.search_text",
+  "private.fold(i.client_name)",
+  "private.fold(i.matter_number)",
+  "private.fold(i.matter_title)",
+] as const;
+
+/** A search shows the words around its match from at most this much of a document's text, not all of it. */
+const SNIPPET_READS = 20_000;
 
 type IndexRow = {
   id: string;
@@ -249,10 +261,13 @@ export async function listRecentDocumentsOn(
   else if (query.owner === "not-me") where.and(`i.owner_id <> ${where.p(reader.id)}`);
   if (pattern) {
     const like = where.p(pattern);
-    where.and(SEARCHED.map((column) => `i.${column} ilike ${like}`).join(" or "));
+    where.and(SEARCHED.map((column) => `${column} ilike ${like}`).join(" or "));
   }
   // A search shows the words around the match; the grid, the top of each page.
-  const extra = [pattern ? "d.body_text" : null, grid ? previewColumns("d") : null].filter(Boolean);
+  const extra = [
+    pattern ? `left(d.body_text, ${SNIPPET_READS}) as body_text` : null,
+    grid ? previewColumns("d") : null,
+  ].filter(Boolean);
   const limit = where.p(RECENT_LIMIT + 1);
   let rowsOf = await rows<IndexRow & PreviewBlocks & { body_text?: string }>(
     q,
