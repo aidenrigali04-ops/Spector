@@ -1,6 +1,8 @@
 import {
   CHECK_KINDS,
+  decideBadge,
   reduceRun,
+  type CheckResult,
   type Answer,
   type AnswerField,
   type ChatEvent,
@@ -229,13 +231,92 @@ function guardedDeps(
   return { ...deps, verify, model, sources: { ...deps.sources, fetch }, treatmentWaitCapSeconds: ANSWER_TREATMENT_WAIT_CAP_SECONDS };
 }
 
+const SHORT_FORMS = new Set<FoundCitationRaw["type"]>(["short_case", "id", "supra"]);
+const reporterKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * The case a citation names, as "volume|reporter|page": a short form, Id. or supra takes its full citation's.
+ * Null when it names no case or the chain breaks: such a citation is always checked on its own.
+ */
+function caseKeyOf(raw: FoundCitationRaw, byId: Map<string, FoundCitationRaw>): string | null {
+  let current = raw;
+  const seen = new Set<string>([raw.id]);
+  while (SHORT_FORMS.has(current.type)) {
+    const next = current.resolvesTo ? byId.get(current.resolvesTo) : undefined;
+    if (!next || seen.has(next.id)) return null;
+    seen.add(next.id);
+    current = next;
+  }
+  if (current.type !== "case" || !current.volume || !current.reporter || !current.page) return null;
+  return `${current.volume}|${reporterKey(current.reporter)}|${current.page}`;
+}
+
+/**
+ * One case, one result per answer (the 2026-12-08 marks). Each case source's own citation is checked for the
+ * point it is cited for. Every other citation of a case already checked in the answer (the bottom line naming
+ * the source's case, a point opening with it, the next step repeating it) shares that result instead of being
+ * checked against whatever words surround it: its own "proposition" there is a lead-in ("The two cases are"),
+ * which no opinion supports, so it read Mismatch beside a Verified source and sent a fragment to the reviewers
+ * (and their tie-breaker) once per mention. The first citation of a case with no source of its own is checked;
+ * later ones share it. A sharing citation with its own pin cite is still checked, for its pin cite and quote.
+ *
+ * Returns `own` (each case source's own citation), `sharing` (citation id → the id whose result it shares)
+ * and `unchecked`, the sharing citations the run leaves unchecked (`CiteCheckDeps.shouldCheck`): all but those
+ * with a pin cite. They stay in the run's text and its finder's result, so every other citation's claim is
+ * read exactly as before.
+ */
+export function planAnswerCitations(
+  found: readonly FoundCitationRaw[],
+  spans: readonly BriefSpan[],
+): { own: Map<string, FoundCitationRaw>; sharing: Map<string, string>; unchecked: Set<string> } {
+  const own = new Map<string, FoundCitationRaw>();
+  for (const s of spans) {
+    const inside = found.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
+    const raw = inside.find((r) => r.type === "case") ?? inside[0];
+    if (raw) own.set(`${s.item}:${s.index}`, raw);
+  }
+  const byId = new Map(found.map((r) => [r.id, r]));
+  const ownIds = new Set([...own.values()].map((r) => r.id));
+  const first = new Map<string, string>();
+  for (const r of [...own.values(), ...[...found].sort((x, y) => x.span.start - y.span.start)]) {
+    const key = caseKeyOf(r, byId);
+    if (key !== null && !first.has(key)) first.set(key, r.id);
+  }
+  const sharing = new Map<string, string>();
+  for (const r of found) {
+    if (ownIds.has(r.id)) continue;
+    const key = caseKeyOf(r, byId);
+    const to = key === null ? undefined : first.get(key);
+    if (to !== undefined && to !== r.id) sharing.set(r.id, to);
+  }
+  const unchecked = new Set([...sharing.keys()].filter((id) => byId.get(id)?.pinCite === undefined));
+  return { own, sharing, unchecked };
+}
+
+/**
+ * The result a citation that shares `shared`'s shows: `shared`'s, under its own id and text. One checked for its
+ * own pin cite (`own`) keeps its own pin cite and quote results, and its status is decided again from them:
+ * where it differs from its case's, the deciding check says what differs. Unfinished, they are Unchecked.
+ */
+function sharedView(id: string, rawText: string, shared: CitationView, own?: CitationView): CitationView {
+  if (!own) return { ...shared, id, rawText };
+  const checks = { ...shared.checks, pin_cite: own.checks.pin_cite, quote_fidelity: own.checks.quote_fidelity };
+  const results: CheckResult[] = CHECK_KINDS.flatMap((kind) => {
+    const c = checks[kind];
+    return c ? [{ kind, outcome: c.outcome, reason: c.reason, performedBy: "code" as const }] : [];
+  });
+  return { ...shared, id, rawText, checks, badge: decideBadge(results).badge };
+}
+
 /**
  * Runs every citation and quotation in an answer through Verify, and emits:
  * - one `source` per case source and per document quote, in answer order (why, then missing). A case source's
  *   citation is the one found at its own citation's position, never one named in its point. One that
  *   couldn't be read (the finder found nothing there, or the finder failed) is Unchecked.
  * - one `mention` per other citation found anywhere in the answer's text (bottom line, next step, a point's
- *   or flag's wording, a second citation inside a source's citation), in text order, each with its result.
+ *   or flag's wording, a second citation inside a source's citation), in text order, each with its result. A
+ *   case is checked once per answer: a mention of a case a source cites shows that source's result, and a later
+ *   mention of a case with no source shows its first mention's (`planAnswerCitations`).
  * Facts, checks, help and no source emit nothing. Nothing is removed: a case that fails keeps its row with its
  * failing status. Once `signal` is aborted, nothing more is checked or emitted. Once `deadline` is reached (the
  * turn's check budget), checking stops and everything is emitted with what was finished: an unfinished
@@ -269,7 +350,14 @@ export async function checkAnswer(
   if (brief.text) {
     const events = await runWithin(
       { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
-      guardedDeps(deps, raws, stop, extracted),
+      {
+        ...guardedDeps(deps, raws, stop, extracted),
+        // Read once the finder has run (the run asks only after it): `raws` is then the finder's result.
+        shouldCheck: (() => {
+          let unchecked: Set<string> | undefined;
+          return (c: { id: string }) => !(unchecked ??= planAnswerCitations(raws, brief.spans).unchecked).has(c.id);
+        })(),
+      },
       deadline,
     );
     byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
@@ -282,12 +370,15 @@ export async function checkAnswer(
     if (!view) return uncheckedView(raw.id, raw.fullText || raw.rawText);
     return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
   };
-  const own = new Map<string, FoundCitationRaw>();
-  for (const s of brief.spans) {
-    const inside = raws.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
-    const raw = inside.find((r) => r.type === "case") ?? inside[0];
-    if (raw) own.set(`${s.item}:${s.index}`, raw);
-  }
+  const { own, sharing, unchecked } = planAnswerCitations(raws, brief.spans);
+  const rawById = new Map(raws.map((r) => [r.id, r]));
+  /** A citation's view, or, for one that shares another's result, that result (`planAnswerCitations`). */
+  const shownOf = (raw: FoundCitationRaw): CitationView => {
+    const to = sharing.get(raw.id);
+    const shared = to === undefined ? undefined : rawById.get(to);
+    if (!shared) return viewOf(raw);
+    return sharedView(raw.id, raw.fullText || raw.rawText, viewOf(shared), unchecked.has(raw.id) ? undefined : viewOf(raw));
+  };
   const ownIds = new Set([...own.values()].map((r) => r.id));
 
   for (const { item, index, source } of items(a)) {
@@ -308,7 +399,7 @@ export async function checkAnswer(
     const text = raw.fullText || raw.rawText;
     const field = brief.fields.find((f) => raw.span.start >= f.start && raw.span.start < f.end);
     if (field) {
-      emit({ type: "mention", field: field.field, index: field.index, text, citation: viewOf(raw) });
+      emit({ type: "mention", field: field.field, index: field.index, text, citation: shownOf(raw) });
       continue;
     }
     // Outside every field (between paragraphs): never dropped. Unchecked, against the field before it.
@@ -359,17 +450,25 @@ export async function checkGeneralText(
   if (found.length === 0) return;
   // The finder already read this text: the run is handed its result instead of reading it again.
   const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
+  // One case, one result: a later mention of a case shares its first's (`planAnswerCitations`).
+  const { sharing, unchecked } = planAnswerCitations(found, []);
   const events = await runWithin(
     { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
-    guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }),
+    { ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }), shouldCheck: (c) => !unchecked.has(c.id) },
     deadline,
   );
   if (signal?.aborted) return;
   const byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
-  for (const raw of found) {
+  const viewOf = (raw: FoundCitationRaw): CitationView => {
     const view = byId.get(raw.id);
     const shown = raw.fullText || raw.rawText;
-    const citation = !view ? uncheckedView(raw.id, shown) : view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+    return !view ? uncheckedView(raw.id, shown) : view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+  };
+  const rawById = new Map(found.map((r) => [r.id, r]));
+  for (const raw of found) {
+    const shown = raw.fullText || raw.rawText;
+    const shared = rawById.get(sharing.get(raw.id) ?? "");
+    const citation = shared ? sharedView(raw.id, shown, viewOf(shared), unchecked.has(raw.id) ? undefined : viewOf(raw)) : viewOf(raw);
     emit({ type: "mention", field: "text", index: null, text: shown, citation });
   }
 }

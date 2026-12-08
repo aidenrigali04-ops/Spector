@@ -2,7 +2,7 @@ import { citationStatusWord, type Answer, type ChatEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { CLIFFORD, CLIFFORD_QUOTE, extractCases, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
-import type { StructuredRequest, StructuredResult } from "../providers/types";
+import { userText, type StructuredRequest, type StructuredResult } from "../providers/types";
 import { answerAsBrief, checkAnswer, checkGeneralText, type CheckEvent, QUOTE_CHECKS_AT_ONCE, UNFINISHED_CITATION_COPY } from "./check-answer";
 import { context } from "./test-support";
 
@@ -353,5 +353,120 @@ describe("an answer's check ends at its deadline (the 2026-12-08 stall)", () => 
     const mention = events[0] as Extract<CheckEvent, { type: "mention" }>;
     expect(mention.citation.badge).toBe("out_of_coverage");
     expect(mention.citation.checks.existence).toMatchObject({ reason: UNFINISHED_CITATION_COPY });
+  });
+});
+
+describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
+  /**
+   * The cite-check models, except the support reviewers find no support for a proposition that neither states
+   * the grantor rule nor quotes the opinion: a lead-in like "The two cases are" (what a bottom line naming its
+   * cases reads as).
+   */
+  function strictDeps() {
+    const deps = fixtureCheckDeps();
+    const base = deps.model;
+    const audits: string[] = [];
+    deps.model = {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding !== FIXED_ROLES.auditor && req.binding !== FIXED_ROLES.tiebreaker) return base.generate(req);
+        const proposition = /<proposition>([\s\S]*?)<\/proposition>/.exec(userText(req.user))?.[1] ?? "";
+        if (req.binding === FIXED_ROLES.auditor) audits.push(proposition);
+        if (/grantor|There were/.test(proposition)) return base.generate(req);
+        const data = { claimId: "x", verdict: "unsupported", supportingQuote: "", reason: "Fixture verdict: nothing is claimed." };
+        return Promise.resolve({ data: req.schema.parse(data), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false });
+      },
+    };
+    return { deps, audits };
+  }
+
+  // The production answer's shape: the bottom line names the cases, each reason's point opens with its case,
+  // and each reason's source is that case.
+  const NAMED: Answer = {
+    bottomLine: `The two cases are ${CLIFFORD}, which taxed the grantor, and ${FAKE}, which applied it.`,
+    why: [
+      { point: `${CLIFFORD} held that a grantor who keeps control of a short-term trust is taxed on its income.`, source: { kind: "case", citation: CLIFFORD, quote: CLIFFORD_QUOTE } },
+      { point: `${FAKE} applied the grantor rule to a ten-year trust.`, source: { kind: "case", citation: FAKE, quote: null } },
+    ],
+    missing: [],
+    nextStep: `Pull ${CLIFFORD} before relying on it.`,
+    notInRecord: false,
+  };
+
+  it("shows a case named in the text with its source's status, never Mismatch beside a Verified source", async () => {
+    const { deps } = strictDeps();
+    const { sources, mentions } = await run(NAMED, deps);
+    const card = sources.find((s) => s.item === "why" && s.index === 0)!.citation!;
+    expect(citationStatusWord(card)).toBe("Verified");
+    const named = mentions.filter((m) => m.citation.rawText.includes("309 U.S. 331") || m.text.includes("309 U.S. 331"));
+    expect(named.map((m) => [m.field, m.index])).toEqual([
+      ["bottomLine", null],
+      ["why", 0],
+      ["nextStep", null],
+    ]);
+    for (const m of named) {
+      expect(citationStatusWord(m.citation)).toBe("Verified");
+      expect(m.citation.checks).toEqual(card.checks);
+    }
+    const fake = mentions.filter((m) => m.text.includes("999 U.S. 999"));
+    expect(fake.length).toBeGreaterThan(0);
+    for (const m of fake) expect(citationStatusWord(m.citation)).toBe("Not found");
+  });
+
+  it("checks a case once per answer, however often it is named (the slow check)", async () => {
+    const { deps, audits } = strictDeps();
+    await run(NAMED, deps);
+    // Only the source's own proposition goes to the reviewers: never the bottom line's lead-in or the next step.
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toContain("There were");
+  });
+
+  it("gives a case named twice in the text, with no source of its own, one status", async () => {
+    const { deps, audits } = strictDeps();
+    const a: Answer = {
+      bottomLine: `A grantor who keeps control of a short-term trust is taxed on its income, as in ${CLIFFORD}.`,
+      why: [],
+      missing: [],
+      nextStep: `Pull ${CLIFFORD} before relying on it.`,
+      notInRecord: false,
+    };
+    const { mentions } = await run(a, deps);
+    expect(mentions).toHaveLength(2);
+    expect(mentions[1]!.citation.checks).toEqual(mentions[0]!.citation.checks);
+    expect(citationStatusWord(mentions[1]!.citation)).toBe(citationStatusWord(mentions[0]!.citation));
+    expect(audits).toHaveLength(1);
+  });
+
+  it("keeps a mention's own pin cite, with its case's other results", async () => {
+    const { deps } = strictDeps();
+    const pinned = CLIFFORD.replace("309 U.S. 331", "309 U.S. 331, 336");
+    const a: Answer = { ...NAMED, bottomLine: `See ${pinned}.`, nextStep: "n" };
+    const { sources, mentions } = await run(a, deps);
+    const card = sources.find((s) => s.item === "why" && s.index === 0)!.citation!;
+    const m = mentions.find((x) => x.field === "bottomLine")!;
+    expect(m.citation.checks.proposition_support).toEqual(card.checks.proposition_support);
+    expect(m.citation.checks.existence).toEqual(card.checks.existence);
+    expect(m.citation.checks.pin_cite?.reason).not.toBe(card.checks.pin_cite?.reason);
+  });
+});
+
+describe("one citation, one status in a general answer", () => {
+  it("checks a case named twice once, and shows both mentions with one status", async () => {
+    const deps = fixtureCheckDeps();
+    const text = `A grantor who keeps control of a short-term trust is taxed on its income, as in ${CLIFFORD}. The two cases on this are ${CLIFFORD} and later ones.`;
+    const audits: string[] = [];
+    const base = deps.model;
+    deps.model = {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding === FIXED_ROLES.auditor) audits.push(userText(req.user));
+        return base.generate(req);
+      },
+    };
+    const events: CheckEvent[] = [];
+    await checkGeneralText(text, extractCases(text), deps, (e) => events.push(e));
+    const mentions = events as Extract<CheckEvent, { type: "mention" }>[];
+    expect(mentions).toHaveLength(2);
+    expect(mentions[1]!.citation.checks).toEqual(mentions[0]!.citation.checks);
+    expect(mentions[1]!.citation.badge).toBe(mentions[0]!.citation.badge);
+    expect(audits).toHaveLength(1);
   });
 });

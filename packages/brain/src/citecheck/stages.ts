@@ -59,6 +59,12 @@ export interface CiteCheckDeps {
    * `RunStoppedError` (a call already in flight finishes). Absent: never stopped.
    */
   stopped?: () => boolean | Promise<boolean>;
+  /**
+   * Which found case citations `runCiteCheck` checks (absent: every one). One left out is found (its
+   * `citation_found` is emitted) but never looked at again: no checks, no badge, no source or model call. Its
+   * caller shows it another way: an answer's check gives a second mention of a case its first's result.
+   */
+  shouldCheck?: (citation: FoundCitation) => boolean;
 }
 
 /**
