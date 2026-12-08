@@ -99,9 +99,9 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
  * One document quotation against the conversation's documents: "exact" as soon as one document holds it
  * word for word, "exact_with_alterations" when one holds it allowing for the quote's own brackets or
  * ellipses, else "mismatch" when one holds something close, else "not_found". Null when the verify service
- * couldn't be asked: never reported as checked.
+ * couldn't be asked, or the check was stopped: never reported as checked. Never throws.
  */
-async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient): Promise<QuoteResult | null> {
+async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient, signal?: AbortSignal): Promise<QuoteResult | null> {
   const texts = ctx.documents.flatMap((d) => (d.text === null ? [] : [{ text: d.text }]));
   if (texts.length === 0) return "not_found";
   const q = squash(quote);
@@ -109,6 +109,7 @@ async function checkQuote(quote: string, ctx: ConversationContext, verify: Verif
   let best: QuoteResult = "not_found";
   try {
     for (const d of docs) {
+      if (signal?.aborted) return null;
       const r = await verify.matchQuote(quote, null, d.text);
       if (r.status === "exact") return "exact";
       if (r.status === "exact_with_alterations") best = "exact_with_alterations";
@@ -190,6 +191,12 @@ export async function checkAnswer(
   signal?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
+  // Every document quotation is checked at once, alongside the cases (each its own verify request); each is
+  // still emitted in answer order below.
+  const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
+  for (const { item, index, source } of items(a)) {
+    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, checkQuote(source.quote, ctx, deps.verify, signal));
+  }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
   let byId = new Map<string, CitationView>();
@@ -226,7 +233,7 @@ export async function checkAnswer(
       const citation = raw ? viewOf(raw) : uncheckedView(`unread-${item}-${index}`, source.citation);
       emit({ type: "source", item, index, citation, quote: null });
     } else if (source.kind === "document") {
-      const quote = await checkQuote(source.quote, ctx, deps.verify);
+      const quote = await quoteChecks.get(`${item}:${index}`)!;
       if (signal?.aborted) return;
       emit({ type: "source", item, index, citation: null, quote });
     }

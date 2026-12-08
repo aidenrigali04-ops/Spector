@@ -199,18 +199,63 @@ describe("converse", () => {
       return match(quote, pages, text);
     };
     const ctx = context({ documents: [{ name: "lease.pdf", text: LEASE_TWO }] });
+    let atLeaving = -1;
     for await (const e of converse(turn("What are the terms?", {}, ctx), { model, check })) {
-      if (e.type === "source") break;
+      if (e.type === "source") {
+        atLeaving = quoteCalls;
+        break;
+      }
     }
     release();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    // The first quote was already being checked; the second is never asked.
-    expect(quoteCalls).toBe(1);
+    // Both quotes were asked at once (brain phase 2); nothing new is asked once the reader has left.
+    expect(atLeaving).toBe(2);
+    expect(quoteCalls).toBe(atLeaving);
   });
 
   it("keeps the help source for a question about Spector", async () => {
     const events = await collect(turn("What can Spector check?"));
     expect(fixedAnswer(events).why[0]!.source).toEqual({ kind: "help" });
+  });
+});
+
+describe("independent work overlaps (brain phase 2)", () => {
+  const MATTER_CTX = () => context({ matterId: "00000000-0000-4000-8000-000000000001", documents: [{ name: "lease.txt", text: LEASE }] });
+
+  it("the fact finder starts while the answer's checks are still running, and its proposals still come after final", async () => {
+    const fixture = new FixtureChatModel();
+    const check = fixtureCheckDeps();
+    let checking = false;
+    let factsStartedWhileChecking = false;
+    const matchQuote = check.verify.matchQuote.bind(check.verify);
+    check.verify.matchQuote = async (...args: Parameters<typeof matchQuote>) => {
+      checking = true;
+      await new Promise((r) => setTimeout(r, 40));
+      checking = false;
+      return matchQuote(...args);
+    };
+    const model: StructuredModel = {
+      generate: async (req) => {
+        if (userText(req.user).endsWith("Propose the facts.")) {
+          await new Promise((r) => setTimeout(r, 10));
+          factsStartedWhileChecking ||= checking;
+        }
+        return fixture.generate(req);
+      },
+    };
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn("When does the lease end?", {}, MATTER_CTX()), { model, check })) events.push(e);
+    expect(factsStartedWhileChecking).toBe(true);
+    expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final", "facts"]);
+  });
+
+  it("a fact finder failure started early is still dropped, never an error", async () => {
+    const fixture = new FixtureChatModel();
+    const model: StructuredModel = {
+      generate: (req) => (userText(req.user).endsWith("Propose the facts.") ? Promise.reject(new BrainError("down", "provider")) : fixture.generate(req)),
+    };
+    const events = await collect(turn("When does the lease end?", {}, MATTER_CTX()), model);
+    expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final"]);
   });
 });
 

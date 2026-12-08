@@ -222,7 +222,8 @@ async function newFacts(
  *   - else compose, `enforceGrounding`, `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
  *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
  *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
- *     event). The proposals are stored nowhere; a fact finder failure after `final` is dropped, not an error.
+ *     event). The fact finder runs alongside the checks; its proposals are stored nowhere, and a failure is
+ *     dropped, not an error.
  * Any failure yields `error` with `publicErrorMessage` (never a model name or a raw provider message) and ends
  * the turn. `start_check` also ends it: the caller starts a cite check. When `deps.signal` is aborted, or the
  * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
@@ -294,13 +295,16 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
 
     const composed = await composeAnswer(text, ctx, mode, model);
     const answer = scrubAnswer(normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer), profileForMode(mode));
+    // The fact finder needs only the question and the documents: it runs alongside the checks, and its proposals
+    // are shown after `final` as before. A failure is dropped, never an error.
+    const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;
     yield { type: "answer", messageId, answer };
     yield* streamChecks(answer, ctx, deps.check, signal);
     if (signal.aborted) return;
     yield { type: "final", messageId };
 
-    if (!ctx.matterId || ctx.documents.length === 0) return;
-    const proposals = await newFacts(text, ctx, model).catch(() => []);
+    if (!facts) return;
+    const proposals = await facts;
     if (signal.aborted || proposals.length === 0) return;
     yield { type: "facts", proposals };
   } catch (err) {
