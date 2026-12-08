@@ -103,6 +103,9 @@
   --z-drawer: 60;
   --z-modal: 65;
   --z-palette: 70;
+  /* Menus, popovers and selects: above every sheet, dialog and the palette, because they open from
+     whatever is on top. They share one layer, so one opened inside another lands on top by order. */
+  --z-float: 80;
   --z-toast: 100;
 }
 

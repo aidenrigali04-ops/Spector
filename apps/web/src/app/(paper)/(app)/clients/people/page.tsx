@@ -13,8 +13,11 @@ import {
   PeopleViewTabs,
 } from "@/components/crm/people-index";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
+import { SavedViews } from "@/components/crm/view-tabs";
 import { toSearchParams } from "@/lib/search-params";
+import { firmSegments } from "@/server/crm/filters";
 import { listPeople, peopleCount } from "@/server/crm/people";
+import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "People" };
@@ -49,14 +52,23 @@ async function PeopleTotal() {
 }
 
 async function PeopleIndex({ searchParams }: { searchParams: PageProps<"/clients/people">["searchParams"] }) {
-  const query = parsePersonQuery(toSearchParams(await searchParams));
+  const address = toSearchParams(await searchParams);
+  const [{ query, missing }, views, tabs, viewer, segments] = await Promise.all([
+    resolveView("person", address, parsePersonQuery),
+    viewsFor("person"),
+    tabsFor("person"),
+    getViewer(),
+    firmSegments("person"),
+  ]);
   return (
-    <IndexStateProvider query={query}>
-      <PeopleViewTabs />
-      <PeopleToolbar />
-      <Suspense fallback={<PeopleResultsSkeleton />}>
-        <PeopleResults query={query} />
-      </Suspense>
+    <IndexStateProvider query={query} noun={["person", "people"]}>
+      <SavedViews object="person" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
+        <PeopleViewTabs />
+        <PeopleToolbar segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
+        <Suspense fallback={<PeopleResultsSkeleton cols={query.cols} />}>
+          <PeopleResults query={query} />
+        </Suspense>
+      </SavedViews>
     </IndexStateProvider>
   );
 }

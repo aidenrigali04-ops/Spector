@@ -175,7 +175,7 @@ export function Select({
         <RadixSelect.Content
           position="popper"
           sideOffset={4}
-          className="z-[var(--z-palette)] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise"
+          className="z-[var(--z-float)] max-h-[var(--radix-select-content-available-height)] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise"
         >
           <RadixSelect.Viewport>
             {options.map((o) => (

@@ -31,7 +31,7 @@ test.describe("at a firm with 285 people, as Rachel Lee", () => {
 
     await expect(views(page).getByRole("link")).toHaveText(["All people", "Client contacts", "Individual clients", "Parties and counsel"]);
     await expect(views(page).getByRole("link", { name: "All people" })).toHaveAttribute("aria-current", "page");
-    await expect(table(page).getByRole("columnheader")).toHaveText(["", "Name", "Email", "Phone", "Client", "Roles", "Last activity", "Created"]);
+    await expect(table(page).getByRole("columnheader")).toHaveText(["", "Name", "Email", "Phone", "Client", "Roles", "Last activity", "Created", ""]);
     await expect(table(page).getByRole("columnheader", { name: /^Name/ })).toHaveAttribute("aria-sort", "ascending");
     await expect(range(page)).toHaveText("1–25 of 285");
     await expect(table(page).getByRole("row")).toHaveCount(26);

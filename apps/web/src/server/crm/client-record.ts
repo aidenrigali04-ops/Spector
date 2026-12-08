@@ -15,16 +15,6 @@ export type { TimelineItem, TimelineKind } from "./timeline";
  */
 
 export interface ClientDetail extends ClientRow {
-  domain: string | null;
-  industry: string | null;
-  source: string | null;
-  address: string | null;
-  /** A calendar date, "2021-03-15". */
-  clientSince: string | null;
-  /** Whether the client agreed to Spector reading their files; null when no one has asked. */
-  aiConsent: boolean | null;
-  originatingId: string | null;
-  originatingName: string | null;
   /** Set while a deleted client can still be restored: the record is read-only until it is. */
   deleted: DeletedState | null;
 }
@@ -97,7 +87,7 @@ export interface ClientRecord {
   following: boolean;
 }
 
-const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, domain, industry, source, address, client_since, ai_consent, originating_id, originating_name, deleted_at, deleted_by_name`;
+const DETAIL_COLUMNS = `${CLIENT_COLUMNS}, deleted_at, deleted_by_name`;
 
 const STATUS_ORDER: Record<MatterStatus, number> = { open: 0, intake: 1, closed: 2 };
 
@@ -181,14 +171,6 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   const matterNumber = (matterId: string | null) => (matterId ? (numberOf.get(matterId) ?? null) : null);
 
   const client = read.client as IndexRow & {
-    domain: string | null;
-    industry: string | null;
-    source: string | null;
-    address: string | null;
-    client_since: string | null;
-    ai_consent: boolean | null;
-    originating_id: string | null;
-    originating_name: string | null;
     deleted_at: string | null;
     deleted_by_name: string | null;
   };
@@ -196,14 +178,6 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
   return {
     client: {
       ...toClientRow(client),
-      domain: client.domain,
-      industry: client.industry,
-      source: client.source,
-      address: client.address,
-      clientSince: client.client_since,
-      aiConsent: client.ai_consent,
-      originatingId: client.originating_id,
-      originatingName: client.originating_name,
       deleted: client.deleted_at
         ? {
             at: client.deleted_at,

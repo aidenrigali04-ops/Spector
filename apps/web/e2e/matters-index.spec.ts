@@ -40,7 +40,7 @@ test.describe("at a firm with 235 matters, as Rachel Lee", () => {
 
     await expect(views(page).getByRole("link")).toHaveText(["All matters", "My matters", "Intake", /^Stalled/]);
     await expect(views(page).getByRole("link", { name: "All matters" })).toHaveAttribute("aria-current", "page");
-    await expect(table(page).getByRole("columnheader")).toHaveText(["", "Number", "Matter", "Client", "Stage", "Lead attorney", "Practice area", "Opened", "Last activity"]);
+    await expect(table(page).getByRole("columnheader")).toHaveText(["", "Number", "Matter", "Client", "Stage", "Lead attorney", "Practice area", "Opened", "Last activity", ""]);
     await expect(table(page).getByRole("columnheader", { name: /^Number/ })).toHaveAttribute("aria-sort", "ascending");
     await expect(range(page)).toHaveText("1–25 of 235");
     await expect(table(page).getByRole("row")).toHaveCount(26);

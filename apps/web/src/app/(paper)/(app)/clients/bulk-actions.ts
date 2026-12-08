@@ -1,0 +1,207 @@
+"use server";
+
+import { checkProperty, isBulkEditable, type EditableObject, type PropertyValue } from "@spector/core";
+import { z } from "zod";
+import { BULK_LIMIT, matchingRecords, peopleByKind } from "@/server/crm/bulk";
+import { call, tryAsViewer } from "@/server/sql";
+
+/*
+ * An index's bulk bar, as HubSpot's: assign, edit, delete and restore many records at once, each
+ * returning what its Undo needs. A selection is its ids. "All N" is the address the person was
+ * looking at, read again as the change runs, so it is exactly what the index shows. The page decides
+ * what to read again.
+ */
+
+/** Rows chosen on a page, or every row the address's view and filters match (`expected` of them, then). */
+export type BulkTarget = { ids: string[] } | { params: string; expected: number };
+
+/** What the changed records held, grouped by value: what Undo puts back. */
+export type BulkUndo = { before: PropertyValue; ids: string[] }[];
+
+/** Deleted records by kind: People's rows include individual clients, which are clients. */
+export type BulkDeleted = { ids: string[]; clients: string[] };
+
+export type BulkUpdateResult =
+  | {
+      ok: true;
+      /** Records that changed, and records that already held the value. */
+      changed: number;
+      unchanged: number;
+      /** Individual clients among People's rows: they aren't people, and keep their values. */
+      skipped: number;
+      undo: BulkUndo;
+    }
+  | { ok: false; message: string };
+export type BulkDeleteResult =
+  | { ok: true; deleted: BulkDeleted; refused: { id: string; name: string; reason: "has_matters" | "is_party" }[] }
+  | { ok: false; message: string };
+/** Undone or restored: how many came back, and how many didn't (someone changed them since, or 90 days passed). */
+export type BulkUndone = { ok: true; count: number; skipped: number } | { ok: false; message: string };
+
+const Kind = z.enum(["client", "person", "matter"]);
+const Ids = z.array(z.uuid()).max(BULK_LIMIT);
+const Target = z.union([
+  z.object({ ids: Ids.min(1) }),
+  z.object({ params: z.string().max(8_000), expected: z.number().int().min(0) }),
+]);
+
+const NOUNS: Record<EditableObject, [one: string, many: string]> = {
+  client: ["client", "clients"],
+  person: ["person", "people"],
+  matter: ["matter", "matters"],
+};
+const many = (object: EditableObject) => NOUNS[object][1];
+
+/** Database refusals that mean the value itself is wrong, not that saving failed. */
+const BAD_VALUE = new Set(["22P02", "22007", "22008", "22023", "23502", "23514"]);
+
+type Resolved = { ok: true; ids: string[]; clients: string[] } | { ok: false; message: string };
+
+/** The records a target means now. */
+async function resolve(object: EditableObject, target: z.infer<typeof Target>): Promise<Resolved> {
+  if ("ids" in target) return object === "person" ? { ok: true, ...(await peopleByKind(target.ids)) } : { ok: true, ids: target.ids, clients: [] };
+  const found = await matchingRecords(object, target.params);
+  if (found.ok) return found;
+  return {
+    ok: false,
+    message:
+      found.reason === "view_missing"
+        ? `That view was deleted. Select the ${many(object)} again.`
+        : found.reason === "segment_missing"
+          ? "A segment in these filters was deleted, so nothing was changed."
+          : `Bulk changes work on up to ${BULK_LIMIT.toLocaleString("en-US")} ${many(object)} at a time. Narrow the filters and try again.`,
+  };
+}
+
+/** Sets one property on every record of the target the person can change. */
+export async function bulkUpdate(input: { object: EditableObject; target: BulkTarget; property: string; value: PropertyValue }): Promise<BulkUpdateResult> {
+  const object = Kind.safeParse(input.object);
+  const target = Target.safeParse(input.target);
+  if (!object.success || !target.success || !isBulkEditable(input.object, input.property)) {
+    return { ok: false, message: "That can't be changed in bulk." };
+  }
+  const checked = checkProperty(object.data, input.property, input.value);
+  if (!checked.ok) return { ok: false, message: checked.message };
+
+  try {
+    const records = await resolve(object.data, target.data);
+    if (!records.ok) return records;
+    const skipped = records.clients.length;
+    if (!records.ids.length) return { ok: true, changed: 0, unchanged: 0, skipped, undo: [] };
+
+    const { data: answer, error } = await tryAsViewer((q) =>
+      call<{ changed: { id: string; before: PropertyValue }[]; unchanged: number }>(q, "public.bulk_update($1, $2::uuid[], $3, $4::jsonb)", [
+        object.data,
+        records.ids,
+        input.property,
+        JSON.stringify(checked.value),
+      ]),
+    );
+    if (error) {
+      if (error.code === "23503") return { ok: false, message: "Choose someone in your firm." };
+      if (error.code && BAD_VALUE.has(error.code)) return { ok: false, message: "That value can't be saved. Check it and try again." };
+      throw new Error(error.message);
+    }
+    const groups = new Map<string, { before: PropertyValue; ids: string[] }>();
+    for (const { id, before } of answer.changed) {
+      const key = JSON.stringify(before);
+      const group = groups.get(key) ?? { before, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
+    return { ok: true, changed: answer.changed.length, unchanged: answer.unchanged, skipped, undo: [...groups.values()] };
+  } catch (error) {
+    console.error("[spector] Could not change records in bulk", error);
+    return { ok: false, message: "Couldn't change them. Try again." };
+  }
+}
+
+/**
+ * Undo for bulkUpdate: each record gets back what it held, unless someone has changed it since. The
+ * value is checked as bulkUpdate checked it, so it's what was saved (roles in their one order, text
+ * trimmed): a record still holding it is one nobody has changed.
+ */
+export async function bulkRevert(input: { object: EditableObject; property: string; value: PropertyValue; undo: BulkUndo }): Promise<BulkUndone> {
+  const object = Kind.safeParse(input.object);
+  const undo = z.array(z.object({ before: z.json(), ids: Ids })).safeParse(input.undo);
+  if (!object.success || !undo.success || !isBulkEditable(input.object, input.property)) return { ok: false, message: "That can't be undone." };
+  const saved = checkProperty(object.data, input.property, input.value);
+  if (!saved.ok) return { ok: false, message: "That can't be undone." };
+  const changes = undo.data.flatMap(({ before, ids }) => ids.map((id) => ({ id, before })));
+  if (changes.length > BULK_LIMIT) return { ok: false, message: "That can't be undone." };
+
+  const { data: answer, error } = await tryAsViewer((q) =>
+    call<{ reverted: number; skipped: number }>(q, "public.bulk_revert($1, $2, $3::jsonb, $4::jsonb)", [
+      object.data,
+      input.property,
+      JSON.stringify(saved.value),
+      JSON.stringify(changes),
+    ]),
+  );
+  if (error) {
+    console.error("[spector] Could not undo a bulk change", error);
+    return { ok: false, message: "Couldn't undo. Try again." };
+  }
+  return { ok: true, count: answer.reverted, skipped: answer.skipped };
+}
+
+/**
+ * Deletes the target's records, except what the firm keeps for conflict checks: a client that has had
+ * a matter, and anyone who is a party on one. Those come back named, with the reason. Everything
+ * the person selected must still be what matches: if the list grew or shrank, nothing is deleted.
+ */
+export async function bulkDelete(input: { object: EditableObject; target: BulkTarget }): Promise<BulkDeleteResult> {
+  const object = Kind.safeParse(input.object);
+  const target = Target.safeParse(input.target);
+  if (!object.success || !target.success) return { ok: false, message: "Those can't be deleted." };
+
+  try {
+    const records = await resolve(object.data, target.data);
+    if (!records.ok) return records;
+    const found = records.ids.length + records.clients.length;
+    if ("expected" in target.data && found !== target.data.expected) {
+      return { ok: false, message: `The list changed since you selected it: ${found.toLocaleString("en-US")} match now. Select them again.` };
+    }
+
+    type Answer = { deleted: string[]; refused: { id: string; name: string; reason: "has_matters" | "is_party" }[] };
+    // People's rows and their individual clients go in one transaction: all of them, or none.
+    const { data, error } = await tryAsViewer(async (q) => {
+      const run = async (kind: EditableObject, ids: string[]): Promise<Answer> =>
+        ids.length ? call<Answer>(q, "public.bulk_delete($1, $2::uuid[])", [kind, ids]) : { deleted: [], refused: [] };
+      return { own: await run(object.data, records.ids), clients: await run("client", records.clients) };
+    });
+    if (error) throw new Error(error.message);
+    const { own, clients } = data;
+    return { ok: true, deleted: { ids: own.deleted, clients: clients.deleted }, refused: [...own.refused, ...clients.refused] };
+  } catch (error) {
+    console.error("[spector] Could not delete records in bulk", error);
+    return { ok: false, message: "Couldn't delete them. Try again." };
+  }
+}
+
+/** Undo for bulkDelete, and Restore for many: brings back what can still come back. */
+export async function bulkRestore(input: { object: EditableObject; deleted: BulkDeleted }): Promise<BulkUndone> {
+  const object = Kind.safeParse(input.object);
+  const deleted = z.object({ ids: Ids, clients: Ids }).safeParse(input.deleted);
+  if (!object.success || !deleted.success) return { ok: false, message: "Those can't be restored." };
+
+  const { data, error } = await tryAsViewer(async (q) => {
+    let count = 0;
+    let skipped = 0;
+    for (const [kind, ids] of [
+      [object.data, deleted.data.ids],
+      ["client", deleted.data.clients],
+    ] as const) {
+      if (!ids.length) continue;
+      const answer = await call<{ restored: string[]; refused: unknown[] }>(q, "public.bulk_restore($1, $2::uuid[])", [kind, ids]);
+      count += answer.restored.length;
+      skipped += answer.refused.length;
+    }
+    return { count, skipped };
+  });
+  if (error) {
+    console.error("[spector] Could not restore records in bulk", error);
+    return { ok: false, message: "Couldn't restore them. Try again." };
+  }
+  return { ok: true, ...data };
+}
