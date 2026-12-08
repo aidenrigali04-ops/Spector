@@ -12,10 +12,11 @@
 -- 3. Nothing new is filed under a deleted client or on a deleted matter, and another firm's matter is
 --    refused by name. What's already filed there stays readable and can be moved away.
 -- 4. A member can't put a colleague's name, or another time, on a change or a removal: who and when are
---    the database's to say.
+--    the database's to say. A document's owner is one of the firm's people, and no member changes it.
 -- 5. Removing is soft: a removed document keeps its row and comes back for 30 days. Removing, restoring
---    and moving are audited, and each line carries the document's matter and client, so the log sits
---    behind the same wall. No function a member calls writes the log; the triggers do.
+--    and moving are audited, and each line carries a matter and client, so the log sits behind the same
+--    wall. A move writes two lines, where it was and where it went, each naming only its own place. No
+--    function a member calls writes the log; the triggers do.
 -- 6. A save names the revision it read: if someone saved since, nothing is written, and the refusal
 --    says who, when and with which attempt, so an editor whose answer was lost can tell its own save.
 -- 7. Titles sort as people read them: case and accents aside, numbers by their value.
@@ -70,7 +71,7 @@ begin
     end if;
   end loop;
 
-  -- The paper in inches, as @spector/core's PAPER_SIZES has it.
+  -- The paper in inches, as @spector/core/docs' PAPER_SIZES has it.
   case s ->> 'size'
     when 'letter' then w := 8.5; h := 11;
     when 'legal' then w := 8.5; h := 14;
@@ -91,7 +92,8 @@ revoke all on function private.doc_page_setup_ok(jsonb) from public;
 grant execute on function private.doc_page_setup_ok(jsonb) to authenticated, service_role;
 
 -- ───────────────────────────── templates ─────────────────────────────
--- Spector's starters have no firm (workspace_id is null) and every signed-in member reads them. A
+-- Spector's starters have no firm (workspace_id is null) and every signed-in member reads them. Each has
+-- a fixed id (below), which a later migration that changes one names, and no two share a name. A
 -- template carries its plain text, which document_create copies in the same write.
 create table public.document_templates (
   id uuid primary key default gen_random_uuid(),
@@ -104,6 +106,7 @@ create table public.document_templates (
   check ((source = 'spector') = (workspace_id is null))
 );
 create index document_templates_workspace_idx on public.document_templates (workspace_id);
+create unique index document_templates_starter_name_idx on public.document_templates (name) where workspace_id is null;
 
 alter table public.document_templates enable row level security;
 revoke all on public.document_templates from anon;
@@ -247,6 +250,10 @@ begin
   if me is not null and new.created_at is distinct from old.created_at then
     raise exception 'When a document was made can''t be changed.' using errcode = '42501';
   end if;
+  -- Until handing a document over is a feature of its own, nobody signed in changes who owns it.
+  if me is not null and new.owner_id is distinct from old.owner_id then
+    raise exception 'Who owns a document can''t be changed.' using errcode = '42501';
+  end if;
   if (to_jsonb(new) - quiet) is distinct from (to_jsonb(old) - quiet) then
     new.updated_at := now();
     new.updated_by := coalesce(me, new.updated_by);
@@ -267,6 +274,10 @@ create trigger documents_keep_attribution before update on public.documents
   for each row execute function private.keep_attribution();
 create trigger documents_stamp_deletion before update of deleted_at, deleted_by on public.documents
   for each row execute function private.stamp_deletion();
+-- Its owner is one of the firm's people, as a matter's lead is (20261210000000): "zz_" so it runs after every
+-- other BEFORE trigger, and it fails as the foreign key it stands beside would.
+create trigger zz_documents_owner_id_fkey before insert or update of owner_id, workspace_id on public.documents
+  for each row execute function private.require_firm_member('owner_id', 'documents_owner_id_fkey');
 
 -- A removed document comes back for 30 days (clients and matters keep 90). The server (no signed-in user)
 -- may restore any.
@@ -284,14 +295,15 @@ revoke all on function private.doc_check_restore() from public, anon, authentica
 create trigger documents_check_restore before update of deleted_at on public.documents
   for each row execute function private.doc_check_restore();
 
--- The audit log: removed, restored and moved, each behind the document's wall. A move is logged where the
--- document went or, taken off its matter, behind the matter it left (as an email's filing is).
+-- The audit log: removed, restored and moved, each behind the document's wall. A move is two lines, as a
+-- check's filing is: one behind where the document was, naming that place, and one behind where it went,
+-- naming that one. Neither names the other place, so no line shows a reader a client or matter they can't
+-- read: someone walled off from a client reads that a document left their matter, never where it went.
 create or replace function private.audit_document()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
-  place text;
-  on_matter uuid := coalesce(new.matter_id, old.matter_id);
-  on_client uuid := case when new.matter_id is null and old.matter_id is not null then old.client_id else new.client_id end;
+  was text;
+  went text;
 begin
   if old.deleted_at is null and new.deleted_at is not null then
     perform private.audit(new.workspace_id, 'document.deleted', format('Removed the document %s', new.title),
@@ -304,18 +316,27 @@ begin
   end if;
 
   if new.client_id is distinct from old.client_id or new.matter_id is distinct from old.matter_id then
-    if new.matter_id is not null then
-      select m.number || ' · ' || m.name into place from public.matters m where m.id = new.matter_id;
+    if old.matter_id is not null then
+      select m.number || ' · ' || m.name into was from public.matters m where m.id = old.matter_id;
     else
-      select c.name into place from public.clients c where c.id = new.client_id;
+      select c.name into was from public.clients c where c.id = old.client_id;
     end if;
-    perform private.audit(new.workspace_id, 'document.moved', format('Moved the document %s to %s', new.title, place),
+    if new.matter_id is not null then
+      select m.number || ' · ' || m.name into went from public.matters m where m.id = new.matter_id;
+    else
+      select c.name into went from public.clients c where c.id = new.client_id;
+    end if;
+    -- Its readers knew the document by its old title.
+    perform private.audit(new.workspace_id, 'document.moved', format('Moved the document %s from %s', old.title, was),
       'document', new.id::text,
-      jsonb_build_object(
-        'from', jsonb_build_object('client_id', old.client_id, 'matter_id', old.matter_id),
-        'to', jsonb_build_object('client_id', new.client_id, 'matter_id', new.matter_id)),
+      jsonb_build_object('from', jsonb_build_object('client_id', old.client_id, 'matter_id', old.matter_id)),
       new.updated_by,
-      p_matter => on_matter, p_client => on_client);
+      p_matter => old.matter_id, p_client => old.client_id);
+    perform private.audit(new.workspace_id, 'document.moved', format('Moved the document %s to %s', new.title, went),
+      'document', new.id::text,
+      jsonb_build_object('to', jsonb_build_object('client_id', new.client_id, 'matter_id', new.matter_id)),
+      new.updated_by,
+      p_matter => new.matter_id, p_client => new.client_id);
   end if;
   return null;
 end;
@@ -591,11 +612,11 @@ grant execute on function public.document_star(uuid, boolean) to anon, authentic
 grant execute on function public.document_page_setup(uuid, jsonb) to anon, authenticated, service_role;
 
 -- ───────────────────────────── the starters ─────────────────────────────
--- Spector's five, with their text. The content is Docs' STARTER_TEMPLATES (packages/db/seed/docs.ts) and
--- body_text is bodyText of it (packages/core/src/docs/text.ts: one line per block), which search reads and
--- documents copy. Change them together.
-insert into public.document_templates (name, source, content, body_text) values
-('Mutual NDA', 'spector',
+-- Spector's five, with their ids and text. The ids and content are Docs' STARTER_TEMPLATES
+-- (packages/db/seed/docs.ts) and body_text is bodyText of it (packages/core/src/docs/text.ts: one line per
+-- block), which search reads and documents copy. Change them together; a later change names a starter by id.
+insert into public.document_templates (id, name, source, content, body_text) values
+('d0c57a27-0000-4000-8000-000000000001', 'Mutual NDA', 'spector',
 $doc${"type":"doc","content":[
 {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Mutual NDA"}]},
 {"type":"paragraph","content":[{"type":"text","text":"This Mutual Non-Disclosure Agreement (the \"Agreement\") is entered into as of [Date] between [Client name] and [Other party] (each a \"Party\"), in connection with a possible commercial relationship between them concerning [Matter]."}]},
@@ -647,7 +668,7 @@ Signed by the Parties' authorized representatives as of the date above.
 [Firm name]
 [attorney email]
 (212) 555-0100$text$),
-('Engagement letter', 'spector',
+('d0c57a27-0000-4000-8000-000000000002', 'Engagement letter', 'spector',
 $doc${"type":"doc","content":[
 {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Engagement letter"}]},
 {"type":"paragraph","content":[{"type":"text","text":"Dear [Client name]:"}]},
@@ -694,7 +715,7 @@ By ____________________  Date ____________________
 [Firm name]
 [attorney email]
 (212) 555-0100$text$),
-('Demand letter', 'spector',
+('d0c57a27-0000-4000-8000-000000000003', 'Demand letter', 'spector',
 $doc${"type":"doc","content":[
 {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Demand letter"}]},
 {"type":"paragraph","content":[{"type":"text","text":"[Date]"}]},
@@ -742,7 +763,7 @@ Very truly yours,
 [Firm name]
 [attorney email]
 (212) 555-0100$text$),
-('Motion to dismiss', 'spector',
+('d0c57a27-0000-4000-8000-000000000004', 'Motion to dismiss', 'spector',
 $doc${"type":"doc","content":[
 {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Motion to dismiss"}]},
 {"type":"paragraph","content":[{"type":"text","text":"SUPREME COURT OF THE STATE OF NEW YORK, COUNTY OF NEW YORK"}]},
@@ -788,7 +809,7 @@ Respectfully submitted,
 [Firm name]
 [attorney email]
 (212) 555-0100$text$),
-('Lease amendment', 'spector',
+('d0c57a27-0000-4000-8000-000000000005', 'Lease amendment', 'spector',
 $doc${"type":"doc","content":[
 {"type":"heading","attrs":{"level":1},"content":[{"type":"text","text":"Lease amendment"}]},
 {"type":"paragraph","content":[{"type":"text","text":"FIRST AMENDMENT TO LEASE"}]},

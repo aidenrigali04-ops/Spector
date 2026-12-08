@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
-import { bodyText, recentGroup, type RecentGroup } from "@spector/core";
+import { bodyText, recentGroup, type RecentGroup } from "@spector/core/docs";
 import { describe, expect, it } from "vitest";
 import { generateDocs, HAND_MATTERS, STARTER_TEMPLATES, type SeedDoc } from "../seed/docs";
 import { generateFirm, SEED_NOW, type SyntheticFirm } from "../seed/generate";
@@ -135,19 +135,32 @@ describe("the firm's documents", () => {
       expect(words(t), t.name).toBeGreaterThanOrEqual(200);
       expect(words(t), t.name).toBeLessThanOrEqual(2000);
     }
+    // A fixed id each, the same in the migration.
+    const ids = STARTER_TEMPLATES.map((t) => t.id);
+    expect(new Set(ids).size).toBe(5);
+    for (const id of ids)
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   });
 
-  it("matches the starters the documents migration inserted, text and content", async () => {
+  it("matches the starters the documents migration inserted: ids, names, text and content", async () => {
     // Always on PGlite: a real Postgres has its migration rows truncated before each file runs.
     const pg = await PGlite.create({ extensions: { vector } });
     try {
       await applyMigrations(pg, MIGRATIONS_DIR);
-      const rows = await pg.query<{ name: string; content: unknown; body_text: string }>(
-        "select name, content, body_text from public.document_templates where source = 'spector' order by name",
+      const rows = await pg.query<{
+        id: string;
+        name: string;
+        content: unknown;
+        body_text: string;
+      }>(
+        "select id, name, content, body_text from public.document_templates where source = 'spector' order by id",
       );
-      expect(rows.rows.map((r) => r.name)).toEqual(STARTER_TEMPLATES.map((t) => t.name).sort());
+      // Each starter keeps its id, so a later migration that changes one names it by id.
+      expect(rows.rows.map((r) => [r.id, r.name])).toEqual(
+        STARTER_TEMPLATES.map((t) => [t.id, t.name]).sort(([a], [b]) => a!.localeCompare(b!)),
+      );
       for (const row of rows.rows) {
-        const starter = STARTER_TEMPLATES.find((t) => t.name === row.name)!;
+        const starter = STARTER_TEMPLATES.find((t) => t.id === row.id)!;
         expect(row.content, row.name).toEqual(JSON.parse(JSON.stringify(starter.content)));
         expect(row.body_text, row.name).toBe(bodyText(starter.content));
       }

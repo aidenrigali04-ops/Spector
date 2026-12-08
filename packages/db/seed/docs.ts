@@ -2,13 +2,15 @@
  * The firm's documents, as data: 36 of them for Hale & Ortiz LLP on its matters, and the full text of
  * the five starter templates. Pure, like generate.ts: `generateDocs(firm, now)` counts every time
  * back from `now` (the moment the seed runs, or a fixed moment in tests), so Rachel's Docs home always has
- * something under Today, Yesterday, Previous 7 days, Previous 30 days and Earlier. seed-docs.ts writes it.
+ * something under Today, Yesterday, Previous 7 days, Previous 30 days and Earlier. The Hale & Ortiz
+ * writer (R6) will write it; the starters' text ships in the documents migration.
  *
  * Each document is composed from a pool of clauses for its type (an NDA, an opposition brief, a lease
  * amendment...) with the matter's own client and names filled in. Everything here is made up: every
  * email address is on a reserved `.example` domain and every phone number is in 555-0100 to 555-0199.
  */
-import { bold, doc, heading, numbered, para, startOfDayBefore, type DocJSON } from "@spector/core";
+import { startOfDayBefore } from "@spector/core";
+import { bold, doc, heading, numbered, para, type DocJSON } from "@spector/core/docs";
 import type { MemberKey, SyntheticFirm } from "./generate";
 
 const TZ = "America/New_York";
@@ -39,7 +41,10 @@ export interface SeedDoc {
   removedBy: MemberKey | null;
 }
 
-/** The hand-made matters in seed.ts, which the generated firm doesn't carry, by number. */
+/**
+ * Matters the Hale & Ortiz writer must create (R6), by number: hand-made ones the generated firm doesn't
+ * carry, which some of these documents are filed on.
+ */
 export const HAND_MATTERS: Record<string, { client: string; name: string }> = {
   "1001.009": { client: "Acme Corp", name: "Office lease renewal" },
   "1001.014": { client: "Acme Corp", name: "Vendor NDA" },
@@ -668,15 +673,16 @@ const BLANKS: Ctx = {
   days: "[Number of]",
   term: "[Term]",
 };
-const STARTERS: [string, KindName][] = [
-  ["Mutual NDA", "nda"],
-  ["Engagement letter", "engagement"],
-  ["Demand letter", "demand"],
-  ["Motion to dismiss", "dismiss"],
-  ["Lease amendment", "lease"],
+/** Each starter's id is fixed: the documents migration inserts it, and a later one changes it by id. */
+const STARTERS: [string, string, KindName][] = [
+  ["d0c57a27-0000-4000-8000-000000000001", "Mutual NDA", "nda"],
+  ["d0c57a27-0000-4000-8000-000000000002", "Engagement letter", "engagement"],
+  ["d0c57a27-0000-4000-8000-000000000003", "Demand letter", "demand"],
+  ["d0c57a27-0000-4000-8000-000000000004", "Motion to dismiss", "dismiss"],
+  ["d0c57a27-0000-4000-8000-000000000005", "Lease amendment", "lease"],
 ];
-export const STARTER_TEMPLATES: { name: string; content: DocJSON }[] = STARTERS.map(
-  ([name, kind]) => ({ name, content: compose(KINDS[kind], BLANKS, name, null) }),
+export const STARTER_TEMPLATES: { id: string; name: string; content: DocJSON }[] = STARTERS.map(
+  ([id, name, kind]) => ({ id, name, content: compose(KINDS[kind], BLANKS, name, null) }),
 );
 
 // ───────────────────────────── the plan ─────────────────────────────

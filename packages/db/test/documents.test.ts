@@ -389,6 +389,9 @@ describe("documents", () => {
     );
     await asUser(db, PRIYA, async (tx) => {
       await tx.query("select public.document_restore($1)", [d]);
+      expect(await one("select deleted_at from public.documents where id = $1", [d], tx)).toEqual({
+        deleted_at: null,
+      });
     });
     await db.query(
       "update public.documents set deleted_at = now() - interval '31 days', deleted_by = $2 where id = $1",
@@ -425,7 +428,6 @@ describe("documents", () => {
       await tx.query("select public.document_remove($1)", [d]);
       await tx.query("select public.document_restore($1)", [d]);
       await tx.query("select public.document_move($1, null, $2)", [d, bluefinMatter]);
-      // Taken off its matter: the line stays behind the matter it was on, with that matter's client.
       await tx.query("select public.document_move($1, $2, null)", [d, acme]);
       const lines = await tx.query<{
         action: string;
@@ -438,8 +440,12 @@ describe("documents", () => {
       expect(lines.rows).toEqual([
         { action: "document.deleted", matter_id: acmeMatter, client_id: acme },
         { action: "document.restored", matter_id: acmeMatter, client_id: acme },
+        // A move is two lines: one behind where the document was, one behind where it went.
+        { action: "document.moved", matter_id: acmeMatter, client_id: acme },
         { action: "document.moved", matter_id: bluefinMatter, client_id: bluefin },
+        // Taken off its matter: it left the matter, and went to the client alone.
         { action: "document.moved", matter_id: bluefinMatter, client_id: bluefin },
+        { action: "document.moved", matter_id: null, client_id: acme },
       ]);
       // On a client alone, the line carries the client.
       const e = await create(tx, { client: acme, title: "On the client" });
@@ -496,11 +502,14 @@ describe("documents", () => {
     // No count is shared between firms: there's nothing global to read.
     const global = await rejects(db.query("select use_count from public.document_templates"));
     expect(global.code).toBe("42703");
-    await db.query(
-      "update public.document_templates set body_text = 'Mutual Non-Disclosure Agreement between José and the firm' where id = $1",
-      [starter.id],
-    );
     await asUser(db, PRIYA, async (tx) => {
+      // The starter's text rewritten, as the server would, for this transaction only.
+      await tx.exec("reset role");
+      await tx.query(
+        "update public.document_templates set body_text = 'Mutual Non-Disclosure Agreement between José and the firm' where id = $1",
+        [starter.id],
+      );
+      await tx.exec("set local role authenticated");
       // Named by the template when no title is given; its text comes with it, in the same write.
       const d = await create(tx, { template: starter.id, title: null });
       const row = await one<{
@@ -536,25 +545,84 @@ describe("documents", () => {
       await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [OUTSIDER]);
       expect((await tx.query("select 1 from public.document_template_uses")).rows).toHaveLength(0);
     });
+    // The starter is as it was: the rewrite went with the transaction.
+    const after = await one<{ body_text: string }>(
+      "select body_text from public.document_templates where id = $1",
+      [starter.id],
+    );
+    expect(after.body_text).not.toContain("José");
   });
 
-  it("moving a document is audited, with where it was and where it went", async () => {
+  it("a starter is one of a kind by its name, while a firm may name its own template the same", async () => {
+    const twin = await rejects(
+      db.query(
+        "insert into public.document_templates (name, source, content) values ('Mutual NDA', 'spector', $1)",
+        [JSON.stringify(EMPTY_DOC)],
+      ),
+    );
+    expect(twin.code).toBe("23505");
+    await asUser(db, RACHEL, async (tx) => {
+      await tx.exec("reset role");
+      await tx.query(
+        "insert into public.document_templates (workspace_id, name, source, content) values ($1, 'Mutual NDA', 'firm', $2)",
+        [firm, JSON.stringify(EMPTY_DOC)],
+      );
+      await tx.exec("set local role authenticated");
+      expect(
+        (
+          await tx.query<{ source: string }>(
+            "select source from public.document_templates where name = 'Mutual NDA' order by source",
+          )
+        ).rows,
+      ).toEqual([{ source: "firm" }, { source: "spector" }]);
+    });
+  });
+
+  it("who owns a document isn't a member's to change, and is always one of the firm's people", async () => {
+    const d = await seedDoc("Owned");
+    const handTo = (tx: TestTx, to: string) =>
+      rejects(tx.query("update public.documents set owner_id = $2 where id = $1", [d, to]));
+    // Not to a colleague, not to someone outside the firm, and not to oneself.
+    for (const to of [PRIYA, OUTSIDER]) {
+      await asUser(db, RACHEL, async (tx) => expect((await handTo(tx, to)).code).toBe("42501"));
+    }
+    await asUser(db, PRIYA, async (tx) => expect((await handTo(tx, PRIYA)).code).toBe("42501"));
+    // The server may hand it to a colleague (a transfer, later), never to someone outside the firm, and
+    // nothing is made in an outsider's name.
+    expect((await handTo(db, OUTSIDER)).code).toBe("23503");
+    const made = await rejects(
+      db.query(
+        "insert into public.documents (workspace_id, client_id, title, owner_id, created_by) values ($1, $2, 'Theirs', $3, $4)",
+        [firm, acme, OUTSIDER, RACHEL],
+      ),
+    );
+    expect(made.code).toBe("23503");
+    await db.query("update public.documents set owner_id = $2 where id = $1", [d, PRIYA]);
+    expect(await one("select owner_id from public.documents where id = $1", [d])).toEqual({
+      owner_id: PRIYA,
+    });
+  });
+
+  it("moving a document is audited where it was and where it went, each line naming only its own place", async () => {
     await asUser(db, RACHEL, async (tx) => {
       const d = await create(tx, { client: acme, title: "Filed wrong" });
       await tx.query("select public.document_move($1, null, $2)", [d, bluefinMatter]);
       const moved = await tx.query<{ summary: string; detail: unknown; actor_id: string }>(
-        "select summary, detail, actor_id from public.audit_events where target_id = $1 and action = 'document.moved'",
+        "select summary, detail, actor_id from public.audit_events where target_id = $1 and action = 'document.moved' order by id",
         [d],
       );
-      expect(moved.rows).toHaveLength(1);
-      expect(moved.rows[0]).toEqual({
-        summary: "Moved the document Filed wrong to 2002.001 · Supply agreement",
-        actor_id: RACHEL,
-        detail: {
-          from: { client_id: acme, matter_id: null },
-          to: { client_id: bluefin, matter_id: bluefinMatter },
+      expect(moved.rows).toEqual([
+        {
+          summary: "Moved the document Filed wrong from Acme Corp",
+          actor_id: RACHEL,
+          detail: { from: { client_id: acme, matter_id: null } },
         },
-      });
+        {
+          summary: "Moved the document Filed wrong to 2002.001 · Supply agreement",
+          actor_id: RACHEL,
+          detail: { to: { client_id: bluefin, matter_id: bluefinMatter } },
+        },
+      ]);
       // Renaming or saving isn't a move.
       await tx.query("select public.document_rename($1, 'Filed right')", [d]);
       await tx.query("select public.document_save($1, 0, $2, 'text')", [
@@ -568,7 +636,7 @@ describe("documents", () => {
             [d],
           )
         ).rows,
-      ).toHaveLength(1);
+      ).toHaveLength(2);
     });
   });
 
