@@ -125,6 +125,19 @@ describe("ChatThread", () => {
     expect(turn.textContent).toContain("1 source checked");
   });
 
+  it("offers feedback on a finished stored answer, and not on a question still being answered", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+      { id: "u2", role: "user", content: { text: "And the spouse?", slash: null, mode: "quick", document: null } },
+    ]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns[0]!.querySelector("[data-testid=answer-feedback]")).not.toBeNull();
+    expect(turns[0]!.querySelector('button[aria-label="Good answer"]')).not.toBeNull();
+    expect(turns[1]!.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
   it("asks a question handed over from another page, and renders its events as they arrive", async () => {
     const enc = new TextEncoder();
     let feed!: ReadableStreamDefaultController<Uint8Array>;

@@ -1,14 +1,14 @@
 import { unstable_rethrow } from "next/navigation";
 import { getPersonSummary } from "@/server/crm/people";
-
-/** Private to the person who asked: no shared cache may keep it. */
-const PRIVATE = { "Cache-Control": "private, no-store" };
+import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
 
 /**
  * One person's summary, for the preview beside People, read as the signed-in person. Anything they
  * can't see (a malformed id, a deleted person, another firm's) is a plain 404 that names nothing.
  */
 export async function GET(_request: Request, ctx: RouteContext<"/api/crm/people/[id]">) {
+  const refused = await refuseVisitor();
+  if (refused) return refused;
   const { id } = await ctx.params;
   try {
     const summary = await getPersonSummary(id);

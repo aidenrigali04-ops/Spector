@@ -2,7 +2,6 @@
 
 import {
   addToTeam,
-  createMatter,
   isUuid,
   LAST_LEAD_COPY,
   removeFromTeam,
@@ -10,11 +9,9 @@ import {
   type TeamChange,
 } from "@spector/db";
 import { revalidatePath } from "next/cache";
-import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/firm/form-bits";
 import { firmContext } from "@/lib/firm";
-import { canCreateWork } from "@/lib/firm-rules";
 
 export type { FormState };
 
@@ -26,34 +23,6 @@ export type { FormState };
 const CANT_CHANGE = "You can't change this matter.";
 const Id = z.string().refine(isUuid);
 const Access = z.enum(["open", "team", "walled"]);
-
-const NewMatter = z.object({
-  name: z.string().trim().min(1, "Enter a name.").max(200, "Use 200 characters or fewer."),
-  clientId: z.string(),
-  access: Access,
-});
-
-export async function createMatterAction(_prev: FormState, data: FormData): Promise<FormState> {
-  const { db, member } = await firmContext();
-  if (!canCreateWork(member.role)) notFound();
-  const parsed = NewMatter.safeParse({
-    name: data.get("name") ?? "",
-    clientId: data.get("clientId") ?? "",
-    access: data.get("access"),
-  });
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    if (issue?.path[0] === "name") return { error: issue.message, field: "name" };
-    notFound();
-  }
-  const result = await createMatter(db, member, parsed.data);
-  if ("error" in result) {
-    if (result.error === "no_client") return { error: "Choose a client.", field: "client" };
-    notFound();
-  }
-  revalidatePath("/matters");
-  redirect(`/matters/${result.id}`);
-}
 
 /** Maps a team or access change to the form's answer, and refreshes the matter's page when it took. */
 function answer(matterId: string, change: TeamChange): FormState {

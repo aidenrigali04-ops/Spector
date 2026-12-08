@@ -51,6 +51,8 @@ export function CheckWorkspace({
   const seed = useContext(ShellContext)?.seed;
   const seedKey = seed?.key ?? 0;
   const seenSeed = useRef(seedKey);
+  // A record's Chat (a matter's quick action) seeds its matter: the chat it opens is bound to it.
+  const seedMatter = seed?.refs.find((r) => r.kind === "matter");
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
@@ -204,7 +206,16 @@ export function CheckWorkspace({
             onStop={session.stop}
             firstRun={run === null}
             chat={
-              chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined
+              chatOn
+                ? {
+                    onAsk: (ask: ChatAsk) => openChat({ ask }),
+                    currentDocument,
+                    matter:
+                      run === null && seedMatter
+                        ? { id: seedMatter.id, name: seedMatter.label, locked: false }
+                        : null,
+                  }
+                : undefined
             }
           />
         }

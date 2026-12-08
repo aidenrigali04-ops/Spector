@@ -1,8 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Chat, ContextRef } from "@/lib/sample-data";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
@@ -10,9 +9,9 @@ import { PreviewPanel } from "./preview-panel";
 import { Rail } from "./rail";
 import {
   ShellContext,
+  type ContextRef,
   type NotifyOptions,
   type PreviewState,
-  type PreviewTab,
   type Seed,
   type ShellApi,
   type ShellNav,
@@ -20,7 +19,7 @@ import {
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 
-const CLOSED: PreviewState = { open: false, tab: "document", nonce: 0 };
+const CLOSED: PreviewState = { open: false, tab: "record", nonce: 0 };
 const NO_SHELL_NAV: ShellNav = { checksOn: false, history: false };
 
 /** A fresh number for each preview request (see PreviewState.nonce). */
@@ -44,21 +43,10 @@ export function Shell({
 
   const [railMode, setRailMode] = usePersistentState("spector:rail", "open");
   const [drawer, setDrawer] = useState(false);
-  const [chat, setChatState] = useState<Chat | undefined>(undefined);
   const [preview, setPreview] = useState<PreviewState>(CLOSED);
   const [seed, setSeed] = useState<Seed>({ text: "", refs: [], key: 0 });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
-  const [contextJson, setContextJson] = usePersistentState("spector:client-context", "{}");
-
-  const clientContext = useMemo<Record<string, string[]>>(() => {
-    try {
-      return JSON.parse(contextJson) as Record<string, string[]>;
-    } catch {
-      return {};
-    }
-  }, [contextJson]);
 
   // Each toast times itself out (see Toasts); one that can be undone waits while it's pointed at.
   const notify = useCallback((text: string, options?: NotifyOptions) => {
@@ -89,71 +77,22 @@ export function Shell({
     );
   }, []);
 
-  const setChat = useCallback((next: Chat | undefined) => {
-    setChatState(next);
-    // A chat with a draft opens on it, the way Manus shows its computer: the work is the point.
-    // Only where there's room for both side by side; on smaller screens it would cover the answer.
-    // Anything else starts with the preview closed, so plain answers get the whole width.
-    const split = typeof window !== "undefined" && window.matchMedia("(min-width: 1280px)").matches;
-    setPreview(
-      next?.previewOnOpen && split
-        ? { open: true, tab: next.previewOnOpen, nonce: bump() }
-        : CLOSED,
-    );
-  }, []);
-
-  const openPreview = useCallback((tab: PreviewTab, at?: { source?: number; clause?: string }) => {
-    setPreview((p) => ({
-      ...p,
-      open: true,
-      tab,
-      source: at?.source,
-      clause: at?.clause,
-      nonce: bump(),
-    }));
-  }, []);
-
   const openRecord = useCallback((record: ContextRef) => {
     setPreview((p) => ({ ...p, open: true, tab: "record", record, nonce: bump() }));
   }, []);
 
   const closePreview = useCallback(() => setPreview((p) => ({ ...p, open: false })), []);
 
-  const dismissTab = useCallback(
-    (tab: "record" | "send") => {
-      setPreview((p) => {
-        const record = tab === "record" ? undefined : p.record;
-        const back: PreviewTab | null = chat?.doc
-          ? "document"
-          : chat
-            ? "sources"
-            : record
-              ? "record"
-              : null;
-        return back
-          ? { ...p, record, tab: back, open: true, nonce: bump() }
-          : { ...p, record, open: false };
-      });
-    },
-    [chat],
+  const dismissRecord = useCallback(
+    () => setPreview((p) => ({ ...p, record: undefined, open: false })),
+    [],
   );
 
-  const previewAvailable = Boolean(chat || preview.record);
+  const previewAvailable = Boolean(preview.record);
 
   const togglePreview = useCallback(() => {
-    setPreview((p) => {
-      if (p.open) return { ...p, open: false };
-      if (!previewAvailable) return p;
-      // Reopen where the lawyer left it, or on the most useful tab for this chat.
-      const tab: PreviewTab = p.tab === "record" && !p.record ? "document" : p.tab;
-      const fallback: PreviewTab = chat?.doc ? "document" : chat ? "sources" : "record";
-      const valid =
-        (tab === "document" && chat?.doc) ||
-        ((tab === "sources" || tab === "steps") && chat) ||
-        (tab === "record" && p.record);
-      return { ...p, open: true, tab: valid ? tab : fallback, nonce: bump() };
-    });
-  }, [chat, previewAvailable]);
+    setPreview((p) => (p.open ? { ...p, open: false } : p.record ? { ...p, open: true, nonce: bump() } : p));
+  }, []);
 
   const startChat = useCallback(
     (text = "", refs: ContextRef[] = []) => {
@@ -165,25 +104,6 @@ export function Shell({
     },
     [router],
   );
-
-  const saveToClient = useCallback(
-    (clientId: string, text: string) => {
-      const items = clientContext[clientId] ?? [];
-      if (items.includes(text)) return;
-      setContextJson(JSON.stringify({ ...clientContext, [clientId]: [...items, text] }));
-    },
-    [clientContext, setContextJson],
-  );
-
-  const forgetFromClient = useCallback(
-    (clientId: string, index: number) => {
-      const items = (clientContext[clientId] ?? []).filter((_, i) => i !== index);
-      setContextJson(JSON.stringify({ ...clientContext, [clientId]: items }));
-    },
-    [clientContext, setContextJson],
-  );
-
-  const markSent = useCallback((chatId: string) => setSent((s) => new Set(s).add(chatId)), []);
 
   const closeDrawer = useCallback(() => setDrawer(false), []);
 
@@ -215,23 +135,15 @@ export function Shell({
   }, [startChat, togglePreview]);
 
   const api: ShellApi = {
-    chat,
-    setChat,
     preview,
-    openPreview,
     openRecord,
-    dismissTab,
+    dismissRecord,
     closePreview,
     togglePreview,
     previewAvailable,
     seed,
     startChat,
     notify,
-    clientContext,
-    saveToClient,
-    forgetFromClient,
-    sent,
-    markSent,
     openPalette: () => setPaletteOpen(true),
     nav,
     recentKey,

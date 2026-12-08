@@ -19,9 +19,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { useDayOfMonth } from "@/lib/use-day-of-month";
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
-import { SAMPLE_TODAY } from "@/lib/sample-data";
 import {
   Avatar,
   IconButton,
@@ -241,6 +241,8 @@ function RailLink({
   active: boolean;
   dot?: boolean;
 }) {
+  // The Calendar logo shows today's date (the reader's own), never a sample one.
+  const today = useDayOfMonth();
   const link = (
     <Link
       href={href}
@@ -253,7 +255,7 @@ function RailLink({
       )}
     >
       {product ? (
-        <ProductLogo product={product} size={18} day={SAMPLE_TODAY.getDate()} />
+        <ProductLogo product={product} size={18} day={today} />
       ) : Icon ? (
         <Icon aria-hidden />
       ) : null}

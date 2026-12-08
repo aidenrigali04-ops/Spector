@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { AppFrame } from "./app-frame";
 import { ModulePlaceholder } from "./module-placeholder";
 import { PageBody } from "./page-body";
-import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
+import { historyOn, NO_FEATURES, type NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 
 /** The frame for a page without a preview: the sidebar, the header with `title`, and the page. */
@@ -81,7 +81,7 @@ export function MessageScreen({
   reference?: string;
   actions?: ReactNode;
 }) {
-  const showHistory = history && navItems(nav).some((i) => i.href === "/checks" && i.built);
+  const showHistory = history && historyOn(nav);
   return (
     <PageFrame title={title} nav={nav}>
       <PageBody className="items-start">

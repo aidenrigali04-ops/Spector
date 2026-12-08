@@ -1,16 +1,18 @@
 "use client";
 
 import { clsx } from "clsx";
-import { CornerDownLeft, FileText, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CornerDownLeft, FileText, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MODULES } from "@/lib/modules";
+import { useRecentChats } from "@/lib/use-recent-chats";
 import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
 import { useViewerOrNull } from "../viewer";
-import { useShell } from "./shell-context";
+import type { RecentChat } from "./rail-recent";
+import { useShell, type ShellNav } from "./shell-context";
 
 interface Command {
   id: string;
@@ -52,10 +54,94 @@ export function CommandPalette({
   );
 }
 
+/** The chats searched by title (the member's latest; the list route reads at most 50). */
+const CHAT_LIMIT = 50;
+/** How long typing pauses before clients and matters are asked for. */
+const SEARCH_DELAY_MS = 150;
+
+interface FoundClient {
+  id: string;
+  name: string;
+  numbers?: string[];
+}
+interface FoundMatter {
+  id: string;
+  number: string;
+  name: string;
+  clientName: string;
+}
+interface FoundRecords {
+  chats: RecentChat[];
+  clients: FoundClient[];
+  matters: FoundMatter[];
+}
+const NO_RECORDS: FoundRecords = { chats: [], clients: [], matters: [] };
+
+async function search<T>(url: string, key: string, q: string, signal: AbortSignal): Promise<T[]> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ q }),
+    signal,
+  });
+  if (!res.ok) return [];
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const list = body?.[key];
+  return Array.isArray(list) ? (list as T[]) : [];
+}
+
+/**
+ * A signed-in member's chats (chat on), and the firm's clients and matters (firm database on), for what is
+ * typed: over the routes the app already has, read as the member (walls apply). A visitor asks for nothing.
+ */
+function RecordSearch({ query, nav, onFound }: { query: string; nav: ShellNav; onFound: (found: FoundRecords) => void }) {
+  const viewer = useViewerOrNull();
+  const chatsOn = nav.chatOn === true && viewer !== null;
+  const crmOn = nav.foundation === true && viewer !== null;
+  const chats = useRecentChats(CHAT_LIMIT, { enabled: chatsOn });
+  const q = query.trim();
+  const [records, setRecords] = useState<{ q: string; clients: FoundClient[]; matters: FoundMatter[] }>({ q: "", clients: [], matters: [] });
+
+  useEffect(() => {
+    if (!crmOn || !q) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      Promise.all([
+        search<FoundClient>("/api/crm/clients/search", "clients", q, controller.signal),
+        search<FoundMatter>("/api/crm/matters/search", "matters", q, controller.signal),
+      ])
+        .then(([clients, matters]) => setRecords({ q, clients, matters }))
+        .catch(() => undefined);
+    }, SEARCH_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [crmOn, q]);
+
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matchedChats = words.length
+    ? chats.filter((c) => words.every((w) => (c.title ?? "").toLowerCase().includes(w)))
+    : [];
+  const current = crmOn && records.q === q ? records : { clients: [], matters: [] };
+  const found: FoundRecords = words.length
+    ? { chats: matchedChats.slice(0, 8), clients: current.clients, matters: current.matters }
+    : NO_RECORDS;
+  const key = JSON.stringify([found.chats.map((c) => c.id), found.clients.map((c) => c.id), found.matters.map((m) => m.id)]);
+  useEffect(() => {
+    onFound(found);
+    // `key` stands for `found`: a new list only when what was found changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, onFound]);
+  return null;
+}
+
 function PaletteBody({ close }: { close: () => void }) {
   const router = useRouter();
-  const { startChat } = useShell();
+  const { startChat, nav } = useShell();
   const [query, setQuery] = useState("");
+  // Chats, clients and matters found for what is typed (RecordSearch); documents are `found`, below.
+  const [records, setRecords] = useState<FoundRecords>(NO_RECORDS);
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -127,7 +213,33 @@ function PaletteBody({ close }: { close: () => void }) {
       const hay = `${c.label} ${c.detail ?? ""} ${c.group}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-    if (!found || found.q !== term) return matches;
+    // What the server found already matched (a client by a matter number too); they go first.
+    const recordRows: Command[] = [
+      ...records.chats.map<Command>((c) => ({
+        id: `chat-${c.id}`,
+        group: "Chats",
+        label: c.title ?? "Untitled chat",
+        art: <MessageSquare />,
+        run: () => router.push(`/chats/${encodeURIComponent(c.id)}`),
+      })),
+      ...records.clients.map<Command>((c) => ({
+        id: `client-${c.id}`,
+        group: "Clients",
+        label: c.name,
+        detail: c.numbers?.length ? c.numbers.join(", ") : undefined,
+        art: <ProductLogo product="clients" size={18} />,
+        run: () => router.push(`/clients/${encodeURIComponent(c.id)}`),
+      })),
+      ...records.matters.map<Command>((m) => ({
+        id: `matter-${m.id}`,
+        group: "Matters",
+        label: m.name,
+        detail: [m.number, m.clientName].filter(Boolean).join(" · "),
+        art: <ProductLogo product="matters" size={18} />,
+        run: () => router.push(`/matters/${encodeURIComponent(m.id)}`),
+      })),
+    ];
+    if (!found || found.q !== term) return [...recordRows, ...matches];
     const docs = found.docs.map<Command>((d) => ({
       id: `doc-${d.id}`,
       group: "Documents",
@@ -139,9 +251,9 @@ function PaletteBody({ close }: { close: () => void }) {
     // Documents sit before the places to go to.
     const at = matches.findIndex((c) => c.group === "Go to");
     return at < 0
-      ? [...matches, ...docs]
-      : [...matches.slice(0, at), ...docs, ...matches.slice(at)];
-  }, [commands, found, query, router, term]);
+      ? [...recordRows, ...matches, ...docs]
+      : [...recordRows, ...matches.slice(0, at), ...docs, ...matches.slice(at)];
+  }, [commands, found, query, records, router, term]);
 
   const index = Math.min(active, Math.max(0, results.length - 1));
 
@@ -159,6 +271,11 @@ function PaletteBody({ close }: { close: () => void }) {
 
   return (
     <>
+      {nav?.chatOn || nav?.foundation ? (
+        <Suspense fallback={null}>
+          <RecordSearch query={query} nav={nav} onFound={setRecords} />
+        </Suspense>
+      ) : null}
       <div className="flex items-center gap-2.5 border-b border-line px-4">
         <Search aria-hidden className="size-4 shrink-0 text-icon" />
         <input

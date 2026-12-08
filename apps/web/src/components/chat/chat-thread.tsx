@@ -6,6 +6,7 @@ import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
@@ -197,6 +198,7 @@ export function ChatThread({
             onCheck={startCheck}
             onOpenQuote={document ? openQuote : undefined}
             matterId={matter?.id ?? null}
+            chatId={chatId}
           />
         ))}
       </ChatColumn>
@@ -243,8 +245,11 @@ function ChatTurn({
   onRetry,
   onCheck,
   matterId,
+  chatId,
 }: {
   anchor?: Ref<HTMLDivElement>;
+  /** The chat, for feedback on its answers. */
+  chatId: string;
   /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
@@ -292,6 +297,9 @@ function ChatTurn({
         <p className="text-sm text-muted" aria-live="polite">
           {ANSWERING_COPY}
         </p>
+      ) : null}
+      {reply.kind === "answer" && reply.final && reply.messageId ? (
+        <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
       ) : null}
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
         <FactProposals matterId={matterId} proposals={turn.factProposals} />
