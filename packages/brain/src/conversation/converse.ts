@@ -1,6 +1,8 @@
 import {
   ASK_DOCUMENT_COPY,
   ASK_JURISDICTION_COPY,
+  DOCUMENT_GONE_COPY,
+  DOCUMENT_QUOTES_UNCHECKED_COPY,
   normalizeAnswer,
   OUT_OF_SCOPE_COPY,
   type Answer,
@@ -29,6 +31,8 @@ export interface TurnInput {
   mode: RunMode;
   ctx: ConversationContext;
   messageId: string;
+  /** The member kept the chat's stored document, but its file is gone: it is asked for again, no model call. */
+  documentGone?: boolean;
 }
 
 /** What a conversation runs on: structured calls, and free text for general answers (`chatModelFromEnv`). */
@@ -211,6 +215,7 @@ async function newFacts(
  * One conversation turn, as the events the browser receives.
  *
  * - `/cite-check` → `start_check` (no model call). `/remember` → `final` only (Task C6 stores the memory).
+ * - A kept stored document whose file is gone (`documentGone`) → `clarify` asking for it again, `final` (no model call).
  * - A question whether a named or cited case is still good law, overruled or reversed (`treatmentQuestion`) →
  *   `routed` (a case-law question), the answer built in code from the treatment check, one `source` per later
  *   authority as Verify finishes it, `final`. No router or composer call.
@@ -219,7 +224,8 @@ async function newFacts(
  *   - a cite-check request → `start_check`;
  *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`;
  *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`;
- *   - else compose, `enforceGrounding`, `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
+ *   - else compose, `enforceGrounding` (quotes dropped because a stored document's text isn't held add a plain
+ *     notice as the first flag), `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
  *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
  *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
  *     event). The fact finder runs alongside the checks; its proposals are stored nowhere, and a failure is
@@ -240,6 +246,12 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
     if (slash === "remember") {
+      yield { type: "final", messageId };
+      return;
+    }
+
+    if (input.documentGone) {
+      yield { type: "clarify", question: DOCUMENT_GONE_COPY };
       yield { type: "final", messageId };
       return;
     }
@@ -294,7 +306,13 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
 
     const composed = await composeAnswer(text, ctx, mode, model);
-    const answer = scrubAnswer(normalizeAnswer(enforceGrounding(composed, ctx, { intent: route.intent }).answer), profileForMode(mode));
+    const grounded = enforceGrounding(composed, ctx, { intent: route.intent });
+    // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
+    const held: Answer =
+      grounded.unchecked > 0
+        ? { ...grounded.answer, missing: [{ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } }, ...grounded.answer.missing] }
+        : grounded.answer;
+    const answer = scrubAnswer(normalizeAnswer(held), profileForMode(mode));
     // The fact finder needs only the question and the documents: it runs alongside the checks, and its proposals
     // are shown after `final` as before. A failure is dropped, never an error.
     const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;

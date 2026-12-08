@@ -17,17 +17,21 @@ export const MIN_QUOTE_WORDS = 4;
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
  * - a case with no citation.
  * Cases with a citation pass unchanged: the checks (C2) decide what they are.
+ * `unchecked` counts the document quotes dropped while a document's text isn't held (a stored one after a
+ * reload): those may be true but can't be checked, which the answer then says.
  */
 export function enforceGrounding(
   a: Answer,
   ctx: ConversationContext,
   opts: { intent?: Intent } = {},
-): { answer: Answer; outside: number } {
+): { answer: Answer; outside: number; unchecked: number } {
   // A document whose text isn't here (a stored one after a reload) can't hold a quote: none is kept against it.
   const documents = ctx.documents.flatMap((d) => (d.text === null ? [] : [squash(d.text)]));
   const factIds = new Set(ctx.facts.map((f) => f.id));
   const runRefs = new Set(ctx.checks.map((c) => c.runRef));
+  const textless = ctx.documents.some((d) => d.text === null);
   let outside = 0;
+  let unchecked = 0;
 
   const grounded = (s: SourceRef): boolean => {
     switch (s.kind) {
@@ -52,6 +56,7 @@ export function enforceGrounding(
   const hold = (s: SourceRef): SourceRef => {
     if (grounded(s)) return s;
     outside += 1;
+    if (s.kind === "document" && textless) unchecked += 1;
     return NONE;
   };
 
@@ -60,5 +65,5 @@ export function enforceGrounding(
     why: a.why.map((w) => ({ ...w, source: hold(w.source) })),
     missing: a.missing.map((m) => ({ ...m, source: hold(m.source) })),
   };
-  return { answer, outside };
+  return { answer, outside, unchecked };
 }

@@ -101,6 +101,25 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
  * ellipses, else "mismatch" when one holds something close, else "not_found". Null when the verify service
  * couldn't be asked, or the check was stopped: never reported as checked. Never throws.
  */
+/** The most document quotations sent to Verify at once: each request carries the whole document. */
+export const QUOTE_CHECKS_AT_ONCE = 4;
+
+/** Runs tasks with at most `n` in flight; each answer comes back on its own promise, in any order. */
+function limiter(n: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (active >= n) await new Promise<void>((r) => waiting.push(r));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
 async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient, signal?: AbortSignal): Promise<QuoteResult | null> {
   const texts = ctx.documents.flatMap((d) => (d.text === null ? [] : [{ text: d.text }]));
   if (texts.length === 0) return "not_found";
@@ -191,11 +210,12 @@ export async function checkAnswer(
   signal?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
-  // Every document quotation is checked at once, alongside the cases (each its own verify request); each is
-  // still emitted in answer order below.
+  // Document quotations are checked alongside the cases (each its own verify request), up to
+  // QUOTE_CHECKS_AT_ONCE at a time; each is still emitted in answer order below.
   const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
+  const limit = limiter(QUOTE_CHECKS_AT_ONCE);
   for (const { item, index, source } of items(a)) {
-    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, checkQuote(source.quote, ctx, deps.verify, signal));
+    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, signal)));
   }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];

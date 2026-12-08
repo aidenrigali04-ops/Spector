@@ -1,4 +1,4 @@
-import Anthropic, { toFile } from "@anthropic-ai/sdk";
+import Anthropic, { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
@@ -242,7 +242,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
  * (the provider's message could echo a file id). Credentials come from the environment, as for the model.
  */
 export class AnthropicFileStore implements DocumentFileStore {
-  readonly #files: Pick<Anthropic["files"], "upload" | "delete">;
+  readonly #files: Pick<Anthropic["files"], "upload" | "delete" | "retrieveMetadata">;
 
   constructor(client: Pick<Anthropic, "files"> = createAnthropicClient()) {
     this.#files = client.files;
@@ -255,6 +255,17 @@ export class AnthropicFileStore implements DocumentFileStore {
       return uploaded.id;
     } catch (err) {
       throw new BrainError("Storing the document failed", "provider", { cause: err });
+    }
+  }
+
+  /** False only when the provider says the file is gone (404); any other failure is a provider error. */
+  async exists(ref: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.#files.retrieveMetadata(ref, null, signal ? { signal } : undefined);
+      return true;
+    } catch (err) {
+      if (err instanceof NotFoundError) return false;
+      throw new BrainError("Checking a stored document failed", "provider", { cause: err });
     }
   }
 

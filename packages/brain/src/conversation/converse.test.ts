@@ -3,6 +3,8 @@ import {
   ASK_DOCUMENT_COPY,
   ASK_JURISDICTION_COPY,
   citationStatusWord,
+  DOCUMENT_GONE_COPY,
+  DOCUMENT_QUOTES_UNCHECKED_COPY,
   isGeneralAnswer,
   OUT_OF_SCOPE_COPY,
   UNVERIFIED_QUOTE_MARK,
@@ -219,27 +221,62 @@ describe("converse", () => {
   });
 });
 
+describe("a chat's stored document after a reload (no text held)", () => {
+  const STORED = () => context({ documents: [{ name: "lease.pdf", text: null, fileRef: "file_0123456789abcdef01234567", chars: LEASE.length }] });
+
+  it("says plainly that its quotes can't be checked, and shows none of them", async () => {
+    const fixture = new FixtureChatModel();
+    const model: StructuredModel = {
+      generate: async (req) => {
+        const r = await fixture.generate(req);
+        const data = r.data as unknown as Partial<Answer>;
+        if (typeof data.bottomLine !== "string") return r;
+        const quoted: Answer = { ...(data as Answer), why: [{ point: "The lease ends in 2027.", source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." } }] };
+        return { ...r, data: quoted as unknown as typeof r.data };
+      },
+    };
+    const events = await collect(turn("When does the lease end?", {}, STORED()), model);
+    const answer = fixedAnswer(events);
+    expect(answer.why[0]!.source).toEqual({ kind: "none" });
+    expect(answer.missing[0]).toEqual({ flag: DOCUMENT_QUOTES_UNCHECKED_COPY, severity: "high", source: { kind: "none" } });
+    expect(of(events, "source")).toEqual([]);
+    expect(JSON.stringify(events)).not.toContain("The term of this lease ends");
+  });
+
+  it("adds no notice while the document's text is held", async () => {
+    const events = await collect(turn("When does the lease end?", {}, context({ documents: [{ name: "lease.pdf", text: LEASE }] })));
+    expect(fixedAnswer(events).missing.map((m) => m.flag)).not.toContain(DOCUMENT_QUOTES_UNCHECKED_COPY);
+  });
+
+  it("a stored document that is gone is asked for again, with no model call", async () => {
+    const model = new FixtureChatModel();
+    const events = await collect(turn("When does the lease end?", { documentGone: true }), model);
+    expect(model.calls).toBe(0);
+    expect(events).toEqual([
+      { type: "clarify", question: DOCUMENT_GONE_COPY },
+      { type: "final", messageId: "m-1" },
+    ]);
+  });
+});
+
 describe("independent work overlaps (brain phase 2)", () => {
   const MATTER_CTX = () => context({ matterId: "00000000-0000-4000-8000-000000000001", documents: [{ name: "lease.txt", text: LEASE }] });
 
   it("the fact finder starts while the answer's checks are still running, and its proposals still come after final", async () => {
+    // Deterministic: the quote check holds until the fact finder has been asked (or a generous guard passes).
     const fixture = new FixtureChatModel();
     const check = fixtureCheckDeps();
-    let checking = false;
+    let factsAsked!: () => void;
+    const asked = new Promise<void>((r) => (factsAsked = r));
     let factsStartedWhileChecking = false;
     const matchQuote = check.verify.matchQuote.bind(check.verify);
     check.verify.matchQuote = async (...args: Parameters<typeof matchQuote>) => {
-      checking = true;
-      await new Promise((r) => setTimeout(r, 40));
-      checking = false;
+      factsStartedWhileChecking = await Promise.race([asked.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 5_000))]);
       return matchQuote(...args);
     };
     const model: StructuredModel = {
       generate: async (req) => {
-        if (userText(req.user).endsWith("Propose the facts.")) {
-          await new Promise((r) => setTimeout(r, 10));
-          factsStartedWhileChecking ||= checking;
-        }
+        if (userText(req.user).endsWith("Propose the facts.")) factsAsked();
         return fixture.generate(req);
       },
     };
@@ -247,6 +284,22 @@ describe("independent work overlaps (brain phase 2)", () => {
     for await (const e of converse(turn("When does the lease end?", {}, MATTER_CTX()), { model, check })) events.push(e);
     expect(factsStartedWhileChecking).toBe(true);
     expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final", "facts"]);
+  });
+
+  it("a reader who leaves during the checks ends the fact finder's call too", async () => {
+    const fixture = new FixtureChatModel();
+    let factsSignal: AbortSignal | undefined;
+    const model: StructuredModel = {
+      generate: (req) => {
+        if (!userText(req.user).endsWith("Propose the facts.")) return fixture.generate(req);
+        factsSignal = req.signal;
+        return new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(new BrainError("stopped", "stopped"))));
+      },
+    };
+    for await (const e of converse(turn("When does the lease end?", {}, MATTER_CTX()), { model, check: fixtureCheckDeps() })) {
+      if (e.type === "answer") break;
+    }
+    expect(factsSignal?.aborted).toBe(true);
   });
 
   it("a fact finder failure started early is still dropped, never an error", async () => {

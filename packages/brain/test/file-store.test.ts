@@ -1,3 +1,4 @@
+import { NotFoundError } from "@anthropic-ai/sdk";
 import { describe, expect, it, vi } from "vitest";
 import { chatFileStoreFromEnv, storeChatDocument } from "../src/conversation/files";
 import { AnthropicFileStore } from "../src/providers/anthropic";
@@ -9,8 +10,9 @@ import { BrainError } from "../src/providers/types";
 function fakeFiles() {
   const upload = vi.fn().mockResolvedValue({ id: "file_011abc" });
   const del = vi.fn().mockResolvedValue({ id: "file_011abc", type: "file_deleted" });
-  const client = { files: { upload, delete: del } } as unknown as ConstructorParameters<typeof AnthropicFileStore>[0];
-  return { client, upload, del };
+  const retrieveMetadata = vi.fn().mockResolvedValue({ id: "file_011abc", type: "file" });
+  const client = { files: { upload, delete: del, retrieveMetadata } } as unknown as ConstructorParameters<typeof AnthropicFileStore>[0];
+  return { client, upload, del, retrieveMetadata };
 }
 
 describe("AnthropicFileStore", () => {
@@ -28,6 +30,23 @@ describe("AnthropicFileStore", () => {
     const { client, del } = fakeFiles();
     await new AnthropicFileStore(client).remove("file_011abc");
     expect(del).toHaveBeenCalledWith("file_011abc");
+  });
+
+  it("says a file exists while the provider still has it, and not once it is gone", async () => {
+    const { client, retrieveMetadata } = fakeFiles();
+    const store = new AnthropicFileStore(client);
+    expect(await store.exists("file_011abc")).toBe(true);
+    expect(retrieveMetadata).toHaveBeenCalledWith("file_011abc", null, undefined);
+    retrieveMetadata.mockRejectedValue(new NotFoundError(404, { type: "error" }, "File not found: file_011abc", new Headers()));
+    expect(await store.exists("file_011abc")).toBe(false);
+  });
+
+  it("answers a failed existence check (not a missing file) as a provider error with no detail", async () => {
+    const { client, retrieveMetadata } = fakeFiles();
+    retrieveMetadata.mockRejectedValue(new Error("network down near file_011abc"));
+    const err = await new AnthropicFileStore(client).exists("file_011abc").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BrainError);
+    expect((err as BrainError).message).not.toContain("file_011abc");
   });
 
   it("turns a failure into a provider error with no detail", async () => {
@@ -50,6 +69,15 @@ describe("MemoryFileStore", () => {
     await store.remove(a);
     expect(store.get(a)).toBeUndefined();
     expect(store.size).toBe(1);
+    expect(await store.exists(a)).toBe(false);
+    expect(await store.exists(b)).toBe(true);
+  });
+
+  it("issues random references in the provider's shape, never the same in two stores", async () => {
+    const a = await new MemoryFileStore().put("one");
+    const b = await new MemoryFileStore().put("one");
+    expect(a).toMatch(/^file_[0-9a-f]{24}$/);
+    expect(a).not.toBe(b);
   });
 });
 
