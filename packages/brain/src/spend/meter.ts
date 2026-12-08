@@ -69,11 +69,11 @@ function worstCase(price: ModelPrice, e: CallEstimate): number {
 }
 
 /**
- * Error answers the provider gives before any generation (bad request, auth, not found, too large, rate
- * limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
+ * Error answers the provider gives before any generation (bad request, auth, payment required, not found, too
+ * large, rate limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
  * may follow billed work, so it keeps the worst-case charge.
  */
-export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
+export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 413, 429]);
 const certainlyNotBilled = (err: unknown) => {
   const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
   return typeof status === "number" && UNBILLED_STATUSES.has(status);
@@ -88,6 +88,19 @@ export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
 export type SettledSpend = SpendTokens & { key: ModelPrice["ledgerKey"]; usd: number };
 
 const settlementWatch = new AsyncLocalStorage<(s: SettledSpend) => void>();
+
+/** The metered call a request is being sent for: set once its request leaves (`meteredFetch`). */
+const sendWatch = new AsyncLocalStorage<{ sent: boolean }>();
+
+/**
+ * The fetch the production provider clients send with: it marks the metered call it runs under as sent before the
+ * request leaves, so a failure before that (building the request, its credentials) is known to be unbilled.
+ */
+export const meteredFetch: typeof fetch = (input, init) => {
+  const attempt = sendWatch.getStore();
+  if (attempt) attempt.sent = true;
+  return globalThis.fetch(input, init);
+};
 
 /**
  * Runs `fn` with `onSettled` told what each `meteredCall` inside it settled (the work log's cost), so the cost
@@ -112,11 +125,13 @@ function reportSettled(s: SettledSpend): void {
  * `model` is the binding's model (a PROVIDER_MODELS value); `resolvedModel` the id an env reference resolved to.
  * Throws UnpricedModelError or SpendCapReached before `send` is called. `send` must make exactly one attempt
  * (SDK retries off): a retry is another meteredCall with its own reservation. After `send`: its usage replaces
- * the reservation; an answer in UNBILLED_STATUSES releases it; any other failure is charged at the worst case.
+ * the reservation; an answer in UNBILLED_STATUSES releases it, as does any failure before the request left when
+ * `sendTracked` (the client sends with `meteredFetch`, so it is known whether it did); any other failure is
+ * charged at the worst case.
  */
 export async function meteredCall<R>(
   ledger: SpendStore | undefined,
-  call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal },
+  call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal; sendTracked?: boolean },
   send: () => Promise<R>,
   usageOf: (response: R) => AttemptUsage[],
 ): Promise<R> {
@@ -129,10 +144,12 @@ export async function meteredCall<R>(
   const reservation = await l.reserve(price.ledgerKey, worst);
 
   let response: R;
+  const attempt = { sent: false };
   try {
-    response = await send();
+    response = await sendWatch.run(attempt, send);
   } catch (err) {
-    const unbilled = certainlyNotBilled(err);
+    // Never sent: nothing reached the provider, so nothing was billed.
+    const unbilled = certainlyNotBilled(err) || (call.sendTracked === true && !attempt.sent);
     const charged = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     // A ledger that can't be written keeps the reservation counted: the worst case is what it holds.
     const released = await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).then(

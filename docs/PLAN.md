@@ -33,7 +33,7 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 | App | Next.js (App Router, TypeScript strict) on Vercel, Tailwind + shadcn/ui restyled to the brand, PWA first |
 | Data | Supabase: Postgres, pgvector, row-level security, auth, storage |
 | Brain (Claude) | **Anthropic TypeScript SDK called directly**, not through a gateway, because the Brain depends on Claude-specific features: native citations, effort control, prompt caching, refusal fallbacks, structured outputs, and direct zero-data-retention terms |
-| Brain (second-family auditor) | Gemini's top Pro model, via Google's SDK or Vercel AI Gateway |
+| Brain (auditor) | Claude Sonnet at high effort since 2026-12-08 (owner: the Gemini account had no credit). The second-family binding (Gemini's top Pro model, via Google's SDK) is kept in `profiles.ts` (`GEMINI_AUDITOR`) to switch back |
 | UI streaming | Vercel AI SDK for streaming the chat to the browser |
 | Citation parsing / NLP | Python service on Vercel (eyecite, quote matching, PDF/DOCX parsing) |
 | Long jobs | Vercel Workflow (durable: survives deploys and crashes) |
@@ -115,7 +115,7 @@ Models are assigned **per role, decided by evals, not by preference**. Starting 
 |---|---|---|---|
 | Router, extraction, chunk labeling, flashcards | Claude Haiku 5.5 | low effort | Fast and very cheap; the task is narrow |
 | Planner, Composer, Opposing counsel, IRAC grader, Socratic tutor | **Claude Opus 5.5** | adaptive thinking, effort `high` (`xhigh` for Deep) | Best balance of reasoning quality and cost; zero-data-retention eligible |
-| Verifier / auditor | Gemini top Pro model | — | A different model family makes *different* mistakes, so agreement means something |
+| Verifier / auditor | Claude Sonnet, high effort (Gemini top Pro model until 2026-12-08, kept to switch back) | — | A different model from the tie-breaker (Opus) and from every composer but Quick's. A different family made *different* mistakes; the switch gives that up until the second family is back, and needs a live eval run (§3.7) |
 | Tie-breaker on auditor disagreement | Claude Opus 5.5 at `max` effort | — | Only for the small share of disputed claims |
 | Bulk treatment classification (offline, over citing opinions) | Claude Sonnet 5.5 via Batch API | — | Half price for non-urgent bulk work |
 | Ceiling experiments | Claude Fable 5.2 | — | Most capable, but requires 30-day retention (no ZDR). **Never for confidential matter or user documents.** Only considered for public-law-only paths if evals show a clear gain |
@@ -209,7 +209,7 @@ Proposed lineup (names fixed, mapping is a proposal to tune with evals):
 | **Anton 3** | Flagship, maximum rigor: filings, high-stakes questions | Deep+ | Claude Opus 5.5, max effort | Opposing counsel ×2, self-consistency (multiple drafts compared), tie-breaker on every disputed claim | Paid (top tier / metered) |
 
 Rules that never change across models:
-1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + second-family auditor. No model can show an unverified green badge. The auditor is not user-selectable.
+1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + an independent auditor (second family until 2026-12-08; Claude Sonnet since). No model can show an unverified green badge. The auditor is not user-selectable.
 2. **Learn / Work is a separate switch**, not a model. Any model can run in Learn mode.
 3. **Provider names stay server-side.** The profile → provider mapping lives only in `packages/brain/models.ts` on the server. The browser receives only the Spector name. Provider names are stripped from responses, errors, logs shown to users, and response headers.
 4. **Identity.** Each model introduces itself as Spector's (e.g. "I'm Sylis, Spector's research model"). If a user asks which company's AI powers it, it declines to say, and it never claims Spector trained a foundation model from scratch.

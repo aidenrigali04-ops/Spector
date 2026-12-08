@@ -456,6 +456,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
 - CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
+- **The auditor runs on Claude Sonnet (high effort) since 2026-12-08** (owner: the Gemini account has no credit; every production auditor call failed as `provider`, so every support check was uncertain). It is the stand-in's binding, so run 2026-12-07T03-55-02Z-53d93d (20 cases, $0.74) is the only live evidence for it. CLAUDE.md asks for an eval run on a model change: a balanced live sample of 20 (`pnpm evals:live --sample 20 --balanced`, estimated $4 low, $19 high; the stand-in run of the same size cost $0.74) needs the owner's yes. Production no longer requires `GEMINI_API_KEY` or `GEMINI_AUDITOR_MODEL`; switching back is binding `FIXED_ROLES.auditor` to `GEMINI_AUDITOR` in `profiles.ts` (the keys are then required again through `AUDITOR_ENV_KEYS`).
 
 ### From merging the shell into the backend (2026-12-07)
 
@@ -517,7 +518,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **Each turn that reuses a stored file first asks the provider whether it still exists** (one extra request, free), so a file gone elsewhere is dropped rather than breaking the chat.
 - **The fact finder's spend reservation now overlaps the checks'.** Near the ledger cap, it could make a check's model call fail with the cap reached where the old order would have passed.
 - **A new document is uploaded before the first event is sent**, so the first turn with a large document waits for the upload. It could overlap the routing call.
-- **`maxDuration` is 300 s**, the ceiling on every plan. A Thorough turn that waits long on a rate-limited source can reach it. Raising it needs a plan that allows more.
+- **`maxDuration` is 300 s**, the ceiling on every plan. Since the 2026-12-08 stall (a general answer citing two Supreme Court cases waited on treatment's CourtListener minute share, up to the 600 s wait cap, until the function was cut off with no `final`), a chat answer's check never waits on a rate-limited treatment check (treatment says the case database asked us to slow down; a full cite check still waits) and ends at `CHECK_BUDGET_MS` (240 s from the turn's start) with what it finished, the rest Unchecked. Raising the limit needs a plan that allows more.
 - The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
 
 ## Not started

@@ -192,8 +192,8 @@ const REQUIRED_IN_PRODUCTION = [
   "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
   "SUPABASE_SECRET_KEY",
   "ANTHROPIC_API_KEY",
-  "GEMINI_API_KEY",
-  "GEMINI_AUDITOR_MODEL",
+  // The auditor runs on Claude since 2026-12-08; bound back to the second family, its AUDITOR_ENV_KEYS
+  // (GEMINI_API_KEY, GEMINI_AUDITOR_MODEL) go here again (env.test.ts checks).
   "SPECTOR_VERIFY_URL",
   "SPECTOR_VERIFY_KEY",
   "SPECTOR_DATABASE_URL",

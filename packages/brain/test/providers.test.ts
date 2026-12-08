@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR } from "../src/profiles";
 import { AnthropicModel } from "../src/providers/anthropic";
 import { GeminiModel, resolveModelId } from "../src/providers/gemini";
 import { BrainError } from "../src/providers/types";
@@ -78,7 +78,7 @@ describe("GeminiModel", () => {
     const generateContent = vi.fn().mockResolvedValue({ text: '{"answer":"ok"}', usageMetadata: { promptTokenCount: 3 } });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
 
-    const r = await new GeminiModel(client, spend()).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema });
+    const r = await new GeminiModel(client, spend()).generate({ binding: GEMINI_AUDITOR, system, user: "q", schema });
     expect(r.data).toEqual({ answer: "ok" });
     const params = generateContent.mock.calls[0]?.[0];
     expect(params.model).toBe("gemini-test-model");
@@ -91,7 +91,7 @@ describe("GeminiModel", () => {
     const generateContent = vi.fn().mockResolvedValue({ text: '{"wrong":1}' });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
     await expect(
-      new GeminiModel(client, spend()).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema }),
+      new GeminiModel(client, spend()).generate({ binding: GEMINI_AUDITOR, system, user: "q", schema }),
     ).rejects.toMatchObject({ code: "unparseable" });
   });
 

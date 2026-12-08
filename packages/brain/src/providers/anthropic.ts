@@ -2,7 +2,7 @@ import Anthropic, { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
-import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
+import { estimateInputTokens, FALLBACK_HOPS, meteredCall, meteredFetch, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
 import type { DocumentFileStore } from "./files";
 import {
@@ -27,10 +27,11 @@ type StreamFn = Anthropic["beta"]["messages"]["stream"];
 /**
  * The production client. `maxRetries: 0`: the SDK would otherwise retry timeouts, 408, 409, 429 and 5xx inside
  * one metered call, and a retried request can be billed more than once. Retries belong to callers, where each
- * attempt is its own metered call. Credentials come from the environment.
+ * attempt is its own metered call. Credentials come from the environment. It sends with `meteredFetch`, so a
+ * failure before a request leaves is known to be unbilled.
  */
 export function createAnthropicClient(opts: { apiKey?: string } = {}): Anthropic {
-  return new Anthropic({ ...opts, maxRetries: 0 });
+  return new Anthropic({ ...opts, maxRetries: 0, fetch: meteredFetch });
 }
 type ParsedResponse = Awaited<ReturnType<ParseFn>>;
 type Params = Parameters<ParseFn>[0];
@@ -102,12 +103,16 @@ export class AnthropicModel implements StructuredModel, TextModel {
   readonly #parse: ParseFn;
   readonly #stream: StreamFn;
   readonly #spend: SpendLedger | undefined;
+  /** The production client (`createAnthropicClient`) tells the meter whether a request left; a test's doesn't. */
+  readonly #sendTracked: boolean;
 
   /**
    * Pass a client in tests; production reads credentials from the environment. Every request goes through
    * the spend ledger (`spend`, else the process ledger from SPECTOR_SPEND_CAP_USD): there is no way around it.
    */
-  constructor(client: Pick<Anthropic, "beta"> = createAnthropicClient(), spend?: SpendLedger) {
+  constructor(given?: Pick<Anthropic, "beta">, spend?: SpendLedger) {
+    const client = given ?? createAnthropicClient();
+    this.#sendTracked = given === undefined;
     this.#parse = client.beta.messages.parse.bind(client.beta.messages) as ParseFn;
     this.#stream = (client.beta.messages.stream?.bind(client.beta.messages) ?? missingStream) as StreamFn;
     this.#spend = spend;
@@ -133,6 +138,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
+          sendTracked: this.#sendTracked,
         },
         () => {
           const params = {
@@ -193,6 +199,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
+          sendTracked: this.#sendTracked,
         },
         () => {
           const stream = this.#stream(

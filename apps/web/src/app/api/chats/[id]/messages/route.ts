@@ -29,8 +29,8 @@ import { currentMember } from "@/lib/member";
 
 /**
  * Seconds a turn may run (brain phase 2): 300, the ceiling on every Vercel plan, set here so it is explicit. A
- * Thorough turn that waits long on a rate-limited source (SPECTOR_TREATMENT_WAIT_CAP_SECONDS) can still reach
- * it; raising it needs a plan that allows more (docs/OPEN-ITEMS.md).
+ * turn's checks never wait on a rate-limited treatment check and end at CHECK_BUDGET_MS (240 s) with what they
+ * finished, so a turn ends before this limit (docs/OPEN-ITEMS.md).
  */
 export const maxDuration = 300;
 

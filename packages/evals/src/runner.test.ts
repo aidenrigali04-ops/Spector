@@ -288,7 +288,8 @@ describe("live run guard", () => {
   it("estimates cost from token estimates and the listed prices, naming tiers, never models", () => {
     const est = estimateLiveCost(cases);
     expect(est.usd).toBeGreaterThan(0);
-    expect(est.breakdown.map((l) => l.tier)).toEqual(["auditor", "top", "mid"]);
+    // The auditor runs on Sonnet since 2026-12-08, so it is priced at the "mid" tier.
+    expect(est.breakdown.map((l) => l.tier)).toEqual(["mid", "top", "mid"]);
     expect(JSON.stringify(est)).not.toMatch(/claude|gemini|opus|sonnet|haiku/i);
   });
 

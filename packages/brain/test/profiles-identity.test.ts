@@ -11,9 +11,12 @@ describe("Brain profiles", () => {
     for (const id of SPECTOR_MODEL_IDS) expect(resolveProfile(id)).toBeDefined();
   });
 
-  it("uses a different model family for the auditor than for any composer", () => {
+  it("gives the auditor a different model from the tie-breaker, and from every composer but the Quick one (2026-12-08)", () => {
+    expect(FIXED_ROLES.auditor.model).not.toBe(FIXED_ROLES.tiebreaker.model);
     for (const p of Object.values(BRAIN_PROFILES)) {
-      expect(p.composer.provider).not.toBe(FIXED_ROLES.auditor.provider);
+      // The Quick composer is the auditor's model at low effort: the one profile that can't take another model.
+      if (p.id === "lyxe") expect(p.composer.effort).not.toBe(FIXED_ROLES.auditor.effort);
+      else expect(p.composer.model).not.toBe(FIXED_ROLES.auditor.model);
     }
   });
 

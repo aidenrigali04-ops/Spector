@@ -1,7 +1,9 @@
 import { citationStatusWord, type Answer, type ChatEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { CLIFFORD, CLIFFORD_QUOTE, extractCases, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
-import { answerAsBrief, checkAnswer, type CheckEvent, QUOTE_CHECKS_AT_ONCE } from "./check-answer";
+import { FIXED_ROLES } from "../profiles";
+import type { StructuredRequest, StructuredResult } from "../providers/types";
+import { answerAsBrief, checkAnswer, checkGeneralText, type CheckEvent, QUOTE_CHECKS_AT_ONCE, UNFINISHED_CITATION_COPY } from "./check-answer";
 import { context } from "./test-support";
 
 type SourceEvent = Extract<ChatEvent, { type: "source" }>;
@@ -328,5 +330,28 @@ describe("document quotations are checked in parallel (brain phase 2)", () => {
     expect(QUOTE_CHECKS_AT_ONCE).toBe(4);
     expect(most).toBe(QUOTE_CHECKS_AT_ONCE);
     expect(sources.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("an answer's check ends at its deadline (the 2026-12-08 stall)", () => {
+  it("emits what was finished once the deadline is reached, the unfinished citation Unchecked, even while a call never answers", async () => {
+    const deps = fixtureCheckDeps();
+    const deadline = new AbortController();
+    const base = deps.model;
+    // The auditor's call is sent, then never answers (it ignores its signal); the deadline is reached meanwhile.
+    deps.model = {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding !== FIXED_ROLES.auditor) return base.generate(req);
+        deadline.abort();
+        return new Promise<never>(() => {});
+      },
+    };
+    const text = `A grantor who keeps control of a short-term trust is taxed on its income. ${CLIFFORD}.`;
+    const events: CheckEvent[] = [];
+    await checkGeneralText(text, extractCases(text), deps, (e) => events.push(e), undefined, deadline.signal);
+    expect(events).toHaveLength(1);
+    const mention = events[0] as Extract<CheckEvent, { type: "mention" }>;
+    expect(mention.citation.badge).toBe("out_of_coverage");
+    expect(mention.citation.checks.existence).toMatchObject({ reason: UNFINISHED_CITATION_COPY });
   });
 });

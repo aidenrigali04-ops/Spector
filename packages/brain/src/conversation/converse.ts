@@ -45,7 +45,16 @@ export interface ConverseDeps {
   check: CiteCheckDeps;
   /** Aborted when the reader goes away (the request's signal): the answer's checks stop. */
   signal?: AbortSignal;
+  /** Milliseconds from the turn's start after which the answer's checks end (CHECK_BUDGET_MS by default). */
+  checkBudgetMs?: number;
 }
+
+/**
+ * How long after a turn starts its answer's checks may run: then they end, and what isn't finished is shown
+ * Unchecked before `final`. The chat route's limit is 300 s (maxDuration); this leaves a minute for the rest of
+ * the turn (saving it), so a turn always ends with a status for every citation, never cut off mid-check.
+ */
+export const CHECK_BUDGET_MS = 240_000;
 
 const outOfScopeAnswer = (): Answer => ({
   bottomLine: OUT_OF_SCOPE_COPY,
@@ -105,8 +114,9 @@ function streamChecks(
   ctx: ConversationContext,
   deps: CiteCheckDeps,
   signal: AbortSignal,
+  deadline: AbortSignal,
 ): AsyncGenerator<CheckEvent, unknown> {
-  return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal), signal);
+  return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal, deadline), signal);
 }
 
 /** The answer's text fields with identity leaks scrubbed (`scrubIdentityLeaks`). Sources, quotes included, are never altered. */
@@ -138,6 +148,7 @@ async function* generalTurn(
   model: ConversationModel,
   check: CiteCheckDeps,
   signal: AbortSignal,
+  deadline: AbortSignal,
 ): AsyncGenerator<ChatEvent> {
   const generateText = model.generateText?.bind(model);
   if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
@@ -177,7 +188,7 @@ async function* generalTurn(
   };
   yield { type: "answer", messageId, answer };
   yield* pushed<CheckEvent, void>(
-    (emit) => checkGeneralText(held.text, found, check, emit, signal),
+    (emit) => checkGeneralText(held.text, found, check, emit, signal, deadline),
     signal,
   );
   if (signal.aborted) return;
@@ -240,6 +251,10 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
   const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;
   // The router, the composer and the fact finder are sent the turn's signal: a reader who leaves stops paying.
   const model = withSignal(deps.model, signal);
+  // The checks' budget runs from the turn's start (CHECK_BUDGET_MS).
+  const budget = new AbortController();
+  const budgetTimer = setTimeout(() => budget.abort(), deps.checkBudgetMs ?? CHECK_BUDGET_MS);
+  const deadline = budget.signal;
   try {
     if (slash === "cite-check") {
       yield { type: "start_check" };
@@ -273,7 +288,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       }
       const answer = normalizeAnswer(reply.answer);
       yield { type: "answer", messageId, answer };
-      yield* streamChecks(answer, ctx, deps.check, signal);
+      yield* streamChecks(answer, ctx, deps.check, signal, deadline);
       if (signal.aborted) return;
       yield { type: "final", messageId };
       return;
@@ -301,7 +316,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
 
     if (route.intent === "general") {
-      yield* generalTurn(text, ctx, mode, messageId, model, deps.check, signal);
+      yield* generalTurn(text, ctx, mode, messageId, model, deps.check, signal, deadline);
       return;
     }
 
@@ -317,7 +332,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     // are shown after `final` as before. A failure is dropped, never an error.
     const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;
     yield { type: "answer", messageId, answer };
-    yield* streamChecks(answer, ctx, deps.check, signal);
+    yield* streamChecks(answer, ctx, deps.check, signal, deadline);
     if (signal.aborted) return;
     yield { type: "final", messageId };
 
@@ -329,6 +344,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     if (signal.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };
   } finally {
+    clearTimeout(budgetTimer);
     stop.abort();
   }
 }

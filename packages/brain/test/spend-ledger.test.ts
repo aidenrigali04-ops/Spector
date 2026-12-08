@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES, MODEL_PRICES } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR, MODEL_PRICES } from "../src/profiles";
 import { AnthropicModel } from "../src/providers/anthropic";
 import { GeminiModel } from "../src/providers/gemini";
 import { BrainError, publicErrorMessage } from "../src/providers/types";
@@ -272,7 +272,7 @@ describe("the auditor provider goes through the ledger too", () => {
       usageMetadata: { promptTokenCount: 3000, cachedContentTokenCount: 1000, candidatesTokenCount: 200, thoughtsTokenCount: 800 },
     });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
-    const req = { binding: FIXED_ROLES.auditor, system, user: "q", schema, maxTokens: 1000 };
+    const req = { binding: GEMINI_AUDITOR, system, user: "q", schema, maxTokens: 1000 };
 
     await expect(new GeminiModel(client, ledger(null)).generate(req)).rejects.toBeInstanceOf(SpendCapReached);
     expect(generateContent).not.toHaveBeenCalled();
