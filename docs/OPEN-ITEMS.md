@@ -258,6 +258,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - A not-found page answers HTTP 200 once it has started streaming. A walled id and a missing id behave the same.
 - The client list's matter count may be stale right after a matter is created. Not checked.
 - Tests run on the local database only, never on hosted Postgres.
+- Notifications: nothing deletes old notices yet. The panel and its count look back 90 days, so older ones only take space. A notice whose record was hard-deleted stays too, since `record_id` has no foreign key. Recommended: a scheduled job (a Vercel cron calling a protected route) that deletes notices older than 90 days, and those whose record is gone.
 
 ### Hosted database and sign-in (2026-12-07)
 
