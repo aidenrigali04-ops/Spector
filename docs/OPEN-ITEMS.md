@@ -563,3 +563,8 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - Saved views store the address as sent, up to 4,000 characters: text that's never applied (a `q=`) is readable by the whole firm on a firm view. Parse and re-serialize before saving, as segments from filters do (M10).
   - `undoSegmentChange` and `setSegmentDeleted` don't check their booleans with zod, and a bulk refusal for lack of rights (42501) says "Try again" (M11).
   - The Clients index can't filter by a role on another matter (an organization client that is an adverse party elsewhere). The spec's "PostgREST filters" line should say parameterized SQL, which is what the app sends (M12).
+
+- **Chat answer marks (fix/chat-marks-speed, parked 2026-12-08 at the fix-round cap):**
+  - Reviews start together only while 4 or fewer citations are reviewed (`pipeline.ts` batches of 4, in text order). An answer that reviews 5 or more, such as one where mentions make their own claims, can push a source card's review into a second batch, which runs after the first. Fix: order source citations before mentions reviewed for their own claim, and add a test with 5 or more reviewed citations.
+  - A next-step line that names a case ("Pull X before relying on it") is reviewed for its own claim and may read Mismatch.
+  - Words after a citation such as "(en banc)" count as a claim, so that mention is reviewed instead of showing "No claim to check".
