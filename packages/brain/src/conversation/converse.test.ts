@@ -16,7 +16,8 @@ import { describe, expect, it } from "vitest";
 import { CLIFFORD, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { findIdentityLeaks, scrubIdentityLeaks } from "../identity";
 import { BRAIN_PROFILES, FIXED_ROLES, profileForMode } from "../profiles";
-import { BrainError, type StructuredModel, type TextRequest } from "../providers/types";
+import { TREATMENT_RATE_LIMITED_COPY } from "../citecheck/checks/treatment";
+import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult, type TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { converse, type TurnInput } from "./converse";
 import { generalRequest } from "./general";
@@ -603,4 +604,65 @@ describe("converse: general answers (chat phase 1)", () => {
     expect(fixedAnswer(events).bottomLine).toBe(OUT_OF_SCOPE_COPY);
     expect(of(events, "text_delta")).toEqual([]);
   });
+});
+
+/**
+ * Production, 2026-12-08: a Quick general answer citing two Supreme Court cases showed "Checking 2 citations"
+ * until the turn's 300 s limit ended it. The auditor had failed (a provider error); treatment, run alongside it,
+ * was paced by its CourtListener minute share, and the in-process check slept for it up to the configured wait
+ * cap (600 s), past the turn's limit.
+ */
+describe("converse: a chat answer's checks always end (the 2026-12-08 stall)", () => {
+  const TEXT = `A grantor who keeps control of a short-term trust is taxed on its income. ${CLIFFORD}.`;
+  const reply: FixtureReply = { key: "a case?", route: { intent: "general", missing: null }, answer: null, text: TEXT };
+
+  /** The check model, with the auditor's call answered by `auditor`. */
+  function checkModelWith(auditor: (req: StructuredRequest<unknown>) => Promise<never>) {
+    const base = fixtureCheckDeps().model;
+    return {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> =>
+        req.binding === FIXED_ROLES.auditor ? auditor(req as StructuredRequest<unknown>) : base.generate(req),
+    };
+  }
+
+  /** Production's limits: the 600 s treatment wait cap, and a treatment minute share that is used up. */
+  function productionCheck(auditor: (req: StructuredRequest<unknown>) => Promise<never>) {
+    const check = fixtureCheckDeps();
+    return {
+      ...check,
+      treatmentWaitCapSeconds: 600,
+      sources: { ...check.sources, treatmentMinuteRequests: 0 },
+      model: checkModelWith(auditor),
+    };
+  }
+
+  it("ends with the support review uncertain and treatment rate limited, never waiting on the pacing", async () => {
+    const check = productionCheck(async () => {
+      throw new BrainError("Model request failed", "provider");
+    });
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn("A case?"), { model: new FixtureChatModel([reply]), check })) events.push(e);
+    expect(events.at(-1)).toEqual({ type: "final", messageId: "m-1" });
+    const [mention] = of(events, "mention");
+    expect(mention!.citation.checks.proposition_support).toMatchObject({ outcome: "uncertain", reason: "The support review couldn't finish" });
+    expect(mention!.citation.checks.treatment).toMatchObject({ outcome: "out_of_coverage", reason: TREATMENT_RATE_LIMITED_COPY });
+    expect(mention!.citation.badge).toBeDefined();
+  }, 10_000);
+
+  it("ends the checks at the turn's check budget, and final follows, when a call never answers", async () => {
+    // An auditor call that never answers and ignores its signal.
+    let asked = 0;
+    const check = productionCheck(() => {
+      asked += 1;
+      return new Promise<never>(() => {});
+    });
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn("A case?"), { model: new FixtureChatModel([reply]), check, checkBudgetMs: 1_000 })) {
+      events.push(e);
+    }
+    expect(asked).toBeLessThanOrEqual(1);
+    expect(events.at(-1)).toEqual({ type: "final", messageId: "m-1" });
+    // Unchecked when the budget ran out during the call; "couldn't finish" when it ran out before it was sent.
+    expect(of(events, "mention")[0]!.citation.badge).toBeDefined();
+  }, 10_000);
 });

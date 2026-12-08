@@ -7,9 +7,11 @@ import {
   type CheckView,
   type CitationView,
   type QuoteResult,
+  type RunEvent,
   type SourceRef,
 } from "@spector/core";
 import { runCiteCheck, type CiteCheckDeps } from "../citecheck/pipeline";
+import { MemorySink } from "../events";
 import type { FoundCitationRaw, VerifyClient } from "../citecheck/types";
 import type { StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
@@ -143,9 +145,47 @@ async function checkQuote(quote: string, ctx: ConversationContext, verify: Verif
 const abortError = () => new DOMException("The answer check was stopped.", "AbortError");
 
 /**
- * The cite check's dependencies, made to fail fast once `signal` is aborted: every verify call, model call and
- * source request after that throws (and source requests in flight are cancelled), so the run ends at once.
- * The pipeline itself is unchanged. Extracted citations are kept in `raws`.
+ * How long an answer's check waits on a rate-limited treatment check: not at all. A chat turn runs inside one
+ * time-limited request, and treatment's CourtListener share is paced by the minute (a Supreme Court case can need
+ * nine requests at two a minute), so waiting it out outlasts the turn. Treatment then says it couldn't be checked
+ * because the case database asked us to slow down; a full cite check, which waits durably, still reads it.
+ */
+export const ANSWER_TREATMENT_WAIT_CAP_SECONDS = 0;
+
+/** The signals that stop an answer's check: the reader leaving, the turn's check budget running out. */
+const anyOf = (...signals: (AbortSignal | undefined)[]): AbortSignal | undefined => {
+  const set = signals.filter((s): s is AbortSignal => s !== undefined);
+  return set.length > 1 ? AbortSignal.any(set) : set[0];
+};
+
+/**
+ * The run's events, or, if `deadline` is reached first, the events it had emitted by then: its unfinished
+ * citations then have no badge and are shown Unchecked. The run is left to end on its own (every dependency
+ * fails fast once the deadline is reached, `guardedDeps`); nothing it emits later is read.
+ */
+async function runWithin(input: Parameters<typeof runCiteCheck>[0], deps: CiteCheckDeps, deadline: AbortSignal | undefined): Promise<RunEvent[]> {
+  const sink = new MemorySink();
+  const run = runCiteCheck(input, deps, [sink]);
+  if (!deadline) return run;
+  run.catch(() => undefined);
+  let onAbort = () => {};
+  const reached = new Promise<null>((resolve) => {
+    onAbort = () => resolve(null);
+    if (deadline.aborted) resolve(null);
+    else deadline.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return (await Promise.race([run, reached])) ?? [...sink.events];
+  } finally {
+    deadline.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
+ * The cite check's dependencies, made to fail fast once `signal` (the reader leaving or the check budget running
+ * out) is aborted: every verify call, model call and source request after that throws (and model calls and source
+ * requests in flight are cancelled), so the run ends at once. A rate-limited treatment check is never waited on
+ * (ANSWER_TREATMENT_WAIT_CAP_SECONDS). The pipeline itself is unchanged. Extracted citations are kept in `raws`.
  */
 function guardedDeps(
   deps: CiteCheckDeps,
@@ -186,7 +226,7 @@ function guardedDeps(
     const s = signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal ?? undefined);
     return deps.sources.fetch(input, { ...init, ...(s ? { signal: s } : {}) });
   }) as typeof globalThis.fetch;
-  return { ...deps, verify, model, sources: { ...deps.sources, fetch } };
+  return { ...deps, verify, model, sources: { ...deps.sources, fetch }, treatmentWaitCapSeconds: ANSWER_TREATMENT_WAIT_CAP_SECONDS };
 }
 
 /**
@@ -197,7 +237,9 @@ function guardedDeps(
  * - one `mention` per other citation found anywhere in the answer's text (bottom line, next step, a point's
  *   or flag's wording, a second citation inside a source's citation), in text order, each with its result.
  * Facts, checks, help and no source emit nothing. Nothing is removed: a case that fails keeps its row with its
- * failing status. Once `signal` is aborted, nothing more is checked or emitted.
+ * failing status. Once `signal` is aborted, nothing more is checked or emitted. Once `deadline` is reached (the
+ * turn's check budget), checking stops and everything is emitted with what was finished: an unfinished
+ * citation is Unchecked, an unfinished quotation couldn't be checked (null).
  *
  * The whole answer goes through `runCiteCheck` in process, the same pipeline as a cite check; its events are
  * reduced with core's run view.
@@ -208,14 +250,16 @@ export async function checkAnswer(
   deps: CiteCheckDeps,
   emit: (e: CheckEvent) => void,
   signal?: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
+  const stop = anyOf(signal, deadline);
   // Document quotations are checked alongside the cases (each its own verify request), up to
   // QUOTE_CHECKS_AT_ONCE at a time; each is still emitted in answer order below.
   const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
   const limit = limiter(QUOTE_CHECKS_AT_ONCE);
   for (const { item, index, source } of items(a)) {
-    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, signal)));
+    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, stop)));
   }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
@@ -223,10 +267,10 @@ export async function checkAnswer(
   const extracted = { ok: false };
 
   if (brief.text) {
-    const events = await runCiteCheck(
+    const events = await runWithin(
       { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
-      guardedDeps(deps, raws, signal, extracted),
-      [],
+      guardedDeps(deps, raws, stop, extracted),
+      deadline,
     );
     byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
   }
@@ -296,7 +340,8 @@ export async function findTextCitations(text: string, verify: VerifyClient, sign
  * and emits one `mention` (field `text`, index null) per citation, in text order, each with its status (a
  * citation the run never reached, or whose check ended early, is Unchecked). `found` is what
  * `findTextCitations` read; null (the finder failed) emits `text_unchecked`. Nothing is removed. Once `signal`
- * is aborted, nothing more is checked or emitted.
+ * is aborted, nothing more is checked or emitted; once `deadline` is reached, what was finished is emitted and
+ * the rest is Unchecked.
  */
 export async function checkGeneralText(
   text: string,
@@ -304,6 +349,7 @@ export async function checkGeneralText(
   deps: CiteCheckDeps,
   emit: (e: CheckEvent) => void,
   signal?: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
   if (found === null) {
@@ -313,10 +359,10 @@ export async function checkGeneralText(
   if (found.length === 0) return;
   // The finder already read this text: the run is handed its result instead of reading it again.
   const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
-  const events = await runCiteCheck(
+  const events = await runWithin(
     { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
-    guardedDeps({ ...deps, verify }, [], signal, { ok: true }),
-    [],
+    guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }),
+    deadline,
   );
   if (signal?.aborted) return;
   const byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));

@@ -517,7 +517,7 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - **Each turn that reuses a stored file first asks the provider whether it still exists** (one extra request, free), so a file gone elsewhere is dropped rather than breaking the chat.
 - **The fact finder's spend reservation now overlaps the checks'.** Near the ledger cap, it could make a check's model call fail with the cap reached where the old order would have passed.
 - **A new document is uploaded before the first event is sent**, so the first turn with a large document waits for the upload. It could overlap the routing call.
-- **`maxDuration` is 300 s**, the ceiling on every plan. A Thorough turn that waits long on a rate-limited source can reach it. Raising it needs a plan that allows more.
+- **`maxDuration` is 300 s**, the ceiling on every plan. Since the 2026-12-08 stall (a general answer citing two Supreme Court cases waited on treatment's CourtListener minute share, up to the 600 s wait cap, until the function was cut off with no `final`), a chat answer's check never waits on a rate-limited treatment check (treatment says the case database asked us to slow down; a full cite check still waits) and ends at `CHECK_BUDGET_MS` (240 s from the turn's start) with what it finished, the rest Unchecked. Raising the limit needs a plan that allows more.
 - The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
 
 ## Not started
