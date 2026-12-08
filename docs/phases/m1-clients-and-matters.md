@@ -1129,9 +1129,56 @@ Three pull requests: custom properties on records and record layouts first (Task
 - The index projects live keys only (`properties -> 'key'` for each live property it shows). It never sends a record's `properties` JSON whole: an archived property's values aren't shown (#23's review, M2).
 - **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo; an archived property's values are in no response.
 
-### Tasks 30 to 33 (the second pull request; detailed when it starts)
+### Tasks 30 to 32: Import (its own pull request)
 
-Import runs with mapping, a dry run and undo; import history with each row's outcome; suggested duplicates and a side-by-side merge; the data quality list.
+HubSpot's import, for a firm's clients and people: a file in, its columns mapped to properties, a dry run that says what will be created, updated, skipped and refused, then the run, kept in Import history with each row's outcome, and undone in one step. Duplicates, merge and the data quality list (Task 33) follow in the next pull request.
+
+#### Calls made for these tasks
+
+- **Clients and people.** Matters wait: a matter needs its client, a pipeline and a conflicts search before it opens, which is a lawyer's step one matter at a time.
+- **Who imports:** whoever may create clients (owners, admins and attorneys). Import history shows a person their own runs, and owners and admins every run in the firm. A row names a record only when the reader can see it.
+- **The file:** CSV (comma, semicolon or tab, found from the header row; UTF-8, with or without a byte-order mark) or Excel (`.xlsx`, its first sheet). The first row names the columns. At most 10,000 rows (the bulk limit) and 5 MB. It's read in the browser; the server keeps each row's outcome and, for a row that wasn't imported, its cells, so Import history can hand them back as a CSV to fix and import again.
+- **Mapping.** Each column goes to one property (Spector's own and the firm's live custom properties) or is left out. The first guess comes from the header (the property's name or key, common names such as "Company", "E-mail" or "Website"), then from the person's own last import, which wins. Name is required for clients, First name for people.
+- **Values are read as their type** before anything is sent: text trimmed; numbers and money with or without "$" and thousands commas; dates as 2026-12-05, 12/5/2026, Dec 5, 2026 or an Excel date; a choice by its label or key; a person by a member's name or email; a website as its domain. An empty cell sets nothing, so it never clears a value. A cell that can't be read is a refused row, saying which column and why. The database checks every value again as it saves (Task 26's rule), so the app's reading is a convenience, never the guard.
+- **Duplicates.** A row is a duplicate when it matches a record the importer can see: a client by domain, email, phone (its digits, at least 7) or name (folded, as the conflict search folds it); a person by email, phone or full name. A row that repeats an earlier row of the file is one too. The importer chooses once per run: **Skip duplicates** (the default) or **Update the matching record** (only the mapped columns with a value). A row that matches two or more records is skipped and says so. A record the importer can't see isn't a match, as with Create client: the row makes a new record, and nothing confirms the other exists.
+- **Every new client is conflict-checked** as Create client checks it: the conflict search on its name runs as it's saved, and its audit line keeps the search.
+- **The dry run is the run, rolled back.** The same database function runs every insert, update, check and refusal, then rolls them back and returns the outcomes, so the dry run meets exactly what the run would. Import runs it again for real; the real outcomes are what history keeps.
+- **Undo** is one step, once, for the run's creator or an owner or admin. What the run created goes to Recently deleted (restorable for 90 days), except a record that has gained a matter or a party since, which stays and says why (bulk delete's rule). What it updated goes back value by value, unless someone has changed that value since (bulk Undo's rule).
+- **Audit:** "Imported 198 clients from clients.csv" and "Undid the import of clients.csv", with the counts.
+
+#### Task 30: Import runs in the database
+
+- Create `supabase/migrations/20261223001300_imports.sql` and `packages/db/test/imports.test.ts`. The version sorts after #26's `001100` and 29b's `001200`.
+- **Produces:**
+  - `public.import_runs`: id, workspace_id, object (`client` or `person`), file_name, on_match (`skip` or `update`), mapping (column header → property), row_count and the created, updated, skipped and refused counts, created_by, created_at, undone_at, undone_by.
+  - `public.import_rows`: run, row number, outcome (`created`, `updated`, `skipped`, `refused`), record_id, reason (a code: `duplicate`, `duplicate_in_file`, `ambiguous`, `invalid`, `name_taken`, or the database's refusal), the column it's about, what an update changed (`{key: {before, after}}`), and the cells of a row that wasn't imported.
+  - RLS: a run and its rows are read by their creator and the firm's owners and admins; a row's record only while the reader can see it. Only the two functions below write them.
+  - `public.import_records(target_object, firm, file_name, on_match, mapping, rows, dry)`, security invoker: for each row, matches, then creates (clients through the conflict-search path) or updates or skips, each in its own savepoint, so one refused row refuses only itself. With `dry`, everything is rolled back and only the outcomes come back.
+  - `public.undo_import(run)`, security invoker: the rules above; returns `{deleted, kept: [{id, reason}], reverted, unchanged}`.
+- **Tests:**
+  - a run creates, updates, skips and refuses rows as told, and keeps each row's outcome;
+  - a dry run returns the same outcomes and leaves nothing behind (no record, run, audit line or notice);
+  - duplicates by each key, and within the file; a match the importer can't see (a walled client) isn't one;
+  - a custom value that isn't its type, or of an archived option, refuses that row only;
+  - every new client carries its conflict search;
+  - undo: deletes what it made, keeps a record that gained a matter, puts back what it updated unless changed since, and runs once;
+  - a member reads only their own runs; another firm reads none; no one writes a run or a row directly.
+
+#### Task 31: Reading the file (core)
+
+- `packages/core/src/crm/import/`: `readCsv(text)`, `readXlsx(bytes)` (a zip read by hand and inflated with the platform's `DecompressionStream`, as the export writes one by hand; dates come back as days), `guessMapping(headers, fields, remembered)`, `readCell(field, raw, members)` → a value or why not, `matchKeys(object, values)` (folded name, domain, email, phone digits).
+- **Tests:** quoted fields, line breaks in a field, a BOM, semicolons; an `.xlsx` the export wrote and one Excel compressed; each type's good and bad cells; the mapping guesses; the keys.
+
+#### Task 32: Import and Import history in the app
+
+- **Import** opens from the index's Import button and from an empty table: four steps in one sheet. Upload (drop or choose a file), Map columns (each column with its first values, its guess and Don't import), Review (the dry run: how many will be created, updated, skipped and refused, with the rows and their reasons; Skip duplicates or Update the matching record), and Done (the counts, with View in Import history).
+- **Import history** (`/clients/imports`, from the index's Actions menu): each run with who, when, the file and its counts; a run's rows by outcome, each naming its record or reason; Download rows not imported (CSV); Undo import.
+- Server: `previewImport` and `runImport` (both call `import_records`), `undoImport`, `importHistory`, `importRun`. Each action uses `tryAsViewer`.
+- **Tests:** on PGlite, the blueprint's done-when: a 200-row CSV with 2 duplicates of the seeded firm's clients creates 198, skips the 2, and shows the run in history; then Undo. Update mode fills the mapped values with history. jsdom: the four steps, a refused cell named in Review, and Undo in history.
+
+### Task 33: Duplicates, merge and the data quality list (the pull request after Import; detailed when it starts)
+
+Suggested duplicates by the same keys as import, and a side-by-side merge that moves every activity, task, matter, party, follow and segment membership to the kept record, records the merge in both records' history, and sends the other to Recently deleted. The kept record keeps its own values unless the person picks the other's. A value of an archived option or property can't be picked (the database would refuse it); it stays with the merged record, restorable with it. Then the data quality list: duplicates, formatting (spacing, capitals, email case, phone format), people at a client with no role, and stale records, each proposed in a review list and never applied without a click.
 
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
