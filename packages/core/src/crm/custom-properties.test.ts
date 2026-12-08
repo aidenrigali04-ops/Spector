@@ -7,6 +7,7 @@ import {
   customKey,
   customValueText,
   propertyKey,
+  propertyOptions,
   withCustomColumns,
   type CustomProperty,
 } from "./custom-properties";
@@ -236,5 +237,47 @@ describe("a custom value as text", () => {
     for (const d of ALL) expect(text(d, null)).toBeNull();
     expect(text(partner, "00000000-0000-4000-8000-0000000000ff")).toBe("Former member");
     expect(text(tier, "platinum")).toBe("platinum");
+  });
+});
+
+describe("a choice's options", () => {
+  it("are its labels, trimmed, each with a value the records keep", () => {
+    expect(propertyOptions([{ label: " Gold " }, { label: "" }, { label: "Silver tier" }, { label: "Café" }])).toEqual({
+      ok: true,
+      options: [
+        { value: "gold", label: "Gold" },
+        { value: "silver_tier", label: "Silver tier" },
+        { value: "cafe", label: "Café" },
+      ],
+    });
+  });
+
+  it("keep the values they have, so renaming an option keeps the records that hold it", () => {
+    expect(propertyOptions([{ label: "Platinum", value: "gold" }, { label: "Gold" }])).toEqual({
+      ok: true,
+      options: [
+        { value: "gold", label: "Platinum" },
+        { value: "gold_2", label: "Gold" },
+      ],
+    });
+    // A value the database wouldn't take is made anew.
+    expect(propertyOptions([{ label: "Gold", value: "Gold!" }])).toEqual({ ok: true, options: [{ value: "gold", label: "Gold" }] });
+    expect(propertyOptions([{ label: "???" }, { label: "2027" }])).toEqual({
+      ok: true,
+      options: [
+        { value: "option", label: "???" },
+        { value: "2027", label: "2027" },
+      ],
+    });
+  });
+
+  it("are at least one, at most 100, each named once and briefly", () => {
+    expect(propertyOptions([{ label: " " }])).toEqual({ ok: false, message: "Add at least one option." });
+    expect(propertyOptions(Array.from({ length: 101 }, (_, i) => ({ label: `Option ${i}` })))).toEqual({
+      ok: false,
+      message: "A choice holds at most 100 options.",
+    });
+    expect(propertyOptions([{ label: "Gold" }, { label: "gold " }])).toEqual({ ok: false, message: "Gold is listed twice." });
+    expect(propertyOptions([{ label: "x".repeat(81) }])).toEqual({ ok: false, message: "Keep each option under 80 characters." });
   });
 });

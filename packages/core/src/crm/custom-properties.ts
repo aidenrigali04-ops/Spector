@@ -56,17 +56,24 @@ export function customKey(property: string): string | null {
 /** How the address, a column and the history name a custom property. */
 export const customName = (key: string) => `${PREFIX}${key}`;
 
+/** An option's value, as the database checks it. */
+const OPTION = /^[a-z0-9][a-z0-9_]{0,59}$/;
+
+/** A slug of a label: lower case, accents dropped, anything else an underscore. */
+const slug = (label: string) =>
+  label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
 /**
  * A new property's key, from its label: "Deal value" is deal_value. A kind's keys are unique, archived
  * ones included, so a second Deal value is deal_value_2.
  */
 export function propertyKey(label: string, taken: readonly string[]): string {
-  let base = label
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
+  let base = slug(label);
   if (!base) base = "property";
   if (!/^[a-z]/.test(base)) base = `p_${base}`;
   base = base.slice(0, 40).replace(/_+$/, "");
@@ -77,6 +84,43 @@ export function propertyKey(label: string, taken: readonly string[]): string {
     const key = `${base.slice(0, 40 - suffix.length).replace(/_+$/, "")}${suffix}`;
     if (!used.has(key)) return key;
   }
+}
+
+export interface OptionInput {
+  label: string;
+  /** An option the property has already: its value stays, so the records holding it keep it. */
+  value?: string;
+}
+
+/**
+ * A choice's options as the editor lists them, as the database keeps them: blank rows dropped, labels
+ * trimmed, each named once, and a value for each new one made from its label.
+ */
+export function propertyOptions(input: readonly OptionInput[]): { ok: true; options: FilterOption[] } | { ok: false; message: string } {
+  const rows = input.map((o) => ({ label: o.label.trim(), value: o.value })).filter((o) => o.label);
+  if (!rows.length) return { ok: false, message: "Add at least one option." };
+  if (rows.length > 100) return { ok: false, message: "A choice holds at most 100 options." };
+  const seen = new Map<string, string>();
+  for (const o of rows) {
+    if ([...o.label].length > 80) return { ok: false, message: "Keep each option under 80 characters." };
+    const first = seen.get(o.label.toLowerCase());
+    if (first) return { ok: false, message: `${first} is listed twice.` };
+    seen.set(o.label.toLowerCase(), o.label);
+  }
+  // The values options have already are kept first, so a new one never takes them.
+  const used = new Set<string>();
+  const kept = rows.map((o) => (o.value && OPTION.test(o.value) && !used.has(o.value) ? (used.add(o.value), o.value) : null));
+  const options = rows.map((o, i) => {
+    let value = kept[i];
+    if (!value) {
+      const base = slug(o.label).slice(0, 60).replace(/_+$/, "") || "option";
+      value = base;
+      for (let n = 2; used.has(value); n++) value = `${base.slice(0, 60 - `_${n}`.length).replace(/_+$/, "")}_${n}`;
+      used.add(value);
+    }
+    return { value, label: o.label };
+  });
+  return { ok: true, options };
 }
 
 const no = (message: string): Checked => ({ ok: false, message });
