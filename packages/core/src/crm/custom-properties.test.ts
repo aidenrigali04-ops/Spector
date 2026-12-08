@@ -16,7 +16,8 @@ import {
   withCustomColumns,
   type CustomProperty,
 } from "./custom-properties";
-import { CLIENT_PROPERTIES, filterToSql, OPS_BY_TYPE, parseConditions, type Bind, type Condition, type FilterContext } from "./filters";
+import { CLIENT_PROPERTIES, filterToSql, OPS_BY_TYPE, parseConditions, parseGroups, sameState, type Bind, type Condition, type FilterContext } from "./filters";
+import { clientQueryToParams, openSavedView, parseClientQuery } from "./index-query";
 
 const ME = "00000000-0000-4000-8000-0000000000a1";
 const MARCUS = "00000000-0000-4000-8000-0000000000a2";
@@ -210,6 +211,73 @@ describe("filtering on a custom property", () => {
       { property: "properties.tier", op: "any", value: ["gold"] },
       { property: "properties.headcount", op: "lt", value: 12.5 },
     ]);
+  });
+});
+
+describe("a custom property in the address", () => {
+  const address = (more: unknown[], extra: Record<string, string> = {}) => new URLSearchParams({ more: JSON.stringify(more), ...extra });
+
+  it("keeps a custom filter by its shape, without the firm's properties, so a link or a view reads the same anywhere", () => {
+    const query = parseClientQuery(address([["properties.tier", "any", ["gold"]], ["properties.deal_value_2", "gt", 5000], ["properties.renewal", "unknown"]]));
+    expect(query.more).toEqual([
+      { property: "properties.tier", op: "any", value: ["gold"] },
+      { property: "properties.deal_value_2", op: "gt", value: 5000 },
+      { property: "properties.renewal", op: "unknown" },
+    ]);
+    expect(parseClientQuery(clientQueryToParams(query)).more).toEqual(query.more);
+    expect(parseGroups(JSON.stringify([[["properties.referral", "contains", "Bar"]]]), CLIENT_PROPERTIES)).toEqual([
+      [{ property: "properties.referral", op: "contains", value: "Bar" }],
+    ]);
+  });
+
+  it("drops a custom filter that isn't the shape of one", () => {
+    const long = "x".repeat(501);
+    const query = parseClientQuery(
+      address([
+        ["properties.Tier", "any", ["gold"]],
+        ["properties.x') or true --", "known"],
+        ["properties.tier", "drop table", ["gold"]],
+        ["properties.tier", "any", { gold: true }],
+        ["properties.tier", "any", [1, 2]],
+        ["properties.tier", "any", []],
+        ["properties.referral", "contains", long],
+        ["properties.referral", "contains", "  "],
+        ["properties.headcount", "gt", Number.POSITIVE_INFINITY],
+        ["properties.tier", "any", Array.from({ length: 101 }, (_, i) => `o${i}`)],
+        ["properties.tier", "segment"],
+        ["custom.tier", "known"],
+      ]),
+    );
+    expect(query.more).toEqual([]);
+  });
+
+  it("narrows nothing until the firm's live property checks it, and then only as its type allows", () => {
+    const kept = parseClientQuery(address([["properties.tier", "any", ["gold"]], ["properties.tier", "gt", 5]])).more;
+    // Without the property (it's archived, or never was): nothing narrowed, never the whole firm by mistake.
+    expect(filterToSql({ more: kept, adv: [] }, CLIENT_PROPERTIES, ctx, show)).toBeNull();
+    expect(filterToSql({ more: kept, adv: [] }, [...CLIENT_PROPERTIES, ...custom], ctx, show)).toBe(
+      "((properties ->> 'tier')::text = any(⟨[\"gold\"]⟩::text[]))",
+    );
+    // An archived property's filter narrows nothing, and narrows again once it's restored.
+    expect(filterToSql({ more: kept, adv: [] }, [...CLIENT_PROPERTIES, ...customFilterProperties([{ ...tier, archived: true }])], ctx, show)).toBeNull();
+  });
+
+  it("names a custom column in the address, digits and all", () => {
+    const query = parseClientQuery(new URLSearchParams({ cols: "status,properties.deal_value_2:200,properties.Bad,properties.tier" }));
+    expect(query.cols).toEqual([
+      { key: "status", width: null },
+      { key: "properties.deal_value_2", width: 200 },
+      { key: "properties.tier", width: null },
+    ]);
+    expect(clientQueryToParams(query).get("cols")).toBe("status,properties.deal_value_2:200,properties.tier");
+  });
+
+  it("leaves a saved view with a custom filter unchanged as it's opened", () => {
+    const params = "more=" + encodeURIComponent(JSON.stringify([["properties.tier", "any", ["gold"]]])) + "&cols=properties.tier";
+    const query = openSavedView(parseClientQuery, { id: "6f1c1d1e-5b8a-4c3e-9a51-3d0b2a7c9e11", params }, new URLSearchParams());
+    expect(query.more).toEqual([{ property: "properties.tier", op: "any", value: ["gold"] }]);
+    expect(sameState(query, parseClientQuery(new URLSearchParams(params)))).toBe(true);
+    expect(clientQueryToParams(query).toString()).toBe("view=6f1c1d1e-5b8a-4c3e-9a51-3d0b2a7c9e11");
   });
 });
 

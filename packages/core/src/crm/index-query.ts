@@ -12,6 +12,7 @@ import {
   sameState,
   type Condition,
 } from "./filters";
+import { customKey } from "./custom-properties";
 import { CONTACT_ROLES, type EditableObject } from "./properties";
 import { startOfDayBefore } from "./time";
 
@@ -161,14 +162,14 @@ const MAX_COLUMNS = 40;
 export const MIN_COLUMN_WIDTH = 96;
 export const MAX_COLUMN_WIDTH = 480;
 
-/** "name:240,status,attorney:180": known-looking keys once each, widths kept between 96 and 480 pixels. */
+/** "name:240,status,properties.tier:180": known-looking keys (a firm's own property's too) once each, widths kept between 96 and 480 pixels. */
 function parseCols(raw: string | null): ColumnSpec[] | null {
   if (raw === null) return null;
   const out: ColumnSpec[] = [];
   for (const part of raw.slice(0, 4000).split(",")) {
     const [rawKey = "", rawWidth, ...rest] = part.split(":");
     const key = rawKey.trim();
-    if (rest.length || !COLUMN_KEY.test(key) || out.some((c) => c.key === key)) continue;
+    if (rest.length || !(COLUMN_KEY.test(key) || customKey(key) !== null) || out.some((c) => c.key === key)) continue;
     const width = rawWidth === undefined || !rawWidth.trim() ? null : Number(rawWidth);
     if (width !== null && !Number.isFinite(width)) continue;
     out.push({ key, width: width === null ? null : Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(width))) });
