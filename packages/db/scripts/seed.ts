@@ -69,10 +69,13 @@ try {
   if (result.added.length === 0) console.log("Nothing to add: both firms are already seeded.");
   else for (const line of result.added) console.log(`  added ${line}`);
   console.log(`
-Sign in at http://localhost:3000/sign-in as any of:
+You can sign in as any of:
 ${(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[]).map((k) => `  ${emailOf(k).padEnd(34)} ${PEOPLE[k].title}, ${PEOPLE[k].role}`).join("\n")}
   ${SECOND_FIRM.owner.email.padEnd(34)} ${SECOND_FIRM.owner.title}, owner of ${SECOND_FIRM.name} (no clients yet)
-The sign-in code arrives in the stack's local mailbox (Mailpit; supabase status shows its URL).`);
+Seeded accounts have no password. Set one at http://localhost:3000/sign-in/password, then sign in at
+http://localhost:3000/sign-in with the email, the password and the emailed code. Codes arrive in the stack's
+local mailbox (Mailpit; supabase status shows its URL).
+Clients are matched by name: a seeded client renamed in the app is added again on the next run.`);
 } catch (err) {
   // The message only: a driver error can carry connection details.
   const message = err instanceof Error && !/postgres(ql)?:\/\//i.test(err.message) ? err.message : "the seed failed";

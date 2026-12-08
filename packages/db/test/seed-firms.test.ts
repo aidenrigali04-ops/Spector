@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { generateFirm, SEED_NOW } from "../seed/generate";
 import { seedFirms, type AccountMaker, type SeedResult } from "../seed/seed";
 import { MATTERS, THREADS } from "../seed/story";
@@ -32,10 +32,6 @@ describe("the seeded firms", () => {
     db = await createTestDb();
     first = await seedFirms(testSpectorDb(db), directAccounts(db));
   }, 120_000);
-
-  afterAll(async () => {
-    await (db as unknown as { close?: () => Promise<void> }).close?.();
-  });
 
   it("seeds Hale & Ortiz: five people, 150 clients and every matter", async () => {
     expect(await count(db, "select count(*)::int as n from public.workspace_members where workspace_id = $1", [first.firmId])).toBe(5);

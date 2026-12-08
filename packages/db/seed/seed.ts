@@ -5,6 +5,10 @@
  *
  * Running it again adds whatever is missing and changes nothing that is already there. Everything but the
  * accounts and the conflict search is one transaction, so a run that fails leaves no half-seeded firm.
+ * Clients are matched by name, so a seeded client renamed in the app is added again on the next run.
+ *
+ * This is the seed for a local Supabase stack (`pnpm db:seed`). The built-in local database (PGlite, Marrow &
+ * Lisle LLP) is seeded by `seedLocalFirm` in src/seed.ts.
  */
 import { fold } from "@spector/core";
 import type { Queryable, SpectorDb } from "../src/types";
@@ -30,7 +34,7 @@ import {
   type PersonKey,
 } from "./story";
 
-/** A person to sign in as: confirmed email, no password (an emailed code, then an authenticator app). */
+/** A person to sign in as: confirmed email, no password yet (they set one at /sign-in/password). */
 export interface SeedAccount {
   email: string;
   name: string;

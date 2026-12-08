@@ -29,7 +29,7 @@ pnpm dev            # web app on http://localhost:3000
 pnpm verify:dev     # verify service on http://localhost:8787
 ```
 
-Sign in as `rachel.lee@haleortiz.example` (the seed prints everyone you can sign in as). The email code lands in Mailpit (http://127.0.0.1:54324), and the first sign-in sets up an authenticator app. The seed runs only against a stack on this computer, and running it again adds only what is missing. Without `SPECTOR_DATABASE_URL` the app uses a small built-in local database instead (Marrow & Lisle LLP, with a "Sign in as" list).
+Sign in as `rachel.lee@haleortiz.example` (the seed prints everyone you can sign in as). Seeded accounts have no password: set one at `/sign-in/password` first, then sign in with the email, the password and the emailed code. Codes land in Mailpit (http://127.0.0.1:54324). The seed runs only against a stack on this computer, and running it again adds only what is missing. Without `SPECTOR_DATABASE_URL` the app uses a small built-in local database instead (Marrow & Lisle LLP, with a "Sign in as" list).
 
 AI calls go to Claude once this machine is signed in with `ant auth login` (or `ANTHROPIC_API_KEY` is set). Without either, they replay recorded answers at no charge. `SPECTOR_AI_MODE` in [.env.example](.env.example) forces one or the other.
 
