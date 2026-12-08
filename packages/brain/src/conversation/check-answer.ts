@@ -13,8 +13,9 @@ import {
   type SourceRef,
 } from "@spector/core";
 import { runCiteCheck, type CiteCheckDeps } from "../citecheck/pipeline";
+import { SHARED_SUPPORT_COPY, unreviewedSupport } from "../citecheck/stages";
 import { MemorySink } from "../events";
-import type { FoundCitationRaw, VerifyClient } from "../citecheck/types";
+import type { FoundCitation, FoundCitationRaw, VerifyClient } from "../citecheck/types";
 import type { StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 
@@ -292,6 +293,86 @@ export function planAnswerCitations(
   return { own, sharing };
 }
 
+/** The words a bare lead-in to a list of cases is made of ("The two cases are", "The leading case is"). */
+const LEAD_IN_WORDS = new Set([
+  "the", "a", "an", "these", "those", "this", "two", "three", "four", "both", "key", "leading", "main", "relevant",
+  "controlling", "governing", "cases", "case", "decisions", "decision", "authorities", "authority", "opinions",
+  "opinion", "are", "is", "were", "was", "include", "includes", "including", "see", "also", "e.g", "and", "here",
+  "on", "point", "issue", "question",
+]);
+
+const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** Whether `part` appears in `whole` in order (other words may come between: citations are blanked out). */
+function inOrder(part: string[], whole: string[]): boolean {
+  let i = 0;
+  for (const w of whole) if (i < part.length && w === part[i]) i++;
+  return part.length > 0 && i === part.length;
+}
+
+/** Whether a proposition is only a lead-in naming no point: every word is one of `LEAD_IN_WORDS`. */
+function isLeadIn(proposition: string): boolean {
+  const words = proposition.toLowerCase().split(/[^a-z.]+/).map((w) => w.replace(/\.+$/, "")).filter(Boolean);
+  return words.length > 0 && words.every((w) => LEAD_IN_WORDS.has(w));
+}
+
+/** Words that open a claim made about a citation right after it ("X held that", "X, which adopted"). */
+const CLAIM_AFTER =
+  /^[\s,;:]*(?:\([^)]*\)[\s,;:]*)?(?:which|that|who|where|held|holds|holding|ruled|rules|found|finds|said|says|stated|states|stands|established|establishes|adopted|adopts|requires|required|recognized|recognizes|applied|applies|decided|decides|concluded|explained|explains|rejected|rejects|overruled|reversed|affirmed|is|was|confirms|confirmed|allows|allowed|bars|barred|governs|controls)\b/i;
+
+/** Why a mention's support wasn't reviewed when its own words give no point to review it for. */
+export const NO_CLAIM_COPY = "Spector couldn't tell what point this mention is cited for, so its support wasn't reviewed";
+
+/**
+ * How a mention's support is settled (round 2 of the review: trust over cost), given the field it sits in:
+ * - "review": its own words, before it in its own field, make a claim: reviewed for that claim.
+ * - "shared": they are a bare lead-in ("The two cases are"), or there are none and it opens the point its
+ *   source is cited for (its field is that source's), or nothing claimed follows it ("Pull X before relying
+ *   on it"): it takes its source's review.
+ * - "no_claim": a claim follows it that the finder doesn't read ("X held that ..."): not reviewed, and never
+ *   green (`NO_CLAIM_COPY`).
+ */
+function mentionSupport(
+  c: FoundCitation,
+  text: string,
+  field: { start: number; end: number },
+  inSourceField: boolean,
+): "review" | "shared" | "no_claim" {
+  const before = text.slice(field.start, Math.max(field.start, c.fullSpan.start));
+  // A claim read from an earlier field (a point opening with its case, a "Pull X" after a reason) is not this
+  // mention's: its words must all be in its own field, before it, in order.
+  const own = c.proposition?.trim();
+  if (own && inOrder(words(own), words(before))) return isLeadIn(own) ? "shared" : "review";
+  if (inSourceField) return "shared";
+  return CLAIM_AFTER.test(text.slice(c.fullSpan.end, field.end)) ? "no_claim" : "shared";
+}
+
+/**
+ * The answer's `supportWithoutReview`: a mention that takes its case's review gets the placeholder (and is
+ * recorded in `takesReview`); one with no claim of its own to review, or one that would take a review no one
+ * gives, gets `NO_CLAIM_COPY`; everything else (each case source's own citation included) is reviewed.
+ */
+function mentionSupportFor(
+  c: FoundCitation,
+  plan: ReturnType<typeof planAnswerCitations>,
+  text: string,
+  fields: readonly { field: AnswerField | "text"; index: number | null; start: number; end: number }[],
+  takesReview: Set<string>,
+): CheckResult | null {
+  if ([...plan.own.values()].some((r) => r.id === c.id)) return null;
+  const field = fields.find((f) => c.span.start >= f.start && c.span.start < f.end);
+  if (!field) return null;
+  const to = plan.sharing.get(c.id);
+  const inSourceField = to !== undefined && plan.own.get(`${field.field}:${field.index}`)?.id === to;
+  const how = mentionSupport(c, text, field, inSourceField);
+  if (how === "review") return null;
+  if (how === "shared" && to !== undefined) {
+    takesReview.add(c.id);
+    return unreviewedSupport(SHARED_SUPPORT_COPY);
+  }
+  return unreviewedSupport(NO_CLAIM_COPY);
+}
+
 /**
  * What a citation that takes `shared`'s support review shows: its own results, with `shared`'s support (and the
  * proposition that was reviewed) in place of its own placeholder, and its status decided again from them. A red
@@ -352,6 +433,10 @@ export async function checkAnswer(
   }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
+  // Read once the finder has run (the run asks only after it): `raws` is then the finder's result.
+  let plan: ReturnType<typeof planAnswerCitations> | undefined;
+  /** The mentions that take their source's support review (`mentionSupportFor`). */
+  const takesReview = new Set<string>();
   let byId = new Map<string, CitationView>();
   const extracted = { ok: false };
 
@@ -360,11 +445,8 @@ export async function checkAnswer(
       { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
       {
         ...guardedDeps(deps, raws, stop, extracted),
-        // Read once the finder has run (the run asks only after it): `raws` is then the finder's result.
-        supportShared: (() => {
-          let sharing: Map<string, string> | undefined;
-          return (c: { id: string }) => (sharing ??= planAnswerCitations(raws, brief.spans).sharing).has(c.id);
-        })(),
+        supportWithoutReview: (c) =>
+          mentionSupportFor(c, (plan ??= planAnswerCitations(raws, brief.spans)), brief.text, brief.fields, takesReview),
       },
       deadline,
     );
@@ -382,7 +464,7 @@ export async function checkAnswer(
   const rawById = new Map(raws.map((r) => [r.id, r]));
   /** A citation's view; one that takes another's support review shows it (`planAnswerCitations`). */
   const shownOf = (raw: FoundCitationRaw): CitationView => {
-    const shared = rawById.get(sharing.get(raw.id) ?? "");
+    const shared = takesReview.has(raw.id) ? rawById.get(sharing.get(raw.id) ?? "") : undefined;
     return shared ? sharedView(viewOf(raw), viewOf(shared)) : viewOf(raw);
   };
   const ownIds = new Set([...own.values()].map((r) => r.id));
@@ -458,9 +540,15 @@ export async function checkGeneralText(
   const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
   // One case, one result: a later mention of a case shares its first's (`planAnswerCitations`).
   const { sharing } = planAnswerCitations(found, []);
+  const takesReview = new Set<string>();
+  const plan = { own: new Map<string, FoundCitationRaw>(), sharing };
+  const whole = [{ field: "text" as const, index: null, start: 0, end: text.length }];
   const events = await runWithin(
     { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
-    { ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }), supportShared: (c) => sharing.has(c.id) },
+    {
+      ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }),
+      supportWithoutReview: (c) => mentionSupportFor(c, plan, text, whole, takesReview),
+    },
     deadline,
   );
   if (signal?.aborted) return;
@@ -472,7 +560,7 @@ export async function checkGeneralText(
   };
   const rawById = new Map(found.map((r) => [r.id, r]));
   for (const raw of found) {
-    const shared = rawById.get(sharing.get(raw.id) ?? "");
+    const shared = takesReview.has(raw.id) ? rawById.get(sharing.get(raw.id) ?? "") : undefined;
     const citation = shared ? sharedView(viewOf(raw), viewOf(shared)) : viewOf(raw);
     emit({ type: "mention", field: "text", index: null, text: raw.fullText || raw.rawText, citation });
   }

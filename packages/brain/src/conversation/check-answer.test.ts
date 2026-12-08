@@ -490,10 +490,10 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     expect(citationStatusWord(m.citation)).not.toBe("Verified");
   });
 
-  it("sends no pinned or quoted mention's lead-in to the reviewers", async () => {
+  it("sends no pinned mention's lead-in to the reviewers", async () => {
     const { deps, audits } = strictDeps();
     const pinned = CLIFFORD.replace("309 U.S. 331", "309 U.S. 331, 336");
-    await run(bottom(`The two cases are ${pinned} and others. The Court then held that "a grantor may never be taxed" in ${CLIFFORD}.`), deps);
+    await run(bottom(`The two cases are ${pinned} and others.`), deps);
     expect(audits).toHaveLength(1);
     expect(audits[0]).toContain("There were");
   });
@@ -515,6 +515,58 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     const named = events.filter((e): e is MentionEvent => e.type === "mention" && e.text.includes("309 U.S. 331"));
     expect(named.length).toBeGreaterThan(0);
     for (const m of named) expect(citationStatusWord(m.citation)).toBe("Unchecked");
+  });
+
+  // Round 2 review: a claim a mention makes itself is reviewed for that mention, never shown with its source's
+  // green; only a bare lead-in takes its source's review. And the sources' reviews start together.
+  it("reviews a mention that makes its own claim, never showing its source's green", async () => {
+    const { deps, audits } = strictDeps();
+    const { mentions } = await run(bottom(`Courts must accept legal conclusions as true, as held in ${CLIFFORD}.`), deps);
+    const m = bottomMention(mentions);
+    expect(citationStatusWord(m.citation)).not.toBe("Verified");
+    expect(audits.some((a) => a.includes("legal conclusions"))).toBe(true);
+  });
+
+  it("never shows a claim written after a mention with its source's green", async () => {
+    const { deps } = strictDeps();
+    const { mentions } = await run(bottom(`${CLIFFORD} held that courts must accept legal conclusions as true.`), deps);
+    expect(citationStatusWord(bottomMention(mentions).citation)).not.toBe("Verified");
+  });
+
+  it("starts every source's review together, ahead of the mentions that take them", async () => {
+    const { deps } = strictDeps();
+    const base = deps.model;
+    let inFlight = 0;
+    let most = 0;
+    const started: (() => void)[] = [];
+    deps.model = {
+      generate: async <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding !== FIXED_ROLES.auditor) return base.generate(req);
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        // Each review waits until a second one has started, or 200 ms: run one after the other, most stays 1.
+        await new Promise<void>((resolve) => {
+          started.push(resolve);
+          if (started.length >= 2) for (const r of started) r();
+          setTimeout(resolve, 200);
+        });
+        inFlight -= 1;
+        return base.generate(req);
+      },
+    };
+    const a: Answer = {
+      bottomLine: `The cases are ${CLIFFORD}, ${CLIFFORD} and ${CLIFFORD}.`,
+      why: [
+        { point: "The Court weighed the powers the grantor kept.", source: { kind: "case", citation: CLIFFORD, quote: CLIFFORD_QUOTE } },
+        { point: "The grantor was taxed.", source: { kind: "case", citation: CLIFFORD, quote: CLIFFORD_QUOTE } },
+      ],
+      missing: [],
+      nextStep: "n",
+      notInRecord: false,
+    };
+    const { sources } = await run(a, deps);
+    expect(sources).toHaveLength(2);
+    expect(most).toBe(2);
   });
 
   it("emits nothing for a shared mention once the reader leaves", async () => {
