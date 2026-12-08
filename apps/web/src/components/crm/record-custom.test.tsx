@@ -126,10 +126,11 @@ describe("the firm's own properties on a record", () => {
     expect(saveProperty).toHaveBeenCalledWith({ object: "client", id: CLIENT, property: "properties.deal_value", expected: 1250.5, value: 2000 });
   });
 
-  it("All properties lists Spector's own and then each group, found by name", async () => {
+  it("All properties opens into its search, and lists Spector's own and then each group, found by name", async () => {
     render(<AllProperties {...shared} name="Bellhaven Marine Supply Inc." choices={{ attorneys: [], practices: [] }} builtIn={[{ def: propertyDef("client", "source"), value: "Referral" }]} />);
     await click(byLabel("All properties"));
     const sheet = document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(document.activeElement).toBe(byLabel("Search properties"));
     const groups = () => [...sheet.querySelectorAll("section")].map((s) => [s.getAttribute("aria-label"), ...labels(s)]);
     expect(groups()).toEqual([
       ["Client information", "Source"],

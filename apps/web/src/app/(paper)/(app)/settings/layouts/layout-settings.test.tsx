@@ -117,6 +117,27 @@ describe("Settings, Record layouts", () => {
     expect(notify).toHaveBeenCalledWith("Saved the client layout");
   });
 
+  it("keeps the keyboard on the property it moves, even when the button it used stops applying", async () => {
+    render();
+    const press = async (name: string) => {
+      const b = button(name);
+      act(() => b.focus());
+      await click(b);
+    };
+    await press("Move Deal value up");
+    expect(listed(ON)).toEqual(["Deal value", "Billing tier", "Referred by"]);
+    expect(document.activeElement).toBe(button("Move Deal value down"));
+    await press("Move Billing tier down");
+    expect(document.activeElement).toBe(button("Move Billing tier up"));
+    await press("Move Billing tier up");
+    expect(listed(ON)).toEqual(["Deal value", "Billing tier", "Referred by"]);
+    expect(document.activeElement).toBe(button("Move Billing tier up"));
+    await press("Take Referred by off the About card");
+    expect(document.activeElement).toBe(button("Put Referred by on the About card"));
+    await press("Put Referred by on the About card");
+    expect(document.activeElement).toBe(button("Take Referred by off the About card"));
+  });
+
   it("shows a saved layout with who saved it, and puts the default back", async () => {
     actions.resetLayout.mockResolvedValue({ ok: true, layout: null });
     render(SAVED);

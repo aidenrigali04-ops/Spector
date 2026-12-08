@@ -3,7 +3,7 @@
 import { aboutKeys, CUSTOM_PROPERTY_TYPES, type CustomPropertyType } from "@spector/core";
 import { ArrowDown, ArrowUp, Minus, Plus } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, Callout, EmptyState, IconButton, Tabs } from "@/components/ui";
 import type { PropertyDefinition } from "@/server/crm/custom-properties";
@@ -24,6 +24,13 @@ const KINDS: { value: RecordObject; label: string; noun: string }[] = [
   { value: "matter", label: "Matters", noun: "matter" },
 ];
 const TYPE_LABEL = Object.fromEntries(CUSTOM_PROPERTY_TYPES.map((t) => [t.value, t.label])) as Record<CustomPropertyType, string>;
+/** Each control's name, which is also how the keyboard finds it again after a change moves it. */
+const CONTROL = {
+  up: (p: PropertyDefinition) => `Move ${p.label} up`,
+  down: (p: PropertyDefinition) => `Move ${p.label} down`,
+  off: (p: PropertyDefinition) => `Take ${p.label} off the About card`,
+  on: (p: PropertyDefinition) => `Put ${p.label} on the About card`,
+};
 
 async function settle(action: () => Promise<LayoutResult>): Promise<LayoutResult> {
   try {
@@ -85,6 +92,15 @@ function KindLayout({
   const [draft, setDraft] = useState<string[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<"save" | "reset" | null>(null);
+  // A change moves the control the keyboard used, or switches it off; the keyboard goes with the property instead.
+  const lists = useRef<HTMLDivElement>(null);
+  const focusAfter = useRef<string | null>(null);
+  useEffect(() => {
+    const name = focusAfter.current;
+    if (!name) return;
+    focusAfter.current = null;
+    [...(lists.current?.querySelectorAll("button") ?? [])].find((b) => b.getAttribute("aria-label") === name)?.focus();
+  });
   const chosen = draft ?? saved;
   const dirty = draft !== null && draft.join() !== saved.join();
   const byKey = new Map(live.map((p) => [p.key, p]));
@@ -116,11 +132,24 @@ function KindLayout({
     setFailed(null);
     setDraft(next);
   };
-  const move = (key: string, by: -1 | 1) => {
+  const move = (p: PropertyDefinition, by: -1 | 1) => {
     const next = [...chosen];
-    const at = next.indexOf(key);
+    const at = next.indexOf(p.key);
     [next[at], next[at + by]] = [next[at + by]!, next[at]!];
+    // The same arrow, unless the property has reached that end and it's switched off: then the other one.
+    const end = by < 0 ? at + by === 0 : at + by === next.length - 1;
+    const used = by < 0 ? CONTROL.up : CONTROL.down;
+    const other = by < 0 ? CONTROL.down : CONTROL.up;
+    focusAfter.current = (end ? other : used)(p);
     change(next);
+  };
+  const takeOff = (p: PropertyDefinition) => {
+    focusAfter.current = CONTROL.on(p);
+    change(chosen.filter((k) => k !== p.key));
+  };
+  const putOn = (p: PropertyDefinition) => {
+    focusAfter.current = CONTROL.off(p);
+    change([...chosen, p.key]);
   };
 
   const run = async (kind: "save" | "reset", action: () => Promise<LayoutResult>, done: string) => {
@@ -147,7 +176,7 @@ function KindLayout({
 
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div ref={lists} className="grid gap-4 md:grid-cols-2">
         <section aria-labelledby={`${object}-on`} className="rounded-lg border border-line bg-card">
           <h2 id={`${object}-on`} className="border-b border-line px-4 py-2.5 text-sm font-semibold text-ink">
             On the About card <span className="font-normal text-muted tabular-nums">{on.length}</span>
@@ -162,13 +191,13 @@ function KindLayout({
                   {row(p)}
                   {canManage ? (
                     <span className="flex shrink-0 gap-0.5">
-                      <IconButton size="sm" label={`Move ${p.label} up`} disabled={i === 0} onClick={() => move(p.key, -1)}>
+                      <IconButton size="sm" label={CONTROL.up(p)} disabled={i === 0} onClick={() => move(p, -1)}>
                         <ArrowUp aria-hidden className="size-3.5" />
                       </IconButton>
-                      <IconButton size="sm" label={`Move ${p.label} down`} disabled={i === on.length - 1} onClick={() => move(p.key, 1)}>
+                      <IconButton size="sm" label={CONTROL.down(p)} disabled={i === on.length - 1} onClick={() => move(p, 1)}>
                         <ArrowDown aria-hidden className="size-3.5" />
                       </IconButton>
-                      <IconButton size="sm" label={`Take ${p.label} off the About card`} onClick={() => change(chosen.filter((k) => k !== p.key))}>
+                      <IconButton size="sm" label={CONTROL.off(p)} onClick={() => takeOff(p)}>
                         <Minus aria-hidden className="size-3.5" />
                       </IconButton>
                     </span>
@@ -190,7 +219,7 @@ function KindLayout({
               <li key={p.key} className="flex items-center gap-2 px-4 py-2">
                 {row(p)}
                 {canManage ? (
-                  <IconButton size="sm" label={`Put ${p.label} on the About card`} onClick={() => change([...chosen, p.key])}>
+                  <IconButton size="sm" label={CONTROL.on(p)} onClick={() => putOn(p)}>
                     <Plus aria-hidden className="size-3.5" />
                   </IconButton>
                 ) : null}

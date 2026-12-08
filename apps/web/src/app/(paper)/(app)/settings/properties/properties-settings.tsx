@@ -2,7 +2,7 @@
 
 import { CUSTOM_PROPERTY_TYPES, type CustomPropertyType } from "@spector/core";
 import { Plus, X } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import {
   Button,
@@ -317,11 +317,40 @@ function PropertyForm({
 
   const choosing = type === "choice";
   const setOption = (rowKey: number, next: string) => setOptions((all) => all.map((o) => (o.rowKey === rowKey ? { ...o, label: next } : o)));
+  // The cursor stays in the options while they're written: a new row takes it, and a removed one hands it on.
+  const optionInputs = useRef(new Map<number, HTMLInputElement>());
+  const focusOption = useRef<number | null>(null);
+  const optionRef = (rowKey: number) => (el: HTMLInputElement | null) => {
+    if (!el) return void optionInputs.current.delete(rowKey);
+    optionInputs.current.set(rowKey, el);
+    if (focusOption.current === rowKey) {
+      focusOption.current = null;
+      el.focus();
+    }
+  };
   const addOption = () => {
+    focusOption.current = nextKey;
     setOptions((all) => [...all, { label: "", rowKey: nextKey }]);
     setNextKey((n) => n + 1);
   };
-  const removeOption = (rowKey: number) => setOptions((all) => all.filter((o) => o.rowKey !== rowKey));
+  const removeOption = (rowKey: number) => {
+    const at = options.findIndex((o) => o.rowKey === rowKey);
+    const neighbour = options[at - 1] ?? options[at + 1];
+    if (neighbour) optionInputs.current.get(neighbour.rowKey)?.focus();
+    setOptions((all) => all.filter((o) => o.rowKey !== rowKey));
+  };
+  // Enter goes on to the next option, or adds one after the last; in an empty last option it submits, as a way out.
+  const optionEnter = (e: React.KeyboardEvent<HTMLInputElement>, at: number) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+    const next = options[at + 1];
+    if (next) {
+      e.preventDefault();
+      optionInputs.current.get(next.rowKey)?.focus();
+    } else if (options[at]!.label.trim()) {
+      e.preventDefault();
+      addOption();
+    }
+  };
 
   const submit = async () => {
     if (saving) return;
@@ -393,7 +422,15 @@ function PropertyForm({
           <ol className="flex flex-col gap-1.5">
             {options.map((o, i) => (
               <li key={o.rowKey} className="flex items-center gap-1.5">
-                <Input aria-label={`Option ${i + 1}`} value={o.label} maxLength={400} onChange={(e) => setOption(o.rowKey, e.target.value)} className="flex-1" />
+                <Input
+                  ref={optionRef(o.rowKey)}
+                  aria-label={`Option ${i + 1}`}
+                  value={o.label}
+                  maxLength={400}
+                  onChange={(e) => setOption(o.rowKey, e.target.value)}
+                  onKeyDown={(e) => optionEnter(e, i)}
+                  className="flex-1"
+                />
                 <IconButton label={`Remove option ${i + 1}`} size="sm" onClick={() => removeOption(o.rowKey)} disabled={options.length <= 1}>
                   <X className="size-3.5" />
                 </IconButton>

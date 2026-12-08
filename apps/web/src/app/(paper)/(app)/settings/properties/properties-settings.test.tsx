@@ -164,6 +164,42 @@ describe("Settings, Properties", () => {
     expect(notify).toHaveBeenCalledWith("Created Matter size");
   });
 
+  it("keeps the cursor in the options as they're written: Add option and Enter go on to the next, Remove to a neighbour", async () => {
+    render();
+    await click(button("Create property"));
+    await click(button("Choice"));
+    const option = (n: number) => document.querySelector<HTMLInputElement>(`[role=dialog] input[aria-label='Option ${n}']`);
+    /** Presses Enter in a field, and says whether the form was left to submit. */
+    const enter = (el: HTMLElement) => {
+      let submits = true;
+      act(() => {
+        submits = el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      return submits;
+    };
+
+    await click(button("Add option"));
+    expect(document.activeElement).toBe(option(3));
+
+    act(() => option(1)!.focus());
+    expect(enter(option(1)!)).toBe(false);
+    expect(document.activeElement).toBe(option(2));
+
+    type(option(3)!, "Large");
+    act(() => option(3)!.focus());
+    expect(enter(option(3)!)).toBe(false);
+    expect(document.activeElement).toBe(option(4));
+
+    // Enter in an empty last option is the way out: it submits, and adds nothing.
+    expect(enter(option(4)!)).toBe(true);
+    expect(option(5)).toBeNull();
+
+    await click(button("Remove option 4"));
+    expect(document.activeElement).toBe(option(3));
+    await click(button("Remove option 1"));
+    expect(document.activeElement).toBe(option(1));
+  });
+
   it("edits a property against the version it opened, and says who changed it first", async () => {
     actions.updateProperty.mockResolvedValue({
       ok: false,

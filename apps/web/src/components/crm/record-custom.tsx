@@ -122,6 +122,7 @@ export function AllProperties({
       >
         <Input
           aria-label="Search properties"
+          autoFocus
           type="search"
           leading={<Search aria-hidden className="size-3.5" />}
           placeholder="Search properties"
