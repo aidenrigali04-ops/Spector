@@ -4,7 +4,7 @@
 
 **Goal:** Invoicing becomes the firm's Stripe Invoicing, screen for screen: the invoices list under status tabs, the full-page editor with a live preview, the invoice's page with its timeline, and the page where a client pays. Under it go the parts law firms need and Stripe lacks: time, expenses and rates feeding each draft, review and approval by the responsible attorney, and trust kept apart from earned fees.
 
-**Architecture:** New migrations add billing settings, rates, timers, time entries, expenses, invoices with lines, recipients and events, a number counter, payments, refunds, credit notes, client credits and tax rates, each with RLS and a PGlite test. Money is visible only to owners, admins, billing and attorneys; paralegals and staff see their own time and expenses (`private.can_see_billing()`). Every state change goes through a SQL function (`invoice_finalize`, `invoice_void`, `payment_record`…) that enforces the allowed transitions and writes `invoice_events` and `audit_events`. Pure logic (cents, rounding, totals, discounts, tax, due dates and past due in the firm's time zone, durations, the index query) lives in `@specter/core/billing` with Vitest tests. Payments go through a `PaymentProvider` interface (server-only) with a simulated provider shaped like Stripe's PaymentIntents and events, and an idempotency key on every call; a real processor replaces it at go-live. Pages are server components under `/invoices`; the editor, preview and pay page are client components in `apps/web/src/components/billing/`.
+**Architecture:** New migrations add billing settings, rates, timers, time entries, expenses, invoices with lines, recipients and events, a number counter, payments, refunds, credit notes, client credits and tax rates, each with RLS and a PGlite test. Money is visible only to owners, admins, billing and attorneys; paralegals and staff see their own time and expenses (`private.can_see_billing()`). Every state change goes through a SQL function (`invoice_finalize`, `invoice_void`, `payment_record`…) that enforces the allowed transitions and writes `invoice_events` and `audit_events`. Pure logic (cents, rounding, totals, discounts, tax, due dates and past due in the firm's time zone, durations, the index query) lives in `@spector/core/billing` with Vitest tests. Payments go through a `PaymentProvider` interface (server-only) with a simulated provider shaped like Stripe's PaymentIntents and events, and an idempotency key on every call; a real processor replaces it at go-live. Pages are server components under `/invoices`; the editor, preview and pay page are client components in `apps/web/src/components/billing/`.
 
 **Tech stack:** Next 16 (cache components), React 19, Tailwind 4, Radix, Supabase (Postgres 17, PostgREST, Storage), `@react-pdf/renderer` for the invoice PDF (one template, rendered in the browser for the preview and on the server when an invoice is finalized), React Email with `nodemailer` to the local Mailpit, Vitest, PGlite, and Playwright with axe.
 
@@ -14,13 +14,13 @@
 
 Everything in Start here applies. On top of it:
 
-- **Stripe's screens in Stripe's places, in Specter's look.** Module tabs Invoices, Time, Expenses, Payments and Overview, each added when its slice lands. The module opens on Invoices; for paralegals and staff it opens on their Time. Reuse Clients' index table, filters, pagination and column editor.
+- **Stripe's screens in Stripe's places, in Spector's look.** Module tabs Invoices, Time, Expenses, Payments and Overview, each added when its slice lands. The module opens on Invoices; for paralegals and staff it opens on their Time. Reuse Clients' index table, filters, pagination and column editor.
 - **Money is whole cents.** `bigint` cents in the database, integers in TypeScript, USD only, never floating point. Each line rounds once, half away from zero, and totals add rounded lines. Hours derive from recorded minutes by the firm's increment (0.1 hour, rounded up, by default).
 - **Who sees money.** Owners, admins, billing and attorneys see invoices, payments and rates; paralegals and staff see only their own time and expenses. Every policy reads through `private.can_see_billing()`, and approval through `private.can_approve(invoice_id)` (the matter's lead attorney, an admin or the owner), so Phase 1's matter access changes one place.
 - **A finalized invoice is fixed.** A trigger refuses any change to a finalized invoice's lines, amounts, client or matter, whoever asks, the service role included. Only the state-change functions move it, and the time entries and expenses on it lock with it.
 - **Gap-free numbers,** assigned at finalization from one counter row per firm and year: `HO-2026-0001`, the prefix from billing settings. Drafts have no number.
-- **Nothing leaves without approval.** A draft can't be sent until its attorney approves it (a firm setting, on by default); reminders follow a schedule an admin sets; anything Specter drafts for a client waits for a lawyer.
-- **Test mode, plainly.** Every surface that takes or shows a payment says Test mode while the processor is simulated. The pay form accepts only the listed test card numbers and never stores card data; at go-live the real processor's hosted fields replace it, so Specter never handles card numbers.
+- **Nothing leaves without approval.** A draft can't be sent until its attorney approves it (a firm setting, on by default); reminders follow a schedule an admin sets; anything Spector drafts for a client waits for a lawyer.
+- **Test mode, plainly.** Every surface that takes or shows a payment says Test mode while the processor is simulated. The pay form accepts only the listed test card numbers and never stores card data; at go-live the real processor's hosted fields replace it, so Spector never handles card numbers.
 - **The pay link is a capability.** `/pay/<token>` sits outside the signed-in app: 32 random bytes per invoice, readable only through a function that returns that one invoice's client-facing fields, rate-limited, and showing Paid or Void once it can no longer be paid.
 - **Mail lands in Mailpit.** Turn on `[inbucket] smtp_port` in this checkout's `config.toml` (54355) and send through it locally.
 - **Dates in the firm's time zone:** entry dates, due dates, and past due from the firm's midnight.
@@ -60,7 +60,7 @@ M5 is extra-large and ships in seven slices. Each ends with working software, gr
 - **Stripe's statuses, stored; the rest derived.** Stored: draft, open, paid, void, uncollectible. Derived and never stored: Past due and Partially paid. Approval is its own field on a draft: not required, waiting or approved.
 - **Finalize now, Send in Slice 3.** With no mail until Slice 3, Slice 1's main button is Finalize invoice. Slice 3 makes it Send invoice, with Finalize without sending in its menu.
 - **Revise means void and redraft.** Revising an open invoice voids it and opens a new draft with the same lines, marked "Revision of HO-2026-0412", which takes the next number when finalized. A paid or partly paid invoice is corrected with a credit note instead.
-- **No trust balance.** As the plan says, Specter lists payments made into trust through it but shows no trust balance. A transfer from trust to pay an invoice is recorded by hand as a payment method, with its date and reference.
+- **No trust balance.** As the plan says, Spector lists payments made into trust through it but shows no trust balance. A transfer from trust to pay an invoice is recorded by hand as a payment method, with its date and reference.
 - **The simulated processor follows Stripe's payment lifecycle:** waiting for a payment method, processing, then succeeded or failed. Cards settle at once or ask for authentication; bank transfers settle three business days later on the simulated clock. Its events land in `payment_provider_events` and move the invoice exactly once. Test cards are Stripe's own: 4242 4242 4242 4242 succeeds, 4000 0000 0000 0002 is declined, and 4000 0000 0000 3220 asks for authentication.
 - **A simulated clock, in development only,** modeled on Stripe's test clocks: an offset on the firm's billing "now", so reminders, Past due and bank settlement can be tested in seconds. It's refused outside development.
 - **No surcharges.** Card fees aren't passed to clients; the rules differ by state and card network.
@@ -71,9 +71,9 @@ M5 is extra-large and ships in seven slices. Each ends with working software, gr
 
 ## Stripe, surface by surface
 
-This is the reverse-engineering inventory: each part of Stripe Invoicing, what Specter builds for it, and the slice it lands in. Before each slice's screenshot review, put Stripe's dashboard beside Specter for the surfaces that slice owns and close every gap.
+This is the reverse-engineering inventory: each part of Stripe Invoicing, what Spector builds for it, and the slice it lands in. Before each slice's screenshot review, put Stripe's dashboard beside Spector for the surfaces that slice owns and close every gap.
 
-| Surface | What Stripe does | What Specter builds | Slice |
+| Surface | What Stripe does | What Spector builds | Slice |
 | --- | --- | --- | --- |
 | Invoices list | Status tabs (All, Draft, Outstanding, Past due, Paid), search, filters, columns, export | The same, with client and matter columns and filters | 1, 5 |
 | Create invoice | A full-page form beside a live preview of the PDF, email and payment page: customer, currency, items, quantity, price, tax, discounts, how to collect, due date, payment methods, memo, footer, custom fields | The same, with client and matter for customer, unbilled time and expenses for the catalog, USD only, and no automatic charging until go-live | 1, 2 |
@@ -196,9 +196,9 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `isPastDue turns at the firm's midnight after the due date, not UTC's`
   - `invoiceNumber pads to four digits and keeps counting past 9999`
   - `parseInvoiceQuery drops unknown or malformed values and round-trips through invoiceQueryToParams`
-* [ ] **Step 2: Run** `pnpm --filter @specter/core test -- billing` and see them fail.
+* [ ] **Step 2: Run** `pnpm --filter @spector/core test -- billing` and see them fail.
 * [ ] **Step 3: Write the code.** Integers only: no `toFixed`, no floating-point multiply on money. Write at least 30 rows into `money-cases.json`, including every case in Review focus.
-* [ ] **Step 4: Run** the tests green, then the whole `@specter/core` suite (the provider-name test must stay green).
+* [ ] **Step 4: Run** the tests green, then the whole `@spector/core` suite (the provider-name test must stay green).
 * [ ] **Step 5: Commit** `feat(core): invoice money, dates and numbers`.
 
 ### Task 2: Invoices in the database
@@ -229,9 +229,9 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `paralegals and staff read no invoice, line, event or setting through tables, views or functions, and another firm reads nothing`
   - `the due date counts the firm's days, and past due turns at the firm's midnight on the simulated clock`
   - `invoice_list and invoice_tab_totals agree for every tab and filter`
-* [ ] **Step 2: Run** `pnpm --filter @specter/db test -- invoices` and see them fail.
+* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- invoices` and see them fail.
 * [ ] **Step 3: Write the migration.** Every money policy calls `private.can_see_billing()`. `invoice_finalize` takes the counter row `for update` and stores totals computed by `private.line_amount_cents`. The lock trigger works as Data describes. Times come from `private.billing_now()`, never `now()`.
-* [ ] **Step 4: Run** the tests green, then `pnpm db:reset`, `pnpm db:types` and the whole `@specter/db` suite.
+* [ ] **Step 4: Run** the tests green, then `pnpm db:reset`, `pnpm db:types` and the whole `@spector/db` suite.
 * [ ] **Step 5: Commit** `feat(db): invoices, lines and numbering`.
 
 ### Task 3: A year of invoices in the seed
@@ -256,7 +256,7 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `the Office lease renewal draft is $2,025.00 with the wireframe's four lines`
   - `Northgate has billing settings and no invoices`
   - `seeding twice changes nothing`
-* [ ] **Step 2: Run** `pnpm --filter @specter/db test -- seed-billing` and see them fail.
+* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- seed-billing` and see them fail.
 * [ ] **Step 3: Write the data and the writer.** Finalize through `invoice_finalize`, with the simulated clock set to each invoice's date, so the seed exercises the real path.
 * [ ] **Step 4: Run** the tests green, then `pnpm db:reset && pnpm db:seed` and look at the numbers in Studio.
 * [ ] **Step 5: Commit** `feat(seed): a year of invoices`.
@@ -284,8 +284,8 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `Daniel, a paralegal, sees no invoices, totals or tabs`
   - `Northgate's empty list offers Create invoice`
   - `the list works by keyboard and passes axe`
-* [ ] **Step 2: Run** `pnpm --filter @specter/web e2e invoices-index` and see them fail.
-* [ ] **Step 3: Build the list.** Stripe's list in Specter's look: tab cards with count and total above the table, filter chips beside search, the column editor at the right.
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-index` and see them fail.
+* [ ] **Step 3: Build the list.** Stripe's list in Spector's look: tab cards with count and total above the table, filter chips beside search, the column editor at the right.
 * [ ] **Step 4: Run** the tests green and screenshot the list beside Stripe's at 1440 and 390 wide.
 * [ ] **Step 5: Commit** `feat(invoices): the invoices list`.
 
@@ -314,7 +314,7 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `Sofia, a billing coordinator, sees "Needs Marcus Ortiz's approval" where Finalize would be`
   - `amounts accept $1,980.50 and 1980.5, and refuse 19.805`
   - `the editor works by keyboard (⌘S, ⌘Enter, Esc) and passes axe`
-* [ ] **Step 2: Run** `pnpm --filter @specter/web e2e invoices-editor` and see them fail.
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-editor` and see them fail.
 * [ ] **Step 3: Build the editor.** Totals come from core's `invoiceTotals` while editing; the stored total always comes from `invoice_finalize`. Load `@react-pdf/renderer` with a dynamic import on the editor only, and keep typing under 16 ms a keystroke on a 40-line draft.
 * [ ] **Step 4: Run** the tests green and screenshot the editor and the stored PDF beside Stripe's.
 * [ ] **Step 5: Commit** `feat(invoices): the editor, review and finalize`.
@@ -341,7 +341,7 @@ Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/t
   - `a draft's page offers Edit invoice and Delete draft, and deleting returns to the list`
   - `Create invoice on Office lease renewal's record opens the editor for that matter`
   - `Daniel gets Not found at an invoice's address and its PDF's`
-* [ ] **Step 2: Run** `pnpm --filter @specter/web e2e invoices-page` and see them fail.
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-page` and see them fail.
 * [ ] **Step 3: Build the page.**
 * [ ] **Step 4: Run** the tests green, then the full gates and the whole e2e suite.
 * [ ] **Step 5: Commit** `feat(invoices): the invoice page`, then the review and the slice report.

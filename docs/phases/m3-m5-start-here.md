@@ -1,8 +1,8 @@
-# Specter build briefs: Messages and Invoicing
+# Spector build briefs: Messages and Invoicing
 
 Dec 7, 2026 · @Aiden
 
-You are building two Specter modules beside the main build: M3 Messages, modeled on Slack, then M5 Invoicing, modeled on Stripe Invoicing. Each has its own tab, written as an implementation plan in the same format as the Clients (HubSpot) plan: Slice 1 task by task, later slices outlined and planned when they start. This tab holds the setup and the rules both modules follow.
+You are building two Spector modules beside the main build: M3 Messages, modeled on Slack, then M5 Invoicing, modeled on Stripe Invoicing. Each has its own tab, written as an implementation plan in the same format as the Clients (HubSpot) plan: Slice 1 task by task, later slices outlined and planned when they start. This tab holds the setup and the rules both modules follow.
 
 ## Who builds what
 
@@ -10,17 +10,17 @@ You own Messages, then Invoicing. The main build keeps Clients, Calendar and Doc
 
 | Module | Modeled on | Built by | Branch | State on 2026-12-07 |
 | --- | --- | --- | --- | --- |
-| M1 Clients and matters | HubSpot | Main build | `specter-shell` | Slices 1 to 4 built; 5 under way |
+| M1 Clients and matters | HubSpot | Main build | `spector-shell` | Slices 1 to 4 built; 5 under way |
 | M2 Calendar | Google Calendar | Main build | not started | After M1 |
-| M4 Docs | Google Docs | Main build | `specter-docs` (worktree) | Slice 1 built |
-| **M3 Messages** | **Slack** | **You** | `specter-messages` | This brief. Build first |
-| **M5 Invoicing** | **Stripe Invoicing** | **You** | `specter-invoicing` | This brief. Build second |
+| M4 Docs | Google Docs | Main build | `spector-docs` (worktree) | Slice 1 built |
+| **M3 Messages** | **Slack** | **You** | `spector-messages` | This brief. Build first |
+| **M5 Invoicing** | **Stripe Invoicing** | **You** | `spector-invoicing` | This brief. Build second |
 
 The specs live in two places. The [Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL) holds each module's blueprint under Module blueprints: what it is, its layout, jobs, features in three tiers, AI and acceptance checks. The tabs here hold the build plans: how, in what order, and with which tests. Where they disagree, the blueprint wins on what to build and this brief wins on how.
 
 ## How the work runs
 
-Every module is built the same way: reverse-engineer the reference product from the outside, write what Specter builds as a blueprint, then build it in slices that each end with working software.
+Every module is built the same way: reverse-engineer the reference product from the outside, write what Spector builds as a blueprint, then build it in slices that each end with working software.
 
 1. **Read first:** `CLAUDE.md`, `docs/PLAN.md`, the module's blueprint in the Product Development Plan, and the module's tab here. For a feel of the finished standard, read `docs/phases/m1-clients-and-matters.md` and open Clients in the running app.
 2. **The plans are already repo files.** This doc's tabs are in `docs/phases/m3-m5-start-here.md`, `docs/phases/m3-messages.md` and `docs/phases/m5-invoicing.md`, and `docs/PLAN.md` §6 has both modules' rows. From your first commit on, the repo file is the living plan: change it there, in the same commit as the work that changed it. This doc stays the starting point.
@@ -41,17 +41,17 @@ Keep usage modest. Background agents run on the owner's Claude plan: work inline
 
 ## Setup
 
-Each module gets its own checkout, its own local Supabase stack and its own test port, so it never collides with the main build or with Docs. Start from `specter-shell`, which carries Clients and the shell.
+Each module gets its own checkout, its own local Supabase stack and its own test port, so it never collides with the main build or with Docs. Start from `spector-shell`, which carries Clients and the shell.
 
-- **On the owner's Mac:** `git worktree add .claude/worktrees/specter-messages -b specter-messages specter-shell`, then `pnpm install` inside it. Invoicing later: the same with `specter-invoicing`.
-- **On your own machine:** clone the repo and check out `specter-shell` once the owner has pushed it. Never push anything yourself, and never touch `main`: every push to `main` deploys production.
+- **On the owner's Mac:** `git worktree add .claude/worktrees/spector-messages -b spector-messages spector-shell`, then `pnpm install` inside it. Invoicing later: the same with `spector-invoicing`.
+- **On your own machine:** clone the repo and check out `spector-shell` once the owner has pushed it. Never push anything yourself, and never touch `main`: every push to `main` deploys production.
 - **Tooling:** pnpm through corepack, Docker through Colima (or OrbStack or Docker Desktop), Node 24. The Supabase CLI is a dev dependency, so no global install.
 
 Give the checkout its own stack by editing `supabase/config.toml` and hiding that edit from git with `git update-index --skip-worktree supabase/config.toml`, as the Docs worktree does:
 
 | Setting in `config.toml` | Main build | Docs | Messages | Invoicing |
 | --- | --- | --- | --- | --- |
-| `project_id` | Specter | specter-docs | specter-messages | specter-invoicing |
+| `project_id` | Spector | spector-docs | spector-messages | spector-invoicing |
 | API `port` | 54321 | 54331 | 54341 | 54351 |
 | DB `port` / `shadow_port` | 54322 / 54320 | 54332 / 54330 | 54342 / 54340 | 54352 / 54350 |
 | Pooler `port` | 54329 | 54339 | 54349 | 54359 |
@@ -59,9 +59,9 @@ Give the checkout its own stack by editing `supabase/config.toml` and hiding tha
 | Mail (Mailpit) `port` | 54324 | 54334 | 54344 | 54354 |
 | Analytics `port` | 54327 | 54337 | 54347 | 54357 |
 | Edge `inspector_port` | 8083 | 8093 | 8103 | 8113 |
-| Playwright `SPECTER_E2E_PORT` | 3100 | 3200 | 3300 | 3400 |
+| Playwright `SPECTOR_E2E_PORT` | 3100 | 3200 | 3300 | 3400 |
 
-Then in `apps/web/.env.local` (git-ignored): `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54341`, the publishable and secret keys that `pnpm supabase status` prints for this stack, `SPECTER_DEV_MAILBOX_URL=http://127.0.0.1:54344`, `SPECTER_E2E_PORT=3300`, and `SPECTER_DEV_SIGN_IN_AS=rachel.lee@haleortiz.example`. Comment out any key left blank, or `/api/health` returns 500. `specter-shell`'s `playwright.config.ts` still hard-codes port 3100: make the same one-line change `specter-docs` made (`Number(process.env.SPECTER_E2E_PORT ?? 3100)`).
+Then in `apps/web/.env.local` (git-ignored): `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54341`, the publishable and secret keys that `pnpm supabase status` prints for this stack, `SPECTOR_DEV_MAILBOX_URL=http://127.0.0.1:54344`, `SPECTOR_E2E_PORT=3300`, and `SPECTOR_DEV_SIGN_IN_AS=rachel.lee@haleortiz.example`. Comment out any key left blank, or `/api/health` returns 500. `spector-shell`'s `playwright.config.ts` still hard-codes port 3100: make the same one-line change `spector-docs` made (`Number(process.env.SPECTOR_E2E_PORT ?? 3100)`).
 
 Start with `pnpm db:start`, then `pnpm db:reset && pnpm db:seed`. The app opens signed in as Rachel Lee at Hale & Ortiz LLP, the seeded 150-client firm; no codes and no accounts to make. Its people: Rachel Lee (partner, owner), Marcus Ortiz (partner, admin), Priya Shah (associate, attorney), Daniel Kim (paralegal) and Sofia Alvarez (billing coordinator). A second firm, Northgate Law PLLC, has one owner (Avery Chen) and nothing else, for empty states. If `/auth/dev` says the person is missing, reseed. Stop stacks you aren't using with `pnpm db:stop`; three at once is heavy on the owner's Intel Mac.
 
@@ -71,10 +71,10 @@ These come from `CLAUDE.md` and the owner's standing direction. A slice that bre
 
 **Product**
 
-- **Model the reference product closely.** Same frame, same places, same flows and shortcuts, in Specter's look. Reverse engineering means studying it from the outside and writing our own code: no copied code, assets, branding or private APIs.
+- **Model the reference product closely.** Same frame, same places, same flows and shortcuts, in Spector's look. Reverse engineering means studying it from the outside and writing our own code: no copied code, assets, branding or private APIs.
 - **A module opens on its own working surface,** even for a new firm: Messages on a channel, Invoicing on the invoices list. The chat is a way in, never the empty state, and never a redirect.
 - **Everything ties back to a client and matter.** A matter's channel, a matter's invoice. The chat reaches every module through @ mentions, / actions and chips.
-- **Chips open in the preview panel.** People, clients, matters, events and documents named in the UI or in Specter's answers are chips; clicking one opens that record in the right-hand preview without leaving the page.
+- **Chips open in the preview panel.** People, clients, matters, events and documents named in the UI or in Spector's answers are chips; clicking one opens that record in the right-hand preview without leaving the page.
 - **Restraint.** Plain text by default. Add a chip, card or panel only when it saves a step, prevents a mistake or protects the client.
 - **Think through the small details unprompted:** what happens on click, hover, keyboard and phone; when a record is walled, deleted or changed since; and in the empty, loading and error states.
 - **Nothing leaves the firm without a lawyer's approval:** an email, an invoice, a message to a client.
@@ -91,13 +91,13 @@ These come from `CLAUDE.md` and the owner's standing direction. A slice that bre
 - **Local first:** the Supabase CLI stack in Docker. No hosted Supabase, no Vercel deploys, no pushes.
 - **Synthetic data only:** `.example` email domains and phone numbers from 555-0100 to 555-0199.
 - Database changes are new files in `supabase/migrations/`, never edits to applied ones. Every new table gets RLS and a test in `packages/db/test/`. Regenerate `packages/db/src/database.types.ts` with `pnpm db:types` after each migration.
-- Pure logic goes in `@specter/core` with Vitest tests. It must stay browser-safe and never name a model provider (a test enforces this). `@specter/brain` is server-only.
+- Pure logic goes in `@spector/core` with Vitest tests. It must stay browser-safe and never name a model provider (a test enforces this). `@spector/brain` is server-only.
 - Keep `apps/web/vercel.json` as it is: it deletes `node_modules` and installs clean on every build.
 
 **AI**
 
 - There is no Anthropic API key with credits yet. Build every part that works without a live model call: the UI, data, permissions, and sample fixtures where a test needs them. Skip only what truly needs a live call, and list it in the slice report under "Skipped until a live AI key".
-- Every AI feature runs through the gateway in `@specter/brain` and appears in the AI work log with its cost. It reads only what the asker may see and saves nothing until a person accepts it.
+- Every AI feature runs through the gateway in `@spector/brain` and appears in the AI work log with its cost. It reads only what the asker may see and saves nothing until a person accepts it.
 - Claude is called only through `packages/brain/src/providers/anthropic.ts`, with adaptive thinking at an explicit effort, structured outputs and refusal fallbacks. Model ids live only in `packages/brain/src/profiles.ts`.
 - New AI evaluation cases carry `source` and `reviewed`. Only reviewed cases count toward gates.
 
@@ -115,7 +115,7 @@ Three builds change one repo at once, so each keeps to its own names and files a
 | Seed | `packages/db/seed/messages.ts` and `seed-messages.ts` | `packages/db/seed/billing.ts` and `seed-billing.ts` |
 | End-to-end tests | `apps/web/e2e/messages-*.spec.ts`, helpers in `e2e/messages-support.ts` | `apps/web/e2e/invoices-*.spec.ts`, helpers in `e2e/billing-support.ts` |
 
-Each module numbers its migrations on its own day, `20261220000000`, then `20261220000100`, and so on, and the main build skips both days, so version numbers never collide however the branches merge. (Clients already uses `20261210…` and Docs `20261208…`.) Before naming a table, check `supabase/migrations/`: `messages` is Specter's chat, which is why the Messages table is `channel_messages`. If a merge brings in a migration numbered before one you've already applied, run `pnpm db:reset`.
+Each module numbers its migrations on its own day, `20261220000000`, then `20261220000100`, and so on, and the main build skips both days, so version numbers never collide however the branches merge. (Clients already uses `20261210…` and Docs `20261208…`.) Before naming a table, check `supabase/migrations/`: `messages` is Spector's chat, which is why the Messages table is `channel_messages`. If a merge brings in a migration numbered before one you've already applied, run `pnpm db:reset`.
 
 The main build owns these files. Change them only where a task names them, and keep each change to a few added lines:
 
@@ -127,15 +127,15 @@ The main build owns these files. Change them only where a task names them, and k
 Conflicts that will happen, and how to settle them:
 
 - **`database.types.ts`:** never merge it by hand. Take either side, run `pnpm db:reset && pnpm db:types`, and commit the result.
-- **`pnpm-lock.yaml`:** take either side and run `pnpm install`. When Messages adds Tiptap for its composer, use the versions `specter-docs` uses (`@tiptap/react`, `@tiptap/pm` and `@tiptap/starter-kit` at `^3.35.2`) so the app ships one copy.
+- **`pnpm-lock.yaml`:** take either side and run `pnpm install`. When Messages adds Tiptap for its composer, use the versions `spector-docs` uses (`@tiptap/react`, `@tiptap/pm` and `@tiptap/starter-kit` at `^3.35.2`) so the app ships one copy.
 - **Shared files:** your additive lines go after the main build's.
 
-At the start of each slice, rebase on the latest `specter-shell`, then `pnpm db:reset && pnpm db:seed` and run the full gates before writing anything. The owner merges finished slices into `specter-shell`; don't merge into it yourself.
+At the start of each slice, rebase on the latest `spector-shell`, then `pnpm db:reset && pnpm db:seed` and run the full gates before writing anything. The owner merges finished slices into `spector-shell`; don't merge into it yourself.
 
 ## Waiting on the owner
 
 Three choices only the owner can make. None blocks Slice 1 of either module.
 
-- **Where you work.** On the owner's Mac, a worktree is enough. On another machine, the owner first pushes `specter-shell` (a branch, not `main`), which on 2026-12-07 was 16 commits ahead of GitHub.
-- **Who merges, and when.** Recommendation: the owner merges each finished slice into `specter-shell`, so the main build sees your migrations early.
+- **Where you work.** On the owner's Mac, a worktree is enough. On another machine, the owner first pushes `spector-shell` (a branch, not `main`), which on 2026-12-07 was 16 commits ahead of GitHub.
+- **Who merges, and when.** Recommendation: the owner merges each finished slice into `spector-shell`, so the main build sees your migrations early.
 - **The payment processor at go-live.** Invoicing builds against a simulated provider shaped like Stripe's objects, behind one interface, so the choice can wait. It must keep advance fees in the trust account and earned fees in the operating account, and never take card fees from trust. Recommendation: decide before go-live, after Invoicing's Slice 3 shows the flow end to end.
