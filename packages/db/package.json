@@ -12,7 +12,8 @@
     "test": "vitest run",
     "lint": "tsc -p tsconfig.json --noEmit",
     "test:postgres": "node -e \"if(!process.env.SPECTOR_TEST_DATABASE_URL){console.error('Set SPECTOR_TEST_DATABASE_URL');process.exit(1)}\" && vitest run --no-file-parallelism",
-    "owner": "tsx scripts/owner.ts"
+    "owner": "tsx scripts/owner.ts",
+    "seed": "tsx --env-file-if-exists=../../apps/web/.env.local scripts/seed.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
