@@ -39,6 +39,8 @@ export interface Card {
   nextTask: { title: string; dueAt: string | null } | null;
   /** A conflict search waiting for a lawyer's review: how many names it found. Null when none waits. */
   review: number | null;
+  /** A name joined its conflict search after the last one ran: the search comes before the review. */
+  stale: boolean;
   /** What Open waits for, and the required properties it has: a move that will likely go through shows at once. */
   blockers: ("conflicts" | "engagement")[];
   filled: RequirableProperty[];
@@ -59,7 +61,7 @@ export interface Board {
 }
 
 const CARD_COLUMNS =
-  "id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id";
+  "id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, conflicts_stale, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id";
 
 type CardRow = {
   id: string | null;
@@ -75,6 +77,7 @@ type CardRow = {
   next_task_due: string | null;
   conflicts_status: "not_started" | "in_review" | "cleared" | "conflict" | null;
   conflicts_hit_count: number | null;
+  conflicts_stale: boolean | null;
   engagement_status: "not_sent" | "sent" | "signed" | "declined" | null;
   practice_area: string | null;
   jurisdiction: string | null;
@@ -105,6 +108,7 @@ function toCard(r: CardRow, kind: "intake" | "work"): Card {
     stalled: Boolean(r.stalled) && (kind === "work" || r.status === "intake"),
     nextTask: r.next_task_title ? { title: r.next_task_title, dueAt: r.next_task_due } : null,
     review: r.conflicts_status === "in_review" ? (r.conflicts_hit_count ?? 0) : null,
+    stale: Boolean(r.conflicts_stale),
     blockers,
     filled,
   };

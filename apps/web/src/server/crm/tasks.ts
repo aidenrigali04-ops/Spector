@@ -37,11 +37,12 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
       matter_id: string | null;
       matter_number: string | null;
       matter_name: string | null;
+      matter_deleted: boolean;
     }>(
       q,
       `select t.id, t.title, t.notes, t.due_at, t.remind_at, t.completed_at, t.client_id,
               c.name as client_name, c.deleted_at is not null as client_deleted,
-              m.id as matter_id, m.number as matter_number, m.name as matter_name
+              m.id as matter_id, m.number as matter_number, m.name as matter_name, coalesce(m.deleted_at is not null, false) as matter_deleted
        from public.tasks t
        left join public.clients c on c.id = t.client_id and c.workspace_id = t.workspace_id
        left join public.matters m on m.id = t.matter_id and m.workspace_id = t.workspace_id
@@ -53,9 +54,9 @@ export const listMyTasks = cache(async (state: "open" | "done"): Promise<MyTask[
       [viewer.firm.id, viewer.id],
     ),
   );
-  // A task on a deleted client (or one the reader can't see) waits until the client is back.
+  // A task on a deleted client or matter (or a client the reader can't see) waits until it's back.
   return data
-    .filter((t) => t.client_id === null || (t.client_name !== null && !t.client_deleted))
+    .filter((t) => (t.client_id === null || (t.client_name !== null && !t.client_deleted)) && !t.matter_deleted)
     .map((t) => ({
       id: t.id,
       title: t.title,
@@ -74,7 +75,7 @@ export async function mattersByClient(clientIds: string[]): Promise<Record<strin
   const data = await asViewer((q, viewer) =>
     rows<{ id: string; number: string; name: string; client_id: string }>(
       q,
-      "select id, number, name, client_id from public.matters where workspace_id = $1 and client_id = any($2::uuid[]) order by number",
+      "select id, number, name, client_id from public.matters where workspace_id = $1 and client_id = any($2::uuid[]) and deleted_at is null order by number",
       [viewer.firm.id, clientIds],
     ),
   );

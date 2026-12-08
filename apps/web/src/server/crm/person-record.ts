@@ -101,7 +101,8 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
       const parties = await rows<MatterRow & { role: PartyRole }>(
         q,
         `select p.role, m.id, m.number, m.name, m.status from public.matter_parties p
-         join public.matters m on m.id = p.matter_id where p.workspace_id = $1 and p.person_id = $2`,
+         join public.matters m on m.id = p.matter_id
+         where p.workspace_id = $1 and p.person_id = $2 and p.removed_at is null and m.deleted_at is null`,
         [firm, id],
       );
       // Open tasks: the finished ones are on the timeline.
@@ -121,7 +122,7 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
           )
         : null;
       const clientMatters = row.client_id
-        ? await rows<MatterRow>(q, "select id, number, name, status from public.matters where workspace_id = $1 and client_id = $2", [firm, row.client_id])
+        ? await rows<MatterRow>(q, "select id, number, name, status from public.matters where workspace_id = $1 and client_id = $2 and deleted_at is null", [firm, row.client_id])
         : [];
       const userIds = [...new Set([...tasks.map((t) => t.assignee_id), ...(row.deleted_by ? [row.deleted_by] : [])])];
       const profiles = userIds.length

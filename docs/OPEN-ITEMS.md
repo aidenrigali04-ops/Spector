@@ -436,6 +436,16 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - The new `profiles.email` is readable by firm colleagues (applied `profiles_select_firm`).
   - A conflict search is marked by `spector.conflicts_search`, a setting any caller can set. A member who sets it can write a matter's search time and hits ("searched, nothing found") without running the search. They still can't clear the conflicts; only In review is theirs. Recording the search inside a security-definer step would close this.
 
+### From the Slice 3 review (parties, deleting a matter, stages; 2026-12-07)
+
+- Who may delete a matter: any member who can read it, as with clients and people (main's `*_update_readers` policies). Deleting is audited and can be undone for 90 days. If the firm wants it narrower (the lead, the team, or owners and admins), that is a policy on `deleted_at`.
+- A matter whose party is behind a wall the searcher isn't on can be searched only by someone who can see every party. Until they do, its search stays stale and it can't be cleared. When such a person searches, the hits they see are stored on the matter, as the migrations review above notes for every search.
+- Minor findings left:
+  - A stage save moves matters into the stage picked without checking what that stage requires (`move_matter` checks). Matters missing a required property should go to the first stage kept, as matters that can't open do.
+  - Renaming a party's person or client doesn't mark the matter's last search stale. A trigger on their name changes could.
+  - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
+  - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
+
 ## Not started
 
 Left from the plans in progress:

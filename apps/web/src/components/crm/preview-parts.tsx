@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId } from "react";
+import { useShell } from "../shell/shell-context";
 import { Button, buttonClass, Skeleton } from "../ui";
 import type { Loaded } from "./summary-store";
 
@@ -9,6 +10,26 @@ import type { Loaded } from "./summary-store";
  * What every record preview beside an index shares: the states a summary can be in, the titled
  * blocks it's made of, and its shape while it loads.
  */
+
+/**
+ * Open record: the whole record, in place of its preview. The preview of it closes as the record
+ * opens, so the record has the page; a ⌘- or Ctrl-click opens it in a new tab and leaves this one
+ * as it is.
+ */
+export function OpenRecordLink({ href }: { href: string }) {
+  const { dismissTab } = useShell();
+  return (
+    <Link
+      href={href}
+      className={buttonClass("primary", "sm")}
+      onClick={(e) => {
+        if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) dismissTab("record");
+      }}
+    >
+      Open record
+    </Link>
+  );
+}
 
 /** The summary once it's read, or what to say instead: loading, removed, signed out, or failed with Try again. */
 export function PreviewLoad<T>({

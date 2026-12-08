@@ -10,6 +10,7 @@ import {
   expectHydrated,
   followersOf,
   markClientDeleted,
+  markMatterDeleted,
   memberId,
 } from "./support";
 
@@ -185,6 +186,28 @@ test.describe("a client's actions, as Rachel Lee", () => {
     expect(await buttonNames(dialog)).toEqual(["OK", "Close"]);
     await dialog.getByRole("button", { name: "OK" }).click();
     await expect(actions(page)).toBeFocused();
+  });
+
+  test("a client whose matters are deleted says until when they can be restored, and where", async ({ page }) => {
+    const id = await createTestClient(KEPT);
+    const lease = await addMatter(id, "7781.001", "Mill lease");
+    const rights = await addMatter(id, "7781.002", "Water rights");
+    const last = new Date(Date.now() - 2 * DAY);
+    await markMatterDeleted(lease, "rachel.lee@haleortiz.example", new Date(Date.now() - 10 * DAY));
+    await markMatterDeleted(rights, "rachel.lee@haleortiz.example", last);
+    await openRecord(page, id);
+
+    // Its record lists no matters, so the dialog says where they went, and until when the last can come back.
+    await actions(page).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    const dialog = page.getByRole("dialog", { name: `${KEPT} can't be deleted` });
+    await expect(dialog).toContainText(
+      `Its 2 matters are deleted, and can be restored from Recently deleted until ${day(new Date(last.getTime() + 90 * DAY))}. Spector keeps every client the firm has represented so conflict checks can find them. Mark it as a former client instead.`,
+    );
+    await expectAccessible(page);
+    await dialog.getByRole("link", { name: "Recently deleted" }).click();
+    await expect(page.getByRole("heading", { name: "Recently deleted" })).toBeVisible();
+    expect((await clientValues(id)).deleted_at).toBeNull();
   });
 
   test("a client that's a party on a matter can't be deleted, and the dialog says why", async ({ page }) => {

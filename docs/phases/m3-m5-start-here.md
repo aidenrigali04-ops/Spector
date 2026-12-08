@@ -117,6 +117,8 @@ Three builds change one repo at once, so each keeps to its own names and files a
 
 Each module numbers its migrations on its own day, `20261220000000`, then `20261220000100`, and so on, and the main build skips both days, so version numbers never collide however the branches merge. (On `main`, `20261204…` to `20261211…` are taken, and `20261208…` to `20261210…` are already applied to the hosted database; check `supabase/migrations/` before naming one.) Before naming a table, check `supabase/migrations/`: `messages` is Spector's chat, which is why the Messages table is `channel_messages`. If a merge brings in a migration numbered before one you've already applied, run `pnpm db:reset`.
 
+Docs (M4) owns day `20261222`: `20261222000000_documents.sql` is its squashed first migration, and later Docs migrations are `20261222000100` and on. Its plan is [m4-docs.md](m4-docs.md).
+
 The main build owns these files. Change them only where a task names them, and keep each change to a few added lines:
 
 - The shell: `components/shell/*` (rail, top bar, command palette, preview panel) and `lib/modules.ts`.

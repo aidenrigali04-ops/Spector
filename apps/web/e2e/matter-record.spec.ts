@@ -10,8 +10,10 @@ import {
   deleteClientsNamed,
   expectAccessible,
   expectHydrated,
+  makeReadyToOpen,
   matterIdByNumber,
   matterRow,
+  sendConflictsBack,
   setStageRequired,
   stageId,
 } from "./support";
@@ -160,6 +162,28 @@ test.describe("a matter's record, as Rachel Lee", () => {
     await expect(refusal).toHaveCount(0);
     await expect(stage(page.getByRole("toolbar", { name: "Real estate stages" }), "Contract")).toHaveAttribute("aria-current", "step");
     expect(await matterRow(id)).toMatchObject({ status: "open", intakeStage: "Open", workStage: "Contract", conflicts_status: "cleared", engagement_status: "signed" });
+  });
+
+  test("Open refused for what changed since the page was read says what, and the record reads again", async ({ page }) => {
+    const client = await createTestClient(CLIENT);
+    const id = await addIntakeMatter(client, "BI-005", "Foundry expansion", {
+      stage: "Engagement",
+      practice_area: "Real estate",
+      jurisdiction: "New York",
+      fee_terms: "hourly",
+    });
+    await makeReadyToOpen(id);
+    await openMatter(page, id);
+    await expect(field(card(page, "Conflicts"), "Status")).toHaveText("Cleared");
+
+    // Someone sends its conflicts back to review after the page was read.
+    await sendConflictsBack(id);
+    await stage(intake(page), "Open").click();
+    const refusal = page.getByRole("alert").filter({ hasText: "can't open yet" });
+    await expect(refusal.getByRole("listitem")).toHaveText([/^Conflicts aren't cleared\./]);
+    await expect(refusal).not.toContainText("Everything it needs is in place");
+    await expect(field(card(page, "Conflicts"), "Status")).toHaveText("In review");
+    expect(await matterRow(id)).toMatchObject({ status: "intake", intakeStage: "Engagement" });
   });
 
   test("a stage that needs a property asks for it, then moves", async ({ page }) => {

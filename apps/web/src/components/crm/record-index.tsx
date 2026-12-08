@@ -24,7 +24,8 @@ export function RecordIndex({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    // A container, so its toolbar follows the room the index has: the preview can take half the window.
+    <div className="@container/index flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 pt-4 md:px-6">
         {logo}
         <h1 className="flex min-w-0 items-baseline gap-2 text-xl font-semibold text-ink">

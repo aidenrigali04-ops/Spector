@@ -1,0 +1,335 @@
+/*
+ * The document editor's commands and their keys, as Google Docs has them on a Mac (⌘), with Ctrl on
+ * other systems. One table feeds the toolbar's tooltips, the menus, the shortcut list and the
+ * editor's key handler, so they never disagree. A command without keys (the font, the zoom) is here
+ * too: the table is the one list of what the editor can do and what each thing is called.
+ */
+
+export type Platform = "mac" | "other";
+
+/** How the keys are written: "⌘⇧7" on a Mac, "Ctrl+Shift+7" elsewhere. */
+export interface ShortcutKeys {
+  mac: string;
+  other: string;
+}
+
+export type ShortcutGroup = "Common actions" | "Text formatting" | "Paragraph formatting" | "View";
+
+export interface Shortcut {
+  id: string;
+  /** What the command is called, in a tooltip, a menu and the shortcut list. */
+  label: string;
+  /** Null for a command with no keys (the font, the zoom). */
+  keys: ShortcutKeys | null;
+  /** Where the shortcut list shows it. */
+  group: ShortcutGroup;
+}
+
+const k = (mac: string, other: string): ShortcutKeys => ({ mac, other });
+
+const TABLE = [
+  // Common actions.
+  { id: "undo", label: "Undo", keys: k("⌘Z", "Ctrl+Z"), group: "Common actions" },
+  { id: "redo", label: "Redo", keys: k("⌘⇧Z", "Ctrl+Y"), group: "Common actions" },
+  { id: "print", label: "Print", keys: k("⌘P", "Ctrl+P"), group: "Common actions" },
+  { id: "link", label: "Insert link", keys: k("⌘K", "Ctrl+K"), group: "Common actions" },
+  { id: "find", label: "Find", keys: k("⌘F", "Ctrl+F"), group: "Common actions" },
+  { id: "replace", label: "Find and replace", keys: k("⌘⇧H", "Ctrl+H"), group: "Common actions" },
+  {
+    id: "paste_plain",
+    label: "Paste without formatting",
+    keys: k("⌘⇧V", "Ctrl+Shift+V"),
+    group: "Common actions",
+  },
+  {
+    id: "word_count",
+    label: "Word count",
+    keys: k("⌘⇧C", "Ctrl+Shift+C"),
+    group: "Common actions",
+  },
+  {
+    id: "shortcuts",
+    label: "Keyboard shortcuts",
+    keys: k("⌘/", "Ctrl+/"),
+    group: "Common actions",
+  },
+  { id: "paint_format", label: "Paint format", keys: null, group: "Common actions" },
+  { id: "page_setup", label: "Page setup", keys: null, group: "Common actions" },
+
+  // Text formatting.
+  { id: "bold", label: "Bold", keys: k("⌘B", "Ctrl+B"), group: "Text formatting" },
+  { id: "italic", label: "Italic", keys: k("⌘I", "Ctrl+I"), group: "Text formatting" },
+  { id: "underline", label: "Underline", keys: k("⌘U", "Ctrl+U"), group: "Text formatting" },
+  {
+    id: "strikethrough",
+    label: "Strikethrough",
+    keys: k("⌘⇧X", "Alt+Shift+5"),
+    group: "Text formatting",
+  },
+  { id: "superscript", label: "Superscript", keys: k("⌘.", "Ctrl+."), group: "Text formatting" },
+  { id: "subscript", label: "Subscript", keys: k("⌘,", "Ctrl+,"), group: "Text formatting" },
+  { id: "font_family", label: "Font", keys: null, group: "Text formatting" },
+  { id: "font_size", label: "Font size", keys: null, group: "Text formatting" },
+  {
+    id: "font_size.decrease",
+    label: "Decrease font size",
+    keys: k("⌘⇧,", "Ctrl+Shift+,"),
+    group: "Text formatting",
+  },
+  {
+    id: "font_size.increase",
+    label: "Increase font size",
+    keys: k("⌘⇧.", "Ctrl+Shift+."),
+    group: "Text formatting",
+  },
+  { id: "text_color", label: "Text color", keys: null, group: "Text formatting" },
+  { id: "highlight_color", label: "Highlight color", keys: null, group: "Text formatting" },
+  {
+    id: "clear_formatting",
+    label: "Clear formatting",
+    keys: k("⌘\\", "Ctrl+\\"),
+    group: "Text formatting",
+  },
+
+  // Paragraph formatting.
+  { id: "style", label: "Styles", keys: null, group: "Paragraph formatting" },
+  {
+    id: "style.normal",
+    label: "Normal text",
+    keys: k("⌘⌥0", "Ctrl+Alt+0"),
+    group: "Paragraph formatting",
+  },
+  { id: "style.title", label: "Title", keys: null, group: "Paragraph formatting" },
+  { id: "style.subtitle", label: "Subtitle", keys: null, group: "Paragraph formatting" },
+  {
+    id: "style.heading1",
+    label: "Heading 1",
+    keys: k("⌘⌥1", "Ctrl+Alt+1"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style.heading2",
+    label: "Heading 2",
+    keys: k("⌘⌥2", "Ctrl+Alt+2"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "style.heading3",
+    label: "Heading 3",
+    keys: k("⌘⌥3", "Ctrl+Alt+3"),
+    group: "Paragraph formatting",
+  },
+  { id: "align", label: "Align", keys: null, group: "Paragraph formatting" },
+  {
+    id: "align.left",
+    label: "Left align",
+    keys: k("⌘⇧L", "Ctrl+Shift+L"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "align.center",
+    label: "Center align",
+    keys: k("⌘⇧E", "Ctrl+Shift+E"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "align.right",
+    label: "Right align",
+    keys: k("⌘⇧R", "Ctrl+Shift+R"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "align.justify",
+    label: "Justify",
+    keys: k("⌘⇧J", "Ctrl+Shift+J"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "line_spacing",
+    label: "Line & paragraph spacing",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  { id: "line_spacing.single", label: "Single", keys: null, group: "Paragraph formatting" },
+  { id: "line_spacing.1_15", label: "1.15", keys: null, group: "Paragraph formatting" },
+  { id: "line_spacing.1_5", label: "1.5", keys: null, group: "Paragraph formatting" },
+  { id: "line_spacing.double", label: "Double", keys: null, group: "Paragraph formatting" },
+  {
+    id: "list.checklist",
+    label: "Checklist",
+    keys: k("⌘⇧9", "Ctrl+Shift+9"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "list.bulleted",
+    label: "Bulleted list",
+    keys: k("⌘⇧8", "Ctrl+Shift+8"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "list.numbered",
+    label: "Numbered list",
+    keys: k("⌘⇧7", "Ctrl+Shift+7"),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "indent.decrease",
+    label: "Decrease indent",
+    keys: k("⌘[", "Ctrl+["),
+    group: "Paragraph formatting",
+  },
+  {
+    id: "indent.increase",
+    label: "Increase indent",
+    keys: k("⌘]", "Ctrl+]"),
+    group: "Paragraph formatting",
+  },
+
+  // View.
+  { id: "zoom", label: "Zoom", keys: null, group: "View" },
+] as const satisfies readonly Shortcut[];
+
+export type ShortcutId = (typeof TABLE)[number]["id"];
+
+/** Every command, in the order the shortcut list shows them. */
+export const SHORTCUTS: readonly (Shortcut & { id: ShortcutId })[] = TABLE;
+
+const BY_ID = new Map<string, Shortcut & { id: ShortcutId }>(SHORTCUTS.map((s) => [s.id, s]));
+
+/** One command's entry. */
+export function shortcut(id: ShortcutId): Shortcut & { id: ShortcutId } {
+  return BY_ID.get(id)!;
+}
+
+/** The keys as this platform writes them ("⌘B", "Ctrl+B"), or null when the command has none. */
+export function keysFor(id: ShortcutId, platform: Platform): string | null {
+  return shortcut(id).keys?.[platform] ?? null;
+}
+
+/** A key combination, read from how the table writes it. */
+export interface KeyCombo {
+  meta: boolean;
+  ctrl: boolean;
+  alt: boolean;
+  shift: boolean;
+  /** A capital letter, a digit, a punctuation mark, or a named key ("Enter"). */
+  key: string;
+}
+
+/** Reads "⌘⌥1" (Mac) or "Ctrl+Alt+1" (other): null when it isn't a combination. */
+export function parseKeys(text: string, platform: Platform): KeyCombo | null {
+  const combo: KeyCombo = { meta: false, ctrl: false, alt: false, shift: false, key: "" };
+  if (platform === "mac") {
+    let rest = text;
+    const MODS: Record<string, keyof Omit<KeyCombo, "key">> = {
+      "⌘": "meta",
+      "⌃": "ctrl",
+      "⌥": "alt",
+      "⇧": "shift",
+    };
+    while (rest && MODS[rest[0]!]) {
+      combo[MODS[rest[0]!]!] = true;
+      rest = rest.slice(1);
+    }
+    combo.key = rest;
+  } else {
+    const parts = text.split("+");
+    // "Ctrl++" would end in an empty part; no command uses the plus key.
+    combo.key = parts.pop() ?? "";
+    for (const part of parts) {
+      if (part === "Ctrl") combo.ctrl = true;
+      else if (part === "Alt") combo.alt = true;
+      else if (part === "Shift") combo.shift = true;
+      else return null;
+    }
+  }
+  if (!combo.key || (!combo.meta && !combo.ctrl && !combo.alt)) return null;
+  if (combo.key.length === 1) combo.key = combo.key.toUpperCase();
+  return combo;
+}
+
+/** The keys as aria-keyshortcuts says them ("Meta+B", "Control+Shift+7"), for screen readers. */
+export function ariaKeyShortcuts(id: ShortcutId, platform: Platform): string | undefined {
+  const keys = keysFor(id, platform);
+  const combo = keys ? parseKeys(keys, platform) : null;
+  if (!combo) return undefined;
+  const parts = [
+    combo.meta && "Meta",
+    combo.ctrl && "Control",
+    combo.alt && "Alt",
+    combo.shift && "Shift",
+    combo.key,
+  ].filter(Boolean);
+  return parts.join("+");
+}
+
+/** A key press, as much of a KeyboardEvent as matching needs. */
+export interface KeyLike {
+  key: string;
+  code: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+}
+
+/** Where each punctuation key sits, for a press whose character Shift or ⌥ changed. */
+const PUNCTUATION_CODE: Record<string, string> = {
+  "[": "BracketLeft",
+  "]": "BracketRight",
+  "\\": "Backslash",
+  "/": "Slash",
+  ".": "Period",
+  ",": "Comma",
+  ";": "Semicolon",
+  "'": "Quote",
+  "-": "Minus",
+  "=": "Equal",
+  "`": "Backquote",
+};
+
+function keyMatches(token: string, event: KeyLike): boolean {
+  if (/^[A-Z]$/.test(token)) {
+    const typed = event.key.length === 1 ? event.key.toUpperCase() : "";
+    // A Latin letter typed counts as itself, whatever the layout (Dvorak's B is where QWERTY's N is).
+    if (/^[A-Z]$/.test(typed)) return typed === token;
+    // ⌥ on a Mac, or a layout without Latin letters: the key's place on the keyboard.
+    return event.code === `Key${token}`;
+  }
+  if (/^[0-9]$/.test(token)) return event.key === token || event.code === `Digit${token}`;
+  const code = PUNCTUATION_CODE[token];
+  if (code) return event.key === token || event.code === code;
+  return event.key === token;
+}
+
+type Compiled = { id: ShortcutId; combo: KeyCombo };
+const compiled: Record<Platform, Compiled[]> = { mac: [], other: [] };
+for (const s of SHORTCUTS) {
+  if (!s.keys) continue;
+  for (const platform of ["mac", "other"] as const) {
+    const combo = parseKeys(s.keys[platform], platform);
+    if (combo) compiled[platform].push({ id: s.id, combo });
+  }
+}
+
+/** The command these keys are for on this platform, or null. Every modifier must match exactly. */
+export function matchShortcut(event: KeyLike, platform: Platform): ShortcutId | null {
+  if (
+    event.key === "Meta" ||
+    event.key === "Control" ||
+    event.key === "Alt" ||
+    event.key === "Shift"
+  )
+    return null;
+  for (const { id, combo } of compiled[platform]) {
+    if (
+      event.metaKey !== combo.meta ||
+      event.ctrlKey !== combo.ctrl ||
+      event.altKey !== combo.alt ||
+      event.shiftKey !== combo.shift
+    )
+      continue;
+    if (keyMatches(combo.key, event)) return id;
+  }
+  return null;
+}

@@ -8,6 +8,7 @@ import {
   expectAccessible,
   makeReadyToOpen,
   matterRow,
+  sendConflictsBack,
   setStageRequired,
   stageId,
 } from "./support";
@@ -128,6 +129,24 @@ test.describe("the board at a firm with 235 matters, as Rachel Lee", () => {
     expect(await matterRow(id)).toMatchObject({ intakeStage: "Open", workStage: "Contract" });
   });
 
+  test("a card refused Open for what changed since the board was read says what", async ({ page }) => {
+    const client = await createTestClient(CLIENT);
+    const id = await addIntakeMatter(client, "BW-005", "Boardwalk kiosk", { stage: "Engagement", practice_area: "Real estate", fee_terms: "hourly" });
+    await makeReadyToOpen(id);
+    await page.goto("/matters?layout=board&q=boardwalk");
+    await expect(headings(page)).toHaveText(["New lead 0", "Consultation 0", "Conflicts 0", "Engagement 1", "Open 0", "Closed 0"]);
+
+    // Someone sends its conflicts back to review after the board was read.
+    await sendConflictsBack(id);
+    await dragCard(page, "Boardwalk kiosk", "Open");
+    const note = card(page, "Boardwalk kiosk").getByRole("alert");
+    await expect(note).toContainText("Can't open yet");
+    await expect(note).toContainText("Conflicts aren't cleared.");
+    await expect(note).not.toContainText("Everything it needs is in place");
+    await expect(note).not.toContainText("The engagement isn't signed.");
+    expect(await matterRow(id)).toMatchObject({ status: "intake", intakeStage: "Engagement" });
+  });
+
   test("a stage that needs a property asks for it on the board, then moves the card", async ({ page }) => {
     const before = await setStageRequired("Consultation", ["jurisdiction"]);
     try {
@@ -220,6 +239,27 @@ test.describe("the board at a firm with 235 matters, as Rachel Lee", () => {
     expect(await matterRow(id)).toMatchObject({ intakeStage: "Conflicts" });
   });
 
+  test("a card someone else moved into a full column stays in view there, with its note", async ({ page }) => {
+    const client = await createTestClient(CLIENT);
+    // Twenty-one matters waiting longer in Conflicts: a card just arrived there sorts past its first 20.
+    for (let i = 1; i <= 21; i++) {
+      await addIntakeMatter(client, `BW-1${String(i).padStart(2, "0")}`, `Boardwalk filing ${i}`, { stage: "Conflicts", daysInStage: 2 });
+    }
+    const id = await addIntakeMatter(client, "BW-006", "Boardwalk signage", { stage: "Consultation" });
+    await page.goto("/matters?layout=board&q=boardwalk");
+    await expect(column(page, "Conflicts").getByRole("listitem")).toHaveCount(20);
+
+    const marcus = await asMember("marcus.ortiz@haleortiz.example");
+    const moved = await marcus.rpc("move_matter", { target: id, to_stage: await stageId("Conflicts"), expected_stage: await stageId("Consultation") });
+    expect(moved.error).toBeNull();
+
+    await dragCard(page, "Boardwalk signage", "Engagement");
+    await expect(column(page, "Conflicts").getByRole("link", { name: "Boardwalk signage" })).toBeVisible();
+    await expect(card(page, "Boardwalk signage").getByRole("alert")).toContainText("Marcus Ortiz moved it to Conflicts");
+    await expect(column(page, "Consultation").getByRole("listitem")).toHaveCount(0);
+    await expect(headings(page)).toHaveText(["New lead 0", "Consultation 0", "Conflicts 22", "Engagement 0", "Open 0", "Closed 0"]);
+  });
+
   test("a click previews a card's matter, and the board passes axe", async ({ page }) => {
     await page.goto("/matters?layout=board");
     await expect(headings(page)).toHaveCount(6);
@@ -235,6 +275,37 @@ test.describe("the board at a firm with 235 matters, as Rachel Lee", () => {
     await page.getByRole("menuitemradio", { name: "Commercial" }).click();
     await expect(board(page)).toHaveAccessibleName("Commercial board");
     await expectAccessible(page);
+  });
+
+  test("a record beside the preview stacks its columns, and Open record gives the record the page", async ({ page }) => {
+    await page.goto("/matters?layout=board");
+    await card(page, "Employment claim").click({ position: { x: 200, y: 50 } });
+    const preview = page.getByRole("complementary", { name: "Preview" });
+    await expect(preview.getByRole("heading", { name: "Employment claim" })).toBeVisible();
+
+    // The client's name opens the client's record beside the matter's preview: the record lays itself
+    // out in the room left to it, so its middle stays readable rather than a column of single words.
+    await preview.getByRole("link", { name: "Maria Lopez" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Maria Lopez" })).toBeVisible();
+    await expect(preview).toBeVisible();
+    const overview = await page.getByRole("tabpanel", { name: "Overview" }).boundingBox();
+    expect(overview!.width).toBeGreaterThan(400);
+
+    // Open record goes to the whole record, so the preview of that record closes.
+    await preview.getByRole("link", { name: "Open record" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Employment claim" })).toBeVisible();
+    await expect(preview).toHaveCount(0);
+  });
+
+  test("beside the preview, the board's filters take a row under the pipeline and the layout", async ({ page }) => {
+    await page.goto("/matters?layout=board");
+    await card(page, "Employment claim").click({ position: { x: 200, y: 50 } });
+    await expect(page.getByRole("complementary", { name: "Preview" }).getByRole("heading", { name: "Employment claim" })).toBeVisible();
+    const pipeline = (await page.getByRole("button", { name: "Pipeline: Intake" }).boundingBox())!;
+    const layout = (await page.getByRole("radiogroup", { name: "Layout" }).boundingBox())!;
+    const search = (await filters(page).boundingBox())!;
+    expect(Math.abs(layout.y + layout.height / 2 - (pipeline.y + pipeline.height / 2))).toBeLessThan(4);
+    expect(search.y).toBeGreaterThanOrEqual(pipeline.y + pipeline.height);
   });
 });
 

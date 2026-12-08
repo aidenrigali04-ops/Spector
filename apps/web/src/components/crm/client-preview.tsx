@@ -4,13 +4,13 @@ import { ListTodo, MessageSquarePlus, NotebookPen, Phone } from "lucide-react";
 import Link from "next/link";
 import type { ClientSummary } from "@/server/crm/client-record";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Badge, Button, buttonClass, Monogram } from "../ui";
+import { Avatar, Badge, Button, Monogram } from "../ui";
 import { EmptyCell, TimeCell } from "./cells";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
 import { Consent, ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, PersonValue, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineCard } from "./timeline";
-import { Block, Empty, more, PreviewLoad } from "./preview-parts";
+import { Block, Empty, more, OpenRecordLink, PreviewLoad } from "./preview-parts";
 import { summaryStore } from "./summary-store";
 
 /*
@@ -77,9 +77,7 @@ function SummaryBody({ summary }: { summary: ClientSummary }) {
         </header>
         <ContactLines domain={client.domain} email={client.email} phone={client.phone} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={record} className={buttonClass("primary", "sm")}>
-            Open record
-          </Link>
+          <OpenRecordLink href={record} />
           <Button size="sm" onClick={(e) => actions?.log("note", e.currentTarget)}>
             <NotebookPen aria-hidden />
             Note

@@ -12,7 +12,7 @@ import {
   type PageSize,
 } from "@spector/core";
 import { clsx } from "clsx";
-import { Check, ChevronDown, Kanban, Table2 } from "lucide-react";
+import { Check, ChevronDown, Kanban, Settings2, Table2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
@@ -27,6 +27,7 @@ import { IndexMenu } from "./clients-index";
 import { CreateMatterButton } from "./create-matter-sheet";
 import { IndexTable, IndexTableSkeleton, useRow, type IndexColumn } from "./index-table";
 import { rememberList } from "./list-memory";
+import { StageEditor } from "./stage-editor";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
 import { FilterMenu, pill, SearchBox } from "./quick-filters";
@@ -93,13 +94,14 @@ export function MatterViewTabs({ stalled }: { stalled: number }) {
   );
 }
 
+/** Where the index is narrow (beside the preview), only the icons show, as HubSpot's switch has; the names stay for screen readers. */
 const LAYOUTS: { value: MatterLayout; label: React.ReactNode }[] = [
   {
     value: "table",
     label: (
       <>
         <Table2 aria-hidden />
-        Table
+        <span className="@max-[720px]/index:sr-only">Table</span>
       </>
     ),
   },
@@ -108,13 +110,26 @@ const LAYOUTS: { value: MatterLayout; label: React.ReactNode }[] = [
     label: (
       <>
         <Kanban aria-hidden />
-        Board
+        <span className="@max-[720px]/index:sr-only">Board</span>
       </>
     ),
   },
 ];
 
-export function MatterToolbar({ leads, practices, pipelines }: { leads: Option[]; practices: string[]; pipelines: PipelineChoice[] }) {
+export function MatterToolbar({
+  leads,
+  practices,
+  pipelines,
+  canEditStages = false,
+  timeZone,
+}: {
+  leads: Option[];
+  practices: string[];
+  pipelines: PipelineChoice[];
+  /** An owner or admin: Edit stages sits beside the pipeline it edits. */
+  canEditStages?: boolean;
+  timeZone: string;
+}) {
   const { query, navigate } = useIndexState<MatterQuery>();
   const update = (patch: Partial<MatterQuery>) => {
     const next: MatterQuery = { ...query, ...patch, page: 1 };
@@ -128,8 +143,9 @@ export function MatterToolbar({ leads, practices, pipelines }: { leads: Option[]
   return (
     <IndexToolbar>
       {query.layout === "board" ? <PipelineMenu pipelines={pipelines} current={query.pipeline} onPick={(pipeline) => go({ pipeline })} /> : null}
-      {/* On a phone the filters take a row of their own, under the pipeline and the layout. */}
-      <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 md:order-none md:basis-0">
+      {query.layout === "board" && canEditStages ? <EditStages pipelines={pipelines} current={query.pipeline} timeZone={timeZone} /> : null}
+      {/* Where the index is narrow (a phone, or beside the preview) the filters take a row of their own, under the pipeline and the layout. */}
+      <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
         <FilterMenu label="Lead attorney" options={leads} selected={query.lead} onChange={(lead) => update({ lead })} emptyText="No attorneys yet" />
         <FilterMenu
@@ -148,6 +164,23 @@ export function MatterToolbar({ leads, practices, pipelines }: { leads: Option[]
       </div>
       <Segmented aria-label="Layout" value={query.layout} options={LAYOUTS} onValueChange={(layout) => go({ layout })} className="ml-auto" />
     </IndexToolbar>
+  );
+}
+
+/** Edit stages for the pipeline the board shows, as HubSpot's board offers its admins. */
+function EditStages({ pipelines, current, timeZone }: { pipelines: PipelineChoice[]; current: string | null; timeZone: string }) {
+  const [editing, setEditing] = useState(false);
+  const pipeline = pipelines.find((p) => p.id === current) ?? pipelines.find((p) => p.kind === "intake");
+  if (!pipeline) return null;
+  return (
+    <>
+      <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
+        <Settings2 aria-hidden className="size-4" />
+        Edit stages
+      </Button>
+      {/* Mounted while open: each opening reads the stages as they're saved now. */}
+      {editing ? <StageEditor key={pipeline.id} pipeline={pipeline} timeZone={timeZone} onClose={() => setEditing(false)} /> : null}
+    </>
   );
 }
 
@@ -423,7 +456,7 @@ export function MattersIndexFallback() {
         tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: v.key === "all" ? "/matters" : `/matters?view=${v.key}` }))}
       />
       <IndexToolbar>
-        <div className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 md:order-none md:basis-0">
+        <div className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
           <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
           {["Lead attorney", "Practice area", "Status"].map((label) => (
             <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />
