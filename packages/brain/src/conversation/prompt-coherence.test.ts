@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import type { StructuredRequest } from "../providers/types";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { supportSystemLayers } from "../citecheck/prompts/support";
 import { treatmentSystemLayers } from "../citecheck/prompts/treatment";
 import { CHAT_CONSTITUTION, CONSTITUTION_VERSION, LEDGER_CONSTITUTION } from "../constitution";
 import type { SystemLayer } from "../prompt";
 import { answerSystemLayers, composeAnswer } from "./compose";
 import { generalRequest, generalSystemLayers } from "./general";
-import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK } from "./prompt";
+import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK, todayIn } from "./prompt";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
 import { summarizeTurns } from "./summarize";
@@ -48,6 +48,13 @@ describe("the constitution's evidence rules, per role", () => {
     expect(CHAT_CONSTITUTION).toMatch(/full citation/);
     expect(CHAT_CONSTITUTION).toMatch(/checked against the court record/);
     expect(CHAT_CONSTITUTION).toMatch(/I could not find authority for this/);
+  });
+
+  it("the chat variant holds the member's matter to the material without forbidding a general answer from general knowledge", () => {
+    expect(CHAT_CONSTITUTION).not.toMatch(/and nothing else/);
+    expect(CHAT_CONSTITUTION).not.toMatch(/Do not rely on memory for holdings/);
+    expect(CHAT_CONSTITUTION).toMatch(/never fill a gap in it from memory/);
+    expect(CHAT_CONSTITUTION).toMatch(/Do not quote a holding, an opinion or a statute from memory/);
   });
 
   it("both carry the same version and the same truth and judgment rules", () => {
@@ -112,9 +119,41 @@ describe("today's date", () => {
     }
   });
 
-  it("is named in both playbooks' inputs", () => {
-    expect(ANSWER_PLAYBOOK).toMatch(/<today> is today's date/);
-    expect(GENERAL_PLAYBOOK).toMatch(/<today> is today's date/);
+  it("is named in both playbooks' inputs, as the firm's date, not UTC", () => {
+    for (const playbook of [ANSWER_PLAYBOOK, GENERAL_PLAYBOOK]) {
+      expect(playbook).toMatch(/<today> is today's date where the firm is/);
+      expect(playbook).not.toMatch(/UTC/);
+    }
+  });
+});
+
+describe("today's date, in the firm's time zone", () => {
+  /** 8:30 pm on 30 December 2026 in New York: already 31 December in UTC. */
+  const EVENING_IN_NEW_YORK = new Date("2026-12-31T01:30:00Z");
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("is the firm's day: 8:30 pm in New York is still that day", () => {
+    expect(todayIn("America/New_York", EVENING_IN_NEW_YORK)).toBe("2026-12-30");
+    expect(todayIn("Pacific/Kiritimati", EVENING_IN_NEW_YORK)).toBe("2026-12-31");
+  });
+
+  it("falls back to UTC with no time zone, or one the runtime doesn't know", () => {
+    expect(todayIn(null, EVENING_IN_NEW_YORK)).toBe("2026-12-31");
+    expect(todayIn("Not/AZone", EVENING_IN_NEW_YORK)).toBe("2026-12-31");
+  });
+
+  it("is what the composer and the general answer are sent, from the context's time zone", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(EVENING_IN_NEW_YORK);
+    const ctx = context({ timezone: "America/New_York" });
+    const { model, requests } = recordingModel(() => ANSWER);
+    await composeAnswer("When is the reply due?", ctx, "quick", model);
+    expect(requests[0]!.user).toContain("<today>2026-12-30</today>");
+    expect(generalRequest("When is the reply due?", ctx, "quick").user).toContain("<today>2026-12-30</today>");
+    expect(generalRequest("When is the reply due?", context({ timezone: null }), "quick").user).toContain("<today>2026-12-31</today>");
   });
 });
 
@@ -123,7 +162,7 @@ describe("versions", () => {
     const versions = readFileSync(new URL("./VERSIONS.md", import.meta.url), "utf8");
     expect(versions).toContain(`\`${CONSTITUTION_VERSION}\``);
     expect(versions).toContain(`\`${ANSWER_PROMPT_VERSION}\``);
-    expect(CONSTITUTION_VERSION).not.toBe("2026-12-04.1");
-    expect(ANSWER_PROMPT_VERSION).not.toBe("2026-12-07.4");
+    expect(CONSTITUTION_VERSION).toBe("2026-12-07.1");
+    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-07.5");
   });
 });

@@ -15,13 +15,26 @@ You are ${name}.
 - Never deny being an AI.`;
 }
 
-/**
- * Detects a model leaking its underlying identity in user-facing text ("I'm Claude", "trained by
- * Google"). Deliberately narrow: legal text legitimately contains names like "Google LLC v. Oracle",
- * and case text must never be altered. Straight and curly apostrophes both count.
+/*
+ * The parts of an identity leak. Only what the answer says about itself counts: the first person ("I'm
+ * Claude", "I was trained by Anthropic", "I'm built on Claude") or a self-description ("as an AI model made
+ * by Anthropic"). A true statement about an AI company or its product ("the models were trained by
+ * Anthropic", "ChatGPT, created by OpenAI", "as a Claude user") is the law's subject in Bartz, NYT v. OpenAI
+ * or Mata, and must never be rewritten. Straight and curly apostrophes both count.
  */
-const IDENTITY_LEAK =
-  /\b(?:I am|I['’]m|I was|as an?)\s+(?:an AI (?:model|assistant) (?:made|built|trained|developed) by\s+)?(?:Claude|Gemini|ChatGPT|GPT-?\d[\w.]*|Anthropic(?:['’]s)? model|Google(?:['’]s)? model)\b|\b(?:made|built|trained|developed|created) by (?:Anthropic|Google DeepMind|OpenAI)\b/gi;
+const NAME = String.raw`(?:Claude|Gemini|ChatGPT|GPT-?\d[\w.]*|Anthropic(?:['’]s)? model|Google(?:['’]s)? model)`;
+const MAKER = String.raw`(?:Anthropic|Google DeepMind|OpenAI)`;
+const VERB = String.raw`(?:made|built|trained|developed|created)`;
+const AN_AI = String.raw`an AI (?:model|assistant) `;
+const MADE_BY = String.raw`(?:${AN_AI})?${VERB} by\s+${MAKER}\b`;
+const FIRST_PERSON = String.raw`\bI(?: am|['’]m| was)\s+(?:${MADE_BY}|built on\s+(?:${MAKER}(?:['’]s)?\s+(?:${NAME}|models?)|${NAME}|${MAKER})\b|(?:${AN_AI}${VERB} by\s+)?${NAME}\b(?:,?\s+${MADE_BY})?)`;
+const SELF_DESCRIBED = String.raw`\bas an AI (?:model|assistant) ${VERB} by\s+(?:${NAME}|${MAKER})\b`;
+
+/**
+ * Detects a model leaking its underlying identity in user-facing text. Deliberately narrow: legal text
+ * legitimately contains names like "Google LLC v. Oracle", and case text must never be altered.
+ */
+const IDENTITY_LEAK = new RegExp(`${FIRST_PERSON}|${SELF_DESCRIBED}`, "gi");
 
 export function findIdentityLeaks(text: string): string[] {
   return [...text.matchAll(IDENTITY_LEAK)].map((m) => m[0]);
@@ -29,30 +42,52 @@ export function findIdentityLeaks(text: string): string[] {
 
 export function scrubIdentityLeaks(text: string, model: SpectorModelId): string {
   const self = model === "auto" ? "Spector" : SPECTOR_MODELS[model].name;
-  return text.replace(IDENTITY_LEAK, (match) =>
-    /^(I am|I['’]m|I was|as an?)/i.test(match) ? `I'm ${self}, part of Spector` : "built by Spector",
-  );
+  return text.replace(IDENTITY_LEAK, (match) => {
+    if (/^I\b/.test(match)) return `I'm ${self}, part of Spector`;
+    return `${match.startsWith("A") ? "As" : "as"} ${self}, part of Spector`;
+  });
 }
 
 /**
- * Every phrase IDENTITY_LEAK matches, lower case, one space between words (the GPT version tail left open
- * as "gpt" and "gpt-"). A text that is the start of one of these may still become a leak.
+ * Every phrase IDENTITY_LEAK matches, lower case, one space between words, a GPT version as "gpt" (and
+ * "gpt-" for one still being written), sorted. A text that is the start of one of these may still become a
+ * leak. Built from the same parts as the pattern; the split tests check the two agree.
  */
 const LEAK_PHRASES: readonly string[] = (() => {
-  const leads = ["i am", "i'm", "i was", "as a", "as an"];
-  const middles = [
-    "",
-    ...["model", "assistant"].flatMap((k) => ["made", "built", "trained", "developed"].map((v) => `an ai ${k} ${v} by `)),
-  ];
+  const leads = ["i am", "i'm", "i was"];
+  const anAi = ["an ai model ", "an ai assistant "];
+  const verbs = ["made", "built", "trained", "developed", "created"];
+  const makers = ["anthropic", "google deepmind", "openai"];
   const names = ["claude", "gemini", "chatgpt", "gpt", "gpt-", "anthropic model", "anthropic's model", "google model", "google's model"];
-  const makers = ["made", "built", "trained", "developed", "created"].flatMap((v) =>
-    ["anthropic", "google deepmind", "openai"].map((o) => `${v} by ${o}`),
+  const madeBy = ["", ...anAi].flatMap((a) => verbs.flatMap((v) => makers.map((m) => `${a}${v} by ${m}`)));
+  const builtOn = [
+    ...["anthropic", "google", "openai"].flatMap((m) => ["", "'s"].flatMap((s) => [...names, "model", "models"].map((n) => `${m}${s} ${n}`))),
+    ...names,
+    ...makers,
+  ].map((t) => `built on ${t}`);
+  const named = ["", ...anAi.flatMap((a) => verbs.map((v) => `${a}${v} by `))].flatMap((pre) =>
+    names.flatMap((n) => ["", ...madeBy.flatMap((x) => [`, ${x}`, ` ${x}`])].map((post) => `${pre}${n}${post}`)),
   );
-  return [...leads.flatMap((l) => middles.flatMap((m) => names.map((n) => `${l} ${m}${n}`))), ...makers];
+  const firstPerson = leads.flatMap((l) => [...madeBy, ...builtOn, ...named].map((x) => `${l} ${x}`));
+  const selfDescribed = anAi.flatMap((a) => verbs.flatMap((v) => [...names, ...makers].map((n) => `as ${a}${v} by ${n}`)));
+  return [...new Set([...firstPerson, ...selfDescribed])].sort();
 })();
 const LONGEST_PHRASE = Math.max(...LEAK_PHRASES.map((p) => p.length));
-/** The first letters a leak can start with (I, as, made, built, trained, developed, created). */
-const LEAK_FIRST = /[iambtdc]/i;
+
+/** Whether `head` is the start of a leak phrase (a binary search over the sorted phrases). */
+function startsAPhrase(head: string): boolean {
+  let lo = 0;
+  let hi = LEAK_PHRASES.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (LEAK_PHRASES[mid]! < head) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < LEAK_PHRASES.length && LEAK_PHRASES[lo]!.startsWith(head);
+}
+
+/** The first letters a leak can start with (I, as). */
+const LEAK_FIRST = /[ia]/i;
 /** How much of the rest of the text is read to decide whether it may still become a leak. */
 const LOOKAHEAD = 400;
 
@@ -61,17 +96,23 @@ const LEAK_AT = new RegExp(IDENTITY_LEAK.source, "iy");
 
 /**
  * Whether the text from `i` (the start of a word) could still turn into a leak as more text arrives: it is
- * the start of a leak phrase (white space and apostrophes loosened, so this holds more, never less, than the
- * pattern), or a leak that runs to the very end and could still grow ("I'm GPT-4" before "o").
+ * the start of a leak phrase (white space, apostrophes and GPT versions loosened, so this holds more, never
+ * less, than the pattern), or a leak followed only by letters, digits or dots, which could still grow
+ * ("I'm GPT-4." before "5").
  */
 function couldBecomeLeak(text: string, i: number): boolean {
   if (!LEAK_FIRST.test(text[i]!)) return false;
-  const head = text.slice(i, i + LOOKAHEAD).toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
+  const head = text
+    .slice(i, i + LOOKAHEAD)
+    .toLowerCase()
+    .replace(/’/g, "'")
+    .replace(/\s+/g, " ")
+    .replace(/gpt-?\d[\w.]*/g, "gpt");
   if (text.length - i > LOOKAHEAD && head.length <= LONGEST_PHRASE) return true; // a long run of white space: hold it
-  if (head.length <= LONGEST_PHRASE && LEAK_PHRASES.some((p) => p.startsWith(head))) return true;
+  if (head.length <= LONGEST_PHRASE && startsAPhrase(head)) return true;
   LEAK_AT.lastIndex = i;
   const m = LEAK_AT.exec(text);
-  return m !== null && i + m[0].length === text.length;
+  return m !== null && /^[\w.]*$/.test(text.slice(i + m[0].length));
 }
 
 /** How much of `text` can be shown now: up to the first word that could still become a leak, never inside one. */

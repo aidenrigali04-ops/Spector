@@ -4,7 +4,7 @@ import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { StructuredModel } from "../providers/types";
 import { APP_HELP } from "./app-help";
 import type { ConversationContext } from "./contracts";
-import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIso } from "./prompt";
+import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIn } from "./prompt";
 
 export { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION } from "./prompt";
 
@@ -39,7 +39,7 @@ export async function composeAnswer(
   const { data } = await model.generate({
     binding: BRAIN_PROFILES[profileForMode(mode)].composer,
     system: answerSystemLayers(ctx, mode),
-    user: answerUserTurn(text, ctx, todayIso()),
+    user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
     schema: Answer,
     maxTokens: ANSWER_MAX_TOKENS,
     context: { purpose: "compose" },

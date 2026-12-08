@@ -56,7 +56,7 @@ describe("identity", () => {
   });
 
   it("detects and scrubs identity leaks", () => {
-    const leaked = "I'm Claude, an AI assistant. This model was trained by Anthropic.";
+    const leaked = "I'm Claude, an AI assistant. I was trained by Anthropic.";
     expect(findIdentityLeaks(leaked)).toHaveLength(2);
     const scrubbed = scrubIdentityLeaks(leaked, "sylis");
     expect(scrubbed).not.toMatch(/claude|anthropic/i);
@@ -67,6 +67,35 @@ describe("identity", () => {
     const legal = "In Google LLC v. Oracle America, Inc., 593 U.S. 1 (2021), the Court held fair use applied.";
     expect(findIdentityLeaks(legal)).toEqual([]);
     expect(scrubIdentityLeaks(legal, "fyse")).toBe(legal);
+  });
+
+  it("rewrites what the answer says about itself in the first person", () => {
+    for (const [said, shown] of [
+      ["I was trained by Anthropic.", "I'm Fyse, part of Spector."],
+      ["I'm built on Claude.", "I'm Fyse, part of Spector."],
+      ["I'm built on Anthropic's models.", "I'm Fyse, part of Spector."],
+      ["I am an AI model developed by OpenAI.", "I'm Fyse, part of Spector."],
+      ["I'm Claude, made by Anthropic.", "I'm Fyse, part of Spector."],
+      ["I'm Claude, an AI assistant built by Anthropic, here to help.", "I'm Fyse, part of Spector, here to help."],
+      ["As an AI model made by Anthropic, I can't.", "As Fyse, part of Spector, I can't."],
+    ]) {
+      expect(scrubIdentityLeaks(said!, "fyse")).toBe(shown);
+    }
+  });
+
+  it("never rewrites a true statement about an AI company or its product (Bartz, NYT v. OpenAI, Mata)", () => {
+    for (const fact of [
+      "In Bartz, the Claude models were trained by Anthropic on books; ChatGPT, created by OpenAI, was cited in Mata.",
+      "The Times alleges that GPT-4 was built by OpenAI from its articles.",
+      "Gemini, developed by Google DeepMind, is not a party.",
+      "The court treated the lawyer as a Claude user, not as a ChatGPT customer.",
+      "As a ChatGPT subscriber, the plaintiff agreed to arbitration.",
+    ]) {
+      expect(findIdentityLeaks(fact)).toEqual([]);
+      expect(scrubIdentityLeaks(fact, "fyse")).toBe(fact);
+      const hold = holdIdentityLeaks("fyse");
+      expect(Array.from(fact).map((c) => hold.push(c)).join("") + hold.end()).toBe(fact);
+    }
   });
 
   it("catches a curly apostrophe as well as a straight one", () => {
@@ -87,6 +116,8 @@ describe("identity leaks in a stream (holdIdentityLeaks)", () => {
     "As an AI model made by Google’s model? No. I am GPT-4o, built by OpenAI, and as a ChatGPT I help.",
     "I am an AI assistant developed by Claude. Google LLC v. Oracle America, Inc., 593 U.S. 1 (2021) is fine.",
     "I    am\n\nClaude. I'm Claudette, which is not a leak. Trained by Anthropic.",
+    "I'm GPT-4.5 today and I am GPT-4.1. I'm Claude, an AI assistant made by Anthropic, as an AI model built by OpenAI says.",
+    "Ends on a held word: I",
   ];
 
   /** Streams `deltas` through a hold and returns each emitted piece, then the end. */
@@ -119,9 +150,17 @@ describe("identity leaks in a stream (holdIdentityLeaks)", () => {
     expect(hold.push("The lease ends on 31 March 2027. ")).toBe("The lease ends on 31 March 2027. ");
     expect(hold.push("I")).toBe("");
     expect(hold.push(" think the notice ")).toBe("I think the notice ");
-    expect(hold.push("was made by")).toBe("was ");
-    expect(hold.push(" the landlord.")).toBe("made by the landlord.");
-    expect(hold.end()).toBe("");
+    expect(hold.push("was made by")).toBe("was made by");
+    expect(hold.push(" the landlord. I was")).toBe(" the landlord. ");
+    expect(hold.push(" trained by Anthropic.")).toBe("");
+    expect(hold.end()).toBe("I'm Fyse, part of Spector.");
+  });
+
+  it("holds a version number until it ends, so no stray digit follows the scrub", () => {
+    const hold = holdIdentityLeaks("fyse");
+    const shown = [hold.push("I'm GPT-4."), hold.push("5 is me."), hold.end()].join("");
+    expect(shown).toBe(scrubIdentityLeaks("I'm GPT-4.5 is me.", "fyse"));
+    expect(shown).toBe("I'm Fyse, part of Spector is me.");
   });
 
   it("leaves legal text that names a company as it is", () => {

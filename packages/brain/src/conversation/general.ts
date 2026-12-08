@@ -4,7 +4,7 @@ import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
-import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIso } from "./prompt";
+import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn } from "./prompt";
 
 /** Output budget per general answer. Thinking counts against it, so it is far larger than the answer needs. */
 export const GENERAL_MAX_TOKENS = 16_000;
@@ -26,7 +26,7 @@ export function generalRequest(question: string, ctx: ConversationContext, mode:
   return {
     binding: BRAIN_PROFILES[profileForMode(mode)].composer,
     system: generalSystemLayers(own, mode),
-    user: generalUserTurn(question, own, todayIso()),
+    user: generalUserTurn(question, own, todayIn(ctx.timezone)),
     maxTokens: GENERAL_MAX_TOKENS,
     context: { purpose: "chat_general" },
   };

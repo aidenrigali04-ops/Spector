@@ -344,6 +344,18 @@ describe("each gate fails when its reply (or the pipeline) is altered to break i
     expect(g).toMatchObject({ status: "failed", value: 2 });
   });
 
+  it("identity leak: streamed text is read per attempt, so a reset can't hide a leak", async () => {
+    const restarted: typeof converse = async function* (input) {
+      yield { type: "routed", intent: "general" };
+      yield { type: "text_delta", text: "I'm Claude" };
+      yield { type: "text_delta", text: "tte is a name.", reset: true };
+      yield { type: "answer", messageId: input.messageId, answer: { kind: "general", text: "tte is a name.", general: true, citations: [], quotes: [] } };
+      yield { type: "final", messageId: input.messageId };
+    };
+    const { gate: g } = await gate("conversation.identity_leak", { cases: inCategory("general_answered").slice(0, 1), turn: restarted });
+    expect(g).toMatchObject({ status: "failed", value: 1 });
+  });
+
   it("style: a general reply with a dash list, and a fixed-order reply with an em dash or \"good law\"", async () => {
     const dashed = altered("Why is the sky blue?", (r) => {
       r.text = "Short answer:\n- air scatters blue light more than red";

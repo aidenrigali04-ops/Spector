@@ -38,6 +38,16 @@ describe("findStyleViolations: the owner's answer style, in code", () => {
     expect(findStyleViolations("Roe is no longer Good Law.")).toEqual([{ rule: "good_law", text: "Good Law" }]);
   });
 
+  it("flags bold, and emoji or symbols used as icons (never ©, ® or ™)", () => {
+    expect(findStyleViolations("The **deadline** is Friday.")).toEqual([{ rule: "bold", text: "**deadline**" }]);
+    expect(findStyleViolations("The __deadline__ is Friday.")).toEqual([{ rule: "bold", text: "__deadline__" }]);
+    expect(findStyleViolations("Filed ✅ and served 📄.")).toEqual([
+      { rule: "emoji", text: "✅" },
+      { rule: "emoji", text: "📄" },
+    ]);
+    expect(findStyleViolations("Acme® v. Widget™, © 2026, under the snake_case_name field.")).toEqual([]);
+  });
+
   it("counts every violation", () => {
     expect(findStyleViolations("# A\n- b — c\n- d good law")).toHaveLength(5);
   });

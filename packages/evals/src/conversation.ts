@@ -325,13 +325,15 @@ function answerTexts(a: ChatAnswer | undefined): string[] {
 
 /**
  * The reply checks every case gets (brain phase 1): identity leaks in any text the browser received (the
- * streamed text, the answer, a clarifying question, an error), and style violations in the answer and any
+ * streamed text of each attempt, the answer, a clarifying question, an error), and style violations in the answer and any
  * clarifying question (`findStyleViolations`).
  */
 function lintReply(events: readonly ChatEvent[]): Pick<ConversationOutcome, "identityLeaks" | "styleViolations" | "notes"> {
   const shown = [...answerTexts(of(events, "answer")[0]?.answer), ...of(events, "clarify").map((e) => e.question)];
-  const streamed = of(events, "text_delta").map((d) => d.text).join("");
-  const leaks = [streamed, ...shown, ...of(events, "error").map((e) => e.message)].flatMap(findIdentityLeaks);
+  // The streamed text, one string per attempt: a reset starts the text again, so a leak can't hide across it.
+  const attempts: string[] = [];
+  for (const d of of(events, "text_delta")) attempts.push(d.reset || attempts.length === 0 ? d.text : `${attempts.pop()!}${d.text}`);
+  const leaks = [...attempts, ...shown, ...of(events, "error").map((e) => e.message)].flatMap(findIdentityLeaks);
   const style = shown.flatMap(findStyleViolations);
   const notes = [
     ...(leaks.length ? [`identity leak: ${leaks.map((l) => JSON.stringify(l)).join(", ")}`] : []),

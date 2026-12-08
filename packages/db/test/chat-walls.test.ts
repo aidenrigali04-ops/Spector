@@ -166,6 +166,17 @@ describe("what the context holds", () => {
     ]);
   });
 
+  it("carries the firm's time zone (today's date is the firm's), the default until the firm sets one", async () => {
+    const id = priyaConversations[0]!;
+    expect((await buildChatContext(db, priyaM, id, []))!.timezone).toBe("America/New_York");
+    await pg.query("update public.workspaces set timezone = $2 where id = $1", [firmId, "Pacific/Kiritimati"]);
+    try {
+      expect((await buildChatContext(db, priyaM, id, []))!.timezone).toBe("Pacific/Kiritimati");
+    } finally {
+      await pg.query("update public.workspaces set timezone = 'America/New_York' where id = $1", [firmId]);
+    }
+  });
+
   it("an unfiled conversation has no checks, facts or jurisdiction, and default preferences", async () => {
     const ctx = await buildChatContext(db, priyaM, priyaConversations[0]!, []);
     expect(ctx).toMatchObject({
