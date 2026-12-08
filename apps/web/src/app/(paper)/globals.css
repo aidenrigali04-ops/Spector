@@ -129,11 +129,6 @@
   --shadow-halo:
     0 0 0 4px var(--focus-halo), 0 1px 2px rgb(14 20 34 / 0.04), 0 6px 20px rgb(14 20 34 / 0.07);
 
-  /*
-   * The composer is the one rounded bar (locked, owner 2026-12-06: "one rounded container, 26px radius"),
-   * the exception to the sharp corners below.
-   */
-  --radius-composer: 26px;
   /* Headlines and the greeting tighten a little more than body text. */
   --tracking-headline: -0.025em;
 

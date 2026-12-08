@@ -9,7 +9,6 @@ import {
   MenuRichItem,
   MenuTrigger,
   FOCUS_RING,
-  Textarea,
 } from "@/components/ui";
 import type { CheckInput } from "@/lib/check-session";
 import { cn } from "@/lib/cn";
@@ -319,7 +318,8 @@ export function Composer({
             }}
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
-              "flex flex-col gap-2 rounded-composer border border-line bg-card p-3 shadow-float transition-[border-color,box-shadow]",
+              // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
+              "flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow]",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
@@ -334,7 +334,7 @@ export function Composer({
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
-            <Textarea
+            <textarea
               ref={textarea}
               id={`${id}-input`}
               rows={1}
@@ -350,10 +350,8 @@ export function Composer({
               aria-controls={listboxId}
               aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
               aria-describedby={statusId}
-              className={cn(
-                "min-h-12 resize-none rounded-none border-0 bg-transparent px-0 py-1 text-base [field-sizing:content] hover:border-0",
-                "max-h-[40dvh] focus-visible:outline-none",
-              )}
+              // A bare field inside the bar: no box of its own, the shell's field text.
+              className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
             />
             <div className="flex items-center gap-2">
               <Menu>
@@ -412,12 +410,13 @@ export function Composer({
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
                 </Button>
               ) : null}
-              <Button
-                variant="primary"
+              <button
                 type="submit"
-                size="icon"
                 className={cn(
-                  "size-9 rounded-full",
+                  // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
+                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-colors select-none hover:bg-cta-hover",
+                  "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
+                  FOCUS_RING,
                   // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
                   !sendable && "bg-surface text-muted hover:bg-surface aria-disabled:opacity-100",
                 )}
@@ -426,7 +425,7 @@ export function Composer({
                 aria-describedby={!canSend(state) ? reasonId : undefined}
               >
                 <ArrowUp aria-hidden />
-              </Button>
+              </button>
               <span id={reasonId} hidden>
                 {NOTHING_TO_SEND_COPY}
               </span>
@@ -500,7 +499,7 @@ export function Composer({
         {dragging ? (
           <div
             aria-hidden
-            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-composer border-2 border-dashed border-cta bg-paper/90"
+            className="pointer-events-none fixed inset-3 z-[60] flex items-center justify-center rounded-lg border-2 border-dashed border-cta bg-paper/90"
           >
             <div className="text-center">
               <FileUp className="mx-auto mb-3 size-8 text-cta-ink" />

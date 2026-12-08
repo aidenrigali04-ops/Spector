@@ -8,7 +8,7 @@ const SECTIONS = [
   { href: "/settings/members", label: "Members" },
   { href: "/settings/ai", label: "AI work log" },
   { href: "/settings/audit", label: "Audit log" },
-  { href: "/preferences", label: "Answer preferences" },
+  { href: "/settings/answers", label: "Answer preferences" },
 ] as const;
 
 /** The sections with the current one marked. The address is read here, inside its own boundary. */
@@ -19,7 +19,10 @@ export function SettingsNav() {
 /** The sections; `pathname` null draws them unmarked, the same size, until the address is known. */
 export function SettingsNavList({ pathname }: { pathname: string | null }) {
   return (
-    <nav aria-label="Settings" className="mt-2 flex flex-col gap-px max-md:flex-row max-md:gap-1 max-md:overflow-x-auto">
+    <nav
+      aria-label="Settings"
+      className="mt-2 flex flex-col gap-px max-md:flex-row max-md:gap-1 max-md:overflow-x-auto"
+    >
       {SECTIONS.map((s) => (
         <Link
           key={s.href}
