@@ -113,6 +113,37 @@ describe("record layouts", () => {
     expect(got).toEqual({ missing: "23514", otherKind: "23514", otherFirm: "23514", twice: "23514", hostile: "23514", archived: ["fax_number", "billing_tier"] });
   });
 
+  it("archived properties keep their slots past 100: only live ones are held to it, as a firm keeps no more", async () => {
+    await db.query(
+      `insert into public.property_definitions (workspace_id, object, key, label, type, archived_at)
+       select $1, 'client', 'old_' || g, 'Old ' || g, 'text', now() from generate_series(1, 120) g`,
+      [firm],
+    );
+    try {
+      const keys = ["billing_tier", ...Array.from({ length: 120 }, (_, i) => `old_${i + 1}`), "board_seat"];
+      const saved = await asUser(db, ADMIN, async (tx) => {
+        await save(tx, "client", keys);
+        return layoutOf(tx, "client");
+      });
+      expect(saved).toEqual(keys);
+    } finally {
+      await db.query("delete from public.record_layouts where workspace_id = $1", [firm]);
+      await db.query("delete from public.property_definitions where workspace_id = $1 and key like 'old_%'", [firm]);
+    }
+  });
+
+  it("a write into another firm's layout is refused before its properties are read", async () => {
+    const got = await asUser(db, ADMIN, async (tx) => ({
+      theirs: await refused(tx, () =>
+        tx.query("insert into public.record_layouts (workspace_id, object, properties) values ($1, 'client', $2)", [otherFirm, ["their_secret"]]),
+      ),
+      unknown: await refused(tx, () =>
+        tx.query("insert into public.record_layouts (workspace_id, object, properties) values ($1, 'client', $2)", [otherFirm, ["no_such_thing"]]),
+      ),
+    }));
+    expect(got).toEqual({ theirs: "42501", unknown: "42501" });
+  });
+
   it("a changed layout is a line in the audit log; saving it unchanged isn't", async () => {
     const lines = await asUser(db, ADMIN, async (tx) => {
       const read = async () =>

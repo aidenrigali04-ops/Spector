@@ -6,7 +6,8 @@
 -- 1. One layout per firm and kind of record: its properties' keys, in order. With none saved, About shows
 --    every live property of that kind in its group's order.
 -- 2. A key is a property of that kind the firm has, named once. An archived one may stay: About leaves it
---    out while it's archived, and it's back where it was once restored. At most 100.
+--    out while it's archived, and it's back where it was once restored. The live ones are at most 100, as a
+--    firm keeps no more; archived ones keep their slots past that, up to 1000 keys in all.
 -- 3. Members read it; owners and admins save it or put the default back. Who changed it last, and when,
 --    so a save over someone else's is refused (the app checks updated_at, as it does for a property).
 -- 4. A changed layout is a line in the audit log.
@@ -15,7 +16,7 @@ create table public.record_layouts (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   object text not null constraint record_layouts_object check (object in ('client', 'person', 'matter')),
   properties text[] not null default '{}'
-    constraint record_layouts_properties check (cardinality(properties) <= 100 and array_position(properties, null) is null),
+    constraint record_layouts_properties check (cardinality(properties) <= 1000 and array_position(properties, null) is null),
   updated_by uuid default auth.uid() references auth.users (id) on delete set null,
   updated_at timestamptz not null default now(),
   primary key (workspace_id, object)
@@ -46,6 +47,10 @@ returns trigger language plpgsql set search_path = '' as $$
 declare
   stray text;
 begin
+  -- Refused as row-level security refuses it, before the check below reads anything of that firm's.
+  if auth.uid() is not null and not private.is_workspace_admin(new.workspace_id) then
+    raise exception 'new row violates row-level security policy for table "%"', tg_table_name using errcode = '42501';
+  end if;
   new.updated_at := now();
   new.updated_by := coalesce(auth.uid(), new.updated_by);
   if cardinality(new.properties) <> (select count(distinct k) from unnest(new.properties) k) then
@@ -74,6 +79,9 @@ declare
   rec public.record_layouts := case when tg_op = 'DELETE' then old else new end;
   noun text := case rec.object when 'client' then 'client' when 'person' then 'person' else 'matter' end;
 begin
+  if auth.uid() is not null and not private.is_workspace_admin(rec.workspace_id) then
+    raise exception 'new row violates row-level security policy for table "%"', tg_table_name using errcode = '42501';
+  end if;
   if tg_op = 'UPDATE' and old.properties is not distinct from new.properties then
     return null;
   end if;

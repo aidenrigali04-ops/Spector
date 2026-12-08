@@ -8,30 +8,38 @@
 --    property's type on every write, however it arrives (the app, an import, a bulk edit, the seed). A
 --    value for a property the firm doesn't have, or has archived, can't be set, changed or cleared; one
 --    already there stays as it was.
--- 3. An option still on a record can't be taken away. At most 100 live properties per kind of record.
+-- 3. A choice's option is archived, never taken away: a record that holds it keeps it, shown by its label,
+--    and no value is changed to it; restoring it is the undo. Nothing scans records for it, so nothing
+--    answers for a record the admin can't see. At most 100 live properties per kind of record.
 -- 4. update_property edits a custom value as it does a built-in one: only while it still holds what the
 --    person saw, and with the history private.record_property_changes already keeps for each key.
 -- 5. Walls: a value is only as readable as its record. The index views carry the values.
+-- 6. A write into a firm the person isn't in (or isn't an owner or admin of, for a property) is refused as
+--    row-level security refuses it, before any check reads anything of that firm's.
 
 -- ───────────────────────────── 1. the properties ─────────────────────────────
 alter table public.matters
   add column properties jsonb not null default '{}'::jsonb
     constraint matters_properties_object check (jsonb_typeof(properties) = 'object');
 
--- A choice's options: one to a hundred, each a value the records keep and a label people read, neither
--- twice. Every other type has none.
+-- A choice's options: each a value the records keep and a label people read, neither twice. An archived
+-- one ("archived": true) stays for the records that hold it. One to a hundred live, 500 in all. Every
+-- other type has none.
 create or replace function private.valid_property_options(property_type text, options jsonb)
 returns boolean language sql immutable set search_path = '' as $$
   select case
     when jsonb_typeof(options) is distinct from 'array' then false
     when property_type <> 'choice' then options = '[]'::jsonb
-    else jsonb_array_length(options) between 1 and 100
+    else jsonb_array_length(options) <= 500
       and not exists (
         select 1 from jsonb_array_elements(options) o
-        where jsonb_typeof(o) <> 'object'
-           or coalesce(o ->> 'value', '') !~ '^[a-z0-9][a-z0-9_]{0,59}$'
-           or char_length(btrim(coalesce(o ->> 'label', ''))) not between 1 and 80
-           or (select count(*) from jsonb_object_keys(o)) <> 2)
+        where case when jsonb_typeof(o) <> 'object' then true else
+          coalesce(o ->> 'value', '') !~ '^[a-z0-9][a-z0-9_]{0,59}$'
+          or char_length(btrim(coalesce(o ->> 'label', ''))) not between 1 and 80
+          or exists (select 1 from jsonb_object_keys(o) k where k not in ('value', 'label', 'archived'))
+          or (o ? 'archived' and o -> 'archived' <> 'true'::jsonb)
+        end)
+      and (select count(*) from jsonb_array_elements(options) o where not o ? 'archived') between 1 and 100
       and (select count(distinct o ->> 'value') from jsonb_array_elements(options) o) = jsonb_array_length(options)
       and (select count(distinct lower(btrim(o ->> 'label'))) from jsonb_array_elements(options) o) = jsonb_array_length(options)
   end
@@ -49,6 +57,9 @@ create table public.property_definitions (
     constraint property_definitions_options check (private.valid_property_options(type, options)),
   group_name text not null default 'Custom properties'
     constraint property_definitions_group check (char_length(group_name) between 1 and 60 and group_name = btrim(group_name)),
+  -- Spector's own section of that kind of record is taken: a record would show two by the one name.
+  constraint property_definitions_group_own check (lower(group_name) <> case object
+    when 'client' then 'client information' when 'person' then 'contact information' else 'matter information' end),
   description text constraint property_definitions_description check (char_length(description) <= 300),
   position integer not null default 0,
   archived_at timestamptz,
@@ -86,39 +97,40 @@ returns text language sql immutable set search_path = '' as $$
   select case object when 'client' then 'clients' when 'person' then 'people' when 'matter' then 'matters' end
 $$;
 
--- Who changed it and when; a member's archive is dated now. An option still on a record stays, and a
--- kind of record keeps at most 100 live properties. Security definer: an option is in use whoever's
--- record it's on.
+-- Who changed it and when; a member's archive is dated now. An option is archived, never taken away, and a
+-- kind of record keeps at most 100 live properties. Invoker: it reads only the firm's own properties, as
+-- its owners and admins may.
 create or replace function private.guard_property_definition()
-returns trigger language plpgsql security definer set search_path = '' as $$
+returns trigger language plpgsql set search_path = '' as $$
 declare
   gone text;
 begin
+  -- Refused here as row-level security refuses it, before the count below reads anything of that firm's.
+  if auth.uid() is not null and not private.is_workspace_admin(new.workspace_id) then
+    raise exception 'new row violates row-level security policy for table "%"', tg_table_name using errcode = '42501';
+  end if;
   if tg_op = 'UPDATE' then
     new.updated_at := now();
     new.updated_by := coalesce(auth.uid(), new.updated_by);
     if old.archived_at is null and new.archived_at is not null and auth.uid() is not null then
       new.archived_at := now();
     end if;
-    if new.type = 'choice' and new.options is distinct from old.options then
-      execute format(
-        'select o ->> ''label'' from jsonb_array_elements($1) o
-         where not exists (select 1 from jsonb_array_elements($2) n where n ->> ''value'' = o ->> ''value'')
-           and exists (select 1 from public.%I t where t.workspace_id = $3 and t.properties ->> $4 = o ->> ''value'')
-         limit 1',
-        private.record_table(new.object))
-      into gone using old.options, new.options, new.workspace_id, new.key;
-      if gone is not null then
-        raise exception 'The option % is still on some records. Change them first, then remove it.', gone
-          using errcode = '23514';
-      end if;
+    -- Records aren't read: whether one holds the option makes no difference to the answer.
+    select o ->> 'label' into gone from jsonb_array_elements(old.options) o
+    where not exists (select 1 from jsonb_array_elements(new.options) n where n ->> 'value' = o ->> 'value')
+    limit 1;
+    if gone is not null then
+      raise exception 'Archive the option % instead of removing it.', gone using errcode = '23514';
     end if;
   end if;
-  if new.archived_at is null and (tg_op = 'INSERT' or old.archived_at is not null)
-     and (select count(*) from public.property_definitions d
-          where d.workspace_id = new.workspace_id and d.object = new.object and d.archived_at is null and d.id <> new.id) >= 100 then
-    raise exception 'A firm keeps at most 100 properties for each kind of record. Archive one first.'
-      using errcode = '23514';
+  if new.archived_at is null and (tg_op = 'INSERT' or old.archived_at is not null) then
+    -- One at a time for a firm's kind of record, so two new ones at 99 can't both count 99.
+    perform pg_advisory_xact_lock(hashtextextended('property_definitions ' || new.workspace_id::text || ' ' || new.object, 0));
+    if (select count(*) from public.property_definitions d
+        where d.workspace_id = new.workspace_id and d.object = new.object and d.archived_at is null and d.id <> new.id) >= 100 then
+      raise exception 'A firm keeps at most 100 properties for each kind of record. Archive one first.'
+        using errcode = '23514';
+    end if;
   end if;
   return new;
 end;
@@ -136,6 +148,9 @@ declare
   what text;
   action text;
 begin
+  if auth.uid() is not null and not private.is_workspace_admin(new.workspace_id) then
+    raise exception 'new row violates row-level security policy for table "%"', tg_table_name using errcode = '42501';
+  end if;
   if tg_op = 'INSERT' then
     action := 'created';
   elsif old.archived_at is null and new.archived_at is not null then
@@ -166,7 +181,7 @@ create trigger property_definitions_audit
   for each row execute function private.audit_property_definition();
 
 -- ───────────────────────────── 2. the values ─────────────────────────────
--- Whether a value is one this property holds. A person is a member of the firm now.
+-- Whether a value is one this property holds: text one line, a live option, a member of the firm now.
 -- Invoker: called from the values check it reads as that check's owner; called by a member, it sees only
 -- their own firm's members, so it can't tell them who's in another firm.
 create or replace function private.custom_value_ok(property public.property_definitions, value jsonb)
@@ -178,7 +193,8 @@ declare
 begin
   case property.type
     when 'text' then
-      return t = 'string' and char_length(s) between 1 and 500 and s = btrim(s);
+      return t = 'string' and char_length(s) between 1 and 500
+        and strpos(s, chr(10)) = 0 and strpos(s, chr(13)) = 0 and s !~ '^[[:space:]]|[[:space:]]$';
     when 'number' then
       return t = 'number' and abs(s::numeric) < 1e15;
     when 'money' then
@@ -187,7 +203,7 @@ begin
     when 'date' then
       return t = 'string' and s ~ '^\d{4}-\d{2}-\d{2}$' and to_char(s::date, 'YYYY-MM-DD') = s;
     when 'choice' then
-      return t = 'string' and exists (select 1 from jsonb_array_elements(property.options) o where o ->> 'value' = s);
+      return t = 'string' and exists (select 1 from jsonb_array_elements(property.options) o where o ->> 'value' = s and not o ? 'archived');
     when 'person' then
       return t = 'string' and s ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
         and exists (select 1 from public.workspace_members m where m.workspace_id = property.workspace_id and m.user_id = s::uuid);
@@ -203,7 +219,7 @@ revoke all on function private.custom_value_ok(public.property_definitions, json
 grant execute on function private.custom_value_ok(public.property_definitions, jsonb) to authenticated, service_role;
 
 -- Each key a write sets, changes or clears is held to its live property. Keys it leaves alone stay as
--- they are, an archived property's too. Trigger argument: the kind of record.
+-- they are, an archived property's or option's too. Trigger argument: the kind of record.
 create or replace function private.check_custom_values()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -211,6 +227,11 @@ declare
   k text;
   d public.property_definitions;
 begin
+  -- A BEFORE trigger runs before row-level security checks the row: refused here as RLS refuses it, before
+  -- anything of that firm's (its properties, their labels, who works there) is read.
+  if auth.uid() is not null and not private.is_workspace_member(new.workspace_id) then
+    raise exception 'new row violates row-level security policy for table "%"', tg_table_name using errcode = '42501';
+  end if;
   for k in
     select x from jsonb_object_keys(new.properties) x
     union
@@ -218,7 +239,9 @@ begin
   loop
     continue when (before -> k) is not distinct from (new.properties -> k);
     select * into d from public.property_definitions p
-    where p.workspace_id = new.workspace_id and p.object = tg_argv[0] and p.key = k and p.archived_at is null;
+    where p.workspace_id = new.workspace_id and p.object = tg_argv[0] and p.key = k and p.archived_at is null
+    -- An admin's change to the property waits for this write, and this write for theirs.
+    for share;
     if not found then
       raise exception 'There''s no % property "%" to fill in.', tg_argv[0], left(k, 60) using errcode = '23514';
     end if;

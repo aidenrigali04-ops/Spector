@@ -126,6 +126,8 @@ describe("property definitions", () => {
         () => define(tx, firm, { key: "empty_choice", label: "Empty choice", type: "choice" }),
         () => define(tx, firm, { key: "texty", label: "Texty", type: "text", options: TIERS }),
         () => define(tx, firm, { key: "twice", label: "Twice", type: "choice", options: [TIERS[0]!, { value: "gold", label: "Golden" }] }),
+        // A group isn't named as the record's own section, whatever its case.
+        () => define(tx, firm, { key: "info", label: "Info", type: "text", group_name: "client Information" }),
       ]);
       const renamed = (await tx.query("update public.property_definitions set label = 'Board role' where id = $1 returning label", [made])).rows;
       return { byAttorney, attorneyEdit, attorneySees, outsiderSees, outsiderMakes, fixed, renamed };
@@ -135,7 +137,7 @@ describe("property definitions", () => {
     expect(got.attorneySees).toBe(8);
     expect(got.outsiderSees).toBe(0);
     expect(got.outsiderMakes).toEqual(["42501"]);
-    expect(got.fixed).toEqual(["42501", "42501", "23514", "23514", "23514", "23505", "23514", "23514", "23514"]);
+    expect(got.fixed).toEqual(["42501", "42501", "23514", "23514", "23514", "23505", "23514", "23514", "23514", "23514"]);
     expect(got.renamed).toEqual([{ label: "Board role" }]);
   });
 
@@ -201,6 +203,11 @@ describe("custom values", () => {
         () => setValues(tx, acme, { referral_note: "  " }),
         () => setValues(tx, acme, { referral_note: "x".repeat(501) }),
         () => setValues(tx, acme, { referral_note: null }),
+        // Text is one line, with nothing blank at either end.
+        () => setValues(tx, acme, { referral_note: "Met at\nthe dinner" }),
+        () => setValues(tx, acme, { referral_note: "Met at\rthe dinner" }),
+        () => setValues(tx, acme, { referral_note: "\tMet at the dinner" }),
+        () => setValues(tx, acme, { referral_note: "Met at the dinner\t" }),
         // A property the firm doesn't have, and one of another kind of record.
         () => setValues(tx, acme, { nickname: "Ace" }),
         () => setValues(tx, acme, { deal_value: 10 }),
@@ -215,7 +222,7 @@ describe("custom values", () => {
       relationship_partner: ADMIN,
       referral_note: "Met at the bar association dinner",
     });
-    expect(got.bad).toEqual(Array(13).fill("23514"));
+    expect(got.bad).toEqual(Array(17).fill("23514"));
   });
 
   it("an archived property's values stay as they were, can't be changed, and come back when it's restored", async () => {
@@ -238,20 +245,57 @@ describe("custom values", () => {
     expect(got.after).toEqual({ seats: 41, tier: "gold" });
   });
 
-  it("an option still in use can't be removed; one nobody uses can, and labels change freely", async () => {
+  it("an option is archived, never removed: records keep it, nothing new chooses it, and restoring it is the undo", async () => {
     await db.query("update public.clients set properties = '{\"tier\": \"gold\"}' where id = $1", [acme]);
+    const GOLD = { value: "gold", label: "Gold" };
+    const SILVER = { value: "silver", label: "Silver" };
     const got = await asUser(db, ADMIN, async (tx) => {
-      const setOptions = (options: { value: string; label: string }[]) =>
+      const setOptions = (options: object[]) =>
         tx.query("update public.property_definitions set options = $2 where workspace_id = $1 and object = 'client' and key = 'tier' returning options", [
           firm,
           JSON.stringify(options),
         ]);
-      const inUse = await refused(tx, () => setOptions([{ value: "silver", label: "Silver" }]));
-      const relabelled = (await setOptions([{ value: "gold", label: "Gold partner" }])).rows;
-      return { inUse, relabelled };
+      await setOptions([{ ...GOLD, archived: true }, SILVER]);
+      // Acme keeps Gold, and its other values still change around it; no value is changed to Gold.
+      await setValues(tx, acme, { seats: 3 });
+      const kept = await valuesOf(tx, acme);
+      await setValues(tx, acme, { tier: "silver" });
+      const chooseArchived = await codes(tx, [() => setValues(tx, acme, { tier: "gold" })]);
+      const removal = await refused(tx, () => setOptions([SILVER]));
+      const shapes = await codes(tx, [
+        // An archived option is taken away no more than a live one.
+        () => setOptions([{ ...GOLD, archived: true }]),
+        // People can still choose one, and archived is true or absent.
+        () => setOptions([{ ...GOLD, archived: true }, { ...SILVER, archived: true }]),
+        () => setOptions([{ ...GOLD, archived: "yes" }, SILVER]),
+        () => setOptions([{ ...GOLD, archived: false }, SILVER]),
+      ]);
+      // Restoring it is the undo, and labels change freely.
+      const restored = (await setOptions([{ value: "gold", label: "Gold partner" }, SILVER])).rows;
+      await setValues(tx, acme, { tier: "gold" });
+      return { kept, chooseArchived, removal, shapes, restored, after: await valuesOf(tx, acme) };
     });
-    expect(got.inUse).toMatchObject({ code: "23514", message: expect.stringContaining("Gold") });
-    expect(got.relabelled).toEqual([{ options: [{ value: "gold", label: "Gold partner" }] }]);
+    expect(got.kept).toEqual({ tier: "gold", seats: 3 });
+    expect(got.chooseArchived).toEqual(["23514"]);
+    expect(got.removal).toMatchObject({ code: "23514", message: "Archive the option Gold instead of removing it." });
+    expect(got.shapes).toEqual(["23514", "23514", "23514", "23514"]);
+    expect(got.restored).toEqual([{ options: [{ value: "gold", label: "Gold partner" }, SILVER] }]);
+    expect(got.after).toEqual({ tier: "gold", seats: 3 });
+  });
+
+  it("a value's write holds its property still, and new properties are counted one at a time", async () => {
+    const got = await asUser(db, ADMIN, async (tx) => {
+      await setValues(tx, acme, { seats: 4 });
+      // FOR SHARE on the definition: an admin's change to it waits for this write, and this write for theirs.
+      const held = (
+        await tx.query<{ mode: string }>("select mode from pg_locks where pid = pg_backend_pid() and relation = 'public.property_definitions'::regclass")
+      ).rows.map((r) => r.mode);
+      await define(tx, firm, { object: "matter", key: "lock_probe", label: "Lock probe", type: "text" });
+      const counted = (await one<{ n: number }>("select count(*)::int as n from pg_locks where pid = pg_backend_pid() and locktype = 'advisory'", [], tx)).n;
+      return { held, counted };
+    });
+    expect(got.held).toContain("RowShareLock");
+    expect(got.counted).toBeGreaterThan(0);
   });
 
   it("update_property saves a custom value with its history, and refuses one someone else changed first", async () => {
@@ -293,7 +337,9 @@ describe("custom values", () => {
     expect(got.unknown).toBe("22023");
   });
 
-  it("the value check can't tell someone in another firm who's in this one", async () => {
+  // Called directly. Through a write, the database refuses another firm's row before it reads anything of that
+  // firm's (walls-crm.test.ts, "a write into another firm").
+  it("called directly, the value check can't tell someone in another firm who's in this one", async () => {
     const check = (tx: TestTx, person: string) =>
       one<{ ok: boolean }>(
         `select private.custom_value_ok(
