@@ -1,0 +1,156 @@
+import { describe, expect, it } from "vitest";
+import { FIND_BUDGET_MS, MAX_MATCHES, findMatches, findPattern, type TextRange } from "./find";
+
+/*
+ * Find, as Google Docs' Find and replace: plain text or a regular expression, Match case or not.
+ * The review's focus: an expression that can't be read, or that matches empty text, never crashes
+ * and never loops.
+ */
+
+const plain = { matchCase: false, regex: false };
+const exact = { matchCase: true, regex: false };
+const regex = { matchCase: false, regex: true };
+/** A clock that stands still, so a slow machine never cuts a test's search short. */
+const still = () => 0;
+
+const ranges = (result: ReturnType<typeof findMatches>): TextRange[] => {
+  if (!Array.isArray(result)) throw new Error(`Expected matches, got ${JSON.stringify(result)}`);
+  return result;
+};
+
+describe("findMatches", () => {
+  it("finds the query wherever it is, case-blind unless Match case", () => {
+    expect(findMatches("Cure the breach; cure it. CURE", "cure", plain)).toEqual([
+      { from: 0, to: 4 },
+      { from: 17, to: 21 },
+      { from: 26, to: 30 },
+    ]);
+    expect(findMatches("Cure the breach; cure it. CURE", "cure", exact)).toEqual([
+      { from: 17, to: 21 },
+    ]);
+  });
+
+  it("finds nothing for an empty query", () => {
+    expect(findMatches("anything", "", plain)).toEqual([]);
+    expect(findMatches("anything", "", regex)).toEqual([]);
+  });
+
+  it("takes the query as typed unless Use regular expressions: ( . $ ? are only characters", () => {
+    const text = "The fee (net) is $5.00? Yes, abc.";
+    expect(findMatches(text, "(net)", plain)).toEqual([{ from: 8, to: 13 }]);
+    expect(findMatches(text, "$5.00?", plain)).toEqual([{ from: 17, to: 23 }]);
+    expect(findMatches(text, "a.c", plain)).toEqual([]);
+    expect(findMatches(text, "a.c", regex)).toEqual([{ from: 29, to: 32 }]);
+    expect(findMatches("a-b [c] {d} |e| \\f /g/", "[c] {d} |e| \\f /g/", plain)).toEqual([
+      { from: 4, to: 22 },
+    ]);
+  });
+
+  it("says an expression that can't be read is invalid, never throws: (", () => {
+    expect(findMatches("a (b) c", "(", regex)).toEqual({ error: "invalid" });
+    expect(findMatches("a (b) c", "[a", regex)).toEqual({ error: "invalid" });
+    expect(findMatches("a (b) c", "a{2,1}", regex)).toEqual({ error: "invalid" });
+    // As plain text it's only a bracket.
+    expect(findMatches("a (b) c", "(", plain)).toEqual([{ from: 2, to: 3 }]);
+  });
+
+  it("never loops on an expression that matches empty text: ^ and \\b find nothing, .* only whole lines", () => {
+    expect(findMatches("one\ntwo", "^", regex)).toEqual([]);
+    expect(findMatches("one two", "\\b", regex)).toEqual([]);
+    expect(findMatches("aaa", "x*", regex)).toEqual([]);
+    expect(findMatches("", ".*", regex)).toEqual([]);
+    expect(findMatches("one\n\ntwo", ".*", regex)).toEqual([
+      { from: 0, to: 3 },
+      { from: 5, to: 8 },
+    ]);
+    expect(findMatches("cure secure cured cure", "\\bcure\\b", regex)).toEqual([
+      { from: 0, to: 4 },
+      { from: 18, to: 22 },
+    ]);
+    // ^ and $ are where each line starts and ends.
+    expect(findMatches("Notice\nNotice given", "^Notice$", regex)).toEqual([{ from: 0, to: 6 }]);
+  });
+
+  it("never runs a match from one line into the next, as Google Docs' never crosses a paragraph", () => {
+    expect(findMatches("foo\nbar", "o\\nb", regex)).toEqual([]);
+    expect(findMatches("foo\nbar", "o\\sb", regex)).toEqual([]);
+    expect(findMatches("foo\nbar", "[^z]+", regex)).toEqual([
+      { from: 0, to: 3 },
+      { from: 4, to: 7 },
+    ]);
+  });
+
+  it("with Match case off ignores case, not accents: é is not e", () => {
+    expect(findMatches("Café, CAFÉ, cafe", "café", plain)).toEqual([
+      { from: 0, to: 4 },
+      { from: 6, to: 10 },
+    ]);
+    expect(findMatches("Café, CAFÉ, cafe", "cafe", plain)).toEqual([{ from: 12, to: 16 }]);
+    expect(findMatches("Café, CAFÉ, cafe", "CAF[EÉ]", regex)).toEqual([
+      { from: 0, to: 4 },
+      { from: 6, to: 10 },
+      { from: 12, to: 16 },
+    ]);
+  });
+
+  it("doesn't overlap matches", () => {
+    expect(findMatches("aaaa", "aa", plain)).toEqual([
+      { from: 0, to: 2 },
+      { from: 2, to: 4 },
+    ]);
+  });
+
+  it("counts places in the text's own units, so an emoji before a match moves it by two", () => {
+    expect(findMatches("👍 cure", "cure", plain)).toEqual([{ from: 3, to: 7 }]);
+    expect(findMatches("👍 cure", ".", regex)).toEqual([
+      { from: 0, to: 2 },
+      { from: 2, to: 3 },
+      { from: 3, to: 4 },
+      { from: 4, to: 5 },
+      { from: 5, to: 6 },
+      { from: 6, to: 7 },
+    ]);
+  });
+
+  it("stops at 10,000 matches and returns the first 10,000", () => {
+    expect(MAX_MATCHES).toBe(10_000);
+    const found = ranges(findMatches("x ".repeat(10_001), "x", plain, still));
+    expect(found).toHaveLength(10_000);
+    expect(found[0]).toEqual({ from: 0, to: 1 });
+    expect(found.at(-1)).toEqual({ from: 19_998, to: 19_999 });
+  });
+
+  it("returns what it found by then when the search takes longer than 50 ms", () => {
+    expect(FIND_BUDGET_MS).toBe(50);
+    const text = "cure ".repeat(100);
+    const all = ranges(findMatches(text, "cure", plain, still));
+    expect(all).toHaveLength(100);
+
+    // Every look at the clock is 10 ms after the last.
+    let now = 0;
+    const found = ranges(findMatches(text, "cure", plain, () => (now += 10)));
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.length).toBeLessThan(100);
+    expect(found).toEqual(all.slice(0, found.length));
+  });
+
+  it("looks at the clock on every line, so lines without a match can't run past the budget", () => {
+    const text = `${"no match here\n".repeat(1_000)}cure`;
+    expect(findMatches(text, "cure", plain, still)).toEqual([{ from: 14_000, to: 14_004 }]);
+    // The budget runs out long before the last line.
+    let now = 0;
+    expect(findMatches(text, "cure", plain, () => (now += 10))).toEqual([]);
+  });
+});
+
+describe("findPattern", () => {
+  it("is the query as a global regular expression, case-blind unless Match case; null when empty", () => {
+    const pattern = findPattern("(\\d+) days", regex);
+    expect(pattern).toBeInstanceOf(RegExp);
+    expect((pattern as RegExp).flags).toContain("g");
+    expect((pattern as RegExp).flags).toContain("i");
+    expect((findPattern("a", exact) as RegExp).flags).not.toContain("i");
+    expect(findPattern("", plain)).toBeNull();
+    expect(findPattern("(", regex)).toEqual({ error: "invalid" });
+  });
+});
