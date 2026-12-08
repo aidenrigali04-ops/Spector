@@ -69,6 +69,16 @@ async function read<T>(url: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** The unread count as the server has it now. Nothing while the tab is hidden, or when it can't be read: the count
+ *  stays as it was, and focus or the next minute tries again. */
+function unreadNow(): Promise<number | null> {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") return Promise.resolve(null);
+  return read<{ unread: number }>("/api/notifications").then(
+    (got) => got.unread,
+    () => null,
+  );
+}
+
 export function NotificationsRow({ narrow }: { narrow: boolean }) {
   const viewer = useViewerOrNull();
   const pathname = usePathname();
@@ -84,28 +94,29 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
   // Only the latest list asked for is shown: a slow answer for the other tab can't land on this one.
   const asked = useRef(0);
 
-  const recount = useCallback(async () => {
-    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-    try {
-      setUnread((await read<{ unread: number }>("/api/notifications")).unread);
-    } catch {
-      // The count stays as it was; the next minute tries again.
-    }
-  }, []);
-
-  // As the rail mounts and on each page, when the window comes back, and every minute.
+  // As the rail mounts and on each page (a count asked for on the page before can't land after it), when the window
+  // comes back, and every minute.
   useEffect(() => {
-    void recount();
-  }, [recount, pathname]);
+    let current = true;
+    void unreadNow().then((n) => {
+      if (current && n !== null) setUnread(n);
+    });
+    return () => {
+      current = false;
+    };
+  }, [pathname]);
   useEffect(() => {
-    const again = () => void recount();
+    const again = () =>
+      void unreadNow().then((n) => {
+        if (n !== null) setUnread(n);
+      });
     window.addEventListener("focus", again);
     const timer = window.setInterval(again, MINUTE);
     return () => {
       window.removeEventListener("focus", again);
       window.clearInterval(timer);
     };
-  }, [recount]);
+  }, []);
 
   const load = useCallback(async (which: Tab) => {
     const mine = ++asked.current;
