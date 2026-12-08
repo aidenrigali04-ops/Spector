@@ -660,7 +660,7 @@ describe("client_facets", () => {
 
 describe("create_client", () => {
   const KEY = "00000000-0000-4000-8000-00000000c001";
-  type Event = { action: string; actor_id: string; details: { conflict_check?: { query: string; hits: Array<Record<string, unknown>> } } };
+  type Event = { action: string; actor_id: string; details: { conflict_check?: { query: string; count: number } } };
   const create = (tx: TestTx, name: string, status = "lead") =>
     tx.query<{ id: string }>("select public.create_client(p_id => $1, p_firm => $2, p_kind => 'organization', p_name => $3, p_status => $4::public.client_status) as id", [
       KEY,
@@ -688,17 +688,8 @@ describe("create_client", () => {
       ["client.conflicts_checked", PRIYA],
     ]);
     const event = result.events[1];
-    expect(event!.details.conflict_check?.query).toBe("Jones Bakery");
-    // What it found, as ids: everyone who reads the client reads the line, and a hit can be behind a wall.
-    expect(event!.details.conflict_check?.hits).toContainEqual({
-      kind: "person",
-      record_id: robertJones,
-      matter_id: smithVJones,
-      role: "adverse_party",
-      deleted: false,
-      removed: false,
-    });
-    for (const hit of event!.details.conflict_check?.hits ?? []) expect(hit).not.toHaveProperty("name");
+    // How many it found: everyone who reads the client reads the line, and a hit can be behind a wall.
+    expect(event!.details.conflict_check).toEqual({ query: "Jones Bakery", count: 2 });
   });
 
   it("a client added any other way has no conflict search in its audit event", async () => {

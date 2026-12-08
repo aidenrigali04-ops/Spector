@@ -35,10 +35,13 @@ export interface Pipeline {
 
 /** A name the matter's conflict search found, beside the name it searched for. */
 export interface MatterConflictHit extends ConflictHit {
-  /** The name searched: the client's, or a party's. */
+  /** The name searched: the client's, or a party's. Empty for a hit an earlier search found. */
   query: string;
-  /** Whose name that was: the client's, or a party's in its role. */
-  as: "client" | PartyRole;
+  /**
+   * Whose name that was: the client's, or a party's in its role. "earlier": a search from before the
+   * firm kept which name found what, under a name the matter no longer has.
+   */
+  as: "client" | PartyRole | "earlier";
 }
 
 export interface MatterDetail {
@@ -126,7 +129,7 @@ const toPipeline = (p: { id: string; name: string; kind: "intake" | "work"; pipe
     .map((s) => ({ id: s.id, name: s.name, kind: s.kind, stalledAfterDays: s.stalled_after_days, required: s.required as RequirableProperty[] })),
 });
 
-const toHit = (row: ConflictRow & { query?: string; as?: string }): MatterConflictHit => ({
+const toHit = (row: ConflictRow & { query?: string | null; as?: string }): MatterConflictHit => ({
   ...toConflictHit(row),
   query: row.query ?? "",
   as: (row.as ?? "client") as MatterConflictHit["as"],
@@ -166,7 +169,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         engagement_status: EngagementStatus;
         conflicts_status: ConflictsStatus;
         conflicts_checked_at: string | null;
-        conflicts_review: { hits: (ConflictRow & { query: string; as: string })[]; hidden: number; sees_every_party: boolean };
+        conflicts_review: { hits: (ConflictRow & { query: string | null; as: string })[]; hidden: number; sees_every_party: boolean };
         conflicts_stale: boolean;
         intake_stage_id: string;
         intake_entered_at: string;

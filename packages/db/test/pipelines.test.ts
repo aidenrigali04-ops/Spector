@@ -563,20 +563,24 @@ describe("a matter's conflicts", () => {
 
     const got = await asUser(db, RACHEL, async (tx) => {
       const answer = (await one<{ a: { checked: boolean; hits: Hit[]; checked_at: string } }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
-      const kept = await one<{ conflicts_status: string; hits: Hit[]; checked_at: string }>(
-        "select conflicts_status, conflicts_hits as hits, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at from public.matters where id = $1",
+      const kept = await one<{ conflicts_status: string; count: number; checked_at: string }>(
+        "select conflicts_status, conflicts_hit_count as count, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at from public.matters where id = $1",
         [matter],
         tx,
       );
-      const audited = await tx.query<{ details: { hits: Hit[] } }>("select detail as details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1", [
-        matter,
-      ]);
+      const evidence = (
+        await tx.query("select hit_ord, kind, record_id, hit_matter_id, role, deleted, removed, source_ord, source from public.conflict_evidence where matter_id = $1", [matter])
+      ).rows;
+      const audited = await tx.query<{ details: Record<string, unknown> }>(
+        "select detail as details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1",
+        [matter],
+      );
       const review = (await one<{ r: { hits: Named[] } }>("select public.matter_conflict_review($1) as r", [matter], tx)).r;
       await actAs(tx, OUTSIDER);
       const outsider = (await one<{ a: unknown }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
-      return { answer, kept, audited: audited.rows, review, outsider };
+      return { answer, kept, evidence, audited: audited.rows, review, outsider };
     });
-    // Stored and audited as ids, each with the names that found it; the review gives a reader the names.
+    // Kept as ids, each hit with the names that found it, and audited as a count; the review gives a reader the names.
     expect(got.answer.hits).toEqual([
       { kind: "client", record_id: formerWren, matter_id: null, role: null, deleted: false, removed: false, sources: [{ as: "adverse_party", party_id: wrenParty }] },
     ]);
@@ -584,12 +588,17 @@ describe("a matter's conflicts", () => {
       expect.objectContaining({ kind: "client", name: "Tobias Wren", status: "former", role: null, matter_number: null, query: "Tobias Wren", as: "adverse_party" }),
     ]);
     expect(got.answer.checked).toBe(true);
-    expect(got.kept).toEqual({ conflicts_status: "in_review", hits: got.answer.hits, checked_at: got.answer.checked_at });
-    expect(got.audited.map((e) => e.details.hits)).toEqual([got.answer.hits]);
+    expect(got.kept).toEqual({ conflicts_status: "in_review", count: 1, checked_at: got.answer.checked_at });
+    expect(got.evidence).toEqual([
+      { hit_ord: 1, kind: "client", record_id: formerWren, hit_matter_id: null, role: null, deleted: false, removed: false, source_ord: 1, source: { as: "adverse_party", party_id: wrenParty } },
+    ]);
+    expect(got.audited).toHaveLength(1);
+    expect(got.audited[0]!.details).toMatchObject({ count: 1, checked_at: got.answer.checked_at });
+    expect(got.audited[0]!.details).not.toHaveProperty("hits");
     expect(got.outsider).toEqual({ checked: false, reason: "missing" });
   });
 
-  it("cleared needs a search; clearing is audited with the hits", async () => {
+  it("cleared needs a search; clearing is audited with how many it found", async () => {
     const matter = await newMatter({ name: "Harbor lease" });
     await db.query(
       "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Harrow Quill Ltd', $3)",
@@ -600,13 +609,13 @@ describe("a matter's conflicts", () => {
     const got = await asUser(db, RACHEL, async (tx) => {
       const direct = await refused(tx, () => tx.query("update public.matters set conflicts_status = 'cleared' where id = $1", [matter]));
       const forged = await refused(tx, () =>
-        tx.query("update public.matters set conflicts_checked_at = now(), conflicts_hits = '[]', conflicts_status = 'cleared' where id = $1", [matter]),
+        tx.query("update public.matters set conflicts_checked_at = now(), conflicts_hit_count = 0, conflicts_status = 'cleared' where id = $1", [matter]),
       );
       const byProperty = await refused(tx, () => tx.query(`select public.update_property('matter', $1, 'conflicts_status', '"not_started"', '"cleared"')`, [matter]));
       const checked = (await one<{ a: { hits: Hit[] } }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
       const named = (await one<{ r: { hits: Named[] } }>("select public.matter_conflict_review($1) as r", [matter], tx)).r.hits;
       const saved = (await one<{ s: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"') as s`, [matter], tx)).s;
-      const audit = await tx.query<{ summary: string; details: { hits: Hit[]; checked_at: string } }>(
+      const audit = await tx.query<{ summary: string; details: { count: number; checked_at: string } }>(
         "select summary, detail as details from public.audit_events where action = 'matter.conflicts_cleared' and target_id = $1",
         [matter],
       );
@@ -615,7 +624,7 @@ describe("a matter's conflicts", () => {
     expect(got).toMatchObject({ direct: "23514", forged: "42501", byProperty: "23514", saved: { saved: true, value: "cleared" } });
     expect(got.named.map((h) => [h.name, h.as])).toEqual([["Quill Harrow", "adverse_party"]]);
     expect(got.audit).toHaveLength(1);
-    expect(got.audit[0]!.details.hits).toEqual(got.hits);
+    expect(got.audit[0]!.details).toEqual({ count: got.hits.length, checked_at: expect.any(String) });
     expect(got.audit[0]!.summary).toContain("Harbor lease");
   });
 });
@@ -749,7 +758,7 @@ describe("the Matters index", () => {
   it("matter_index counts the names a matter's last conflict search found, for the board's cards", async () => {
     const searched = await newMatter({ name: "Searched, two hits", conflicts_status: "in_review", conflicts_checked_at: "2026-12-01T15:00:00Z" });
     await db.query(
-      `update public.matters set conflicts_hits = '[{"name":"Beacon Pharmacy Inc."},{"name":"Beacon Holdings"}]'::jsonb where id = $1`,
+      "update public.matters set conflicts_hit_count = 2 where id = $1",
       [searched],
     );
     const fresh = await newMatter({ name: "Never searched" });
@@ -787,11 +796,11 @@ describe("the Matters index", () => {
 });
 
 describe("a matter's parties", () => {
-  type Conflicts = { conflicts_status: string; conflicts_stale: boolean; checked_at: string | null; hits: unknown[] };
+  type Conflicts = { conflicts_status: string; conflicts_stale: boolean; checked_at: string | null; count: number };
   type Added = { added: boolean; id?: string; reason?: string };
   const conflictsOf = (on: TestPg | TestTx, matter: string) =>
     one<Conflicts>(
-      "select conflicts_status, conflicts_stale, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at, conflicts_hits as hits from public.matters where id = $1",
+      "select conflicts_status, conflicts_stale, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at, conflicts_hit_count as count from public.matters where id = $1",
       [matter],
       on,
     );

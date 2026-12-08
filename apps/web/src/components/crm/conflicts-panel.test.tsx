@@ -70,11 +70,25 @@ describe("the conflicts panel", () => {
     expect(text).not.toContain("behind a wall");
   });
 
-  it("counts the hits behind a wall, and leaves clearing to someone who can see them", () => {
+  it("counts the hits behind a wall, and leaves searching again and clearing to someone who can see them", () => {
     const { text, buttons } = render({ conflictsHidden: 2 });
-    expect(buttons).toEqual(["Mark conflict", "Search again"]);
+    // A search that can't see them would wipe them: the database refuses it, so it isn't offered.
+    expect(buttons).toEqual(["Mark conflict"]);
     expect(text).toContain("3 possible conflicts");
-    expect(text).toContain("2 more are on records behind a wall you're not on. Someone who can see them clears conflicts.");
+    expect(text).toContain("2 more are on records behind a wall you're not on. Someone who can see them searches again and clears conflicts.");
+  });
+
+  it("asks someone who can see the hidden hits to search again when parties changed", () => {
+    const { text, buttons } = render({ conflictsHidden: 1, conflictsStale: true });
+    expect(buttons).toEqual(["Mark conflict"]);
+    expect(text).toContain("Parties changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared.");
+    expect(text).not.toContain("Search again before clearing");
+  });
+
+  it("lists what an earlier search found under that, not under a name", () => {
+    const { text } = render({ conflictsHits: [HIT, { ...HIT, id: "00000000-0000-4000-8000-0000000000c2", name: "Granite Quarry", query: "", as: "earlier" }] });
+    expect(text).toContain("2 possible conflicts");
+    expect(text).toContain("Found by an earlier search");
   });
 
   it("says so when every hit is behind a wall", () => {

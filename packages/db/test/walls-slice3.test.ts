@@ -3,8 +3,9 @@ import { asUser, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES,
 
 // Slice 3's flows (parties, the matter's own conflict search, deleting a matter, the stage editor) keep the
 // applied walls: whoever isn't on a walled matter's team learns nothing of it from them, owners and admins
-// included. A conflict search's stored results and audit lines hold ids; each reader gets names only for
-// what they can read (public.matter_conflict_review).
+// included. A conflict search's results are kept in conflict_evidence, which each reader selects only what
+// they could read of; its audit lines hold counts. Each reader gets names only for what they can read
+// (public.matter_conflict_review).
 const OWNER = "00000000-0000-4000-8000-0000000003a1";
 const ADMIN = "00000000-0000-4000-8000-0000000003a2"; // admin, not on the walled matter's team
 const TEAM = "00000000-0000-4000-8000-0000000003a3"; // attorney who leads the walled matter
@@ -27,13 +28,13 @@ const id = async (sql: string, params: unknown[], on: TestPg | TestTx = db) => (
 /** The same transaction, as someone else in the firm. */
 const as = (tx: TestTx, user: string) => tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user]);
 
-async function refused(tx: TestTx, write: () => Promise<unknown>): Promise<{ code?: string; message: string }> {
+async function refused(tx: TestTx, write: () => Promise<unknown>): Promise<{ code?: string; message: string; detail?: string }> {
   await tx.query("savepoint refused");
   try {
     await write();
   } catch (err) {
     await tx.query("rollback to savepoint refused");
-    return err as { code?: string; message: string };
+    return err as { code?: string; message: string; detail?: string };
   }
   await tx.query("release savepoint refused");
   throw new Error("The write went through");
@@ -93,24 +94,39 @@ beforeAll(async () => {
 }, 60_000);
 
 type Review = {
-  hits: { kind: string; record_id: string; name: string; matter_name: string | null; query: string; as: string }[];
+  hits: { kind: string; record_id: string; name: string; matter_id: string | null; matter_name: string | null; query: string | null; as: string }[];
   hidden: number;
   sees_every_party: boolean;
 };
-const reviewOf = async (tx: TestTx) => (await one<{ r: Review }>("select public.matter_conflict_review($1) as r", [harbor], tx)).r;
+const reviewOf = async (tx: TestTx, matter = harbor) => (await one<{ r: Review }>("select public.matter_conflict_review($1) as r", [matter], tx)).r;
 const searchOf = (tx: TestTx) =>
-  one<{ stale: boolean; status: string; checked_at: string | null; hits: string }>(
-    "select conflicts_stale as stale, conflicts_status::text as status, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at, conflicts_hits::text as hits from public.matters where id = $1",
+  one<{ stale: boolean; status: string; checked_at: string | null; count: number }>(
+    "select conflicts_stale as stale, conflicts_status::text as status, to_jsonb(conflicts_checked_at) #>> '{}' as checked_at, conflicts_hit_count as count from public.matters where id = $1",
     [harbor],
     tx,
   );
 const clearHarbor = (tx: TestTx) =>
   one<{ a: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"') as a`, [harbor], tx);
+const decide = (tx: TestTx, from: string, to: string) =>
+  one<{ a: unknown }>("select public.update_property('matter', $1, 'conflicts_status', $2, $3) as a", [harbor, JSON.stringify(from), JSON.stringify(to)], tx);
 /** On the open matter: the walled matter's client as adverse party, and an organization that's also on the walled matter. */
 const addWalledParties = async (tx: TestTx) => {
   await tx.query("select public.add_matter_party($1, 'adverse_party', null, $2, null)", [harbor, quiet]);
   await tx.query("select public.add_matter_party($1, 'related_party', null, null, 'Loud Corp')", [harbor]);
 };
+/** Everything about the open matter its reader can select: the matter, its index row, its audit lines, and what its search found. */
+async function readable(tx: TestTx): Promise<string> {
+  const out: string[] = [];
+  for (const sql of [
+    "select to_jsonb(m)::text as t from public.matters m where m.id = $1",
+    "select to_jsonb(i)::text as t from public.matter_index i where i.id = $1",
+    "select summary || ' ' || detail::text as t from public.audit_events where matter_id = $1",
+    "select to_jsonb(e)::text as t from public.conflict_evidence e where e.matter_id = $1",
+  ]) {
+    out.push(...(await tx.query<{ t: string }>(sql, [harbor])).rows.map((r) => r.t));
+  }
+  return out.join("\n");
+}
 
 describe("a party behind another matter's wall", () => {
   it("stays out of the audit line for the search it reopens", async () => {
@@ -173,11 +189,11 @@ describe("a party behind another matter's wall", () => {
     expect(got.afterAgain).toEqual(got.afterClear);
   });
 
-  it("keeps the party's name, and what was found through it or behind the wall, from everyone outside the wall", async () => {
+  it("keeps what was found through it or behind the wall from everyone outside the wall: no name, and no id of what's behind it", async () => {
     const got = await asUser(db, TEAM, async (tx) => {
       await addWalledParties(tx);
       await tx.query("select public.check_matter_conflicts($1)", [harbor]);
-      const seen: Record<string, { lines: string; stored: string; review: Review }> = {};
+      const seen: Record<string, { text: string; review: Review }> = {};
       for (const [who, user] of [
         ["team", TEAM],
         ["owner", OWNER],
@@ -186,24 +202,19 @@ describe("a party behind another matter's wall", () => {
         ["para", PARA],
       ] as const) {
         await as(tx, user);
-        seen[who] = {
-          lines: (
-            await tx.query<{ line: string }>("select summary || ' ' || detail::text as line from public.audit_events where matter_id = $1", [harbor])
-          ).rows
-            .map((r) => r.line)
-            .join("\n"),
-          stored: (await searchOf(tx)).hits,
-          review: await reviewOf(tx),
-        };
+        seen[who] = { text: await readable(tx), review: await reviewOf(tx) };
       }
       return seen;
     });
-    // What's stored on the matter and in its audit log is read by all of its readers: ids, never a name.
-    for (const { lines, stored } of Object.values(got)) {
-      expect(lines).toContain("Checked conflicts for Harbor lease");
-      for (const text of [lines, stored]) {
-        for (const name of ["Northwind", "Loud", "Quiet acquisition"]) expect(text).not.toContain(name);
-      }
+    // The matter, its index row, its audit lines and its search's rows hold no name, whoever reads them.
+    for (const { text } of Object.values(got)) {
+      expect(text).toContain("Checked conflicts for Harbor lease");
+      expect(text).toContain("3 possible conflicts");
+      for (const name of ["Northwind", "Loud", "Quiet acquisition"]) expect(text).not.toContain(name);
+    }
+    // Outside the wall, nothing they can select points at the walled matter, its client or its party.
+    for (const who of ["owner", "other", "admin", "para"]) {
+      for (const behind of [quiet, walled, walledParty]) expect(got[who]!.text).not.toContain(behind);
     }
     // The team reads every hit, under the name that found it.
     // (Both parties joined in one transaction, so which was searched first isn't fixed.)
@@ -225,48 +236,156 @@ describe("a party behind another matter's wall", () => {
     expect(got.other!.review.hits[0]!.record_id).toBe(loudSigns);
   });
 
-  it("is cleared only by someone who can see every party and everything the search found", async () => {
+  it("is cleared only by someone who can see every party and everything the search found, each refusal saying which", async () => {
     const got = await asUser(db, TEAM, async (tx) => {
       await addWalledParties(tx);
       await tx.query("select public.check_matter_conflicts($1)", [harbor]);
       await as(tx, OTHER);
-      const blind = (await refused(tx, () => clearHarbor(tx))).code;
+      const blind = await refused(tx, () => clearHarbor(tx));
       // Who may decide is asked first (guard_matter_conflicts): a paralegal is told that, not about the wall.
       await as(tx, PARA);
       const paralegal = (await refused(tx, () => clearHarbor(tx))).code;
-      await as(tx, OTHER);
       // The walled client comes off the matter. OTHER sees every party now, but not the hit behind the wall.
       await as(tx, TEAM);
       await tx.query("update public.matter_parties set removed_at = now() where matter_id = $1 and client_id = $2", [harbor, quiet]);
       await tx.query("select public.check_matter_conflicts($1)", [harbor]);
       await as(tx, OTHER);
       const { hidden, sees_every_party } = await reviewOf(tx);
-      const partly = (await refused(tx, () => clearHarbor(tx))).code;
+      const partly = await refused(tx, () => clearHarbor(tx));
       // Calling it a conflict needs no clearance: anyone who can make the call can raise the alarm.
-      const conflict = (await one<{ a: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"conflict"') as a`, [harbor], tx)).a;
+      const conflict = (await decide(tx, "in_review", "conflict")).a;
       await as(tx, TEAM);
-      const cleared = (await one<{ a: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"conflict"', '"cleared"') as a`, [harbor], tx)).a;
-      return { blind, paralegal, review: { hidden, sees_every_party }, partly, conflict, cleared };
+      const cleared = (await decide(tx, "conflict", "cleared")).a;
+      return {
+        blind: [blind.code, blind.detail],
+        paralegal,
+        review: { hidden, sees_every_party },
+        partly: [partly.code, partly.detail],
+        conflict,
+        cleared,
+      };
     });
     expect(got).toEqual({
-      blind: "23514",
+      blind: ["23514", "conflicts_walled_party"],
       paralegal: "42501",
       review: { hidden: 1, sees_every_party: true },
-      partly: "23514",
+      partly: ["23514", "conflicts_hidden_hits"],
       conflict: { saved: true, value: "conflict" },
       cleared: { saved: true, value: "cleared" },
     });
   });
+
+  it("can't be wiped by a search that can't see what the last one found: it writes nothing, so the call stands", async () => {
+    const got = await asUser(db, TEAM, async (tx) => {
+      // No walled party on the open matter: an organization anyone can see, named like the walled matter's adverse party.
+      await tx.query("select public.add_matter_party($1, 'related_party', null, null, 'Loud Corp')", [harbor]);
+      await tx.query("select public.check_matter_conflicts($1)", [harbor]);
+      await decide(tx, "in_review", "conflict");
+      const marked = await searchOf(tx);
+      // OTHER sees every party, and one of the two hits.
+      await as(tx, OTHER);
+      const { hidden, sees_every_party } = await reviewOf(tx);
+      const again = (await one<{ a: unknown }>("select public.check_matter_conflicts($1) as a", [harbor], tx)).a;
+      const after = await searchOf(tx);
+      const clearing = await refused(tx, () => decide(tx, "conflict", "cleared"));
+      // Someone who sees it all may search again: it goes back to In review, for them to look at.
+      await as(tx, TEAM);
+      const full = (await one<{ a: { checked: boolean } }>("select public.check_matter_conflicts($1) as a", [harbor], tx)).a;
+      return { marked, review: { hidden, sees_every_party }, again, after, clearing: [clearing.code, clearing.detail], full: full.checked, now: await searchOf(tx) };
+    });
+    expect(got.marked).toMatchObject({ status: "conflict", count: 2, stale: false });
+    expect(got.review).toEqual({ hidden: 1, sees_every_party: true });
+    expect(got.again).toEqual({ checked: false, reason: "partial" });
+    expect(got.after).toEqual(got.marked);
+    expect(got.clearing).toEqual(["23514", "conflicts_hidden_hits"]);
+    expect(got.full).toBe(true);
+    expect(got.now).toMatchObject({ status: "in_review", count: 2 });
+  });
+
+  it("hides a hit on a matter the reader can't read, even when they can read its record", async () => {
+    const got = await asUser(db, TEAM, async (tx) => {
+      // Loud Signs, which anyone reads, is a party on the walled matter too.
+      await tx.query("select public.add_matter_party($1, 'related_party', null, $2, null)", [walled, loudSigns]);
+      await tx.query("select public.add_matter_party($1, 'related_party', null, null, 'Loud Corp')", [harbor]);
+      await tx.query("select public.check_matter_conflicts($1)", [harbor]);
+      const team = await reviewOf(tx);
+      await as(tx, OTHER);
+      return { team, other: await reviewOf(tx) };
+    });
+    const onWalled = (r: Review) => r.hits.filter((h) => h.record_id === loudSigns && h.matter_id === walled);
+    expect(onWalled(got.team)).toHaveLength(1);
+    expect(onWalled(got.other)).toEqual([]);
+    expect(got.other.hits.map((h) => [h.name, h.matter_id])).toEqual([["Loud Signs", null]]);
+    expect(got.other.hidden).toBe(got.team.hits.length - 1);
+  });
+
+  it("says nothing of a matter the reader can't read", async () => {
+    const got = await asUser(db, TEAM, async (tx) => {
+      await tx.query("select public.check_matter_conflicts($1)", [walled]);
+      const team = await reviewOf(tx, walled);
+      await as(tx, OTHER);
+      const rows = (await tx.query("select 1 from public.conflict_evidence where matter_id = $1", [walled])).rows.length;
+      return { team, other: await reviewOf(tx, walled), rows };
+    });
+    expect(got.team.sees_every_party).toBe(true);
+    expect(got.other).toEqual({ hits: [], hidden: 0, sees_every_party: false });
+    expect(got.rows).toBe(0);
+  });
+});
+
+describe("what a conflict search keeps", () => {
+  it("is read as the reader: the search, its review and what they ask about run as the caller", async () => {
+    const { rows } = await db.query<{ fn: string; definer: boolean }>(
+      `select n.nspname || '.' || p.proname as fn, p.prosecdef as definer from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+       where (n.nspname, p.proname) in (('public', 'matter_conflict_review'), ('public', 'check_matter_conflicts'),
+                                        ('private', 'searched_names'), ('private', 'sees_every_party'))
+       order by 1`,
+    );
+    expect(rows).toEqual([
+      { fn: "private.searched_names", definer: false },
+      { fn: "private.sees_every_party", definer: false },
+      { fn: "public.check_matter_conflicts", definer: false },
+      { fn: "public.matter_conflict_review", definer: false },
+    ]);
+    expect((await one<{ on: boolean }>("select relrowsecurity as on from pg_class where oid = 'public.conflict_evidence'::regclass")).on).toBe(true);
+    // The hits are no longer on the matter.
+    expect((await db.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'matters' and column_name = 'conflicts_hits'")).rows).toEqual([]);
+  });
+
+  it("is written only by the search", async () => {
+    const codes = await asUser(db, TEAM, async (tx) => {
+      await addWalledParties(tx);
+      await tx.query("select public.check_matter_conflicts($1)", [harbor]);
+      return [
+        (
+          await refused(tx, () =>
+            tx.query(
+              `insert into public.conflict_evidence (workspace_id, matter_id, checked_at, hit_ord, kind, record_id, source_ord, source)
+               values ($1, $2, now(), 9, 'client', $3, 1, '{"as": "earlier"}')`,
+              [firm, harbor, quiet],
+            ),
+          )
+        ).code,
+        (await refused(tx, () => tx.query("update public.conflict_evidence set role = null where matter_id = $1", [harbor]))).code,
+        (await refused(tx, () => tx.query("delete from public.conflict_evidence where matter_id = $1", [harbor]))).code,
+        // Nor by recording a search without running one.
+        (await refused(tx, () => tx.query("update public.matters set conflicts_hit_count = 0 where id = $1", [harbor]))).code,
+      ];
+    });
+    expect(codes).toEqual(["42501", "42501", "42501", "42501"]);
+  });
 });
 
 describe("a client's conflict check", () => {
-  it("keeps what it found as ids in the audit log, which everyone who reads the client reads", async () => {
-    type Line = { action: string; summary: string; detail: { conflict_check: { query: string; hits: Record<string, unknown>[] } } };
+  it("keeps how many it found in the audit log, which everyone who reads the client reads", async () => {
+    type Line = { action: string; detail: { conflict_check: { query: string; count: number | null; reason?: string } } };
     const made = "00000000-0000-4000-8000-0000000003c1";
     const lines = await asUser(db, TEAM, async (tx) => {
       // The team's search finds the walled matter's client, and the walled matter's party.
       await tx.query("select public.create_client(p_id => $1, p_firm => $2, p_kind => 'organization', p_name => 'Northwind Signs')", [made, firm]);
       await tx.query(`select public.update_property('client', $1, 'name', '"Northwind Signs"', '"Loud Northwind"')`, [made]);
+      // A rename some other way isn't searched past the walls.
+      await tx.query("update public.clients set name = 'Northwind Loud' where id = $1", [made]);
       // The new client has no matters: the whole firm reads it.
       await as(tx, PARA);
       return (
@@ -276,67 +395,107 @@ describe("a client's conflict check", () => {
         )
       ).rows;
     });
-    expect(lines.map((l) => [l.action, l.detail.conflict_check.query])).toEqual([
-      ["client.conflicts_checked", "Northwind Signs"],
-      ["client.renamed", "Loud Northwind"],
+    expect(lines.map((l) => [l.action, l.detail.conflict_check])).toEqual([
+      // The team's search: the walled matter's client, and its place on the walled matter; then Loud Corp and Loud Signs too.
+      ["client.conflicts_checked", { query: "Northwind Signs", count: 2 }],
+      ["client.renamed", { query: "Loud Northwind", count: 3 }],
+      ["client.renamed", { query: "Northwind Loud", count: null, reason: "not searched" }],
     ]);
     for (const line of lines) {
-      for (const hit of line.detail.conflict_check.hits) {
-        expect(Object.keys(hit).sort()).toEqual(["deleted", "kind", "matter_id", "record_id", "removed", "role"]);
-      }
-      expect(JSON.stringify(line)).not.toMatch(/Holdings|Quiet acquisition|Loud Corp|Loud Signs/);
+      for (const behind of [quiet, walled, walledParty, "Holdings", "Quiet acquisition", "Loud Corp", "Loud Signs"]) expect(JSON.stringify(line)).not.toContain(behind);
     }
-    expect(lines[0]!.detail.conflict_check.hits).toContainEqual(expect.objectContaining({ kind: "client", record_id: quiet, matter_id: null }));
-    expect(lines[1]!.detail.conflict_check.hits).toContainEqual(
-      expect.objectContaining({ kind: "organization", record_id: walledParty, matter_id: walled, role: "adverse_party" }),
-    );
+  });
+});
+
+describe("conflict lines written before searches kept ids", () => {
+  it("are read only by whoever wrote them; the log keeps them as they are", async () => {
+    const got = await asUser(db, TEAM, async (tx) => {
+      // Written as main wrote them, by TEAM: as the server, so the lines can be made by hand.
+      await tx.exec("reset role");
+      const write = (action: string, type: string, target: string, detail: unknown) =>
+        tx.query("select private.audit($1, $2, 'An old line', $3, $4::text, $5::jsonb)", [firm, action, type, target, JSON.stringify(detail)]);
+      const named = { kind: "organization", record_id: walledParty, name: "Loud Corp", matter_name: "Quiet acquisition" };
+      await write("matter.conflicts_checked", "matter", harbor, { hits: [named], queries: [{ query: "Loud Corp", as: "related_party" }] });
+      await write("matter.conflicts_checked", "matter", harbor, { hits: [], queries: [{ query: "Northwind Holdings", as: "adverse_party" }] });
+      await write("matter.conflicts_cleared", "matter", harbor, { hits: [named] });
+      await write("client.conflicts_checked", "client", loudSigns, { conflict_check: { query: "Loud Signs", hits: [named] } });
+      await write("client.renamed", "client", loudSigns, { from: "Loud", to: "Loud Signs", conflict_check: { query: "Loud Signs", hits: [named] } });
+      // A line written since: ids and a count.
+      await write("matter.conflicts_checked", "matter", harbor, { count: 1, queries: [{ as: "client", client_id: harbor }] });
+      await tx.exec("set local role authenticated");
+      const old = (who: string) => as(tx, who).then(() => tx.query<{ old: number; since: number }>(
+        `select count(*) filter (where summary = 'An old line' and (detail ? 'hits' or detail ? 'conflict_check' or detail #> '{queries,0}' ? 'query'))::int as old,
+                count(*) filter (where summary = 'An old line' and detail ? 'count')::int as since
+         from public.audit_events where workspace_id = $1`,
+        [firm],
+      ));
+      return { team: (await old(TEAM)).rows[0], para: (await old(PARA)).rows[0], owner: (await old(OWNER)).rows[0] };
+    });
+    expect(got.team).toEqual({ old: 5, since: 1 });
+    expect(got.para).toEqual({ old: 0, since: 1 });
+    expect(got.owner).toEqual({ old: 0, since: 1 });
   });
 });
 
 describe.skipIf(ON_REAL_POSTGRES)("a search stored before its hits were ids", () => {
-  it("is rewritten as ids, each hit with the name that found it", async () => {
+  it("moves to what a search keeps, each hit under the name that found it, or an earlier search when that can't be matched", async () => {
     const { db: before, applyRest } = await createTestDbBefore("20261222100000_conflict_walls.sql");
     await createUser(before, OWNER, "owner@old3.example");
     const ws = await id("insert into public.workspaces (kind, name, created_by) values ('org', 'Old Three LLP', $1) returning id", [OWNER], before);
-    const client = await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Elm Bakery', $2) returning id", [ws, OWNER], before);
+    const org = (name: string) => id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', $2, $3) returning id", [ws, name, OWNER], before);
+    const client = await org("Elm Bakery");
     const matter = await id("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'Elm lease', $3) returning id", [ws, client, OWNER], before);
-    const party = await id(
-      "insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, 'adverse_party', 'Tidewater Supply', $3) returning id",
-      [ws, matter, OWNER],
-      before,
-    );
-    const [bakeryTwo, tidewater] = [
-      await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Elm Bakery Two', $2) returning id", [ws, OWNER], before),
-      await id("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Tidewater Marine', $2) returning id", [ws, OWNER], before),
-    ];
-    // One hit with names beside one already as ids (found through a party): only the first is rewritten. And a
-    // matter never searched stays as it is.
-    const asIds = { kind: "client", record_id: tidewater, matter_id: null, role: null, deleted: false, removed: false, sources: [{ as: "adverse_party", party_id: party }] };
-    const named = { kind: "client", record_id: bakeryTwo, name: "Elm Bakery Two", matter_id: null, role: null, status: "lead", deleted: false, removed: false, query: "Elm Bakery", as: "client" };
-    const [mixed, never] = [
-      await id("insert into public.matters (workspace_id, client_id, name, conflicts_hits, created_by) values ($1, $2, 'Half done', $3, $4) returning id", [ws, client, JSON.stringify([named, asIds]), OWNER], before),
-      await id("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'Never searched', $3) returning id", [ws, client, OWNER], before),
-    ];
-    // The search as it ran then: names on every hit.
+    const party = (role: string, name: string) =>
+      id("insert into public.matter_parties (workspace_id, matter_id, role, organization, created_by) values ($1, $2, $3, $4, $5) returning id", [ws, matter, role, name, OWNER], before);
+    const tidewaterSupply = await party("adverse_party", "Tidewater Supply");
+    const granite = await party("related_party", "Granite Works");
+    const [bakeryTwo, tidewater, quarry] = [await org("Elm Bakery Two"), await org("Tidewater Marine"), await org("Granite Quarry")];
+    // A matter never searched, and one whose hits were kept with their names' ids already.
+    const never = await id("insert into public.matters (workspace_id, client_id, name, created_by) values ($1, $2, 'Never searched', $3) returning id", [ws, client, OWNER], before);
+    const asIds = { kind: "client", record_id: tidewater, matter_id: null, role: null, deleted: false, removed: false, sources: [{ as: "adverse_party", party_id: tidewaterSupply }] };
+    const half = await id("insert into public.matters (workspace_id, client_id, name, conflicts_hits, created_by) values ($1, $2, 'Half done', $3, $4) returning id", [ws, client, JSON.stringify([asIds]), OWNER], before);
+    // The search as it ran then: names on every hit. Then a party is renamed, so its hit can't be matched to it.
     await before.query("select public.check_matter_conflicts($1)", [matter]);
-    const stored = async () => (await one<{ hits: Record<string, unknown>[] }>("select conflicts_hits as hits from public.matters where id = $1", [matter], before)).hits;
-    expect((await stored()).map((h) => h.name)).toEqual(["Elm Bakery Two", "Tidewater Marine"]);
+    expect((await one<{ hits: { name: string }[] }>("select conflicts_hits as hits from public.matters where id = $1", [matter], before)).hits.map((h) => h.name)).toEqual([
+      "Elm Bakery Two",
+      "Tidewater Marine",
+      "Granite Quarry",
+    ]);
+    await before.query("update public.matter_parties set organization = 'Granite Works Inc' where id = $1", [granite]);
+    const stamp = async () => (await one<{ at: string }>("select updated_at::text as at from public.matters where id = $1", [matter], before)).at;
+    const updatedBefore = await stamp();
 
     await applyRest();
-    const hit = (record_id: string, source: Record<string, string>) => ({ kind: "client", record_id, matter_id: null, role: null, deleted: false, removed: false, sources: [source] });
-    expect(await stored()).toEqual([hit(bakeryTwo, { as: "client", client_id: client }), hit(tidewater, { as: "adverse_party", party_id: party })]);
+    const kept = async (m: string) =>
+      (await before.query("select hit_ord, record_id, source from public.conflict_evidence where matter_id = $1 order by hit_ord, source_ord", [m])).rows;
+    expect(await kept(matter)).toEqual([
+      { hit_ord: 1, record_id: bakeryTwo, source: { as: "client", client_id: client } },
+      { hit_ord: 2, record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } },
+      { hit_ord: 3, record_id: quarry, source: { as: "earlier" } },
+    ]);
+    expect(await kept(half)).toEqual([{ hit_ord: 1, record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } }]);
+    expect(await kept(never)).toEqual([]);
+    const counts = await before.query("select name, conflicts_hit_count as count from public.matters where workspace_id = $1 order by name", [ws]);
+    expect(counts.rows).toEqual([
+      { name: "Elm lease", count: 3 },
+      { name: "Half done", count: 1 },
+      { name: "Never searched", count: 0 },
+    ]);
+    // Moving them changed nothing else about the matter.
+    expect(await stamp()).toBe(updatedBefore);
+
     const review = await asUser(before, OWNER, async (tx) => (await one<{ r: Review }>("select public.matter_conflict_review($1) as r", [matter], tx)).r);
     expect(review.hits.map((h) => [h.query, h.as, h.name])).toEqual([
       ["Elm Bakery", "client", "Elm Bakery Two"],
       ["Tidewater Supply", "adverse_party", "Tidewater Marine"],
+      [null, "earlier", "Granite Quarry"],
     ]);
+    // A hit an earlier search found is shown to whoever can read it: it isn't hidden, and clearing can go on.
     expect(review).toMatchObject({ hidden: 0, sees_every_party: true });
-    const hitsOf = async (m: string) => (await one<{ hits: unknown }>("select conflicts_hits as hits from public.matters where id = $1", [m], before)).hits;
-    expect(await hitsOf(mixed)).toEqual([hit(bakeryTwo, { as: "client", client_id: client }), asIds]);
-    expect(await hitsOf(never)).toEqual([]);
     await before.close();
   }, 120_000);
 });
+
 
 describe("a walled matter, from outside its team", () => {
   it("can't have parties added or changed", async () => {

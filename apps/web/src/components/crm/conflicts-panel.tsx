@@ -26,7 +26,7 @@ import { PARTY_ROLE } from "./record-parts";
 const TONE: Record<ConflictsStatus, BadgeTone> = { not_started: "neutral", in_review: "warn", cleared: "ok", conflict: "danger" };
 const WORD = Object.fromEntries(CONFLICTS_STATUSES.map((s) => [s.value, s.label])) as Record<ConflictsStatus, string>;
 const GONE = "This matter was deleted, or you no longer have access to it.";
-const WALLED = "Your search wasn't run: a party on this matter is behind a wall you're not on.";
+const WALLED = "Your search wasn't run: part of this matter is behind a wall you're not on.";
 
 type Group = { query: string; as: MatterConflictHit["as"]; hits: MatterConflictHit[] };
 
@@ -67,6 +67,9 @@ export function ConflictsPanel({
   const current = matter.conflictsStatus;
   // A party is behind a wall this person isn't on: someone who can see every party searches and clears.
   const walled = !matter.seesEveryParty;
+  // A search by someone who can't see every hit would drop the ones they can't see, so the database
+  // refuses it: only someone who can see them searches again.
+  const behindWall = walled || matter.conflictsHidden > 0;
   const canClear = searched && !stale && !walled && matter.conflictsHidden === 0 && (current === "in_review" || current === "conflict");
 
   const search = () => {
@@ -139,7 +142,9 @@ export function ConflictsPanel({
       ) : stale ? (
         <p className="flex items-start gap-1.5 text-sm font-medium text-warn">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          Parties changed after the last search. Search again before clearing.
+          {behindWall
+            ? "Parties changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared."
+            : "Parties changed after the last search. Search again before clearing."}
         </p>
       ) : null}
       {searched ? (
@@ -162,7 +167,7 @@ export function ConflictsPanel({
               Mark conflict
             </Button>
           ) : null}
-          {walled ? null : (
+          {behindWall ? null : (
             <Button size="sm" variant={searched && !stale ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
               {searched ? "Search again" : "Run conflict search"}
             </Button>
@@ -201,9 +206,15 @@ function Results({ hits, hidden, clearedBySomeoneElse }: { hits: MatterConflictH
       {byName(hits).map((g) => (
         <div key={`${g.as}:${g.query}`} className="rounded-md border border-line px-2.5 pt-2 pb-1">
           <p className="text-xs text-muted">
-            <span className="font-medium text-ink-2">{g.query}</span>, {g.as === "client" ? "the client" : PARTY_ROLE[g.as].toLowerCase()}
+            {g.as === "earlier" ? (
+              "Found by an earlier search"
+            ) : (
+              <>
+                <span className="font-medium text-ink-2">{g.query}</span>, {g.as === "client" ? "the client" : PARTY_ROLE[g.as].toLowerCase()}
+              </>
+            )}
           </p>
-          <ul aria-label={`Matches for ${g.query}`} className={clsx("flex flex-col", g.hits.length > 4 && "max-h-56 overflow-y-auto")}>
+          <ul aria-label={g.as === "earlier" ? "Matches from an earlier search" : `Matches for ${g.query}`} className={clsx("flex flex-col", g.hits.length > 4 && "max-h-56 overflow-y-auto")}>
             {g.hits.map((h, i) => (
               <ConflictHitItem key={`${h.kind}:${h.id}:${h.matter?.number ?? ""}:${i}`} hit={h} />
             ))}
@@ -214,7 +225,7 @@ function Results({ hits, hidden, clearedBySomeoneElse }: { hits: MatterConflictH
         <p className="flex items-start gap-1.5 text-xs text-muted">
           <Lock aria-hidden className="mt-px size-3.5 shrink-0" />
           {hits.length ? `${hidden} more ${hidden === 1 ? "is" : "are"}` : hidden === 1 ? "It's" : "They're"} on records behind a wall you&apos;re not on.
-          {clearedBySomeoneElse ? " Someone who can see them clears conflicts." : null}
+          {clearedBySomeoneElse ? " Someone who can see them searches again and clears conflicts." : null}
         </p>
       ) : null}
     </div>
