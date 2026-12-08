@@ -423,9 +423,9 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
 - The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.
 - The command palette and several module screens still show sample data.
-- The shell's local seed (`packages/db/seed/seed.ts`) used supabase-js and was removed. Port it to the database package's postgres client.
+- The local seed is back (`pnpm db:seed`, 2026-12-07): Hale & Ortiz LLP on the local stack through `SpectorDb`, with accounts made by Supabase Auth's admin API. Docs seed rows are not in it yet. The shell's development sign-in shortcut (`SPECTOR_DEV_SIGN_IN_AS`) did not come over: on the stack every sign-in is a password, then an emailed code.
 - The settings page's AI test call was removed (it called a provider from the page). The AI page now lists the work log only.
-- The shell's Playwright specs (`apps/web/e2e`) rely on the removed seed and the shell's old sign-in. They are not in the gate and have not been run since the merge.
+- The shell's Playwright specs (`apps/web/e2e`) rely on the shell's development sign-in shortcut, which did not come over. They are not in the gate and have not been run since the merge.
 - Two timing tests fail when the machine is saturated (load average about 300 on 8 cores during the merge's gate) and pass alone: the conflict-search speed test in `packages/db` (warmed up, best of five, under 1s locally and 2s on CI) and the web test "signs a seeded person in and goes home" (60s timeout).
 - Minor findings left from the migrations review (2026-12-07):
   - Some new foreign keys have no ON DELETE: a matter's lead and originating member, a client's responsible and originating member, and a task's assignee. Removing a member who is still in one of those places fails (23503), so the app needs a reassign step. `property_changes` and `audit_events` reference the firm without cascade, so a firm with history can't be deleted. That matches the applied audit design.
