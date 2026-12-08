@@ -53,7 +53,14 @@ export async function POST(request: Request) {
     }
     const { sheet } = exported;
     const viewer = await asViewer(async (q, viewer) => {
-      await q.query("select public.record_export($1, $2, $3, $4, $5)", [viewer.firm.id, object, format, sheet.rows.length, sheet.view]);
+      // The member records their own export; the database writes its audit line.
+      await q.query("insert into public.record_exports (workspace_id, object, format, row_count, view_name) values ($1, $2, $3, $4, $5)", [
+        viewer.firm.id,
+        object,
+        format,
+        sheet.rows.length,
+        sheet.view.slice(0, 200),
+      ]);
       return viewer;
     });
 

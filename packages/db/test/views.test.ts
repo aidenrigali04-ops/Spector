@@ -559,16 +559,33 @@ describe("filters on the index views", () => {
 });
 
 describe("exports", () => {
-  it("an export is in the audit log", async () => {
+  const record = (tx: TestTx, ws: string, object: string, format: string, rows: number, view: string | null) =>
+    tx.query("insert into public.record_exports (workspace_id, object, format, row_count, view_name) values ($1, $2, $3, $4, $5)", [
+      ws,
+      object,
+      format,
+      rows,
+      view,
+    ]);
+
+  it("a member records their own export, and a trigger puts it in the audit log", async () => {
     const logged = await asUser(db, PRIYA, async (tx) => {
-      await tx.query("select public.record_export($1, 'client', 'xlsx', 150, 'Commercial clients')", [firm]);
-      await tx.query("select public.record_export($1, 'person', 'csv', 1, null)", [firm]);
-      await tx.query("select public.record_export($1, 'matter', 'csv', 12, 'All matters')", [firm]);
+      await record(tx, firm, "client", "xlsx", 150, "Commercial clients");
+      await record(tx, firm, "person", "csv", 1, null);
+      await record(tx, firm, "matter", "csv", 12, "All matters");
       const bad = await codes(tx, [
-          () => tx.query("select public.record_export($1, 'invoice', 'csv', 1, null)", [firm]),
-          () => tx.query("select public.record_export($1, 'client', 'pdf', 1, null)", [firm]),
-          () => tx.query("select public.record_export($1, 'client', 'csv', 10001, null)", [firm]),
-        () => tx.query("select public.record_export($1, 'client', 'csv', 1, null)", [otherFirm]),
+        () => record(tx, firm, "invoice", "csv", 1, null),
+        () => record(tx, firm, "client", "pdf", 1, null),
+        () => record(tx, firm, "client", "csv", 10001, null),
+        () => record(tx, otherFirm, "client", "csv", 1, null),
+        // Not someone else's export, not one changed afterwards, and not an audit line of their own making.
+        () =>
+          tx.query("insert into public.record_exports (workspace_id, exported_by, object, format, row_count) values ($1, $2, 'client', 'csv', 1)", [
+            firm,
+            DEV,
+          ]),
+        () => tx.query("update public.record_exports set row_count = 0"),
+        () => tx.query("select private.audit($1, 'clients.exported', 'Exported 9 clients to CSV')", [firm]),
       ]);
       const events = (
         await tx.query<{ action: string; summary: string; actor_id: string; detail: unknown }>(
@@ -578,12 +595,30 @@ describe("exports", () => {
       ).rows;
       return { bad, events };
     });
-    expect(logged.bad).toEqual(["22023", "22023", "22023", "42501"]);
+    expect(logged.bad).toEqual(["23514", "23514", "23514", "42501", "42501", "42501", "42501"]);
     expect(logged.events).toEqual([
       { action: "clients.exported", summary: "Exported 150 clients to Excel", actor_id: PRIYA, detail: { format: "xlsx", count: 150, view: "Commercial clients" } },
       { action: "people.exported", summary: "Exported 1 person to CSV", actor_id: PRIYA, detail: { format: "csv", count: 1, view: null } },
       { action: "matters.exported", summary: "Exported 12 matters to CSV", actor_id: PRIYA, detail: { format: "csv", count: 12, view: "All matters" } },
     ]);
+  });
+
+  it("a member sees their own exports; the firm's admins see everyone's", async () => {
+    const seen = await asUser(db, PRIYA, async (tx) => {
+      await record(tx, firm, "client", "csv", 3, null);
+      const counts: Record<string, number> = {};
+      for (const [who, user] of [
+        ["priya", PRIYA],
+        ["dev", DEV],
+        ["marcus", MARCUS],
+        ["outsider", OUTSIDER],
+      ] as const) {
+        await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [user]);
+        counts[who] = (await one<{ n: number }>("select count(*)::int as n from public.record_exports where workspace_id = $1", [firm], tx)).n;
+      }
+      return counts;
+    });
+    expect(seen).toEqual({ priya: 1, dev: 0, marcus: 1, outsider: 0 });
   });
 });
 

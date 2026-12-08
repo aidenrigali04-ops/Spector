@@ -405,38 +405,56 @@ from public.client_records r
 where r.deleted_at is null;
 
 -- ───────────────────────────── exports ─────────────────────────────
--- Every export is in the audit log, with its count, format and view: "Exported 150 clients to Excel".
-create or replace function public.record_export(ws uuid, target_object text, format text, row_count integer, view_name text)
-returns void language plpgsql security definer set search_path = '' as $$
+-- Every export is recorded by the member who made it, and the audit log says so: "Exported 150 clients
+-- to Excel". A member records only their own export, in their own firm, and can't change it afterwards.
+-- The line is written by a trigger on that write, as main's audit lines are. A member sees their own
+-- exports, and the firm's owners and admins see everyone's, as HubSpot's export history does.
+create table public.record_exports (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
+  exported_by uuid default auth.uid() references auth.users (id) on delete set null,
+  object text not null constraint record_exports_object check (object in ('client', 'person', 'matter')),
+  format text not null constraint record_exports_format check (format in ('csv', 'xlsx')),
+  row_count integer not null constraint record_exports_rows check (row_count between 0 and 10000),
+  view_name text constraint record_exports_view check (char_length(view_name) <= 200),
+  exported_at timestamptz not null default now()
+);
+create index record_exports_workspace_idx on public.record_exports (workspace_id, exported_at desc);
+create index record_exports_exported_by_idx on public.record_exports (exported_by);
+
+alter table public.record_exports enable row level security;
+create policy record_exports_select on public.record_exports for select to authenticated
+  using (exported_by = (select auth.uid()) or (select private.is_workspace_admin(workspace_id)));
+create policy record_exports_insert_own on public.record_exports for insert to authenticated
+  with check ((select private.is_workspace_member(workspace_id)) and exported_by = (select auth.uid()));
+
+revoke all on public.record_exports from anon, authenticated;
+grant select on public.record_exports to authenticated;
+grant insert (workspace_id, object, format, row_count, view_name) on public.record_exports to authenticated;
+grant all on public.record_exports to service_role;
+
+create or replace function private.audit_record_export()
+returns trigger language plpgsql security definer set search_path = '' as $$
 declare
-  noun text;
-begin
-  if not private.is_workspace_member(ws) then
-    raise exception 'Only a member of the firm exports its records' using errcode = '42501';
-  end if;
-  if target_object is null or target_object not in ('client', 'person', 'matter') then
-    raise exception 'Unknown records: %', target_object using errcode = '22023';
-  end if;
-  if record_export.format is null or record_export.format not in ('csv', 'xlsx') then
-    raise exception 'Unknown format: %', record_export.format using errcode = '22023';
-  end if;
-  if row_count is null or row_count < 0 or row_count > 10000 then
-    raise exception 'An export holds at most 10,000 records' using errcode = '22023';
-  end if;
-  noun := case target_object
-    when 'client' then case when row_count = 1 then 'client' else 'clients' end
-    when 'person' then case when row_count = 1 then 'person' else 'people' end
-    else case when row_count = 1 then 'matter' else 'matters' end
+  noun text := case new.object
+    when 'client' then case when new.row_count = 1 then 'client' else 'clients' end
+    when 'person' then case when new.row_count = 1 then 'person' else 'people' end
+    else case when new.row_count = 1 then 'matter' else 'matters' end
   end;
-  perform private.audit_flow(
-    ws,
-    case target_object when 'person' then 'people' else target_object || 's' end || '.exported',
-    pg_catalog.format('Exported %s %s to %s', row_count, noun, case record_export.format when 'xlsx' then 'Excel' else 'CSV' end),
+begin
+  perform private.audit(
+    new.workspace_id,
+    case new.object when 'person' then 'people' else new.object || 's' end || '.exported',
+    format('Exported %s %s to %s', new.row_count, noun, case new.format when 'xlsx' then 'Excel' else 'CSV' end),
     null,
     null,
-    jsonb_build_object('format', record_export.format, 'count', row_count, 'view', left(view_name, 200))
+    jsonb_build_object('format', new.format, 'count', new.row_count, 'view', new.view_name)
   );
+  return null;
 end;
 $$;
-revoke all on function public.record_export(uuid, text, text, integer, text) from public, anon;
-grant execute on function public.record_export(uuid, text, text, integer, text) to authenticated, service_role;
+revoke all on function private.audit_record_export() from public;
+
+create trigger record_exports_audit
+  after insert on public.record_exports
+  for each row execute function private.audit_record_export();

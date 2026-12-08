@@ -37,7 +37,7 @@ import { resolveView, viewsFor } from "./views";
  * of none is 0, an empty value is an empty cell, and days and times are dates a spreadsheet sorts.
  */
 
-/** The most records one export holds; record_export holds to the same. */
+/** The most records one export holds; record_exports holds to the same. */
 export const EXPORT_LIMIT = 10_000;
 /** PostgREST answers with at most this many rows a read (max_rows in supabase/config.toml). */
 const CHUNK = 1_000;
