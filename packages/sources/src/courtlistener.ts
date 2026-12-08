@@ -577,7 +577,7 @@ async function citingSearch(
 /**
  * The later opinions the treatment check reads for one case: those that cite it (by its opinion ids, see
  * `findNegativeTreatment`) and use negative-treatment words, asked twice, most recent first and most cited
- * first; and, with `history`, those that cite it with an appeal's words, oldest first after `decided`. At most
+ * first; and, with `history`, those that cite it with an appeal's words, oldest first. At most
  * MAX_CITING_OPINIONS are returned, the case itself never; `found` is how many CourtListener reported.
  *
  * Three or four requests, each cached a day (the cluster's opinion ids for 30). Any failure fails the whole
@@ -586,7 +586,7 @@ async function citingSearch(
 export async function findCitingOpinions(
   clusterId: number,
   deps: SourceDeps,
-  opts: { history: boolean; decided?: string },
+  opts: { history: boolean },
 ): Promise<SourceResult<CitingOpinions>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
@@ -601,10 +601,9 @@ export async function findCitingOpinions(
   if (!cited.ok) return cited;
   let history: z.infer<typeof searchResult>[] = [];
   if (opts.history) {
-    const after: Record<string, string> =
-      opts.decided && /^\d{4}-\d{2}-\d{2}$/.test(opts.decided) ? { filed_after: opts.decided } : {};
+    // Oldest first: every citing opinion is later than the case, so the first ones are where an appeal is.
     const res = await citingSearch(
-      { type: "o", q: `${cites} AND ${HISTORY_TERMS}`, highlight: "on", order_by: "dateFiled asc", ...after },
+      { type: "o", q: `${cites} AND ${HISTORY_TERMS}`, highlight: "on", order_by: "dateFiled asc" },
       deps,
       a.headers,
     );

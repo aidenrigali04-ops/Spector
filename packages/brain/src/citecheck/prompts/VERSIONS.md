@@ -10,6 +10,7 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 
 - `2026-12-05.1`: first version. Classifies one search snippet as negative, neutral or unclear for the cited case only. A snippet that does not mention the cited case is neutral. The cited case name and the snippet are wrapped as data.
 - `2026-12-05.2`: "negative" now means the snippet says the cited case was overruled, abrogated, superseded, or called into doubt. The schema description, the system prompt and the user turn use the same wording. `<cited_case>` carries the case name and its citation. A snippet that is not about the cited case is still neutral.
+- `2026-12-07.1`: replaced. The model now reads one passage that code flagged around a mention of the cited case (not a search snippet) and labels it negative, caution or neutral, names the signal, says whether the citing opinion did it itself, and quotes the words it relied on. Code drops a quote that is not in the fetched text. Runs on the `treatmentPassage` role.
 
 ## Constitution
 

@@ -351,7 +351,7 @@ describe("runCiteCheck: a 3-citation brief", () => {
     expect(brown.pin_cite!.outcome).toBe("pass");
     expect(brown.proposition_support!.outcome).toBe("pass");
     expect(brown.treatment).toMatchObject({ outcome: "pass" });
-    expect(brown.treatment!.reason).toContain("No negative treatment found (as of 2026-12-04");
+    expect(brown.treatment!.reason).toBe("No negative treatment found in CourtListener as of 2026-12-04");
 
     const fake = checks(events, "c1");
     expect(fake.existence).toMatchObject({ outcome: "fail", reason: "Could not find this case in CourtListener" });
@@ -418,9 +418,10 @@ describe("runCiteCheck: short forms", () => {
     expect(count((c) => c.includes("/citation-lookup/"))).toBe(1);
     expect(count((c) => c.endsWith(CAP_US_347))).toBe(1);
     expect(count((c) => c.endsWith(CAP_BROWN_HTML))).toBe(1);
-    // Treatment is one search for the case, not one per citation.
+    // Treatment is one read for the case, not one per citation: most recent and most cited (no appeal search
+    // for the Supreme Court).
     expect(count((c) => c.includes("/clusters/105221/"))).toBe(1);
-    expect(count((c) => c.includes("/search/"))).toBe(1);
+    expect(count((c) => c.includes("/search/"))).toBe(2);
     const opened = ofType(events, "source_opened");
     expect(opened.find((e) => e.citationId === "c2")!.sourceId).toBe(opened.find((e) => e.citationId === "c0")!.sourceId);
   });
@@ -625,7 +626,8 @@ describe("runCiteCheck: treatment waits for a rate limit", () => {
 
     await vi.advanceTimersByTimeAsync(31_000);
     const events = await done;
-    expect(searches).toBe(2);
+    // The throttled search, then the retry's two (most recent, most cited).
+    expect(searches).toBe(3);
     expect(checks(events, "c0").treatment!.outcome).toBe("pass");
     expect(badgeOf(events, "c0")).toBe("verified");
     expect(badgeOf(events, "c2")).toBe("unverified");
@@ -724,7 +726,7 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
   });
 
   const isAuditor = (r: StructuredRequest<unknown>) => r.binding.provider === "google";
-  const isClassifier = (r: StructuredRequest<unknown>) => r.binding.model === FIXED_ROLES.treatmentClassifier.model;
+  const isClassifier = (r: StructuredRequest<unknown>) => r.binding.model === FIXED_ROLES.treatmentPassage.model;
 
   it("stopped while the auditor is in flight: its call finishes, the tie-break never starts, and it is not uncertain", async () => {
     // anton-3 sends every citation to the tie-breaker as well.
@@ -938,7 +940,7 @@ describe("fix round 1", () => {
     });
     // c5, in the second batch, reused the opinion and treatment fetched for c0 in the first.
     expect(sources.calls.filter((c) => c.endsWith(CAP_BROWN_HTML))).toHaveLength(1);
-    expect(sources.calls.filter((c) => c.includes("/search/"))).toHaveLength(1);
+    expect(sources.calls.filter((c) => c.includes("/search/"))).toHaveLength(2);
     // The second batch starts only after the first batch's last badge.
     const seqOf = (id: string, type: RunEvent["type"]) =>
       events.find((e) => e.type === type && "citationId" in e && e.citationId === id)!.seq;

@@ -22,7 +22,7 @@ const SIGNALS: ReadonlyArray<{ word: string; tier: SignalTier; re: RegExp }> = [
   { word: "disapproved", tier: "negative", re: /\bdisapprov(?:e|ed|es|ing)\b/i },
   { word: "repudiated", tier: "negative", re: /\brepudiat(?:e|ed|es|ing)\b/i },
   { word: "no longer good law", tier: "negative", re: /\bno longer (?:good|valid|binding) (?:law|precedent)\b/i },
-  { word: "called into doubt", tier: "caution", re: /\b(?:call|calls|called|calling) into (?:doubt|question)\b/i },
+  { word: "called into doubt", tier: "caution", re: /\b(?:call|calls|called|calling)\s+(?:\S+\s+){0,6}?into (?:doubt|question)\b|\bcast(?:s|ing)?\s+(?:serious\s+|some\s+)?doubt\s+(?:on|upon)\b/i },
   { word: "questioned", tier: "caution", re: /\bquestion(?:ed|s|ing)?\s+(?:(?:the|its|their)\s+)?(?:continu\w+\s+)?(?:validity|vitality|soundness|reasoning)\b|\bquestioned\b/i },
   { word: "criticized", tier: "caution", re: /\bcritici[sz](?:e|ed|es|ing)\b/i },
   { word: "limited to its facts", tier: "caution", re: /\blimited to (?:its|their) (?:own )?facts\b/i },

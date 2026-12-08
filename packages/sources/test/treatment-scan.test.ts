@@ -18,6 +18,11 @@ describe("treatmentSignals", () => {
     expect(words).toEqual(["superseded", "called into doubt", "limited to its facts", "declined to follow"]);
   });
 
+  it("reads a name between 'called' and 'into doubt', and 'cast doubt on'", () => {
+    expect(treatmentSignals("Later cases called Bowers v. Hardwick into doubt.").map((s) => s.word)).toEqual(["called into doubt"]);
+    expect(treatmentSignals("This casts serious doubt on Bowers.").map((s) => s.word)).toEqual(["called into doubt"]);
+  });
+
   it("finds nothing in a neutral sentence", () => {
     expect(treatmentSignals("We follow Bowers, as the district court did.")).toEqual([]);
   });

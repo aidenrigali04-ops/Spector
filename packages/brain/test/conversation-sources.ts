@@ -119,7 +119,7 @@ const QUOTED_RE = /"([^"]+)"/;
 
 /**
  * The cite-check models, as the eval fixture model answers them: the support reviewers say "supported",
- * quoting the opinion's words for the proposition's quotation; the treatment classifier says neutral.
+ * quoting the opinion's words for the proposition's quotation; the treatment reader says neutral.
  */
 export function checkModel(): StructuredModel & { calls: number } {
   return {
@@ -140,7 +140,7 @@ export function checkModel(): StructuredModel & { calls: number } {
         };
         return { data: req.schema.parse(audit), usage, servedByFallback: false };
       }
-      const data = { treatment: "neutral", reason: "Fixture verdict: no sign of negative treatment." };
+      const data = { label: "neutral", signal: "none", byThisOpinion: false, quote: "", reason: "Fixture verdict: no sign of negative treatment." };
       return { data: req.schema.parse(data), usage, servedByFallback: false };
     },
   };

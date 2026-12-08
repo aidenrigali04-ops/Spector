@@ -233,7 +233,11 @@ async function runTreatment(
   deps: CiteCheckDeps,
 ): Promise<TreatmentOutcome> {
   try {
-    return await treatmentCheck(rc, { sources: deps.sources, model: stoppableModel(deps), today: deps.today }, cite);
+    return await treatmentCheck(
+      rc,
+      { sources: deps.sources, model: stoppableModel(deps), today: deps.today, ...(deps.stopped ? { stopped: deps.stopped } : {}) },
+      cite,
+    );
   } catch (err) {
     if (err instanceof BrainError) throw err;
     return { result: check("treatment", "uncertain", COULD_NOT_FINISH_COPY) };
@@ -348,6 +352,7 @@ function checkEvent(citationId: string, r: CheckResult, quotedText?: string | nu
     reason: r.reason,
     ...(r.evidenceText ? { evidenceText: r.evidenceText } : {}),
     ...(r.kind === "quote_fidelity" && quotedText ? { quotedText } : {}),
+    ...(r.kind === "treatment" && r.treatment ? { treatment: r.treatment } : {}),
   };
 }
 

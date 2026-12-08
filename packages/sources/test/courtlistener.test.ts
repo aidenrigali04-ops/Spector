@@ -627,11 +627,11 @@ describe("findCitingOpinions", () => {
     expect(res.value.opinions[0]).toMatchObject({ citation: "1 U.S. 1", snippet: "Newest overruled it", from: "citing" });
   });
 
-  it("puts the appeal first when history is asked, filed after the decision", async () => {
+  it("puts the appeal first when history is asked, oldest first", async () => {
     const deps = makeDeps(route);
-    const res = await findCitingOpinions(7, deps, { history: true, decided: "1990-05-01" });
+    const res = await findCitingOpinions(7, deps, { history: true });
     const last = new URL(deps.calls.at(-1)!.url);
-    expect(last.searchParams.get("filed_after")).toBe("1990-05-01");
+    expect(last.searchParams.get("order_by")).toBe("dateFiled asc");
     expect(last.searchParams.get("q")).toMatch(/AND \(reversed OR vacated/);
     expect(res.ok && res.value.opinions[0]).toMatchObject({ caseName: "Appeal", from: "history" });
   });
