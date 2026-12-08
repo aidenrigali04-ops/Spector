@@ -67,7 +67,7 @@ function mockModel(replies: { auditor?: Reply[]; tiebreaker?: Reply[]; classifie
     async generate<T>(req: StructuredRequest<T>) {
       calls.push(req as StructuredRequest<unknown>);
       const role =
-        req.binding.provider === "google"
+        req.binding === FIXED_ROLES.auditor
           ? "auditor"
           : req.binding.model === FIXED_ROLES.tiebreaker.model
             ? "tiebreaker"

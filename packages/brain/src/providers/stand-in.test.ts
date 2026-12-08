@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AUDITOR_STAND_IN, auditorBinding, auditorStandInEnabled, FIXED_ROLES } from "../profiles";
+import { AUDITOR_STAND_IN, auditorBinding, auditorStandInEnabled, FIXED_ROLES, GEMINI_AUDITOR } from "../profiles";
 import { ModelRouter } from "./index";
 import type { StructuredModel, StructuredRequest, StructuredResult } from "./types";
 
@@ -19,13 +19,15 @@ const req = (binding: StructuredRequest<unknown>["binding"]) => ({ binding, syst
 afterEach(() => vi.unstubAllEnvs());
 
 describe("auditor stand-in (test runs only)", () => {
-  it("is off by default: the auditor goes to the second family", async () => {
+  it("is off by default: the auditor goes to its fixed binding (Claude since 2026-12-08), the second family's to Gemini", async () => {
     vi.stubEnv("SPECTOR_AUDITOR_STAND_IN", "");
     const a = recorder();
     const g = recorder();
-    await new ModelRouter({ anthropic: a.model, google: g.model }).generate(req(FIXED_ROLES.auditor));
-    expect(g.seen).toEqual([FIXED_ROLES.auditor]);
-    expect(a.seen).toEqual([]);
+    const router = new ModelRouter({ anthropic: a.model, google: g.model });
+    await router.generate(req(FIXED_ROLES.auditor));
+    await router.generate(req(GEMINI_AUDITOR));
+    expect(a.seen).toEqual([FIXED_ROLES.auditor]);
+    expect(g.seen).toEqual([GEMINI_AUDITOR]);
     expect(auditorBinding({})).toBe(FIXED_ROLES.auditor);
   });
 

@@ -2,6 +2,7 @@ import "server-only";
 import { join, resolve, sep } from "node:path";
 import { getRun } from "workflow/api";
 import {
+  AUDITOR_ENV_KEYS,
   BrainError,
   createVerifyClient,
   ModelRouter,
@@ -46,7 +47,8 @@ export function verifyClientFromEnv(env: Env = process.env): VerifyClient {
   return createVerifyClient({ url, key });
 }
 
-const LIVE_REQUIRED = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GEMINI_AUDITOR_MODEL"] as const;
+/** The model settings a live run needs: Claude's key, and the auditor's provider's settings (none while it runs on Claude). */
+const LIVE_REQUIRED: readonly string[] = ["ANTHROPIC_API_KEY", ...AUDITOR_ENV_KEYS];
 
 /**
  * Throws a configuration error (a BrainError, shown only as "Spector is not fully configured yet.") when a

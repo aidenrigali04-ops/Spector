@@ -99,12 +99,24 @@ export function highestModelPrice(): ModelPrice {
   );
 }
 
+/**
+ * The second-family auditor binding (Gemini, its id from GEMINI_AUDITOR_MODEL): the auditor until 2026-12-08, kept
+ * so it can be switched back by binding `FIXED_ROLES.auditor` to it (and requiring its keys again, see
+ * `AUDITOR_ENV_KEYS`). Different training, different mistakes.
+ */
+export const GEMINI_AUDITOR = { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" } as const satisfies ModelBinding;
+
 /** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
   router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
   extractor: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
-  /** Second model family on purpose: different training, different mistakes. */
-  auditor: { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" },
+  /**
+   * The support auditor: Sonnet at high effort (owner, 2026-12-08: the second family's account had no credit, so
+   * the auditor runs on the org's Claude account; GEMINI_AUDITOR is kept to switch back). A different model from
+   * the tie-breaker (Opus) always, and from the composer on every profile but the Quick one, whose composer is
+   * Sonnet at low effort. Priced and ledgered as Sonnet ("mid").
+   */
+  auditor: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "high" },
   tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
   /**
    * Reads one passage code flagged in a later opinion and labels it negative, caution or neutral for the cited
@@ -115,8 +127,9 @@ export const FIXED_ROLES = {
 } as const satisfies Record<string, ModelBinding>;
 
 /**
- * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of the
- * second model family, so a live test can run without the second family's key. It is a different model from the
+ * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of its
+ * fixed binding (the second model family until 2026-12-08; now the same model, so the switch changes nothing),
+ * so a live test can run without the second family's key. It is a different model from the
  * tie-breaker, but the same family: it loses "different training, different mistakes", so results under it
  * describe a test configuration, never the product. Refused in production.
  */
@@ -132,7 +145,14 @@ export function auditorStandInEnabled(env: Record<string, string | undefined> = 
   return true;
 }
 
-/** The binding the auditor role's calls are sent on: the second family, or the test stand-in. */
+/**
+ * The settings the auditor's provider needs besides ANTHROPIC_API_KEY: none while it runs on Claude, the second
+ * family's key and model id when it is bound to GEMINI_AUDITOR.
+ */
+export const AUDITOR_ENV_KEYS: readonly string[] =
+  (FIXED_ROLES.auditor as ModelBinding).provider === "google" ? ["GEMINI_API_KEY", "GEMINI_AUDITOR_MODEL"] : [];
+
+/** The binding the auditor role's calls are sent on: its fixed binding, or the test stand-in. */
 export function auditorBinding(env: Record<string, string | undefined> = process.env): ModelBinding {
   return auditorStandInEnabled(env) ? AUDITOR_STAND_IN : FIXED_ROLES.auditor;
 }

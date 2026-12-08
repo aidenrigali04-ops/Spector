@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { FIXED_ROLES } from "../profiles";
+import { GEMINI_AUDITOR } from "../profiles";
 import type { SpendLedger } from "../spend/ledger";
 import { estimateInputTokens, meteredCall, meteredFetch } from "../spend/meter";
 import { BrainError, statusText, userText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
@@ -142,7 +142,7 @@ export async function checkGeminiAccess(
   const env = opts.env ?? process.env;
   const key = env.GEMINI_API_KEY?.trim();
   if (!opts.client && !key) return { ok: false, detail: "the API key is not set" };
-  const ref = FIXED_ROLES.auditor.model;
+  const ref = GEMINI_AUDITOR.model;
   const model = ref.startsWith("env:") ? env[ref.slice(4)]?.trim() : ref;
   if (!model) return { ok: false, detail: "the auditor model id is not set" };
   const c = opts.client ?? createGeminiClient(key ? { apiKey: key } : {});

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR, PROVIDER_MODELS } from "../profiles";
 import { AnthropicModel } from "../providers/anthropic";
 import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "../providers/types";
 import { SpendLedger, watchSettlements, type SettledSpend } from "../spend";
@@ -204,10 +204,12 @@ describe("2-3. loggedModel: one entry per call", () => {
     expect(sink.entries[0]!.outcome).toBe("error");
   });
 
-  it("names the tier for the auditor role by its ledger name", async () => {
+  it("names the tier for the auditor role by its ledger name (its model's: mid while it runs on Sonnet)", async () => {
     const sink = new MemoryWorkLogSink();
     await loggedModel(fixed(), sink).generate(req({ binding: FIXED_ROLES.auditor, context: { purpose: "support_audit" } }));
-    expect(sink.entries[0]).toMatchObject({ tier: "auditor", purpose: "support_audit" });
+    expect(sink.entries[0]).toMatchObject({ tier: "mid", purpose: "support_audit" });
+    await loggedModel(fixed(), sink).generate(req({ binding: GEMINI_AUDITOR, context: { purpose: "support_audit" } }));
+    expect(sink.entries[1]).toMatchObject({ tier: "auditor", purpose: "support_audit" });
   });
 
   it("records the fallback flag", async () => {

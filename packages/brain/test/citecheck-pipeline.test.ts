@@ -291,14 +291,14 @@ function makeModel(over: { auditor?: () => unknown } = {}) {
     async generate<T>(req: StructuredRequest<T>) {
       calls.push(req as StructuredRequest<unknown>);
       let data: unknown;
-      if (req.binding.provider === "google" || req.binding.model === FIXED_ROLES.tiebreaker.model) {
+      if (req.binding === FIXED_ROLES.auditor || req.binding.model === FIXED_ROLES.tiebreaker.model) {
         const audit: ClaimAudit = {
           claimId: "x",
           verdict: "supported",
           supportingQuote: SUPPORT_QUOTE,
           reason: "The opinion holds this.",
         };
-        data = req.binding.provider === "google" && over.auditor ? over.auditor() : audit;
+        data = req.binding === FIXED_ROLES.auditor && over.auditor ? over.auditor() : audit;
       } else {
         data = { treatment: "neutral", reason: "Cites the case without questioning it." };
       }
@@ -677,7 +677,7 @@ describe("runCiteCheck: failures stay with their citation", () => {
       expect(badgeOf(events, id)).toBe("caution");
     }
     // No support review without the opinion.
-    expect(modelCalls.filter((c) => c.binding.provider === "google")).toHaveLength(0);
+    expect(modelCalls.filter((c) => c.binding === FIXED_ROLES.auditor)).toHaveLength(0);
     expect(ofType(events, "passage_matched")).toEqual([]);
   });
 
@@ -854,9 +854,8 @@ describe("a stopped run starts no new work (N7 fix round 1)", () => {
     expect(modelCalls.length).toBe(calls);
   });
 
-  const isAuditor = (r: StructuredRequest<unknown>) => r.binding.provider === "google";
-  const isClassifier = (r: StructuredRequest<unknown>) =>
-    r.binding.model === FIXED_ROLES.treatmentPassage.model;
+  const isAuditor = (r: StructuredRequest<unknown>) => r.binding === FIXED_ROLES.auditor;
+  const isClassifier = (r: StructuredRequest<unknown>) => r.binding === FIXED_ROLES.treatmentPassage;
 
   it("stopped while the auditor is in flight: its call finishes, the tie-break never starts, and it is not uncertain", async () => {
     // anton-3 sends every citation to the tie-breaker as well.

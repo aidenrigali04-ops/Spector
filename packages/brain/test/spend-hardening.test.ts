@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES, MODEL_PRICES, priceForModel } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR, MODEL_PRICES, priceForModel } from "../src/profiles";
 import type { SystemLayer } from "../src/prompt";
 import { AnthropicModel, createAnthropicClient } from "../src/providers/anthropic";
 import { GeminiModel } from "../src/providers/gemini";
@@ -241,7 +241,7 @@ describe("4. minor points", () => {
   });
 
   it("prices an auditor id that is not listed at the highest listed price, a listed one at the auditor price", () => {
-    const model = FIXED_ROLES.auditor.model;
+    const model = GEMINI_AUDITOR.model;
     expect(priceForModel(model, "some-new-model")).toMatchObject({ ledgerKey: "auditor", inputPerMTok: 4, outputPerMTok: 20 });
     expect(priceForModel(model)).toMatchObject({ inputPerMTok: 4, outputPerMTok: 20 });
     expect(priceForModel(model, "priced-id", ["priced-id"])).toEqual(MODEL_PRICES.geminiAuditor);
@@ -253,7 +253,7 @@ describe("4. minor points", () => {
     const generateContent = vi.fn().mockResolvedValue({ text: '{"answer":"ok"}', usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1 } });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
     const file = seeded(1000);
-    await new GeminiModel(client, new SpendLedger({ file, capUsd: 5 })).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema });
+    await new GeminiModel(client, new SpendLedger({ file, capUsd: 5 })).generate({ binding: GEMINI_AUDITOR, system, user: "q", schema });
     expect(readFileSync(file, "utf8")).not.toContain("secret-auditor-id-123");
     expect(read(file).calls[0]?.key).toBe("auditor");
   });

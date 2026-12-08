@@ -12,6 +12,10 @@ Each prompt carries a version constant. Change the prompt text, bump the constan
 - `2026-12-05.2`: "negative" now means the snippet says the cited case was overruled, abrogated, superseded, or called into doubt. The schema description, the system prompt and the user turn use the same wording. `<cited_case>` carries the case name and its citation. A snippet that is not about the cited case is still neutral.
 - `2026-12-07.1`: replaced. The model now reads one passage that code flagged around a mention of the cited case (not a search snippet) and labels it negative, caution or neutral, names the signal, says whether the citing opinion did it itself, and quotes the words it relied on. Code drops a quote that is not in the fetched text. Runs on the `treatmentPassage` role.
 
+## Bindings
+
+- 2026-12-08: the support auditor (`FIXED_ROLES.auditor`) runs on Claude Sonnet at high effort, no longer on the second family (`GEMINI_AUDITOR`, kept). The prompt is unchanged (`2026-12-05.1`). Needs a live eval run before its results are relied on.
+
 ## Constitution
 
 Both reviewers get the ledger variant of the Constitution (`LEDGER_CONSTITUTION`). Its versions are listed in `../../conversation/VERSIONS.md`; `2026-12-07.1` changes only rule 3's example for these roles (no "good law").

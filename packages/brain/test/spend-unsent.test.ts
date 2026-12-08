@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES } from "../src/profiles";
+import { BRAIN_PROFILES, GEMINI_AUDITOR } from "../src/profiles";
 import type { SystemLayer } from "../src/prompt";
 import { AnthropicModel } from "../src/providers/anthropic";
 import { GeminiModel } from "../src/providers/gemini";
@@ -24,7 +24,7 @@ const ledger = () => {
 
 const schema = z.object({ answer: z.string() });
 const system: SystemLayer[] = [{ name: "test", text: "You are a test.", cache: false }];
-const auditorReq = { binding: FIXED_ROLES.auditor, system, user: "q", schema, maxTokens: 1000 };
+const auditorReq = { binding: GEMINI_AUDITOR, system, user: "q", schema, maxTokens: 1000 };
 const opusReq = { binding: BRAIN_PROFILES.sylis.composer, system, user: "q", schema, maxTokens: 1000 };
 
 async function settledOf(call: () => Promise<unknown>): Promise<SettledSpend[]> {
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("a failed call is charged only if its request left", () => {
-  it("auditor: a failure before the request is sent is released and logged at $0", async () => {
+  it("second family (Gemini): a failure before the request is sent is released and logged at $0", async () => {
     // The SDK refuses this key while building the request's headers, before any fetch.
     vi.stubEnv("GEMINI_API_KEY", "auth_tokens/not-a-key");
     vi.stubEnv("GEMINI_AUDITOR_MODEL", "gemini-test");
@@ -52,7 +52,7 @@ describe("a failed call is charged only if its request left", () => {
     expect(await l.status()).toMatchObject({ spentUsd: 0, reservedUsd: 0 });
   });
 
-  it("auditor: a request that was sent and failed with no answer keeps the worst case", async () => {
+  it("second family (Gemini): a request that was sent and failed with no answer keeps the worst case", async () => {
     vi.stubEnv("GEMINI_API_KEY", "test-not-a-key");
     vi.stubEnv("GEMINI_AUDITOR_MODEL", "gemini-test");
     const fetch = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
