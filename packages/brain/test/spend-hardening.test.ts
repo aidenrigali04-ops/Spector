@@ -43,9 +43,9 @@ describe("1. retries never run inside one reservation", () => {
 
   it("the default AnthropicModel uses that client", () => {
     const src = readFileSync(join(import.meta.dirname, "../src/providers/anthropic.ts"), "utf8");
-    expect(src).toMatch(/client: Pick<Anthropic, "beta"> = createAnthropicClient\(\)/);
+    expect(src).toMatch(/const client = given \?\? createAnthropicClient\(\)/);
     expect(src.match(/new Anthropic\(/g)).toHaveLength(1);
-    expect(src).toMatch(/new Anthropic\(\{ \.\.\.opts, maxRetries: 0 \}\)/);
+    expect(src).toMatch(/new Anthropic\(\{ \.\.\.opts, maxRetries: 0, fetch: meteredFetch \}\)/);
   });
 
   it("the auditor client passes no retry options (its SDK then makes one attempt)", () => {
