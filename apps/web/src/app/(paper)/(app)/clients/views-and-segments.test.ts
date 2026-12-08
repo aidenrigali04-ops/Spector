@@ -19,6 +19,11 @@ vi.mock("@/server/viewer", () => ({
   administers: (role: string) => role === "owner" || role === "admin",
   getViewer: async () => ({ id: SEED.people.dana, role: "owner", firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" } }),
 }));
+// The /api/crm routes turn a visitor away first (C1's refuseVisitor); here someone is signed in.
+vi.mock("@/lib/member", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/member")>()),
+  currentMember: async () => ({ userId: SEED.people.dana, firmId: SEED.firmId, role: "owner" }),
+}));
 
 const segments = await import("./segment-actions");
 const views = await import("./view-actions");
