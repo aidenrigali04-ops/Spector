@@ -1166,7 +1166,11 @@ HubSpot's notification center, as a firm's lawyers need it: you hear when someon
   - Your own changes never notify you. A change with no one behind it (the seed, a system job) notifies no one.
   - A mention wins over the same note's follow notice, so a note never notifies you twice.
 - **Walls decide what you see.** A notice is only as readable as its record, checked when you read it, not when it was made. Someone walled off a matter sees nothing of its notices, and the unread count doesn't include them. A deleted note or task takes its notices with it.
-- **A bulk change is one notice.** Rows made in one change (same kind, same actor, same moment) read as one: "Dana Okafor made you responsible for 12 clients". Reading it reads them all.
+- **A bulk change is one notice.** Rows made in one change (same kind, same actor, same moment, same kind of record) read as one: "Dana Okafor made you responsible for 12 clients". Tasks group whatever record they're on, so one change that hands you tasks is "assigned you 3 tasks". Reading it reads them all, by the group's key rather than a list of its rows, so a bulk change of 10,000 records is as small to mark as one. One change of two kinds (a note that mentions you and a task) is two notices.
+- **Where a bulk notice goes.** One that gave you the records opens your own list (`?view=mine`). Others (a team, a stage, notes on records you follow) open the plain list, until there's a list of the records you follow.
+- **Paging and Mark all as read.** Show older carries on from the last notice shown, by its whole place in the order (moment, kind, kind of record, person), so notices made at the same moment are never skipped. Mark all as read reads the notices shown and, when there were more, every one after them; one that arrives while the panel is open, newer than those shown, stays unread.
+- **How far back.** The panel and its count look back 90 days. A job that deletes older notices is in OPEN-ITEMS.
+- **Reminders wait.** A task's Reminder (`tasks.remind_at`) notifies no one yet. It needs a scheduled job, and a change with no one behind it notifies no one by the rule above, so reminders come with that job, not in this slice.
 - **Where it lives.** Notifications sits in the rail under Search, as Linear's Inbox does, with the unread count. It opens a panel with Unread and All tabs and Mark all as read. Each notice says who did what to which record and when, with the note's first line. Opening one marks it read and goes to the record (a task opens My tasks). The count refreshes on navigation, when the window regains focus, and every minute.
 - **Preferences** (Settings, Notifications): mentions, assignments and followed records, each on or off, for you in this firm. Off means none are made.
 
@@ -1177,18 +1181,18 @@ HubSpot's notification center, as a firm's lawyers need it: you hear when someon
   - RLS: the recipient reads their own while they can see the record and the note or task is live; they may set `read_at` and nothing else. Only the triggers write.
   - Triggers (security definer) on activities, clients, matters, matter_team and tasks make the notices above.
   - `notification_preferences`: one row per member and firm, three switches, read and written by that member only; a missing row means all on.
-- **Tests:** `packages/db/test/notifications.test.ts`. Each kind is made for the right person and not for the actor. A mention beats a follow. Walls hide a notice from someone off the matter, and the unread count drops with it. Another firm sees nothing. Only `read_at` can change. A preference turned off makes none.
+- **Tests:** `packages/db/test/notifications.test.ts`. Each kind is made for the right person and not for the actor. A mention beats a follow. Walls hide a notice from someone off the matter, and the unread count drops with it, including when the matter is walled after the notice was made and when its reader leaves the team. A note on a person names the person. Another firm sees nothing. Only `read_at` can change. A preference turned off makes none; no one writes one into another firm or changes or deletes a colleague's.
 
 ### Task 41: Reading and marking notices (server)
 
-- `server/notifications.ts`: `inbox({ unread, before })` pages the viewer's notices grouped as above, newest first, with names and the note's first line read live. `unreadCount()` counts groups.
-- Route `GET /api/notifications` serves both to the panel. The actions `markRead(ids)`, `markAllRead()` and `savePreferences(...)`.
-- **Tests (PGlite, the seeded firm):** a mention from Sam reaches Dana, grouped, then read. Priya's walled matter stays out of Dana's inbox when Dana is off the team. A bulk assignment of 3 clients reads as one notice.
+- `server/notifications.ts`: `inbox({ unread, after })` pages the viewer's notices grouped as above, newest first, with names and the note's first line read live. Each notice carries its group's key. `unreadCount()` counts groups.
+- Route `GET /api/notifications` serves both to the panel, with `next`, an opaque cursor for the page after; it refuses another site (403) and a cursor that isn't one (400). The actions `markRead(key)`, `markUnread(key)`, `markAllRead({ shown, after })` and `savePreference(...)`. A session that has run out goes to sign-in.
+- **Tests (PGlite, the seeded firm):** a mention from Sam reaches Dana, grouped, then read. Priya sees Sam's mention on a matter she's on, and not the one on Ridgeway's walled matter. A bulk assignment of 3 clients reads as one notice, and one of 1,001 is marked read by opening it. Two tasks in one change are one notice. Show older finds a notice made at the same moment as the last one shown. Bulk notes on followed records open the plain list. Mark all as read leaves a newer notice unread and reads the pages not yet shown. Another site, a bad cursor and a bad key are refused. An expired session goes to sign-in.
 
 ### Task 42: Notifications in the rail
 
 - `components/shell/notifications.tsx`: the rail row with its count (99+ past 99), and the panel: Unread and All, Mark all as read, each notice as a link that marks it read, an empty state ("You're all caught up").
-- **Tests (jsdom):** the count, the two tabs, opening a notice marks it read and goes to its record, and Mark all as read. Keyboard: arrows move through the list and Enter opens.
+- **Tests (jsdom):** the count, the two tabs, opening a notice marks it read and goes to its record, a count asked for before that can't put the old number back, Show older asks by the cursor, and Mark all as read. Keyboard: arrows move through the list and Enter opens.
 
 ### Task 43: Settings, Notifications
 

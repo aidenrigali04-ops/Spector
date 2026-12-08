@@ -220,6 +220,47 @@ describe("notifications", () => {
     expect(got.onTheTeam.map((n) => n.kind)).toEqual(["mention", "team"]);
   });
 
+  it("a notice made while its matter was open is gone once the matter is walled, back on its team, and gone again off it", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      await note(tx, { matter: acmeMatter }, [DEV], "Dev, the expert report is in.");
+      await actAs(tx, DEV);
+      const open = await notices(tx);
+      const unread = async () => (await one<{ n: number }>("select count(*)::int as n from public.notifications where read_at is null", [], tx)).n;
+      // Rachel made the matter, so she leads its team and may wall it.
+      await actAs(tx, RACHEL);
+      await tx.query("update public.matters set access = 'walled' where id = $1", [acmeMatter]);
+      await actAs(tx, DEV);
+      const walled = { seen: await notices(tx), unread: await unread() };
+      await actAs(tx, RACHEL);
+      await tx.query("insert into public.matter_team (matter_id, workspace_id, user_id, role) values ($1, $2, $3, 'member')", [acmeMatter, firm, DEV]);
+      await actAs(tx, DEV);
+      const onTeam = (await notices(tx)).map((n) => n.kind);
+      await actAs(tx, RACHEL);
+      const removed = await tx.query("delete from public.matter_team where matter_id = $1 and user_id = $2", [acmeMatter, DEV]);
+      await actAs(tx, DEV);
+      return { open, walled, onTeam, removed: removed.affectedRows, off: { seen: await notices(tx), unread: await unread() } };
+    });
+    expect(got.open).toEqual([expect.objectContaining({ kind: "mention", object: "matter", record_id: acmeMatter })]);
+    expect(got.walled).toEqual({ seen: [], unread: 0 });
+    expect(got.onTeam).toEqual(["mention", "team"]);
+    expect(got.removed).toBe(1);
+    expect(got.off).toEqual({ seen: [], unread: 0 });
+  });
+
+  it("a note on a person names the person", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const lena = await id("insert into public.people (workspace_id, first_name, last_name, created_by) values ($1, 'Lena', 'Marsh', $2) returning id", [firm, SAM], tx);
+      await tx.query("insert into public.activities (workspace_id, kind, person_id, body, mentions) values ($1, 'note', $2, 'Rachel, Lena called about the invoice.', $3::uuid[])", [
+        firm,
+        lena,
+        [RACHEL],
+      ]);
+      await actAs(tx, RACHEL);
+      return { lena, seen: await notices(tx) };
+    });
+    expect(got.seen).toEqual([expect.objectContaining({ kind: "mention", object: "person", record_id: got.lena, actor_id: SAM })]);
+  });
+
   it("a deleted note or task takes its notices with it", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       const activity = await note(tx, { client: acme }, [RACHEL]);
@@ -283,6 +324,21 @@ describe("notifications", () => {
     expect(got.others).toEqual([]);
     expect(got.theirs).toBe("42501");
     expect(got.rachel).toEqual([expect.objectContaining({ kind: "assigned", object: "client" })]);
+  });
+
+  it("no one writes a preference into a firm they're not in, or changes or deletes a colleague's", async () => {
+    const got = await asUser(db, RACHEL, async (tx) => {
+      await tx.query("insert into public.notification_preferences (workspace_id, mentions) values ($1, false)", [firm]);
+      await actAs(tx, SAM);
+      const update = await tx.query("update public.notification_preferences set mentions = true");
+      const remove = await tx.query("delete from public.notification_preferences");
+      await actAs(tx, OLU);
+      const outsider = await refused(tx, () => tx.query("insert into public.notification_preferences (workspace_id, mentions) values ($1, false)", [firm]));
+      await actAs(tx, RACHEL);
+      const rachel = await one<{ mentions: boolean }>("select mentions from public.notification_preferences", [], tx);
+      return { update: update.affectedRows, remove: remove.affectedRows, outsider, mentions: rachel.mentions };
+    });
+    expect(got).toEqual({ update: 0, remove: 0, outsider: "42501", mentions: false });
   });
 
   it("only a trigger makes a notice: called directly, notify does nothing", async () => {
