@@ -405,7 +405,7 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     ]);
     for (const m of named) {
       expect(citationStatusWord(m.citation)).toBe("Verified");
-      expect(m.citation.checks).toEqual(card.checks);
+      expect(m.citation.checks.proposition_support).toEqual(card.checks.proposition_support);
     }
     const fake = mentions.filter((m) => m.text.includes("999 U.S. 999"));
     expect(fake.length).toBeGreaterThan(0);
@@ -446,6 +446,90 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     expect(m.citation.checks.proposition_support).toEqual(card.checks.proposition_support);
     expect(m.citation.checks.existence).toEqual(card.checks.existence);
     expect(m.citation.checks.pin_cite?.reason).not.toBe(card.checks.pin_cite?.reason);
+  });
+
+  // Round 1 review: sharing never hides a red or unchecked result. A mention's own name, year, court, quote
+  // and pin cite are always its own; only the support review of its lead-in words is shared, and not paid for.
+  const bottom = (bottomLine: string): Answer => ({ ...NAMED, bottomLine, nextStep: "n" });
+  const bottomMention = (mentions: MentionEvent[]) => mentions.find((x) => x.field === "bottomLine")!;
+
+  it("never shows a fabricated name on a real cite with its source's green", async () => {
+    const { deps } = strictDeps();
+    const { mentions } = await run(bottom(`See Smith v. Jones, 309 U.S. 331 (1940).`), deps);
+    const m = bottomMention(mentions);
+    expect(m.citation.checks.metadata?.outcome).toBe("fail");
+    expect(citationStatusWord(m.citation)).toBe("Mismatch");
+  });
+
+  it("never shows a wrong year on a real cite with its source's green", async () => {
+    const { deps } = strictDeps();
+    const { mentions } = await run(bottom(`See ${CLIFFORD.replace("(1940)", "(1950)")}.`), deps);
+    const m = bottomMention(mentions);
+    expect(m.citation.checks.metadata?.outcome).toBe("fail");
+    expect(citationStatusWord(m.citation)).toBe("Mismatch");
+  });
+
+  it("never shows a wrong court on a real cite with its source's green", async () => {
+    const { deps } = strictDeps();
+    const { mentions } = await run(bottom(`See ${CLIFFORD.replace("(1940)", "(2d Cir. 1940)")}.`), deps);
+    const m = bottomMention(mentions);
+    expect(m.citation.checks.metadata?.outcome).toBe("fail");
+    expect(citationStatusWord(m.citation)).not.toBe("Verified");
+  });
+
+  it("checks a mention's own quotation, never taking its source's", async () => {
+    const { deps } = strictDeps();
+    const { sources, mentions } = await run(
+      bottom(`The Court held that "a grantor may never be taxed on any trust income whatsoever" in ${CLIFFORD}.`),
+      deps,
+    );
+    const card = sources.find((s) => s.item === "why" && s.index === 0)!.citation!;
+    const m = bottomMention(mentions);
+    expect(m.citation.checks.quote_fidelity?.outcome).not.toBe(card.checks.quote_fidelity?.outcome);
+    expect(m.citation.checks.quote_fidelity?.outcome).not.toBe("pass");
+    expect(citationStatusWord(m.citation)).not.toBe("Verified");
+  });
+
+  it("sends no pinned or quoted mention's lead-in to the reviewers", async () => {
+    const { deps, audits } = strictDeps();
+    const pinned = CLIFFORD.replace("309 U.S. 331", "309 U.S. 331, 336");
+    await run(bottom(`The two cases are ${pinned} and others. The Court then held that "a grantor may never be taxed" in ${CLIFFORD}.`), deps);
+    expect(audits).toHaveLength(1);
+    expect(audits[0]).toContain("There were");
+  });
+
+  it("shows a shared mention Unchecked, never its source's green, when the check's deadline is reached", async () => {
+    const { deps } = strictDeps();
+    const deadline = new AbortController();
+    const base = deps.model;
+    // The source's review is sent, then never answers; the deadline is reached meanwhile.
+    deps.model = {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding !== FIXED_ROLES.auditor) return base.generate(req);
+        deadline.abort();
+        return new Promise<never>(() => {});
+      },
+    };
+    const events: CheckEvent[] = [];
+    await checkAnswer(NAMED, context({ documents: [] }), deps, (e) => events.push(e), undefined, deadline.signal);
+    const named = events.filter((e): e is MentionEvent => e.type === "mention" && e.text.includes("309 U.S. 331"));
+    expect(named.length).toBeGreaterThan(0);
+    for (const m of named) expect(citationStatusWord(m.citation)).toBe("Unchecked");
+  });
+
+  it("emits nothing for a shared mention once the reader leaves", async () => {
+    const { deps } = strictDeps();
+    const stop = new AbortController();
+    const base = deps.model;
+    deps.model = {
+      generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
+        if (req.binding === FIXED_ROLES.auditor) stop.abort();
+        return base.generate(req);
+      },
+    };
+    const events: CheckEvent[] = [];
+    await checkAnswer(NAMED, context({ documents: [] }), deps, (e) => events.push(e), stop.signal);
+    expect(events.filter((e) => e.type === "mention")).toEqual([]);
   });
 });
 

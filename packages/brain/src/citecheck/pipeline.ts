@@ -129,10 +129,8 @@ export async function runCiteCheck(
     const lookups = await stage((e) => stageLookUp(e, input.text, found, deps));
 
     let pending: PendingTreatment[] = [];
-    const work = citationWork(found, lookups, deps.maxCitations, treatmentCaseCap(deps));
-    const { shouldCheck } = deps;
     for (const batch of chunks(
-      shouldCheck ? work.filter((w) => shouldCheck(w.citation)) : work,
+      citationWork(found, lookups, deps.maxCitations, treatmentCaseCap(deps)),
       CHECK_BATCH_SIZE,
     )) {
       const { pendingTreatment } = await stage((e) => stageCheckBatch(e, batch, deps, memo));

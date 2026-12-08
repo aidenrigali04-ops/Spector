@@ -252,23 +252,23 @@ function caseKeyOf(raw: FoundCitationRaw, byId: Map<string, FoundCitationRaw>): 
 }
 
 /**
- * One case, one result per answer (the 2026-12-08 marks). Each case source's own citation is checked for the
- * point it is cited for. Every other citation of a case already checked in the answer (the bottom line naming
- * the source's case, a point opening with it, the next step repeating it) shares that result instead of being
- * checked against whatever words surround it: its own "proposition" there is a lead-in ("The two cases are"),
- * which no opinion supports, so it read Mismatch beside a Verified source and sent a fragment to the reviewers
- * (and their tie-breaker) once per mention. The first citation of a case with no source of its own is checked;
- * later ones share it. A sharing citation with its own pin cite is still checked, for its pin cite and quote.
+ * One case, one support review per answer (the 2026-12-08 marks). Each case source's own citation is reviewed
+ * for the point it is cited for. Every other citation of a case already reviewed in the answer (the bottom line
+ * naming the source's case, a point opening with it, the next step repeating it) takes that review instead of
+ * one of the words around it: there they are a lead-in ("The two cases are"), which no opinion supports, so it
+ * read Mismatch beside a Verified source and sent a fragment to the reviewers (and their tie-breaker) once per
+ * mention. The first citation of a case with no source of its own is reviewed; later ones take its review.
  *
- * Returns `own` (each case source's own citation), `sharing` (citation id → the id whose result it shares)
- * and `unchecked`, the sharing citations the run leaves unchecked (`CiteCheckDeps.shouldCheck`): all but those
- * with a pin cite. They stay in the run's text and its finder's result, so every other citation's claim is
- * read exactly as before.
+ * Only the support review is shared. Each citation's own existence, name, year, court, pin cite, quotation and
+ * treatment are still checked (source and treatment requests are shared per case within the run), so a wrong
+ * name, year, court, pin or quote in one mention is never hidden behind its case's green.
+ *
+ * Returns `own` (each case source's own citation) and `sharing` (citation id → the id whose review it takes).
  */
 export function planAnswerCitations(
   found: readonly FoundCitationRaw[],
   spans: readonly BriefSpan[],
-): { own: Map<string, FoundCitationRaw>; sharing: Map<string, string>; unchecked: Set<string> } {
+): { own: Map<string, FoundCitationRaw>; sharing: Map<string, string> } {
   const own = new Map<string, FoundCitationRaw>();
   for (const s of spans) {
     const inside = found.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
@@ -289,23 +289,30 @@ export function planAnswerCitations(
     const to = key === null ? undefined : first.get(key);
     if (to !== undefined && to !== r.id) sharing.set(r.id, to);
   }
-  const unchecked = new Set([...sharing.keys()].filter((id) => byId.get(id)?.pinCite === undefined));
-  return { own, sharing, unchecked };
+  return { own, sharing };
 }
 
 /**
- * The result a citation that shares `shared`'s shows: `shared`'s, under its own id and text. One checked for its
- * own pin cite (`own`) keeps its own pin cite and quote results, and its status is decided again from them:
- * where it differs from its case's, the deciding check says what differs. Unfinished, they are Unchecked.
+ * What a citation that takes `shared`'s support review shows: its own results, with `shared`'s support (and the
+ * proposition that was reviewed) in place of its own placeholder, and its status decided again from them. A red
+ * or unchecked result of either is never hidden: an unfinished citation stays Unchecked, and an unfinished
+ * review keeps it from green.
  */
-function sharedView(id: string, rawText: string, shared: CitationView, own?: CitationView): CitationView {
-  if (!own) return { ...shared, id, rawText };
-  const checks = { ...shared.checks, pin_cite: own.checks.pin_cite, quote_fidelity: own.checks.quote_fidelity };
+function sharedView(own: CitationView, shared: CitationView): CitationView {
+  if (own.badge === undefined || (own.badge === "out_of_coverage" && own.checks.existence?.outcome !== "pass")) return own;
+  const support = shared.checks.proposition_support ?? { outcome: "uncertain" as const, reason: UNFINISHED_CITATION_COPY };
+  const checks = { ...own.checks, proposition_support: support };
   const results: CheckResult[] = CHECK_KINDS.flatMap((kind) => {
     const c = checks[kind];
     return c ? [{ kind, outcome: c.outcome, reason: c.reason, performedBy: "code" as const }] : [];
   });
-  return { ...shared, id, rawText, checks, badge: decideBadge(results).badge };
+  const { proposition: _ownLeadIn, ...rest } = own;
+  return {
+    ...rest,
+    ...(shared.proposition !== undefined ? { proposition: shared.proposition } : {}),
+    checks,
+    badge: decideBadge(results).badge,
+  };
 }
 
 /**
@@ -315,8 +322,9 @@ function sharedView(id: string, rawText: string, shared: CitationView, own?: Cit
  *   couldn't be read (the finder found nothing there, or the finder failed) is Unchecked.
  * - one `mention` per other citation found anywhere in the answer's text (bottom line, next step, a point's
  *   or flag's wording, a second citation inside a source's citation), in text order, each with its result. A
- *   case is checked once per answer: a mention of a case a source cites shows that source's result, and a later
- *   mention of a case with no source shows its first mention's (`planAnswerCitations`).
+ *   case's support is reviewed once per answer: a mention of a case a source cites takes that source's review,
+ *   and a later mention of a case with no source its first mention's; every other check is its own
+ *   (`planAnswerCitations`).
  * Facts, checks, help and no source emit nothing. Nothing is removed: a case that fails keeps its row with its
  * failing status. Once `signal` is aborted, nothing more is checked or emitted. Once `deadline` is reached (the
  * turn's check budget), checking stops and everything is emitted with what was finished: an unfinished
@@ -353,9 +361,9 @@ export async function checkAnswer(
       {
         ...guardedDeps(deps, raws, stop, extracted),
         // Read once the finder has run (the run asks only after it): `raws` is then the finder's result.
-        shouldCheck: (() => {
-          let unchecked: Set<string> | undefined;
-          return (c: { id: string }) => !(unchecked ??= planAnswerCitations(raws, brief.spans).unchecked).has(c.id);
+        supportShared: (() => {
+          let sharing: Map<string, string> | undefined;
+          return (c: { id: string }) => (sharing ??= planAnswerCitations(raws, brief.spans).sharing).has(c.id);
         })(),
       },
       deadline,
@@ -370,14 +378,12 @@ export async function checkAnswer(
     if (!view) return uncheckedView(raw.id, raw.fullText || raw.rawText);
     return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
   };
-  const { own, sharing, unchecked } = planAnswerCitations(raws, brief.spans);
+  const { own, sharing } = planAnswerCitations(raws, brief.spans);
   const rawById = new Map(raws.map((r) => [r.id, r]));
-  /** A citation's view, or, for one that shares another's result, that result (`planAnswerCitations`). */
+  /** A citation's view; one that takes another's support review shows it (`planAnswerCitations`). */
   const shownOf = (raw: FoundCitationRaw): CitationView => {
-    const to = sharing.get(raw.id);
-    const shared = to === undefined ? undefined : rawById.get(to);
-    if (!shared) return viewOf(raw);
-    return sharedView(raw.id, raw.fullText || raw.rawText, viewOf(shared), unchecked.has(raw.id) ? undefined : viewOf(raw));
+    const shared = rawById.get(sharing.get(raw.id) ?? "");
+    return shared ? sharedView(viewOf(raw), viewOf(shared)) : viewOf(raw);
   };
   const ownIds = new Set([...own.values()].map((r) => r.id));
 
@@ -451,10 +457,10 @@ export async function checkGeneralText(
   // The finder already read this text: the run is handed its result instead of reading it again.
   const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
   // One case, one result: a later mention of a case shares its first's (`planAnswerCitations`).
-  const { sharing, unchecked } = planAnswerCitations(found, []);
+  const { sharing } = planAnswerCitations(found, []);
   const events = await runWithin(
     { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
-    { ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }), shouldCheck: (c) => !unchecked.has(c.id) },
+    { ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }), supportShared: (c) => sharing.has(c.id) },
     deadline,
   );
   if (signal?.aborted) return;
@@ -466,9 +472,8 @@ export async function checkGeneralText(
   };
   const rawById = new Map(found.map((r) => [r.id, r]));
   for (const raw of found) {
-    const shown = raw.fullText || raw.rawText;
     const shared = rawById.get(sharing.get(raw.id) ?? "");
-    const citation = shared ? sharedView(raw.id, shown, viewOf(shared), unchecked.has(raw.id) ? undefined : viewOf(raw)) : viewOf(raw);
-    emit({ type: "mention", field: "text", index: null, text: shown, citation });
+    const citation = shared ? sharedView(viewOf(raw), viewOf(shared)) : viewOf(raw);
+    emit({ type: "mention", field: "text", index: null, text: raw.fullText || raw.rawText, citation });
   }
 }

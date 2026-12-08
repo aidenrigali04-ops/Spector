@@ -60,11 +60,12 @@ export interface CiteCheckDeps {
    */
   stopped?: () => boolean | Promise<boolean>;
   /**
-   * Which found case citations `runCiteCheck` checks (absent: every one). One left out is found (its
-   * `citation_found` is emitted) but never looked at again: no checks, no badge, no source or model call. Its
-   * caller shows it another way: an answer's check gives a second mention of a case its first's result.
+   * Citations whose support review is shared with another citation of the same case (absent: none). Every
+   * other check of such a citation runs as usual; its support is not reviewed (no model call) and reads
+   * `SHARED_SUPPORT_COPY`, uncertain, so it is never green by itself. The caller puts the other citation's
+   * support in its place: an answer's check, for a mention of a case its source is cited for.
    */
-  shouldCheck?: (citation: FoundCitation) => boolean;
+  supportShared?: (citation: FoundCitation) => boolean;
 }
 
 /**
@@ -154,6 +155,7 @@ export const overCapCopy = (limit: number) => `Unchecked: this run's limit is ${
 export const NOT_FOUND_SKIP_COPY = "Skipped because the case wasn't found";
 export const UNCONFIRMED_SKIP_COPY = "Skipped because the case couldn't be confirmed";
 export const COULD_NOT_FINISH_COPY = "This check couldn't finish";
+export const SHARED_SUPPORT_COPY = "Support is reviewed once for this case, where it is cited";
 export const OPINION_UNAVAILABLE_COPY =
   "The opinion's text couldn't be fetched, so this couldn't be checked";
 export const LOOKUP_MISSING_COPY = "The case lookup didn't finish";
@@ -631,9 +633,11 @@ async function checkCitation(
   await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
   const [support, treatment] = await Promise.all([
-    guard("proposition_support", () =>
-      supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
-    ),
+    deps.supportShared?.(c)
+      ? check("proposition_support", "uncertain", SHARED_SUPPORT_COPY)
+      : guard("proposition_support", () =>
+          supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
+        ),
     // Over the cap: no CourtListener reading, never stored (a later run may read it in full).
     work.treatmentCap !== undefined
       ? runTreatment(rc, cite, deps, treatmentCapCopy(work.treatmentCap))
