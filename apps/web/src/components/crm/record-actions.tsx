@@ -4,6 +4,7 @@ import { yearDate, type ClientStatus } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, ChevronDown, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useRef, useState } from "react";
 import { saveProperty } from "@/app/(paper)/(app)/clients/property-actions";
@@ -23,7 +24,8 @@ import { STATUS_WORD } from "./record-parts";
 
 const OFFLINE = "Couldn't reach Spector. Check your connection and try again.";
 
-export type Kept = { reason: "has_matters" | "is_party"; count?: number };
+/** deleted: a client's matters are all deleted, restorable until deletedUntil (unset when none still is). */
+export type Kept = { reason: "has_matters" | "is_party"; count?: number; deleted?: boolean; deletedUntil?: string };
 
 const matters = (n: number) => `${n} ${n === 1 ? "matter" : "matters"}`;
 
@@ -107,7 +109,7 @@ export function RecordActionsMenu({
       return;
     }
     if (!result.ok) {
-      if (result.reason !== "failed") return setKept({ reason: result.reason, count: result.count });
+      if (result.reason !== "failed") return setKept({ reason: result.reason, count: result.count, deleted: result.deleted, deletedUntil: result.deletedUntil });
       notify(`Couldn't delete ${name}. Try again.`, { tone: "danger" });
       trigger.current?.focus();
       return;
@@ -221,10 +223,25 @@ function KeptDialog({
   const offer = kept?.reason === "has_matters" && former !== undefined && former.status !== "former";
 
   const on = kept?.count ? matters(kept.count) : "a matter";
+  const keeps = `Spector keeps every client the firm has represented so conflict checks can find them.${offer ? " Mark it as a former client instead." : ""}`;
+  // Its record lists no matters: say where they went, and until when the last of them can come back.
+  const its = kept?.count === 1 ? "Its matter is" : `Its ${kept?.count ? matters(kept.count) : "matters"} are`;
   const why =
-    kept?.reason === "is_party"
-      ? `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Spector keeps every party to a matter so conflict checks can find them.`
-      : `It has ${kept?.count ? matters(kept.count) : "matters"}. Spector keeps every client the firm has represented so conflict checks can find them.${offer ? " Mark it as a former client instead." : ""}`;
+    kept?.reason === "is_party" ? (
+      `${target.object === "person" ? `${name} is` : "It's"} a party on ${on}. Spector keeps every party to a matter so conflict checks can find them.`
+    ) : kept?.deleted && kept.deletedUntil ? (
+      <>
+        {`${its} deleted, and can be restored from `}
+        <Link href="/clients/deleted" className="rounded-sm font-medium text-cta-ink underline decoration-cta-line underline-offset-2 hover:decoration-current">
+          Recently deleted
+        </Link>
+        {` until ${kept.deletedUntil}. ${keeps}`}
+      </>
+    ) : kept?.deleted ? (
+      `${its} deleted. ${keeps}`
+    ) : (
+      `It has ${kept?.count ? matters(kept.count) : "matters"}. ${keeps}`
+    );
 
   const close = () => {
     setFailed(null);
@@ -290,7 +307,7 @@ function KeptDialog({
   );
 }
 
-/** Restores a deleted client or person, and says how it went. True when it's back. */
+/** Restores a deleted client, person or matter, and says how it went. True when it's back. */
 export function useRestore() {
   const { notify } = useShell();
   return async (target: RecordRef, name: string): Promise<boolean> => {
@@ -332,7 +349,7 @@ export function DeletedBanner({
   const restore = useRestore();
   const [restoring, setRestoring] = useState(false);
   const today = new Date(now);
-  const noun = target.object === "client" ? "client" : "person";
+  const noun = target.object;
   const who = deleted.byName ? `${deleted.byName} deleted this ${noun}` : `This ${noun} was deleted`;
   const on = yearDate(new Date(deleted.at), today, timeZone);
   const by = yearDate(new Date(deleted.restoreBy), today, timeZone);
@@ -344,9 +361,9 @@ export function DeletedBanner({
     >
       <Trash2 aria-hidden className="size-4 shrink-0 text-warn-mark" />
       <p className="min-w-0 flex-1 text-sm text-ink">
-        {target.object === "client"
-          ? `${who} on ${on}. Restore it by ${by}. After that it's removed for good.`
-          : `${who} on ${on}. Restore them by ${by}. After that they're removed for good.`}
+        {target.object === "person"
+          ? `${who} on ${on}. Restore them by ${by}. After that they're removed for good.`
+          : `${who} on ${on}. Restore it by ${by}. After that it's removed for good.`}
       </p>
       <Button
         size="sm"

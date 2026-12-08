@@ -14,7 +14,7 @@ import { rememberList } from "./list-memory";
 import { RecordAnnouncer, useAnnounce, type PropertyChoices } from "./properties";
 import { opensElsewhere, useIndexState } from "./record-index";
 import { RequiredDialog, type RequiredAsk } from "./required-dialog";
-import { toRefusal, type Refusal } from "./stage-track";
+import { toRefusal, useOpenBlockers, type Refusal } from "./stage-track";
 
 /*
  * Matters as HubSpot's deals board: a column for each stage of one pipeline, its cards longest-waiting
@@ -146,8 +146,8 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
     });
 
   /** The database has the card in `to` now: it stays in view there, and leaves wherever else it was loaded. */
-  const settle = (card: Card, to: string) => {
-    const arrived = { ...card, enteredAt: new Date().toISOString(), stalled: false };
+  const settle = (card: Card, to: string, at = new Date().toISOString()) => {
+    const arrived = { ...card, enteredAt: at, stalled: false };
     const without = (lists: Record<string, Card[]>) => Object.fromEntries(Object.entries(lists).map(([k, v]) => [k, v.filter((c) => c.id !== card.id)]));
     setPages(without);
     setPinned((p) => {
@@ -182,6 +182,9 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
       } else if (result.reason === "required") {
         setAsk({ key: ++counter.current, stage: { id: to.id, name: to.name }, missing: result.missing, expected: from.id, card, to });
       } else {
+        // Moved by someone else first: it stays in view where it is now, past its column's first page if
+        // that's where it sorts, and nowhere else, with the note on it.
+        if (result.reason === "changed" && result.stage) settle(card, result.stage.id, result.at ?? undefined);
         note(card, toRefusal(result));
       }
     });
@@ -351,7 +354,10 @@ function BoardView({ board, now, timeZone, choices }: { board: Board; now: strin
           setAsk(null);
         }}
         onRefused={(result) => {
-          if (ask) note(ask.card, toRefusal(result));
+          if (ask) {
+            if (result.reason === "changed" && result.stage) settle(ask.card, result.stage.id, result.at ?? undefined);
+            note(ask.card, toRefusal(result));
+          }
           setAsk(null);
         }}
       />
@@ -506,8 +512,11 @@ function BoardCard({
         </p>
         {card.review !== null ? (
           <p className="mt-2">
-            {/* A conflict search waits for a lawyer: its hits to judge, or nothing found and only the clearing left. */}
-            <Badge tone={card.review ? "warn" : "blue"}>{card.review ? `Review ${card.review} ${card.review === 1 ? "hit" : "hits"}` : "Ready to clear"}</Badge>
+            {/* A conflict search waits for a lawyer: a new search when a name joined after it ran, its hits to
+                judge, or nothing found and only the clearing left. */}
+            <Badge tone={card.stale || card.review ? "warn" : "blue"}>
+              {card.stale ? "Search again" : card.review ? `Review ${card.review} ${card.review === 1 ? "hit" : "hits"}` : "Ready to clear"}
+            </Badge>
           </p>
         ) : null}
         {card.nextTask ? (
@@ -645,6 +654,7 @@ function MoveMenu({
 /** Why the card didn't move, on the card: what Open waits for, or who moved it first. */
 function CardNote({ what, card, timeZone, onDismiss }: { what: Refusal; card: Card; timeZone: string; onDismiss: () => void }) {
   const ago = (at: string | null, seen: string) => (at ? ` ${changedAgo(new Date(at), new Date(seen), timeZone)}` : "");
+  const missing = useOpenBlockers(card.blockers, what.reason === "not_ready" ? what.blockers : card.blockers);
   let tone: "warn" | "info" | "danger" = "info";
   let body: React.ReactNode;
   switch (what.reason) {
@@ -653,11 +663,11 @@ function CardNote({ what, card, timeZone, onDismiss }: { what: Refusal; card: Ca
       body = (
         <>
           <p className="font-medium text-ink">Can&apos;t open yet.</p>
-          {card.blockers.length ? (
+          {missing.length ? (
             // Lines, not a list: the column's list counts cards.
             <div className="mt-0.5 flex flex-col text-ink-2">
-              {card.blockers.includes("conflicts") ? <p>Conflicts aren&apos;t cleared.</p> : null}
-              {card.blockers.includes("engagement") ? <p>The engagement isn&apos;t signed.</p> : null}
+              {missing.includes("conflicts") ? <p>Conflicts aren&apos;t cleared.</p> : null}
+              {missing.includes("engagement") ? <p>The engagement isn&apos;t signed.</p> : null}
             </div>
           ) : (
             <p className="mt-0.5 text-ink-2">Everything it needs is in place now: move it to Open again.</p>

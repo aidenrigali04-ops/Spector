@@ -162,7 +162,7 @@ export async function addPerson(
   clientId: string | null,
   firstName: string,
   lastName: string,
-  extra: { email?: string; phone?: string; title?: string; roles?: string[] } = {},
+  extra: { email?: string; phone?: string; title?: string; company?: string; roles?: string[] } = {},
 ): Promise<string> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
   const rows = must(
@@ -176,6 +176,7 @@ export async function addPerson(
         email: extra.email ?? null,
         phone: extra.phone ?? null,
         title: extra.title ?? null,
+        company: extra.company ?? null,
         client_roles: extra.roles ?? [],
         created_by: rachel,
       })
@@ -506,6 +507,12 @@ export async function markClientDeleted(clientId: string, email: string, at = ne
   must(await admin().from("clients").update({ deleted_at: at.toISOString(), deleted_by: by }).eq("id", clientId).select("id"));
 }
 
+/** Deletes a matter as the member with this email did, at `at` (now unless given). */
+export async function markMatterDeleted(matterId: string, email: string, at = new Date()): Promise<void> {
+  const by = await memberId(email);
+  must(await admin().from("matters").update({ deleted_at: at.toISOString(), deleted_by: by }).eq("id", matterId).select("id"));
+}
+
 /** Makes a client an adverse party on a matter, as Rachel Lee recorded it. */
 export async function addPartyClient(matterId: string, clientId: string): Promise<void> {
   const [workspace_id, rachel] = await Promise.all([firmId(), memberId("rachel.lee@haleortiz.example")]);
@@ -592,7 +599,7 @@ export async function matterRow(id: string) {
     await admin()
       .from("matters")
       .select(
-        "number, name, status, practice_area, jurisdiction, fee_terms, engagement_status, conflicts_status, conflicts_checked_at, opened_on, intake:pipeline_stages!matters_intake_stage_fkey(name), work:pipeline_stages!matters_work_stage_fkey(name)",
+        "number, name, status, practice_area, jurisdiction, fee_terms, engagement_status, conflicts_status, conflicts_checked_at, conflicts_stale, opened_on, deleted_at, intake:pipeline_stages!matters_intake_stage_fkey(name), work:pipeline_stages!matters_work_stage_fkey(name)",
       )
       .eq("id", id),
   );
@@ -607,6 +614,24 @@ export async function matterIdByNumber(number: string): Promise<string> {
   const rows = must(await admin().from("matters").select("id").eq("number", number));
   if (rows.length !== 1) throw new Error(`Expected one matter ${number}, found ${rows.length}. Run pnpm db:seed.`);
   return rows[0]!.id;
+}
+
+/** A matter's parties, removed ones included, oldest first: who, in what role, and whether removed. */
+export async function partiesOn(matterId: string) {
+  const rows = must(
+    await admin()
+      .from("matter_parties")
+      .select("role, organization, person_id, client_id, removed_at, removed_by, people(first_name, last_name, email, company, client_id)")
+      .eq("matter_id", matterId)
+      .order("created_at"),
+  ) as unknown as { role: string; organization: string | null; person_id: string | null; client_id: string | null; removed_at: string | null; removed_by: string | null; people: { first_name: string; last_name: string | null; email: string | null; company: string | null; client_id: string | null } | null }[];
+  return rows.map(({ people, ...r }) => ({
+    ...r,
+    name: people ? [people.first_name, people.last_name].filter(Boolean).join(" ") : r.organization,
+    email: people?.email ?? null,
+    company: people?.company ?? null,
+    personClientId: people?.client_id ?? null,
+  }));
 }
 
 /** Makes an organization a party on a matter in a role, as Rachel Lee recorded it. */
@@ -645,4 +670,48 @@ export async function makeReadyToOpen(id: string): Promise<void> {
       .eq("id", id)
       .select("id"),
   );
+}
+
+/** Sends a matter's conflicts back to review, as a party joining it would. */
+export async function sendConflictsBack(id: string): Promise<void> {
+  must(await admin().from("matters").update({ conflicts_status: "in_review", conflicts_stale: true }).eq("id", id).select("id"));
+}
+
+/** A pipeline's stages as they are, so a test that edits them can put them back (restorePipeline). */
+export interface PipelineSnapshot {
+  pipelineId: string;
+  stages: {
+    id: string;
+    workspace_id: string;
+    pipeline_id: string;
+    name: string;
+    position: number;
+    kind: "active" | "open" | "closed";
+    stalled_after_days: number | null;
+    required: string[];
+  }[];
+}
+
+/** A firm's intake pipeline, or a practice area's, as it is now. */
+export async function snapshotPipeline(firm: TestFirm, practiceArea: string | null = null): Promise<PipelineSnapshot> {
+  const workspace = await firmId(firm);
+  const query = admin().from("pipelines").select("id").eq("workspace_id", workspace);
+  const pipelineId = must(await (practiceArea ? query.eq("kind", "work").eq("practice_area", practiceArea) : query.eq("kind", "intake")))[0]!.id;
+  const stages = must(
+    await admin()
+      .from("pipeline_stages")
+      .select("id, workspace_id, pipeline_id, name, position, kind, stalled_after_days, required")
+      .eq("pipeline_id", pipelineId)
+      .order("position"),
+  );
+  return { pipelineId, stages };
+}
+
+/** Puts a pipeline's stages back as snapshotPipeline found them. Run once the test's matters are gone. */
+export async function restorePipeline(snapshot: PipelineSnapshot): Promise<void> {
+  const ids = snapshot.stages.map((s) => s.id);
+  must(await admin().from("pipeline_stages").delete().eq("pipeline_id", snapshot.pipelineId).not("id", "in", `(${ids.join(",")})`).select("id"));
+  // Names step aside first, so stages can trade theirs back.
+  must(await admin().from("pipeline_stages").upsert(snapshot.stages.map((s) => ({ ...s, name: s.id }))).select("id"));
+  must(await admin().from("pipeline_stages").upsert(snapshot.stages).select("id"));
 }

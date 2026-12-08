@@ -17,7 +17,9 @@ const KIND_ICON: Record<ConflictHit["kind"], LucideIcon> = {
 };
 
 function describe(hit: ConflictHit): string {
-  const onMatter = hit.role && hit.matter ? `${PARTY_ROLE[hit.role]} on ${hit.matter.name} (${hit.matter.number})` : null;
+  const role = hit.role && hit.matter ? `${PARTY_ROLE[hit.role]} on ${hit.matter.name} (${hit.matter.number})` : null;
+  // A party taken off a matter was once on it: said as past, and still found.
+  const onMatter = role && hit.removed ? `Formerly ${role.charAt(0).toLowerCase()}${role.slice(1)}` : role;
   const what = hit.kind === "client" ? (hit.status ? STATUS_WORD[hit.status] : "Client") : "Contact";
   if (!hit.deleted) return onMatter ?? what;
   // A deleted record is still a possible conflict; it's named as deleted so no one takes it for a live one.

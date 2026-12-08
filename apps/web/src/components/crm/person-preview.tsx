@@ -6,10 +6,10 @@ import Link from "next/link";
 import type { PersonSummary } from "@/server/crm/people";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Badge, Button, buttonClass } from "../ui";
+import { Avatar, Badge, Button } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
 import { ActivityProvider, itemKey, useActivityActions } from "./log-sheets";
-import { Block, Empty, more, PreviewLoad } from "./preview-parts";
+import { Block, Empty, more, OpenRecordLink, PreviewLoad } from "./preview-parts";
 import { ContactLines, OPPOSED, PARTY_ROLE, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { summaryStore } from "./summary-store";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
@@ -76,9 +76,7 @@ function SummaryBody({ summary }: { summary: PersonSummary }) {
         </header>
         <ContactLines email={person.email} phone={person.phone} className="mt-3" />
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={record} className={buttonClass("primary", "sm")}>
-            Open record
-          </Link>
+          <OpenRecordLink href={record} />
           <Button size="sm" onClick={(e) => actions?.log("note", e.currentTarget)}>
             <NotebookPen aria-hidden />
             Note

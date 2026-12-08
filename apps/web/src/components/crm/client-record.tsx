@@ -181,7 +181,7 @@ export function ClientRecordView({
       />
       <CreateMatterSheet
         client={{ id: client.id, name: client.name, practiceArea: client.practiceArea, responsibleId: client.responsibleId }}
-        numbers={[...matters].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.number.localeCompare(b.number)).map((m) => m.number)}
+        numbers={record.matterNumbers}
         attorneys={choices.attorneys}
         practices={choices.practices}
         viewerId={logChoices.viewerId}

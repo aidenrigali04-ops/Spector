@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { CONTACT_ROLES } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
+import { personWithEmail } from "@/server/crm/people";
 import { Where } from "@/server/crm/query";
 import { asViewer, row, rows, tryAsViewer } from "@/server/sql";
 
@@ -118,7 +119,7 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
     const firm = viewer.firm.id;
     if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
     if (v.email) {
-      const same = await sameEmail(q, firm, v.email);
+      const same = await personWithEmail(q, firm, v.email);
       if (same) return { ok: false, field: "email", message: await whereTheyAre(q, firm, same, v.clientId) };
     }
     const r = await q.query<{ id: string }>(
@@ -136,25 +137,14 @@ export async function addPerson(input: NewPerson): Promise<PersonResult> {
   return data;
 }
 
-type Someone = { first_name: string; last_name: string | null; client_id: string | null };
-
-/** Someone in People with this email, whatever its case. */
-async function sameEmail(q: Queryable, firm: string, email: string): Promise<Someone | null> {
-  return row<Someone>(
-    q,
-    "select first_name, last_name, client_id from public.people where workspace_id = $1 and deleted_at is null and lower(email) = lower($2) limit 1",
-    [firm, email],
-  );
-}
-
 /**
  * Where someone already is, said so the person adding them knows what to do instead. A deleted
  * client is never named: they're at no client, as People lists them, and can be found above.
  */
-async function whereTheyAre(q: Queryable, firm: string, someone: Someone, clientId: string): Promise<string> {
-  const name = fullName(someone.first_name, someone.last_name);
-  if (someone.client_id === clientId) return `${name} is already a contact here, with this email.`;
-  const at = someone.client_id ? await liveClient(q, firm, someone.client_id) : null;
+async function whereTheyAre(q: Queryable, firm: string, someone: { name: string; clientId: string | null }, clientId: string): Promise<string> {
+  const { name } = someone;
+  if (someone.clientId === clientId) return `${name} is already a contact here, with this email.`;
+  const at = someone.clientId ? await liveClient(q, firm, someone.clientId) : null;
   if (!at) return `${name} is already in People with this email. Find them above to add them.`;
   return `${name} has this email, and is a contact at ${at.name}.`;
 }
@@ -186,7 +176,7 @@ export async function linkPerson(input: { clientId: string; personId: string; ro
     const firm = viewer.firm.id;
     if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
     if (await moveFrom(q, firm, v, null)) return { ok: true };
-    const person = await row<Someone & { deleted_at: string | null }>(
+    const person = await row<{ first_name: string; last_name: string | null; client_id: string | null; deleted_at: string | null }>(
       q,
       "select first_name, last_name, client_id, deleted_at from public.people where workspace_id = $1 and id = $2",
       [firm, v.personId],

@@ -4,7 +4,11 @@ import { checkProperty, REQUIRED_MESSAGE, type ConflictsStatus, type PropertyVal
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { moreColumnCards, type Card } from "@/server/crm/board";
-import { call, tryAsViewer } from "@/server/sql";
+import type { Queryable } from "@spector/db";
+import type { PartyRole } from "@/server/crm/conflicts";
+import { personWithEmail } from "@/server/crm/people";
+import { Where } from "@/server/crm/query";
+import { asViewer, call, row, rows, tryAsViewer } from "@/server/sql";
 import { saveProperty, type SaveResult } from "../clients/property-actions";
 
 /*
@@ -62,7 +66,7 @@ export async function moveMatter(input: { id: string; stageId: string; expectedS
   const parsed = Move.safeParse(input);
   if (!parsed.success) return { ok: false, reason: "stale" };
   const result = await move(parsed.data);
-  if (result.ok || result.reason === "changed" || result.reason === "stale") refresh();
+  if (result.ok || result.reason === "changed" || result.reason === "stale" || result.reason === "not_ready") refresh();
   return result;
 }
 
@@ -118,17 +122,18 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
   }
 
   const moved = await move(parsed.data);
-  if (saved || moved.ok || moved.reason === "changed" || moved.reason === "stale") refresh();
+  if (saved || moved.ok || moved.reason === "changed" || moved.reason === "stale" || moved.reason === "not_ready") refresh();
   return moved;
 }
 
-export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "failed" };
+/** `partial`: the person couldn't see every party (one is behind a wall), so the search doesn't cover the matter. */
+export type SearchResult = { ok: true; hits: number; partial: boolean } | { ok: false; reason: "missing" | "failed" };
 
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
   const { data: answer, error } = await tryAsViewer((q) =>
-    call<{ checked: true; hits: unknown[] } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
+    call<{ checked: true; hits: unknown[]; partial?: true } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
   );
   if (error) {
     console.error("[spector] Could not run a matter's conflict search", error);
@@ -136,13 +141,14 @@ export async function checkConflicts(id: string): Promise<SearchResult> {
   }
   if (!answer.checked) return { ok: false, reason: "missing" };
   refresh();
-  return { ok: true, hits: answer.hits.length };
+  return { ok: true, hits: answer.hits.length, partial: answer.partial === true };
 }
 
 /** What the search's review decided: cleared, or a conflict. Saved only while it's still what the person saw. */
 export async function decideConflicts(input: { id: string; expected: ConflictsStatus; value: ConflictsStatus }): Promise<SaveResult> {
   const result = await saveProperty({ object: "matter", id: input.id, property: "conflicts_status", expected: input.expected, value: input.value });
-  if (result.ok || result.reason === "changed") refresh();
+  // Refused because a party joined after the search: the record reads again and shows why.
+  if (result.ok || result.reason === "changed" || result.reason === "invalid") refresh();
   return result;
 }
 
@@ -164,4 +170,299 @@ export async function moreCards(input: { search: string; stageId: string; offset
     console.error("[spector] Could not read more of a board column", error);
     return { ok: false, reason: "failed" };
   }
+}
+
+/* ───────────────────────────── a matter's parties ───────────────────────────── */
+
+const PARTY_ROLES = [
+  "adverse_party",
+  "opposing_counsel",
+  "co_counsel",
+  "related_party",
+  "witness",
+  "expert",
+  "referral_source",
+  "decision_maker",
+  "billing_contact",
+] as const satisfies readonly PartyRole[];
+
+/** A role as a sentence says it: "already a witness", "already opposing counsel". */
+const AS: Record<PartyRole, string> = {
+  adverse_party: "an adverse party",
+  opposing_counsel: "opposing counsel",
+  co_counsel: "co-counsel",
+  related_party: "a related party",
+  witness: "a witness",
+  expert: "an expert",
+  referral_source: "a referral source",
+  decision_maker: "a decision maker",
+  billing_contact: "a billing contact",
+};
+
+const STANDING: Record<string, string> = { lead: "Lead", client: "Client", former: "Former client" };
+const MATTER_GONE = "This matter was deleted, or you no longer have access to it.";
+const PARTY_GONE = "They were taken off this matter a moment ago.";
+
+/** Someone or something Add party found by name. */
+export interface FoundParty {
+  kind: "person" | "client";
+  id: string;
+  name: string;
+  /** A person's job and where; a client's standing with the firm. */
+  detail: string | null;
+}
+
+const Find = z.object({ matterId: z.uuid(), query: z.string().max(200) });
+
+/**
+ * People and clients whose names match `query`, for a matter's Add party: up to 8, by name. The
+ * matter's own client isn't offered: it's the matter's client, not a party to it. Reads only.
+ */
+export async function findParties(input: { matterId: string; query: string }): Promise<FoundParty[]> {
+  const parsed = Find.safeParse(input);
+  if (!parsed.success) return [];
+  const { matterId, query } = parsed.data;
+  return asViewer(async (q, viewer) => {
+    const firm = viewer.firm.id;
+    const matter = await row<{ client_id: string }>(q, "select client_id from public.matters where workspace_id = $1 and id = $2 and deleted_at is null", [firm, matterId]);
+    if (!matter) return [];
+    const people = new Where();
+    people.and(`workspace_id = ${people.p(firm)}`).and("record = 'person'");
+    const before = people.params.length;
+    people.search(query, { matterNumbers: false });
+    if (people.params.length === before) return [];
+    const clients = new Where();
+    clients.and(`workspace_id = ${clients.p(firm)}`).and("deleted_at is null").and(`id <> ${clients.p(matter.client_id)}`);
+    clients.search(query, { matterNumbers: false });
+    const [found, firmClients] = await Promise.all([
+      rows<{ id: string; name: string; title: string | null; company: string | null; client_name: string | null }>(
+        q,
+        `select id, name, title, company, client_name from public.person_index ${people} order by sort_name, id limit 8`,
+        people.params,
+      ),
+      rows<{ id: string; name: string; status: string }>(
+        q,
+        `select id, name, status from public.clients ${clients} order by name_folded, id limit 8`,
+        clients.params,
+      ),
+    ]);
+    const all: FoundParty[] = [
+      ...found.map((p) => ({
+        kind: "person" as const,
+        id: p.id,
+        name: p.name,
+        detail: [p.title, p.company ?? p.client_name].filter(Boolean).join(" at ") || null,
+      })),
+      ...firmClients.map((c) => ({ kind: "client" as const, id: c.id, name: c.name, detail: STANDING[c.status] ?? null })),
+    ];
+    return all.sort((a, b) => a.name.localeCompare(b.name)).slice(0, 8);
+  });
+}
+
+/** Who Add party adds: found by name, an organization named only on this matter, or someone new to People. */
+export type PartyWho =
+  | { kind: "person"; id: string }
+  | { kind: "client"; id: string }
+  | { kind: "organization"; name: string }
+  | { kind: "new"; firstName: string; lastName: string; email: string; company: string };
+
+export type PartyField = "who" | "role" | "firstName" | "lastName" | "email" | "company";
+export type PartyResult = { ok: true; id: string } | { ok: false; message: string; field?: PartyField };
+/** A party's change: the party saved (its id), or why not. */
+export type PartyDone = { ok: true; id: string } | { ok: false; message: string };
+
+const Role = z.enum(PARTY_ROLES, { error: "Choose a role." });
+const Add = z.object({
+  matterId: z.uuid(),
+  role: Role,
+  who: z.discriminatedUnion(
+    "kind",
+    [
+      z.object({ kind: z.literal("person"), id: z.uuid() }),
+      z.object({ kind: z.literal("client"), id: z.uuid() }),
+      z.object({
+        kind: z.literal("organization"),
+        name: z.string().trim().min(2, "Type the organization's full name.").max(200, "Keep the name under 200 characters."),
+      }),
+      z.object({
+        kind: z.literal("new"),
+        firstName: z.string().trim().min(1, "Enter a first name.").max(100, "Keep the first name under 100 characters."),
+        lastName: z.string().trim().max(100, "Keep the last name under 100 characters."),
+        email: z
+          .string()
+          .trim()
+          .max(320, "Keep the email address under 320 characters.")
+          .refine((v) => !v || /^[^@\s]+@[^@\s]+$/.test(v), "Enter an email address, like name@example.com."),
+        company: z.string().trim().max(200, "Keep the company under 200 characters."),
+      }),
+    ],
+    { error: "Choose who to add." },
+  ),
+});
+
+const PARTY_FIELDS = new Set<string>(["firstName", "lastName", "email", "company"]);
+
+function fieldOf(path: PropertyKey[]): PartyField | undefined {
+  if (path[0] === "role") return "role";
+  if (path[0] !== "who") return undefined;
+  return PARTY_FIELDS.has(String(path[1])) ? (String(path[1]) as PartyField) : "who";
+}
+
+/** The name a refusal says. */
+async function nameOf(q: Queryable, firm: string, who: PartyWho): Promise<string> {
+  if (who.kind === "organization") return who.name;
+  if (who.kind === "new") return [who.firstName, who.lastName].filter(Boolean).join(" ");
+  if (who.kind === "client") {
+    const c = await row<{ name: string }>(q, "select name from public.clients where workspace_id = $1 and id = $2", [firm, who.id]);
+    return c?.name ?? "This client";
+  }
+  const p = await row<{ first_name: string; last_name: string | null }>(q, "select first_name, last_name from public.people where workspace_id = $1 and id = $2", [firm, who.id]);
+  return p ? [p.first_name, p.last_name].filter(Boolean).join(" ") : "This person";
+}
+
+type AddAnswer = { added: true; id: string } | { added: false; reason: "invalid" | "missing" | "gone" | "taken" };
+
+/**
+ * Adds someone to a matter in a role. One name holds a role once; someone taken off the role comes
+ * back as they were. Someone new joins People with no client first. The record reads again.
+ */
+export async function addParty(input: { matterId: string; role: PartyRole | ""; who: PartyWho | null }): Promise<PartyResult> {
+  const parsed = Add.safeParse(input);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]!;
+    const field = fieldOf(issue.path);
+    return field ? { ok: false, message: issue.message, field } : { ok: false, message: MATTER_GONE };
+  }
+  const { matterId, role, who } = parsed.data;
+
+  // Someone new is made first, in a step of its own: if adding them as a party then fails, they stay in
+  // People, and trying again finds them by email.
+  let person: string | null = who.kind === "person" ? who.id : null;
+  if (who.kind === "new") {
+    const made = await tryAsViewer(async (q, viewer): Promise<{ id: string } | { taken: string }> => {
+      if (who.email) {
+        const same = await personWithEmail(q, viewer.firm.id, who.email);
+        if (same) return { taken: same.name };
+      }
+      const r = await row<{ id: string }>(
+        q,
+        `insert into public.people (workspace_id, client_id, first_name, last_name, email, company)
+         values ($1, null, $2, $3, $4, $5) returning id`,
+        [viewer.firm.id, who.firstName, who.lastName || null, who.email || null, who.company || null],
+      );
+      return { id: r!.id };
+    });
+    if (made.error) {
+      console.error("[spector] Could not create a party's person", made.error);
+      return { ok: false, message: "Couldn't create the person. Try again." };
+    }
+    if ("taken" in made.data) return { ok: false, field: "email", message: `${made.data.taken} is already in People with this email. Search for them above.` };
+    person = made.data.id;
+  }
+
+  const { data: step, error } = await tryAsViewer(async (q, viewer) => {
+    const answer = await call<AddAnswer>(q, "public.add_matter_party(target => $1, party_role => $2::public.party_role, person => $3, client => $4, org => $5)", [
+      matterId,
+      role,
+      person,
+      who.kind === "client" ? who.id : null,
+      who.kind === "organization" ? who.name : null,
+    ]);
+    return { answer, name: !answer.added && answer.reason === "taken" ? await nameOf(q, viewer.firm.id, who) : null };
+  });
+  if (error) {
+    console.error("[spector] Could not add a party", error);
+    return { ok: false, message: "Couldn't add the party. Try again." };
+  }
+  const { answer } = step;
+  if (answer.added) {
+    refresh();
+    return { ok: true, id: answer.id };
+  }
+  switch (answer.reason) {
+    case "taken":
+      return { ok: false, field: "role", message: `${step.name} is already ${AS[role]} on this matter.` };
+    case "gone":
+      return { ok: false, field: "who", message: who.kind === "client" ? "This client was deleted. Search again." : "This person was deleted. Search again." };
+    case "missing":
+      return { ok: false, message: MATTER_GONE };
+    default:
+      return { ok: false, message: "That can't be added. Check it and try again." };
+  }
+}
+
+/** A party's name, for a refusal. */
+async function partyName(q: Queryable, id: string): Promise<string> {
+  const p = await row<{ name: string | null }>(
+    q,
+    `select coalesce(c.name, nullif(btrim(pe.first_name || coalesce(' ' || pe.last_name, '')), ''), mp.organization) as name
+     from public.matter_parties mp
+     left join public.clients c on c.id = mp.client_id
+     left join public.people pe on pe.id = mp.person_id
+     where mp.id = $1`,
+    [id],
+  );
+  return p?.name ?? "They";
+}
+
+const Change = z.object({ id: z.uuid(), expected: Role, role: Role });
+
+type ChangeAnswer = { changed: true; id: string } | { changed: false; reason: "missing" | "taken" } | { changed: false; reason: "changed"; role: PartyRole };
+
+/** Changes a party's role, if it's still the one the person saw. The record reads again. */
+export async function changePartyRole(input: { id: string; expected: PartyRole; role: PartyRole }): Promise<PartyDone> {
+  const parsed = Change.safeParse(input);
+  if (!parsed.success) return { ok: false, message: "That role can't be saved." };
+  const { id, expected, role } = parsed.data;
+  const { data, error } = await tryAsViewer(async (q) => {
+    const answer = await call<ChangeAnswer>(q, "public.change_party_role(party => $1, expected => $2::public.party_role, wanted => $3::public.party_role)", [
+      id,
+      expected,
+      role,
+    ]);
+    return { answer, name: !answer.changed && answer.reason === "taken" ? await partyName(q, id) : null };
+  });
+  if (error) {
+    console.error("[spector] Could not change a party's role", error);
+    return { ok: false, message: "Couldn't change the role. Try again." };
+  }
+  const { answer, name } = data;
+  if (answer.changed) {
+    refresh();
+    return { ok: true, id: answer.id };
+  }
+  if (answer.reason === "taken") return { ok: false, message: `${name} is already ${AS[role]} on this matter.` };
+  refresh();
+  return { ok: false, message: answer.reason === "changed" ? `Someone else made them ${AS[answer.role]} a moment ago. Yours wasn't saved.` : PARTY_GONE };
+}
+
+/** Takes a party off a matter: the database dates and signs it, and Undo puts it back. */
+export async function removeParty(id: string): Promise<PartyDone> {
+  if (!z.uuid().safeParse(id).success) return { ok: false, message: PARTY_GONE };
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    rows<{ id: string }>(q, "update public.matter_parties set removed_at = now() where workspace_id = $1 and id = $2 and removed_at is null returning id", [
+      viewer.firm.id,
+      id,
+    ]),
+  );
+  if (error) {
+    console.error("[spector] Could not take a party off a matter", error);
+    return { ok: false, message: "Couldn't remove them. Try again." };
+  }
+  refresh();
+  return data.length ? { ok: true, id } : { ok: false, message: PARTY_GONE };
+}
+
+/** Puts a party taken off a matter back on it, as it was. Done if it's already back. */
+export async function restoreParty(id: string): Promise<PartyDone> {
+  if (!z.uuid().safeParse(id).success) return { ok: false, message: MATTER_GONE };
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    rows<{ id: string }>(q, "update public.matter_parties set removed_at = null where workspace_id = $1 and id = $2 returning id", [viewer.firm.id, id]),
+  );
+  if (error) {
+    console.error("[spector] Could not put a party back on a matter", error);
+    return { ok: false, message: "Couldn't put them back. Try again." };
+  }
+  refresh();
+  return data.length ? { ok: true, id } : { ok: false, message: MATTER_GONE };
 }

@@ -9,6 +9,7 @@ import {
   expectAccessible,
   expectHydrated,
   markClientDeleted,
+  markMatterDeleted,
   mattersOn,
   memberId,
   peopleAt,
@@ -187,6 +188,26 @@ test.describe("a client's cards, as Rachel Lee", () => {
     await toasts(page).getByRole("button", { name: "Undo" }).click();
     await expect(row).toContainText("Decision maker");
     expect(await personRow(wren)).toMatchObject({ client_id: id, client_roles: ["decision_maker"] });
+  });
+
+  test("Create matter's number skips a deleted matter's, on the record and from the Matters index", async ({ page }) => {
+    const id = await createTestClient(MATTERS, { practice_area: "Commercial" });
+    await addMatter(id, "9402.009", "Supply agreement");
+    // Deleted, and restorable: its number is still its own.
+    await markMatterDeleted(await addMatter(id, "9402.014", "Warehouse lease"), "rachel.lee@haleortiz.example");
+    await openRecord(page, id);
+    await mattersCard(page).getByRole("button", { name: "Add matter" }).click();
+    const sheet = page.getByRole("dialog", { name: "Create matter" });
+    await expect(sheet.getByRole("textbox", { name: "Number" })).toHaveValue("9402.015");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+
+    await page.goto("/matters");
+    await page.getByRole("button", { name: "Create matter" }).click();
+    const picker = sheet.getByRole("combobox", { name: "Client" });
+    await picker.fill("kestrel paper");
+    await sheet.getByRole("option", { name: /^Kestrel Paper Co\./ }).click();
+    await expect(sheet.getByRole("textbox", { name: "Number" })).toHaveValue("9402.015");
   });
 
   test("Create matter suggests the next number and adds the matter in intake", async ({ page }) => {

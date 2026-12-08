@@ -163,7 +163,7 @@ export interface PickableClient {
   status: ClientStatus;
   practiceArea: string | null;
   responsibleId: string | null;
-  /** Its matters' numbers, deleted ones too: the suggestion follows them and never repeats one. */
+  /** Its matters' numbers, deleted ones too, oldest first: the suggestion follows them and never repeats one. */
   numbers: string[];
 }
 
@@ -182,13 +182,22 @@ export async function pickableClients(search: string): Promise<PickableClient[]>
       status: ClientStatus | null;
       practice_area: string | null;
       responsible_id: string | null;
-      matter_numbers: string | null;
     }>(
       q,
-      `select id, kind, name, status, practice_area, responsible_id, matter_numbers from public.client_index ${where}
+      `select id, kind, name, status, practice_area, responsible_id from public.client_index ${where}
        order by sort_name asc, id asc limit ${PICK_LIMIT}`,
       where.params,
     );
+    // The index counts live matters only; a deleted matter keeps its number until it's removed for good.
+    const had = data.length
+      ? await rows<{ client_id: string; number: string }>(
+          q,
+          "select client_id, number from public.matters where workspace_id = $1 and client_id = any($2::uuid[]) order by created_at, number",
+          [viewer.firm.id, data.map((c) => c.id)],
+        )
+      : [];
+    const numbersOf = new Map<string, string[]>();
+    for (const m of had) numbersOf.set(m.client_id, [...(numbersOf.get(m.client_id) ?? []), m.number]);
     return data.map((c) => ({
       id: c.id,
       name: c.name ?? "",
@@ -196,7 +205,7 @@ export async function pickableClients(search: string): Promise<PickableClient[]>
       status: c.status ?? "client",
       practiceArea: c.practice_area,
       responsibleId: c.responsible_id,
-      numbers: (c.matter_numbers ?? "").split(" ").filter(Boolean),
+      numbers: numbersOf.get(c.id) ?? [],
     }));
   });
 }

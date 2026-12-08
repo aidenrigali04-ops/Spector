@@ -10,7 +10,7 @@ import { getViewer } from "@/server/viewer";
 export const metadata: Metadata = { title: "Recently deleted" };
 
 /**
- * Recently deleted, from the Clients index's Actions: what the firm deleted in the last 90 days,
+ * Recently deleted, from the Clients and Matters indexes' Actions: what the firm deleted in the last 90 days,
  * each with Restore. The frame shows at once; the list streams in.
  */
 export default function RecentlyDeletedPage() {
@@ -18,7 +18,7 @@ export default function RecentlyDeletedPage() {
     <RecordIndex logo={<ProductLogo product="clients" size={28} />} title="Recently deleted">
       <DeletedCrumbs />
       <p className="px-4 pt-1 text-sm text-muted md:px-6">
-        Clients and people deleted in the last 90 days. Restoring one brings it back as it was.
+        Clients, people and matters deleted in the last 90 days. Restoring one brings it back as it was.
       </p>
       <Suspense fallback={<RecentlyDeletedSkeleton />}>
         <RecentlyDeletedLoader />

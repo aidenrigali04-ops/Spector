@@ -236,7 +236,7 @@ export interface MatterSummary {
 /** The preview's summary of a matter, or null when the reader can't see it or it was deleted. */
 export async function getMatterSummary(id: string): Promise<MatterSummary | null> {
   const [record, viewer, members] = await Promise.all([getMatterRecord(id), getViewer(), firmMembers()]);
-  if (!record) return null;
+  if (!record || record.matter.deleted) return null;
   // The conflict search's hits stay on the record.
   const matter: MatterSummary["matter"] & { conflictsHits?: unknown } = { ...record.matter };
   delete matter.conflictsHits;
