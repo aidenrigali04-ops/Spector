@@ -115,7 +115,7 @@ Only the state-change functions move an invoice along these arrows, and each mov
 
 ## Data
 
-Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/test/`. Policies on money read through `private.can_see_billing()`; time entries and expenses also let members read and write their own. Invoices and payments change only through SQL functions that check the caller and write the timeline; the browser never updates those rows directly. Amounts are `bigint` cents. Migrations are numbered on the day `20261221` only, counting up the time part (`20261221000000`, `20261221000100`, …); the main build skips that day. No name below is taken yet.
+Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/test/`. Policies on money read through `private.can_see_billing()`; time entries and expenses also let members read and write their own. Invoices and payments change only through SQL functions that check the caller and write the timeline; the browser never updates those rows directly. Amounts are `bigint` cents. Migration versions follow the rule in [m3-m5-start-here.md](m3-m5-start-here.md): each sorts after the newest file in `supabase/migrations/` on `origin/main`. No name below is taken yet.
 
 | Table or function | What it holds or does | Slice |
 | --- | --- | --- |
