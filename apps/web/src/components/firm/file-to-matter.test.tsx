@@ -6,7 +6,7 @@ import { FILE_NOT_YOURS_COPY } from "@/lib/check-filing";
 
 const fileCheckAction = vi.fn();
 const filingTargets = vi.fn();
-vi.mock("@/app/(classic)/checks/actions", () => ({
+vi.mock("@/app/(paper)/(app)/checks/actions", () => ({
   fileCheckAction: (...args: unknown[]) => fileCheckAction(...args),
   filingTargets: () => filingTargets(),
 }));
@@ -26,7 +26,8 @@ afterEach(() => {
 });
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-const button = (text: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const button = (text: string, within: ParentNode = document) =>
+  [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
 
 function mount(ui: React.ReactNode) {
@@ -36,7 +37,11 @@ function mount(ui: React.ReactNode) {
   act(() => root!.render(ui));
 }
 
-const DISPUTE = { id: "m-dispute", name: "Bellhaven contract dispute", clientName: "Bellhaven Marine Supply Inc." };
+const DISPUTE = {
+  id: "m-dispute",
+  name: "Bellhaven contract dispute",
+  clientName: "Bellhaven Marine Supply Inc.",
+};
 const LEASE = { id: "m-lease", name: "Harbor lease renewal", clientName: "Harbor Holdings" };
 
 describe("File to a matter", () => {
@@ -70,7 +75,9 @@ describe("File to a matter", () => {
     await flush();
     expect(fileCheckAction).toHaveBeenCalledExactlyOnceWith("run_1", DISPUTE.id);
     expect(dialog()).toBeNull();
-    const link = [...document.querySelectorAll("a")].find((a) => a.textContent === "Filed to Bellhaven contract dispute")!;
+    const link = [...document.querySelectorAll("a")].find(
+      (a) => a.textContent === "Filed to Bellhaven contract dispute",
+    )!;
     expect(link.getAttribute("href")).toBe("/matters/m-dispute");
     expect(button("Move")).toBeDefined();
     await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
@@ -106,7 +113,11 @@ describe("File to a matter", () => {
     await flush();
     const d = dialog()!;
     expect(d.textContent).toContain("No matters yet.");
-    expect([...d.querySelectorAll("a")].find((a) => a.textContent === "New matter")!.getAttribute("href")).toBe("/matters/new");
+    expect(
+      [...d.querySelectorAll("a")]
+        .find((a) => a.textContent === "New matter")!
+        .getAttribute("href"),
+    ).toBe("/matters/new");
     expect(d.querySelector("select")).toBeNull();
     expect(button("File", d)).toBeUndefined();
     expect(fileCheckAction).not.toHaveBeenCalled();
@@ -124,10 +135,18 @@ describe("File to a matter", () => {
   });
 
   it("on a colleague's check shows where it is filed, and offers no File or Move", () => {
-    mount(<FileToMatter checkId="run_1" matter={{ id: DISPUTE.id, name: DISPUTE.name }} canFile={false} />);
+    mount(
+      <FileToMatter
+        checkId="run_1"
+        matter={{ id: DISPUTE.id, name: DISPUTE.name }}
+        canFile={false}
+      />,
+    );
     expect(document.body.textContent).toContain("Filed to Bellhaven contract dispute");
     expect(button("Move")).toBeUndefined();
-    act(() => root!.render(<FileToMatter key="unfiled" checkId="run_1" matter={null} canFile={false} />));
+    act(() =>
+      root!.render(<FileToMatter key="unfiled" checkId="run_1" matter={null} canFile={false} />),
+    );
     expect(document.body.textContent).toBe("");
     expect(filingTargets).not.toHaveBeenCalled();
   });

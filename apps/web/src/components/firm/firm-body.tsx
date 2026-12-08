@@ -1,10 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import { Suspense, type ReactNode } from "react";
 import { PageBody } from "@/components/shell/page-body";
-import { Card } from "@/components/ui-classic/card";
-import { Skeleton } from "@/components/ui-classic/skeleton";
+import { Card, Skeleton, FOCUS_RING } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
 import { RetryButton } from "./retry-button";
 
 /** A firm screen while it loads: what is loading, and three rows' worth of skeleton. */
@@ -12,7 +10,7 @@ export function FirmLoading({ line }: { line: string }) {
   return (
     <PageBody>
       <div aria-busy="true" className="flex flex-col gap-3">
-        <p className="text-small text-muted-foreground">{line}</p>
+        <p className="text-sm text-muted">{line}</p>
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
@@ -26,7 +24,7 @@ export function FirmLoadError({ line }: { line: string }) {
   return (
     <PageBody>
       <div role="alert" className="flex flex-col items-start gap-4">
-        <p className="text-body">{line}</p>
+        <p className="text-base">{line}</p>
         <RetryButton />
       </div>
     </PageBody>
@@ -46,12 +44,21 @@ export function FrameFallback({ children }: { children: ReactNode }) {
 export const ROW = "px-4 py-3 sm:px-6";
 
 /** A row link in a firm list, as History's: a 44px target, a quiet tint on hover. */
-export const ROW_LINK = cn("flex min-h-11 min-w-0 flex-col gap-1 transition-colors hover:bg-accent", ROW, FOCUS_RING, "focus-visible:outline-offset-[-2px]");
+export const ROW_LINK = cn(
+  "flex min-h-11 min-w-0 flex-col gap-1 transition-colors hover:bg-surface",
+  ROW,
+  FOCUS_RING,
+  "focus-visible:outline-offset-[-2px]",
+);
 
 /** A row's leading mark: a neutral 32px tile with a 16px icon, as each Documents row leads with its file icon. */
 export function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <span aria-hidden data-row-icon="" className="inline-flex size-8 shrink-0 items-center justify-center rounded-control bg-muted text-muted-foreground">
+    <span
+      aria-hidden
+      data-row-icon=""
+      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-surface text-muted"
+    >
       <Icon className="size-4" />
     </span>
   );
@@ -72,12 +79,12 @@ export function RowCard({ children, label }: { children: ReactNode; label?: stri
 }
 
 /** A row of a `RowCard`. */
-export const ROW_ITEM = "border-b border-border last:border-b-0";
+export const ROW_ITEM = "border-b border-line last:border-b-0";
 
 /** A section's heading inside a firm screen. */
 export function SectionHeading({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <h2 id={id} className="text-title font-medium">
+    <h2 id={id} className="text-lg font-medium">
       {children}
     </h2>
   );

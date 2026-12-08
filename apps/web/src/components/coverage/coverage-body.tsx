@@ -1,15 +1,17 @@
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { ResultBadge } from "@/components/results/result-badge";
 import { UNFINISHED_WORD, type ResultStatus } from "@/components/results/results";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui-classic/card";
-import { StatusBadge, type StatusKind } from "@/components/ui-classic/badge";
+import { Card, CardBody, CardHeader, CardTitle, StatusBadge } from "@/components/ui";
+import type { StatusKind } from "@/components/ui/status-badge";
 import type { CoverageFacts } from "@/lib/coverage-facts";
 import { NOT_A_CITATOR } from "@spector/core";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 
-export const FIXTURE_LINE = "This copy of Spector uses recorded data for testing. Its results are not real checks.";
-export const FIXTURE_TEXT_LINE = "This copy uses recorded data. Nothing is sent to outside services.";
+export const FIXTURE_LINE =
+  "This copy of Spector uses recorded data for testing. Its results are not real checks.";
+export const FIXTURE_TEXT_LINE =
+  "This copy uses recorded data. Nothing is sent to outside services.";
 
 const INTRO =
   "Spector finds the case citations in a brief and checks each one against public court records. It shows what it compared and why. A person still needs to read the cases.";
@@ -25,9 +27,15 @@ const CHECKS = [
 
 const RESULTS: { status: StatusKind | "unfinished"; meaning: string }[] = [
   { status: "verified", meaning: "Every check that ran passed." },
-  { status: "review", meaning: "A check couldn't decide, or found something a person should read." },
+  {
+    status: "review",
+    meaning: "A check couldn't decide, or found something a person should read.",
+  },
   { status: "not_found", meaning: "No case was found at that citation." },
-  { status: "mismatch", meaning: "The case exists, but a detail doesn't match: the name, year, court, page or a quote." },
+  {
+    status: "mismatch",
+    meaning: "The case exists, but a detail doesn't match: the name, year, court, page or a quote.",
+  },
   { status: "unchecked", meaning: "Spector didn't check it. See below." },
   { status: "unfinished", meaning: "The check stopped before reaching it." },
 ];
@@ -57,7 +65,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function List({ items }: { items: ReactNode[] }) {
   return (
-    <ul className="flex max-w-prose list-disc flex-col gap-2 pl-5 text-small marker:text-muted-foreground">
+    <ul className="flex max-w-prose list-disc flex-col gap-2 pl-5 text-sm marker:text-muted">
       {items.map((item, i) => (
         <li key={i}>{item}</li>
       ))}
@@ -97,25 +105,33 @@ export function CoverageBody({ max, cap, days, fixture, history, membersKept }: 
   return (
     <PageBody>
       {fixture ? (
-        <p role="note" className="flex items-center gap-2 text-caption text-muted-foreground">
+        <p role="note" className="flex items-center gap-2 text-xs text-muted">
           <Info aria-hidden className="size-3.5 shrink-0" />
           {FIXTURE_LINE}
         </p>
       ) : null}
       <PageIntro description={<span className="block max-w-prose">{INTRO}</span>} />
       <Section title="What it checks">
-        <p className="mb-3 text-small text-muted-foreground">For each case citation:</p>
+        <p className="mb-3 text-sm text-muted">For each case citation:</p>
         <List items={CHECKS} />
-        <p className="mt-3 max-w-prose text-small text-muted-foreground">{NOT_A_CITATOR}</p>
+        <p className="mt-3 max-w-prose text-sm text-muted">{NOT_A_CITATOR}</p>
       </Section>
       <Section title="What the results mean">
         <ul className="flex flex-col gap-3">
           {RESULTS.map(({ status, meaning }) => (
-            <li key={status} data-result-row="" className="flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-4">
+            <li
+              key={status}
+              data-result-row=""
+              className="flex flex-col gap-1 @xl:flex-row @xl:items-center @xl:gap-4"
+            >
               <span className="flex shrink-0 @xl:w-36">
-                {status === "unfinished" ? <ResultBadge status={UNFINISHED} /> : <StatusBadge status={status} />}
+                {status === "unfinished" ? (
+                  <ResultBadge status={UNFINISHED} />
+                ) : (
+                  <StatusBadge status={status} />
+                )}
               </span>
-              <span className="max-w-prose text-small">{meaning}</span>
+              <span className="max-w-prose text-sm">{meaning}</span>
             </li>
           ))}
         </ul>
@@ -136,7 +152,7 @@ export function CoverageBody({ max, cap, days, fixture, history, membersKept }: 
       </Section>
       <Section title="Where your text goes">
         {fixture ? (
-          <p className="max-w-prose text-small">{FIXTURE_TEXT_LINE}</p>
+          <p className="max-w-prose text-sm">{FIXTURE_TEXT_LINE}</p>
         ) : (
           <List
             items={[

@@ -40,8 +40,8 @@ describe("shown module screens", () => {
       const note = root.querySelector('[role="note"]');
       expect(note?.textContent).toBe(PREVIEW_TEXT);
       // One quiet line: an icon and caption text, no box.
-      expect(note!.className).toContain("text-caption");
-      expect(note!.className).not.toMatch(/\bborder\b|bg-muted|rounded/);
+      expect(note!.className).toContain("text-xs");
+      expect(note!.className).not.toMatch(/\bborder\b|bg-surface|rounded/);
       expect(note!.querySelectorAll("svg")).toHaveLength(1);
       // The frame's header carries the title; the screen never repeats it.
       expect(root.querySelectorAll("h1")).toHaveLength(0);
@@ -62,17 +62,20 @@ describe("shown module screens", () => {
       for (const b of root.querySelectorAll("button[aria-pressed]")) {
         expect(b.className, b.outerHTML).toContain("h-7");
         expect(b.className, b.outerHTML).toContain("rounded-full");
-        expect(b.querySelector("svg") !== null, b.outerHTML).toBe(b.getAttribute("aria-pressed") === "true");
+        expect(b.querySelector("svg") !== null, b.outerHTML).toBe(
+          b.getAttribute("aria-pressed") === "true",
+        );
       }
       // No hand-rolled pill: anything rounded-full and 28px high comes from ui/chip.
-      for (const el of root.querySelectorAll("li.rounded-full, li.h-7")) throw new Error(`hand-rolled pill: ${el.outerHTML}`);
+      for (const el of root.querySelectorAll("li.rounded-full, li.h-7"))
+        throw new Error(`hand-rolled pill: ${el.outerHTML}`);
     });
 
     it("names no model or provider", () => {
       const root = render(slug);
       expect(root.textContent ?? "").not.toMatch(PROVIDER_NAMES);
-      const attrs = [...root.querySelectorAll("[title], [aria-label], [placeholder]")].flatMap((el) =>
-        ["title", "aria-label", "placeholder"].map((a) => el.getAttribute(a) ?? ""),
+      const attrs = [...root.querySelectorAll("[title], [aria-label], [placeholder]")].flatMap(
+        (el) => ["title", "aria-label", "placeholder"].map((a) => el.getAttribute(a) ?? ""),
       );
       expect(attrs.join(" ")).not.toMatch(PROVIDER_NAMES);
     });
@@ -92,14 +95,14 @@ describe("shown module screens", () => {
       // Nothing that submits or navigates.
       expect(root.querySelectorAll("form, a[href], select")).toHaveLength(0);
       // The header's action is the screen's only primary button.
-      const primary = buttons.filter((b) => b.className.split(/\s+/).includes("bg-primary"));
+      const primary = buttons.filter((b) => b.className.split(/\s+/).includes("bg-cta"));
       expect(primary).toHaveLength(1);
       expect(root.querySelector("header")?.contains(primary[0]!)).toBe(true);
     });
 
     it("uses only the type tokens, never the display size", () => {
       const html = render(slug).innerHTML;
-      expect(html).not.toMatch(/\btext-display\b|\btext-(lg|xl|2xl|3xl|4xl|base)\b/);
+      expect(html).not.toMatch(/\btext-(?:3xl|4xl)\b|\btext-\[\d/);
     });
   });
 
@@ -117,7 +120,9 @@ describe("shown module screens", () => {
   });
 
   it("calendar shows each event's time on one line and its title on up to three", () => {
-    const cell = [...render("calendar").querySelectorAll('[role="cell"]')].find((c) => c.textContent?.includes("Hearing"))!;
+    const cell = [...render("calendar").querySelectorAll('[role="cell"]')].find((c) =>
+      c.textContent?.includes("Hearing"),
+    )!;
     expect(cell.querySelector(".line-clamp-3")?.textContent).toBe("Hearing on motion to dismiss");
     expect(cell.querySelector(".whitespace-nowrap")?.textContent).toBe("9:30 AM");
   });
@@ -145,7 +150,7 @@ describe("shown module screens", () => {
     const badges = render("messages").querySelectorAll("[data-unread]");
     expect([...badges].map((b) => b.textContent)).toEqual(["2 unread", "3 unread", "1 unread"]);
     for (const b of badges) {
-      expect(b.className).toContain("bg-primary");
+      expect(b.className).toContain("bg-cta");
       expect(b.className).toContain("tabular-nums");
       expect(b.closest("li")!.className).toContain("font-medium");
     }
@@ -157,26 +162,32 @@ describe("shown module screens", () => {
     expect(unread).toHaveLength(1);
     expect(unread[0]!.textContent).toContain("Unread: Jordan Park");
     expect(unread[0]!.querySelector(".font-semibold")).not.toBeNull();
-    for (const r of rows.filter((x) => !unread.includes(x))) expect(r.querySelector(".font-semibold, .font-medium")).toBeNull();
+    for (const r of rows.filter((x) => !unread.includes(x)))
+      expect(r.querySelector(".font-semibold, .font-medium")).toBeNull();
   });
 
   it("agreements cards don't repeat their column's status", () => {
     const root = render("agreements");
     for (const col of root.querySelectorAll("section[aria-label]")) {
-      expect(col.querySelectorAll("li [data-tone]"), col.getAttribute("aria-label")!).toHaveLength(0);
+      expect(col.querySelectorAll("li [data-tone]"), col.getAttribute("aria-label")!).toHaveLength(
+        0,
+      );
     }
   });
 
   it("templates mark no card as selected", () => {
     const gallery = render("templates").querySelector('section[aria-label="Template gallery"]')!;
     expect(gallery.querySelectorAll("[aria-current]")).toHaveLength(0);
-    expect(gallery.querySelector("li.border-primary")).toBeNull();
+    expect(gallery.querySelector("li.border-cta")).toBeNull();
   });
 
   it("review tables keep the document column in view and say the table scrolls", () => {
     const root = render("review-tables");
-    expect(root.querySelector("[data-scroll-hint]")?.textContent).toBe("Scroll sideways to see every column.");
-    for (const row of root.querySelectorAll("tr")) expect(row.firstElementChild!.className).toContain("first:sticky");
+    expect(root.querySelector("[data-scroll-hint]")?.textContent).toBe(
+      "Scroll sideways to see every column.",
+    );
+    for (const row of root.querySelectorAll("tr"))
+      expect(row.firstElementChild!.className).toContain("first:sticky");
   });
 
   it("meetings carries the consent line", () => {

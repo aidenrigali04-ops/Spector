@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { addFactAction, deleteFactAction, updateFactAction } from "@/app/(classic)/matters/[id]/actions";
-import { Button } from "@/components/ui-classic/button";
-import { FIELD_CLASSES, Input } from "@/components/ui-classic/input";
-import { Textarea } from "@/components/ui-classic/textarea";
+import {
+  addFactAction,
+  deleteFactAction,
+  updateFactAction,
+} from "@/app/(paper)/(app)/matters/[id]/actions";
+import { Button, fieldClass, Input, Textarea } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import {
   ADD_FACT_COPY,
@@ -44,10 +46,19 @@ export const FACT_REMOVED_COPY = "Removed from the fact sheet";
 type Action = (prev: FormState, data: FormData) => Promise<FormState>;
 
 /** The fact sheet's forms: guarded, answering FACT_FAILED_COPY when the action throws. */
-const useFactForm = (run: Action, onDone: (form: HTMLFormElement) => void) => useGuardedForm(run, FACT_FAILED_COPY, onDone);
+const useFactForm = (run: Action, onDone: (form: HTMLFormElement) => void) =>
+  useGuardedForm(run, FACT_FAILED_COPY, onDone);
 
 /** Label, Value and Type, with each field's error under it. */
-function FactFields({ fact, state, idPrefix }: { fact?: FactSheetRow; state: FormState; idPrefix: string }) {
+function FactFields({
+  fact,
+  state,
+  idPrefix,
+}: {
+  fact?: FactSheetRow;
+  state: FormState;
+  idPrefix: string;
+}) {
   const labelError = state?.field === "label" ? state.error : undefined;
   const valueError = state?.field === "value" ? state.error : undefined;
   return (
@@ -71,7 +82,12 @@ function FactFields({ fact, state, idPrefix }: { fact?: FactSheetRow; state: For
         <label htmlFor={`${idPrefix}-kind`} className={LABEL}>
           {FACT_FIELD_LABELS.kind}
         </label>
-        <select id={`${idPrefix}-kind`} name="kind" defaultValue={fact?.kind ?? "party"} className={cn(FIELD_CLASSES, "h-11 px-3")}>
+        <select
+          id={`${idPrefix}-kind`}
+          name="kind"
+          defaultValue={fact?.kind ?? "party"}
+          className={cn(fieldClass, "h-11 px-3")}
+        >
           {FACT_KINDS.map((k) => (
             <option key={k} value={k}>
               {FACT_KIND_LABELS[k]}
@@ -130,12 +146,16 @@ function FactItem({
   return (
     <li className={cn("flex flex-col gap-3", ROW_ITEM, ROW)}>
       {editing ? (
-        <form onSubmit={edit.onSubmit} className="flex flex-col gap-4" aria-label={`${EDIT_FACT_COPY} ${fact.label}`}>
+        <form
+          onSubmit={edit.onSubmit}
+          className="flex flex-col gap-4"
+          aria-label={`${EDIT_FACT_COPY} ${fact.label}`}
+        >
           <input type="hidden" name="factId" value={fact.id} />
           <input type="hidden" name="matterId" value={matterId} />
           <FactFields fact={fact} state={edit.state} idPrefix={idPrefix} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="outline" size="sm" disabled={edit.pending}>
+            <Button type="submit" variant="secondary" size="sm" disabled={edit.pending}>
               Save
             </Button>
             <Button type="button" variant="ghost" size="sm" disabled={edit.pending} onClick={close}>
@@ -146,23 +166,36 @@ function FactItem({
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-small font-medium break-words">{fact.label}</span>
-            <span className="text-small break-words">{fact.value}</span>
-            <span className="text-caption text-muted-foreground">{FACT_KIND_LABELS[fact.kind]}</span>
+            <span className="text-sm font-medium break-words">{fact.label}</span>
+            <span className="text-sm break-words">{fact.value}</span>
+            <span className="text-xs text-muted">{FACT_KIND_LABELS[fact.kind]}</span>
             {fact.sourceQuote ? (
-              <span className="text-caption break-words text-muted-foreground">
+              <span className="text-xs break-words text-muted">
                 {QUOTED_WHEN_APPROVED}: “{fact.sourceQuote}”
               </span>
             ) : null}
           </div>
           <div className="flex shrink-0 flex-wrap gap-1 sm:-mr-2">
-            <Button ref={editButton} data-fact-edit={fact.id} variant="ghost" size="sm" aria-label={`${EDIT_FACT_COPY} ${fact.label}`} onClick={() => setEditing(true)}>
+            <Button
+              ref={editButton}
+              data-fact-edit={fact.id}
+              variant="ghost"
+              size="sm"
+              aria-label={`${EDIT_FACT_COPY} ${fact.label}`}
+              onClick={() => setEditing(true)}
+            >
               {EDIT_FACT_COPY}
             </Button>
             <form onSubmit={remove.onSubmit}>
               <input type="hidden" name="factId" value={fact.id} />
               <input type="hidden" name="matterId" value={matterId} />
-              <Button type="submit" variant="ghost" size="sm" disabled={remove.pending} aria-label={deleteFactLabel(fact.label)}>
+              <Button
+                type="submit"
+                variant="ghost"
+                size="sm"
+                disabled={remove.pending}
+                aria-label={deleteFactLabel(fact.label)}
+              >
                 {DELETE_FACT_COPY}
               </Button>
             </form>
@@ -179,7 +212,13 @@ function FactItem({
  * (parties, court, key dates), each approved by a person. Anyone who can read the matter may add, edit or
  * delete a fact; the database decides.
  */
-export function FactSheet({ matterId, facts }: { matterId: string; facts: readonly FactSheetRow[] }) {
+export function FactSheet({
+  matterId,
+  facts,
+}: {
+  matterId: string;
+  facts: readonly FactSheetRow[];
+}) {
   const [announcement, setAnnouncement] = useState("");
   const add = useFactForm(addFactAction, (form) => {
     form.reset();
@@ -198,27 +237,44 @@ export function FactSheet({ matterId, facts }: { matterId: string; facts: readon
     if (!pending || facts.some((f) => f.id === pending.removed)) return;
     focusAfter.current = null;
     const root = section.current;
-    const next = pending.next === null ? null : root?.querySelector<HTMLElement>(`[data-fact-edit="${CSS.escape(pending.next)}"]`);
+    const next =
+      pending.next === null
+        ? null
+        : root?.querySelector<HTMLElement>(`[data-fact-edit="${CSS.escape(pending.next)}"]`);
     (next ?? root?.querySelector<HTMLElement>(`#${CSS.escape(`${idPrefix}-label`)}`))?.focus();
   }, [facts, idPrefix]);
   return (
     <section ref={section} aria-labelledby="matter-facts" className="flex flex-col gap-3">
       <SectionHeading id="matter-facts">{FACT_SHEET_HEADING}</SectionHeading>
       {facts.length === 0 ? (
-        <p className="text-body">{FACT_SHEET_EMPTY_COPY}</p>
+        <p className="text-base">{FACT_SHEET_EMPTY_COPY}</p>
       ) : (
         <RowCard>
           {facts.map((f) => (
-            <FactItem key={f.id} matterId={matterId} fact={f} announce={setAnnouncement} onRemoved={removed} />
+            <FactItem
+              key={f.id}
+              matterId={matterId}
+              fact={f}
+              announce={setAnnouncement}
+              onRemoved={removed}
+            />
           ))}
         </RowCard>
       )}
       <form onSubmit={add.onSubmit} aria-label={ADD_FACT_COPY} className="flex flex-col gap-4 pt-2">
         <input type="hidden" name="matterId" value={matterId} />
         <FactFields state={add.state} idPrefix={idPrefix} />
-        {add.state && !add.state.field ? <FieldError id={`${idPrefix}-error`}>{add.state.error}</FieldError> : null}
+        {add.state && !add.state.field ? (
+          <FieldError id={`${idPrefix}-error`}>{add.state.error}</FieldError>
+        ) : null}
         <div>
-          <Button type="submit" variant="outline" size="lg" className="px-4 text-small" disabled={add.pending}>
+          <Button
+            type="submit"
+            variant="secondary"
+            size="lg"
+            className="px-4 text-sm"
+            disabled={add.pending}
+          >
             {ADD_FACT_COPY}
           </Button>
         </div>

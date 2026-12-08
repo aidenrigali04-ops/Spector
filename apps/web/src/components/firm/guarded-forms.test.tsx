@@ -12,8 +12,10 @@ const actions = {
   addToTeamAction: vi.fn(),
   removeFromTeamAction: vi.fn(),
 };
-vi.mock("@/app/(classic)/clients/actions", () => ({ createClientAction: (...a: unknown[]) => actions.createClientAction(...a) }));
-vi.mock("@/app/(classic)/matters/actions", () => ({
+vi.mock("@/app/(paper)/(app)/clients/firm-actions", () => ({
+  createClientAction: (...a: unknown[]) => actions.createClientAction(...a),
+}));
+vi.mock("@/app/(paper)/(app)/matters/firm-actions", () => ({
   createMatterAction: (...a: unknown[]) => actions.createMatterAction(...a),
   setAccessAction: (...a: unknown[]) => actions.setAccessAction(...a),
   addToTeamAction: (...a: unknown[]) => actions.addToTeamAction(...a),
@@ -43,14 +45,29 @@ function mount(ui: ReactNode) {
   act(() => root!.render(ui));
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const formOf = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label)!.form!;
+const formOf = (label: string) =>
+  [...document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label,
+  )!.form!;
 
 const team = [
   { id: "u-1", name: "Dana Okafor", role: "Owner", lead: true },
   { id: "u-2", name: "Sam Reyes", role: "Paralegal", lead: true },
 ];
-const cases: Array<{ name: string; ui: () => ReactNode; action: keyof typeof actions; button: string; failed: string }> = [
-  { name: "New client", ui: () => <ClientForm />, action: "createClientAction", button: "Create client", failed: CLIENT_FAILED_COPY },
+const cases: Array<{
+  name: string;
+  ui: () => ReactNode;
+  action: keyof typeof actions;
+  button: string;
+  failed: string;
+}> = [
+  {
+    name: "New client",
+    ui: () => <ClientForm />,
+    action: "createClientAction",
+    button: "Create client",
+    failed: CLIENT_FAILED_COPY,
+  },
   {
     name: "New matter",
     ui: () => <MatterForm clients={[{ id: "c1", name: "Ridgeway Holdings" }]} />,
@@ -58,10 +75,23 @@ const cases: Array<{ name: string; ui: () => ReactNode; action: keyof typeof act
     button: "Create matter",
     failed: MATTER_FAILED_COPY,
   },
-  { name: "Access", ui: () => <AccessForm matterId="m1" access="team" />, action: "setAccessAction", button: "Save access", failed: ACCESS_FAILED_COPY },
+  {
+    name: "Access",
+    ui: () => <AccessForm matterId="m1" access="team" />,
+    action: "setAccessAction",
+    button: "Save access",
+    failed: ACCESS_FAILED_COPY,
+  },
   {
     name: "Team, add",
-    ui: () => <TeamPanel matterId="m1" team={team} candidates={[{ id: "u-3", name: "Priya Natarajan" }]} canManage />,
+    ui: () => (
+      <TeamPanel
+        matterId="m1"
+        team={team}
+        candidates={[{ id: "u-3", name: "Priya Natarajan" }]}
+        canManage
+      />
+    ),
     action: "addToTeamAction",
     button: "Add",
     failed: TEAM_ADD_FAILED_COPY,

@@ -1,4 +1,4 @@
-import type { StatusKind } from "@/components/ui-classic/badge";
+import type { StatusKind } from "@/components/ui/status-badge";
 import type { RunPhase } from "@/lib/run-ui";
 import {
   CHECK_KINDS,
@@ -59,8 +59,12 @@ export function isVerifiedButTreatmentNotRun(c: CitationView): boolean {
  * so a citation with no badge will not get one ("Not finished").
  */
 export function resultStatus(c: CitationView, settled: boolean): ResultStatus {
-  if (c.badge === undefined) return settled ? { kind: "unfinished", word: UNFINISHED_WORD } : { kind: "pending", word: PENDING_WORD };
-  if (isVerifiedButTreatmentNotRun(c)) return { kind: "verified", word: statusWord("verified", []), note: PARTLY_VERIFIED_NOTE };
+  if (c.badge === undefined)
+    return settled
+      ? { kind: "unfinished", word: UNFINISHED_WORD }
+      : { kind: "pending", word: PENDING_WORD };
+  if (isVerifiedButTreatmentNotRun(c))
+    return { kind: "verified", word: statusWord("verified", []), note: PARTLY_VERIFIED_NOTE };
   const word = citationStatusWord(c)!;
   return { kind: KIND_OF_WORD[word], word };
 }
@@ -108,7 +112,13 @@ export function attentionCitations(view: RunView): CitationView[] {
 }
 
 /** The result strip's order: problems first, most serious first, then Unchecked, then Verified. */
-export const STRIP_ORDER: readonly StatusKind[] = ["not_found", "mismatch", "review", "unchecked", "verified"];
+export const STRIP_ORDER: readonly StatusKind[] = [
+  "not_found",
+  "mismatch",
+  "review",
+  "unchecked",
+  "verified",
+];
 
 export interface ResultStrip {
   total: number;
@@ -125,15 +135,26 @@ export function resultStrip(view: RunView, phase: RunPhase): ResultStrip {
   const over = phase === "done" || phase === "incomplete";
   const kinds = view.citations.map((c) => resultStatus(c, over).kind);
   const total = kinds.length;
-  const items = STRIP_ORDER.map((kind) => ({ kind, count: kinds.filter((k) => k === kind).length })).filter((i) => i.count > 0);
+  const items = STRIP_ORDER.map((kind) => ({
+    kind,
+    count: kinds.filter((k) => k === kind).length,
+  })).filter((i) => i.count > 0);
   const waiting = kinds.filter((k) => k === "pending" || k === "unfinished").length;
-  const pending = waiting > 0 ? { count: waiting, word: over ? ("not finished" as const) : ("checking" as const) } : null;
-  const parts = [...items.map((i) => `${i.count} ${STATUS_LABEL[i.kind]}`), ...(pending ? [`${pending.count} ${pending.word}`] : [])];
+  const pending =
+    waiting > 0
+      ? { count: waiting, word: over ? ("not finished" as const) : ("checking" as const) }
+      : null;
+  const parts = [
+    ...items.map((i) => `${i.count} ${STATUS_LABEL[i.kind]}`),
+    ...(pending ? [`${pending.count} ${pending.word}`] : []),
+  ];
   const head = `${total} ${plural(total, "citation", "citations")}`;
   return { total, items, pending, text: parts.length ? `${head}: ${parts.join(", ")}` : head };
 }
 
-const STATUS_LABEL = Object.fromEntries(Object.entries(KIND_OF_WORD).map(([word, kind]) => [kind, word])) as Record<StatusKind, StatusWord>;
+const STATUS_LABEL = Object.fromEntries(
+  Object.entries(KIND_OF_WORD).map(([word, kind]) => [kind, word]),
+) as Record<StatusKind, StatusWord>;
 
 /** How many problems the answer card lists before "More". */
 export const ATTENTION_SHOWN = 3;
@@ -196,7 +217,12 @@ export function misquoteDiff(c: CitationView): DiffPart[] | null {
 function formatDay(iso: string): string | null {
   const date = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 /**
@@ -212,7 +238,12 @@ export function treatmentProvenance(c: CitationView): { date: string; source: st
   const date = asOf ? formatDay(asOf) : null;
   if (!date) return null;
   const loc = /list of overruled decisions|Library of Congress/i.test(t.reason);
-  return { date, source: loc ? "Library of Congress table of overruled decisions, CourtListener" : "CourtListener" };
+  return {
+    date,
+    source: loc
+      ? "Library of Congress table of overruled decisions, CourtListener"
+      : "CourtListener",
+  };
 }
 
 /**
@@ -234,7 +265,10 @@ export type DocumentSegment = { text: string } | { text: string; citation: Citat
  * The document's text cut into plain runs and citations, each citation at the first place its text
  * appears after the previous one. Citations whose text isn't found are returned in `unplaced`.
  */
-export function locateCitations(text: string, citations: readonly CitationView[]): { segments: DocumentSegment[]; unplaced: CitationView[] } {
+export function locateCitations(
+  text: string,
+  citations: readonly CitationView[],
+): { segments: DocumentSegment[]; unplaced: CitationView[] } {
   const found: { start: number; end: number; citation: CitationView }[] = [];
   const unplaced: CitationView[] = [];
   let cursor = 0;
@@ -244,7 +278,8 @@ export function locateCitations(text: string, citations: readonly CitationView[]
     // Out of order in the text: look again from the start, without overlapping one already placed.
     if (at < 0 && raw) {
       at = text.indexOf(raw);
-      while (at >= 0 && found.some((f) => at < f.end && at + raw.length > f.start)) at = text.indexOf(raw, at + 1);
+      while (at >= 0 && found.some((f) => at < f.end && at + raw.length > f.start))
+        at = text.indexOf(raw, at + 1);
     }
     if (at < 0) {
       unplaced.push(c);
@@ -281,7 +316,8 @@ export function sentLine({
 }): string {
   if (!pasted) return `${name} · ${mode}`;
   const words = text ? text.trim().split(/\s+/).filter(Boolean).length : null;
-  const amount = words !== null ? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}` : size;
+  const amount =
+    words !== null ? `${words.toLocaleString("en-US")} ${words === 1 ? "word" : "words"}` : size;
   // A check reopened at its address has neither its text nor its size: the part is left out.
   return [name, amount, mode].filter(Boolean).join(" · ");
 }

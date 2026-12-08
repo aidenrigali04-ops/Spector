@@ -1,8 +1,8 @@
 "use client";
 
 import type { MatterAccess } from "@spector/db";
-import { setAccessAction } from "@/app/(classic)/matters/actions";
-import { Button } from "@/components/ui-classic/button";
+import { setAccessAction } from "@/app/(paper)/(app)/matters/firm-actions";
+import { Button } from "@/components/ui";
 import { AccessOptions } from "./access-options";
 import { FieldError } from "./form-bits";
 import { useGuardedForm } from "./guarded-form";
@@ -19,7 +19,13 @@ export function AccessForm({ matterId, access }: { matterId: string; access: Mat
       <AccessOptions key={access} value={access} />
       {state?.error ? <FieldError id="access-error">{state.error}</FieldError> : null}
       <div>
-        <Button type="submit" variant="outline" size="lg" className="px-4 text-small" disabled={pending}>
+        <Button
+          type="submit"
+          variant="secondary"
+          size="lg"
+          className="px-4 text-sm"
+          disabled={pending}
+        >
           Save access
         </Button>
       </div>

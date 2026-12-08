@@ -3,17 +3,21 @@
 import { DeleteCheck } from "@/components/history/delete-check";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { NewCheckLink } from "@/components/shell/page-frame";
-import { Card } from "@/components/ui-classic/card";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Card, FOCUS_RING, Button, Skeleton } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { Button } from "@/components/ui-classic/button";
-import { Skeleton } from "@/components/ui-classic/skeleton";
 import { countsLine, type CheckRecord } from "@/lib/check-record";
 import { filedToLine } from "@/lib/check-filing";
 import { fetchChecks, LOAD_FAILED_COPY } from "@/lib/use-recent-checks";
 import { CHECKS_OFF_COPY } from "@/lib/check-session";
 import { CHECK_STATE_WORDS, MODE_LABELS, type CheckState } from "@spector/core";
-import { CircleCheck, CircleDashed, CircleStop, LoaderCircle, RotateCcw, type LucideIcon } from "lucide-react";
+import {
+  CircleCheck,
+  CircleDashed,
+  CircleStop,
+  LoaderCircle,
+  RotateCcw,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type Ref } from "react";
 
@@ -36,7 +40,13 @@ const STATE_ICONS: Record<CheckState, LucideIcon> = {
 export function historyTime(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
+  return date.toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 /** What a row says about its citations: "In progress" while running, else the counts (may be empty). */
@@ -45,7 +55,8 @@ function rowCounts(check: CheckRecord): string {
   return check.counts ? countsLine(check.counts, check.state) : "";
 }
 
-const newestFirst = (a: CheckRecord, b: CheckRecord) => Date.parse(b.startedAt) - Date.parse(a.startedAt);
+const newestFirst = (a: CheckRecord, b: CheckRecord) =>
+  Date.parse(b.startedAt) - Date.parse(a.startedAt);
 
 /**
  * The checks this computer's store keeps, newest first: one list, each row a link to the check. Rows
@@ -80,7 +91,12 @@ export function HistoryList({
     const pending = focusAfter.current;
     if (!pending) return;
     focusAfter.current = null;
-    const row = pending.id === null ? null : [...(list.current?.querySelectorAll<HTMLElement>("a[href]") ?? [])].find((a) => a.getAttribute("href") === `/checks/${encodeURIComponent(pending.id!)}`);
+    const row =
+      pending.id === null
+        ? null
+        : [...(list.current?.querySelectorAll<HTMLElement>("a[href]") ?? [])].find(
+            (a) => a.getAttribute("href") === `/checks/${encodeURIComponent(pending.id!)}`,
+          );
     (row ?? empty.current)?.focus();
   }, [checks]);
   function deleted(id: string) {
@@ -92,25 +108,25 @@ export function HistoryList({
   return (
     <PageBody>
       {!checksOn ? (
-        <p className="text-body">{CHECKS_OFF_COPY}</p>
+        <p className="text-base">{CHECKS_OFF_COPY}</p>
       ) : !ready ? (
         <div aria-busy="true" className="flex flex-col gap-3">
-          <p className="text-small text-muted-foreground">Loading checks</p>
+          <p className="text-sm text-muted">Loading checks</p>
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-14 w-full" />
         </div>
       ) : failed ? (
         <div role="alert" className="flex flex-col items-start gap-4">
-          <p className="text-body">{LOAD_FAILED_COPY}</p>
-          <Button variant="outline" size="lg" className="px-4 text-small" onClick={onRetry}>
+          <p className="text-base">{LOAD_FAILED_COPY}</p>
+          <Button variant="secondary" size="lg" className="px-4 text-sm" onClick={onRetry}>
             <RotateCcw aria-hidden />
             Try again
           </Button>
         </div>
       ) : checks.length === 0 ? (
         <div ref={empty} tabIndex={-1} className="flex flex-col items-start gap-4 outline-none">
-          <p className="text-body">Checks you run appear here.</p>
+          <p className="text-base">Checks you run appear here.</p>
           <NewCheckLink />
         </div>
       ) : (
@@ -151,18 +167,20 @@ export function CheckRows({
           const Icon = STATE_ICONS[check.state];
           const counts = rowCounts(check);
           return (
-            <li key={check.id} className="flex items-stretch border-b border-border last:border-b-0">
+            <li key={check.id} className="flex items-stretch border-b border-line last:border-b-0">
               <Link
                 href={`/checks/${encodeURIComponent(check.id)}`}
                 className={cn(
-                  "flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-4 py-3 transition-colors hover:bg-accent sm:px-6",
+                  "flex min-h-11 min-w-0 flex-1 flex-col gap-1 px-4 py-3 transition-colors hover:bg-surface sm:px-6",
                   FOCUS_RING,
                   "focus-visible:outline-offset-[-2px]",
                 )}
               >
-                <span className="min-w-0 text-small font-medium break-words">{check.documentName}</span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 text-foreground">
+                <span className="min-w-0 text-sm font-medium break-words">
+                  {check.documentName}
+                </span>
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1 text-ink">
                     <Icon aria-hidden className="size-3.5 shrink-0" />
                     {CHECK_STATE_WORDS[check.state]}
                   </span>
@@ -178,7 +196,9 @@ export function CheckRows({
                   ) : null}
                 </span>
                 {showMatter && check.matter ? (
-                  <span className="min-w-0 text-caption break-words text-muted-foreground">{filedToLine(check.matter.name)}</span>
+                  <span className="min-w-0 text-xs break-words text-muted">
+                    {filedToLine(check.matter.name)}
+                  </span>
                 ) : null}
               </Link>
               {/* A running check must be stopped first, and only the person who ran a check may delete it: the server would refuse either. */}
@@ -196,14 +216,30 @@ export function CheckRows({
 }
 
 /** The History screen's body: the latest checks from `GET /api/checks?limit=50`, or why they couldn't load. */
-export function HistoryScreen({ checksOn, retentionDays }: { checksOn: boolean; retentionDays?: number }) {
-  const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean; failed: boolean }>({ checks: [], ready: false, failed: false });
+export function HistoryScreen({
+  checksOn,
+  retentionDays,
+}: {
+  checksOn: boolean;
+  retentionDays?: number;
+}) {
+  const [state, setState] = useState<{ checks: CheckRecord[]; ready: boolean; failed: boolean }>({
+    checks: [],
+    ready: false,
+    failed: false,
+  });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!checksOn) return;
     const controller = new AbortController();
     fetchChecks(HISTORY_LIMIT, controller.signal)
-      .then((checks) => setState(checks ? { checks, ready: true, failed: false } : { checks: [], ready: true, failed: true }))
+      .then((checks) =>
+        setState(
+          checks
+            ? { checks, ready: true, failed: false }
+            : { checks: [], ready: true, failed: true },
+        ),
+      )
       .catch(() => {
         if (!controller.signal.aborted) setState({ checks: [], ready: true, failed: true });
       });
@@ -213,7 +249,8 @@ export function HistoryScreen({ checksOn, retentionDays }: { checksOn: boolean; 
     setState({ checks: [], ready: false, failed: false });
     setAttempt((n) => n + 1);
   };
-  const remove = (id: string) => setState((s) => ({ ...s, checks: s.checks.filter((c) => c.id !== id) }));
+  const remove = (id: string) =>
+    setState((s) => ({ ...s, checks: s.checks.filter((c) => c.id !== id) }));
   return (
     <HistoryList
       checks={state.checks}

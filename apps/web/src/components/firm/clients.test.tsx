@@ -37,9 +37,27 @@ vi.mock("next/navigation", () => ({
 }));
 
 const firm = { firmId: SEED.firmId, firmName: "Marrow & Lisle LLP" };
-const DANA: MemberRow = { userId: SEED.people.dana, name: "Dana Okafor", email: "dana@example.com", role: "owner", ...firm };
-const SAM: MemberRow = { userId: SEED.people.sam, name: "Sam Reyes", email: "sam@example.com", role: "attorney", ...firm };
-const PRIYA: MemberRow = { userId: SEED.people.priya, name: "Priya Natarajan", email: "priya@example.com", role: "paralegal", ...firm };
+const DANA: MemberRow = {
+  userId: SEED.people.dana,
+  name: "Dana Okafor",
+  email: "dana@example.com",
+  role: "owner",
+  ...firm,
+};
+const SAM: MemberRow = {
+  userId: SEED.people.sam,
+  name: "Sam Reyes",
+  email: "sam@example.com",
+  role: "attorney",
+  ...firm,
+};
+const PRIYA: MemberRow = {
+  userId: SEED.people.priya,
+  name: "Priya Natarajan",
+  email: "priya@example.com",
+  role: "paralegal",
+  ...firm,
+};
 let me: MemberRow = DANA;
 vi.mock("@/lib/member", () => ({
   foundationOn: () => true,
@@ -59,8 +77,15 @@ beforeAll(async () => {
 const { AccessLabel } = await import("./access-label");
 const { ClientList } = await import("./client-list");
 const { ClientForm } = await import("./client-form");
-const { ClientsScreen, ClientScreen, NewClientScreen, ClientsLoading, ClientLoading, ClientNotFound } = await import("./client-screens");
-const { createClientAction } = await import("@/app/(classic)/clients/actions");
+const {
+  ClientsScreen,
+  ClientScreen,
+  NewClientScreen,
+  ClientsLoading,
+  ClientLoading,
+  ClientNotFound,
+} = await import("./client-screens");
+const { createClientAction } = await import("@/app/(paper)/(app)/clients/firm-actions");
 
 beforeEach(() => {
   me = DANA;
@@ -89,8 +114,18 @@ describe("AccessLabel", () => {
 
 describe("ClientList", () => {
   const clients = [
-    { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc.", kind: "organization" as const, matterCount: 2 },
-    { id: SEED.clients.ridgeway, name: "Ridgeway Holdings LLC", kind: "person" as const, matterCount: 1 },
+    {
+      id: SEED.clients.bellhaven,
+      name: "Bellhaven Marine Supply Inc.",
+      kind: "organization" as const,
+      matterCount: 2,
+    },
+    {
+      id: SEED.clients.ridgeway,
+      name: "Ridgeway Holdings LLC",
+      kind: "person" as const,
+      matterCount: 1,
+    },
   ];
 
   it("renders one list with a linked row per client: name, type and matter count", () => {
@@ -111,7 +146,7 @@ describe("ClientList", () => {
     const html = renderToString(<ClientList clients={clients} canCreate />);
     const tiles = html.match(/<span aria-hidden="true" data-row-icon=""[^>]*>/g) ?? [];
     expect(tiles).toHaveLength(2);
-    for (const t of tiles) expect(t).toContain("bg-muted");
+    for (const t of tiles) expect(t).toContain("bg-surface");
     expect(html).toMatch(/lucide-building-?2/);
     expect(html).toContain("lucide-user");
   });
@@ -178,11 +213,18 @@ describe("New client", () => {
   });
 
   it("asks for a name when it is blank", async () => {
-    expect(await createClientAction(undefined, form({ name: "   ", kind: "organization" }))).toEqual({ error: "Enter a name.", field: "name" });
+    expect(
+      await createClientAction(undefined, form({ name: "   ", kind: "organization" })),
+    ).toEqual({ error: "Enter a name.", field: "name" });
   });
 
   it("refuses a name already taken, whatever its case", async () => {
-    expect(await createClientAction(undefined, form({ name: "bellhaven marine supply inc.", kind: "organization" }))).toEqual({
+    expect(
+      await createClientAction(
+        undefined,
+        form({ name: "bellhaven marine supply inc.", kind: "organization" }),
+      ),
+    ).toEqual({
       error: "A client with this name already exists.",
       field: "name",
     });
@@ -190,14 +232,16 @@ describe("New client", () => {
 
   it("creates the client as the member and goes to its page", async () => {
     me = SAM;
-    await expect(createClientAction(undefined, form({ name: "Harbor Light Co-op", kind: "organization" }))).rejects.toThrow(
-      /^redirect:\/clients\/[0-9a-f-]{36}$/,
-    );
+    await expect(
+      createClientAction(undefined, form({ name: "Harbor Light Co-op", kind: "organization" })),
+    ).rejects.toThrow(/^redirect:\/clients\/[0-9a-f-]{36}$/);
   });
 
   it("refuses a paralegal, whatever the form says", async () => {
     me = PRIYA;
-    await expect(createClientAction(undefined, form({ name: "Someone New", kind: "person" }))).rejects.toThrow("not-found");
+    await expect(
+      createClientAction(undefined, form({ name: "Someone New", kind: "person" })),
+    ).rejects.toThrow("not-found");
   });
 });
 
@@ -224,7 +268,10 @@ describe("Client page", () => {
 
   it("says when a client has no matters yet", async () => {
     me = SAM;
-    const result = await createClientAction(undefined, form({ name: "Quiet Pines Trust", kind: "organization" })).catch((e: Error) => e.message);
+    const result = await createClientAction(
+      undefined,
+      form({ name: "Quiet Pines Trust", kind: "organization" }),
+    ).catch((e: Error) => e.message);
     const id = String(result).replace("redirect:/clients/", "");
     const html = renderToString(await ClientScreen({ id }));
     expect(html).toContain("No matters yet.");
@@ -233,7 +280,9 @@ describe("Client page", () => {
   it("a walled client is not found, exactly like a missing one or a bad id", async () => {
     me = PRIYA;
     await expect(ClientScreen({ id: SEED.clients.ridgeway })).rejects.toThrow("not-found");
-    await expect(ClientScreen({ id: "5eed0000-0000-4000-8000-0000000c11ff" })).rejects.toThrow("not-found");
+    await expect(ClientScreen({ id: "5eed0000-0000-4000-8000-0000000c11ff" })).rejects.toThrow(
+      "not-found",
+    );
     await expect(ClientScreen({ id: "not-a-uuid" })).rejects.toThrow("not-found");
   });
 
@@ -269,13 +318,17 @@ describe("a failed read", () => {
     expect(html).not.toContain("Bellhaven");
     me = PRIYA;
     const walled = renderToString(await ClientScreen({ id: SEED.clients.ridgeway }));
-    const missing = renderToString(await ClientScreen({ id: "5eed0000-0000-4000-8000-0000000c11ff" }));
+    const missing = renderToString(
+      await ClientScreen({ id: "5eed0000-0000-4000-8000-0000000c11ff" }),
+    );
     expect(walled).toBe(missing);
   });
 
   it("a failed matters read on a client page is the same error state", async () => {
     failing.add("listMatters");
-    expect(renderToString(await ClientScreen({ id: SEED.clients.bellhaven }))).toContain("Couldn&#x27;t load this client.");
+    expect(renderToString(await ClientScreen({ id: SEED.clients.bellhaven }))).toContain(
+      "Couldn&#x27;t load this client.",
+    );
   });
 
   it("with the database working, a walled client is still plain not-found", async () => {

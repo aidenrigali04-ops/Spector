@@ -1,7 +1,7 @@
 "use client";
 
 import { MODULE_SCREENS } from "@/components/modules";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import { SquarePen } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -12,7 +12,15 @@ import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 
 /** The frame for a page without a preview: the sidebar, the header with `title`, and the page. */
-export function PageFrame({ title, nav = NO_FEATURES, children }: { title: string; nav?: NavFeatures; children: ReactNode }) {
+export function PageFrame({
+  title,
+  nav = NO_FEATURES,
+  children,
+}: {
+  title: string;
+  nav?: NavFeatures;
+  children: ReactNode;
+}) {
   const preview = usePreviewState();
   return (
     <AppFrame preview={preview} title={title} nav={nav}>
@@ -22,15 +30,29 @@ export function PageFrame({ title, nav = NO_FEATURES, children }: { title: strin
 }
 
 /** A placement's page: its shown screen when one exists, else the "Not built yet." placeholder. */
-export function ModuleFrame({ slug, title, line, nav }: { slug: string; title: string; line: string; nav: NavFeatures }) {
+export function ModuleFrame({
+  slug,
+  title,
+  line,
+  nav,
+}: {
+  slug: string;
+  title: string;
+  line: string;
+  nav: NavFeatures;
+}) {
   const Screen = MODULE_SCREENS[slug];
-  return <PageFrame title={title} nav={nav}>{Screen ? <Screen /> : <ModulePlaceholder line={line} />}</PageFrame>;
+  return (
+    <PageFrame title={title} nav={nav}>
+      {Screen ? <Screen /> : <ModulePlaceholder line={line} />}
+    </PageFrame>
+  );
 }
 
 /** The "New check" link a message screen offers. */
 export function NewCheckLink() {
   return (
-    <Button asChild variant="outline" size="lg" className="px-4 text-small">
+    <Button asChild variant="secondary" size="lg" className="px-4 text-sm">
       <Link href="/">
         <SquarePen aria-hidden />
         New check
@@ -64,13 +86,13 @@ export function MessageScreen({
     <PageFrame title={title} nav={nav}>
       <PageBody className="items-start">
         <div className="flex flex-col gap-1">
-          <p className="text-body">{line}</p>
-          {reference ? <p className="text-small text-muted-foreground">Reference: {reference}</p> : null}
+          <p className="text-base">{line}</p>
+          {reference ? <p className="text-sm text-muted">Reference: {reference}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {actions}
           {showHistory ? (
-            <Button asChild variant="outline" size="lg" className="px-4 text-small">
+            <Button asChild variant="secondary" size="lg" className="px-4 text-sm">
               <Link href="/checks">History</Link>
             </Button>
           ) : null}

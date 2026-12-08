@@ -12,7 +12,10 @@ import { SettingsForm } from "@/components/settings/settings-form";
 import type { CheckRecord } from "@/lib/check-record";
 import { MODULE_LINES, ModulePlaceholder } from "./module-placeholder";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/", useRouter: () => ({ push: () => {} }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useRouter: () => ({ push: () => {} }),
+}));
 
 const check: CheckRecord = {
   id: "a",
@@ -22,16 +25,37 @@ const check: CheckRecord = {
   state: "finished",
   startedAt: "2026-12-06T14:14:00.000Z",
   finishedAt: "2026-12-06T14:15:00.000Z",
-  counts: { Verified: 1, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 },
+  counts: {
+    Verified: 1,
+    "Needs review": 0,
+    "Not found": 0,
+    Mismatch: 0,
+    Unchecked: 0,
+    "Not finished": 0,
+  },
   summary: "1 citation: 1 verified",
 } as CheckRecord;
 
-const client = { id: "c1", name: "Bellhaven Marine Supply Inc.", kind: "organization" as const, matterCount: 1 };
-const matter = { id: "m1", name: "Bellhaven contract dispute", clientId: "c1", clientName: client.name, access: "open" as const, teamSize: 2 };
+const client = {
+  id: "c1",
+  name: "Bellhaven Marine Supply Inc.",
+  kind: "organization" as const,
+  matterCount: 1,
+};
+const matter = {
+  id: "m1",
+  name: "Bellhaven contract dispute",
+  clientId: "c1",
+  clientName: client.name,
+  access: "open" as const,
+  teamSize: 2,
+};
 
 /** Every inner page's body, as the frame shows it under its header. */
 const PAGES: [string, ReactElement][] = [
-  ...Object.entries(MODULE_SCREENS).map(([slug, Screen]) => [slug, createElement(Screen)] as [string, ReactElement]),
+  ...Object.entries(MODULE_SCREENS).map(
+    ([slug, Screen]) => [slug, createElement(Screen)] as [string, ReactElement],
+  ),
   ["history", <HistoryList key="h" checks={[check]} checksOn />],
   ["history, empty", <HistoryList key="e" checks={[]} checksOn />],
   ["clients", <ClientList key="cl" clients={[client]} canCreate />],
@@ -41,8 +65,22 @@ const PAGES: [string, ReactElement][] = [
   ["matters, empty", <MatterList key="me" matters={[]} canCreate={false} />],
   ["a firm page that couldn't load", <FirmLoadError key="fe" line="Couldn't load matters." />],
   ["settings", <SettingsForm key="s" />],
-  ["coverage", <CoverageBody key="c" max={150} cap={50} days={30} fixture={false} history membersKept={false} />],
-  ["coverage, fixture mode", <CoverageBody key="cf" max={150} cap={50} days={30} fixture history membersKept={false} />],
+  [
+    "coverage",
+    <CoverageBody
+      key="c"
+      max={150}
+      cap={50}
+      days={30}
+      fixture={false}
+      history
+      membersKept={false}
+    />,
+  ],
+  [
+    "coverage, fixture mode",
+    <CoverageBody key="cf" max={150} cap={50} days={30} fixture history membersKept={false} />,
+  ],
 ];
 
 function render(ui: ReactElement): HTMLElement {
@@ -72,7 +110,9 @@ describe("inner pages share one container and one header pattern", () => {
 
   it("gives placeholders an empty state with no button", () => {
     const root = render(<ModulePlaceholder line={MODULE_LINES["/documents"]!} />);
-    expect(root.querySelector("[data-module-placeholder]")?.textContent).toContain("Not built yet.");
+    expect(root.querySelector("[data-module-placeholder]")?.textContent).toContain(
+      "Not built yet.",
+    );
     expect(root.querySelectorAll("a, button")).toHaveLength(0);
   });
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
+import { Slot } from "radix-ui";
 import { Tip } from "./tip";
 
 /**
@@ -29,6 +30,8 @@ const SIZE = {
   sm: "h-7 gap-1.5 px-2.5 text-sm [&_svg]:size-3.5",
   md: "h-8 gap-2 px-3 text-sm [&_svg]:size-3.5",
   lg: "h-10 gap-2 px-4 text-base [&_svg]:size-4",
+  /** Square, for an icon alone: give it an aria-label (or use IconButton, which adds the tooltip). */
+  icon: "size-8 [&_svg]:size-4",
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANT;
@@ -42,22 +45,32 @@ export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSi
   );
 }
 
-type ButtonProps = React.ComponentProps<"button"> & {
+export type ButtonProps = React.ComponentProps<"button"> & {
   variant?: ButtonVariant;
   size?: ButtonSize;
   /** Shows a spinner in place of the label, keeps the button's width, and blocks a second press. */
   loading?: boolean;
+  /** Renders the single child (a Next.js Link, say) with the button's look instead of a <button>. */
+  asChild?: boolean;
 };
 
 export function Button({
   variant = "secondary",
   size = "md",
   loading = false,
+  asChild = false,
   className,
   type = "button",
   children,
   ...props
 }: ButtonProps) {
+  if (asChild) {
+    return (
+      <Slot.Root className={clsx(buttonClass(variant, size), className)} {...props}>
+        {children}
+      </Slot.Root>
+    );
+  }
   return (
     <button
       type={type}
@@ -101,7 +114,11 @@ type IconButtonProps = React.ComponentProps<"button"> & {
   variant?: "ghost" | "secondary";
 };
 
-const ICON_SIZE = { xs: "size-6 [&_svg]:size-3.5", sm: "size-7 [&_svg]:size-4", md: "size-8 [&_svg]:size-4" } as const;
+const ICON_SIZE = {
+  xs: "size-6 [&_svg]:size-3.5",
+  sm: "size-7 [&_svg]:size-4",
+  md: "size-8 [&_svg]:size-4",
+} as const;
 
 /** An icon-only button. */
 export function IconButton({

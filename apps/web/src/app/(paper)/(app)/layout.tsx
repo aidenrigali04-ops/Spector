@@ -1,6 +1,4 @@
-import { Shell } from "@/components/shell/shell";
-import { ViewerProvider } from "@/components/viewer";
-import { getViewer } from "@/server/viewer";
+import { AppShell } from "@/components/shell/app-shell";
 
 /**
  * Entering the signed-in area from outside it, from sign-in say, may wait for the session: the
@@ -9,13 +7,10 @@ import { getViewer } from "@/server/viewer";
 export const instant = false;
 
 /**
- * Every signed-in page shares the frame: rail, top bar and preview. The signed-in person loads
- * alongside the page rather than ahead of it; the parts that show them wait in their own boundaries.
+ * Every page shares the frame: rail, top bar and preview. The signed-in person (or none, for a visitor on an
+ * open page) loads alongside the page rather than ahead of it; the parts that show them wait in their own
+ * boundaries.
  */
 export default function AppLayout({ children }: LayoutProps<"/">) {
-  return (
-    <ViewerProvider viewer={getViewer()}>
-      <Shell>{children}</Shell>
-    </ViewerProvider>
-  );
+  return <AppShell>{children}</AppShell>;
 }

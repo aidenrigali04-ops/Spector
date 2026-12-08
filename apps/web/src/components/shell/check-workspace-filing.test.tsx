@@ -7,10 +7,25 @@ import { cite, runEvents } from "@/components/results/test-run";
 import type { CheckRecord } from "@/lib/check-record";
 import { reduceRun } from "@spector/core";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/checks/run_1" }));
-vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock("./chat-column", () => ({ ChatColumn: ({ children, composer }: { children: ReactNode; composer: ReactNode }) => <>{composer}{children}</> }));
-const composerProps = vi.hoisted(() => ({ running: undefined as boolean | undefined, canStop: undefined as boolean | undefined }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {} }),
+  usePathname: () => "/checks/run_1",
+}));
+vi.mock("./app-frame", () => ({
+  AppFrame: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("./chat-column", () => ({
+  ChatColumn: ({ children, composer }: { children: ReactNode; composer: ReactNode }) => (
+    <>
+      {composer}
+      {children}
+    </>
+  ),
+}));
+const composerProps = vi.hoisted(() => ({
+  running: undefined as boolean | undefined,
+  canStop: undefined as boolean | undefined,
+}));
 vi.mock("@/components/composer/composer", () => ({
   Composer: (p: { running: boolean; canStop?: boolean }) => {
     composerProps.running = p.running;
@@ -20,10 +35,16 @@ vi.mock("@/components/composer/composer", () => ({
 }));
 vi.mock("@/components/results/answer-card", () => ({ AnswerCard: () => <p>answer</p> }));
 vi.mock("@/components/results/sent-line", () => ({ SentLine: () => null }));
-vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ ok: false, message: "" }) }));
-vi.mock("@/app/(classic)/checks/actions", () => ({ fileCheckAction: vi.fn(), filingTargets: vi.fn(async () => []) }));
+vi.mock("@/lib/use-chat", () => ({
+  handOff: () => {},
+  startChat: async () => ({ ok: false, message: "" }),
+}));
+vi.mock("@/app/(paper)/(app)/checks/actions", () => ({
+  fileCheckAction: vi.fn(),
+  filingTargets: vi.fn(async () => []),
+}));
 const member = vi.hoisted(() => ({ current: null as null | { name: string } }));
-vi.mock("./member-block", () => ({ useMember: () => member.current }));
+vi.mock("./member", () => ({ useMember: () => member.current }));
 const phase = vi.hoisted(() => ({ current: "done" as "done" | "checking", startedHere: false }));
 const events = runEvents([cite("a", "verified")]);
 vi.mock("@/lib/use-check-session", () => ({
@@ -72,7 +93,8 @@ const record = (extra: Partial<CheckRecord>): CheckRecord => ({
   summary: null,
   ...extra,
 });
-const text = (t: string) => [...document.querySelectorAll("button, a")].find((b) => b.textContent?.trim() === t);
+const text = (t: string) =>
+  [...document.querySelectorAll("button, a")].find((b) => b.textContent?.trim() === t);
 
 function mount(initial?: CheckRecord) {
   const host = document.createElement("div");

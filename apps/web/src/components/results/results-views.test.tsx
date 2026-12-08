@@ -89,16 +89,25 @@ function Results({
     <AnswerCard
       view={view}
       events={LOGS.get(view) ?? []}
-      phase={view.status === "done" ? "done" : view.status === "failed" ? "incomplete" : live ? "checking" : "reconnecting"}
+      phase={
+        view.status === "done"
+          ? "done"
+          : view.status === "failed"
+            ? "incomplete"
+            : live
+              ? "checking"
+              : "reconnecting"
+      }
     />
   );
   return (
     <AppFrame
       preview={state}
       title="Pasted text"
-      sidebar={{ recent: [], onNewCheck: () => {} }}
       previewContent={{
-        document: <DocumentView text={text} pasted={pasted} view={view} settled={settled} live={live} />,
+        document: (
+          <DocumentView text={text} pasted={pasted} view={view} settled={settled} live={live} />
+        ),
         sources: <SourceView view={view} settled={settled} live={live} />,
       }}
     >
@@ -129,7 +138,9 @@ const press = (el: HTMLElement) =>
 describe("sent line", () => {
   it("shows a question as a quiet bubble with no icon, at most 80% of the column", () => {
     mount(<SentLine question text="Is the clause enforceable?" />);
-    const bubble = [...document.querySelectorAll("p")].find((p) => p.textContent?.includes("Is the clause enforceable?"))!;
+    const bubble = [...document.querySelectorAll("p")].find((p) =>
+      p.textContent?.includes("Is the clause enforceable?"),
+    )!;
     expect(bubble.querySelector("svg")).toBeNull();
     expect(bubble.className).toContain("max-w-[80%]");
   });
@@ -146,12 +157,14 @@ describe("answer card", () => {
     const more = byText("More")!;
     expect(more.getAttribute("aria-expanded")).toBe("false");
     press(more);
-    expect(document.querySelector('[data-testid="attention"]')!.querySelectorAll("li")).toHaveLength(4);
+    expect(
+      document.querySelector('[data-testid="attention"]')!.querySelectorAll("li"),
+    ).toHaveLength(4);
   });
 
   it("has exactly one primary action, Open the report", () => {
     mount(<Results view={viewOf(MIX)} />);
-    const primaries = document.querySelectorAll("#content .bg-primary");
+    const primaries = document.querySelectorAll("[data-frame-content] .bg-cta");
     expect(primaries).toHaveLength(1);
     expect(primaries[0]!.textContent).toBe("Open the report");
   });
@@ -165,19 +178,29 @@ describe("answer card", () => {
 
   it("carries the citator statement on every finished run, finished or stopped", () => {
     mount(<Results view={viewOf(MIX)} />);
-    expect(document.querySelector("#content")!.textContent).toContain(NOT_A_CITATOR);
+    expect(document.querySelector("[data-frame-content]")!.textContent).toContain(NOT_A_CITATOR);
     act(() => root!.unmount());
     document.body.innerHTML = "";
-    mount(<Results view={viewOf([cite("a", "verified"), cite("b", "pending")], { failed: true })} />);
-    expect(document.querySelector("#content")!.textContent).toContain(NOT_A_CITATOR);
-    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toContain("Not finished");
+    mount(
+      <Results view={viewOf([cite("a", "verified"), cite("b", "pending")], { failed: true })} />,
+    );
+    expect(document.querySelector("[data-frame-content]")!.textContent).toContain(NOT_A_CITATOR);
+    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toContain(
+      "Not finished",
+    );
   });
 
   it("shows progress while running, and no report button yet", () => {
-    mount(<Results view={viewOf([cite("a", "verified"), cite("b", "pending")], { running: true })} />);
-    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe("Checking citations");
+    mount(
+      <Results view={viewOf([cite("a", "verified"), cite("b", "pending")], { running: true })} />,
+    );
+    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe(
+      "Checking citations",
+    );
     expect(byText("Open the report")).toBeUndefined();
-    expect(document.querySelector("#content")!.textContent).not.toContain(NOT_A_CITATOR);
+    expect(document.querySelector("[data-frame-content]")!.textContent).not.toContain(
+      NOT_A_CITATOR,
+    );
   });
 
   it("opens a problem's citation in the Sources tab", () => {
@@ -197,7 +220,8 @@ describe("answer card", () => {
 });
 
 describe("document view", () => {
-  const TEXT = "We rely on Case A v. Other, 197 U.S. 1 (1990) and Case C v. Other, 199 U.S. 1 (1990) here.";
+  const TEXT =
+    "We rely on Case A v. Other, 197 U.S. 1 (1990) and Case C v. Other, 199 U.S. 1 (1990) here.";
 
   function openDocument() {
     act(() => preview.show("document", { user: true }));
@@ -211,7 +235,9 @@ describe("document view", () => {
     expect(chips[0]!.getAttribute("aria-label")).toContain("Verified");
     expect(chips[1]!.getAttribute("aria-label")).toContain("Mismatch");
     // The text around the chips is the person's own text.
-    expect(document.querySelector('[data-testid="document-text"]')!.textContent).toContain("We rely on");
+    expect(document.querySelector('[data-testid="document-text"]')!.textContent).toContain(
+      "We rely on",
+    );
   });
 
   it("activating a chip selects the Sources tab and moves focus to that citation's heading", () => {
@@ -220,7 +246,9 @@ describe("document view", () => {
     const chip = document.querySelectorAll<HTMLButtonElement>("[data-citation-chip]")[1]!;
     press(chip);
     expect(preview.tab).toBe("sources");
-    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Sources");
+    expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
+      "Sources",
+    );
     const focused = document.activeElement as HTMLElement;
     expect(focused.tagName).toBe("H3");
     expect(focused.textContent).toContain("Case C v. Other");
@@ -241,7 +269,9 @@ describe("document view", () => {
   });
 
   it("says plainly when the text isn't kept, and still lists the citations as chips", () => {
-    mount(<Results view={viewOf([cite("a", "verified"), cite("c", "mismatch")])} text={null} pasted />);
+    mount(
+      <Results view={viewOf([cite("a", "verified"), cite("c", "mismatch")])} text={null} pasted />,
+    );
     openDocument();
     const panel = document.querySelector('[role="tabpanel"][data-state="active"]')!;
     expect(panel.textContent).toContain("isn't kept after a refresh");
@@ -293,7 +323,9 @@ describe("fix round 1", () => {
       chip.focus();
       await new Promise((r) => setTimeout(r, 0));
     });
-    return [...document.querySelectorAll('[data-slot="hover-card"], [data-side]')].map((n) => n.textContent).join(" ");
+    return [...document.querySelectorAll('[data-slot="hover-card"], [data-side]')]
+      .map((n) => n.textContent)
+      .join(" ");
   };
 
   it("puts the citator statement on a chip's card when every check passed", async () => {
@@ -329,7 +361,9 @@ describe("fix round 1", () => {
     const view = viewOf([cite("a", "verified"), cite("b", "pending")], { running: true });
     mount(<Results view={view} text={null} live={false} />);
     act(() => preview.show("sources", { user: true }));
-    expect(document.querySelector('[role="tabpanel"][data-state="active"]')!.textContent).toContain("Checking");
+    expect(document.querySelector('[role="tabpanel"][data-state="active"]')!.textContent).toContain(
+      "Checking",
+    );
     expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
     act(() => preview.show("document", { user: true }));
     expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
@@ -355,7 +389,19 @@ describe("what is never shown", () => {
       seen.push(document.body.textContent ?? "");
     }
     const all = seen.join(" ");
-    for (const name of ["anton", "lyxe", "fyse", "sylis", "claude", "anthropic", "opus", "sonnet", "haiku", "openai", "gpt"]) {
+    for (const name of [
+      "anton",
+      "lyxe",
+      "fyse",
+      "sylis",
+      "claude",
+      "anthropic",
+      "opus",
+      "sonnet",
+      "haiku",
+      "openai",
+      "gpt",
+    ]) {
       expect(all.toLowerCase()).not.toContain(name);
     }
   });

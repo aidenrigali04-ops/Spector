@@ -4,13 +4,23 @@ import { describe, expect, it, vi } from "vitest";
 import { cite, runEvents } from "@/components/results/test-run";
 import { reduceRun, type RunEvent } from "@spector/core";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/" }));
-vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
-vi.mock("./chat-column", () => ({ ChatColumn: ({ children }: { children: ReactNode }) => <>{children}</> }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {} }),
+  usePathname: () => "/",
+}));
+vi.mock("./app-frame", () => ({
+  AppFrame: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("./chat-column", () => ({
+  ChatColumn: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 vi.mock("@/components/composer/composer", () => ({ Composer: () => null }));
 vi.mock("@/components/results/answer-card", () => ({ AnswerCard: () => <p>answer</p> }));
 vi.mock("@/components/results/sent-line", () => ({ SentLine: () => null }));
-vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ ok: false, message: "" }) }));
+vi.mock("@/lib/use-chat", () => ({
+  handOff: () => {},
+  startChat: async () => ({ ok: false, message: "" }),
+}));
 
 const events = runEvents([cite("a", "verified"), cite("b", "not_found")]);
 let phase: string = "done";
@@ -26,7 +36,19 @@ vi.mock("@/lib/use-check-session", () => ({
     notice: null,
     canRetry: false,
     reset: () => {},
-    view: reduceRun(stopped ? [...events, { runId: "run_1", seq: 99, at: "2026-12-06T10:00:00.000Z", type: "run_stopped" } as RunEvent] : events),
+    view: reduceRun(
+      stopped
+        ? [
+            ...events,
+            {
+              runId: "run_1",
+              seq: 99,
+              at: "2026-12-06T10:00:00.000Z",
+              type: "run_stopped",
+            } as RunEvent,
+          ]
+        : events,
+    ),
     events,
     documentText: null,
     live: false,
@@ -37,7 +59,10 @@ vi.mock("@/lib/use-check-session", () => ({
 const rowProps = vi.fn();
 vi.mock("@/components/report/copy-summary", async (importActual) => {
   const actual = await importActual<typeof import("@/components/report/copy-summary")>();
-  return { ...actual, ReportRow: (props: { text: string }) => (rowProps(props), actual.ReportRow(props as never)) };
+  return {
+    ...actual,
+    ReportRow: (props: { text: string }) => (rowProps(props), actual.ReportRow(props as never)),
+  };
 });
 
 const { CheckWorkspace } = await import("./check-workspace");
@@ -53,7 +78,17 @@ describe("the quiet row under the answer", () => {
 
   it("dates the copied summary from the check's record, the same time the report shows", () => {
     phase = "done";
-    const initial = { id: "run_1", documentName: "Smith brief.docx", pasted: false, mode: "quick" as const, state: "finished" as const, startedAt: "2026-12-06T23:00:00.000Z", finishedAt: "2026-12-07T00:30:00.000Z", counts: null, summary: null };
+    const initial = {
+      id: "run_1",
+      documentName: "Smith brief.docx",
+      pasted: false,
+      mode: "quick" as const,
+      state: "finished" as const,
+      startedAt: "2026-12-06T23:00:00.000Z",
+      finishedAt: "2026-12-07T00:30:00.000Z",
+      counts: null,
+      summary: null,
+    };
     renderToString(<CheckWorkspace runId="run_1" nav={nav} initial={initial} />);
     expect(rowProps.mock.lastCall![0].text).toContain("Checked Dec 7, 2026");
   });
@@ -66,7 +101,10 @@ describe("the quiet row under the answer", () => {
   });
 
   it("puts a quiet Delete beside them once the check is done or stopped", () => {
-    for (const [p, isStopped] of [["done", false], ["incomplete", true]] as const) {
+    for (const [p, isStopped] of [
+      ["done", false],
+      ["incomplete", true],
+    ] as const) {
       phase = p;
       stopped = isStopped;
       const html = renderToString(<CheckWorkspace runId="run_1" nav={nav} />);
@@ -86,7 +124,9 @@ describe("the quiet row under the answer", () => {
 
   it("offers no Delete where there is no store to delete from", () => {
     phase = "done";
-    const html = renderToString(<CheckWorkspace runId="run_1" nav={{ ...nav, checksOn: false, history: false }} />);
+    const html = renderToString(
+      <CheckWorkspace runId="run_1" nav={{ ...nav, checksOn: false, history: false }} />,
+    );
     expect(html).not.toContain("Delete");
   });
 });

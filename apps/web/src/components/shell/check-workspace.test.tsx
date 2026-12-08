@@ -3,7 +3,10 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 // The workspace's own logic only: the frame, the column and the composer are stand-ins.
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {} }), usePathname: () => "/" }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => {} }),
+  usePathname: () => "/",
+}));
 const frameProps = vi.fn();
 vi.mock("./app-frame", () => ({
   AppFrame: (props: { children: ReactNode }) => {
@@ -26,18 +29,33 @@ vi.mock("@/components/composer/composer", () => ({
     return <p>{props.chat ? "chat on" : "checks only"}</p>;
   },
 }));
-vi.mock("@/lib/use-chat", () => ({ handOff: () => {}, startChat: async () => ({ ok: false, message: "" }) }));
+vi.mock("@/lib/use-chat", () => ({
+  handOff: () => {},
+  startChat: async () => ({ ok: false, message: "" }),
+}));
 let sessionNotice: { message: string; retry: boolean } | null = null;
 vi.mock("@/lib/use-check-session", () => ({
-  useCheckSession: () => ({ run: null, ready: true, phase: null, starting: false, notice: sessionNotice, canRetry: false, reset: () => {} }),
+  useCheckSession: () => ({
+    run: null,
+    ready: true,
+    phase: null,
+    starting: false,
+    notice: sessionNotice,
+    canRetry: false,
+    reset: () => {},
+  }),
 }));
 
 const { CheckWorkspace } = await import("./check-workspace");
 const { CHECKS_OFF_COPY } = await import("@/lib/check-session");
-const { MemberProvider } = await import("./member-block");
+const { MemberProvider } = await import("./member");
 
 const nav = { checksOn: true, history: true, foundation: true, chatOn: true };
-const priya = { name: "Priya Natarajan", role: "paralegal" as const, firmName: "Marrow & Lisle LLP" };
+const priya = {
+  name: "Priya Natarajan",
+  role: "paralegal" as const,
+  firmName: "Marrow & Lisle LLP",
+};
 
 describe("the composer on / (owner, 2026-12-06)", () => {
   it("runs checks for a visitor, with no way to ask a question", () => {
@@ -67,7 +85,10 @@ describe("the first screen's frame", () => {
         <CheckWorkspace nav={nav} />
       </MemberProvider>,
     );
-    expect(frameProps.mock.lastCall![0]).toMatchObject({ hideTitle: true, previewContent: undefined });
+    expect(frameProps.mock.lastCall![0]).toMatchObject({
+      hideTitle: true,
+      previewContent: undefined,
+    });
   });
 });
 

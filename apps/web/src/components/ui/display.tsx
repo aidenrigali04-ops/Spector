@@ -18,9 +18,15 @@ const BADGE = {
 export type BadgeTone = keyof typeof BADGE;
 
 /** A short label on a record: a stage, a role, a count. Sentence case, never shouted. */
-export function Badge({ tone = "neutral", className, children }: { tone?: BadgeTone; className?: string; children: React.ReactNode }) {
+export function Badge({
+  tone = "neutral",
+  className,
+  children,
+  ...props
+}: React.ComponentProps<"span"> & { tone?: BadgeTone }) {
   return (
     <span
+      {...props}
       className={clsx(
         "inline-flex h-5 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap [&_svg]:size-3",
         BADGE[tone],
@@ -43,10 +49,20 @@ const STATUS = {
 export type StatusKind = keyof typeof STATUS;
 
 /** A dot and a word for the state of a check, a signature, an invoice. The word carries the meaning; the dot helps scanning. */
-export function Status({ kind, children, className }: { kind: StatusKind; children?: React.ReactNode; className?: string }) {
+export function Status({
+  kind,
+  children,
+  className,
+}: {
+  kind: StatusKind;
+  children?: React.ReactNode;
+  className?: string;
+}) {
   const s = STATUS[kind];
   return (
-    <span className={clsx("inline-flex items-center gap-1.5 text-sm font-medium", s.text, className)}>
+    <span
+      className={clsx("inline-flex items-center gap-1.5 text-sm font-medium", s.text, className)}
+    >
       <span aria-hidden className={clsx("size-1.5 shrink-0 rounded-full", s.dot)} />
       {children ?? s.label}
     </span>
@@ -90,7 +106,9 @@ const INITIALS = "before:content-[attr(data-initials)]";
 
 export function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")).toUpperCase();
+  return (
+    (parts[0]?.[0] ?? "") + (parts.length > 1 ? (parts.at(-1)?.[0] ?? "") : "")
+  ).toUpperCase();
 }
 
 export function Avatar({
@@ -123,7 +141,15 @@ export function Avatar({
 }
 
 /** A square monogram tile for a firm or a client company. Square because organizations aren't people. */
-export function Monogram({ letter, name, className }: { letter?: string; name?: string; className?: string }) {
+export function Monogram({
+  letter,
+  name,
+  className,
+}: {
+  letter?: string;
+  name?: string;
+  className?: string;
+}) {
   return (
     <span
       aria-hidden
@@ -153,7 +179,12 @@ export function Kbd({ children, className }: { children: React.ReactNode; classN
 
 /** A placeholder in the shape of what's loading. It breathes rather than sweeps: calmer on a full screen. */
 export function Skeleton({ className }: { className?: string }) {
-  return <span aria-hidden className={clsx("block rounded-sm bg-surface-strong animate-breathe", className)} />;
+  return (
+    <span
+      aria-hidden
+      className={clsx("block rounded-sm bg-surface-strong animate-breathe", className)}
+    />
+  );
 }
 
 /** An empty view is an invitation to act: say what goes here and give the one way to start. */
@@ -171,7 +202,12 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={clsx("mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center", className)}>
+    <div
+      className={clsx(
+        "mx-auto flex max-w-sm flex-col items-center px-6 py-14 text-center",
+        className,
+      )}
+    >
       {art ? <div className="mb-4">{art}</div> : null}
       <h2 className="text-lg font-semibold text-ink">{title}</h2>
       {children ? <p className="mt-1.5 text-sm text-muted">{children}</p> : null}
@@ -203,7 +239,10 @@ export function Callout({
 }) {
   const c = CALLOUT[tone];
   return (
-    <div role={tone === "danger" ? "alert" : undefined} className={clsx("flex gap-2.5 rounded-md border px-3 py-2.5", c.box, className)}>
+    <div
+      role={tone === "danger" ? "alert" : undefined}
+      className={clsx("flex gap-2.5 rounded-md border px-3 py-2.5", c.box, className)}
+    >
       <c.Icon aria-hidden className={clsx("mt-0.5 size-4 shrink-0", c.icon)} />
       <div className="min-w-0 flex-1 text-sm">
         {title ? <p className="font-medium text-ink">{title}</p> : null}
@@ -233,11 +272,22 @@ export function ToastCard({
   return (
     <div
       {...rest}
-      className={clsx("pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-card py-2.5 pr-2.5 pl-3 text-sm text-ink shadow-float animate-rise", className)}
+      className={clsx(
+        "pointer-events-auto flex max-w-md items-center gap-2.5 rounded-lg bg-card py-2.5 pr-2.5 pl-3 text-sm text-ink shadow-float animate-rise",
+        className,
+      )}
     >
-      <Icon aria-hidden className={clsx("size-4 shrink-0", tone === "ok" ? "text-ok-mark" : tone === "danger" ? "text-danger-mark" : "text-cta")} />
+      <Icon
+        aria-hidden
+        className={clsx(
+          "size-4 shrink-0",
+          tone === "ok" ? "text-ok-mark" : tone === "danger" ? "text-danger-mark" : "text-cta",
+        )}
+      />
       <span className="min-w-0 flex-1">{children}</span>
-      {action ? <span className="shrink-0 pl-1 text-sm font-medium text-cta-ink">{action}</span> : null}
+      {action ? (
+        <span className="shrink-0 pl-1 text-sm font-medium text-cta-ink">{action}</span>
+      ) : null}
     </div>
   );
 }

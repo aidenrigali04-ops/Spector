@@ -37,9 +37,27 @@ vi.mock("next/navigation", () => ({
 }));
 
 const firm = { firmId: SEED.firmId, firmName: "Marrow & Lisle LLP" };
-const DANA: MemberRow = { userId: SEED.people.dana, name: "Dana Okafor", email: "dana@example.com", role: "owner", ...firm };
-const SAM: MemberRow = { userId: SEED.people.sam, name: "Sam Reyes", email: "sam@example.com", role: "attorney", ...firm };
-const PRIYA: MemberRow = { userId: SEED.people.priya, name: "Priya Natarajan", email: "priya@example.com", role: "paralegal", ...firm };
+const DANA: MemberRow = {
+  userId: SEED.people.dana,
+  name: "Dana Okafor",
+  email: "dana@example.com",
+  role: "owner",
+  ...firm,
+};
+const SAM: MemberRow = {
+  userId: SEED.people.sam,
+  name: "Sam Reyes",
+  email: "sam@example.com",
+  role: "attorney",
+  ...firm,
+};
+const PRIYA: MemberRow = {
+  userId: SEED.people.priya,
+  name: "Priya Natarajan",
+  email: "priya@example.com",
+  role: "paralegal",
+  ...firm,
+};
 let me: MemberRow = DANA;
 vi.mock("@/lib/member", () => ({
   foundationOn: () => true,
@@ -60,8 +78,16 @@ const { MatterForm } = await import("./matter-form");
 const { ActivityList } = await import("./activity-list");
 const { TeamPanel } = await import("./team-panel");
 const { personName } = await import("./person-name");
-const { MattersScreen, MatterScreen, NewMatterScreen, MattersLoading, MatterLoading, MatterNotFound } = await import("./matter-screens");
-const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } = await import("@/app/(classic)/matters/actions");
+const {
+  MattersScreen,
+  MatterScreen,
+  NewMatterScreen,
+  MattersLoading,
+  MatterLoading,
+  MatterNotFound,
+} = await import("./matter-screens");
+const { createMatterAction, setAccessAction, addToTeamAction, removeFromTeamAction } =
+  await import("@/app/(paper)/(app)/matters/firm-actions");
 
 beforeEach(() => {
   me = DANA;
@@ -77,7 +103,10 @@ function form(fields: Record<string, string>): FormData {
 /** Creates a matter as `who` and returns its id. */
 async function newMatter(who: MemberRow, name: string, access = "team"): Promise<string> {
   me = who;
-  const message = await createMatterAction(undefined, form({ name, clientId: SEED.clients.bellhaven, access })).catch((e: Error) => e.message);
+  const message = await createMatterAction(
+    undefined,
+    form({ name, clientId: SEED.clients.bellhaven, access }),
+  ).catch((e: Error) => e.message);
   const id = String(message).replace("redirect:/matters/", "");
   expect(id).toMatch(/^[0-9a-f-]{36}$/);
   return id;
@@ -85,12 +114,21 @@ async function newMatter(who: MemberRow, name: string, access = "team"): Promise
 
 describe("MatterList", () => {
   const matters = [
-    { id: SEED.matters.contractDispute, name: "Bellhaven contract dispute", clientId: SEED.clients.bellhaven, clientName: "Bellhaven Marine Supply Inc.", access: "open" as const, teamSize: 2 },
+    {
+      id: SEED.matters.contractDispute,
+      name: "Bellhaven contract dispute",
+      clientId: SEED.clients.bellhaven,
+      clientName: "Bellhaven Marine Supply Inc.",
+      access: "open" as const,
+      teamSize: 2,
+    },
   ];
 
   it("renders a linked row with the client's name, the access and the team size", () => {
     const html = renderToString(<MatterList matters={matters} canCreate />);
-    expect(html).toContain("Each matter belongs to a client. Who can see it depends on its access.");
+    expect(html).toContain(
+      "Each matter belongs to a client. Who can see it depends on its access.",
+    );
     expect(html).toContain(`href="/matters/${SEED.matters.contractDispute}"`);
     expect(html).toContain("Bellhaven Marine Supply Inc.");
     expect(html).toContain("Open to firm");
@@ -143,7 +181,11 @@ describe("New matter", () => {
     expect(html).toContain(">Access<");
     expect(html).toMatch(/<input[^>]*checked=""[^>]*value="team"/);
     expect(html.match(/checked=""/g)).toHaveLength(1);
-    for (const line of ["Everyone at the firm can see it.", "The team, the owner and admins.", "Only the team. No one else, admins included."]) {
+    for (const line of [
+      "Everyone at the firm can see it.",
+      "The team, the owner and admins.",
+      "Only the team. No one else, admins included.",
+    ]) {
       expect(html).toContain(line);
     }
     expect(html).toContain("You are added to the team as lead.");
@@ -171,7 +213,9 @@ describe("New matter", () => {
 
   it("never preselects a client the member can't read", async () => {
     me = SAM;
-    const html = renderToString(await NewMatterScreen({ clientId: "5eed0000-0000-4000-8000-0000000c11ff" }));
+    const html = renderToString(
+      await NewMatterScreen({ clientId: "5eed0000-0000-4000-8000-0000000c11ff" }),
+    );
     expect(html).toContain("New matter</h1>");
     expect(html.match(/data-page-body=""/g)).toHaveLength(1);
     expect(html).not.toContain("5eed0000-0000-4000-8000-0000000c11ff");
@@ -179,7 +223,12 @@ describe("New matter", () => {
   });
 
   it("asks for a name when it is blank", async () => {
-    expect(await createMatterAction(undefined, form({ name: " ", clientId: SEED.clients.bellhaven, access: "team" }))).toEqual({
+    expect(
+      await createMatterAction(
+        undefined,
+        form({ name: " ", clientId: SEED.clients.bellhaven, access: "team" }),
+      ),
+    ).toEqual({
       error: "Enter a name.",
       field: "name",
     });
@@ -237,8 +286,12 @@ describe("Matter page", () => {
 
   it("the Ridgeway page as Priya is not found, exactly like a missing id or a bad one", async () => {
     me = PRIYA;
-    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
-    await expect(MatterScreen({ id: "5eed0000-0000-4000-8000-00000000a7ff" })).rejects.toThrow("not-found");
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow(
+      "not-found",
+    );
+    await expect(MatterScreen({ id: "5eed0000-0000-4000-8000-00000000a7ff" })).rejects.toThrow(
+      "not-found",
+    );
     await expect(MatterScreen({ id: "nope" })).rejects.toThrow("not-found");
   });
 
@@ -255,7 +308,13 @@ describe("Matter page", () => {
 
   it("shows a team action's error", () => {
     const html = renderToString(
-      <TeamPanel matterId={SEED.matters.contractDispute} team={[]} candidates={[]} canManage initialError="A matter needs at least one lead." />,
+      <TeamPanel
+        matterId={SEED.matters.contractDispute}
+        team={[]}
+        candidates={[]}
+        canManage
+        initialError="A matter needs at least one lead."
+      />,
     );
     expect(html).toContain("A matter needs at least one lead.");
   });
@@ -267,12 +326,27 @@ describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
     const { localDbFromEnv } = await import("@/lib/local-db");
     const db = (await localDbFromEnv(process.env))!;
     const matter = SEED.matters.contractDispute;
-    expect(await addFact(db, DANA, matter, { kind: "court", label: "Court", value: "S.D.N.Y." })).toBe("ok");
-    await addCheckRun(db, SAM, { runRef: "run_filed_sam", documentName: "Reply brief.docx", mode: "quick", pasted: false, startedAt: "2026-12-06T10:00:00.000Z" });
+    expect(
+      await addFact(db, DANA, matter, { kind: "court", label: "Court", value: "S.D.N.Y." }),
+    ).toBe("ok");
+    await addCheckRun(db, SAM, {
+      runRef: "run_filed_sam",
+      documentName: "Reply brief.docx",
+      mode: "quick",
+      pasted: false,
+      startedAt: "2026-12-06T10:00:00.000Z",
+    });
     await settleCheckRun(db, SAM, "run_filed_sam", {
       state: "finished",
       finishedAt: "2026-12-06T10:01:00.000Z",
-      counts: { Verified: 2, "Needs review": 0, "Not found": 0, Mismatch: 0, Unchecked: 0, "Not finished": 0 },
+      counts: {
+        Verified: 2,
+        "Needs review": 0,
+        "Not found": 0,
+        Mismatch: 0,
+        Unchecked: 0,
+        "Not finished": 0,
+      },
       summary: "2 citations: 2 verified",
     });
     expect(await fileCheck(db, SAM, "run_filed_sam", matter)).toBe("ok");
@@ -288,8 +362,12 @@ describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
     expect(html).not.toContain('aria-label="Delete Reply brief.docx"');
     // What the page passes its rows: Sam's check is not Dana's, and is Sam's.
     const { matterChecks } = await import("@/lib/matter-checks");
-    expect((await matterChecks(db, DANA, matter)).find((c) => c.id === "run_filed_sam")).toMatchObject({ mine: false, matter: { id: matter } });
-    expect((await matterChecks(db, SAM, matter)).find((c) => c.id === "run_filed_sam")).toMatchObject({ mine: true });
+    expect(
+      (await matterChecks(db, DANA, matter)).find((c) => c.id === "run_filed_sam"),
+    ).toMatchObject({ mine: false, matter: { id: matter } });
+    expect(
+      (await matterChecks(db, SAM, matter)).find((c) => c.id === "run_filed_sam"),
+    ).toMatchObject({ mine: true });
     // The matter's own page doesn't repeat which matter each check is on.
     expect(html).not.toContain("Filed to Bellhaven contract dispute");
   });
@@ -297,25 +375,46 @@ describe("Matter page, facts and filed checks (C5, F6 screens)", () => {
 
 describe("team and access actions", () => {
   it("removing the last lead is refused with its copy", async () => {
-    expect(await removeFromTeamAction(undefined, form({ matterId: SEED.matters.contractDispute, userId: SEED.people.dana }))).toEqual({
+    expect(
+      await removeFromTeamAction(
+        undefined,
+        form({ matterId: SEED.matters.contractDispute, userId: SEED.people.dana }),
+      ),
+    ).toEqual({
       error: "A matter needs at least one lead.",
     });
   });
 
   it("someone who can't manage the matter is told so, and nothing changes", async () => {
     me = SAM;
-    expect(await setAccessAction(undefined, form({ matterId: SEED.matters.contractDispute, access: "walled" }))).toEqual({
+    expect(
+      await setAccessAction(
+        undefined,
+        form({ matterId: SEED.matters.contractDispute, access: "walled" }),
+      ),
+    ).toEqual({
       error: "You can't change this matter.",
     });
-    expect(await addToTeamAction(undefined, form({ matterId: SEED.matters.contractDispute, userId: SEED.people.priya }))).toEqual({
+    expect(
+      await addToTeamAction(
+        undefined,
+        form({ matterId: SEED.matters.contractDispute, userId: SEED.people.priya }),
+      ),
+    ).toEqual({
       error: "You can't change this matter.",
     });
   });
 
   it("a walled matter's id answers exactly like a missing one", async () => {
     me = PRIYA;
-    const walled = await setAccessAction(undefined, form({ matterId: SEED.matters.ridgewayAcquisition, access: "open" }));
-    const missing = await setAccessAction(undefined, form({ matterId: "5eed0000-0000-4000-8000-00000000a7ff", access: "open" }));
+    const walled = await setAccessAction(
+      undefined,
+      form({ matterId: SEED.matters.ridgewayAcquisition, access: "open" }),
+    );
+    const missing = await setAccessAction(
+      undefined,
+      form({ matterId: "5eed0000-0000-4000-8000-00000000a7ff", access: "open" }),
+    );
     expect(walled).toEqual(missing);
     expect(walled).toEqual({ error: "You can't change this matter." });
   });
@@ -323,20 +422,35 @@ describe("team and access actions", () => {
   it("the lead adds and removes people and changes access; the trail records each", async () => {
     const id = await newMatter(DANA, "Bellhaven vessel lien");
     me = DANA;
-    expect(await addToTeamAction(undefined, form({ matterId: id, userId: SEED.people.priya }))).toBeUndefined();
-    expect(await setAccessAction(undefined, form({ matterId: id, access: "walled" }))).toBeUndefined();
-    expect(await removeFromTeamAction(undefined, form({ matterId: id, userId: SEED.people.priya }))).toBeUndefined();
+    expect(
+      await addToTeamAction(undefined, form({ matterId: id, userId: SEED.people.priya })),
+    ).toBeUndefined();
+    expect(
+      await setAccessAction(undefined, form({ matterId: id, access: "walled" })),
+    ).toBeUndefined();
+    expect(
+      await removeFromTeamAction(undefined, form({ matterId: id, userId: SEED.people.priya })),
+    ).toBeUndefined();
     const html = renderToString(await MatterScreen({ id }));
     expect(html).toContain("Dana Okafor added Priya Natarajan to the team");
     expect(html).toContain("Dana Okafor changed access from Team only to Walled");
     expect(html).toContain("Dana Okafor removed Priya Natarajan from the team");
-    const lines = ["removed Priya", "changed access", "added Priya", "created this matter"].map((l) => html.indexOf(l));
+    const lines = ["removed Priya", "changed access", "added Priya", "created this matter"].map(
+      (l) => html.indexOf(l),
+    );
     expect([...lines].sort((a, b) => a - b)).toEqual(lines);
   });
 
   it("refuses a bad id or access level without touching anything", async () => {
-    expect(await addToTeamAction(undefined, form({ matterId: "x", userId: SEED.people.priya }))).toEqual({ error: "You can't change this matter." });
-    expect(await setAccessAction(undefined, form({ matterId: SEED.matters.contractDispute, access: "everyone" }))).toEqual({
+    expect(
+      await addToTeamAction(undefined, form({ matterId: "x", userId: SEED.people.priya })),
+    ).toEqual({ error: "You can't change this matter." });
+    expect(
+      await setAccessAction(
+        undefined,
+        form({ matterId: SEED.matters.contractDispute, access: "everyone" }),
+      ),
+    ).toEqual({
       error: "You can't change this matter.",
     });
   });
@@ -386,7 +500,13 @@ describe("team rows", () => {
 
 describe("walls on every surface", () => {
   const ADMIN_ID = "5eed0000-0000-4000-8000-0000000ad111";
-  const ADMIN: MemberRow = { userId: ADMIN_ID, name: "Ari Admin", email: "ari@example.com", role: "admin", ...firm };
+  const ADMIN: MemberRow = {
+    userId: ADMIN_ID,
+    name: "Ari Admin",
+    email: "ari@example.com",
+    role: "admin",
+    ...firm,
+  };
 
   beforeAll(async () => {
     const { localDbFromEnv } = await import("@/lib/local-db");
@@ -410,20 +530,33 @@ describe("walls on every surface", () => {
     const { localDbFromEnv } = await import("@/lib/local-db");
     const db = (await localDbFromEnv(process.env))!;
     expect(await listActivity(db, PRIYA, SEED.matters.ridgewayAcquisition)).toEqual([]);
-    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow(
+      "not-found",
+    );
   });
 
   it("a matter for a client the attorney can't read answers exactly like a missing client", async () => {
     me = DANA;
-    const { createClientAction } = await import("@/app/(classic)/clients/actions");
+    const { createClientAction } = await import("@/app/(paper)/(app)/clients/firm-actions");
     const data = new FormData();
     data.set("name", "Northgate Salvage Ltd.");
     data.set("kind", "organization");
-    const clientId = String(await createClientAction(undefined, data).catch((e: Error) => e.message)).replace("redirect:/clients/", "");
-    await createMatterAction(undefined, form({ name: "Northgate salvage claim", clientId, access: "walled" })).catch(() => {});
+    const clientId = String(
+      await createClientAction(undefined, data).catch((e: Error) => e.message),
+    ).replace("redirect:/clients/", "");
+    await createMatterAction(
+      undefined,
+      form({ name: "Northgate salvage claim", clientId, access: "walled" }),
+    ).catch(() => {});
     me = SAM;
-    const unreadable = await createMatterAction(undefined, form({ name: "Probe", clientId, access: "team" }));
-    const missing = await createMatterAction(undefined, form({ name: "Probe", clientId: "5eed0000-0000-4000-8000-0000000c11ff", access: "team" }));
+    const unreadable = await createMatterAction(
+      undefined,
+      form({ name: "Probe", clientId, access: "team" }),
+    );
+    const missing = await createMatterAction(
+      undefined,
+      form({ name: "Probe", clientId: "5eed0000-0000-4000-8000-0000000c11ff", access: "team" }),
+    );
     expect(unreadable).toEqual(missing);
     expect(unreadable).toEqual({ error: "Choose a client.", field: "client" });
   });
@@ -437,8 +570,12 @@ describe("walls on every surface", () => {
   it("an admin sees a team-only matter they are off, but not a walled one", async () => {
     const teamOnly = await newMatter(DANA, "Bellhaven payroll audit", "team");
     me = ADMIN;
-    expect(renderToString(await MatterScreen({ id: teamOnly }))).toContain("Bellhaven payroll audit</h1>");
-    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
+    expect(renderToString(await MatterScreen({ id: teamOnly }))).toContain(
+      "Bellhaven payroll audit</h1>",
+    );
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow(
+      "not-found",
+    );
   });
 });
 
@@ -466,17 +603,23 @@ describe("a failed read", () => {
     expect(html).not.toContain("contract dispute");
     me = PRIYA;
     const walled = renderToString(await MatterScreen({ id: SEED.matters.ridgewayAcquisition }));
-    const missing = renderToString(await MatterScreen({ id: "5eed0000-0000-4000-8000-00000000a7ff" }));
+    const missing = renderToString(
+      await MatterScreen({ id: "5eed0000-0000-4000-8000-00000000a7ff" }),
+    );
     expect(walled).toBe(missing);
   });
 
   it("a failed activity read is the same error state", async () => {
     failing.add("listActivity");
-    expect(renderToString(await MatterScreen({ id: SEED.matters.contractDispute }))).toContain("Couldn&#x27;t load this matter.");
+    expect(renderToString(await MatterScreen({ id: SEED.matters.contractDispute }))).toContain(
+      "Couldn&#x27;t load this matter.",
+    );
   });
 
   it("with the database working, a walled matter is still plain not-found", async () => {
     me = PRIYA;
-    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow("not-found");
+    await expect(MatterScreen({ id: SEED.matters.ridgewayAcquisition })).rejects.toThrow(
+      "not-found",
+    );
   });
 });

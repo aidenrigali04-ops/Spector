@@ -19,21 +19,14 @@ function luminance(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-export type DesignTokens = { light: Record<string, string>; dark: Record<string, string> };
-
 /**
- * Reads the design tokens from globals.css: every `--name: light-dark(#light, #dark);` between the
- * `@tokens:start` and `@tokens:end` markers. Tests use it so the CSS stays the single source of truth.
+ * Reads the colour tokens from globals.css: the first `--name: #hex;` for each name, so `--ink` and
+ * `--color-status-verified-fg` both resolve. Tests use it so the CSS stays the single source of truth.
  */
-export function parseDesignTokens(css: string): DesignTokens {
-  const start = css.indexOf("@tokens:start");
-  const end = css.indexOf("@tokens:end");
-  if (start < 0 || end < start) throw new Error("globals.css has no @tokens:start … @tokens:end block");
-  const block = css.slice(start, end);
-  const out: DesignTokens = { light: {}, dark: {} };
-  for (const m of block.matchAll(/--([a-z0-9-]+)\s*:\s*light-dark\(\s*(#[0-9a-f]+)\s*,\s*(#[0-9a-f]+)\s*\)/gi)) {
-    out.light[m[1]] = m[2].toLowerCase();
-    out.dark[m[1]] = m[3].toLowerCase();
+export function parseDesignTokens(css: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of css.matchAll(/--([a-z0-9-]+)\s*:\s*(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\s*;/gi)) {
+    out[m[1]] ??= m[2].toLowerCase();
   }
   return out;
 }

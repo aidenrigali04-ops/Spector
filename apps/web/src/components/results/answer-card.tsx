@@ -1,17 +1,30 @@
 "use client";
 
-import { Button } from "@/components/ui-classic/button";
-import { Card } from "@/components/ui-classic/card";
-import { FOCUS_RING } from "@/components/ui-classic/scope";
+import { Button, Card, FOCUS_RING } from "@/components/ui";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
-import { buildTimeline, clockText, durationText, runStartedAt, runTotalMs, stepsSummary, type TimelineStep } from "@/lib/run-timeline";
+import {
+  buildTimeline,
+  clockText,
+  durationText,
+  runStartedAt,
+  runTotalMs,
+  stepsSummary,
+  type TimelineStep,
+} from "@/lib/run-timeline";
 import type { RunPhase } from "@/lib/run-ui";
 import { NOT_A_CITATOR, type CitationView, type RunEvent, type RunView } from "@spector/core";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { ResultBadge } from "./result-badge";
-import { ATTENTION_SHOWN, attentionCitations, bottomLine, citationReason, resultStatus, shortCite } from "./results";
+import {
+  ATTENTION_SHOWN,
+  attentionCitations,
+  bottomLine,
+  citationReason,
+  resultStatus,
+  shortCite,
+} from "./results";
 import { ResultBar, ResultStripLine, RunTimeline, useNow, WorkingIcon } from "./run-timeline";
 
 /**
@@ -45,23 +58,34 @@ export function AnswerCard({
   const now = useNow(!over);
   const startedAt = runStartedAt(events);
   const elapsed = over ? runTotalMs(events, view) : startedAt === null ? null : now - startedAt;
-  const placeholder = over ? null : timeline.steps.some((s) => s.id === "find_citations" && s.state !== "not_started") ? "Finding citations" : "Reading the document";
+  const placeholder = over
+    ? null
+    : timeline.steps.some((s) => s.id === "find_citations" && s.state !== "not_started")
+      ? "Finding citations"
+      : "Reading the document";
 
   return (
     <Card aria-label="Check results" role="region" className="gap-6 p-5">
       <div className="flex flex-col gap-3">
         {over ? (
-          <p data-testid="bottom-line" className="text-title font-medium tracking-headline">
+          <p data-testid="bottom-line" className="text-lg font-medium tracking-headline">
             {bottomLine(view, true)}
           </p>
         ) : (
           <div className="flex items-center gap-3">
-            <p data-testid="bottom-line" className="flex min-w-0 flex-1 items-center gap-2 text-title font-medium tracking-headline">
+            <p
+              data-testid="bottom-line"
+              className="flex min-w-0 flex-1 items-center gap-2 text-lg font-medium tracking-headline"
+            >
               <WorkingIcon moving={phase === "checking"} />
               {phase === "reconnecting" ? "Reconnecting…" : "Checking citations"}
             </p>
             {elapsed !== null ? (
-              <span className="shrink-0 text-small text-muted-foreground tabular-nums" aria-label="Time so far" suppressHydrationWarning>
+              <span
+                className="shrink-0 text-sm text-muted tabular-nums"
+                aria-label="Time so far"
+                suppressHydrationWarning
+              >
                 {clockText(elapsed)}
               </span>
             ) : null}
@@ -74,7 +98,7 @@ export function AnswerCard({
           </>
         )}
         {timeline.activity && timeline.activity !== placeholder ? (
-          <p data-testid="activity" className="text-body text-muted-foreground">
+          <p data-testid="activity" className="text-base text-muted">
             {timeline.activity}
           </p>
         ) : null}
@@ -88,15 +112,25 @@ export function AnswerCard({
         <StepsDisclosure
           steps={timeline.steps}
           moving={phase === "checking"}
-          summary={over ? (elapsed !== null ? `Finished in ${durationText(elapsed)}` : "") : stepsSummary(timeline.steps)}
+          summary={
+            over
+              ? elapsed !== null
+                ? `Finished in ${durationText(elapsed)}`
+                : ""
+              : stepsSummary(timeline.steps)
+          }
           onOpenFull={() => preview.show("steps", { user: true })}
         />
       ) : null}
 
       {over ? (
         <div className="flex flex-col items-start gap-3">
-          {view.citations.length > 0 ? <Button onClick={() => preview.show("document", { user: true })}>Open the report</Button> : null}
-          <p className="max-w-prose text-caption text-muted-foreground">{NOT_A_CITATOR}</p>
+          {view.citations.length > 0 ? (
+            <Button variant="primary" onClick={() => preview.show("document", { user: true })}>
+              Open the report
+            </Button>
+          ) : null}
+          <p className="max-w-prose text-xs text-muted">{NOT_A_CITATOR}</p>
         </div>
       ) : null}
     </Card>
@@ -126,14 +160,20 @@ function StepsDisclosure({
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          "-mx-3 flex min-h-11 cursor-pointer items-center gap-2 rounded-control px-3 text-left text-small transition-colors hover:bg-accent",
+          "-mx-3 flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-3 text-left text-sm transition-colors hover:bg-surface",
           FOCUS_RING,
           "focus-visible:outline-offset-[-2px]",
         )}
       >
-        <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+        <ChevronRight
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0 text-muted transition-transform motion-reduce:transition-none",
+            open && "rotate-90",
+          )}
+        />
         <span className="font-medium">Steps</span>
-        {summary ? <span className="ml-auto text-muted-foreground tabular-nums">{summary}</span> : null}
+        {summary ? <span className="ml-auto text-muted tabular-nums">{summary}</span> : null}
       </button>
       <div id={panelId} hidden={!open} className="flex flex-col gap-3">
         <RunTimeline steps={steps} moving={moving} compact />
@@ -147,7 +187,13 @@ function StepsDisclosure({
   );
 }
 
-function Attention({ problems, onOpen }: { problems: CitationView[]; onOpen: (id: string) => void }) {
+function Attention({
+  problems,
+  onOpen,
+}: {
+  problems: CitationView[];
+  onOpen: (id: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const headingId = useId();
   const listId = useId();
@@ -155,7 +201,7 @@ function Attention({ problems, onOpen }: { problems: CitationView[]; onOpen: (id
   const hidden = problems.length - ATTENTION_SHOWN;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h3 id={headingId} className="text-small font-medium text-muted-foreground">
+      <h3 id={headingId} className="text-sm font-medium text-muted">
         What needs attention
       </h3>
       {/* Rows bleed 12px into the card's padding so their text lines up with the bottom line. */}
@@ -171,13 +217,19 @@ function Attention({ problems, onOpen }: { problems: CitationView[]; onOpen: (id
           <Button
             variant="ghost"
             size="sm"
-            className="-ml-3 text-muted-foreground"
+            className="-ml-3 text-muted"
             aria-expanded={expanded}
             aria-controls={listId}
             onClick={() => setExpanded((e) => !e)}
           >
             {expanded ? "Fewer" : `More (${hidden})`}
-            <ChevronDown aria-hidden className={cn("transition-transform motion-reduce:transition-none", expanded && "rotate-180")} />
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "transition-transform motion-reduce:transition-none",
+                expanded && "rotate-180",
+              )}
+            />
           </Button>
         </div>
       ) : null}
@@ -185,14 +237,20 @@ function Attention({ problems, onOpen }: { problems: CitationView[]; onOpen: (id
   );
 }
 
-function ProblemRow({ citation, onOpen }: { citation: CitationView; onOpen: (id: string) => void }) {
+function ProblemRow({
+  citation,
+  onOpen,
+}: {
+  citation: CitationView;
+  onOpen: (id: string) => void;
+}) {
   const status = resultStatus(citation, true);
   return (
     <button
       type="button"
       onClick={() => onOpen(citation.id)}
       className={cn(
-        "group flex min-h-11 w-full cursor-pointer items-start gap-3 rounded-control px-3 py-3 text-left transition-colors hover:bg-accent",
+        "group flex min-h-11 w-full cursor-pointer items-start gap-3 rounded-md px-3 py-3 text-left transition-colors hover:bg-surface",
         FOCUS_RING,
         "focus-visible:outline-offset-[-2px]",
       )}
@@ -203,11 +261,14 @@ function ProblemRow({ citation, onOpen }: { citation: CitationView; onOpen: (id:
           <ResultBadge status={status} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="truncate text-small font-medium">{shortCite(citation.rawText)}</span>
-          <span className="line-clamp-2 text-small text-muted-foreground">{citationReason(citation, true)}</span>
+          <span className="truncate text-sm font-medium">{shortCite(citation.rawText)}</span>
+          <span className="line-clamp-2 text-sm text-muted">{citationReason(citation, true)}</span>
         </span>
       </span>
-      <ChevronRight aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+      <ChevronRight
+        aria-hidden
+        className="mt-0.5 size-4 shrink-0 text-muted group-hover:text-ink"
+      />
     </button>
   );
 }

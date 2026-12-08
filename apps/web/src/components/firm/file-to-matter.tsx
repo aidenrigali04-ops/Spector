@@ -1,19 +1,7 @@
 "use client";
 
-import { fileCheckAction, filingTargets } from "@/app/(classic)/checks/actions";
-import { Button } from "@/components/ui-classic/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui-classic/dialog";
-import { FIELD_CLASSES } from "@/components/ui-classic/input";
-import { Skeleton } from "@/components/ui-classic/skeleton";
+import { fileCheckAction, filingTargets } from "@/app/(paper)/(app)/checks/actions";
+import { Button, Dialog, DialogClose, fieldClass, Skeleton } from "@/components/ui";
 import { FILE_FAILED_COPY, filedToLine, type FilingTarget } from "@/lib/check-filing";
 import { cn } from "@/lib/cn";
 import { Folder, FolderInput } from "lucide-react";
@@ -27,7 +15,8 @@ export const FILE_TITLE = "File this check to a matter";
 export const MOVE_TITLE = "Move this check to another matter";
 export const NO_MATTERS_COPY = "No matters yet.";
 
-type Targets = { state: "loading" } | { state: "ready"; targets: FilingTarget[] } | { state: "failed" };
+type Targets =
+  { state: "loading" } | { state: "ready"; targets: FilingTarget[] } | { state: "failed" };
 
 /**
  * Where a check is filed, in the check's action row (F6). Unfiled: "File to a matter". Filed: a link
@@ -118,76 +107,28 @@ export function FileToMatter({
             void load();
           }
         }}
-      >
-        <DialogTrigger asChild>
+
+        showClose={false}
+        onEscapeKeyDown={(e) => busy && e.preventDefault()}
+        onPointerDownOutside={(e) => busy && e.preventDefault()}
+        onCloseAutoFocus={() => {
+          const text = toAnnounce.current;
+          toAnnounce.current = null;
+          // The next frame: the page is no longer hidden, so the polite region is heard.
+          if (text) requestAnimationFrame(() => setAnnouncement(text));
+        }}
+        trigger={
           <Button variant="ghost" size="sm">
             {matter ? null : <FolderInput aria-hidden />}
             {matter ? MOVE_LABEL : FILE_LABEL}
           </Button>
-        </DialogTrigger>
-        <DialogContent
-          showClose={false}
-          onEscapeKeyDown={(e) => busy && e.preventDefault()}
-          onPointerDownOutside={(e) => busy && e.preventDefault()}
-          onInteractOutside={(e) => busy && e.preventDefault()}
-          onCloseAutoFocus={() => {
-            const text = toAnnounce.current;
-            toAnnounce.current = null;
-            // The next frame: the page is no longer hidden, so the polite region is heard.
-            if (text) requestAnimationFrame(() => setAnnouncement(text));
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>{matter ? MOVE_TITLE : FILE_TITLE}</DialogTitle>
-            <DialogDescription>Everyone who can see the matter can see this check.</DialogDescription>
-          </DialogHeader>
-          {targets.state === "loading" ? (
-            <div aria-busy="true" className="flex flex-col gap-2">
-              <p className="text-small text-muted-foreground">Loading matters</p>
-              <Skeleton className="h-11 w-full" />
-            </div>
-          ) : targets.state === "failed" ? (
-            <p role="alert" className="text-small">
-              Couldn&apos;t load matters. Please try again.
-            </p>
-          ) : ready && ready.length === 0 ? (
-            <div className="flex flex-col items-start gap-3">
-              <p className="text-body">{NO_MATTERS_COPY}</p>
-              <Button asChild variant="outline" size="sm">
-                <Link href="/matters/new">New matter</Link>
-              </Button>
-            </div>
-          ) : ready ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor={selectId} className={LABEL}>
-                Matter
-              </label>
-              <select
-                id={selectId}
-                value={choice}
-                disabled={busy}
-                onChange={(e) => setChoice(e.target.value)}
-                className={cn(FIELD_CLASSES, "h-11 px-3")}
-              >
-                {ready.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {`${t.name} · ${t.clientName}`}
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-small">
-              {error}
-            </p>
-          ) : null}
-          <p role="status" className="sr-only">
-            {busy ? "Filing" : ""}
-          </p>
-          <DialogFooter>
+        }
+        title={matter ? MOVE_TITLE : FILE_TITLE}
+        description="Everyone who can see the matter can see this check."
+        footer={
+          <>
             <DialogClose asChild>
-              <Button variant="outline" disabled={busy}>
+              <Button variant="secondary" disabled={busy}>
                 Cancel
               </Button>
             </DialogClose>
@@ -196,8 +137,53 @@ export function FileToMatter({
                 {busy ? "Filing…" : "File"}
               </Button>
             ) : null}
-          </DialogFooter>
-        </DialogContent>
+          </>
+        }
+      >
+        {targets.state === "loading" ? (
+          <div aria-busy="true" className="flex flex-col gap-2">
+            <p className="text-sm text-muted">Loading matters</p>
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : targets.state === "failed" ? (
+          <p role="alert" className="text-sm">
+            Couldn&apos;t load matters. Please try again.
+          </p>
+        ) : ready && ready.length === 0 ? (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-base">{NO_MATTERS_COPY}</p>
+            <Button asChild variant="secondary" size="sm">
+              <Link href="/matters/new">New matter</Link>
+            </Button>
+          </div>
+        ) : ready ? (
+          <div className="flex flex-col gap-2">
+            <label htmlFor={selectId} className={LABEL}>
+              Matter
+            </label>
+            <select
+              id={selectId}
+              value={choice}
+              disabled={busy}
+              onChange={(e) => setChoice(e.target.value)}
+              className={cn(fieldClass, "h-11 px-3")}
+            >
+              {ready.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {`${t.name} · ${t.clientName}`}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+        {error ? (
+          <p role="alert" className="text-sm">
+            {error}
+          </p>
+        ) : null}
+        <p role="status" className="sr-only">
+          {busy ? "Filing" : ""}
+        </p>
       </Dialog>
       {/* Polite, and always present, so the change is announced when it fills. */}
       <p role="status" className="sr-only">

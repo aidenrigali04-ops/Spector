@@ -27,7 +27,9 @@
   --surface-strong: #eaedf1; /* Pressed and selected fills on --surface. */
   --bg: var(--paper); /* Older name for paper. */
   --nav: var(--desk); /* Older name for the rail. */
-  --nav-hover: rgb(14 20 34 / 0.05); /* Hover on the desk: a tint of ink, so it works on any grey. */
+  --nav-hover: rgb(
+    14 20 34 / 0.05
+  ); /* Hover on the desk: a tint of ink, so it works on any grey. */
 
   /* Ink: a deep blue-black, never pure black. */
   --ink: #0e1422; /* Text. 18.4:1. */
@@ -113,14 +115,27 @@
   --shadow-xs: 0 1px 2px rgb(14 20 34 / 0.05);
   --shadow-raise: 0 1px 2px rgb(14 20 34 / 0.04), 0 4px 12px -2px rgb(14 20 34 / 0.06);
   --shadow-float:
-    0 0 0 1px rgb(14 20 34 / 0.07), 0 2px 4px -1px rgb(14 20 34 / 0.06), 0 12px 28px -6px rgb(14 20 34 / 0.16);
+    0 0 0 1px rgb(14 20 34 / 0.07), 0 2px 4px -1px rgb(14 20 34 / 0.06),
+    0 12px 28px -6px rgb(14 20 34 / 0.16);
   --shadow-modal:
-    0 0 0 1px rgb(14 20 34 / 0.07), 0 8px 16px -4px rgb(14 20 34 / 0.08), 0 32px 64px -12px rgb(14 20 34 / 0.24);
+    0 0 0 1px rgb(14 20 34 / 0.07), 0 8px 16px -4px rgb(14 20 34 / 0.08),
+    0 32px 64px -12px rgb(14 20 34 / 0.24);
   /* Buttons: a primary button has a lit top edge; a secondary one sits on the page. */
   --shadow-button: 0 1px 2px rgb(14 20 34 / 0.06);
   --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(26 63 209 / 0.3);
   /* A field with focus: the blue edge plus a soft halo. */
   --shadow-focus: 0 0 0 1px var(--cta), 0 0 0 4px var(--focus-halo);
+  /* The composer with focus (locked, owner 2026-12-06): its soft float plus the blue halo, no hard edge. */
+  --shadow-halo:
+    0 0 0 4px var(--focus-halo), 0 1px 2px rgb(14 20 34 / 0.04), 0 6px 20px rgb(14 20 34 / 0.07);
+
+  /*
+   * The composer is the one rounded bar (locked, owner 2026-12-06: "one rounded container, 26px radius"),
+   * the exception to the sharp corners below.
+   */
+  --radius-composer: 26px;
+  /* Headlines and the greeting tighten a little more than body text. */
+  --tracking-headline: -0.025em;
 
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
@@ -181,6 +196,30 @@
   --color-trust-unverified-bg: var(--trust-unverified-bg);
   --color-trust-grey: var(--trust-grey);
   --color-trust-grey-bg: var(--trust-grey-bg);
+  --color-ring: var(--cta);
+
+  /*
+   * A citation's status (locked, owner 2026-12-06: the status words, colours and icons). Reserved for
+   * citation results: the mark, its soft fill and its text.
+   */
+  --color-status-verified: #00722e;
+  --color-status-verified-bg: #e6f4ec;
+  --color-status-verified-fg: #00722e;
+  --color-status-review: #f2a618;
+  --color-status-review-bg: #fdf3df;
+  --color-status-review-fg: #8a5300;
+  --color-status-problem: #e40014;
+  --color-status-problem-bg: #fdecec;
+  --color-status-problem-fg: #b80010;
+  --color-status-unchecked: #7b848e;
+  --color-status-unchecked-bg: #eef1f4;
+  --color-status-unchecked-fg: #4f5862;
+
+  /* Calendar event kinds on the shown screens. */
+  --color-event-court: #0f7c86;
+  --color-event-deadline: #b4237a;
+  --color-event-meeting: var(--cta);
+  --color-event-consultation: #7445d6;
 
   /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
@@ -275,6 +314,28 @@
   box-shadow: var(--shadow-xs);
 }
 
+/* A 44 x 44px touch target around a smaller control, without making it look bigger. */
+@utility tap-target {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* A row that scrolls sideways fades at its right edge while there is more to see. */
+@utility scroll-fade-x {
+  background:
+    linear-gradient(to left, var(--card) 40%, transparent) right center / 32px 100% no-repeat local,
+    linear-gradient(to left, rgb(14 20 34 / 0.14), transparent) right center / 16px 100% no-repeat
+      scroll;
+}
+
 /* Thin, quiet scrollbars that appear only where there is something to scroll. */
 @utility scroll-quiet {
   scrollbar-width: thin;
@@ -301,7 +362,14 @@
 }
 
 .thinking-shimmer {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--cta) 50%, var(--muted) 65%, var(--muted) 100%);
+  background: linear-gradient(
+    90deg,
+    var(--muted) 0%,
+    var(--muted) 35%,
+    var(--cta) 50%,
+    var(--muted) 65%,
+    var(--muted) 100%
+  );
   background-size: 200% 100%;
   background-clip: text;
   color: transparent;

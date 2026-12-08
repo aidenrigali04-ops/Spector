@@ -5,7 +5,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FACT_FAILED_COPY } from "@/lib/fact-sheet-copy";
 
 const approveFactAction = vi.fn();
-vi.mock("@/app/(classic)/matters/[id]/actions", () => ({ approveFactAction: (...a: unknown[]) => approveFactAction(...a) }));
+vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({
+  approveFactAction: (...a: unknown[]) => approveFactAction(...a),
+}));
 
 const { FactProposals } = await import("./fact-proposals");
 
@@ -21,9 +23,20 @@ afterEach(() => {
 });
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
-const button = (t: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
-const LEASE = { kind: "key_date" as const, label: "Lease ends", value: "31 March 2027", quote: "The lease ends on 31 March 2027." };
-const COURT = { kind: "court" as const, label: "Court", value: "S.D.N.Y.", quote: "the Southern District of New York" };
+const button = (t: string, within: ParentNode = document) =>
+  [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === t);
+const LEASE = {
+  kind: "key_date" as const,
+  label: "Lease ends",
+  value: "31 March 2027",
+  quote: "The lease ends on 31 March 2027.",
+};
+const COURT = {
+  kind: "court" as const,
+  label: "Court",
+  value: "S.D.N.Y.",
+  quote: "the Southern District of New York",
+};
 
 function mount(proposals = [LEASE, COURT]) {
   const host = document.createElement("div");
@@ -37,7 +50,10 @@ describe("fact proposals under a matter chat's answer", () => {
     mount();
     expect(document.body.textContent).toContain("Add to the fact sheet?");
     const items = [...document.querySelectorAll("li")];
-    expect(items.map((li) => li.querySelector("p")!.textContent)).toEqual(["Lease ends: 31 March 2027", "Court: S.D.N.Y."]);
+    expect(items.map((li) => li.querySelector("p")!.textContent)).toEqual([
+      "Lease ends: 31 March 2027",
+      "Court: S.D.N.Y.",
+    ]);
     expect(button("Add", items[0]!)).toBeDefined();
     expect(button("Dismiss", items[0]!)).toBeDefined();
     expect(approveFactAction).not.toHaveBeenCalled();

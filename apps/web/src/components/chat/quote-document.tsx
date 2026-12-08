@@ -17,7 +17,15 @@ export function findPassage(text: string, quote: string): { start: number; end: 
   return m ? { start: m.index, end: m.index + m[0].length } : null;
 }
 
-export function QuoteDocument({ name, text, passage }: { name: string; text: string; passage: string | null }) {
+export function QuoteDocument({
+  name,
+  text,
+  passage,
+}: {
+  name: string;
+  text: string;
+  passage: string | null;
+}) {
   const mark = useRef<HTMLElement>(null);
   const span = passage ? findPassage(text, passage) : null;
   useEffect(() => {
@@ -25,12 +33,12 @@ export function QuoteDocument({ name, text, passage }: { name: string; text: str
   }, [passage]);
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-small font-medium">{name}</p>
-      <p data-testid="quote-document" className="text-small whitespace-pre-wrap">
+      <p className="text-sm font-medium">{name}</p>
+      <p data-testid="quote-document" className="text-sm whitespace-pre-wrap">
         {span ? (
           <>
             {text.slice(0, span.start)}
-            <mark ref={mark} className="rounded-[4px] bg-accent px-0.5 text-foreground">
+            <mark ref={mark} className="rounded-[4px] bg-surface px-0.5 text-ink">
               {text.slice(span.start, span.end)}
             </mark>
             {text.slice(span.end)}

@@ -5,7 +5,7 @@ import { DocumentView } from "@/components/results/document-view";
 import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
-import { Button } from "@/components/ui-classic/button";
+import { Button } from "@/components/ui";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";
@@ -20,11 +20,12 @@ import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { ShellContext } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
-import { useMember } from "./member-block";
+import { useMember } from "./member";
 import type { NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 import { RunSteps } from "./run-steps";
@@ -35,13 +36,21 @@ import { WIDE_QUERY } from "./use-layout";
  * composer, and the conversation (what was sent, then the answer card), with the preview's Document,
  * Sources and Steps tabs. A start moves the address to `/checks/<id>` without a remount.
  */
-export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string | null; initial?: CheckRecord; nav?: NavFeatures } = {}) {
+export function CheckWorkspace({
+  runId = null,
+  initial,
+  nav,
+}: { runId?: string | null; initial?: CheckRecord; nav?: NavFeatures } = {}) {
   const session = useCheckSession({ runId, initial });
   const { run } = session;
   // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
   const preview = usePreviewState("document", run?.id ?? null);
   const [composerKey, setComposerKey] = useState(0);
   const router = useRouter();
+  // The shell's New chat (rail, ⌘⇧O, a module's start): a fresh first screen, with its text in the composer.
+  const seed = useContext(ShellContext)?.seed;
+  const seedKey = seed?.key ?? 0;
+  const seenSeed = useRef(seedKey);
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
@@ -52,7 +61,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   // Only the person who ran a check may stop, delete or file it; a colleague's check is for reading (F6).
   // Fails closed: a check counts as the viewer's only when the server said so or it was started in this tab.
   const mine = session.startedHere || record?.mine === true;
-  const currentDocument = run && session.documentText ? { name: run.name, text: session.documentText } : null;
+  const currentDocument =
+    run && session.documentText ? { name: run.name, text: session.documentText } : null;
 
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
   async function openChat(h: HandOff): Promise<boolean> {
@@ -100,12 +110,24 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
     session.reset();
     setComposerKey((k) => k + 1);
     if (window.matchMedia?.(WIDE_QUERY).matches) {
-      requestAnimationFrame(() => document.querySelector<HTMLElement>("#content textarea")?.focus());
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>("#content textarea")?.focus(),
+      );
     }
   }
 
+  useEffect(() => {
+    if (seenSeed.current === seedKey) return;
+    seenSeed.current = seedKey;
+    if (runId !== null) return;
+    // A fresh first screen once the shell has passed the seed down (newCheck only resets this page's state).
+    const frame = requestAnimationFrame(newCheck);
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seedKey, runId]);
+
   const retryButton = session.canRetry ? (
-    <Button variant="outline" size="sm" onClick={session.retry}>
+    <Button variant="secondary" size="sm" onClick={session.retry}>
       <RotateCcw aria-hidden />
       Retry
     </Button>
@@ -113,9 +135,9 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
 
   // Checks are off (the published site): say so before anything is sent, and after a refused send, with a next step.
   const checksOff = (
-    <p className="text-caption text-muted-foreground">
+    <p className="text-xs text-muted">
       {CHECKS_OFF_COPY}{" "}
-      <Link href="/coverage" className="text-primary underline-offset-4 hover:underline">
+      <Link href="/coverage" className="text-cta-ink underline-offset-4 hover:underline">
         See what Spector checks
       </Link>
       .
@@ -125,7 +147,7 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
   const notice = chatNotice ? (
     <p>{chatNotice}</p>
   ) : session.starting ? (
-    <p className="text-muted-foreground">Starting the check…</p>
+    <p className="text-muted">Starting the check…</p>
   ) : session.notice?.message === CHECKS_OFF_COPY ? (
     checksOff
   ) : session.notice ? (
@@ -144,14 +166,22 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
       title={session.ready ? (run?.name ?? "New check") : ""}
       announcement={session.announcement}
       recentKey={run ? `${run.id}:${settled ? "settled" : "running"}` : ""}
-      sidebar={{ onNewCheck: newCheck, ready: session.ready }}
+      titleIn="bar"
       hideTitle={run === null}
       // The panel belongs to a check: the first screen has none, so it shows no panel button either.
       previewContent={
         run
           ? {
               steps: <RunSteps events={session.events} view={session.view} live={session.live} />,
-              document: <DocumentView text={session.documentText} pasted={run.pasted} view={session.view} settled={settled} live={live} />,
+              document: (
+                <DocumentView
+                  text={session.documentText}
+                  pasted={run.pasted}
+                  view={session.view}
+                  settled={settled}
+                  live={live}
+                />
+              ),
               sources: <SourceView view={session.view} settled={settled} live={live} />,
             }
           : undefined
@@ -163,7 +193,8 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
         intro={<FirstRunIntro />}
         composer={
           <Composer
-            key={composerKey}
+            key={`${composerKey}:${seedKey}`}
+            initialText={run === null ? seed?.text : undefined}
             onStart={start}
             starting={session.starting}
             running={session.phase === "checking" || session.phase === "reconnecting"}
@@ -172,7 +203,9 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
             // Stops the run on the server; its stream then ends with `run_stopped` and the page shows Stopped.
             onStop={session.stop}
             firstRun={run === null}
-            chat={chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined}
+            chat={
+              chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined
+            }
           />
         }
         notice={notice}
@@ -196,9 +229,11 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
               problem={
                 session.problem ? (
                   <div className="flex flex-col gap-2">
-                    <p className="text-small font-medium">{session.problem.title}</p>
-                    <p className="text-small text-muted-foreground">{session.problem.detail}</p>
-                    {session.retryUnavailable ? <p className="text-small text-muted-foreground">{session.retryUnavailable}</p> : null}
+                    <p className="text-sm font-medium">{session.problem.title}</p>
+                    <p className="text-sm text-muted">{session.problem.detail}</p>
+                    {session.retryUnavailable ? (
+                      <p className="text-sm text-muted">{session.retryUnavailable}</p>
+                    ) : null}
                     {retryButton ? <div>{retryButton}</div> : null}
                   </div>
                 ) : null
@@ -211,25 +246,45 @@ export function CheckWorkspace({ runId = null, initial, nav }: { runId?: string 
                 text={reportText(session.view, {
                   documentName: run.name,
                   mode: session.view.mode ?? run.mode,
-                  state: session.view.status === "stopped" ? "stopped" : session.phase === "done" ? "finished" : "not_finished",
+                  state:
+                    session.view.status === "stopped"
+                      ? "stopped"
+                      : session.phase === "done"
+                        ? "finished"
+                        : "not_finished",
                   // The record's finish time, as the report shows it; a check run in this tab has no record yet, and its
                   // record is settled with the last event's time.
                   checkedAt: initial?.finishedAt ?? session.events.at(-1)?.at ?? null,
                 })}
               >
                 {/* Delete is for a check that is done or stopped. A lost or ended-early stream may still be running on the server, and nothing here could stop it. */}
-                {nav?.checksOn === true && mine && (session.phase === "done" || session.view.status === "stopped") ? (
-                  <DeleteCheck checkId={run.id} onDeleted={() => router.push(nav.history ? "/checks" : "/")} />
+                {nav?.checksOn === true &&
+                mine &&
+                (session.phase === "done" || session.view.status === "stopped") ? (
+                  <DeleteCheck
+                    checkId={run.id}
+                    onDeleted={() => router.push(nav.history ? "/checks" : "/")}
+                  />
                 ) : null}
                 {/* Filing is for a signed-in member with the firm database; a visitor has no matters. */}
                 {nav?.foundation === true && member !== null ? (
-                  <FileToMatter key={run.id} checkId={run.id} matter={record?.matter ?? null} canFile={mine} />
+                  <FileToMatter
+                    key={run.id}
+                    checkId={run.id}
+                    matter={record?.matter ?? null}
+                    canFile={mine}
+                  />
                 ) : null}
               </ReportRow>
             ) : null}
             {chatOn && currentDocument ? (
               <div>
-                <Button variant="ghost" size="sm" disabled={askBusy} onClick={() => void askAboutDocument(currentDocument)}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={askBusy}
+                  onClick={() => void askAboutDocument(currentDocument)}
+                >
                   <MessageSquare aria-hidden />
                   Ask about this document
                 </Button>

@@ -20,7 +20,14 @@ export function ModulePage({ href }: { href: string }) {
   const item = placementFor(href);
   return (
     <>
-      {withMember(<ModuleFrame slug={href.slice(1)} title={item.label} line={MODULE_LINES[href] ?? ""} nav={navFeatures(process.env)} />)}
+      {withMember(
+        <ModuleFrame
+          slug={href.slice(1)}
+          title={item.label}
+          line={MODULE_LINES[href] ?? ""}
+          nav={navFeatures(process.env)}
+        />,
+      )}
     </>
   );
 }

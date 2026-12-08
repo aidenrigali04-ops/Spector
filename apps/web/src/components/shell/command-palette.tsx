@@ -22,7 +22,13 @@ interface Command {
 }
 
 /** ⌘K: one box to find a chat, a client or a matter, start a task, or go anywhere. */
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function CommandPalette({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -49,17 +55,43 @@ function PaletteBody({ close }: { close: () => void }) {
 
   const commands = useMemo<Command[]>(
     () => [
-      { id: "new", group: "Actions", label: "New chat", art: <SquarePen />, shortcut: "⌘⇧O", run: () => startChat() },
-      { id: "draft", group: "Actions", label: "Draft a document", art: <PenLine />, run: () => startChat("Draft ") },
-      { id: "cite", group: "Actions", label: "Check the citations in a brief", art: <Scale />, run: () => startChat("Check the citations in ") },
-      ...MODULES.map<Command>((m) => ({ id: `go-${m.slug}`, group: "Go to", label: m.label, art: <ProductLogo product={m.product} size={18} />, run: () => router.push(`/${m.slug}`) })),
+      {
+        id: "new",
+        group: "Actions",
+        label: "New chat",
+        art: <SquarePen />,
+        shortcut: "⌘⇧O",
+        run: () => startChat(),
+      },
+      {
+        id: "draft",
+        group: "Actions",
+        label: "Draft a document",
+        art: <PenLine />,
+        run: () => startChat("Draft "),
+      },
+      {
+        id: "cite",
+        group: "Actions",
+        label: "Check the citations in a brief",
+        art: <Scale />,
+        run: () => startChat("Check the citations in "),
+      },
+      ...MODULES.map<Command>((m) => ({
+        id: `go-${m.slug}`,
+        group: "Go to",
+        label: m.label,
+        art: <ProductLogo product={m.product} size={18} />,
+        run: () => router.push(`/${m.slug}`),
+      })),
     ],
     [router, startChat],
   );
 
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
+    if (!words.length)
+      return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
     return commands.filter((c) => {
       const hay = `${c.label} ${c.detail ?? ""} ${c.group}`.toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -119,17 +151,26 @@ function PaletteBody({ close }: { close: () => void }) {
         <Kbd>Esc</Kbd>
       </div>
 
-      <div ref={listRef} id="palette-list" role="listbox" aria-label="Results" className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-1.5">
+      <div
+        ref={listRef}
+        id="palette-list"
+        role="listbox"
+        aria-label="Results"
+        className="scroll-quiet min-h-0 flex-1 overflow-y-auto p-1.5"
+      >
         {results.length === 0 ? (
           <p className="px-3 py-8 text-center text-sm text-muted">
-            Nothing matches. Press <Kbd className="bg-surface">Enter</Kbd> to ask Spector in a new chat.
+            Nothing matches. Press <Kbd className="bg-surface">Enter</Kbd> to ask Spector in a new
+            chat.
           </p>
         ) : (
           results.map((c, i) => {
             const header = i === 0 || results[i - 1]!.group !== c.group ? c.group : null;
             return (
               <div key={c.id}>
-                {header ? <div className="px-2.5 pt-3 pb-1 text-xs font-medium text-muted">{header}</div> : null}
+                {header ? (
+                  <div className="px-2.5 pt-3 pb-1 text-xs font-medium text-muted">{header}</div>
+                ) : null}
                 <div
                   id={`palette-${c.id}`}
                   role="option"
@@ -142,21 +183,29 @@ function PaletteBody({ close }: { close: () => void }) {
                     i === index && "bg-surface",
                   )}
                 >
-                  <span aria-hidden className="flex size-[18px] shrink-0 items-center justify-center text-icon [&>svg]:size-4">
+                  <span
+                    aria-hidden
+                    className="flex size-[18px] shrink-0 items-center justify-center text-icon [&>svg]:size-4"
+                  >
                     {c.art}
                   </span>
                   <span className="truncate">{c.label}</span>
                   {c.detail ? <span className="truncate text-muted">{c.detail}</span> : null}
                   <span className="flex-1" />
                   {c.shortcut ? <Kbd>{c.shortcut}</Kbd> : null}
-                  {i === index ? <CornerDownLeft aria-hidden className="size-3.5 shrink-0 text-icon" /> : null}
+                  {i === index ? (
+                    <CornerDownLeft aria-hidden className="size-3.5 shrink-0 text-icon" />
+                  ) : null}
                 </div>
               </div>
             );
           })
         )}
       </div>
-      <div aria-hidden className="flex items-center gap-4 border-t border-line px-3.5 py-2 text-xs text-muted">
+      <div
+        aria-hidden
+        className="flex items-center gap-4 border-t border-line px-3.5 py-2 text-xs text-muted"
+      >
         <span className="flex items-center gap-1.5">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd> to move

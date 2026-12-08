@@ -8,28 +8,28 @@ Keep this file current: add an entry whenever a review finding is left open, and
 
 ## What is built
 
-| Area | State |
-|---|---|
-| Reading documents (PDF, Word, text) | Built and reviewed |
-| Finding citations and their context | Built and reviewed |
-| Looking cases up (CourtListener, case.law archive) | Built and reviewed |
-| Checks: existence, case details, pin cite, quote | Built and reviewed |
-| Checks: support, overruled or questioned | Built and reviewed; never run against live models |
-| The run pipeline | Built and reviewed |
-| Test set and accuracy report | Built and reviewed; recorded data only |
-| Case-name check (Task 10b) | Built and reviewed (passed on the fourth round) |
-| Start and stream routes | Built and reviewed |
-| Live run screen (Task 12) | Built and reviewed (old look; being restyled) |
-| New look, layout, composer, modes, status words, results screens | Built and reviewed; the new look is the home page |
-| History of checks, checks at their own address, shared frame and navigation | Built and reviewed |
-| Sidebar: flat top list, folding Tools, Firm and Recent, account menu | Built; seen in the browser, covered by the whole-branch review |
-| Shown screens for ten planned modules (sample data under a Preview banner) | Built; one header, width and pill set across the inner pages |
-| Local firm database, local sign-in, roles, audit log | Built and reviewed (local only; refused in production) |
-| Clients, matters, teams, access levels (open to firm, team only, walled) | Built and reviewed, database and screens |
+| Area                                                                              | State                                                                    |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Reading documents (PDF, Word, text)                                               | Built and reviewed                                                       |
+| Finding citations and their context                                               | Built and reviewed                                                       |
+| Looking cases up (CourtListener, case.law archive)                                | Built and reviewed                                                       |
+| Checks: existence, case details, pin cite, quote                                  | Built and reviewed                                                       |
+| Checks: support, overruled or questioned                                          | Built and reviewed; never run against live models                        |
+| The run pipeline                                                                  | Built and reviewed                                                       |
+| Test set and accuracy report                                                      | Built and reviewed; recorded data only                                   |
+| Case-name check (Task 10b)                                                        | Built and reviewed (passed on the fourth round)                          |
+| Start and stream routes                                                           | Built and reviewed                                                       |
+| Live run screen (Task 12)                                                         | Built and reviewed (old look; being restyled)                            |
+| New look, layout, composer, modes, status words, results screens                  | Built and reviewed; the new look is the home page                        |
+| History of checks, checks at their own address, shared frame and navigation       | Built and reviewed                                                       |
+| Sidebar: flat top list, folding Tools, Firm and Recent, account menu              | Built; seen in the browser, covered by the whole-branch review           |
+| Shown screens for ten planned modules (sample data under a Preview banner)        | Built; one header, width and pill set across the inner pages             |
+| Local firm database, local sign-in, roles, audit log                              | Built and reviewed (local only; refused in production)                   |
+| Clients, matters, teams, access levels (open to firm, team only, walled)          | Built and reviewed, database and screens                                 |
 | Conversation engine: routing, four-part answer, grounding, every citation checked | Built and reviewed; recorded replies only, never run against live models |
-| Stored conversations and chat context behind the wall | Built and reviewed |
-| Chat in the app | Built and reviewed; recorded replies only |
-| Free-access dashboard, sign in and create account screens | In progress |
+| Stored conversations and chat context behind the wall                             | Built and reviewed                                                       |
+| Chat in the app                                                                   | Built and reviewed; recorded replies only                                |
+| Free-access dashboard, sign in and create account screens                         | In progress                                                              |
 
 ## One project, two services (2026-12-07)
 
@@ -57,7 +57,7 @@ Left over from the review of the sign-in change (lane I).
 
 ## Parked: did not pass review within the limit
 
-*(None yet.)*
+_(None yet.)_
 
 ## Never tested live
 
@@ -237,6 +237,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Tests run on the local database only, never on hosted Postgres.
 
 ### Hosted database and sign-in (2026-12-07)
+
 - **Supabase image crash (2026-12-07).** On the Supabase Postgres 17 image, calling any function the caller may not execute crashes the server (signal 11): plain sql or plpgsql, member or anonymous (`supabase/tests/record-work-crash-probe.sh`, probes E-G). Our side is fixed: `private.record_work` is executable by members and refuses them itself (20261207500000); no other function of ours is denied to members. Still open: Supabase's own `public.rls_auto_enable()` is on the Data API with EXECUTE revoked (our hardening), so an anonymous request may crash the hosted database. Turn off the Data API on the hosted project, and report the crash to Supabase privately. Hosted migrations are all applied as of 2026-12-07.
 - Members' checks are stored in the hosted database, and the retention purge reads it (2026-12-07). On a deployment, visitors (no account) are asked to sign in before a check; History there is members-only.
 - With SPECTOR_DATABASE_URL set on a computer (not only when deployed), a member's checks go to the hosted database. The local check history is not imported there, so it seems to disappear until the URL is unset.
@@ -248,6 +249,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Sign-ins through an email link are not written to the audit log.
 
 ### AI work log (2026-12-06)
+
 - Nothing is logged in production: the firm database is off there. To switch it on, the hosted server path must set the signed-in member and firm as session settings in the same transaction as each `record_work` call; only the local database does that today.
 - Owners and admins see that AI work happened and what it cost, but not the id of another member's private, unfiled chat or check (owner's call to change).
 - The two wall helpers can be run by any signed-in member and answer differently for "walled from you" and "does not exist", so they could confirm a walled chat or check id exists. Not reachable through the API (private schema) and the ids are unguessable.
@@ -272,6 +274,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The sidebar has no Search, Help, Language or Usage: nothing exists behind them yet.
 
 ### Free dashboard and sign-in (2026-12-06)
+
 - Two first checks started at the same moment by one visitor can leave one row with no owner.
 - The visitor cookie is never re-issued, so a visitor's history is lost after 30 days.
 - On a shared computer, the next person to sign in claims the previous visitor's checks.
@@ -280,6 +283,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The daily cap on checks is counted per server, not across servers.
 
 ### Settings
+
 - The theme radios show the default for one frame before the saved choice.
 - A second open tab keeps the old theme until it reloads.
 - The design page's theme toggle always starts at "system".
@@ -287,6 +291,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - A stale line for `/settings` is left in the module list.
 
 ### Delete, retention and stop
+
 - A lone check whose run data has vanished answers 503 on delete until another run exists; the same if the run-data folder is moved.
 - Stop: calls to the treatment classifier that were already sent together are not recalled.
 - Stop: a check that finishes in the same millisecond as Stop can read as either finished or stopped.
@@ -296,6 +301,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - On a deployment without the hosted database, a check's run (its text and results) has no History row, so nothing ever deletes or purges it. "What Spector checks" says so.
 
 ### Spend ledger
+
 - A microsecond window exists between reading and writing the ledger file on one machine.
 - A damaged ledger refuses every live call until the owner resets it.
 - The second model family is priced at the top rate until its id is in the price table.
@@ -307,16 +313,19 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The reserve has no two-connection race test (sound by construction and by interleaved tests). The reset race test runs in CI only.
 
 ### Look
+
 - The sidebar is still 256px wide.
 - In sample mode, chat sources read "Needs review".
 - Invoicing keeps a red "Overdue" and an amber "Waiting for approval" label, outside the rule that status colours are for verification results.
 
 ### Paid-run tooling
+
 - The cost shown per case includes attempts that were not scored.
 - For a real citation, "right" only means it was not shown red.
 - A source with no text is retried twice before the case gives up (3 tries in all).
 
 ### Fact sheet, filing and chat screens (2026-12-06)
+
 - A quote of one or two words counts as "found", and a suggested fact's value is not checked against its quote.
 - A suggestion with a quote over 4,000 characters is refused with the wrong message.
 - No cap on how many facts go into a chat's context (each fact's length is capped).
@@ -326,6 +335,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Two citations joined by "and" in one sentence can give the second a garbled case name.
 
 ### General answers in chat (2026-12-07)
+
 - General answers show as plain text: no markdown formatting yet, and no rating button (ratings are stored by the server only).
 - A stopped general answer is not kept after a reload, and is charged its full reserved amount.
 - When a document is attached, every message goes to the checked document route, so "rewrite this attached letter" gets the fixed-order shape until chat phase 3.
@@ -336,6 +346,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - The 71 new conversation cases have only run on recorded replies; a paid live run needs the owner's yes.
 
 ### Preferences, remembered items and summaries
+
 - Two turns finishing together can both call the summarizer; one result is kept.
 - Messages between the summary and the last six are not seen by the model (as planned; worth a second look).
 - A document attached to `/remember` is dropped without a word.
@@ -346,10 +357,12 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - Focus can be lost if two remembered items are deleted at the same moment.
 
 ### Light and dark switch
+
 - On a device set to dark, the switch can show the moon icon for one frame on load.
 - Touch-target sizes were checked by layout only, not on a touch device.
 
 ### From the whole-branch review (2026-12-06)
+
 - The cost estimate is not a ceiling: at worst one citation can cost about $5.50, so a 20-case sample could reach about $94 and an 8-citation check about $44. The spend ledger's cap is what limits spend; a run stops partway if it is reached.
 - The second model family's effort setting is never sent, and an answer cut off at the length limit is reported as a refusal.
 - A run killed mid-case loses that case's records, and a resume pays for it again (at most two cases).
@@ -377,11 +390,12 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 
 The shell's screens (Clients, Matters, the pipeline board, settings, the record pages) now run on the backend's database layer and its walls. Left open:
 
-- Two root layouts and two design systems: the chat and check screens (`app/(classic)`, `ui-classic`) and the shell (`app/(paper)`, `ui`). Moving chat into the shell's frame touches the Phase A locks (composer and the rest), so it waits for the owner.
-- "Start a chat about this record" crosses root layouts with a full page load. The text and the record's context are not carried into the chat yet.
-- Duplicate modules from the two sides: Docs and Documents, Invoices and Invoicing, Messages and Email.
-- The backend's matter file (facts, team, access, checks) lives at `/matters/[id]/file` in the chat frame. The shell's matter record doesn't link to it or fold it in yet.
-- The backend's own client and matter screens and forms (`client-screens`, `client-form`, `client-list`, `matter-form`, `matter-list`) are no longer routed. Delete or reuse them.
+- One UI (2026-12-07): chat, checks, sign-in and the matter file now live in the shell's frame and look; `app/(classic)`, `ui-classic`, the sidebar and dark mode are gone. Duplicates redirect: /documents to /docs, /invoicing to /invoices, /email to /messages, /preferences to /settings/answers, /matters/new to /matters. Left open:
+  - "Start a chat about this record" now opens New chat in the same frame with its text in the composer, but the record's context (the client or matter) is not attached to the chat yet.
+  - The matter file (`/matters/[id]/file`) is linked from the matter record's header ("Matter file"), not folded in as a tab, and has no breadcrumb back to the record.
+  - The backend's own client and matter screens and forms (`client-screens`, `client-form`, `client-list`, `matter-form`, `matter-list`) are still unrouted, kept only for their tests. Delete or reuse them.
+  - Brand blue: the shell keeps `#2457f5` (the 2026-12-06 decision); the one-UI brief named `#3366EE`. The owner picks one.
+  - Dark mode went with the classic layout; the shell is light only.
 - Conflict search runs as the member, so matters walled off from that member don't show as conflicts. Whether a conflict check must see past a wall (and how to show it without leaking the matter) is a legal-practice decision.
 - A matter made from the shell gets the backend's default access, team only. The shell assumed open to the firm.
 - The shell's `lead_id` on a matter and the backend's `matter_team` lead are two records of the same thing. Pick one.

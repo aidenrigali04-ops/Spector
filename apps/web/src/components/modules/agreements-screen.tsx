@@ -1,4 +1,12 @@
-import { BellRing, CircleCheck, Eye, FilePen, Fingerprint, Send, type LucideIcon } from "lucide-react";
+import {
+  BellRing,
+  CircleCheck,
+  Eye,
+  FilePen,
+  Fingerprint,
+  Send,
+  type LucideIcon,
+} from "lucide-react";
 import { AGREEMENTS, SIGNING_RECORD, type AgreementStatus } from "./sample-data";
 import { BoardColumn, InertButton, ModuleScreen, PageHeader, Panel } from "./shared";
 
@@ -23,7 +31,7 @@ export function AgreementsScreen() {
       />
 
       <section aria-labelledby="agreements-board" className="flex flex-col gap-3">
-        <h2 id="agreements-board" className="text-body font-semibold">
+        <h2 id="agreements-board" className="text-base font-semibold">
           By status
         </h2>
         <div className="grid gap-3 @xl:grid-cols-2 @4xl:grid-cols-4">
@@ -33,22 +41,25 @@ export function AgreementsScreen() {
             return (
               <BoardColumn key={status} title={s.label} count={items.length} icon={s.icon}>
                 {items.map((a) => (
-                  <li key={`${a.name}-${a.client}`} className="flex flex-col gap-3 rounded-control border border-border bg-card p-3">
+                  <li
+                    key={`${a.name}-${a.client}`}
+                    className="flex flex-col gap-3 rounded-md border border-line bg-card p-3"
+                  >
                     <div className="flex flex-col gap-1">
-                      <p className="text-small font-medium">{a.name}</p>
-                      <p className="text-caption text-muted-foreground">{a.client}</p>
+                      <p className="text-sm font-medium">{a.name}</p>
+                      <p className="text-xs text-muted">{a.client}</p>
                     </div>
-                    <dl className="flex flex-col gap-1 text-caption tabular-nums">
+                    <dl className="flex flex-col gap-1 text-xs tabular-nums">
                       <div className="flex justify-between gap-2">
-                        <dt className="text-muted-foreground">Signers</dt>
+                        <dt className="text-muted">Signers</dt>
                         <dd>{a.signers}</dd>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <dt className="text-muted-foreground">Sent</dt>
+                        <dt className="text-muted">Sent</dt>
                         <dd>{a.sent}</dd>
                       </div>
                       <div className="flex justify-between gap-2">
-                        <dt className="text-muted-foreground">Next reminder</dt>
+                        <dt className="text-muted">Next reminder</dt>
                         <dd>{a.reminder}</dd>
                       </div>
                     </dl>
@@ -72,21 +83,22 @@ export function AgreementsScreen() {
         actions={<InertButton size="sm">Download certificate</InertButton>}
       >
         <div className="flex flex-col gap-4">
-          <p className="flex items-center gap-2 text-small">
-            <Fingerprint aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <p className="flex items-center gap-2 text-sm">
+            <Fingerprint aria-hidden className="size-4 shrink-0 text-muted" />
             <span>
-              Document fingerprint <span className="text-muted-foreground">{SIGNING_RECORD.fingerprint}</span>, unchanged since signing
+              Document fingerprint <span className="text-muted">{SIGNING_RECORD.fingerprint}</span>,
+              unchanged since signing
             </span>
           </p>
-          <ol className="flex flex-col border-t border-border">
+          <ol className="flex flex-col border-t border-line">
             {SIGNING_RECORD.events.map((e) => (
               <li
                 key={e.what}
-                className="flex flex-col gap-1 border-b border-border py-3 last:border-b-0 @2xl:flex-row @2xl:items-baseline @2xl:gap-4"
+                className="flex flex-col gap-1 border-b border-line py-3 last:border-b-0 @2xl:flex-row @2xl:items-baseline @2xl:gap-4"
               >
-                <span className="text-small font-medium @2xl:w-56 @2xl:shrink-0">{e.what}</span>
-                <span className="text-small text-muted-foreground @2xl:w-40 @2xl:shrink-0">{e.when}</span>
-                <span className="min-w-0 text-small break-words text-muted-foreground">
+                <span className="text-sm font-medium @2xl:w-56 @2xl:shrink-0">{e.what}</span>
+                <span className="text-sm text-muted @2xl:w-40 @2xl:shrink-0">{e.when}</span>
+                <span className="min-w-0 text-sm break-words text-muted">
                   {e.who}
                   {e.ip ? ` · IP ${e.ip}` : ""}
                 </span>

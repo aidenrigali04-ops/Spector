@@ -47,7 +47,9 @@ afterEach(() => {
 
 const T0 = Date.UTC(2026, 11, 6, 21, 0, 0);
 const log = (inputs: RunEventInput[]): RunEvent[] =>
-  inputs.map((e, seq) => RunEvent.parse({ ...e, runId: "r1", seq, at: new Date(T0 + seq * 1000).toISOString() }));
+  inputs.map((e, seq) =>
+    RunEvent.parse({ ...e, runId: "r1", seq, at: new Date(T0 + seq * 1000).toISOString() }),
+  );
 
 const OPEN: LiveState = { connection: "open", ended: null };
 
@@ -58,17 +60,41 @@ const RUNNING: RunEventInput[] = [
   { type: "step_completed", step: "read_document", durationMs: 5 },
   { type: "step_started", step: "find_citations" },
   { type: "step_completed", step: "find_citations", durationMs: 900 },
-  ...["a", "b", "c", "d"].map((id, i): RunEventInput => ({ type: "citation_extracted", citationId: id, rawText: `Case${id.toUpperCase()} v. Other, ${i + 1} U.S. 1` })),
+  ...["a", "b", "c", "d"].map((id, i): RunEventInput => ({
+    type: "citation_extracted",
+    citationId: id,
+    rawText: `Case${id.toUpperCase()} v. Other, ${i + 1} U.S. 1`,
+  })),
   { type: "step_started", step: "look_up" },
   { type: "step_completed", step: "look_up", durationMs: 2000 },
-  ...["a", "b", "c"].map((id): RunEventInput => ({ type: "source_opened", citationId: id, sourceId: `s:${id}`, sourceLabel: id })),
-  { type: "check_completed", citationId: "d", kind: "existence", outcome: "fail", reason: "No case with this citation was found." },
+  ...["a", "b", "c"].map((id): RunEventInput => ({
+    type: "source_opened",
+    citationId: id,
+    sourceId: `s:${id}`,
+    sourceLabel: id,
+  })),
+  {
+    type: "check_completed",
+    citationId: "d",
+    kind: "existence",
+    outcome: "fail",
+    reason: "No case with this citation was found.",
+  },
   { type: "badge_assigned", citationId: "d", badge: "unverified" },
-  { type: "check_completed", citationId: "a", kind: "existence", outcome: "pass", reason: "Found." },
+  {
+    type: "check_completed",
+    citationId: "a",
+    kind: "existence",
+    outcome: "pass",
+    reason: "Found.",
+  },
   { type: "badge_assigned", citationId: "a", badge: "verified" },
 ];
 const UNTIL = new Date(T0 + 10 * 60_000).toISOString();
-const WAITING: RunEventInput[] = [...RUNNING, { type: "source_waiting", until: UNTIL, citations: 2 }];
+const WAITING: RunEventInput[] = [
+  ...RUNNING,
+  { type: "source_waiting", until: UNTIL, citations: 2 },
+];
 const DONE: RunEventInput[] = [
   ...RUNNING,
   { type: "badge_assigned", citationId: "b", badge: "verified" },
@@ -87,7 +113,6 @@ function Harness({ inputs, live = OPEN }: { inputs: RunEventInput[]; live?: Live
     <AppFrame
       preview={state}
       title="Pasted text"
-      sidebar={{ recent: [], onNewCheck: () => {} }}
       previewContent={{ steps: <RunSteps events={events} view={view} live={live} /> }}
     >
       <ChatColumn composer={<textarea aria-label="Brief to check" />} empty={false}>
@@ -105,12 +130,15 @@ function mount(inputs: RunEventInput[]) {
 }
 
 const card = () => document.querySelector<HTMLElement>('[aria-label="Check results"]')!;
-const stepsButton = () => [...card().querySelectorAll("button")].find((b) => b.textContent?.startsWith("Steps"))!;
+const stepsButton = () =>
+  [...card().querySelectorAll("button")].find((b) => b.textContent?.startsWith("Steps"))!;
 
 describe("run card while checking", () => {
   it("says it is checking citations, never a bare count that reads as steps", () => {
     mount(RUNNING);
-    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe("Checking citations");
+    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe(
+      "Checking citations",
+    );
     expect(card().textContent).not.toMatch(/\d+ of \d+ checked/);
     expect(card().textContent).not.toContain("See the steps");
   });
@@ -119,7 +147,9 @@ describe("run card while checking", () => {
     mount(RUNNING);
     const strip = document.querySelector('[data-testid="result-strip"]')!;
     expect(strip.textContent).toBe("4 citations1 Not found1 Verified2 checking");
-    expect([...strip.querySelectorAll("[data-status]")].map((s) => s.getAttribute("data-status"))).toEqual(["not_found", "verified"]);
+    expect(
+      [...strip.querySelectorAll("[data-status]")].map((s) => s.getAttribute("data-status")),
+    ).toEqual(["not_found", "verified"]);
   });
 
   it("shows one bar segment per citation, labelled as the strip reads", () => {
@@ -149,7 +179,9 @@ describe("run card while checking", () => {
     expect(panel.textContent).toContain("4 citations found");
     expect(panel.textContent).toContain("3 found in the sources, 1 not found");
     expect(panel.textContent).toContain("2 of 4 citations checked");
-    const full = [...panel.querySelectorAll("button")].find((b) => b.textContent === "Open the full view")!;
+    const full = [...panel.querySelectorAll("button")].find(
+      (b) => b.textContent === "Open the full view",
+    )!;
     act(() => full.click());
     expect(preview.open).toBe(true);
     expect(preview.tab).toBe("steps");
@@ -163,19 +195,31 @@ describe("run card while checking", () => {
     expect(activity.textContent).toBe(
       `Waiting for a source's request limit to clear. Trying again at ${localTime(UNTIL)}. 2 citations left.`,
     );
-    act(() => root!.render(<Harness inputs={[...WAITING, { type: "badge_assigned", citationId: "b", badge: "verified" }]} />));
-    expect(document.querySelector('[data-testid="activity"]')?.textContent ?? "").not.toContain("Waiting");
+    act(() =>
+      root!.render(
+        <Harness
+          inputs={[...WAITING, { type: "badge_assigned", citationId: "b", badge: "verified" }]}
+        />,
+      ),
+    );
+    expect(document.querySelector('[data-testid="activity"]')?.textContent ?? "").not.toContain(
+      "Waiting",
+    );
   });
 });
 
 describe("run card when the check is over", () => {
   it("keeps one primary action and adds the strip, the bar and the steps with the total time", () => {
     mount(DONE);
-    const primaries = document.querySelectorAll("#content .bg-primary");
+    const primaries = document.querySelectorAll("[data-frame-content] .bg-cta");
     expect(primaries).toHaveLength(1);
     expect(primaries[0]!.textContent).toBe("Open the report");
-    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe("2 of 4 citations verified. 2 need attention.");
-    expect(document.querySelector('[data-testid="result-strip"]')!.textContent).toBe("4 citations1 Not found1 Needs review2 Verified");
+    expect(document.querySelector('[data-testid="bottom-line"]')!.textContent).toBe(
+      "2 of 4 citations verified. 2 need attention.",
+    );
+    expect(document.querySelector('[data-testid="result-strip"]')!.textContent).toBe(
+      "4 citations1 Not found1 Needs review2 Verified",
+    );
     expect(stepsButton().textContent).toContain("Finished in 43s");
   });
 });

@@ -13,7 +13,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
-import { TooltipProvider } from "@/components/ui-classic/tooltip";
+import { TooltipProvider } from "@/components/ui";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
 import { ChatAnswerCard } from "./chat-answer-card";
 
@@ -34,7 +34,10 @@ const ANSWER: Answer = {
   why: [
     { point: "The rule.", source: { kind: "case", citation: CLIFFORD, quote: null } },
     { point: "A later case.", source: { kind: "case", citation: FAKE, quote: null } },
-    { point: "The lease term.", source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." } },
+    {
+      point: "The lease term.",
+      source: { kind: "document", quote: "The term of this lease ends on 31 March 2027." },
+    },
   ],
   missing: [
     { flag: "Flag one.", severity: "high", source: { kind: "none" } },
@@ -46,7 +49,12 @@ const ANSWER: Answer = {
   notInRecord: false,
 };
 
-const view = (id: string, rawText: string, badge: CitationView["badge"]): CitationView => ({ id, rawText, checks: {}, badge });
+const view = (id: string, rawText: string, badge: CitationView["badge"]): CitationView => ({
+  id,
+  rawText,
+  checks: {},
+  badge,
+});
 
 let root: Root | undefined;
 afterEach(() => {
@@ -101,35 +109,52 @@ const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-test
 describe("ChatAnswerCard", () => {
   it("renders the parts in the fixed order: bottom line, Why, What you might be missing, Next step", () => {
     const body = render({});
-    const order = Array.from(body.querySelectorAll("[data-testid=bottom-line], h3")).map((el) => el.textContent);
+    const order = Array.from(body.querySelectorAll("[data-testid=bottom-line], h3")).map(
+      (el) => el.textContent,
+    );
     expect(order).toEqual([ANSWER.bottomLine, "Why", "What you might be missing", "Next step"]);
-    expect(body.querySelector("[data-testid=bottom-line]")!.className).toContain("text-title");
+    expect(body.querySelector("[data-testid=bottom-line]")!.className).toContain("text-lg");
   });
 
   it("is frameless: plain text on the page, with quiet caption labels", () => {
-    const body = render({ final: true, sources: { [sourceKey("why", 0)]: { citation: null, quote: "exact" } } });
+    const body = render({
+      final: true,
+      sources: { [sourceKey("why", 0)]: { citation: null, quote: "exact" } },
+    });
     const region = body.querySelector<HTMLElement>("[role=region][aria-label=Answer]")!;
     expect(region.className).not.toMatch(/\bborder\b|bg-card|rounded/);
-    for (const h of body.querySelectorAll("h3")) expect(h.className).toMatch(/text-caption.*font-medium.*text-muted-foreground/);
-    expect(body.querySelector("[data-testid=answer-foot]")!.className).toContain("text-caption");
+    for (const h of body.querySelectorAll("h3"))
+      expect(h.className).toMatch(/text-xs.*font-medium.*text-muted/);
+    expect(body.querySelector("[data-testid=answer-foot]")!.className).toContain("text-xs");
   });
 
   it("shows every case and quote as Checking until its event arrives, never a status guess", () => {
     render({});
-    expect(rows().map((r) => r.querySelector("[data-testid=source-status]")?.textContent)).toEqual(["Checking", "Checking", "Checking"]);
+    expect(rows().map((r) => r.querySelector("[data-testid=source-status]")?.textContent)).toEqual([
+      "Checking",
+      "Checking",
+      "Checking",
+    ]);
     expect(document.body.textContent).not.toMatch(/Verified|Not found/);
     expect(document.body.textContent).toContain("Checking 3 sources");
   });
 
   it("turns a source from Checking to its status when its event arrives", () => {
     render({});
-    render({ sources: { [sourceKey("why", 0)]: { citation: view("m/c0", "309 U.S. 331", "verified"), quote: null } } });
+    render({
+      sources: {
+        [sourceKey("why", 0)]: { citation: view("m/c0", "309 U.S. 331", "verified"), quote: null },
+      },
+    });
     expect(rows()[0]!.querySelector("[data-testid=source-status]")!.textContent).toBe("Verified");
     expect(rows()[1]!.querySelector("[data-testid=source-status]")!.textContent).toBe("Checking");
   });
 
   it("shows a fabricated case as Not found with its icon and word", () => {
-    const fake = { ...view("m/c1", "999 U.S. 999", "unverified"), checks: { existence: { outcome: "fail" as const, reason: "No such case." } } };
+    const fake = {
+      ...view("m/c1", "999 U.S. 999", "unverified"),
+      checks: { existence: { outcome: "fail" as const, reason: "No such case." } },
+    };
     render({ sources: { [sourceKey("why", 1)]: { citation: fake, quote: null } } });
     const status = rows()[1]!.querySelector("[data-testid=source-status]")!;
     expect(status.textContent).toBe("Not found");
@@ -164,14 +189,20 @@ describe("ChatAnswerCard", () => {
         ],
       },
     });
-    expect(rows().map((r) => r.querySelector("[data-testid=source-line]")!.textContent)).toEqual([NOT_IN_RECORD_COPY, "From the fact sheet", "From a filed check"]);
+    expect(rows().map((r) => r.querySelector("[data-testid=source-line]")!.textContent)).toEqual([
+      NOT_IN_RECORD_COPY,
+      "From the fact sheet",
+      "From a filed check",
+    ]);
   });
 
   it("shows three flags and the rest under More (1)", () => {
     render({});
     const flags = document.querySelectorAll("[data-testid=missing] > li");
     expect(flags).toHaveLength(3);
-    const more = Array.from(document.querySelectorAll("button")).find((b) => b.textContent?.startsWith("More"))!;
+    const more = Array.from(document.querySelectorAll("button")).find((b) =>
+      b.textContent?.startsWith("More"),
+    )!;
     expect(more.textContent).toBe("More (1)");
     act(() => more.click());
     expect(document.querySelectorAll("[data-testid=missing] > li")).toHaveLength(4);
@@ -180,11 +211,22 @@ describe("ChatAnswerCard", () => {
   it("marks a mention in place with its status, and only once its event arrives", () => {
     render({});
     expect(document.querySelector("[data-testid=bottom-line] [data-citation-chip]")).toBeNull();
-    render({ mentions: [{ field: "bottomLine", index: null, text: CLIFFORD, citation: view("m/c9", CLIFFORD, "verified") }] });
+    render({
+      mentions: [
+        {
+          field: "bottomLine",
+          index: null,
+          text: CLIFFORD,
+          citation: view("m/c9", CLIFFORD, "verified"),
+        },
+      ],
+    });
     const chip = document.querySelector("[data-testid=bottom-line] [data-citation-chip]")!;
     expect(chip.textContent).toBe(CLIFFORD);
     expect(chip.getAttribute("aria-label")).toMatch(/: Verified\./);
-    expect(document.querySelector("[data-testid=bottom-line]")!.textContent).toBe(ANSWER.bottomLine);
+    expect(document.querySelector("[data-testid=bottom-line]")!.textContent).toBe(
+      ANSWER.bottomLine,
+    );
   });
 
   it("says once when the answer's text couldn't be checked", () => {
@@ -193,27 +235,50 @@ describe("ChatAnswerCard", () => {
   });
 
   it("when over: counts the checked sources, shows the citator line, and reads Not finished for a source that never got a result", () => {
-    render({ final: true, sources: { [sourceKey("why", 0)]: { citation: view("m/c0", "309 U.S. 331", "verified"), quote: null } } });
+    render({
+      final: true,
+      sources: {
+        [sourceKey("why", 0)]: { citation: view("m/c0", "309 U.S. 331", "verified"), quote: null },
+      },
+    });
     expect(document.body.textContent).toContain("1 source checked");
     expect(document.body.textContent).toContain(NOT_A_CITATOR);
-    expect(rows()[1]!.querySelector("[data-testid=source-status]")!.textContent).toBe("Not finished");
+    expect(rows()[1]!.querySelector("[data-testid=source-status]")!.textContent).toBe(
+      "Not finished",
+    );
   });
 
   it("an off-topic answer is its bottom line alone, with no empty sections", () => {
-    render({ final: true, answer: { bottomLine: "Outside that.", why: [], missing: [], nextStep: "", notInRecord: false } });
+    render({
+      final: true,
+      answer: {
+        bottomLine: "Outside that.",
+        why: [],
+        missing: [],
+        nextStep: "",
+        notInRecord: false,
+      },
+    });
     expect(document.querySelectorAll("h3")).toHaveLength(0);
     expect(document.body.textContent).not.toContain("sources checked");
     expect(document.body.textContent).not.toContain(NOT_A_CITATOR);
   });
 
   it("an answer stored before its checks finished says Not finished on the answer itself, even with no source rows", () => {
-    render({ final: true, interrupted: true, answer: { bottomLine: "Short.", why: [], missing: [], nextStep: "", notInRecord: false } });
+    render({
+      final: true,
+      interrupted: true,
+      answer: { bottomLine: "Short.", why: [], missing: [], nextStep: "", notInRecord: false },
+    });
     const note = document.querySelector("[data-testid=answer-unfinished]")!;
     expect(note.textContent).toContain("Not finished");
   });
 
   it("shows at most three reasons under Why, whatever arrives", () => {
-    const four = [1, 2, 3, 4].map((n) => ({ point: `Reason ${n}.`, source: { kind: "none" as const } }));
+    const four = [1, 2, 3, 4].map((n) => ({
+      point: `Reason ${n}.`,
+      source: { kind: "none" as const },
+    }));
     render({ final: true, answer: { ...ANSWER, why: four } });
     expect(rows()).toHaveLength(3);
     expect(document.body.textContent).not.toContain("Reason 4.");
@@ -222,42 +287,73 @@ describe("ChatAnswerCard", () => {
   it("a quote row opens the document at the quoted passage", () => {
     const opened: string[] = [];
     render({ onOpenQuote: (q) => opened.push(q) });
-    const open = [...rows()[2]!.querySelectorAll("button")].find((b) => b.textContent === "From the document")!;
+    const open = [...rows()[2]!.querySelectorAll("button")].find(
+      (b) => b.textContent === "From the document",
+    )!;
     act(() => open.click());
     expect(opened).toEqual(["The term of this lease ends on 31 March 2027."]);
   });
 });
 
 describe("ChatAnswerCard: a general answer (chat phase 1)", () => {
-  const general = { kind: "general" as const, text: `Read ${CLIFFORD} first.`, general: true, citations: [CLIFFORD], quotes: [] };
+  const general = {
+    kind: "general" as const,
+    text: `Read ${CLIFFORD} first.`,
+    general: true,
+    citations: [CLIFFORD],
+    quotes: [],
+  };
 
   it("shows the label above the text, and no fixed-order parts", () => {
     render({ answer: general });
-    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(
+      GENERAL_ANSWER_LABEL,
+    );
     expect(document.querySelector('[data-testid="general-text"]')!.textContent).toBe(general.text);
     expect(document.querySelector('[data-testid="bottom-line"]')).toBeNull();
-    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain("Checking 1 citation");
+    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain(
+      "Checking 1 citation",
+    );
   });
 
   it("marks each citation in the text with its status once its check arrives", () => {
-    render({ answer: general, final: true, mentions: [{ field: "text", index: null, text: CLIFFORD, citation: view("m/c0", CLIFFORD, "verified") }] });
+    render({
+      answer: general,
+      final: true,
+      mentions: [
+        {
+          field: "text",
+          index: null,
+          text: CLIFFORD,
+          citation: view("m/c0", CLIFFORD, "verified"),
+        },
+      ],
+    });
     const chip = document.querySelector('[data-testid="general-text"] [data-citation-chip]')!;
     expect(chip.getAttribute("aria-label")).toMatch(/: Verified\./);
-    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain(NOT_A_CITATOR);
+    expect(document.querySelector('[data-testid="answer-foot"]')!.textContent).toContain(
+      NOT_A_CITATOR,
+    );
   });
 
   it("stopped before it finished: the text stays under the label, marked unchecked; no citation reads as checked", () => {
     const partial = { ...general, text: `Read ${CLIFFORD} and`, citations: [] };
     render({ answer: partial, final: true, interrupted: true, textUnchecked: true });
-    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(
+      GENERAL_ANSWER_LABEL,
+    );
     expect(document.querySelector('[data-testid="general-text"]')!.textContent).toBe(partial.text);
-    expect(document.querySelector('[data-testid="answer-unfinished"]')!.textContent).toContain(GENERAL_STOPPED_COPY);
+    expect(document.querySelector('[data-testid="answer-unfinished"]')!.textContent).toContain(
+      GENERAL_STOPPED_COPY,
+    );
     expect(document.querySelector("[data-citation-chip]")).toBeNull();
     expect(document.querySelector('[data-testid="answer-foot"]')).toBeNull();
   });
 
   it("the label shows whatever the answer's flag says", () => {
     render({ answer: { ...general, general: false } });
-    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(GENERAL_ANSWER_LABEL);
+    expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(
+      GENERAL_ANSWER_LABEL,
+    );
   });
 });

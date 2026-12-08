@@ -26,20 +26,39 @@ const UNDO_MS = 5000;
 /** Where a key press is someone typing, or choosing in a list or menu, rather than a shortcut. */
 const busyTarget = (target: EventTarget | null) =>
   target instanceof Element &&
-  target.closest("input, textarea, select, [contenteditable='true'], [role='textbox'], [role='listbox'], [role='menu'], [role='dialog']") !== null;
+  target.closest(
+    "input, textarea, select, [contenteditable='true'], [role='textbox'], [role='listbox'], [role='menu'], [role='dialog']",
+  ) !== null;
 
 /**
  * Quiet confirmations at the bottom of the screen. They never carry the only copy of anything
  * important. One that can be undone offers Undo, and Z, for 5 seconds; pointing at it or focusing
  * it holds it there.
  */
-export function Toasts({ toasts, onDismiss, onUndo }: { toasts: Toast[]; onDismiss: (id: number) => void; onUndo: (toast: Toast) => void }) {
+export function Toasts({
+  toasts,
+  onDismiss,
+  onUndo,
+}: {
+  toasts: Toast[];
+  onDismiss: (id: number) => void;
+  onUndo: (toast: Toast) => void;
+}) {
   // Z undoes the latest change that can still be undone, unless the keyboard is busy elsewhere.
   const latest = [...toasts].reverse().find((t) => t.undo);
   useEffect(() => {
     if (!latest) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "z" || e.metaKey || e.ctrlKey || e.altKey || e.repeat || e.defaultPrevented || busyTarget(e.target)) return;
+      if (
+        e.key !== "z" ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.repeat ||
+        e.defaultPrevented ||
+        busyTarget(e.target)
+      )
+        return;
       e.preventDefault();
       onUndo(latest);
     };
@@ -61,7 +80,15 @@ export function Toasts({ toasts, onDismiss, onUndo }: { toasts: Toast[]; onDismi
   );
 }
 
-function ToastItem({ toast, onDismiss, onUndo }: { toast: Toast; onDismiss: (id: number) => void; onUndo: (toast: Toast) => void }) {
+function ToastItem({
+  toast,
+  onDismiss,
+  onUndo,
+}: {
+  toast: Toast;
+  onDismiss: (id: number) => void;
+  onUndo: (toast: Toast) => void;
+}) {
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
   const held = pointed || focused || toast.undoing;

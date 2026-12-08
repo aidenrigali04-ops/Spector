@@ -82,6 +82,9 @@ export function Dialog({
   width = 480,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  onEscapeKeyDown,
+  onPointerDownOutside,
+  showClose = true,
 }: {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -95,6 +98,11 @@ export function Dialog({
   onOpenAutoFocus?: (event: Event) => void;
   /** Where the keyboard goes when it closes, for a dialog opened from a menu that's gone. */
   onCloseAutoFocus?: (event: Event) => void;
+  /** Escape and a click outside; prevent them to hold the dialog open while it works. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
+  onPointerDownOutside?: (event: Event) => void;
+  /** The corner × button. Leave it off when the footer already says how to leave. */
+  showClose?: boolean;
 }) {
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
@@ -106,22 +114,32 @@ export function Dialog({
             className="relative rounded-lg bg-paper text-ink shadow-modal outline-none animate-pop"
             onOpenAutoFocus={onOpenAutoFocus}
             onCloseAutoFocus={onCloseAutoFocus}
+            onEscapeKeyDown={onEscapeKeyDown}
+            onPointerDownOutside={onPointerDownOutside}
             {...(description ? {} : { "aria-describedby": undefined })}
           >
             <div className="px-5 pt-5 pb-4">
               <RadixDialog.Title className="pr-8 text-lg font-semibold">{title}</RadixDialog.Title>
-              {description ? <RadixDialog.Description className="mt-1 text-sm text-muted">{description}</RadixDialog.Description> : null}
+              {description ? (
+                <RadixDialog.Description className="mt-1 text-sm text-muted">
+                  {description}
+                </RadixDialog.Description>
+              ) : null}
               {children ? <div className="mt-4">{children}</div> : null}
             </div>
             {footer ? (
-              <div className="flex items-center justify-end gap-2 rounded-b-lg border-t border-line bg-surface/60 px-5 py-3">{footer}</div>
+              <div className="flex items-center justify-end gap-2 rounded-b-lg border-t border-line bg-surface/60 px-5 py-3">
+                {footer}
+              </div>
             ) : null}
-            <RadixDialog.Close
-              aria-label="Close"
-              className="absolute top-4 right-4 inline-flex size-7 items-center justify-center rounded-md text-icon hover:bg-surface hover:text-ink"
-            >
-              <X aria-hidden className="size-4" />
-            </RadixDialog.Close>
+            {showClose ? (
+              <RadixDialog.Close
+                aria-label="Close"
+                className="absolute top-4 right-4 inline-flex size-7 items-center justify-center rounded-md text-icon hover:bg-surface hover:text-ink"
+              >
+                <X aria-hidden className="size-4" />
+              </RadixDialog.Close>
+            ) : null}
           </RadixDialog.Content>
         </RadixDialog.Overlay>
       </RadixDialog.Portal>
@@ -170,7 +188,11 @@ export function Sheet({
           <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
             <div className="min-w-0">
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
-              {description ? <RadixDialog.Description className="mt-0.5 text-sm text-muted">{description}</RadixDialog.Description> : null}
+              {description ? (
+                <RadixDialog.Description className="mt-0.5 text-sm text-muted">
+                  {description}
+                </RadixDialog.Description>
+              ) : null}
             </div>
             <RadixDialog.Close
               aria-label="Close"
@@ -180,7 +202,11 @@ export function Sheet({
             </RadixDialog.Close>
           </div>
           <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-          {footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
+          {footer ? (
+            <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">
+              {footer}
+            </div>
+          ) : null}
         </RadixDialog.Content>
       </RadixDialog.Portal>
     </RadixDialog.Root>
