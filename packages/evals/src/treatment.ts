@@ -16,7 +16,7 @@ import { LabelBasis } from "./schema";
 export const TREATMENT_DATASET = "treatment.jsonl";
 export const TREATMENT_FIXTURE_NOTE =
   "On fixtures these gates measure the code, not the model. Table recall is circular (labels and engine read the same Library of Congress table) and proves the lookup, not coverage. " +
-  "The no-treatment cases read CourtListener searches derived from the 2026-12-04 recordings, with a reader that says neutral, so they guard the pipeline against inventing negative treatment. Their labels come from that same recorded search (older query terms), so this gate is partly circular. The recordings hold no later opinion's full text, and treatment never passes on an excerpt alone.";
+  "The no-treatment cases read CourtListener searches derived from the 2026-12-04 recordings, with a reader that says neutral, so they guard the pipeline against inventing negative treatment. Their labels come from that same recorded search (older query terms), so this gate is partly circular. The later opinions' full texts these cases read were recorded on 2026-12-07 (`pnpm --filter @spector/evals record:cl`, CourtListener only, no model); treatment never passes on an excerpt alone.";
 
 export const TreatmentCase = z.object({
   id: z.string().min(1),

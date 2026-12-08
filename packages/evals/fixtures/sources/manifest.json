@@ -1873,6 +1873,138 @@
    "status": 200,
    "file": "courtlistener/derived-f1e96a428ca55512f403445a.json.gz",
    "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=9596275&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/298c9a58fa61d455bfc9b457a9a6bbb419fe6048060921cba2769017c50eb918.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=147618&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/74578e6d3d317d1596eafa41dd72912d63cdc6129300f72f06951930cc3b61d1.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=10600069&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/5ee61ba1c89fca0772ff037d4f0ddcc359418d853bb2327639c93210039651d1.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=4562785&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/881aa901dbdafc1b84b93bb59658a74230e0db8c6c256a383a37422f8da70434.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2452812&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/210efa7543c5371725fea8c233fb2ad9d0548b6b546da4ea53d8c2ee6f49f43a.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2834521&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/44afce833bff097b88687cd95e724a86e1e06631953523068861a889942b34d7.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1677461&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/772c8d3d3ef17b2f075ee7297da8d45c35e69419a63820335e27b57a1cc2e66e.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=102368&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/51ab6427985cb331855e19fbc84663eea30260260df1b518a3ebc243522a309f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1887505&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/4eb23247671725ad7a28bbbad65fcad7a746e92efa955978711ed4b75a4419fa.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=305491&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/eaf38f55350343976a7804f5849dfcd9ca9c9f37ce3ccb46307e39b153968221.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=225385&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/c2f14b882969fdf2eff48414e77288254a7f42a59d5ce23ba41419fdcaaf606f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1679020&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/186cafe39258de3a5b062fb632ad24658b6aefdd86ec1ae15a3883f45e76e0ab.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=111886&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/d9e76c0caeceb4d1fc5d1ef25a5870fc771f03f56dc3d996c5289eef699ff80b.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1450435&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/fa73bde768e1faf71827a7e98feab7d845c043019b1d6c41e38025553fde590d.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=396893&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/626ddeb7ef080c35cd3df44c215dec1bfb2cfff994a987441dd84f102a658f15.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1804929&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/ee8eb59db98f10e52eea4505f792c35eb6a715182ff23170998b336beb9f7d2f.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2394180&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/db50fc02e7f31dc13fb2d12a03dd8a3487bc33afd69638978abb0f2ca46f8277.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1422629&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/3ba4e6c60621f099032f24b11c1b1439301296f862f6de672749908247fcb6a1.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=762676&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/c53752cb0d0a8ed74337a756d4e25e122d30b40f30593c806c82d023b23d125b.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2965704&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/1244bf1a801208afed54fd7855cd48ada55de05a06e5ddd1973cf902238f976c.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=198375&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/66f726597c8ccc3befb79e019cdda955fa99ba7ef0c36e56b0c4c187ef903798.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1410940&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/2b8b4af26d566fd8f7164c537c7d0eedd82517bfe84c18b3d05f40c314ecee4d.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2960207&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/e6419646ad941fbe5f9f1c234e2afd4c7d48b0bc9da6b7e4704f51769899ef9c.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2350110&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/ed6093351f5de8a40a38766be392a9ded3b29f7fc709b365bd150dbb7adf7736.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=780519&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/d97ea512f07a884f1d499aeffb15b1f376f4e871681a596ccff5d2cdb2891619.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2967702&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/25521c06c9844484eec38b6b947fb634ac530e26752abcc5842aa411abf5edf2.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2599107&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/bc4eb0163956931437f4f5e84be8f0c90f90dc2aba4c9b9f5246de530f454ad4.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2456343&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/a1fae2166a3ccbfd814d91da286bcb3ea68c70eb9cda1af041443aef221b10af.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=1433887&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/98d75c104d31650277592e0f9c7505f6a1965d963c1587e7b5a3f113aa48de11.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=3002697&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/4787546f1ba4cdedd66f0e379a7ed4c2b299bc0c15e0aaf7d7bb292fe91c4c92.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=2509993&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/27f6d817c76c4d167cf8bcefc66529a2d50e23c79a2a0f05186ea9815f45b778.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=533642&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/dda29774047914bd715024825bc3c23282875f3b1134659f2a2985281c78dafd.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/opinions/?cluster=7317930&fields=id,html_with_citations,html,plain_text,absolute_url": {
+   "status": 200,
+   "file": "bodies/9e1c05aea3a62a389c555f847e8652ff4f2617c40324bb4516b7ffe7b3c758cc.json.gz"
   }
  },
  "lookup": "courtlistener/citation-lookup.json.gz"

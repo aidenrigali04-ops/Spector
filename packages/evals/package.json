@@ -14,6 +14,7 @@
     "evals:live": "tsx --conditions=react-server src/cli.ts --live",
     "evals:preflight": "tsx --conditions=react-server src/preflight-cli.ts",
     "datasets:build": "tsx scripts/build-datasets.ts",
+    "record:cl": "tsx --conditions=react-server scripts/record-cl.ts",
     "lint": "tsc -p tsconfig.json --noEmit",
     "spend:status": "tsx --conditions=react-server scripts/spend.ts status",
     "spend:reset": "tsx --conditions=react-server scripts/spend.ts reset",
