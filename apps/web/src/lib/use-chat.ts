@@ -36,8 +36,22 @@ export function postTurn(
     form.set("file", doc.file, doc.name);
     return fetchImpl(url, { method: "POST", body: form, signal });
   }
-  const body = { text: ask.text, mode: ask.mode, ...(doc ? { document: { name: doc.name, text: doc.text } } : {}), ...(retry ? { retry: true } : {}) };
+  // A kept document (the chat's stored one, after a reload) goes as a flag: the server attaches it by its file.
+  const document = doc && "kept" in doc ? { keepDocument: true } : doc ? { document: { name: doc.name, text: doc.text } } : {};
+  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}) };
   return fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+}
+
+/**
+ * `DELETE /api/chats/<id>/document`: the document chip was removed, so the server clears the chat's stored
+ * document and its file. True once cleared; a failure is not shown (the next turn clears it too).
+ */
+export async function removeChatDocument(chatId: string, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<boolean> {
+  try {
+    return (await fetchImpl(`/api/chats/${encodeURIComponent(chatId)}/document`, { method: "DELETE" })).ok;
+  } catch {
+    return false;
+  }
 }
 
 /** A turn stopped while the page is still open (a dropped or cancelled request). */

@@ -3,7 +3,7 @@ import { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { STREAM_ERROR_COPY } from "./chat-stream-client";
-import { handOff, postTurn, STOPPED_COPY, takeHandOff, useChat, type UseChat } from "./use-chat";
+import { handOff, postTurn, removeChatDocument, STOPPED_COPY, takeHandOff, useChat, type UseChat } from "./use-chat";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -168,6 +168,22 @@ describe("postTurn", () => {
     const form = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as FormData;
     expect(form.get("text")).toBe("Q?");
     expect(form.get("file")).toBeInstanceOf(File);
+  });
+
+  it("a kept document is sent as a flag, with no name or text", async () => {
+    const fetchMock = vi.fn(async () => new Response(""));
+    await postTurn("c1", { text: "Q?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null }, undefined, fetchMock);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ text: "Q?", mode: "quick", keepDocument: true });
+  });
+});
+
+describe("removeChatDocument", () => {
+  it("asks the server to clear the chat's document", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    expect(await removeChatDocument("c 1", fetchMock)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith("/api/chats/c%201/document", { method: "DELETE" });
+    expect(await removeChatDocument("c1", async () => Promise.reject(new Error("offline")))).toBe(false);
   });
 });
 

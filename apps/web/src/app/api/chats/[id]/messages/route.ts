@@ -28,16 +28,16 @@ import { ChecksEnv } from "@/lib/env";
 import { currentMember } from "@/lib/member";
 
 /**
- * Seconds a turn may run (brain phase 2). A Thorough turn composes at max effort, then checks every case it
- * names, and a check may wait up to SPECTOR_TREATMENT_WAIT_CAP_SECONDS (600 by default) on a rate-limited
- * source. 800 is Vercel's ceiling for Fluid compute on Pro; the platform default (300) could end such a turn.
+ * Seconds a turn may run (brain phase 2): 300, the ceiling on every Vercel plan, set here so it is explicit. A
+ * Thorough turn that waits long on a rate-limited source (SPECTOR_TREATMENT_WAIT_CAP_SECONDS) can still reach
+ * it; raising it needs a plan that allows more (docs/OPEN-ITEMS.md).
  */
-export const maxDuration = 800;
+export const maxDuration = 300;
 
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * One turn of a chat: `{ text, mode, slash?, document?: { name, text } }` (or a form upload with a `file`),
+ * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument? }` (or a form upload with a `file`),
  * answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before
@@ -93,12 +93,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     return error(503, publicErrorMessage(err));
   }
 
-  // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
-  // never delaying the answer.
-  // The turn's document, stored with the chat once and sent by its file; after a reload, the chat's stored one.
-  const documents = remember ? [] : await turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal);
+  // The turn's document, stored with the chat once and sent by its file; after a reload, the chat's kept one.
+  const { documents, documentGone } = remember
+    ? { documents: [], documentGone: false }
+    : await turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal);
   const context = withDocuments(readable, documents);
 
+  // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
+  // never delaying the answer.
   const onDone = scheduleSummary(after, db, member, id, model);
   const events = runTurn({
     db,
@@ -106,6 +108,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
     conversationId: id,
     turn,
     ctx: context,
+    documentGone,
     model,
     check,
     signal: request.signal,

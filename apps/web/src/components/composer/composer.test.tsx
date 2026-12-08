@@ -804,6 +804,21 @@ describe("with chat on (C4)", () => {
     expect(button("Remove brief.pdf")).toBeDefined();
   });
 
+  it("after a reload, the chat's kept document is a chip: a question keeps it, and removing it tells the server", async () => {
+    const onDocumentRemoved = vi.fn();
+    const { onAsk, chat } = chatProps({ storedDocument: { name: "lease.pdf" }, onDocumentRemoved, reads: true });
+    mount({ chat });
+    expect(status()).toBe("Reads lease.pdf · Quick");
+    type("When does it end?");
+    press("Enter");
+    await flush();
+    expect(onAsk).toHaveBeenCalledWith({ text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null });
+    expect(onDocumentRemoved).not.toHaveBeenCalled();
+    act(() => button("Remove lease.pdf")!.click());
+    expect(onDocumentRemoved).toHaveBeenCalledTimes(1);
+    expect(status()).toBe("Reads only this chat · Quick");
+  });
+
   it("in a chat with nothing attached, the status line reads only this chat", () => {
     const { chat } = chatProps({ reads: true });
     mount({ chat });

@@ -25,7 +25,7 @@ import {
   SHOW_SUMMARY_COPY,
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
-import { peekHandOff, takeHandOff, useChat } from "@/lib/use-chat";
+import { peekHandOff, removeChatDocument, takeHandOff, useChat } from "@/lib/use-chat";
 import { emptyRunView, type CitationView, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -44,6 +44,8 @@ export interface ChatThreadProps {
   messages: StoredMessage[];
   /** The chat's matter, fixed. */
   matter: { id: string; name: string } | null;
+  /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
+  storedDocument?: { name: string } | null;
   /** Filed checks on the matter this member may read. */
   filedChecks: number;
   /** What Spector reads in place of the older messages (C6); null when the chat isn't summarized. */
@@ -75,6 +77,7 @@ export function ChatThread({
   title,
   messages,
   matter,
+  storedDocument = null,
   filedChecks,
   summary = null,
   summaryThrough = null,
@@ -196,6 +199,8 @@ export function ChatThread({
                   (handed?.ask?.document && "text" in handed.ask.document
                     ? handed.ask.document
                     : null),
+                storedDocument,
+                onDocumentRemoved: () => void removeChatDocument(chatId),
                 filedChecks,
                 reads: true,
                 // Only a member reaches a chat.

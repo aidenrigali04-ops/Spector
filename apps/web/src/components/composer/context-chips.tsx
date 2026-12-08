@@ -45,7 +45,7 @@ export function ContextChips({
             detail={chip.detail}
             removeLabel={chip.removeLabel}
             icon={
-              chip.kind === "file" ? (
+              chip.kind === "file" || chip.kind === "stored" ? (
                 <FileText />
               ) : chip.kind === "matter" ? (
                 <Briefcase />

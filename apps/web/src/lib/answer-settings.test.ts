@@ -158,7 +158,7 @@ async function turn(
     db,
     member: m,
     conversationId: id,
-    turn: { text, mode: "quick", slash, document: null, retry: false },
+    turn: { text, mode: "quick", slash, document: null, keepDocument: false, retry: false },
     ctx,
     model,
     check: fixtureCheckDeps(),
@@ -231,6 +231,7 @@ describe("/remember in a chat", () => {
         mode: "quick",
         slash: null,
         document: null,
+        keepDocument: false,
         retry: false,
       },
       // A matter that doesn't exist: the database refuses the item.

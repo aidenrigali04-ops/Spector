@@ -85,18 +85,23 @@ interface ChipText {
 export type ComposerChip = (
   | { id: string; kind: "file"; file: File }
   | { id: string; kind: "paste"; text: string }
+  /** The chat's stored document after a reload: its name only (its text isn't held here). */
+  | { id: string; kind: "stored" }
   /** The chat's matter (its fact sheet and filed checks are read). `locked` once the chat has a message. */
   | { id: string; kind: "matter"; matterId: string; locked: boolean }
 ) &
   ChipText;
 
 /** A document chip: what a check or a question reads. */
-export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" }>;
+export type DocumentChip = Extract<ComposerChip, { kind: "file" | "paste" | "stored" }>;
 export const isDocumentChip = (c: ComposerChip): c is DocumentChip => c.kind !== "matter";
 const documentChip = (state: ComposerState) => state.chips.find(isDocumentChip);
 
-/** The document sent with a question: text in memory, or a file whose text the server extracts. */
-export type ChatDocument = { name: string; text: string } | { name: string; file: File };
+/**
+ * The document sent with a question: text in memory, a file whose text the server extracts, or `kept`: the
+ * chat's stored document, which the server attaches by its file (after a reload).
+ */
+export type ChatDocument = { name: string; text: string } | { name: string; file: File } | { name: string; kept: true };
 
 /** A question for the chat (C4). */
 export interface ChatAsk {
@@ -175,6 +180,7 @@ export type ComposerAction =
   | { type: "asked"; text: string; citations: number }
   | { type: "setMatter"; matter: { id: string; name: string; locked: boolean } | null }
   | { type: "attachDocument"; document: { name: string; text: string } }
+  | { type: "keptDocument"; document: { name: string } }
   | { type: "askSent" }
   | { type: "sent" }
   | { type: "restore" }
@@ -187,7 +193,9 @@ function withInput(state: ComposerState, value: string): ComposerState {
 }
 
 /** Adds a chip unless a document is already attached. */
-function addChip(state: ComposerState, make: (id: string) => ComposerChip): ComposerState {
+function addChip(from: ComposerState, make: (id: string) => ComposerChip): ComposerState {
+  // A new document replaces the chat's kept one.
+  const state = { ...from, chips: from.chips.filter((c) => c.kind !== "stored") };
   const held = documentChip(state);
   if (held && state.chips.filter(isDocumentChip).length >= MAX_CHIPS) {
     const name = held.kind === "file" ? held.file.name : held.name === PASTED_NAME ? "the pasted text" : held.name;
@@ -260,6 +268,8 @@ export function composerReducer(state: ComposerState, action: ComposerAction): C
         text: action.document.text,
         ...chipText(action.document.name, `${wordCount(action.document.text).toLocaleString("en-US")} words`, `Remove ${action.document.name}`),
       }));
+    case "keptDocument":
+      return addChip(state, (id) => ({ id, kind: "stored", ...chipText(action.document.name, "Kept with this chat", `Remove ${action.document.name}`) }));
     case "askSent":
       return {
         ...state,
@@ -326,7 +336,8 @@ export function typedTextNotSent(state: ComposerState, chatOn = false): boolean 
 }
 
 export function canSend(state: ComposerState): boolean {
-  return state.chips.some(isDocumentChip) || state.input.trim().length > 0;
+  // A kept document alone can't be checked (its text isn't here): it goes only with a question.
+  return state.chips.some((c) => c.kind === "file" || c.kind === "paste") || state.input.trim().length > 0;
 }
 
 export type Submission =
@@ -355,7 +366,9 @@ export function submission(state: ComposerState, opts: ChatSubmitOptions = {}): 
     const document: ChatDocument | null = chip
       ? chip.kind === "file"
         ? { name: chip.file.name, file: chip.file }
-        : { name: chip.name, text: chip.text }
+        : chip.kind === "stored"
+          ? { name: chip.name, kept: true }
+          : { name: chip.name, text: chip.text }
       : (opts.currentDocument ?? null);
     const matter = state.chips.find((c) => c.kind === "matter");
     return { kind: "ask", ask: { text: text.trim(), mode: state.mode, document, matterId: matter?.kind === "matter" ? matter.matterId : null } };
