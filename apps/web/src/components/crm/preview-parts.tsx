@@ -17,13 +17,13 @@ import type { Loaded } from "./summary-store";
  * as it is.
  */
 export function OpenRecordLink({ href }: { href: string }) {
-  const { dismissTab } = useShell();
+  const { dismissRecord } = useShell();
   return (
     <Link
       href={href}
       className={buttonClass("primary", "sm")}
       onClick={(e) => {
-        if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) dismissTab("record");
+        if (e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) dismissRecord();
       }}
     >
       Open record
