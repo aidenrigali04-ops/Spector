@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const SECTIONS = [
   { href: "/settings/firm", label: "Firm" },
   { href: "/settings/members", label: "Team" },
+  { href: "/settings/properties", label: "Properties" },
   { href: "/settings/ai", label: "AI work log" },
   { href: "/settings/audit", label: "Audit log" },
   { href: "/settings/answers", label: "Answer preferences" },
