@@ -29,7 +29,7 @@ export const SCENARIOS = {
     tiebreakOutput: 12_000,
     treatmentInput: 1_500,
     treatmentOutput: 500,
-    snippetsPerCase: 10,
+    passagesPerCase: 2,
     tiebreakEveryCase: false,
     auditorAtListedPrice: true,
   },
@@ -39,7 +39,7 @@ export const SCENARIOS = {
     tiebreakOutput: 16_000,
     treatmentInput: 3_000,
     treatmentOutput: 1_000,
-    snippetsPerCase: 10,
+    passagesPerCase: 8,
     tiebreakEveryCase: true,
     auditorAtListedPrice: false,
   },
@@ -71,7 +71,10 @@ export interface CostLine {
 export interface CostEstimate {
   usd: number;
   breakdown: CostLine[];
-  /** CourtListener requests the run would make (one lookup per case, two per treatment search). */
+  /**
+   * CourtListener requests the run would make: one lookup per case and, per case that reaches treatment, the
+   * cluster, three searches and up to six later opinions' texts (TREATMENT_CL_REQUESTS).
+   */
   courtListenerRequests: number;
 }
 
@@ -96,7 +99,7 @@ function checkLines(citations: number, tiebreaks: number, scenario: Scenario): C
   return [
     line("support auditor", auditorBinding(), citations, A.supportInput, A.auditorOutput, A.auditorAtListedPrice),
     line("support tie-breaker", FIXED_ROLES.tiebreaker, tiebreaks, A.supportInput, A.tiebreakOutput),
-    line("treatment classifier", FIXED_ROLES.treatmentClassifier, citations * A.snippetsPerCase, A.treatmentInput, A.treatmentOutput),
+    line("treatment classifier", FIXED_ROLES.treatmentPassage, citations * A.passagesPerCase, A.treatmentInput, A.treatmentOutput),
   ];
 }
 
@@ -112,7 +115,7 @@ export function estimateLiveCost(cases: readonly CiteCheckCase[], scenario: Scen
     ? reaching.length
     : Math.min(reaching.length, reaching.filter((c) => c.category === "unsupported_proposition").length + Math.ceil(reaching.length / 5));
   const breakdown = checkLines(reaching.length, tiebreaks, scenario);
-  return { usd: total(breakdown), breakdown, courtListenerRequests: cases.length + reaching.length * 2 };
+  return { usd: total(breakdown), breakdown, courtListenerRequests: cases.length + reaching.length * TREATMENT_CL_REQUESTS };
 }
 
 /**
@@ -123,8 +126,11 @@ export function estimateLiveCost(cases: readonly CiteCheckCase[], scenario: Scen
 export function estimateCheckCost(citations: number, mode: "quick" | "thorough", scenario: Scenario = "low"): CostEstimate {
   const every = mode === "thorough" || SCENARIOS[scenario].tiebreakEveryCase;
   const breakdown = checkLines(citations, every ? citations : Math.ceil(citations / 2), scenario);
-  return { usd: total(breakdown), breakdown, courtListenerRequests: citations * 3 };
+  return { usd: total(breakdown), breakdown, courtListenerRequests: citations * (1 + TREATMENT_CL_REQUESTS) };
 }
+
+/** The most CourtListener requests one case's treatment can make: the cluster, three searches, six texts. */
+export const TREATMENT_CL_REQUESTS = 10;
 
 /** CourtListener's default allowance is 125 general-API requests a day. */
 export const DEFAULT_LIVE_COURTLISTENER_BUDGET = 100;

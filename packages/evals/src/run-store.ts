@@ -434,7 +434,7 @@ export class SourceRecorder {
 export function stageOf(binding: ModelBinding): string {
   if (binding === FIXED_ROLES.auditor) return "support auditor";
   if (binding === FIXED_ROLES.tiebreaker) return "support tie-breaker";
-  if (binding === FIXED_ROLES.treatmentClassifier) return "treatment classifier";
+  if (binding === FIXED_ROLES.treatmentPassage) return "treatment classifier";
   return "other model call";
 }
 

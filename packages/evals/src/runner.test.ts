@@ -179,12 +179,12 @@ describe("FixtureModel", () => {
     expect((await model.generate(supportRequest)).data.verdict).toBe("unsupported");
   });
 
-  it("labels treatment snippets per the overruled table's truth", async () => {
-    const TreatmentLabel = z.object({ treatment: z.enum(["negative", "neutral", "unclear"]), reason: z.string() });
-    const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "snippet", schema: TreatmentLabel };
-    expect((await new FixtureModel(kase()).generate(req)).data.treatment).toBe("neutral");
+  it("labels treatment passages per the overruled table's truth, quoting the passage", async () => {
+    const user = '<passage citing_case="A v. B" date="2000-01-01">\nWe cite Plessy. Plessy is overruled. Then more.\n</passage>';
+    const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user, schema: z.any() };
+    expect((await new FixtureModel(kase()).generate(req)).data).toMatchObject({ label: "neutral", quote: "" });
     const overruled = kase({ category: "negative_treatment", labelBasis: "official_table", expectedBadge: "caution" });
-    expect((await new FixtureModel(overruled).generate(req)).data.treatment).toBe("negative");
+    expect((await new FixtureModel(overruled).generate(req)).data).toMatchObject({ label: "negative", quote: "Plessy is overruled." });
   });
 });
 
@@ -197,7 +197,7 @@ describe("live spend cap", () => {
     },
   };
   const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
-  const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() };
+  const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user: "", schema: z.any() };
 
   it("stops cleanly at the spend cap: earlier cases kept, the stopped case unscored, a partial report", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "spend-"));
@@ -281,13 +281,14 @@ describe("live spend cap", () => {
 });
 
 describe("live run guard", () => {
-  const cases = Array.from({ length: 10 }, (_, i) => kase({ id: `c${i}` }));
+  // Eight cases: each reaching treatment may make up to TREATMENT_CL_REQUESTS CourtListener requests.
+  const cases = Array.from({ length: 8 }, (_, i) => kase({ id: `c${i}` }));
   const room = { initialized: true, damaged: null, envCapUsd: 30, capUsd: 30, remainingUsd: 30 };
 
   it("estimates cost from token estimates and the listed prices, naming tiers, never models", () => {
     const est = estimateLiveCost(cases);
     expect(est.usd).toBeGreaterThan(0);
-    expect(est.breakdown.map((l) => l.tier)).toEqual(["auditor", "top", "small"]);
+    expect(est.breakdown.map((l) => l.tier)).toEqual(["auditor", "top", "mid"]);
     expect(JSON.stringify(est)).not.toMatch(/claude|gemini|opus|sonnet|haiku/i);
   });
 
@@ -341,7 +342,7 @@ describe("runCases hooks for saved live runs", () => {
     },
   };
   const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
-  const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "", schema: z.any() };
+  const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user: "", schema: z.any() };
   const ok = { data: {} as never, usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
 
   it("hands each finished case, its events and timing to onCase, through the wrapped model", async () => {

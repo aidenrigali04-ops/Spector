@@ -1648,6 +1648,231 @@
   "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc": {
    "status": 200,
    "file": "courtlistener/get-3aaac8f387e7e8e58189e500.json.gz"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-a7bf132003afefb5089eb26f.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-bd4ad48ebf0b7eccf6975485.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-61311d4d871717d9bc5d6097.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289419087+OR+9419088+OR+103312%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-7a1d749deb30a4790b04265b.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-f772121c4fda693de042c3e6.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-73f55d0c0fe931c5b8d261f0.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289433294+OR+9433295+OR+9433296+OR+9433297+OR+118026%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-6abccc6606eb840fba5edb55.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-876f708ee682da8cf84ddcb9.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-a48e9542f846c4d58a2f5afa.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%2899540%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-b49c355920f9ec3cc4f6a757.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-c1f24eb9d8490140e0f42ee4.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-2e207fdddda205ec8940cdb9.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28308775%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-faa0616fb1b5efea9141e17d.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-cce1ca5fa51c1c0fad4b636f.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-1f49331d31f1232f467fcaf1.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28520295%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-748db46d689e9a9728f335ee.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-64a6761fe98715ab4d950eab.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-8518ff0781f1a4ebef3babae.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%289878044+OR+9878045+OR+4198317%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-9c7324b625aa1802a779546a.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-faab6d84de94865b914c350c.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-c8bb11a2f01519529447a9cf.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28628989%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-3feaba3a9ef2b47039c134a7.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-838a16fe33c862776afd48bd.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-fbcdb8269cb25da3e1b7c839.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281402299%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-7210c50dacff0b93b5b48318.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-3caa7be76c36772728c8d3d3.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-c51adbfdeaa48e10b9100303.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%281459731%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-ec39d5105a1d9af008be039b.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-0665820a3b64a8da154ed694.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-dffd2a07b18e0d2481ad4033.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288714831%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-50080df4cd422dedcc663354.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-96a9d98dba6aa46c96f5c87c.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-7ea94767a143e39a476cd652.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282661490%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-b448c83ec6e4324deacd3bcb.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-6c951687c53a9418151d2359.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-2a766704e8130459c8f94e6f.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%283011108%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-b9ef6c93bf85e66d499afc07.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-042d612fadc21c2e5d8b08a8.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-ef68d5e15f166f56e15f2c5d.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%28438784%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-aafa56399d29df3ec6c3cb37.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-0bbaf7bb02ee21bee5deab53.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-16e9627a1a07e83ce248949f.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%288902236%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=dateFiled+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-30f111117590f02facd24dd6.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+overrule+OR+abrogated+OR+reversed+OR+vacated+OR+disapproved+OR+superseded+OR+repudiated+OR+%22no+longer+good+law%22+OR+%22called+into+doubt%22+OR+%22called+into+question%22+OR+questioned+OR+criticized+OR+%22limited+to+its+facts%22+OR+%22decline+to+follow%22+OR+undermined%29&highlight=on&order_by=citeCount+desc": {
+   "status": 200,
+   "file": "courtlistener/derived-7e6880cc6809f1ef3f7183b1.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
+  },
+  "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28reversed+OR+vacated+OR+%22reverse+the+judgment%22+OR+%22vacate+the+judgment%22%29&highlight=on&order_by=dateFiled+asc": {
+   "status": 200,
+   "file": "courtlistener/derived-f1e96a428ca55512f403445a.json.gz",
+   "derivedFrom": "https://www.courtlistener.com/api/rest/v4/search/?type=o&q=cites%3A%282755019%29+AND+%28overruled+OR+abrogated+OR+%22no+longer+good+law%22+OR+disapproved+OR+superseded%29&highlight=on&order_by=score+desc"
   }
  },
  "lookup": "courtlistener/citation-lookup.json.gz"
