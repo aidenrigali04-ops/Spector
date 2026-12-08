@@ -6,6 +6,7 @@ import {
   quoteIsIn,
   TREATMENT_SHARE_USED_COPY,
   treatmentCheck,
+  treatmentIsFree,
 } from "../src/citecheck/checks/treatment";
 import type { ResolvedCase } from "../src/citecheck/lookup";
 import {
@@ -211,6 +212,43 @@ describe("treatmentCheck: the Library of Congress table", () => {
       quote: "",
       url: "https://www.courtlistener.com/c/U.S./461/574/",
     });
+  });
+});
+
+describe("treatmentCheck: past the run's cap", () => {
+  const capped = "Treatment wasn't checked: the cap";
+  it("still shows the table's Overruled, with no CourtListener request", async () => {
+    const { deps, calls } = world();
+    const { result } = await treatmentCheck(
+      PLESSY,
+      { sources: deps, model: model(() => new Error("no call expected")).model, today: TODAY },
+      plessyCite,
+      { capped },
+    );
+    expect(result).toMatchObject({ outcome: "warn", treatment: { status: "overruled", read: 0 } });
+    expect(result.reason).toMatch(/^Overruled by Bob Jones University v\. United States/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("gives the cap's line, with no request, to a case only CourtListener can answer", async () => {
+    const { deps, calls } = world();
+    const { result } = await treatmentCheck(
+      rc(),
+      { sources: deps, model: model(() => new Error("no call expected")).model, today: TODAY },
+      fedCite,
+      { capped },
+    );
+    expect(result).toMatchObject({ outcome: "out_of_coverage", reason: capped });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("knows which cases need no CourtListener request", () => {
+    expect(treatmentIsFree(rc({ federal: false }), fedCite)).toBe(true);
+    expect(treatmentIsFree(rc({ federal: null }), fedCite)).toBe(true);
+    expect(treatmentIsFree(rc({ clusterId: null }), fedCite)).toBe(true);
+    expect(treatmentIsFree(rc(), fedCite)).toBe(false);
+    expect(treatmentIsFree(PLESSY, plessyCite)).toBe(false);
+    expect(treatmentIsFree({ ...PLESSY, clusterId: null }, plessyCite)).toBe(true);
   });
 });
 

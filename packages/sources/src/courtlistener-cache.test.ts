@@ -295,6 +295,26 @@ describe("the treatment check's CourtListener requests are kept apart", () => {
     expect(urls.length).toBe(before + 1);
   });
 
+  it("paces itself per minute: over the minute's share, no request, a retry at the next minute, not final", async () => {
+    const { deps, urls, advance } = setup((url) => routes(url, false), {
+      rememberRateLimits: true,
+      treatmentMinuteRequests: 2,
+      treatmentHourlyRequests: 20,
+    });
+    const over = await findCitingOpinions(7, deps, { history: false }); // ids, search, then the 3rd waits
+    expect(over).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: "2026-12-04T12:01:00.000Z",
+    });
+    expect(over).not.toHaveProperty("budget");
+    expect(urls).toHaveLength(2);
+    // The other checks are not paced by it, nor refused.
+    expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
+    advance(60 * 1000);
+    expect((await findCitingOpinions(7, deps, { history: false })).ok).toBe(true);
+  });
+
   it("stops at its hourly share without a request, marked as the share, and starts again next hour", async () => {
     const { deps, urls, advance } = setup((url) => routes(url, false), {
       rememberRateLimits: true,

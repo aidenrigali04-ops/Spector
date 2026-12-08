@@ -42,6 +42,8 @@ export const ChecksEnv = z.object({
   SPECTOR_TREATMENT_MAX_CASES: count(0, 150, 3),
   /** CourtListener requests the treatment check may make per clock hour, so the other checks keep theirs. */
   SPECTOR_TREATMENT_HOURLY_REQUESTS: count(0, 100_000, 20),
+  /** CourtListener requests the treatment check may make per clock minute (its free tier allows 5). */
+  SPECTOR_TREATMENT_MINUTE_REQUESTS: count(0, 10_000, 2),
   SPECTOR_FIXTURE_MODE: flag,
   /** Fixture mode only: how long each step of a run waits, in ms, so Stop can be tried in a browser. Ignored elsewhere. */
   SPECTOR_FIXTURE_DELAY_MS: count(0, 5000, 0),

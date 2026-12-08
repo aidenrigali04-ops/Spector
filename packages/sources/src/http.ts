@@ -15,6 +15,13 @@ export interface SourceDeps {
    * allowance the existence and quote checks need. Counted in `cache`. Absent: no share (recorded fixtures).
    */
   treatmentHourlyRequests?: number;
+  /**
+   * The most CourtListener requests the treatment check may make in one clock minute, so a burst can't use
+   * CourtListener's per-minute allowance and earn the 429 the existence checks would then meet. Over it, the
+   * request is not sent and answers `rate_limited` until the next minute (the check waits and tries again).
+   * Absent: no per-minute share.
+   */
+  treatmentMinuteRequests?: number;
   now?: () => Date;
   timeoutMs?: number;
 }

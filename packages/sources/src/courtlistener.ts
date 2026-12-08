@@ -106,6 +106,8 @@ export type ClRequestGroup = "api" | "treatment";
 
 /** The default hourly share of CourtListener requests for the treatment check (SPECTOR_TREATMENT_HOURLY_REQUESTS). */
 export const DEFAULT_TREATMENT_HOURLY_REQUESTS = 20;
+/** CourtListener's free tier allows 5 requests a minute; treatment takes at most 2 of them by default. */
+export const DEFAULT_TREATMENT_MINUTE_REQUESTS = 2;
 
 /** Where a 429 is remembered. The value is the ISO time requests may start again. */
 const blockKey = (url: string, group: ClRequestGroup) =>
@@ -116,24 +118,32 @@ const blockKey = (url: string, group: ClRequestGroup) =>
       : "cl:blocked-until:api";
 
 /**
- * Counts one treatment request against `deps.treatmentHourlyRequests` for the current clock hour. Over the
- * share: a `rate_limited` failure marked `budget`, until the next hour, and no request is made.
+ * Counts one treatment request against `deps.treatmentMinuteRequests` for the current clock minute and
+ * `deps.treatmentHourlyRequests` for the current clock hour; no request is made over either. Over the
+ * minute's share: `rate_limited` until the next minute, which the check waits out (pacing). Over the hour's:
+ * `rate_limited` marked `budget`, final for the run.
  */
 async function takeTreatmentShare(
   deps: SourceDeps,
   now: number,
 ): Promise<SourceResult<never> | null> {
+  const minute = deps.treatmentMinuteRequests;
+  if (minute !== undefined) {
+    const at = new Date(now).toISOString().slice(0, 16);
+    const key = `cl:treatment-requests:${at}`;
+    if ((await countOf(deps, key)) >= minute) {
+      return {
+        ok: false,
+        reason: "rate_limited",
+        detail: "the treatment check's share of CourtListener requests for this minute is used up",
+        retryAt: new Date(new Date(`${at}:00.000Z`).getTime() + 60 * 1000).toISOString(),
+      };
+    }
+  }
   const share = deps.treatmentHourlyRequests;
-  if (share === undefined) return null;
   const hour = new Date(now).toISOString().slice(0, 13);
-  const key = `cl:treatment-requests:${hour}`;
-  const used =
-    Number(
-      await Promise.resolve()
-        .then(() => deps.cache.get<number>(key))
-        .catch(() => 0),
-    ) || 0;
-  if (used >= share) {
+  const hourKey = `cl:treatment-requests:${hour}`;
+  if (share !== undefined && (await countOf(deps, hourKey)) >= share) {
     const next = new Date(`${hour}:00:00.000Z`).getTime() + 60 * 60 * 1000;
     return {
       ok: false,
@@ -143,10 +153,27 @@ async function takeTreatmentShare(
       budget: true,
     };
   }
-  await Promise.resolve()
-    .then(() => deps.cache.set(key, used + 1, 60 * 60))
-    .catch(() => undefined);
+  if (minute !== undefined)
+    await bump(deps, `cl:treatment-requests:${new Date(now).toISOString().slice(0, 16)}`, 60);
+  if (share !== undefined) await bump(deps, hourKey, 60 * 60);
   return null;
+}
+
+async function countOf(deps: SourceDeps, key: string): Promise<number> {
+  return (
+    Number(
+      await Promise.resolve()
+        .then(() => deps.cache.get<number>(key))
+        .catch(() => 0),
+    ) || 0
+  );
+}
+
+async function bump(deps: SourceDeps, key: string, ttlSeconds: number): Promise<void> {
+  const used = await countOf(deps, key);
+  await Promise.resolve()
+    .then(() => deps.cache.set(key, used + 1, ttlSeconds))
+    .catch(() => undefined);
 }
 
 /**

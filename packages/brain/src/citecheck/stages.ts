@@ -21,7 +21,7 @@ import { metadataCheck } from "./checks/metadata";
 import { pageBounds, pinCiteCheck, pinCiteUnavailable } from "./checks/pin-cite";
 import { quoteCheck, type OpinionUnavailable } from "./checks/quote";
 import { supportCheck } from "./checks/support";
-import { TREATMENT_RATE_LIMITED_COPY, treatmentCheck } from "./checks/treatment";
+import { TREATMENT_RATE_LIMITED_COPY, treatmentCheck, treatmentIsFree } from "./checks/treatment";
 import { findCitations } from "./find";
 import { lookUpAll, type LookupOutcome, type ResolvedCase } from "./lookup";
 import type { FoundCitation, VerifyClient } from "./types";
@@ -191,13 +191,16 @@ export function citationWork(
   treatmentCases: number = DEFAULT_TREATMENT_MAX_CASES,
 ): CitationWork[] {
   const byId = new Map(citations.map((c) => [c.id, c]));
-  // The first `treatmentCases` distinct cases found, by position; a short form shares its case's place.
+  // The first `treatmentCases` distinct cases that read CourtListener, by position; a short form shares its
+  // case's place. A case whose verdict needs no request (an uncovered court, no CourtListener record) takes
+  // no place, and a capped case still gets the overruled table's verdict (`checkCitation`).
   const treated = new Set<string>();
   return citationsToCheck(citations, maxCitations).map((c) => {
     const full = c.resolvesTo !== null ? byId.get(c.resolvesTo) : undefined;
     const lookup = lookups[c.id] ?? null;
     let capped = false;
-    if (lookup?.kind === "found") {
+    const cited = full ?? c;
+    if (lookup?.kind === "found" && !treatmentIsFree(lookup.case, cited)) {
       const key = lookup.case.sourceId;
       if (!treated.has(key)) {
         if (treated.size < treatmentCases) treated.add(key);
@@ -296,6 +299,7 @@ async function runTreatment(
   rc: ResolvedCase,
   cite: PendingTreatment["cite"],
   deps: CiteCheckDeps,
+  capped?: string,
 ): Promise<TreatmentOutcome> {
   try {
     return await treatmentCheck(
@@ -307,6 +311,7 @@ async function runTreatment(
         ...(deps.stopped ? { stopped: deps.stopped } : {}),
       },
       cite,
+      capped !== undefined ? { capped } : {},
     );
   } catch (err) {
     if (err instanceof BrainError) throw err;
@@ -623,10 +628,9 @@ async function checkCitation(
     guard("proposition_support", () =>
       supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
     ),
+    // Over the cap: no CourtListener reading, never stored (a later run may read it in full).
     work.treatmentCap !== undefined
-      ? Promise.resolve<TreatmentOutcome>({
-          result: check("treatment", "out_of_coverage", treatmentCapCopy(work.treatmentCap)),
-        })
+      ? runTreatment(rc, cite, deps, treatmentCapCopy(work.treatmentCap))
       : treatmentFor(rc, cite, deps, memo.treatment, treatmentInFlight),
   ]);
   emit(support);

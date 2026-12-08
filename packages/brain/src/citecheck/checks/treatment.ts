@@ -240,10 +240,29 @@ export type TreatmentDeps = {
  * - The result carries the structured `treatment` status: its line, findings with passages and links,
  *   sources, how many later opinions were read of how many found, and the honest limits.
  */
+/**
+ * Whether the treatment verdict for this case needs no CourtListener request: a court the check doesn't
+ * cover, or a case CourtListener doesn't hold (the overruled table is read in code). A case on the overruled table still reads CourtListener for
+ * the overruling passage, so it is not free; when the run's cap stops that reading it still shows the table's
+ * verdict (`capped` in `treatmentCheck`).
+ */
+export function treatmentIsFree(
+  rc: ResolvedCase,
+  c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+): boolean {
+  if (isSupremeCourt(rc, c)) return rc.clusterId === null;
+  return rc.federal !== true || rc.clusterId === null;
+}
+
+/**
+ * `opts.capped`: the run's cap on cases that read CourtListener has been reached. The checks that need no
+ * request still run (the overruled table, the court tests); the reading is replaced by this line.
+ */
 export async function treatmentCheck(
   rc: ResolvedCase,
   deps: TreatmentDeps,
   c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+  opts: { capped?: string } = {},
 ): Promise<{ result: CheckResult; retryAt?: string }> {
   const supreme = isSupremeCourt(rc, c);
   const citedCite = c.volume && c.reporter && c.page ? `${c.volume} ${c.reporter} ${c.page}` : "";
@@ -263,7 +282,11 @@ export async function treatmentCheck(
     listChecked = cites.length > 0;
     for (const cite of cites) {
       const entry = overruledBy(cite);
-      if (entry) return { result: await tableResult(rc, deps, refs, entry, limits) };
+      if (entry) {
+        return {
+          result: await tableResult(rc, deps, refs, entry, limits, opts.capped === undefined),
+        };
+      }
     }
   } else {
     if (rc.federal === false) return { result: result("out_of_coverage", STATE_COPY) };
@@ -271,6 +294,7 @@ export async function treatmentCheck(
   }
 
   if (rc.clusterId === null) return { result: result("out_of_coverage", NO_CLUSTER_COPY) };
+  if (opts.capped !== undefined) return { result: result("out_of_coverage", opts.capped) };
 
   const now = () => deps.sources.now?.() ?? new Date();
   const retryLater = (retryAt?: string) => ({
@@ -426,6 +450,7 @@ async function tableResult(
   refs: CitedCaseRefs,
   entry: NonNullable<ReturnType<typeof overruledBy>>,
   limits: (read: number, found: number, searched: boolean) => string[],
+  readCourtListener = true,
 ): Promise<CheckResult> {
   const finding: TreatmentFinding = {
     label: "negative",
@@ -442,7 +467,7 @@ async function tableResult(
   let read = 0;
   let found = 0;
   let searched = false;
-  if (rc.clusterId !== null) {
+  if (rc.clusterId !== null && readCourtListener) {
     const search = await findCitingOpinions(rc.clusterId, deps.sources, { history: false });
     if (search.ok) {
       searched = true;

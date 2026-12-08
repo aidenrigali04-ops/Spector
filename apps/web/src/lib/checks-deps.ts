@@ -240,12 +240,23 @@ export async function citeCheckDeps(
   };
 }
 
-/** The treatment check's hourly share of CourtListener requests: SPECTOR_TREATMENT_HOURLY_REQUESTS, else 20. */
+/**
+ * The treatment check's shares of CourtListener requests: SPECTOR_TREATMENT_HOURLY_REQUESTS (else 20) and
+ * SPECTOR_TREATMENT_MINUTE_REQUESTS (else 2). Only these two are read, so an odd value elsewhere in the
+ * checks' settings never reaches the existence and quote paths that share `liveSourceDeps`.
+ */
+const TreatmentShares = ChecksEnv.pick({
+  SPECTOR_TREATMENT_HOURLY_REQUESTS: true,
+  SPECTOR_TREATMENT_MINUTE_REQUESTS: true,
+});
 export function treatmentHourlyRequests(env: Env = process.env): number {
-  return ChecksEnv.parse(env).SPECTOR_TREATMENT_HOURLY_REQUESTS;
+  return TreatmentShares.parse(env).SPECTOR_TREATMENT_HOURLY_REQUESTS;
+}
+export function treatmentMinuteRequests(env: Env = process.env): number {
+  return TreatmentShares.parse(env).SPECTOR_TREATMENT_MINUTE_REQUESTS;
 }
 
-/** Live sources: the shared cache, remembered 429s, and treatment's own hourly share. */
+/** Live sources: the shared cache, remembered 429s, and treatment's own per-minute and hourly shares. */
 export function liveSourceDeps(env: Env = process.env): SourceDeps {
   const token = env.COURTLISTENER_API_TOKEN?.trim();
   return {
@@ -253,6 +264,7 @@ export function liveSourceDeps(env: Env = process.env): SourceDeps {
     cache: liveSourceCache(env),
     rememberRateLimits: true,
     treatmentHourlyRequests: treatmentHourlyRequests(env),
+    treatmentMinuteRequests: treatmentMinuteRequests(env),
     ...(token ? { courtListenerToken: token } : {}),
   };
 }

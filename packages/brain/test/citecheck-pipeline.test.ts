@@ -1149,7 +1149,11 @@ describe("fix round 1", () => {
 });
 
 describe("the run's treatment cap", () => {
-  const found = (sourceId: string) => ({ kind: "found", case: { sourceId } }) as never;
+  const found = (sourceId: string, over: Record<string, unknown> = {}) =>
+    ({
+      kind: "found",
+      case: { sourceId, federal: true, courtId: "ca9", clusterId: 1, citations: [], ...over },
+    }) as never;
 
   it("gives treatment to the first N distinct cases by position; a short form shares its case's place", () => {
     const raws = [
@@ -1165,6 +1169,58 @@ describe("the run's treatment cap", () => {
       citationWork(raws, lookups, 150).filter((w) => w.treatmentCap !== undefined),
     ).toHaveLength(0);
     expect(DEFAULT_TREATMENT_MAX_CASES).toBe(3);
+  });
+
+  it("an overruled case at position 4 is capped to the table's verdict; a case that needs no request is never capped", () => {
+    const raws = ["a", "b", "c", "p", "s"].map((id) => ({
+      id,
+      authorityKind: "case",
+      resolvesTo: null,
+      ...(id === "p" ? { volume: "163", reporter: "U.S.", page: "537" } : {}),
+    })) as never[];
+    const lookups = {
+      a: found("cl:1"),
+      b: found("cl:2"),
+      c: found("cl:3"),
+      p: found("cl:4", { courtId: "scotus", citations: ["163 U.S. 537"] }),
+      s: found("cl:9", { federal: false }),
+    };
+    expect(citationWork(raws, lookups, 150).map((w) => w.treatmentCap)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      3,
+      undefined,
+    ]);
+  });
+
+  it("Plessy at position 4, past the cap, still shows Overruled from the table with no CourtListener request", async () => {
+    const PLESSY_HIT = { ...BROWN_HIT, citation: "163 U.S. 537" };
+    const text = `${BRIEF} Plessy v. Ferguson, 163 U.S. 537 (1896).`;
+    const raws = [
+      ...BRIEF_RAWS,
+      raw(text, "163 U.S. 537", "Plessy v. Ferguson, 163 U.S. 537 (1896)", {
+        id: "c3",
+        type: "case",
+        volume: "163",
+        reporter: "U.S.",
+        page: "537",
+        year: "1896",
+        plaintiff: "Plessy",
+        defendant: "Ferguson",
+      }),
+    ];
+    const { deps, sources } = makeDeps(text, {
+      raws,
+      fetch: (url) =>
+        url === LOOKUP_URL
+          ? new Response(lookupFor(text, [BROWN_HIT, FAKE_HIT, PLESSY_HIT]))
+          : undefined,
+    });
+    const events = await run({ ...deps, treatmentMaxCases: 0 }, text);
+    expect(checks(events, "c3").treatment).toMatchObject({ outcome: "warn" });
+    expect(checks(events, "c3").treatment!.reason).toMatch(/^Overruled by /);
+    expect(sources.calls.filter((c) => c.includes("/search/"))).toHaveLength(0);
   });
 
   it("past the cap, treatment says it wasn't checked and why, and makes no treatment request", async () => {

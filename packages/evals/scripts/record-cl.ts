@@ -8,7 +8,7 @@
  * The token comes from the environment at runtime, as the app's; it is never printed or written to a fixture
  * (the recorder keys bodies by URL, and these URLs carry no secret).
  *
- * Network discipline: at most `--max` requests (default 40, under CourtListener's free 50 an hour), at least
+ * Network discipline: at most `--max` requests (a whole number from 1 to 50; anything else means the default, 40), at least
  * 13 s apart (its free 5 a minute). A 429 that asks for a short wait is waited out once; a longer one stops
  * the run, keeping what was recorded. Only a 200 or a 404 is recorded; anything else stops the run.
  */
@@ -18,6 +18,7 @@ import { FIXTURES_DIR, loadFixtureStore } from "../src/fixture-fetch";
 import { runConversationEvals } from "../src/conversation";
 import { loadControlIds } from "../src/report";
 import { evalVerifyClient, runCases } from "../src/runner";
+import { recordCap } from "../src/record-cap";
 import { SourceRecorder } from "../src/run-store";
 import { runTreatmentEvals } from "../src/treatment";
 import { startVerifyServer } from "../src/verify-server";
@@ -27,7 +28,7 @@ const SHORT_WAIT_MS = 120_000;
 const TIMEOUT_MS = 90_000;
 const TEXT_URL = /^https:\/\/www\.courtlistener\.com\/api\/rest\/v4\/opinions\/\?cluster=\d+&/;
 
-const max = Number(process.argv.find((a) => a.startsWith("--max="))?.slice("--max=".length) ?? 40);
+const max = recordCap(process.argv.find((a) => a.startsWith("--max="))?.slice("--max=".length));
 const dry = process.argv.includes("--dry");
 const token = process.env.COURTLISTENER_API_TOKEN?.trim();
 if (!token && !dry) {
