@@ -232,6 +232,36 @@ describe("Settings, Properties", () => {
     expect(document.querySelector("[role=dialog] [role=alert]")?.textContent).toContain("Sam Reyes changed this property after you opened it");
   });
 
+  it("archives an option the property has rather than removing it, and restores it", async () => {
+    actions.updateProperty.mockResolvedValue({ ok: true, property: TIER });
+    render();
+    await click(buttons("Edit")[0]!);
+    const live = () => [...document.querySelectorAll<HTMLInputElement>("[role=dialog] input[aria-label^='Option']")].map((o) => o.value);
+    // A saved option is archived, so the records holding it keep it; only a new one is removed.
+    expect(buttons("Remove option 1")).toEqual([]);
+    await click(button("Archive option 1"));
+    expect(live()).toEqual(["Silver"]);
+    expect(document.querySelector("[role=dialog] [aria-label='Archived options']")?.textContent).toContain("Gold");
+    expect(document.activeElement).toBe(document.querySelector("[role=dialog] input[aria-label='Option 1']"));
+    // People can always choose one.
+    expect(button("Archive option 1")).toHaveProperty("disabled", true);
+    await click(button("Restore Gold"));
+    expect(live()).toEqual(["Gold", "Silver"]);
+    expect(document.activeElement).toBe(document.querySelector("[role=dialog] input[aria-label='Option 1']"));
+
+    await click(button("Archive option 2"));
+    await click(button("Add option"));
+    expect(buttons("Remove option 2")).toHaveLength(1);
+    const form = document.querySelector<HTMLFormElement>("[role=dialog] form")!;
+    await act(async () => {
+      form.requestSubmit();
+      await tick();
+    });
+    expect(actions.updateProperty).toHaveBeenCalledWith(
+      expect.objectContaining({ options: [{ label: "Gold", value: "gold" }, { label: "Silver", value: "silver", archived: true }] }),
+    );
+  });
+
   it("archives a property with Undo, which restores it", async () => {
     actions.archiveProperty.mockResolvedValue({ ok: true, property: { ...REFERRAL, archived: true } });
     actions.restoreProperty.mockResolvedValue({ ok: true, property: REFERRAL });

@@ -36,8 +36,8 @@ export interface PropertyDef {
   key: string;
   label: string;
   input: PropertyInput;
-  /** A choice's options, in the order they're offered. */
-  options?: { value: string; label: string }[];
+  /** A choice's options, in the order they're offered. An archived one is shown, and offered only where it's the value. */
+  options?: { value: string; label: string; archived?: boolean }[];
   /** What an empty value reads as, when not a plain dash. */
   empty?: string;
   /** What the firm says the property is for: one of its own. */
@@ -189,7 +189,23 @@ const decode = (def: PropertyDef, value: string): PropertyValue =>
   value === NONE() ? null : def.input === "consent" ? value === "true" : value;
 
 function choiceOptions(def: PropertyDef, choices: PropertyChoices, current: PropertyValue): ChoiceOption[] {
-  if (def.input !== "member") return def.options ?? [];
+  if (def.input !== "member") {
+    // A record still holding an archived option keeps it in the list, marked, so the list says why it's there.
+    return (def.options ?? [])
+      .filter((o) => !o.archived || o.value === encode(current))
+      .map((o) =>
+        o.archived
+          ? {
+              value: o.value,
+              label: (
+                <>
+                  {o.label} <span className="text-xs text-muted">Archived</span>
+                </>
+              ),
+            }
+          : o,
+      );
+  }
   const people = choices.attorneys.map((a) => ({ value: a.value, label: <PersonValue name={a.label} /> }));
   // Someone no longer on the list (they left the firm) stays visible while they're the value.
   if (typeof current === "string" && !choices.attorneys.some((a) => a.value === current)) {

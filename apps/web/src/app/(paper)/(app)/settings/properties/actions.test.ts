@@ -137,15 +137,36 @@ describe("changing a property", () => {
     expect((await audited()).at(-1)).toBe("property.changed: Changed the client property Client tier");
   });
 
-  it("won't remove an option a record still holds", async () => {
+  it("archives an option rather than removing it: the record holding it keeps it, and restoring it is the undo", async () => {
     const [tier] = await firmProperties("client");
+    const archived = await actions.updateProperty({
+      id: tier!.id,
+      seen: tier!.updatedAt,
+      options: [{ label: "Platinum", value: "gold", archived: true }, { label: "Silver", value: "silver" }, { label: "Bronze", value: "bronze" }],
+    });
+    expect(archived).toMatchObject({ ok: true, property: { options: [{ value: "gold", label: "Platinum", archived: true }, { value: "silver" }, { value: "bronze" }] } });
+    expect(await valuesOf(bellhaven)).toEqual({ tier: "gold" });
+    // Taking one away, whoever holds it, is refused before the database is asked.
+    const [now] = await firmProperties("client");
     await expect(
-      actions.updateProperty({ id: tier!.id, seen: tier!.updatedAt, options: [{ label: "Silver", value: "silver" }, { label: "Bronze", value: "bronze" }] }),
-    ).resolves.toEqual({ ok: false, reason: "invalid", message: "The option Platinum is still on some records. Change them first, then remove it." });
-    // Removing one no record holds is fine.
+      actions.updateProperty({ id: now!.id, seen: now!.updatedAt, options: [{ label: "Platinum", value: "gold", archived: true }, { label: "Silver", value: "silver" }] }),
+    ).resolves.toEqual({ ok: false, reason: "invalid", message: "Archive the option Bronze instead of removing it." });
     await expect(
-      actions.updateProperty({ id: tier!.id, seen: tier!.updatedAt, options: [{ label: "Platinum", value: "gold" }, { label: "Silver", value: "silver" }] }),
-    ).resolves.toMatchObject({ ok: true, property: { options: [{ value: "gold" }, { value: "silver" }] } });
+      actions.updateProperty({
+        id: now!.id,
+        seen: now!.updatedAt,
+        options: [{ label: "Platinum", value: "gold" }, { label: "Silver", value: "silver" }, { label: "Bronze", value: "bronze" }],
+      }),
+    ).resolves.toMatchObject({ ok: true, property: { options: [{ value: "gold", label: "Platinum" }, { value: "silver" }, { value: "bronze" }] } });
+  });
+
+  it("won't name a group as Spector's own section", async () => {
+    const taken = { ok: false, reason: "invalid", message: "Client information is Spector's own section. Name the group something else." };
+    await expect(actions.createProperty({ object: "client", label: "Fax", type: "text", group: "Client information" })).resolves.toEqual(taken);
+    const [tier] = await firmProperties("client");
+    await expect(actions.updateProperty({ id: tier!.id, seen: tier!.updatedAt, group: "client information" })).resolves.toEqual(taken);
+    // Another kind's section name is just a name here.
+    await expect(made({ object: "matter", label: "Venue", type: "text", group: "Client information" })).resolves.toMatchObject({ group: "Client information" });
   });
 
   it("refuses an edit made to what someone else has since changed, saying who", async () => {

@@ -102,6 +102,15 @@ describe("a firm's own property on a record", () => {
     expect((await valuesOf(bellhaven)).deal_value).toBe(2000);
   });
 
+  it("serves the history only of a live property of that kind of record", async () => {
+    const url = (property: string) => new Request(`http://spector.test/api/crm/history?object=client&id=${bellhaven}&property=${property}`);
+    // Archived, one the firm doesn't have, and a matter's.
+    for (const property of ["properties.fax", "properties.no_such_thing", "properties.court"]) {
+      expect((await history(url(property))).status, property).toBe(400);
+    }
+    expect((await history(url("properties.tier"))).status).toBe(200);
+  });
+
   it("answers for a walled record as for one that isn't there", async () => {
     viewer = { id: SEED.people.priya, role: "paralegal" };
     expect(await save("properties.court", "Superior Court", null, "matter", SEED.matters.ridgewayAcquisition)).toMatchObject({ ok: false, reason: "missing" });

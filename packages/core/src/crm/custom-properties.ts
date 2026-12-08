@@ -11,14 +11,22 @@ import type { Checked, EditableObject, PropertyValue } from "./properties";
 
 export type CustomPropertyType = "text" | "number" | "money" | "date" | "choice" | "person";
 
+/**
+ * One of a choice's options. An archived one is never taken away: the records that hold it keep it and show
+ * its label, a filter still finds them, and no value is changed to it until it's restored.
+ */
+export interface PropertyOption extends FilterOption {
+  archived?: boolean;
+}
+
 export interface CustomProperty {
   id: string;
   object: EditableObject;
   key: string;
   label: string;
   type: CustomPropertyType;
-  /** A choice's options, in the order they're offered. */
-  options: readonly FilterOption[];
+  /** A choice's options, in the order they're offered, archived ones in their places. */
+  options: readonly PropertyOption[];
   group: string;
   description: string | null;
   position: number;
@@ -57,9 +65,13 @@ export function aboutKeys(defs: readonly CustomProperty[], layout: readonly stri
   return layout.filter((k) => keys.has(k));
 }
 
+/** The most keys a layout holds: its live properties are 100 at most, and archived ones keep their slots past that. */
+const MAX_LAYOUT = 1000;
+
 /**
  * The keys a layout is saved as: those chosen, in their order, with each archived property the saved layout
- * holds kept in its slot, so a property restored is back where it was rather than dropped from About.
+ * holds kept in its slot, so a property restored is back where it was rather than dropped from About. Past
+ * 1000 keys, the last archived slots go; About doesn't show them, and nothing chosen is dropped.
  */
 export function layoutToSave(saved: readonly string[] | null, chosen: readonly string[], archived: readonly string[]): string[] {
   const gone = new Set(archived);
@@ -69,7 +81,19 @@ export function layoutToSave(saved: readonly string[] | null, chosen: readonly s
     if (gone.has(key)) out.push(key);
     else if (queue.length) out.push(queue.shift()!);
   }
-  return [...out, ...queue];
+  const keys = [...out, ...queue];
+  for (let i = keys.length - 1; keys.length > MAX_LAYOUT && i >= 0; i--) if (gone.has(keys[i]!)) keys.splice(i, 1);
+  return keys;
+}
+
+const SECTION: Record<EditableObject, string> = { client: "Client information", person: "Contact information", matter: "Matter information" };
+
+/** Spector's own section of a record's properties, which All properties lists first. */
+export const sectionName = (object: EditableObject) => SECTION[object];
+
+/** Why a group can't be named so, or null: Spector's own section of that kind of record is taken. */
+export function groupProblem(object: EditableObject, group: string): string | null {
+  return group.trim().toLowerCase() === SECTION[object].toLowerCase() ? `${SECTION[object]} is Spector's own section. Name the group something else.` : null;
 }
 
 /** A custom property's key, from how the address and the history name it ("properties.tier"); null for anything else. */
@@ -116,22 +140,31 @@ export interface OptionInput {
   label: string;
   /** An option the property has already: its value stays, so the records holding it keep it. */
   value?: string;
+  /** An option the property has, archived. A new one isn't. */
+  archived?: boolean;
 }
 
 /**
  * A choice's options as the editor lists them, as the database keeps them: blank rows dropped, labels
- * trimmed, each named once, and a value for each new one made from its label.
+ * trimmed, each named once, and a value for each new one made from its label. At least one and at most
+ * 100 that people can choose; archived ones past that, 500 in all.
  */
-export function propertyOptions(input: readonly OptionInput[]): { ok: true; options: FilterOption[] } | { ok: false; message: string } {
-  const rows = input.map((o) => ({ label: o.label.trim(), value: o.value })).filter((o) => o.label);
+export function propertyOptions(input: readonly OptionInput[]): { ok: true; options: PropertyOption[] } | { ok: false; message: string } {
+  const rows = input.map((o) => ({ label: o.label.trim(), value: o.value, archived: Boolean(o.archived && o.value) })).filter((o) => o.label);
+  const live = rows.filter((o) => !o.archived).length;
   if (!rows.length) return { ok: false, message: "Add at least one option." };
-  if (rows.length > 100) return { ok: false, message: "A choice holds at most 100 options." };
-  const seen = new Map<string, string>();
+  if (!live) return { ok: false, message: "Keep at least one option people can choose." };
+  if (live > 100) return { ok: false, message: "A choice holds at most 100 options." };
+  if (rows.length > 500) return { ok: false, message: "A choice keeps at most 500 options, archived ones included." };
+  const seen = new Map<string, { label: string; archived: boolean }>();
   for (const o of rows) {
     if ([...o.label].length > 80) return { ok: false, message: "Keep each option under 80 characters." };
     const first = seen.get(o.label.toLowerCase());
-    if (first) return { ok: false, message: `${first} is listed twice.` };
-    seen.set(o.label.toLowerCase(), o.label);
+    if (first) {
+      const retired = first.archived ? first : o.archived ? o : null;
+      return { ok: false, message: retired ? `${retired.label} is archived. Restore it rather than adding it again.` : `${first.label} is listed twice.` };
+    }
+    seen.set(o.label.toLowerCase(), o);
   }
   // The values options have already are kept first, so a new one never takes them.
   const used = new Set<string>();
@@ -144,9 +177,15 @@ export function propertyOptions(input: readonly OptionInput[]): { ok: true; opti
       for (let n = 2; used.has(value); n++) value = `${base.slice(0, 60 - `_${n}`.length).replace(/_+$/, "")}_${n}`;
       used.add(value);
     }
-    return { value, label: o.label };
+    return o.archived && value === o.value ? { value, label: o.label, archived: true } : { value, label: o.label };
   });
   return { ok: true, options };
+}
+
+/** The label of an option the saved ones have and the new ones don't, or null: options are archived, never taken away. */
+export function removedOption(saved: readonly PropertyOption[], next: readonly PropertyOption[]): string | null {
+  const kept = new Set(next.map((o) => o.value));
+  return saved.find((o) => !kept.has(o.value))?.label ?? null;
 }
 
 const no = (message: string): Checked => ({ ok: false, message });
@@ -168,6 +207,7 @@ export function checkCustomValue(def: CustomProperty, value: unknown): Checked {
     case "text": {
       if (typeof value !== "string") return no("Enter text.");
       const s = value.trim();
+      if (/[\r\n\u2028\u2029]/.test(s)) return no("Keep it to one line.");
       return [...s].length <= MAX_TEXT ? yes(s) : no(`Keep it under ${MAX_TEXT} characters.`);
     }
     case "number": {
@@ -187,8 +227,10 @@ export function checkCustomValue(def: CustomProperty, value: unknown): Checked {
       return real ? yes(s) : no("Enter a date like 2021-03-15.");
     }
     case "choice": {
-      if (typeof value === "string" && def.options.some((o) => o.value === value)) return yes(value);
-      const labels = def.options.map((o) => o.label);
+      // An archived option stays on the records that hold it, but nothing is changed to it.
+      const offered = def.options.filter((o) => !o.archived);
+      if (typeof value === "string" && offered.some((o) => o.value === value)) return yes(value);
+      const labels = offered.map((o) => o.label);
       if (labels.length > 6 || !labels.length) return no("Choose one of the options.");
       return no(labels.length === 1 ? `Choose ${labels[0]}.` : `Choose ${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}.`);
     }
@@ -227,7 +269,15 @@ export function customFilterProperties(defs: readonly CustomProperty[]): FilterP
     label: d.label,
     type: FILTER_TYPE[d.type],
     column: columnOf(d),
-    ...(d.type === "choice" ? { options: d.options } : {}),
+    // An archived option is still found, after the live ones and marked, to find the records that hold it.
+    ...(d.type === "choice"
+      ? {
+          options: [
+            ...d.options.filter((o) => !o.archived).map(({ value, label }) => ({ value, label })),
+            ...d.options.filter((o) => o.archived).map(({ value, label }) => ({ value, label: `${label} (archived)` })),
+          ],
+        }
+      : {}),
   }));
 }
 

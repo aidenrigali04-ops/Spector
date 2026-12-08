@@ -1,5 +1,6 @@
 import { customKey, isEditable, type PropertyValue } from "@spector/core";
 import { unstable_rethrow } from "next/navigation";
+import { firmProperties } from "@/server/crm/custom-properties";
 import { firmMembers } from "@/server/crm/members";
 import { recordExists, UUID, type RecordObject } from "@/server/crm/timeline";
 import { asViewer, rows } from "@/server/sql";
@@ -35,6 +36,11 @@ export async function GET(request: Request) {
   if (!isEditable(object, property) && !customKey(property)) return Response.json({ error: "bad_property" }, { status: 400, headers: PRIVATE });
 
   try {
+    // A firm's own property: one of this kind of record's, and live. An archived one's values aren't shown.
+    const key = customKey(property);
+    if (key && !(await firmProperties(object)).some((d) => d.key === key && !d.archived)) {
+      return Response.json({ error: "bad_property" }, { status: 400, headers: PRIVATE });
+    }
     if (!(await recordExists({ object, id }))) return Response.json({ error: "not_found" }, { status: 404, headers: PRIVATE });
     const [data, members] = await Promise.all([
       asViewer((q) =>

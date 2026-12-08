@@ -126,6 +126,43 @@ describe("the firm's own properties on a record", () => {
     expect(saveProperty).toHaveBeenCalledWith({ object: "client", id: CLIENT, property: "properties.deal_value", expected: 1250.5, value: 2000 });
   });
 
+  it("shows an archived option on a record that holds it, and offers it there only, marked", async () => {
+    const retired = (value: string): RecordCustom => ({
+      ...CUSTOM,
+      defs: CUSTOM.defs.map((d) =>
+        d.key === "tier"
+          ? {
+              ...d,
+              options: [
+                { value: "gold", label: "Gold", archived: true },
+                { value: "silver", label: "Silver" },
+              ],
+            }
+          : d,
+      ),
+      values: { ...CUSTOM.values, tier: value },
+    });
+    const offered = () => [...document.querySelectorAll("[role=option]")].map((o) => o.textContent);
+    const host = render(
+      <dl>
+        <CustomAbout {...shared} custom={retired("gold")} />
+      </dl>,
+    );
+    expect(host.textContent).toContain("Gold");
+    await click(byLabel("Edit Tier"));
+    expect(offered()).toEqual(["Gold Archived", "Silver", "Not set"]);
+
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    render(
+      <dl>
+        <CustomAbout {...shared} custom={retired("silver")} />
+      </dl>,
+    );
+    await click(byLabel("Edit Tier"));
+    expect(offered()).toEqual(["Silver", "Not set"]);
+  });
+
   it("All properties opens into its search, and lists Spector's own and then each group, found by name", async () => {
     render(<AllProperties {...shared} name="Bellhaven Marine Supply Inc." choices={{ attorneys: [], practices: [] }} builtIn={[{ def: propertyDef("client", "source"), value: "Referral" }]} />);
     await click(byLabel("All properties"));

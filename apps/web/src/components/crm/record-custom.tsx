@@ -1,6 +1,6 @@
 "use client";
 
-import { checkCustomValue, customName, type CustomProperty, type CustomPropertyType, type EditableObject, type PropertyValue } from "@spector/core";
+import { checkCustomValue, customName, sectionName, type CustomProperty, type CustomPropertyType, type EditableObject, type PropertyValue } from "@spector/core";
 import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Member } from "@/server/crm/members";
@@ -69,7 +69,6 @@ export interface BuiltInProperty {
   value: PropertyValue;
 }
 
-const NOUN: Record<EditableObject, string> = { client: "Client", person: "Contact", matter: "Matter" };
 
 /**
  * "All properties": a sheet of every property the record has, Spector's own first and then the firm's in their
@@ -95,7 +94,7 @@ export function AllProperties({
   const needle = query.trim().toLowerCase();
   const matches = (label: string) => !needle || label.toLowerCase().includes(needle);
   const groups: { name: string; items: { def: PropertyDef; value: PropertyValue; choices: PropertyChoices; description?: string }[] }[] = [
-    { name: `${NOUN[object]} information`, items: builtIn.map((p) => ({ ...p, choices })) },
+    { name: sectionName(object), items: builtIn.map((p) => ({ ...p, choices })) },
   ];
   for (const d of custom.defs) {
     const item = { def: customDef(d), value: valueOf(custom, d.key), choices: people, description: d.description ?? undefined };

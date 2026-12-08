@@ -1,6 +1,6 @@
 "use server";
 
-import { propertyKey, propertyOptions, type CustomPropertyType, type FilterOption, type OptionInput } from "@spector/core";
+import { groupProblem, propertyKey, propertyOptions, removedOption, type CustomPropertyType, type OptionInput, type PropertyOption } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { refresh } from "next/cache";
 import { z } from "zod";
@@ -31,7 +31,7 @@ const TypeSchema = z.enum(["text", "number", "money", "date", "choice", "person"
 const Label = z.string().trim().min(1, "Name the property.").max(80, "Keep the name under 80 characters.");
 const Group = z.string().trim().max(60, "Keep the group's name under 60 characters.");
 const Description = z.string().trim().max(300, "Keep the description under 300 characters.");
-const Options = z.array(z.object({ label: z.string().max(400), value: z.string().max(80).optional() })).max(200);
+const Options = z.array(z.object({ label: z.string().max(400), value: z.string().max(80).optional(), archived: z.boolean().optional() })).max(600);
 const Id = z.uuid();
 
 /** A form's problem, in its own words. */
@@ -40,14 +40,14 @@ const firstIssue = (error: z.ZodError) => error.issues[0]?.message ?? "Check the
 function failure(error: DbError, object: RecordObject | null, label: string | null, what: string): PropertyFailure {
   if (error.code === "42501") return FORBIDDEN;
   if (error.code === "23505" && object && label) return { ok: false, reason: "taken", message: `There's already a ${NOUN[object]} property called ${label}.` };
-  // The database's own words: an option still in use, the 100 limit.
+  // The database's own words: an option taken away, the 100 limit.
   if (error.code === "23514" && !error.constraint) return invalid(error.message);
   console.error(`[spector] Couldn't ${what}`, error);
   return FAILED;
 }
 
 /** A choice's options as the database keeps them, or why they can't be; every other type has none. */
-function optionsFor(type: CustomPropertyType, input: readonly OptionInput[] | undefined): { ok: true; options: FilterOption[] } | { ok: false; message: string } {
+function optionsFor(type: CustomPropertyType, input: readonly OptionInput[] | undefined): { ok: true; options: PropertyOption[] } | { ok: false; message: string } {
   if (type !== "choice") return { ok: true, options: [] };
   return propertyOptions(input ?? []);
 }
@@ -69,6 +69,8 @@ export async function createProperty(input: {
   const options = optionsFor(v.type, v.options);
   if (!options.ok) return invalid(options.message);
   const group = v.group || DEFAULT_GROUP;
+  const named = groupProblem(v.object, group);
+  if (named) return invalid(named);
 
   const { data, error } = await tryAsViewer(async (q, viewer) => {
     // A kind's keys are unique, archived ones included.
@@ -121,8 +123,14 @@ export async function updateProperty(input: {
     if (v.options !== undefined) {
       const checked = optionsFor(current.type, v.options);
       if (!checked.ok) return invalid(checked.message);
+      // Options are archived, never taken away, so the records that hold one keep it.
+      const gone = removedOption(current.options, checked.options);
+      if (gone) return invalid(`Archive the option ${gone} instead of removing it.`);
       options = checked.options;
     }
+    const group = v.group === undefined ? current.group : v.group || DEFAULT_GROUP;
+    const named = groupProblem(current.object, group);
+    if (named) return invalid(named);
     const saved = await row<{ id: string }>(
       q,
       `update public.property_definitions set label = $3, options = $4::jsonb, group_name = $5, description = $6
@@ -132,7 +140,7 @@ export async function updateProperty(input: {
         v.seen,
         label,
         JSON.stringify(options),
-        v.group === undefined ? current.group : v.group || DEFAULT_GROUP,
+        group,
         v.description === undefined ? current.description : v.description || null,
       ],
     );

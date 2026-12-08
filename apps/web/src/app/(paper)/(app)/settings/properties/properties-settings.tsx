@@ -1,7 +1,7 @@
 "use client";
 
 import { CUSTOM_PROPERTY_TYPES, type CustomPropertyType } from "@spector/core";
-import { Plus, X } from "lucide-react";
+import { Archive, Plus, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useShell } from "@/components/shell/shell-context";
 import {
@@ -52,10 +52,10 @@ const TYPE_HINTS: Record<CustomPropertyType, string> = {
 };
 const TYPE_LABEL = Object.fromEntries(CUSTOM_PROPERTY_TYPES.map((t) => [t.value, t.label])) as Record<CustomPropertyType, string>;
 
-/** "Choice, 2 options"; a type with nothing more to say is just its name. */
+/** "Choice, 2 options", the ones people can choose; a type with nothing more to say is just its name. */
 function typeText(p: PropertyDefinition) {
   if (p.type !== "choice") return TYPE_LABEL[p.type];
-  const n = p.options.length;
+  const n = p.options.filter((o) => !o.archived).length;
   return `Choice, ${n} option${n === 1 ? "" : "s"}`;
 }
 
@@ -279,6 +279,8 @@ interface OptionRow {
   /** The stored value of an option the property already has; a new one gets its value from its label. */
   value?: string;
   label: string;
+  /** Kept for the records that hold it, and not offered. Only an option the property has is archived. */
+  archived?: boolean;
   /** For React only. */
   rowKey: number;
 }
@@ -302,7 +304,7 @@ function PropertyForm({
   const [type, setType] = useState<CustomPropertyType>(current?.type ?? "text");
   const [options, setOptions] = useState<OptionRow[]>(() =>
     current?.options.length
-      ? current.options.map((o, i) => ({ value: o.value, label: o.label, rowKey: i }))
+      ? current.options.map((o, i) => ({ value: o.value, label: o.label, archived: o.archived, rowKey: i }))
       : [
           { label: "", rowKey: 0 },
           { label: "", rowKey: 1 },
@@ -316,6 +318,9 @@ function PropertyForm({
   const [saving, setSaving] = useState(false);
 
   const choosing = type === "choice";
+  // The options people can choose, as inputs; archived ones are listed apart, each kept in its place.
+  const live = options.filter((o) => !o.archived);
+  const retired = options.filter((o) => o.archived);
   const setOption = (rowKey: number, next: string) => setOptions((all) => all.map((o) => (o.rowKey === rowKey ? { ...o, label: next } : o)));
   // The cursor stays in the options while they're written: a new row takes it, and a removed one hands it on.
   const optionInputs = useRef(new Map<number, HTMLInputElement>());
@@ -333,20 +338,30 @@ function PropertyForm({
     setOptions((all) => [...all, { label: "", rowKey: nextKey }]);
     setNextKey((n) => n + 1);
   };
-  const removeOption = (rowKey: number) => {
-    const at = options.findIndex((o) => o.rowKey === rowKey);
-    const neighbour = options[at - 1] ?? options[at + 1];
+  // A row that leaves the inputs hands the cursor to a neighbour.
+  const handOn = (rowKey: number) => {
+    const at = live.findIndex((o) => o.rowKey === rowKey);
+    const neighbour = live[at - 1] ?? live[at + 1];
     if (neighbour) optionInputs.current.get(neighbour.rowKey)?.focus();
+  };
+  const removeOption = (rowKey: number) => {
+    handOn(rowKey);
     setOptions((all) => all.filter((o) => o.rowKey !== rowKey));
+  };
+  // An option the property has is archived, never removed: the records holding it keep it. Restored, it's back in its place.
+  const setArchived = (rowKey: number, archived: boolean) => {
+    if (archived) handOn(rowKey);
+    else focusOption.current = rowKey;
+    setOptions((all) => all.map((o) => (o.rowKey === rowKey ? { ...o, archived } : o)));
   };
   // Enter goes on to the next option, or adds one after the last; in an empty last option it submits, as a way out.
   const optionEnter = (e: React.KeyboardEvent<HTMLInputElement>, at: number) => {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    const next = options[at + 1];
+    const next = live[at + 1];
     if (next) {
       e.preventDefault();
       optionInputs.current.get(next.rowKey)?.focus();
-    } else if (options[at]!.label.trim()) {
+    } else if (live[at]!.label.trim()) {
       e.preventDefault();
       addOption();
     }
@@ -359,7 +374,9 @@ function PropertyForm({
     setNameError(null);
     setFailed(null);
     // An empty row is a row nobody filled in, not an option.
-    const filled = options.filter((o) => o.label.trim()).map((o) => (o.value ? { label: o.label.trim(), value: o.value } : { label: o.label.trim() }));
+    const filled = options
+      .filter((o) => o.label.trim())
+      .map((o) => ({ label: o.label.trim(), ...(o.value ? { value: o.value } : {}), ...(o.value && o.archived ? { archived: true } : {}) }));
     const result = await settle(() =>
       current
         ? updateProperty({ id: current.id, seen: current.updatedAt, label, ...(current.type === "choice" ? { options: filled } : {}), group, description })
@@ -420,7 +437,7 @@ function PropertyForm({
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-2 text-sm font-medium text-ink">Options</legend>
           <ol className="flex flex-col gap-1.5">
-            {options.map((o, i) => (
+            {live.map((o, i) => (
               <li key={o.rowKey} className="flex items-center gap-1.5">
                 <Input
                   ref={optionRef(o.rowKey)}
@@ -431,9 +448,15 @@ function PropertyForm({
                   onKeyDown={(e) => optionEnter(e, i)}
                   className="flex-1"
                 />
-                <IconButton label={`Remove option ${i + 1}`} size="sm" onClick={() => removeOption(o.rowKey)} disabled={options.length <= 1}>
-                  <X className="size-3.5" />
-                </IconButton>
+                {o.value ? (
+                  <IconButton label={`Archive option ${i + 1}`} size="sm" onClick={() => setArchived(o.rowKey, true)} disabled={live.length <= 1}>
+                    <Archive className="size-3.5" />
+                  </IconButton>
+                ) : (
+                  <IconButton label={`Remove option ${i + 1}`} size="sm" onClick={() => removeOption(o.rowKey)} disabled={live.length <= 1}>
+                    <X className="size-3.5" />
+                  </IconButton>
+                )}
               </li>
             ))}
           </ol>
@@ -443,7 +466,26 @@ function PropertyForm({
               Add option
             </Button>
           </div>
-          {current ? <p className="text-xs text-muted">Renaming an option renames it on every record. An option a record still holds can&apos;t be removed.</p> : null}
+          {retired.length ? (
+            <div className="mt-1 flex flex-col gap-1">
+              <span className="text-xs font-medium text-muted">Archived</span>
+              <ul aria-label="Archived options" className="flex flex-col gap-1">
+                {retired.map((o) => (
+                  <li key={o.rowKey} className="flex min-h-8 items-center justify-between gap-2 rounded-md bg-surface pr-1 pl-2.5 text-sm text-ink-2">
+                    <span className="truncate">{o.label}</span>
+                    <Button size="sm" variant="ghost" aria-label={`Restore ${o.label}`} onClick={() => setArchived(o.rowKey, false)}>
+                      Restore
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {current ? (
+            <p className="text-xs text-muted">
+              Renaming an option renames it on every record. An archived option stays on the records that hold it, and no one can choose it.
+            </p>
+          ) : null}
         </fieldset>
       ) : null}
 

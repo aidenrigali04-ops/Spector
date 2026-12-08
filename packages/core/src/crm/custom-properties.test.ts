@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { CLIENT_TABLE, shownColumns } from "./columns";
 import {
   aboutKeys,
+  groupProblem,
   layoutToSave,
+  removedOption,
+  sectionName,
   checkCustomValue,
   customColumns,
   customFilterProperties,
@@ -55,6 +58,10 @@ describe("a custom value", () => {
     expect(checkCustomValue(referral, "x".repeat(500))).toEqual(ok("x".repeat(500)));
     expect(checkCustomValue(referral, "x".repeat(501))).toEqual(no("Keep it under 500 characters."));
     expect(checkCustomValue(referral, 5)).toEqual(no("Enter text."));
+    // One line, as the database holds it.
+    expect(checkCustomValue(referral, "Bar\nassociation")).toEqual(no("Keep it to one line."));
+    expect(checkCustomValue(referral, "Bar\r\nassociation")).toEqual(no("Keep it to one line."));
+    expect(checkCustomValue(referral, "\tBar association\n")).toEqual(ok("Bar association"));
   });
 
   it("a number is any number, written with or without commas", () => {
@@ -92,6 +99,12 @@ describe("a custom value", () => {
       options: ["a", "b", "c", "d", "e", "f", "g"].map((v) => ({ value: v, label: v.toUpperCase() })),
     });
     expect(checkCustomValue(many, "z")).toEqual(no("Choose one of the options."));
+  });
+
+  it("a choice isn't changed to an archived option, and the message names only the live ones", () => {
+    const retired = def({ ...tier, options: [...tier.options, { value: "bronze", label: "Bronze", archived: true }] });
+    expect(checkCustomValue(retired, "bronze")).toEqual(no("Choose Gold or Silver."));
+    expect(checkCustomValue(retired, "silver")).toEqual(ok("silver"));
   });
 
   it("a person is someone's id", () => {
@@ -152,6 +165,9 @@ describe("filtering on a custom property", () => {
       ["properties.partner", "Relationship partner", "member"],
     ]);
     expect(custom.find((p) => p.key === "properties.tier")?.options).toEqual(tier.options);
+    // An archived option is still found by a filter, after the live ones and marked, to find the records that hold it.
+    const retired = def({ ...tier, options: [{ value: "bronze", label: "Bronze", archived: true }, ...tier.options] });
+    expect(customFilterProperties([retired])[0]?.options).toEqual([...tier.options, { value: "bronze", label: "Bronze (archived)" }]);
     expect(OPS_BY_TYPE.decimal).toEqual(["eq", "gt", "lt", "known", "unknown"]);
   });
 
@@ -239,6 +255,8 @@ describe("a custom value as text", () => {
     for (const d of ALL) expect(text(d, null)).toBeNull();
     expect(text(partner, "00000000-0000-4000-8000-0000000000ff")).toBe("Former member");
     expect(text(tier, "platinum")).toBe("platinum");
+    // An archived option is still shown on the records that hold it.
+    expect(text(def({ ...tier, options: [{ value: "bronze", label: "Bronze", archived: true }] }), "bronze")).toBe("Bronze");
   });
 });
 
@@ -282,6 +300,38 @@ describe("a choice's options", () => {
     expect(propertyOptions([{ label: "Gold" }, { label: "gold " }])).toEqual({ ok: false, message: "Gold is listed twice." });
     expect(propertyOptions([{ label: "x".repeat(81) }])).toEqual({ ok: false, message: "Keep each option under 80 characters." });
   });
+
+  it("keep an archived option archived, with its value, and at least one that people can choose", () => {
+    expect(propertyOptions([{ label: "Gold", value: "gold", archived: true }, { label: "Silver", value: "silver" }, { label: "Bronze" }])).toEqual({
+      ok: true,
+      options: [
+        { value: "gold", label: "Gold", archived: true },
+        { value: "silver", label: "Silver" },
+        { value: "bronze", label: "Bronze" },
+      ],
+    });
+    // Only an option the property has can be archived; a new row is just an option.
+    expect(propertyOptions([{ label: "Gold", archived: true }])).toEqual({ ok: true, options: [{ value: "gold", label: "Gold" }] });
+    expect(propertyOptions([{ label: "Gold", value: "gold", archived: true }])).toEqual({ ok: false, message: "Keep at least one option people can choose." });
+    // 100 live ones, and archived ones past that.
+    const many = Array.from({ length: 100 }, (_, i) => ({ label: `Option ${i}` }));
+    expect(propertyOptions([...many, { label: "Old", value: "old", archived: true }]).ok).toBe(true);
+    // A new option named as an archived one: that one is restored instead.
+    expect(propertyOptions([{ label: "Gold", value: "gold", archived: true }, { label: "gold" }])).toEqual({
+      ok: false,
+      message: "Gold is archived. Restore it rather than adding it again.",
+    });
+  });
+
+  it("are archived rather than taken away", () => {
+    const saved = [
+      { value: "gold", label: "Gold" },
+      { value: "silver", label: "Silver", archived: true },
+    ];
+    expect(removedOption(saved, [{ value: "gold", label: "Gold partner" }, { value: "silver", label: "Silver" }, { value: "new", label: "New" }])).toBeNull();
+    expect(removedOption(saved, [{ value: "gold", label: "Gold" }])).toBe("Silver");
+    expect(removedOption(saved, [{ value: "silver", label: "Silver", archived: true }])).toBe("Gold");
+  });
 });
 
 describe("a record's About card", () => {
@@ -306,8 +356,26 @@ describe("a layout as it's saved", () => {
     expect(layoutToSave(["tier", "fax", "referral"], ["referral"], ["fax"])).toEqual(["referral", "fax"]);
   });
 
+  it("keeps archived slots up to 1000 keys, dropping the last of them past that, never one chosen", () => {
+    const old = Array.from({ length: 1000 }, (_, i) => `old_${i}`);
+    const saved = layoutToSave(old, ["tier", "referral"], old);
+    expect(saved).toHaveLength(1000);
+    expect(saved.slice(-3)).toEqual(["old_997", "tier", "referral"]);
+  });
+
   it("is what was chosen when nothing was saved, or nothing saved is archived", () => {
     expect(layoutToSave(null, ["tier", "referral"], ["fax"])).toEqual(["tier", "referral"]);
     expect(layoutToSave(["referral", "tier"], ["tier"], [])).toEqual(["tier"]);
+  });
+});
+
+describe("a property's group", () => {
+  it("can't be named as Spector's own section of that kind of record", () => {
+    expect(sectionName("client")).toBe("Client information");
+    expect(sectionName("person")).toBe("Contact information");
+    expect(sectionName("matter")).toBe("Matter information");
+    expect(groupProblem("client", " client INFORMATION ")).toBe("Client information is Spector's own section. Name the group something else.");
+    expect(groupProblem("client", "Matter information")).toBeNull();
+    expect(groupProblem("matter", "Deal terms")).toBeNull();
   });
 });

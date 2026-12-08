@@ -1060,13 +1060,14 @@ Three pull requests: custom properties on records and record layouts first (Task
   - Number.
   - Money (US dollars, to the cent).
   - Date.
-  - Choice (one of up to 100 options).
+  - Choice (one of up to 100 live options).
   - Person (a member of the firm).
 - **Owners and admins make and change properties.** Everyone sees them and fills them in on the records they can edit.
 - **The key and the type are fixed once the property is made.** A new type would leave stored values and their history meaning something else. The label, group, description and options can change.
-  - An option still in use can't be removed.
+  - An option is archived, never removed (from #23's review, 2026-12-08). A record that holds it keeps it and shows its label; nothing is changed to it, and filters still find it, marked. Restoring it is the undo. No record is scanned for it, so the answer is the same whether a walled record, a deleted one or none holds it.
+  - A group can't take Spector's own section's name (Client, Contact or Matter information).
   - A property is archived, never deleted. Its values stay on the records, hidden, and come back when it's restored.
-- **The database checks every value on every write** (the app, an import, a bulk edit, the seed). A value for a property that doesn't exist, or that's archived, is refused.
+- **The database checks every value on every write** (the app, an import, a bulk edit, the seed). A value for a property that doesn't exist, or that's archived, is refused. A write into a firm the person isn't in is refused as row-level security refuses it, before the check reads anything of that firm's.
 - **At most 100 live custom properties per kind of record.**
 - **A record layout is the firm's, set by owners and admins.** It says which properties the About card shows, and in what order. Every property is still one click away, in All properties (HubSpot's "View all properties").
 - **Custom properties are columns, filters and bulk edits on the index,** like the built-in ones. Sorting by them waits for Slice 7.
@@ -1093,7 +1094,7 @@ Three pull requests: custom properties on records and record layouts first (Task
   - only an admin makes or changes a property, and another firm sees none;
   - each type's good and bad values are held by the database;
   - an archived property's values stay and can't be changed;
-  - an option in use can't be removed;
+  - an option is archived, never removed, and answers the same whoever holds it;
   - update_property saves a custom value with history, and refuses a stale one;
   - a walled record's custom values are as hidden as the record.
 
@@ -1125,7 +1126,8 @@ Three pull requests: custom properties on records and record layouts first (Task
 ### Task 29b: Custom properties in the index (its own pull request)
 
 - The index offers them in Edit columns, More filters and bulk Edit; the address's parsers take the firm's properties, so a saved view or a link keeps a custom filter or column.
-- **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo.
+- The index projects live keys only (`properties -> 'key'` for each live property it shows). It never sends a record's `properties` JSON whole: an archived property's values aren't shown (#23's review, M2).
+- **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo; an archived property's values are in no response.
 
 ### Tasks 30 to 33 (the second pull request; detailed when it starts)
 
