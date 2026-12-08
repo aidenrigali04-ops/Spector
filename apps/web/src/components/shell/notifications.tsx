@@ -1,0 +1,345 @@
+"use client";
+
+import { exactTime, relativeTime } from "@spector/core";
+import { clsx } from "clsx";
+import { Bell, Circle, CircleCheck, Settings } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Popover as RadixPopover } from "radix-ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { markAllRead, markRead, markUnread } from "@/app/(paper)/(app)/notification-actions";
+import type { Notice } from "@/server/notifications";
+import { Avatar, Button, EmptyState, IconButton, Segmented, Skeleton, Tip, floating } from "../ui";
+import { useViewerOrNull } from "../viewer";
+import { RAIL_ROW } from "./rail-row";
+import { useShell } from "./shell-context";
+
+/*
+ * Notifications in the rail (Slice 7, Task 42), as Slack's Activity and HubSpot's bell: a row under Search
+ * with how many are unread, and a panel of mentions, assignments and changes to followed records. Each notice
+ * is a link that reads itself as it opens. The count is fetched as the rail mounts, on each page, when the
+ * window comes back, and every minute; the database decides what a person may see (walls included).
+ */
+
+type Tab = "unread" | "all";
+
+interface Page {
+  notices: Notice[];
+  more: boolean;
+  unread: number;
+}
+
+const MINUTE = 60_000;
+const FRESH: RequestInit = { cache: "no-store", headers: { accept: "application/json" } };
+const DEFAULT_ZONE = "America/New_York";
+
+const countText = (n: number) => (n > 99 ? "99+" : String(n));
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const RECORDS = { client: ["client", "clients"], person: ["person", "people"], matter: ["matter", "matters"] } as const;
+
+/** What a notice is about: its record by name, or how many when one change touched several. */
+function about(n: Notice): string {
+  if (n.count > 1 && n.object) return plural(n.count, ...RECORDS[n.object]);
+  return n.recordName ?? (n.object ? `a ${RECORDS[n.object][0]}` : "a record");
+}
+
+const LOGGED = { note: "added a note on", call: "logged a call on", meeting: "logged a meeting on" } as const;
+
+/** The notice in words, after the actor's name. */
+export function noticeText(n: Notice): string {
+  switch (n.kind) {
+    case "mention":
+      return `mentioned you in a ${n.activity?.kind ?? "note"} on ${about(n)}`;
+    case "activity":
+      return `${LOGGED[n.activity?.kind ?? "note"]} ${about(n)}`;
+    case "assigned":
+      return n.object === "matter" ? `made you the lead on ${about(n)}` : `made you responsible for ${about(n)}`;
+    case "team":
+      return `added you to the team on ${about(n)}`;
+    case "task":
+      return n.count > 1 ? `assigned you ${n.count} tasks` : `assigned you a task: ${n.task?.title ?? "a task"}`;
+    case "stage":
+      return `moved ${about(n)} to ${n.stage ?? "a new stage"}`;
+  }
+}
+
+async function read<T>(url: string): Promise<T> {
+  const res = await fetch(url, FRESH);
+  if (!res.ok) throw new Error(`${url}: ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export function NotificationsRow({ narrow }: { narrow: boolean }) {
+  const viewer = useViewerOrNull();
+  const pathname = usePathname();
+  const { notify } = useShell();
+  const timeZone = viewer?.firm.timezone ?? DEFAULT_ZONE;
+
+  const [unread, setUnread] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<Tab>("unread");
+  const [page, setPage] = useState<Page | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [older, setOlder] = useState(false);
+  // Only the latest list asked for is shown: a slow answer for the other tab can't land on this one.
+  const asked = useRef(0);
+
+  const recount = useCallback(async () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    try {
+      setUnread((await read<{ unread: number }>("/api/notifications")).unread);
+    } catch {
+      // The count stays as it was; the next minute tries again.
+    }
+  }, []);
+
+  // As the rail mounts and on each page, when the window comes back, and every minute.
+  useEffect(() => {
+    void recount();
+  }, [recount, pathname]);
+  useEffect(() => {
+    const again = () => void recount();
+    window.addEventListener("focus", again);
+    const timer = window.setInterval(again, MINUTE);
+    return () => {
+      window.removeEventListener("focus", again);
+      window.clearInterval(timer);
+    };
+  }, [recount]);
+
+  const load = useCallback(async (which: Tab) => {
+    const mine = ++asked.current;
+    setFailed(false);
+    setPage(null);
+    try {
+      const got = await read<Page>(`/api/notifications?tab=${which}`);
+      if (mine !== asked.current) return;
+      setPage(got);
+      setUnread(got.unread);
+    } catch {
+      if (mine === asked.current) setFailed(true);
+    }
+  }, []);
+
+  const showOlder = async () => {
+    const last = page?.notices.at(-1);
+    if (!page || !last || older) return;
+    const mine = asked.current;
+    setOlder(true);
+    try {
+      const got = await read<Page>(`/api/notifications?tab=${tab}&before=${encodeURIComponent(last.at)}`);
+      if (mine === asked.current) setPage((p) => (p ? { notices: [...p.notices, ...got.notices], more: got.more, unread: got.unread } : p));
+    } catch {
+      notify("Couldn't load older notifications. Try again.");
+    } finally {
+      setOlder(false);
+    }
+  };
+
+  const openPanel = (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
+    // Unread first while there's something new; otherwise everything, so the panel is never blank for nothing.
+    const which: Tab = unread > 0 ? "unread" : "all";
+    setTab(which);
+    void load(which);
+  };
+
+  /** Marks one notice read or unread at once, and puts it back, saying so, if the database didn't take it. */
+  const setRead = async (n: Notice, readNow: boolean) => {
+    if (n.read === readNow) return;
+    const flip = (to: boolean) => {
+      setPage((p) => (p ? { ...p, notices: p.notices.map((x) => (x.ids[0] === n.ids[0] ? { ...x, read: to } : x)) } : p));
+      setUnread((u) => Math.max(0, u + (to ? -1 : 1)));
+    };
+    flip(readNow);
+    const done = await (readNow ? markRead(n.ids) : markUnread(n.ids)).catch(() => ({ ok: false }));
+    if (!done.ok) {
+      flip(!readNow);
+      notify(readNow ? "Couldn't mark it read. Try again." : "Couldn't mark it unread. Try again.");
+    }
+  };
+
+  const readAll = async () => {
+    const shown = page?.notices ?? [];
+    const newest = shown[0];
+    if (!newest) return;
+    const before = page;
+    const fresh = shown.filter((n) => !n.read).length;
+    // Read up to the newest notice shown: one that arrives meanwhile stays unread.
+    setPage((p) => (p ? { ...p, notices: tab === "unread" ? [] : p.notices.map((n) => ({ ...n, read: true })), more: tab === "unread" ? false : p.more } : p));
+    setUnread((u) => Math.max(0, u - fresh));
+    const done = await markAllRead({ through: newest.at }).catch(() => ({ ok: false }));
+    if (!done.ok) {
+      setPage(before);
+      setUnread((u) => u + fresh);
+      notify("Couldn't mark them read. Try again.");
+    }
+  };
+
+  // Up and down move through the notices; Home and End go to the first and last.
+  const list = useRef<HTMLUListElement>(null);
+  const move = (e: React.KeyboardEvent) => {
+    const links = [...(list.current?.querySelectorAll<HTMLAnchorElement>("a[data-notice]") ?? [])];
+    const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: links.length - 1 }[e.key];
+    if (to === undefined || at < 0) return;
+    e.preventDefault();
+    links[Math.max(0, Math.min(links.length - 1, to))]?.focus();
+  };
+
+  if (!viewer) return null;
+
+  const label = unread ? `Notifications, ${countText(unread)} unread` : "Notifications";
+  const button = (
+    <button type="button" aria-label={label} className={clsx(RAIL_ROW, narrow && "w-8 justify-center px-0", open && "bg-nav-hover text-ink")}>
+      <Bell aria-hidden />
+      {narrow ? (
+        unread ? (
+          <span aria-hidden className="absolute top-0.5 right-0.5 min-w-3.5 rounded-full bg-cta px-1 text-center text-[9px] leading-3.5 font-semibold text-cta-fg">
+            {countText(unread)}
+          </span>
+        ) : null
+      ) : (
+        <>
+          <span className="flex-1">Notifications</span>
+          {unread ? (
+            <span aria-hidden className="min-w-5 rounded-full bg-cta px-1.5 text-center text-[11px] leading-5 font-semibold text-cta-fg tabular-nums">
+              {countText(unread)}
+            </span>
+          ) : null}
+        </>
+      )}
+    </button>
+  );
+  const trigger = <RadixPopover.Trigger asChild>{button}</RadixPopover.Trigger>;
+  const notices = page?.notices ?? [];
+  const now = new Date();
+
+  return (
+    <RadixPopover.Root open={open} onOpenChange={openPanel}>
+      {narrow ? (
+        <Tip label={label} side="right">
+          {trigger}
+        </Tip>
+      ) : (
+        trigger
+      )}
+      <RadixPopover.Portal>
+        <RadixPopover.Content
+          aria-label="Notifications"
+          side="right"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          className={clsx(floating, "flex max-h-[min(36rem,var(--radix-popover-content-available-height))] w-[min(380px,calc(100vw-16px))] flex-col p-0")}
+        >
+          <header className="flex items-center gap-2 px-3 pt-3 pb-2">
+            <h2 className="flex-1 text-sm font-semibold text-ink">Notifications</h2>
+            <Button variant="ghost" size="xs" onClick={readAll} disabled={!notices.some((n) => !n.read)}>
+              Mark all as read
+            </Button>
+            <Tip label="Notification settings">
+              <Link
+                href="/settings/notifications"
+                aria-label="Notification settings"
+                onClick={() => setOpen(false)}
+                className="grid size-7 place-items-center rounded-md text-icon hover:bg-surface hover:text-ink"
+              >
+                <Settings aria-hidden className="size-3.5" />
+              </Link>
+            </Tip>
+          </header>
+          <div className="px-3 pb-2">
+            <Segmented
+              aria-label="Show"
+              size="sm"
+              fill
+              value={tab}
+              onValueChange={(next) => {
+                setTab(next);
+                void load(next);
+              }}
+              options={[
+                { value: "unread", label: "Unread" },
+                { value: "all", label: "All" },
+              ]}
+            />
+          </div>
+
+          <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto border-t border-line" aria-busy={!page && !failed}>
+            {failed ? (
+              <EmptyState title="Couldn't load your notifications." className="py-10" action={<Button size="sm" onClick={() => void load(tab)}>Try again</Button>} />
+            ) : !page ? (
+              <div className="flex flex-col gap-3 p-3" aria-hidden>
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex gap-2.5">
+                    <Skeleton className="size-7 rounded-full" />
+                    <div className="flex flex-1 flex-col gap-1.5">
+                      <Skeleton className="h-3.5 w-4/5" />
+                      <Skeleton className="h-3 w-2/5" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : notices.length ? (
+              <ul ref={list} onKeyDown={move} className="flex flex-col py-1">
+                {notices.map((n) => (
+                  <li key={n.ids[0]} className="group/notice relative">
+                    <Link
+                      href={n.href}
+                      data-notice
+                      onClick={() => {
+                        setOpen(false);
+                        void setRead(n, true);
+                      }}
+                      className="flex gap-2.5 py-2.5 pr-9 pl-3 outline-none hover:bg-surface focus-visible:bg-surface focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-cta"
+                    >
+                      <Avatar name={n.actorName} size="md" className="mt-0.5 shrink-0" />
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className={clsx("text-sm leading-snug", n.read ? "text-ink-2" : "text-ink")}>
+                          <span className="font-medium text-ink">{n.actorName}</span> {noticeText(n)}
+                        </span>
+                        {n.activity?.excerpt && (n.kind === "mention" || n.kind === "activity") ? (
+                          <span className="line-clamp-2 text-xs text-muted">“{n.activity.excerpt}”</span>
+                        ) : null}
+                        <time dateTime={n.at} title={exactTime(new Date(n.at), timeZone)} className="text-xs text-muted">
+                          {relativeTime(new Date(n.at), now, timeZone)}
+                        </time>
+                      </span>
+                      {n.read ? null : (
+                        <span className="absolute top-3.5 right-3.5 size-2 rounded-full bg-cta group-hover/notice:opacity-0 group-focus-within/notice:opacity-0">
+                          <span className="sr-only">Unread</span>
+                        </span>
+                      )}
+                    </Link>
+                    <div className="absolute top-2 right-1.5 opacity-0 group-hover/notice:opacity-100 group-focus-within/notice:opacity-100">
+                      <IconButton label={n.read ? "Mark as unread" : "Mark as read"} side="left" size="sm" onClick={() => void setRead(n, !n.read)}>
+                        {n.read ? <Circle /> : <CircleCheck />}
+                      </IconButton>
+                    </div>
+                  </li>
+                ))}
+                {page.more ? (
+                  <li className="px-3 py-2">
+                    <Button variant="ghost" size="sm" className="w-full" onClick={() => void showOlder()} disabled={older}>
+                      {older ? "Loading…" : "Show older"}
+                    </Button>
+                  </li>
+                ) : null}
+              </ul>
+            ) : tab === "unread" ? (
+              <EmptyState title="You're all caught up." className="py-10">
+                New mentions, assignments and changes to records you follow show up here.
+              </EmptyState>
+            ) : (
+              <EmptyState title="No notifications yet." className="py-10">
+                You&apos;ll hear here when someone mentions you, assigns you something, or changes a record you follow.
+              </EmptyState>
+            )}
+          </div>
+        </RadixPopover.Content>
+      </RadixPopover.Portal>
+    </RadixPopover.Root>
+  );
+}
