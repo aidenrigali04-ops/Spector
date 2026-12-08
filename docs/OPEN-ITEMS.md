@@ -60,7 +60,7 @@ Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superp
 - Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
 - Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
 - Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
-- Migration: `20261223001200_fact_sources.sql` (renamed from 20261211000000 and edited after its first commit). It must never have been applied to a hosted or shared database under the old name; if it was, `add column` fails. Confirm before merge.
+- Migration: `20261223001300_fact_sources.sql` (renamed from 20261211000000 and edited after its first commit). It must never have been applied to a hosted or shared database under the old name; if it was, `add column` fails. Confirm before merge.
 
 ### Add to client context
 
