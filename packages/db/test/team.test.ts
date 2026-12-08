@@ -465,9 +465,10 @@ describe("roles and removal", () => {
 
   it("no foreign key to the roster refuses or cascades a removal into the firm's records", async () => {
     const left = await pg.query<{ tbl: string }>(
-      "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass",
+      "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass order by 1",
     );
-    expect(left.rows.map((r) => r.tbl)).toEqual(["follows"]);
+    // Only what's the member's own goes with them: their follows, their notices and their notification choices.
+    expect(left.rows.map((r) => r.tbl)).toEqual(["follows", "notification_preferences", "notifications"]);
   });
 
   it("turns the database's refusals into the sentence to show", () => {

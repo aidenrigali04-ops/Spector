@@ -35,11 +35,12 @@ import {
   menuSeparator,
 } from "../ui";
 import { useViewerOrNull } from "../viewer";
+import { NotificationsRow } from "./notifications";
 import { RailRecent } from "./rail-recent";
+import { RAIL_ROW } from "./rail-row";
 import { useShell } from "./shell-context";
 
-const row =
-  "group/row relative z-[1] flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover hover:text-ink [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-icon";
+const row = RAIL_ROW;
 
 /**
  * The rail sits on the desk, beside the paper. 244px open, 52px collapsed (remembered), a drawer
@@ -122,6 +123,7 @@ export function Rail({
             shortcut="⌘K"
             onClick={openPalette}
           />
+          <NotificationsRow narrow={narrow} />
         </div>
 
         <div className="scroll-quiet mt-4 min-h-0 flex-1 overflow-y-auto pb-3">
