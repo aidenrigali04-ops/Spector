@@ -19,6 +19,7 @@ import {
   type SourceRef,
 } from "@spector/core";
 import { ChevronDown } from "lucide-react";
+import { plainAnswerText } from "@/lib/plain-answer";
 import { useId, useState, type ReactNode } from "react";
 import { CitationChip } from "./citation-chip";
 import { ResultBadge } from "./result-badge";
@@ -382,7 +383,9 @@ function SourceLine({
 }
 
 /** The text with each mentioned citation marked where it appears (its first unmarked occurrence). */
-function marked(text: string, mentions: Mention[], final: boolean): ReactNode {
+function marked(written: string, mentions: Mention[], final: boolean): ReactNode {
+  // Plain lines: no bullet dashes, heading hashes or bold markers (see plainAnswerText).
+  const text = plainAnswerText(written);
   if (mentions.length === 0) return text;
   const spots: { start: number; end: number; m: Mention }[] = [];
   for (const m of mentions) {
