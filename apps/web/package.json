@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test --project=setup --project=chromium",
+    "e2e:docs": "playwright test --project=docs-setup --project=docs"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.1",
@@ -21,6 +22,16 @@
     "@spector/sources": "workspace:*",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-highlight": "^3.35.2",
+    "@tiptap/extension-list": "^3.35.2",
+    "@tiptap/extension-subscript": "^3.35.2",
+    "@tiptap/extension-superscript": "^3.35.2",
+    "@tiptap/extension-text-align": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
     "clsx": "^2.1.1",
     "lucide-react": "^1.87.0",
     "next": "16.5.0",

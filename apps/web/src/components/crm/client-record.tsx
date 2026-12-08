@@ -9,6 +9,7 @@ import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSumma
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
 import { tabTitle } from "@/lib/title";
+import { RecordDocuments } from "../docs/record-documents";
 import { AddPersonSheet } from "./add-person";
 import { ContactMenu, useContactChanges, type ContactChanges } from "./contact-menu";
 import { CreateMatterSheet } from "./create-matter-sheet";
@@ -76,6 +77,7 @@ export function ClientRecordView({
   const contacts = useContactChanges({ id: client.id, name: client.name }, people, reread);
   const connected = (
     <Connected
+      clientId={client.id}
       matters={matters}
       people={people}
       contacts={contacts}
@@ -476,6 +478,7 @@ function MattersTable({ matters }: { matters: MatterSummary[] }) {
 const CARD_LIMIT = 5;
 
 function Connected({
+  clientId,
   matters,
   people,
   contacts,
@@ -483,6 +486,7 @@ function Connected({
   onAllMatters,
   onAdd,
 }: {
+  clientId: string;
   matters: MatterSummary[];
   people: PersonSummary[];
   contacts: ContactChanges;
@@ -521,6 +525,8 @@ function Connected({
           </Button>
         ) : null}
       </Section>
+
+      <RecordDocuments kind="client" id={clientId} />
 
       <Section title="People" count={shown.length} action={onAdd ? <AddButton label="Add person" onClick={(el) => onAdd("person", el)} /> : null}>
         {shown.length ? (

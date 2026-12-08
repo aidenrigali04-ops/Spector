@@ -1,0 +1,379 @@
+import { STYLE_SIZES, stepFontSize, type NamedStyle, type ShortcutId } from "@spector/core/docs";
+import { getMarkRange, type Editor } from "@tiptap/core";
+import { TextSelection } from "@tiptap/pm/state";
+import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
+import { paragraphStyleOf } from "./extensions/named-style";
+import { isPainting } from "./extensions/paint-format";
+
+/*
+ * What the editor can do, by the ids in @spector/core's shortcut table: the toolbar, the key handler
+ * and the menus (Task 8) all call these, so a command does the same thing whichever way it's asked
+ * for. Commands work on the editor's selection and never move the keyboard: whoever asked decides
+ * where focus goes next (the toolbar keeps it, a menu gives it back to the text).
+ *
+ * - runCommand(id, editor, ui): does it; false when there's no such command or it can't run now.
+ * - isActive(id, editor): whether a toggle (Bold, Checklist, Heading 1…) is on for the selection.
+ * - isEnabled(id, editor): whether it can run (nothing to undo; a document that can't be edited).
+ * - The valued controls (font, size, colors, style, spacing, link) have their own setters and readers
+ *   below, which the menus' submenus call too.
+ */
+
+/** What a command may ask of the screen around the editor. */
+export interface DocUi {
+  /** Opens the link box at the selection (Insert link, ⌘K). */
+  openLink: () => void;
+  /** Opens File > Page setup. */
+  openPageSetup: () => void;
+}
+
+/**
+ * Runs an editor command from outside the editor's own controls: `window.dispatchEvent(new
+ * CustomEvent(DOC_COMMAND_EVENT, { detail: { id } }))`. The open editor runs it as if its menu had.
+ */
+export const DOC_COMMAND_EVENT = "spector:docs-command";
+
+export interface DocCommand {
+  run: (editor: Editor, ui: DocUi) => boolean;
+  isActive?: (editor: Editor) => boolean;
+  isEnabled?: (editor: Editor) => boolean;
+  /** False for one that doesn't change the document (Print): it works when the document can't be edited. */
+  edits?: boolean;
+}
+
+/* ───────────────────────────── readers ───────────────────────────── */
+
+const TEXT_BLOCKS = new Set(["paragraph", "heading"]);
+export type Alignment = "left" | "center" | "right" | "justify";
+
+/** The paragraph style where the selection starts. */
+export function currentStyle(editor: Editor): NamedStyle {
+  const node = editor.state.selection.$from.parent;
+  if (node.type.name === "heading") {
+    const level = Math.min(3, Math.max(1, Number(node.attrs.level) || 1));
+    return `heading${level}` as NamedStyle;
+  }
+  return node.type.name === "paragraph"
+    ? (paragraphStyleOf(node.attrs.namedStyle) ?? "normal")
+    : "normal";
+}
+
+/** A stored font size ("19pt", or "16px" from pasted text) in points; null if it isn't one. */
+export function pointsOf(value: unknown): number | null {
+  if (typeof value !== "string") return null;
+  const m = /^(\d+(?:\.\d+)?)(pt|px)$/.exec(value.trim());
+  if (!m) return null;
+  const pt = m[2] === "px" ? (Number(m[1]) * 3) / 4 : Number(m[1]);
+  return Math.round(pt * 2) / 2;
+}
+
+/** The size where the selection starts: what's set on the text, or its paragraph style's. */
+export function currentFontSize(editor: Editor): number {
+  return pointsOf(editor.getAttributes("textStyle").fontSize) ?? STYLE_SIZES[currentStyle(editor)];
+}
+
+/** The font set on the text where the selection starts; null is the page's own. */
+export function currentFontFamily(editor: Editor): string | null {
+  const family = editor.getAttributes("textStyle").fontFamily;
+  return typeof family === "string" && family ? family : null;
+}
+
+export function currentTextColor(editor: Editor): string | null {
+  const color = editor.getAttributes("textStyle").color;
+  return typeof color === "string" && color ? color.toLowerCase() : null;
+}
+
+export function currentHighlight(editor: Editor): string | null {
+  if (!editor.isActive("highlight")) return null;
+  const color = editor.getAttributes("highlight").color;
+  return typeof color === "string" && color ? color.toLowerCase() : "#ffff00";
+}
+
+export function currentAlign(editor: Editor): Alignment {
+  const align = editor.state.selection.$from.parent.attrs.textAlign;
+  return align === "center" || align === "right" || align === "justify" ? align : "left";
+}
+
+export function currentLineSpacing(editor: Editor): string {
+  return (
+    lineSpacingOf(editor.state.selection.$from.parent.attrs.lineHeight) ?? DEFAULT_LINE_SPACING
+  );
+}
+
+/** The link the selection is in (its address and text), or null. */
+export function currentLink(
+  editor: Editor,
+): { href: string; text: string; from: number; to: number } | null {
+  const { state } = editor;
+  const type = state.schema.marks.link;
+  if (!type || !editor.isActive("link")) return null;
+  const range =
+    getMarkRange(state.selection.$from, type) ??
+    getMarkRange(state.doc.resolve(state.selection.from + 1), type);
+  if (!range) return null;
+  const href = editor.getAttributes("link").href;
+  return {
+    href: typeof href === "string" ? href : "",
+    text: state.doc.textBetween(range.from, range.to, " "),
+    ...range,
+  };
+}
+
+/* ───────────────────────────── setters ───────────────────────────── */
+
+export function setStyle(editor: Editor, style: NamedStyle): boolean {
+  if (style === "heading1" || style === "heading2" || style === "heading3") {
+    return editor
+      .chain()
+      .setHeading({ level: Number(style.slice(-1)) as 1 | 2 | 3 })
+      .run();
+  }
+  return editor
+    .chain()
+    .setParagraph()
+    .updateAttributes("paragraph", { namedStyle: style === "normal" ? null : style })
+    .run();
+}
+
+/** A font from the list; null takes any font off, back to the page's own. */
+export function setFontFamily(editor: Editor, family: string | null): boolean {
+  return family
+    ? editor.chain().setFontFamily(family).run()
+    : editor.chain().unsetFontFamily().run();
+}
+
+export function setFontSize(editor: Editor, pt: number): boolean {
+  return editor.chain().setFontSize(`${pt}pt`).run();
+}
+
+export function setTextColor(editor: Editor, color: string | null): boolean {
+  return color ? editor.chain().setColor(color).run() : editor.chain().unsetColor().run();
+}
+
+export function setHighlight(editor: Editor, color: string | null): boolean {
+  return color
+    ? editor.chain().setHighlight({ color }).run()
+    : editor.chain().unsetHighlight().run();
+}
+
+export function setAlign(editor: Editor, align: Alignment): boolean {
+  return editor.chain().setTextAlign(align).run();
+}
+
+export function setLineSpacing(editor: Editor, spacing: LineSpacing): boolean {
+  return editor.chain().setLineSpacing(spacing).run();
+}
+
+/**
+ * An address as typed, made a link: "example.com" is https://example.com, "name@firm.example" a
+ * mailto. Only web, mail and phone links: anything else (javascript:, data:) is null.
+ */
+export function normalizeHref(input: string): string | null {
+  const text = input.trim();
+  if (!text || /\s/.test(text)) return null;
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(text)?.[1]?.toLowerCase();
+  if (scheme) return ["http", "https", "mailto", "tel"].includes(scheme) ? text : null;
+  if (/^[^@/]+@[^@/]+\.[^@/]+$/.test(text)) return `mailto:${text}`;
+  if (text.startsWith("//")) return `https:${text}`;
+  return `https://${text}`;
+}
+
+/**
+ * Makes the selection (or the link it's in) a link to `href`, with `text` as its words: what's
+ * selected is replaced when the text was changed, and inserted when nothing was selected. The caret
+ * ends after the link, as in Google Docs. False when the address isn't one.
+ */
+export function applyLink(editor: Editor, { text, href }: { text: string; href: string }): boolean {
+  const url = normalizeHref(href);
+  const type = editor.schema.marks.link;
+  if (!url || !type) return false;
+  const existing = currentLink(editor);
+  const { from, to } = existing ?? editor.state.selection;
+  const current = editor.state.doc.textBetween(from, to, " ");
+  const label = text.trim() || current || url;
+  return editor
+    .chain()
+    .command(({ tr }) => {
+      if (label !== current) tr.insertText(label, from, to);
+      const end = from + label.length;
+      tr.removeMark(from, end, type).addMark(from, end, type.create({ href: url }));
+      tr.setSelection(TextSelection.create(tr.doc, end));
+      tr.removeStoredMark(type);
+      return true;
+    })
+    .run();
+}
+
+/** Takes the link off the text it's on, keeping the words. */
+export function removeLink(editor: Editor): boolean {
+  return editor.chain().extendMarkRange("link").unsetLink().run();
+}
+
+/* ───────────────────────────── the commands ───────────────────────────── */
+
+const toggle = (name: string, run: (editor: Editor) => boolean): DocCommand => ({
+  run: (editor) => run(editor),
+  isActive: (editor) => editor.isActive(name),
+});
+
+/** The list item the selection is in, for indenting by nesting. */
+function listItemAt(editor: Editor): "listItem" | "taskItem" | null {
+  const { $from } = editor.state.selection;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    const name = $from.node(depth).type.name;
+    if (name === "listItem" || name === "taskItem") return name;
+  }
+  return null;
+}
+
+const style = (name: NamedStyle): DocCommand => ({
+  run: (editor) => setStyle(editor, name),
+  isActive: (editor) => currentStyle(editor) === name,
+});
+const align = (to: Alignment): DocCommand => ({
+  run: (editor) => setAlign(editor, to),
+  isActive: (editor) => currentAlign(editor) === to,
+});
+const spacing = (to: LineSpacing): DocCommand => ({
+  run: (editor) => setLineSpacing(editor, to),
+  isActive: (editor) => currentLineSpacing(editor) === to,
+});
+const fontStep = (by: 1 | -1): DocCommand => ({
+  run: (editor) => setFontSize(editor, stepFontSize(currentFontSize(editor), by)),
+});
+
+/** Takes what was set on the text off (a link stays), and the paragraphs' alignment, spacing and indents. Styles and lists stay. */
+function clearFormatting(editor: Editor): boolean {
+  return editor
+    .chain()
+    .command(({ tr, state }) => {
+      const { from, to, empty } = state.selection;
+      if (empty)
+        tr.setStoredMarks(state.selection.$from.marks().filter((m) => m.type.name === "link"));
+      else
+        for (const type of Object.values(state.schema.marks))
+          if (type.name !== "link") tr.removeMark(from, to, type);
+      state.doc.nodesBetween(from, to, (node, pos) => {
+        if (!TEXT_BLOCKS.has(node.type.name)) return true;
+        const attrs = { ...node.attrs };
+        if ("textAlign" in attrs) attrs.textAlign = null;
+        if ("lineHeight" in attrs) attrs.lineHeight = null;
+        for (const name of ["indentLeft", "indentFirstLine", "indentRight"])
+          if (name in attrs) attrs[name] = 0;
+        tr.setNodeMarkup(pos, undefined, attrs);
+        return false;
+      });
+      return true;
+    })
+    .run();
+}
+
+export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
+  undo: {
+    run: (editor) => editor.chain().undo().run(),
+    isEnabled: (editor) => editor.can().undo(),
+  },
+  redo: {
+    run: (editor) => editor.chain().redo().run(),
+    isEnabled: (editor) => editor.can().redo(),
+  },
+  print: {
+    edits: false,
+    run: () => {
+      window.print();
+      return true;
+    },
+  },
+  paint_format: {
+    run: (editor) =>
+      isPainting(editor.state)
+        ? editor.commands.stopPaintFormat()
+        : editor.commands.startPaintFormat(false),
+    isActive: (editor) => isPainting(editor.state),
+  },
+  link: {
+    run: (_editor, ui) => {
+      ui.openLink();
+      return true;
+    },
+    isActive: (editor) => editor.isActive("link"),
+  },
+  page_setup: {
+    run: (_editor, ui) => {
+      ui.openPageSetup();
+      return true;
+    },
+  },
+
+  bold: toggle("bold", (e) => e.chain().toggleBold().run()),
+  italic: toggle("italic", (e) => e.chain().toggleItalic().run()),
+  underline: toggle("underline", (e) => e.chain().toggleUnderline().run()),
+  strikethrough: toggle("strike", (e) => e.chain().toggleStrike().run()),
+  superscript: toggle("superscript", (e) => e.chain().toggleSuperscript().run()),
+  subscript: toggle("subscript", (e) => e.chain().toggleSubscript().run()),
+  "font_size.decrease": fontStep(-1),
+  "font_size.increase": fontStep(1),
+  clear_formatting: { run: clearFormatting },
+
+  "style.normal": style("normal"),
+  "style.title": style("title"),
+  "style.subtitle": style("subtitle"),
+  "style.heading1": style("heading1"),
+  "style.heading2": style("heading2"),
+  "style.heading3": style("heading3"),
+  "align.left": align("left"),
+  "align.center": align("center"),
+  "align.right": align("right"),
+  "align.justify": align("justify"),
+  "line_spacing.single": spacing("1"),
+  "line_spacing.1_15": spacing("1.15"),
+  "line_spacing.1_5": spacing("1.5"),
+  "line_spacing.double": spacing("2"),
+  "list.checklist": toggle("taskList", (e) => e.chain().toggleTaskList().run()),
+  "list.bulleted": toggle("bulletList", (e) => e.chain().toggleBulletList().run()),
+  "list.numbered": toggle("orderedList", (e) => e.chain().toggleOrderedList().run()),
+  "indent.increase": {
+    run: (editor) => {
+      const item = listItemAt(editor);
+      return item ? editor.chain().sinkListItem(item).run() : editor.chain().indent().run();
+    },
+    isEnabled: (editor) => {
+      const item = listItemAt(editor);
+      return item ? editor.can().sinkListItem(item) : editor.can().indent();
+    },
+  },
+  "indent.decrease": {
+    run: (editor) => {
+      const item = listItemAt(editor);
+      return item ? editor.chain().liftListItem(item).run() : editor.chain().outdent().run();
+    },
+    isEnabled: (editor) => {
+      const item = listItemAt(editor);
+      return item ? editor.can().liftListItem(item) : editor.can().outdent();
+    },
+  },
+};
+
+export const hasCommand = (id: ShortcutId) => Boolean(COMMANDS[id]);
+
+/** Whether a command can run now: there is one, the document can be edited if it edits, and it has something to do. */
+export function isEnabled(id: ShortcutId, editor: Editor | null): boolean {
+  const command = COMMANDS[id];
+  if (!command || !editor || editor.isDestroyed) return false;
+  if (command.edits !== false && !editor.isEditable) return false;
+  return command.isEnabled?.(editor) ?? true;
+}
+
+/** Whether a toggle is on for the selection. */
+export function isActive(id: ShortcutId, editor: Editor | null): boolean {
+  const command = COMMANDS[id];
+  if (!command?.isActive || !editor || editor.isDestroyed) return false;
+  return command.isActive(editor);
+}
+
+/** Runs a command; false when there's none, it can't run now, or it had nothing to do. */
+export function runCommand(id: ShortcutId, editor: Editor | null, ui: DocUi): boolean {
+  const command = COMMANDS[id];
+  if (!command || !editor || editor.isDestroyed) return false;
+  if (command.edits !== false && !editor.isEditable) return false;
+  return command.run(editor, ui);
+}

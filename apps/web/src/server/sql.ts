@@ -65,9 +65,28 @@ export interface DbError {
 }
 
 /** Runs `fn` as the signed-in member; a database error comes back as a value instead of throwing. */
-export async function tryAsViewer<T>(fn: (q: Queryable, viewer: Viewer) => Promise<T>): Promise<{ data: T; error: null } | { data: null; error: DbError }> {
+export async function tryAsViewer<T>(
+  fn: (q: Queryable, viewer: Viewer) => Promise<T>,
+): Promise<{ data: T; error: null } | { data: null; error: DbError }> {
+  return attempt(() => asViewer(fn));
+}
+
+/**
+ * Like `tryAsViewer`, for a caller that already holds the signed-in member (a route handler that checked
+ * who is signed in): it skips the second read of the session and the viewer's own queries.
+ */
+export async function tryAsMember<T>(
+  userId: string,
+  fn: (q: Queryable) => Promise<T>,
+): Promise<{ data: T; error: null } | { data: null; error: DbError }> {
+  return attempt(async () => (await firmDb()).asMember(userId, fn));
+}
+
+async function attempt<T>(
+  run: () => Promise<T>,
+): Promise<{ data: T; error: null } | { data: null; error: DbError }> {
   try {
-    return { data: await asViewer(fn), error: null };
+    return { data: await run(), error: null };
   } catch (err) {
     unstable_rethrow(err);
     const e = (err ?? {}) as { detail?: unknown; constraint_name?: unknown; constraint?: unknown };

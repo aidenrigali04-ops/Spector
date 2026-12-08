@@ -11,6 +11,7 @@ import type { MatterDetail, MatterParty, MatterRecord } from "@/server/crm/matte
 import type { Member } from "@/server/crm/members";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
+import { RecordDocuments } from "../docs/record-documents";
 import { useShell } from "../shell/shell-context";
 import { Badge, Button, Monogram, TabPanel, Tabs, type BadgeTone } from "../ui";
 import { DateCell, EmptyCell, TimeCell } from "./cells";
@@ -115,6 +116,7 @@ export function MatterRecordView({
         }
         connected={
           <Connected
+            matterId={matter.id}
             client={client}
             parties={record.parties}
             changes={parties}
@@ -362,11 +364,13 @@ function Overview({
 const linkClass = "block truncate rounded-sm text-sm font-medium text-ink hover:text-cta-ink hover:underline hover:underline-offset-2";
 
 function Connected({
+  matterId,
   client,
   parties,
   changes,
   onAdd,
 }: {
+  matterId: string;
   client: MatterRecord["client"];
   parties: MatterParty[];
   changes: PartyChanges;
@@ -418,6 +422,8 @@ function Connected({
           <p className="text-sm text-muted">No parties on this matter yet.</p>
         )}
       </Section>
+
+      <RecordDocuments kind="matter" id={matterId} />
     </>
   );
 }
