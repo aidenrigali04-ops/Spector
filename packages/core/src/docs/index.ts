@@ -2,6 +2,7 @@ export * from "./build";
 export * from "./format";
 export * from "./home-query";
 export * from "./indent";
+export * from "./outline";
 export * from "./page";
 export * from "./recents";
 export * from "./shortcuts";

@@ -5,7 +5,7 @@ import type { DocJSON } from "./build";
 const MAX_LENGTH = 200_000;
 
 /** The text of one block: text nodes, plus the label of any inline node (a chip) that has one. */
-function inlineText(node: DocJSON): string {
+export function inlineText(node: DocJSON): string {
   if (typeof node.text === "string") return node.text;
   if (node.type === "hardBreak") return "\n";
   if (node.content) return node.content.map(inlineText).join("");
@@ -13,10 +13,14 @@ function inlineText(node: DocJSON): string {
   return typeof label === "string" ? label : "";
 }
 
-const TEXT_BLOCKS = new Set(["paragraph", "heading", "codeBlock"]);
+/**
+ * The blocks that hold text: each is one line of the body text, one entry the outline can point to
+ * (by its place among them), and one line find searches.
+ */
+export const TEXT_BLOCK_TYPES: ReadonlySet<string> = new Set(["paragraph", "heading", "codeBlock"]);
 
 function collect(node: DocJSON, lines: string[]): void {
-  if (!TEXT_BLOCKS.has(node.type ?? "") && node.content) {
+  if (!TEXT_BLOCK_TYPES.has(node.type ?? "") && node.content) {
     for (const child of node.content) collect(child, lines);
     return;
   }
