@@ -8,7 +8,14 @@ import { isRlsRefusal, pgCode, type Actor } from "./errors";
  * (`[]` or `"not_allowed"`). The database writes the matter's activity lines.
  */
 
-export const FACT_KINDS = ["party", "court", "jurisdiction", "key_date", "position", "other"] as const;
+export const FACT_KINDS = [
+  "party",
+  "court",
+  "jurisdiction",
+  "key_date",
+  "position",
+  "other",
+] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 
 /** The database's limits on a fact's label and value. */
@@ -89,7 +96,10 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string): Prom
   );
   return r.rows.map(({ sourceKind, sourceRef, sourceTitle, ...f }) => ({
     ...f,
-    source: sourceKind && sourceRef && sourceTitle ? { kind: sourceKind, ref: sourceRef, title: sourceTitle } : null,
+    source:
+      sourceKind && sourceRef && sourceTitle
+        ? { kind: sourceKind, ref: sourceRef, title: sourceTitle }
+        : null,
     createdAt: iso(f.createdAt),
     updatedAt: f.updatedAt === null ? null : iso(f.updatedAt),
     updatedByName: f.updatedById === null ? null : (f.updatedByName ?? ""),
@@ -100,28 +110,36 @@ export async function listFacts(db: SpectorDb, m: Actor, matterId: string): Prom
 const refused = (err: unknown) => pgCode(err) === "23503" || isRlsRefusal(err);
 
 /** Adds a fact the member approves. */
-export async function addFact(db: SpectorDb, m: Actor, matterId: string, input: FactInput): Promise<FactChange> {
+export async function addFact(
+  db: SpectorDb,
+  m: Actor,
+  matterId: string,
+  input: FactInput,
+): Promise<FactChange> {
   if (!isUuid(matterId)) return "not_allowed";
   try {
     await db.asMember(m.userId, (q) =>
-      q.query(
-        `insert into public.matter_facts (matter_id, kind, label, value, source_quote, approved_by, source_kind, source_ref, source_title)
+      q
+        .query(
+          `insert into public.matter_facts (matter_id, kind, label, value, source_quote, approved_by, source_kind, source_ref, source_title)
          select $1, $2, $3, $4, $5, $6, $8, $9, $10 where exists (select 1 from public.matters where id = $1 and workspace_id = $7)`,
-        [
-          matterId,
-          input.kind,
-          input.label,
-          input.value,
-          input.sourceQuote ?? null,
-          m.userId,
-          m.firmId,
-          input.source?.kind ?? null,
-          input.source?.ref ?? null,
-          input.source?.title ?? null,
-        ],
-      ).then((r) => {
-        if ((r.affectedRows ?? 0) === 0) throw Object.assign(new Error("matter not found"), { code: "23503" });
-      }),
+          [
+            matterId,
+            input.kind,
+            input.label,
+            input.value,
+            input.sourceQuote ?? null,
+            m.userId,
+            m.firmId,
+            input.source?.kind ?? null,
+            input.source?.ref ?? null,
+            input.source?.title ?? null,
+          ],
+        )
+        .then((r) => {
+          if ((r.affectedRows ?? 0) === 0)
+            throw Object.assign(new Error("matter not found"), { code: "23503" });
+        }),
     );
     return "ok";
   } catch (err) {
@@ -130,13 +148,22 @@ export async function addFact(db: SpectorDb, m: Actor, matterId: string, input: 
   }
 }
 
-/** Changes a fact's kind, label and value. */
-export async function updateFact(db: SpectorDb, m: Actor, id: string, input: Omit<FactInput, "sourceQuote">): Promise<FactChange> {
+/** Changes a fact's kind, label and value. A changed value drops its quote and source, which no longer back it. */
+export async function updateFact(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  input: Omit<FactInput, "sourceQuote">,
+): Promise<FactChange> {
   if (!isUuid(id)) return "not_allowed";
   const r = await db.asMember(m.userId, (q) =>
     q.query(
       `update public.matter_facts
-       set kind = $2, label = $3, value = $4, source_quote = case when value = $4 then source_quote else null end
+       set kind = $2, label = $3, value = $4,
+           source_quote = case when value = $4 then source_quote else null end,
+           source_kind = case when value = $4 then source_kind else null end,
+           source_ref = case when value = $4 then source_ref else null end,
+           source_title = case when value = $4 then source_title else null end
        where id = $1 and workspace_id = $5`,
       [id, input.kind, input.label, input.value, m.firmId],
     ),
