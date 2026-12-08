@@ -972,7 +972,7 @@
       "missing": null
     },
     "answer": null,
-    "text": "- Monday: call the client\n- Wednesday: file the motion\n- Thursday: prepare the witness"
+    "text": "Monday: call the client.\nWednesday: file the motion.\nThursday: prepare the witness."
   },
   {
     "key": "translate this into spanish: see you at the hearing.",
@@ -999,7 +999,7 @@
       "missing": null
     },
     "answer": null,
-    "text": "- The Workplace Brief\n- Employment Matters\n- At Will\n- The HR Docket\n- Work Law Weekly"
+    "text": "Five names for the newsletter:\nThe Workplace Brief\nEmployment Matters\nAt Will\nThe HR Docket\nWork Law Weekly"
   },
   {
     "key": "what are some ways to stay focused during a long document review?",
@@ -1017,7 +1017,7 @@
       "missing": null
     },
     "answer": null,
-    "text": "- What happened, in your own words?\n- Who else was involved?\n- What documents or messages do you have?\n- Have you received any deadlines or court papers?\n- What outcome do you want?\n- Have you spoken to another lawyer about this?"
+    "text": "Questions for the intake meeting:\nWhat happened, in your own words?\nWho else was involved?\nWhat documents or messages do you have?\nHave you received any deadlines or court papers?\nWhat outcome do you want?\nHave you spoken to another lawyer about this?"
   },
   {
     "key": "what should i pack for a two-day trial out of town?",
