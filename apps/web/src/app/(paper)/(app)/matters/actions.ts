@@ -126,13 +126,14 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
   return moved;
 }
 
-export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "failed" };
+/** `partial`: the person couldn't see every party (one is behind a wall), so the search doesn't cover the matter. */
+export type SearchResult = { ok: true; hits: number; partial: boolean } | { ok: false; reason: "missing" | "failed" };
 
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
   const { data: answer, error } = await tryAsViewer((q) =>
-    call<{ checked: true; hits: unknown[] } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
+    call<{ checked: true; hits: unknown[]; partial?: true } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
   );
   if (error) {
     console.error("[spector] Could not run a matter's conflict search", error);
@@ -140,7 +141,7 @@ export async function checkConflicts(id: string): Promise<SearchResult> {
   }
   if (!answer.checked) return { ok: false, reason: "missing" };
   refresh();
-  return { ok: true, hits: answer.hits.length };
+  return { ok: true, hits: answer.hits.length, partial: answer.partial === true };
 }
 
 /** What the search's review decided: cleared, or a conflict. Saved only while it's still what the person saw. */

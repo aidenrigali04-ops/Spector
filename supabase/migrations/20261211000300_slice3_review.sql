@@ -1,37 +1,21 @@
 -- M1 Clients and matters, slice 3's review.
 --
--- 1. A deleted matter comes back as it was. An open matter whose conflicts went back to review while it
---    was open (a party joined it) is still open: restoring it doesn't open it, so opening's guard is
---    not asked again.
--- 2. A party is who it was added as, on the matter it was added to. A member changes its role and its
+-- (Restoring a deleted matter isn't opening it: matter_deletion says so.)
+-- 1. A party is who it was added as, on the matter it was added to. A member changes its role and its
 --    note, takes it off and puts it back; never who it is or which matter it's on. Someone else in a
 --    party's place would be a name the last conflict search never saw.
--- 3. A deleted matter's parties stay as they were until it's restored: still in the conflict search,
+-- 2. A deleted matter's parties stay as they were until it's restored: still in the conflict search,
 --    marked, and not added to, changed, taken off or put back. The server's writes are taken as they are.
--- 4. A matter's creator, client and firm stay what they were, as a client's and a person's do. That
+-- 3. A matter's creator, client and firm stay what they were, as a client's and a person's do. That
 --    guard is already in place (private.check_matter_client), so nothing is added here.
--- 5. Opening a matter puts it in the first stage of its practice area's pipeline, so opening asks for
+-- 4. Opening a matter puts it in the first stage of its practice area's pipeline, so opening asks for
 --    what that stage requires as well as what Open does.
 
--- ───────────────────────────── 1. restoring isn't opening ─────────────────────────────
--- As in move_matter, before deletion's restore clause.
-create or replace function private.guard_matter_opening()
-returns trigger language plpgsql set search_path = '' as $$
-begin
-  if new.status = 'open' and (tg_op = 'INSERT' or old.status is distinct from 'open')
-     and (new.conflicts_status <> 'cleared' or new.engagement_status <> 'signed') then
-    raise exception 'A matter opens only after its conflicts are cleared and its engagement is signed.'
-      using errcode = '23514';
-  end if;
-  return null;
-end;
-$$;
-
--- ───────────────────────────── 2. a party is who it was added as ─────────────────────────────
+-- ───────────────────────────── 1. a party is who it was added as ─────────────────────────────
 revoke update on public.matter_parties from authenticated;
 grant update (role, note, removed_at) on public.matter_parties to authenticated;
 
--- ───────────────────────────── 3. a deleted matter's parties stay as they were ─────────────────────────────
+-- ───────────────────────────── 2. a deleted matter's parties stay as they were ─────────────────────────────
 -- A party of a deleted matter isn't there to update: changing its role answers missing, and taking it
 -- off or putting it back changes nothing, as for a party that's gone.
 create policy matter_parties_insert_on_live_matter on public.matter_parties as restrictive for insert to authenticated
@@ -39,11 +23,11 @@ create policy matter_parties_insert_on_live_matter on public.matter_parties as r
 create policy matter_parties_update_on_live_matter on public.matter_parties as restrictive for update to authenticated
   using (exists (select 1 from public.matters m where m.id = matter_parties.matter_id and m.deleted_at is null));
 
--- ───────────────────────────── 4. a matter's creator and client ─────────────────────────────
+-- ───────────────────────────── 3. a matter's creator and client ─────────────────────────────
 -- Main's private.check_matter_client (20261206300000) already refuses a new creator, client or firm.
 -- So a new client never needs its conflicts reopened.
 
--- ───────────────────────────── 5. opening asks for the first work stage's properties ─────────────────────────────
+-- ───────────────────────────── 4. opening asks for the first work stage's properties ─────────────────────────────
 -- As in move_matter, with what the first stage of the matter's practice area requires added to Open's.
 create or replace function public.move_matter(target uuid, to_stage uuid, expected_stage uuid)
 returns jsonb

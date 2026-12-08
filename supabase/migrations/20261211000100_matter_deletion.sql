@@ -4,8 +4,10 @@
 -- restorable for 90 days from Recently deleted or its record. A deleted matter leaves the firm's lists
 -- and counts: the Matters index and board (matter_index already leaves it out), its client's counts and
 -- matter numbers, and the roles People shows. Its parties stay in conflict searches, marked as no
--- longer on a live matter: whoever was on the other side of it is still a possible conflict. Bringing
--- back an open matter is held to what opening one needs.
+-- longer on a live matter: whoever was on the other side of it is still a possible conflict (party_rules
+-- searches them, and People shows only the roles held on live matters). A restored matter comes back as it
+-- was: restoring isn't opening, so an open matter whose conflicts went back to review while it was open
+-- (a party joined it) is still open.
 
 -- ───────────────────────────── 1. delete, restore, and who did it ─────────────────────────────
 create index matters_deleted_at_idx on public.matters (workspace_id, deleted_at) where deleted_at is not null;
@@ -13,14 +15,12 @@ create index matters_deleted_at_idx on public.matters (workspace_id, deleted_at)
 -- Stamping, checking and auditing a matter's deletion come with main's 20261209001500_move_matter (its
 -- audit_deletion keeps a matter's line behind the matter's wall), so they aren't made again here.
 
--- As in move_matter: a restored open matter is back on the firm's lists as open, so it's held to
--- what opening one needs.
+-- As in move_matter: a matter opens only when its conflicts are cleared and its engagement is signed.
+-- Restoring isn't opening, so a restored matter isn't asked again.
 create or replace function private.guard_matter_opening()
 returns trigger language plpgsql set search_path = '' as $$
 begin
-  if new.status = 'open'
-     and (tg_op = 'INSERT' or old.status is distinct from 'open'
-          or (old.deleted_at is not null and new.deleted_at is null))
+  if new.status = 'open' and (tg_op = 'INSERT' or old.status is distinct from 'open')
      and (new.conflicts_status <> 'cleared' or new.engagement_status <> 'signed') then
     raise exception 'A matter opens only after its conflicts are cleared and its engagement is signed.'
       using errcode = '23514';
@@ -119,125 +119,3 @@ left join public.profiles o on o.id = c.originating_id
 left join public.profiles d on d.id = c.deleted_by
 where c.deleted_at is null or c.deleted_at >= now() - interval '90 days';
 
--- ───────────────────────────── 4. People's roles, on live matters ─────────────────────────────
--- As in party_rules, with only the roles held on live matters.
-create or replace view public.person_index with (security_invoker = on) as
-select
-  p.id,
-  'person'::text as record,
-  p.workspace_id,
-  concat_ws(' ', p.first_name, p.last_name) as name,
-  p.name_folded as sort_name,
-  p.email,
-  p.phone,
-  p.title,
-  p.company,
-  c.id as client_id,
-  c.name as client_name,
-  null::public.client_status as status,
-  case when c.id is null then '{}'::text[] else p.client_roles end as contact_roles,
-  coalesce(
-    (select array_agg(distinct mp.role order by mp.role)::text[] from public.matter_parties mp
-     join public.matters m on m.id = mp.matter_id and m.deleted_at is null
-     where mp.person_id = p.id and mp.removed_at is null),
-    '{}'::text[]
-  ) as party_roles,
-  p.last_activity_at,
-  p.created_at,
-  p.search_text || coalesce(' ' || c.name_folded, '') as search_text
-from public.people p
-left join public.clients c on c.id = p.client_id and c.deleted_at is null
-where p.deleted_at is null
-union all
-select
-  c.id,
-  'client'::text,
-  c.workspace_id,
-  c.name,
-  c.name_folded,
-  c.email,
-  c.phone,
-  null::text,
-  null::text,
-  null::uuid,
-  null::text,
-  c.status,
-  '{}'::text[],
-  coalesce(
-    (select array_agg(distinct mp.role order by mp.role)::text[] from public.matter_parties mp
-     join public.matters m on m.id = mp.matter_id and m.deleted_at is null
-     where mp.client_id = c.id and mp.removed_at is null),
-    '{}'::text[]
-  ),
-  c.last_activity_at,
-  c.created_at,
-  c.search_text
-from public.clients c
-where c.kind = 'person' and c.deleted_at is null;
-
--- ───────────────────────────── 5. conflict searches ─────────────────────────────
--- As in party_rules. A party on a deleted matter is still found, marked as removed: no longer on a
--- live matter, but once on the other side of one.
-create or replace function public.conflict_search(q text, ws uuid)
-returns table (
-  kind text, record_id uuid, name text, matter_id uuid, matter_name text, matter_number text, role text, status text,
-  deleted boolean, removed boolean
-)
-language sql stable security invoker set search_path = '' as $$
-  with folded as (
-    select private.fold(btrim(q)) as text
-    where length(btrim(q)) >= 2
-  ),
-  significant as (
-    select distinct w
-    from folded, regexp_split_to_table(folded.text, '[[:space:][:punct:]“”‘’«»–—]+') as w
-    where length(w) >= 2
-      and w <> all (array[
-        'the', 'and', 'of', 'for', 'llc', 'inc', 'co', 'corp', 'corporation', 'company', 'ltd', 'limited',
-        'pllc', 'llp', 'lp', 'pc', 'pa', 'plc', 'group', 'holdings'
-      ])
-  ),
-  needles as (
-    select '%' || replace(replace(replace(w, '\', '\\'), '%', '\%'), '_', '\_') || '%' as pattern
-    from significant
-    union all
-    -- Only filler words ("The Group"): look for the whole phrase instead.
-    select '%' || replace(replace(replace(folded.text, '\', '\\'), '%', '\%'), '_', '\_') || '%'
-    from folded
-    where not exists (select 1 from significant)
-  )
-  select kind, record_id, name, matter_id, matter_name, matter_number, role, status, deleted, removed
-  from (
-    select 'client'::text, c.id, c.name, null::uuid, null::text, null::text, null::text, c.status::text,
-      c.deleted_at is not null, false,
-      (select count(*) from needles n where c.name_folded like n.pattern)
-    from public.clients c
-    where c.workspace_id = ws
-    union all
-    select 'client', c.id, c.name, m.id, m.name, m.number, mp.role::text, c.status::text,
-      c.deleted_at is not null, mp.removed_at is not null or m.deleted_at is not null,
-      (select count(*) from needles n where c.name_folded like n.pattern)
-    from public.matter_parties mp
-    join public.clients c on c.id = mp.client_id
-    join public.matters m on m.id = mp.matter_id
-    where mp.workspace_id = ws
-    union all
-    select 'person', p.id, p.first_name || coalesce(' ' || p.last_name, ''), m.id, m.name, m.number, mp.role::text, null,
-      p.deleted_at is not null, coalesce(mp.removed_at is not null or m.deleted_at is not null, false),
-      (select count(*) from needles n where p.name_folded like n.pattern)
-    from public.people p
-    left join public.matter_parties mp on mp.person_id = p.id
-    left join public.matters m on m.id = mp.matter_id
-    where p.workspace_id = ws
-    union all
-    select 'organization', mp.id, mp.organization, m.id, m.name, m.number, mp.role::text, null,
-      false, mp.removed_at is not null or m.deleted_at is not null,
-      (select count(*) from needles n where mp.organization_folded like n.pattern)
-    from public.matter_parties mp
-    join public.matters m on m.id = mp.matter_id
-    where mp.workspace_id = ws and mp.organization is not null
-  ) hits (kind, record_id, name, matter_id, matter_name, matter_number, role, status, deleted, removed, matched)
-  where matched > 0
-  order by matched desc, deleted, removed, kind, name, matter_number nulls first
-  limit 50
-$$;

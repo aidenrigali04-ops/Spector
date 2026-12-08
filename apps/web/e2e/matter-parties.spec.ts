@@ -170,7 +170,7 @@ test.describe("a matter's parties, as Rachel Lee", () => {
     await expect(conflicts.getByText("Parties changed after the last search. Search again before clearing.")).toBeVisible();
     await expect(conflicts.getByRole("button", { name: "Mark cleared" })).toHaveCount(0);
     expect(await matterRow(id)).toMatchObject({ conflicts_status: "in_review", conflicts_stale: true });
-    expect((await auditEventsFor(id)).find((e) => e.action === "matter.conflicts_reopened")?.details).toEqual({ party: "Pellmoor Docks", role: "adverse_party" });
+    expect((await auditEventsFor(id)).find((e) => e.action === "matter.conflicts_reopened")?.details).toEqual({ party_id: expect.any(String), role: "adverse_party" });
 
     // The board asks for the search too.
     await page.goto("/matters?layout=board&q=wharf");
