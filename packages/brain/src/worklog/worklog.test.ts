@@ -166,12 +166,27 @@ describe("2-3. loggedModel: one entry per call", () => {
         inputTokens: 10,
         outputTokens: 5,
         cacheReadTokens: 2,
+        cacheWriteTokens: 0,
         costUsd: 0,
         durationMs: 250,
+        firstTokenMs: null,
         servedByFallback: false,
         outcome: "ok",
       },
     ]);
+  });
+
+  it("records the cache writes the ledger settled, and no first-token time for a structured call", async () => {
+    const inner = new AnthropicModel(fakeClient(vi.fn().mockResolvedValue(okResponse)), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(inner, sink).generate(req());
+    expect(sink.entries[0]).toMatchObject({ cacheReadTokens: 2000, cacheWriteTokens: 400, firstTokenMs: null });
+  });
+
+  it("without a settled line (fixture mode), the cache writes come from the result's usage", async () => {
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(fixed({ ...okResult, usage: { ...okResult.usage, cacheWriteTokens: 7 } }), sink).generate(req());
+    expect(sink.entries[0]!.cacheWriteTokens).toBe(7);
   });
 
   it("records a failure with its BrainError code and rethrows the same error", async () => {
@@ -450,6 +465,25 @@ describe("free text (chat phase 1): metered and logged like a structured call", 
     expect(sink.entries).toHaveLength(1);
     expect(sink.entries[0]).toMatchObject({ purpose: "chat_general", outcome: "ok", costUsd: calls[0]!.usd });
     expect(JSON.stringify(sink.entries[0])).not.toContain("Hello");
+  });
+
+  it("records the time to the first text, from the call's start", async () => {
+    const stream = fakeStream(message(), ["Hello ", "there."]);
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    // The clock moves 250 ms each time it is read: at the start, at the first delta, at the end.
+    await loggedModel(inner, sink, clock()).generateText!(textReq({ onText: (d: string) => seen.push(d) }));
+    expect(seen).toEqual(["Hello ", "there."]);
+    expect(sink.entries[0]).toMatchObject({ firstTokenMs: 250, durationMs: 500 });
+  });
+
+  it("a stream that never wrote text has no first-token time", async () => {
+    const stream = fakeStream(message(), [], { fail: new Error("dropped") });
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await expect(loggedModel(inner, sink, clock()).generateText!(textReq())).rejects.toThrow();
+    expect(sink.entries[0]!.firstTokenMs).toBeNull();
   });
 
   it("a fallback taking over mid-stream restarts the text; the result is the serving model's text only", async () => {

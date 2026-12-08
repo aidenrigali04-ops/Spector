@@ -200,8 +200,10 @@ describe("the work log takes the general answer's purpose", () => {
       inputTokens: 1,
       outputTokens: 1,
       cacheReadTokens: 0,
+      cacheWriteTokens: 0,
       costUsd: 0,
       durationMs: 1,
+      firstTokenMs: null,
       servedByFallback: false,
       outcome: "stopped",
     });

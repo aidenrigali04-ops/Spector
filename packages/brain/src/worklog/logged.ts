@@ -56,11 +56,11 @@ type LoggedResult = Pick<StructuredResult<unknown>, "usage" | "servedByFallback"
 export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
   const pending = new Set<Promise<void>>();
 
-  const log = (req: LoggedRequest, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result?: LoggedResult) => {
+  const log = (req: LoggedRequest, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result: LoggedResult | undefined, firstText: Date | null) => {
     const c: CallContext = req.context ?? {};
     try {
       if (!started) throw new Error("no start time");
-      const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens") => settled.reduce((n, s) => n + s[k], 0);
+      const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => settled.reduce((n, s) => n + s[k], 0);
       const entry: WorkLogEntry = {
         at: started.toISOString(),
         purpose: c.purpose ?? "unspecified",
@@ -73,8 +73,10 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
         inputTokens: settled.length ? sum("inputTokens") : (result?.usage.inputTokens ?? 0),
         outputTokens: settled.length ? sum("outputTokens") : (result?.usage.outputTokens ?? 0),
         cacheReadTokens: settled.length ? sum("cacheReadTokens") : (result?.usage.cacheReadTokens ?? 0),
+        cacheWriteTokens: settled.length ? sum("cacheWriteTokens") : (result?.usage.cacheWriteTokens ?? 0),
         costUsd: sum("usd"),
         durationMs: Math.max(0, now().getTime() - started.getTime()),
+        firstTokenMs: firstText ? Math.max(0, firstText.getTime() - started.getTime()) : null,
         servedByFallback: result?.servedByFallback ?? false,
         outcome,
       };
@@ -86,8 +88,11 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
     }
   };
 
-  /** One call, timed and logged: its outcome is `stopped` when its signal was aborted. */
-  const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>): Promise<R> => {
+  /**
+   * One call, timed and logged: its outcome is `stopped` when its signal was aborted. `firstText` says when the
+   * first streamed text arrived (free text only).
+   */
+  const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>, firstText: () => Date | null = () => null): Promise<R> => {
     let started: Date | null = null;
     try {
       started = now();
@@ -99,17 +104,33 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
     try {
       result = await watchSettlements((s) => settled.push(s), call);
     } catch (err) {
-      log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error");
+      log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error", undefined, firstText());
       throw err;
     }
-    log(req, started, settled, "ok", result);
+    log(req, started, settled, "ok", result, firstText());
     return result;
+  };
+
+  /** A free-text call, logged with when its first text arrived. Reading the clock never reaches the stream. */
+  const timedText = (req: TextRequest, generateText: (r: TextRequest) => Promise<TextResult>): Promise<TextResult> => {
+    let first: Date | null = null;
+    const onText = (delta: string) => {
+      if (first === null && delta) {
+        try {
+          first = now();
+        } catch {
+          // Logged without a first-token time.
+        }
+      }
+      req.onText?.(delta);
+    };
+    return run(req, () => generateText({ ...req, onText }), () => first);
   };
 
   const generateText = inner.generateText?.bind(inner);
   return {
     generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => run(req, () => inner.generate(req)),
-    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => run(req, () => generateText(req)) } : {}),
+    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => timedText(req, generateText) } : {}),
     async flush() {
       try {
         while (pending.size) await Promise.all([...pending]);

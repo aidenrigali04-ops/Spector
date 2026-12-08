@@ -26,9 +26,13 @@ export interface WorkLogEntry {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /** Input written to the prompt cache (billed at 1.25x): with `cacheReadTokens`, how well the cache works. */
+  cacheWriteTokens: number;
   /** US dollars: what the spend ledger settled for this call; 0 when no live call was made. */
   costUsd: number;
   durationMs: number;
+  /** Milliseconds from the call's start to its first streamed text: what a reader waits. Null when nothing streamed. */
+  firstTokenMs: number | null;
   servedByFallback: boolean;
   outcome: WorkOutcome;
 }
