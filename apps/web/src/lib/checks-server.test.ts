@@ -55,6 +55,9 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: "lots",
       SPECTOR_DAILY_RUN_CAP: "-3",
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: "",
+      SPECTOR_TREATMENT_MAX_CASES: "all",
+      SPECTOR_TREATMENT_HOURLY_REQUESTS: "-1",
+      SPECTOR_TREATMENT_MINUTE_REQUESTS: "x",
       SPECTOR_FIXTURE_DELAY_MS: "9000",
     });
     expect(parsed).toEqual({
@@ -63,9 +66,14 @@ describe("flag parsing (one place)", () => {
       SPECTOR_MAX_CITATIONS_PER_RUN: 150,
       SPECTOR_DAILY_RUN_CAP: 50,
       SPECTOR_TREATMENT_WAIT_CAP_SECONDS: 600,
+      SPECTOR_TREATMENT_MAX_CASES: 3,
+      SPECTOR_TREATMENT_HOURLY_REQUESTS: 20,
+      SPECTOR_TREATMENT_MINUTE_REQUESTS: 2,
       SPECTOR_FIXTURE_DELAY_MS: 0,
     });
-    expect(ChecksEnv.parse({ SPECTOR_CHECKS_ENABLED: " TRUE " }).SPECTOR_CHECKS_ENABLED).toBe("true");
+    expect(ChecksEnv.parse({ SPECTOR_CHECKS_ENABLED: " TRUE " }).SPECTOR_CHECKS_ENABLED).toBe(
+      "true",
+    );
   });
 });
 
@@ -85,7 +93,13 @@ describe("checksEnabled", () => {
 
   it("stays off in production without a durable run counter", () => {
     expect(checksEnabled(PROD)).toBe(false);
-    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "production", SPECTOR_ENV: "production" })).toBe(false);
+    expect(
+      checksEnabled({
+        SPECTOR_CHECKS_ENABLED: "true",
+        NODE_ENV: "production",
+        SPECTOR_ENV: "production",
+      }),
+    ).toBe(false);
   });
 
   it("is on in production once a durable run counter is configured", () => {
@@ -93,7 +107,13 @@ describe("checksEnabled", () => {
   });
 
   it("preview and development are unaffected", () => {
-    expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "production", VERCEL_ENV: "preview" })).toBe(true);
+    expect(
+      checksEnabled({
+        SPECTOR_CHECKS_ENABLED: "true",
+        NODE_ENV: "production",
+        VERCEL_ENV: "preview",
+      }),
+    ).toBe(true);
     expect(checksEnabled({ SPECTOR_CHECKS_ENABLED: "true", NODE_ENV: "development" })).toBe(true);
   });
 });
@@ -101,18 +121,27 @@ describe("checksEnabled", () => {
 describe("fixtureModeEnabled", () => {
   it("is off by default and on only when asked for outside production", () => {
     expect(fixtureModeEnabled({})).toBe(false);
-    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "development" })).toBe(true);
+    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "development" })).toBe(
+      true,
+    );
   });
 
   it("is refused in production", () => {
-    expect(() => fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "production" })).toThrow();
-    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "false", NODE_ENV: "production" })).toBe(false);
+    expect(() =>
+      fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "true", NODE_ENV: "production" }),
+    ).toThrow();
+    expect(fixtureModeEnabled({ SPECTOR_FIXTURE_MODE: "false", NODE_ENV: "production" })).toBe(
+      false,
+    );
   });
 });
 
 describe("parseCheckRequest", () => {
   it("answers 404 when checks are disabled", async () => {
-    const r = await parseCheckRequest(json({ text: "Brown v. Board" }), { env: {}, extractText: noExtract });
+    const r = await parseCheckRequest(json({ text: "Brown v. Board" }), {
+      env: {},
+      extractText: noExtract,
+    });
     expect(r).toEqual({ ok: false, status: 404, message: "Not found" });
   });
 
@@ -131,7 +160,10 @@ describe("parseCheckRequest", () => {
   });
 
   it("runs quick, on the profile the app has always defaulted to, when no mode is given", async () => {
-    const r = await parseCheckRequest(json({ text: "See 347 U.S. 483." }), { env: ON, extractText: noExtract });
+    const r = await parseCheckRequest(json({ text: "See 347 U.S. 483." }), {
+      env: ON,
+      extractText: noExtract,
+    });
     expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
   });
 
@@ -143,18 +175,28 @@ describe("parseCheckRequest", () => {
       ["fyse", "quick"],
       ["sylis", "quick"],
     ] as const) {
-      const r = await parseCheckRequest(json({ text: "x", spectorModel }), { env: ON, extractText: noExtract });
+      const r = await parseCheckRequest(json({ text: "x", spectorModel }), {
+        env: ON,
+        extractText: noExtract,
+      });
       expect(r).toMatchObject({ ok: true, mode });
     }
   });
 
   it("lets mode win when a request carries both", async () => {
-    const r = await parseCheckRequest(json({ text: "x", mode: "quick", spectorModel: "anton-3" }), { env: ON, extractText: noExtract });
+    const r = await parseCheckRequest(json({ text: "x", mode: "quick", spectorModel: "anton-3" }), {
+      env: ON,
+      extractText: noExtract,
+    });
     expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
   });
 
   it("rejects an unknown mode or Spector model", async () => {
-    for (const body of [{ text: "x", mode: "deep" }, { text: "x", mode: 3 }, { text: "x", spectorModel: "gpt" }]) {
+    for (const body of [
+      { text: "x", mode: "deep" },
+      { text: "x", mode: 3 },
+      { text: "x", spectorModel: "gpt" },
+    ]) {
       const r = await parseCheckRequest(json(body), { env: ON, extractText: noExtract });
       expect(r).toMatchObject({ ok: false, status: 400 });
     }
@@ -173,7 +215,10 @@ describe("parseCheckRequest", () => {
       headers: { "content-type": "application/json" },
       body: "{not json",
     });
-    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 400 });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
   });
 
   it("answers 413 for a file over 4 MB, before extracting it", async () => {
@@ -186,10 +231,16 @@ describe("parseCheckRequest", () => {
   it("answers 413 from the declared length, without reading the body", async () => {
     const req = new Request("http://localhost/api/checks", {
       method: "POST",
-      headers: { "content-type": "multipart/form-data; boundary=x", "content-length": String(UPLOAD_LIMIT_BYTES * 2) },
+      headers: {
+        "content-type": "multipart/form-data; boundary=x",
+        "content-length": String(UPLOAD_LIMIT_BYTES * 2),
+      },
       body: "--x--",
     });
-    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 413 });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({
+      ok: false,
+      status: 413,
+    });
   });
 
   it("answers 413 for pasted text over 4 MB", async () => {
@@ -202,24 +253,42 @@ describe("parseCheckRequest", () => {
 
   it("extracts a file's text and names the run after the file", async () => {
     const seen: string[] = [];
-    const r = await parseCheckRequest(upload(new Blob(["%PDF"]), "Opening Brief.pdf", { spectorModel: "lyxe" }), {
-      env: ON,
-      extractText: async (_file, name) => {
-        seen.push(name);
-        return { text: "  See 347 U.S. 483.  " };
+    const r = await parseCheckRequest(
+      upload(new Blob(["%PDF"]), "Opening Brief.pdf", { spectorModel: "lyxe" }),
+      {
+        env: ON,
+        extractText: async (_file, name) => {
+          seen.push(name);
+          return { text: "  See 347 U.S. 483.  " };
+        },
       },
-    });
+    );
     expect(seen).toEqual(["Opening Brief.pdf"]);
-    expect(r).toEqual({ ok: true, text: "See 347 U.S. 483.", documentName: "Opening Brief.pdf", mode: "quick", spectorModel: "fyse" });
+    expect(r).toEqual({
+      ok: true,
+      text: "See 347 U.S. 483.",
+      documentName: "Opening Brief.pdf",
+      mode: "quick",
+      spectorModel: "fyse",
+    });
   });
 
   it("reads the mode from a form upload, and rejects an unknown one", async () => {
     const extractText = async () => ({ text: "See 347 U.S. 483." });
-    const thorough = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { mode: "thorough" }), { env: ON, extractText });
+    const thorough = await parseCheckRequest(
+      upload(new Blob(["%PDF"]), "b.pdf", { mode: "thorough" }),
+      { env: ON, extractText },
+    );
     expect(thorough).toMatchObject({ ok: true, mode: "thorough", spectorModel: "anton-3" });
-    const old = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { spectorModel: "anton-3" }), { env: ON, extractText });
+    const old = await parseCheckRequest(
+      upload(new Blob(["%PDF"]), "b.pdf", { spectorModel: "anton-3" }),
+      { env: ON, extractText },
+    );
     expect(old).toMatchObject({ ok: true, mode: "thorough" });
-    const bad = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { mode: "deep" }), { env: ON, extractText });
+    const bad = await parseCheckRequest(upload(new Blob(["%PDF"]), "b.pdf", { mode: "deep" }), {
+      env: ON,
+      extractText,
+    });
     expect(bad).toMatchObject({ ok: false, status: 400 });
   });
 
@@ -245,7 +314,10 @@ describe("parseCheckRequest", () => {
   });
 
   it("answers 400 when a file has no text", async () => {
-    const r = await parseCheckRequest(upload(new Blob(["x"])), { env: ON, extractText: async () => ({ text: " " }) });
+    const r = await parseCheckRequest(upload(new Blob(["x"])), {
+      env: ON,
+      extractText: async () => ({ text: " " }),
+    });
     expect(r).toMatchObject({ ok: false, status: 400 });
   });
 
@@ -253,7 +325,10 @@ describe("parseCheckRequest", () => {
     const form = new FormData();
     form.append("spectorModel", "auto");
     const req = new Request("http://localhost/api/checks", { method: "POST", body: form });
-    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 400 });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({
+      ok: false,
+      status: 400,
+    });
   });
 
   it("answers 415 for any other body", async () => {
@@ -262,7 +337,10 @@ describe("parseCheckRequest", () => {
       headers: { "content-type": "text/plain" },
       body: "See 347 U.S. 483.",
     });
-    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({ ok: false, status: 415 });
+    expect(await parseCheckRequest(req, { env: ON, extractText: noExtract })).toMatchObject({
+      ok: false,
+      status: 415,
+    });
   });
 });
 
@@ -288,10 +366,14 @@ describe("daily run cap", () => {
 // ---------------------------------------------------------------------------------------------
 // SSE
 
-const ev = (seq: number, type: "step_started" | "run_completed" | "run_failed" = "step_started"): RunEvent => {
+const ev = (
+  seq: number,
+  type: "step_started" | "run_completed" | "run_failed" = "step_started",
+): RunEvent => {
   const base = { runId: "wrun_1", seq, at: "2026-12-06T10:00:00.000Z" };
   if (type === "run_completed") return { ...base, type, durationMs: 5 };
-  if (type === "run_failed") return { ...base, type, error: "Something went wrong. Please try again." };
+  if (type === "run_failed")
+    return { ...base, type, error: "Something went wrong. Please try again." };
   return { ...base, type, step: "look_up" };
 };
 
@@ -353,7 +435,9 @@ describe("eventsInChunk", () => {
   });
 
   it("skips lines that aren't RunEvents", () => {
-    expect(eventsInChunk(`${JSON.stringify(ev(0))}\n{"nope":1}\nnot json\n`).map((e) => e.seq)).toEqual([0]);
+    expect(
+      eventsInChunk(`${JSON.stringify(ev(0))}\n{"nope":1}\nnot json\n`).map((e) => e.seq),
+    ).toEqual([0]);
   });
 });
 
@@ -366,19 +450,28 @@ describe("sseFrames", () => {
   });
 
   it("ends at run_failed", async () => {
-    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1, "run_failed")), batch(ev(2))), 0));
+    const frames = await collect(
+      sseFrames(chunks(batch(ev(0), ev(1, "run_failed")), batch(ev(2))), 0),
+    );
     expect(seqsOf(frames)).toEqual([0, 1]);
   });
 
   it("resumes from a seq without repeating earlier events", async () => {
-    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1), ev(2)), batch(ev(3), ev(4), ev(5, "run_completed"))), 2));
+    const frames = await collect(
+      sseFrames(chunks(batch(ev(0), ev(1), ev(2)), batch(ev(3), ev(4), ev(5, "run_completed"))), 2),
+    );
     expect(seqsOf(frames)).toEqual([2, 3, 4, 5]);
   });
 
   it("drops a retried step's repeated batch (same seqs), keeping the first attempt whole", async () => {
     const first = batch(ev(2), ev(3));
-    const retried = batch({ ...ev(2), at: "2026-12-06T10:00:09.000Z" }, { ...ev(3), at: "2026-12-06T10:00:09.000Z" });
-    const frames = await collect(sseFrames(chunks(batch(ev(0), ev(1)), first, retried, batch(ev(4, "run_completed"))), 0));
+    const retried = batch(
+      { ...ev(2), at: "2026-12-06T10:00:09.000Z" },
+      { ...ev(3), at: "2026-12-06T10:00:09.000Z" },
+    );
+    const frames = await collect(
+      sseFrames(chunks(batch(ev(0), ev(1)), first, retried, batch(ev(4, "run_completed"))), 0),
+    );
     expect(seqsOf(frames)).toEqual([0, 1, 2, 3, 4]);
     expect(frames[2]).toContain('"at":"2026-12-06T10:00:00.000Z"');
   });
@@ -390,7 +483,10 @@ describe("sseFrames", () => {
 
 describe("streamResponse", () => {
   /** A run stream holding `items`; `open` leaves it unclosed, as a run that failed may. */
-  const stream = (items: string[], opts: { open?: boolean; later?: string[]; laterMs?: number } = {}) => {
+  const stream = (
+    items: string[],
+    opts: { open?: boolean; later?: string[]; laterMs?: number } = {},
+  ) => {
     let tail = items.length - 1;
     const s = new ReadableStream<string>({
       start(c) {
@@ -409,22 +505,38 @@ describe("streamResponse", () => {
   const done = batch(ev(0), ev(1), ev(2, "run_completed"));
 
   it("a finished run sends what is left, then ends", async () => {
-    const res = await streamResponse({ from: 1, status: async () => "completed", open: () => stream([done]) });
+    const res = await streamResponse({
+      from: 1,
+      status: async () => "completed",
+      open: () => stream([done]),
+    });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     expect(seqsOf((await res.text()).split("\n\n").filter(Boolean))).toEqual([1, 2]);
   });
 
   it("answers 204 to a reconnect after the run finished, so EventSource stops retrying", async () => {
-    const res = await streamResponse({ from: 3, status: async () => "completed", open: () => stream([done]) });
+    const res = await streamResponse({
+      from: 3,
+      status: async () => "completed",
+      open: () => stream([done]),
+    });
     expect(res.status).toBe(204);
   });
 
   it("a run that failed without writing run_failed: sends what exists, then 204 on reconnect", async () => {
     const partial = batch(ev(0), ev(1));
-    const first = await streamResponse({ from: 0, status: async () => "failed", open: () => stream([partial], { open: true }) });
+    const first = await streamResponse({
+      from: 0,
+      status: async () => "failed",
+      open: () => stream([partial], { open: true }),
+    });
     expect(seqsOf((await first.text()).split("\n\n").filter(Boolean))).toEqual([0, 1]);
-    const again = await streamResponse({ from: 2, status: async () => "failed", open: () => stream([partial], { open: true }) });
+    const again = await streamResponse({
+      from: 2,
+      status: async () => "failed",
+      open: () => stream([partial], { open: true }),
+    });
     expect(again.status).toBe(204);
   });
 
@@ -439,7 +551,11 @@ describe("streamResponse", () => {
   });
 
   it("a finished run whose stream was never written or closed answers 204, without hanging", async () => {
-    const res = await streamResponse({ from: 0, status: async () => "failed", open: () => stream([], { open: true }) });
+    const res = await streamResponse({
+      from: 0,
+      status: async () => "failed",
+      open: () => stream([], { open: true }),
+    });
     expect(res.status).toBe(204);
   });
 
@@ -462,7 +578,8 @@ describe("streamResponse", () => {
       from: 0,
       pingMs: 10,
       status: async () => "running",
-      open: () => stream([batch(ev(0))], { open: true, later: [batch(ev(1, "run_completed"))], laterMs: 60 }),
+      open: () =>
+        stream([batch(ev(0))], { open: true, later: [batch(ev(1, "run_completed"))], laterMs: 60 }),
     });
     const frames = (await res.text()).split("\n\n").filter(Boolean);
     const pings = frames.filter((f) => f === PING_FRAME.trim());
@@ -474,14 +591,26 @@ describe("streamResponse", () => {
   });
 
   it("a finished run's answer has no pings", async () => {
-    const res = await streamResponse({ from: 0, pingMs: 1, status: async () => "completed", open: () => stream([done]) });
+    const res = await streamResponse({
+      from: 0,
+      pingMs: 1,
+      status: async () => "completed",
+      open: () => stream([done]),
+    });
     expect(await res.text()).not.toContain("event: ping");
   });
 });
 
 describe("retired model names never reach the browser", () => {
   const started = (fields: Record<string, unknown>): RunEvent =>
-    ({ runId: "wrun_1", seq: 0, at: "2026-12-06T10:00:00.000Z", type: "run_started", task: "Check citations", ...fields }) as RunEvent;
+    ({
+      runId: "wrun_1",
+      seq: 0,
+      at: "2026-12-06T10:00:00.000Z",
+      type: "run_started",
+      task: "Check citations",
+      ...fields,
+    }) as RunEvent;
   const streamed = async (first: RunEvent) => {
     const frames = await collect(sseFrames(chunks(batch(first, ev(1, "run_completed"))), 0));
     return frames.join("");
@@ -512,7 +641,9 @@ describe("retired model names never reach the browser", () => {
   });
 
   it("sseFrame strips the field from run_started and leaves other events alone", () => {
-    expect(sseFrame(started({ spectorModel: "lyxe", mode: "quick" }))).not.toMatch(/lyxe|spectorModel/i);
+    expect(sseFrame(started({ spectorModel: "lyxe", mode: "quick" }))).not.toMatch(
+      /lyxe|spectorModel/i,
+    );
     const e = ev(3);
     expect(sseFrame(e)).toBe(`id: 3\ndata: ${JSON.stringify(e)}\n\n`);
   });
@@ -533,12 +664,20 @@ describe("a cancelled run's stream", () => {
       }),
       { getTailIndex: async () => tail },
     );
-  const base = { status: async () => "cancelled", completedAt: async () => new Date(AT), runId: "wrun_1" };
+  const base = {
+    status: async () => "cancelled",
+    completedAt: async () => new Date(AT),
+    runId: "wrun_1",
+  };
   const frames = async (res: Response) => (await res.text()).split("\n\n").filter(Boolean);
   const dataOf = (frame: string) => JSON.parse(/^data: (.*)$/m.exec(frame)![1]!);
 
   it("ends with exactly one run_stopped at the next seq, dated by the run's completedAt", async () => {
-    const res = await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1), ev(2))]) });
+    const res = await streamResponse({
+      ...base,
+      from: 0,
+      open: () => open([batch(ev(0), ev(1), ev(2))]),
+    });
     expect(res.status).toBe(200);
     const out = await frames(res);
     expect(seqsOf(out)).toEqual([0, 1, 2, 3]);
@@ -547,13 +686,21 @@ describe("a cancelled run's stream", () => {
   });
 
   it("counts events before the resume point: the stop's seq is the highest seq read plus one", async () => {
-    const out = await frames(await streamResponse({ ...base, from: 3, open: () => open([batch(ev(0), ev(1), ev(2))]) }));
+    const out = await frames(
+      await streamResponse({ ...base, from: 3, open: () => open([batch(ev(0), ev(1), ev(2))]) }),
+    );
     expect(seqsOf(out)).toEqual([3]);
     expect(out[0]).toContain('"type":"run_stopped"');
   });
 
   it("a retried step's repeated seqs do not move the stop's seq", async () => {
-    const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1)), batch(ev(1), ev(0))]) }));
+    const out = await frames(
+      await streamResponse({
+        ...base,
+        from: 0,
+        open: () => open([batch(ev(0), ev(1)), batch(ev(1), ev(0))]),
+      }),
+    );
     expect(seqsOf(out)).toEqual([0, 1, 2]);
   });
 
@@ -563,12 +710,23 @@ describe("a cancelled run's stream", () => {
   });
 
   it("a resume past the stop's seq gets 204, so EventSource stops retrying", async () => {
-    const res = await streamResponse({ ...base, from: 4, open: () => open([batch(ev(0), ev(1), ev(2))]) });
+    const res = await streamResponse({
+      ...base,
+      from: 4,
+      open: () => open([batch(ev(0), ev(1), ev(2))]),
+    });
     expect(res.status).toBe(204);
   });
 
   it("dates the stop by the last event, then now, when the run has no completedAt", async () => {
-    const out = await frames(await streamResponse({ ...base, completedAt: async () => undefined, from: 0, open: () => open([batch(ev(0))]) }));
+    const out = await frames(
+      await streamResponse({
+        ...base,
+        completedAt: async () => undefined,
+        from: 0,
+        open: () => open([batch(ev(0))]),
+      }),
+    );
     expect(dataOf(out[1]!).at).toBe("2026-12-06T10:00:00.000Z");
   });
 
@@ -576,18 +734,33 @@ describe("a cancelled run's stream", () => {
     // No completedAt, a completedAt that throws, no events at all, and a resume far past the end.
     const variants = [
       { completedAt: async () => undefined, items: [batch(ev(0), ev(1))], from: 2 + 1 },
-      { completedAt: async () => Promise.reject(new Error("world")), items: [batch(ev(0), ev(1))], from: 3 },
+      {
+        completedAt: async () => Promise.reject(new Error("world")),
+        items: [batch(ev(0), ev(1))],
+        from: 3,
+      },
       { completedAt: async () => new Date(AT), items: [] as string[], from: 1 },
       { completedAt: async () => new Date(AT), items: [batch(ev(0))], from: 50 },
     ];
     for (const v of variants) {
-      const res = await streamResponse({ ...base, completedAt: v.completedAt, from: v.from, open: () => open(v.items, v.items.length - 1) });
+      const res = await streamResponse({
+        ...base,
+        completedAt: v.completedAt,
+        from: v.from,
+        open: () => open(v.items, v.items.length - 1),
+      });
       expect(res.status).toBe(204);
     }
   });
 
   it("a run that already wrote its own terminal event gets no run_stopped after it", async () => {
-    const out = await frames(await streamResponse({ ...base, from: 0, open: () => open([batch(ev(0), ev(1, "run_completed"))]) }));
+    const out = await frames(
+      await streamResponse({
+        ...base,
+        from: 0,
+        open: () => open([batch(ev(0), ev(1, "run_completed"))]),
+      }),
+    );
     expect(seqsOf(out)).toEqual([0, 1]);
     expect(out.join("")).not.toContain("run_stopped");
   });
@@ -605,7 +778,13 @@ describe("a cancelled run's stream", () => {
       }),
       { getTailIndex: async () => tail },
     );
-    const res = await streamResponse({ ...base, from: 0, pollMs: 5, status: async () => status, open: () => s });
+    const res = await streamResponse({
+      ...base,
+      from: 0,
+      pollMs: 5,
+      status: async () => status,
+      open: () => s,
+    });
     setTimeout(() => {
       status = "cancelled";
     }, 15);

@@ -24,7 +24,8 @@ function asWrittenIn(opinion: string, sentence: string): string {
  * what the case's construction says, never a judgment.
  * - Support: an unsupported-proposition case is `unsupported`; every other case was built from a sentence
  *   of the cited opinion and is `supported`, quoting that sentence.
- * - Treatment snippets: `negative` for a case the overruled table lists, `neutral` otherwise.
+ * - Treatment passages: `negative` for a case the overruled table lists (quoting the passage's sentence that
+ *   says overruled), `neutral` otherwise. A table case rarely reaches it: the table settles it first.
  */
 export class FixtureModel implements StructuredModel {
   calls = 0;
@@ -53,16 +54,23 @@ export class FixtureModel implements StructuredModel {
             };
       return { data: req.schema.parse(data), usage, servedByFallback: false };
     }
-    if (req.binding === FIXED_ROLES.treatmentClassifier) {
-      const negative = this.kase.category === "negative_treatment";
-      const data = {
-        treatment: negative ? "negative" : "neutral",
-        reason: negative
-          ? "Fixture verdict: the overruled table lists this case."
-          : "Fixture verdict: the overruled table does not list this case.",
-      };
-      return { data: req.schema.parse(data), usage, servedByFallback: false };
+    if (req.binding === FIXED_ROLES.treatmentPassage) {
+      return { data: req.schema.parse(fixtureTreatmentLabel(req.user, this.kase.category === "negative_treatment")), usage, servedByFallback: false };
     }
     throw new Error("The fixture model has no answer for this request.");
   }
+}
+
+const PASSAGE_RE = /<passage [^>]*>\n([\s\S]*)\n<\/passage>/;
+
+/**
+ * The fixture reader's label for one flagged passage: never a judgment. `negative` quotes the passage's first
+ * sentence that says "overrul", copied from the passage so code finds it; with no such sentence, neutral.
+ */
+export function fixtureTreatmentLabel(user: string, negative: boolean) {
+  const passage = PASSAGE_RE.exec(user)?.[1] ?? "";
+  const sentence = negative ? (passage.match(/[^.]*\boverrul[^.]*\./i)?.[0] ?? "").trim() : "";
+  return sentence
+    ? { label: "negative", signal: "overruled", byThisOpinion: false, quote: sentence, reason: "Fixture verdict: the overruled table lists this case." }
+    : { label: "neutral", signal: "none", byThisOpinion: false, quote: "", reason: "Fixture verdict: no sign of negative treatment." };
 }

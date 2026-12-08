@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { MemoryCache } from "./cache";
-import { findNegativeTreatment, getClOpinionText, lookupCitations, searchCaseByName } from "./courtlistener";
+import {
+  findCitingOpinions,
+  findNegativeTreatment,
+  getClOpinionText,
+  lookupCitations,
+  searchCaseByName,
+} from "./courtlistener";
 import type { SourceDeps } from "./http";
 
 const API = "https://www.courtlistener.com/api/rest/v4";
@@ -13,7 +19,10 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 /** One clock for the source and its cache; `advance` moves both. */
-function setup(handler: (url: string) => Response, extra: Partial<SourceDeps> = { rememberRateLimits: true }) {
+function setup(
+  handler: (url: string) => Response,
+  extra: Partial<SourceDeps> = { rememberRateLimits: true },
+) {
   let t = T0;
   const urls: string[] = [];
   const deps: SourceDeps = {
@@ -29,14 +38,24 @@ function setup(handler: (url: string) => Response, extra: Partial<SourceDeps> = 
   return { deps, urls, advance: (ms: number) => (t += ms) };
 }
 
-const SEARCH_HIT = { results: [{ cluster_id: 7, caseName: "Roe v. Wade", court_id: "scotus", citation: ["410 U.S. 113"] }] };
+const SEARCH_HIT = {
+  results: [
+    { cluster_id: 7, caseName: "Roe v. Wade", court_id: "scotus", citation: ["410 U.S. 113"] },
+  ],
+};
 const throttled = (until: number) => json({ wait_until: new Date(until).toISOString() }, 429);
 
 describe("searchCaseByName is cached", () => {
   it("a repeat search makes no request and returns the same clusters", async () => {
     const { deps, urls } = setup(() => json(SEARCH_HIT));
-    const first = await searchCaseByName({ caseName: "Roe v. Wade", courtId: "scotus", year: "1973" }, deps);
-    const second = await searchCaseByName({ caseName: "Roe v. Wade", courtId: "scotus", year: "1973" }, deps);
+    const first = await searchCaseByName(
+      { caseName: "Roe v. Wade", courtId: "scotus", year: "1973" },
+      deps,
+    );
+    const second = await searchCaseByName(
+      { caseName: "Roe v. Wade", courtId: "scotus", year: "1973" },
+      deps,
+    );
     expect(second).toEqual(first);
     expect(first.ok && first.value[0]?.id).toBe(7);
     expect(urls).toHaveLength(1);
@@ -53,7 +72,9 @@ describe("searchCaseByName is cached", () => {
   });
 
   it("keeps results for 7 days and an empty list for 1 day", async () => {
-    const { deps, urls, advance } = setup((url) => (url.includes("Nobody") ? json({ results: [] }) : json(SEARCH_HIT)));
+    const { deps, urls, advance } = setup((url) =>
+      url.includes("Nobody") ? json({ results: [] }) : json(SEARCH_HIT),
+    );
     await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
     await searchCaseByName({ caseName: "Nobody v. Nothing" }, deps);
     advance(DAY - 1000);
@@ -83,7 +104,16 @@ describe("findNegativeTreatment is cached for one day", () => {
   const handler = (url: string) =>
     url.includes("/clusters/7/")
       ? json({ sub_opinions: [`${API}/opinions/70/`] })
-      : json({ results: [{ cluster_id: 9, caseName: "Later v. Case", citation: ["1 U.S. 1"], opinions: [{ snippet: "<mark>overruled</mark>" }] }] });
+      : json({
+          results: [
+            {
+              cluster_id: 9,
+              caseName: "Later v. Case",
+              citation: ["1 U.S. 1"],
+              opinions: [{ snippet: "<mark>overruled</mark>" }],
+            },
+          ],
+        });
 
   it("a repeat check makes no request; after 24 hours the search is asked again", async () => {
     const { deps, urls, advance } = setup(handler);
@@ -107,9 +137,17 @@ describe("a known CourtListener rate limit is not re-tested", () => {
     let throttle = true;
     const { deps, urls, advance } = setup(() => (throttle ? throttled(until) : json(SEARCH_HIT)));
     const first = await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
-    expect(first).toMatchObject({ ok: false, reason: "rate_limited", retryAt: new Date(until).toISOString() });
+    expect(first).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: new Date(until).toISOString(),
+    });
     const second = await searchCaseByName({ caseName: "Doe v. Bolton" }, deps);
-    expect(second).toMatchObject({ ok: false, reason: "rate_limited", retryAt: new Date(until).toISOString() });
+    expect(second).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: new Date(until).toISOString(),
+    });
     expect(await getClOpinionText(7, deps)).toMatchObject({ ok: false, reason: "rate_limited" });
     expect(urls).toHaveLength(1);
     throttle = false;
@@ -121,8 +159,13 @@ describe("a known CourtListener rate limit is not re-tested", () => {
   it("is off unless rememberRateLimits is set: a 429 is followed by a real request on the next call", async () => {
     const { deps, urls } = setup(() => throttled(T0 + 10 * 60_000), {});
     await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
-    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({ reason: "rate_limited", detail: "HTTP 429" });
-    expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toMatchObject({ detail: "HTTP 429" });
+    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({
+      reason: "rate_limited",
+      detail: "HTTP 429",
+    });
+    expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toMatchObject({
+      detail: "HTTP 429",
+    });
     expect(urls).toHaveLength(3);
     expect(await deps.cache.get("cl:blocked-until:api")).toBeUndefined();
   });
@@ -143,7 +186,9 @@ describe("a known CourtListener rate limit is not re-tested", () => {
     };
     await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
     t = T0 + 10 * 60_000 - 1;
-    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({ reason: "rate_limited" });
+    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({
+      reason: "rate_limited",
+    });
     expect(urls).toHaveLength(1);
     throttle = false;
     t = T0 + 10 * 60_000;
@@ -153,7 +198,9 @@ describe("a known CourtListener rate limit is not re-tested", () => {
 
   it("the remembered wait is capped at one hour", async () => {
     let throttle = true;
-    const { deps, urls, advance } = setup(() => (throttle ? throttled(T0 + 12 * HOUR) : json(SEARCH_HIT)));
+    const { deps, urls, advance } = setup(() =>
+      throttle ? throttled(T0 + 12 * HOUR) : json(SEARCH_HIT),
+    );
     const first = await searchCaseByName({ caseName: "Roe v. Wade" }, deps);
     expect(first).toMatchObject({ retryAt: new Date(T0 + 12 * HOUR).toISOString() }); // the answer itself is unchanged
     expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({
@@ -167,8 +214,12 @@ describe("a known CourtListener rate limit is not re-tested", () => {
   });
 
   it("a 429 on citation lookup does not block the rest of the API", async () => {
-    const { deps, urls } = setup((url) => (url === LOOKUP_URL ? throttled(T0 + 60_000) : json(SEARCH_HIT)));
-    expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toMatchObject({ reason: "rate_limited" });
+    const { deps, urls } = setup((url) =>
+      url === LOOKUP_URL ? throttled(T0 + 60_000) : json(SEARCH_HIT),
+    );
+    expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toMatchObject({
+      reason: "rate_limited",
+    });
     expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
     expect(await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).toEqual({
       ok: false,
@@ -181,7 +232,9 @@ describe("a known CourtListener rate limit is not re-tested", () => {
 
   it("a 429 on the rest of the API does not block citation lookup", async () => {
     const { deps, urls } = setup((url) => (url === LOOKUP_URL ? json([]) : throttled(T0 + 60_000)));
-    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({ reason: "rate_limited" });
+    expect(await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).toMatchObject({
+      reason: "rate_limited",
+    });
     expect((await lookupCitations("Roe v. Wade, 410 U.S. 113 (1973)", deps)).ok).toBe(true);
     expect(urls).toHaveLength(2);
   });
@@ -195,12 +248,90 @@ describe("a known CourtListener rate limit is not re-tested", () => {
     });
     const text = `${"word ".repeat(13_000)}\n\n${"word ".repeat(13_000)}`; // two chunks
     const first = await lookupCitations(text, deps);
-    expect(first).toMatchObject({ ok: true, value: { retryAt: new Date(T0 + 60_000).toISOString() } });
+    expect(first).toMatchObject({
+      ok: true,
+      value: { retryAt: new Date(T0 + 60_000).toISOString() },
+    });
     const from = first.ok ? first.value.unansweredFrom : null;
     expect(from).toBeGreaterThan(0);
     expect(urls).toHaveLength(2);
     // Now the first chunk itself is blocked: rate_limited with the remembered retryAt, no request.
-    expect(await lookupCitations(text, deps)).toMatchObject({ ok: false, reason: "rate_limited", retryAt: new Date(T0 + 60_000).toISOString() });
+    expect(await lookupCitations(text, deps)).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: new Date(T0 + 60_000).toISOString(),
+    });
     expect(urls).toHaveLength(2);
+  });
+});
+
+describe("the treatment check's CourtListener requests are kept apart", () => {
+  const CLUSTER = { id: 7, sub_opinions: [`${API}/opinions/70/`] };
+  const routes = (url: string, throttle: boolean) =>
+    url.includes("/clusters/")
+      ? json(CLUSTER)
+      : url.includes("/search/") && decodeURIComponent(url).includes("cites:")
+        ? throttle
+          ? throttled(T0 + 10 * 60_000)
+          : json({ count: 0, results: [] })
+        : json(SEARCH_HIT);
+
+  it("a 429 on a treatment search blocks treatment only, never the existence and quote checks' requests", async () => {
+    const { deps, urls } = setup((url) => routes(url, true));
+    expect(await findCitingOpinions(7, deps, { history: false })).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+    });
+    expect(await deps.cache.get("cl:blocked-until:api")).toBeUndefined();
+    expect(await deps.cache.get("cl:blocked-until:treatment")).toBe(
+      new Date(T0 + 10 * 60_000).toISOString(),
+    );
+    const before = urls.length;
+    expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
+    expect(urls.length).toBe(before + 1);
+    expect(await findCitingOpinions(8, deps, { history: false })).toMatchObject({
+      reason: "rate_limited",
+    });
+    expect(urls.length).toBe(before + 1);
+  });
+
+  it("paces itself per minute: over the minute's share, no request, a retry at the next minute, not final", async () => {
+    const { deps, urls, advance } = setup((url) => routes(url, false), {
+      rememberRateLimits: true,
+      treatmentMinuteRequests: 2,
+      treatmentHourlyRequests: 20,
+    });
+    const over = await findCitingOpinions(7, deps, { history: false }); // ids, search, then the 3rd waits
+    expect(over).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      retryAt: "2026-12-04T12:01:00.000Z",
+    });
+    expect(over).not.toHaveProperty("budget");
+    expect(urls).toHaveLength(2);
+    // The other checks are not paced by it, nor refused.
+    expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
+    advance(60 * 1000);
+    expect((await findCitingOpinions(7, deps, { history: false })).ok).toBe(true);
+  });
+
+  it("stops at its hourly share without a request, marked as the share, and starts again next hour", async () => {
+    const { deps, urls, advance } = setup((url) => routes(url, false), {
+      rememberRateLimits: true,
+      treatmentHourlyRequests: 3,
+    });
+    expect((await findCitingOpinions(7, deps, { history: false })).ok).toBe(true); // ids + two searches = 3
+    const over = await findCitingOpinions(8, deps, { history: false });
+    expect(over).toMatchObject({
+      ok: false,
+      reason: "rate_limited",
+      budget: true,
+      retryAt: "2026-12-04T13:00:00.000Z",
+    });
+    expect(urls).toHaveLength(3);
+    // The other checks' requests are not counted against it, nor refused by it.
+    expect((await searchCaseByName({ caseName: "Roe v. Wade" }, deps)).ok).toBe(true);
+    advance(HOUR);
+    expect((await findCitingOpinions(8, deps, { history: false })).ok).toBe(true);
   });
 });

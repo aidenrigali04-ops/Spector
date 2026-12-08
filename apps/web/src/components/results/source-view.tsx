@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ResultBadge } from "./result-badge";
+import { TreatmentDetail } from "./treatment-detail";
 import {
   caseName,
   comparedPassage,
@@ -215,6 +216,7 @@ export function SourceView({
                     <span className="text-muted">{word}</span>
                   </p>
                   {check ? <p className="text-sm text-muted">{check.reason}</p> : null}
+                  {kind === "treatment" && check?.treatment ? <TreatmentDetail treatment={check.treatment} /> : null}
                   {provenance ? (
                     <p className="text-xs text-muted">
                       As of {provenance.date} · Source: {provenance.source}

@@ -106,8 +106,12 @@ export const FIXED_ROLES = {
   /** Second model family on purpose: different training, different mistakes. */
   auditor: { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" },
   tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
-  /** Reads one search snippet at a time and labels it negative, neutral or unclear for the cited case. */
-  treatmentClassifier: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
+  /**
+   * Reads one passage code flagged in a later opinion and labels it negative, caution or neutral for the cited
+   * case, quoting the words it relied on (PLAN.md §3.3, treatment classification on Sonnet). Sonnet takes
+   * server-side refusal fallbacks; the small model has none.
+   */
+  treatmentPassage: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "medium" },
 } as const satisfies Record<string, ModelBinding>;
 
 /**

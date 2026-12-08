@@ -95,7 +95,7 @@ export function reportSections(params: {
     }
     sections.push(
       "",
-      `Requests with no recording, answered as "unavailable" (never as "not found"): ${unique.length}, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.`,
+      `Requests with no recording, answered as "unavailable" (never as "not found"): ${unique.length}, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; most are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs; the later-opinion texts the gated cases need are recorded with "pnpm --filter @spector/evals record:cl". CAP misses belong to unreviewed seed cases.`,
       ...[...kinds].map(([kind, list]) => `- \`${kind}\`: ${list.length}${list.length <= 3 ? ` (${list.map((x) => `\`${x}\``).join(", ")})` : ""}`),
     );
   }

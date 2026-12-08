@@ -1,5 +1,6 @@
 import { ResultBadge } from "@/components/results/result-badge";
 import { resultStatus } from "@/components/results/results";
+import { TreatmentDetail } from "@/components/results/treatment-detail";
 import { Button } from "@/components/ui";
 import {
   REPORT_FIXTURE_COPY,
@@ -93,15 +94,23 @@ export function CheckReport({
                     </div>
                     {checks.length > 0 ? (
                       <ul className="flex flex-col gap-1">
-                        {checks.map((check) => (
-                          <li key={check.kind} className="text-sm">
-                            <span className="font-medium">{check.label}</span>
-                            <span className="text-muted">
-                              {": "}
-                              {check.word}. {check.reason}
-                            </span>
-                          </li>
-                        ))}
+                        {checks.map((check) => {
+                          const treatment = check.kind === "treatment" ? c.checks.treatment?.treatment : undefined;
+                          return (
+                            <li key={check.kind} className="text-sm">
+                              <span className="font-medium">{check.label}</span>
+                              <span className="text-muted">
+                                {": "}
+                                {check.word}. {check.reason}
+                              </span>
+                              {treatment ? (
+                                <div className="pt-1">
+                                  <TreatmentDetail treatment={treatment} />
+                                </div>
+                              ) : null}
+                            </li>
+                          );
+                        })}
                       </ul>
                     ) : null}
                   </li>

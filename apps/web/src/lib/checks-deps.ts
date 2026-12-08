@@ -9,27 +9,40 @@ import {
   type VerifyClient,
 } from "@spector/brain";
 import type { CiteCheckCase } from "@spector/evals";
-import { DiskCache, LayeredCache, MemoryCache, type SourceCache } from "@spector/sources";
+import {
+  DiskCache,
+  LayeredCache,
+  MemoryCache,
+  type SourceCache,
+  type SourceDeps,
+} from "@spector/sources";
 import type { RunContext } from "@/workflows/orchestrate";
 import { fixtureModeEnabled } from "./checks-server";
 import { runWorkLog } from "./work-log";
 import { ChecksEnv } from "./env";
 import { localDataDir } from "./local-db";
-import { chooseAppSpendStore, productionLiveRefusal, pruneSharedSourceCache, sourceCacheFor, sourceCacheQueryable } from "./shared-stores";
+import {
+  chooseAppSpendStore,
+  productionLiveRefusal,
+  pruneSharedSourceCache,
+  sourceCacheFor,
+  sourceCacheQueryable,
+} from "./shared-stores";
 
 type Env = Record<string, string | undefined>;
-
 
 /** The local verify service (`pnpm verify:dev`), used in fixture mode when SPECTOR_VERIFY_URL is unset. */
 const LOCAL_VERIFY_URL = "http://127.0.0.1:8787";
 
-const notConfigured = (what: string) => new BrainError(`Cite checks are not configured: ${what}`, "config");
+const notConfigured = (what: string) =>
+  new BrainError(`Cite checks are not configured: ${what}`, "config");
 
 export function verifyClientFromEnv(env: Env = process.env): VerifyClient {
   const url = env.SPECTOR_VERIFY_URL?.trim() || (fixtureModeEnabled(env) ? LOCAL_VERIFY_URL : "");
   if (!url) throw notConfigured("the verify service URL is missing");
   const key = env.SPECTOR_VERIFY_KEY?.trim() ?? "";
-  if (!key && env.NODE_ENV === "production") throw notConfigured("the verify service key is missing");
+  if (!key && env.NODE_ENV === "production")
+    throw notConfigured("the verify service key is missing");
   return createVerifyClient({ url, key });
 }
 
@@ -65,13 +78,18 @@ const APP_FIXTURE_CASE: CiteCheckCase = {
 };
 
 type Fixtures = typeof import("@spector/evals/fixtures");
-let fixtures: Promise<{ mod: Fixtures; store: ReturnType<Fixtures["loadFixtureStore"]> }> | undefined;
+let fixtures:
+  Promise<{ mod: Fixtures; store: ReturnType<Fixtures["loadFixtureStore"]> }> | undefined;
 
 /** The committed eval fixtures. The app is bundled, so the directory is found from the app's folder. */
-const fixturesDir = () => resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "sources") + sep;
+const fixturesDir = () =>
+  resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "sources") + sep;
 
 function loadFixtures() {
-  fixtures ??= import("@spector/evals/fixtures").then((mod) => ({ mod, store: mod.loadFixtureStore(fixturesDir()) }));
+  fixtures ??= import("@spector/evals/fixtures").then((mod) => ({
+    mod,
+    store: mod.loadFixtureStore(fixturesDir()),
+  }));
   return fixtures;
 }
 
@@ -95,7 +113,10 @@ function sourceCacheDir(env: Env): string | null {
  * On Vercel or in production there is no durable disk, so memory only.
  */
 export function createLiveSourceCache(env: Env = process.env): SourceCache {
-  const memory = new MemoryCache({ maxEntries: MEMORY_CACHE_ENTRIES, maxBytes: MEMORY_CACHE_BYTES });
+  const memory = new MemoryCache({
+    maxEntries: MEMORY_CACHE_ENTRIES,
+    maxBytes: MEMORY_CACHE_BYTES,
+  });
   const dir = sourceCacheDir(env);
   return dir ? new LayeredCache(memory, new DiskCache(dir)) : memory;
 }
@@ -187,6 +208,7 @@ export async function citeCheckDeps(
     ...(ctx.mode !== undefined ? { mode: ctx.mode } : {}),
     maxCitations: ctx.maxCitations,
     treatmentWaitCapSeconds: ctx.treatmentWaitCapSeconds,
+    ...(ctx.treatmentMaxCases !== undefined ? { treatmentMaxCases: ctx.treatmentMaxCases } : {}),
     ...(options.stopped ? { stopped: options.stopped } : {}),
   };
   if (fixtureModeEnabled(env)) {
@@ -208,13 +230,41 @@ export async function citeCheckDeps(
   // Production: no live step without the hosted database, its run counter and its spend ledger with a cap.
   const refusal = await productionLiveRefusal(env);
   if (refusal) throw notConfigured(refusal);
-  const token = env.COURTLISTENER_API_TOKEN?.trim();
   // Live model calls reserve in the spend ledger `spendStoreFor` picks (the hosted database's when it is set).
   chooseAppSpendStore(env);
   return {
     ...base,
     today: ctx.today,
     model: runWorkLog(new ModelRouter(), ctx.runId, env),
-    sources: { fetch, cache: liveSourceCache(env), rememberRateLimits: true, ...(token ? { courtListenerToken: token } : {}) },
+    sources: liveSourceDeps(env),
+  };
+}
+
+/**
+ * The treatment check's shares of CourtListener requests: SPECTOR_TREATMENT_HOURLY_REQUESTS (else 20) and
+ * SPECTOR_TREATMENT_MINUTE_REQUESTS (else 2). Only these two are read, so an odd value elsewhere in the
+ * checks' settings never reaches the existence and quote paths that share `liveSourceDeps`.
+ */
+const TreatmentShares = ChecksEnv.pick({
+  SPECTOR_TREATMENT_HOURLY_REQUESTS: true,
+  SPECTOR_TREATMENT_MINUTE_REQUESTS: true,
+});
+export function treatmentHourlyRequests(env: Env = process.env): number {
+  return TreatmentShares.parse(env).SPECTOR_TREATMENT_HOURLY_REQUESTS;
+}
+export function treatmentMinuteRequests(env: Env = process.env): number {
+  return TreatmentShares.parse(env).SPECTOR_TREATMENT_MINUTE_REQUESTS;
+}
+
+/** Live sources: the shared cache, remembered 429s, and treatment's own per-minute and hourly shares. */
+export function liveSourceDeps(env: Env = process.env): SourceDeps {
+  const token = env.COURTLISTENER_API_TOKEN?.trim();
+  return {
+    fetch,
+    cache: liveSourceCache(env),
+    rememberRateLimits: true,
+    treatmentHourlyRequests: treatmentHourlyRequests(env),
+    treatmentMinuteRequests: treatmentMinuteRequests(env),
+    ...(token ? { courtListenerToken: token } : {}),
   };
 }

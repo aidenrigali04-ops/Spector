@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   courtInfo,
+  findCitingOpinions,
   findNegativeTreatment,
+  MAX_CITING_OPINIONS,
   getClOpinionText,
   lookupCitations,
   MemoryCache,
@@ -586,6 +588,76 @@ describe("findNegativeTreatment", () => {
       ok: false,
       reason: "not_configured",
     });
+  });
+});
+
+describe("findCitingOpinions", () => {
+  const result = (id: number, name: string, date: string) => ({
+    cluster_id: id,
+    caseName: name,
+    dateFiled: date,
+    court_id: "scotus",
+    citation: [`${id} U.S. 1`],
+    absolute_url: `/opinion/${id}/x/`,
+    opinions: [{ snippet: `${name} <mark>overruled</mark> it` }],
+  });
+  const page = (count: number, ...rs: ReturnType<typeof result>[]) => ({ count, results: rs });
+  const route = (call: Call) => {
+    if (call.url.startsWith(`${API}/clusters/7/`)) {
+      return json({ id: 7, sub_opinions: [`${API}/opinions/70/`, `${API}/opinions/71/`] });
+    }
+    const u = new URL(call.url);
+    const order = u.searchParams.get("order_by");
+    if (order === "dateFiled desc") return json(page(40, result(1, "Newest", "2020-01-01"), result(2, "Newer", "2019-01-01"), result(7, "Itself", "1990-01-01")));
+    if (order === "citeCount desc") return json(page(40, result(3, "Famous", "1950-01-01"), result(1, "Newest", "2020-01-01"), result(4, "Known", "1960-01-01")));
+    if (order === "dateFiled asc") return json(page(1, result(5, "Appeal", "1991-01-01")));
+    return undefined;
+  };
+
+  it("asks most recent and most cited, alternates them, drops the case itself and states the cap", async () => {
+    const deps = makeDeps(route);
+    const res = await findCitingOpinions(7, deps, { history: false });
+    expect(deps.calls.map((c) => new URL(c.url).searchParams.get("order_by"))).toEqual([null, "dateFiled desc", "citeCount desc"]);
+    const q = new URL(deps.calls[1]!.url).searchParams.get("q")!;
+    expect(q).toMatch(/^cites:\(70 OR 71\) AND \(overruled OR /);
+    expect(q).toContain('"called into doubt"');
+    expect(res).toMatchObject({ ok: true, value: { found: 40, cap: MAX_CITING_OPINIONS } });
+    if (!res.ok) return;
+    expect(res.value.opinions.map((o) => o.caseName)).toEqual(["Newest", "Famous", "Newer", "Known"]);
+    expect(res.value.opinions[0]).toMatchObject({ citation: "1 U.S. 1", snippet: "Newest overruled it", from: "citing" });
+  });
+
+  it("puts the appeal first when history is asked, oldest first", async () => {
+    const deps = makeDeps(route);
+    const res = await findCitingOpinions(7, deps, { history: true });
+    const last = new URL(deps.calls.at(-1)!.url);
+    expect(last.searchParams.get("order_by")).toBe("dateFiled asc");
+    expect(last.searchParams.get("q")).toMatch(/AND \(reversed OR vacated/);
+    expect(res.ok && res.value.opinions[0]).toMatchObject({ caseName: "Appeal", from: "history" });
+  });
+
+  it("never returns more than the cap", async () => {
+    const many = Array.from({ length: 20 }, (_, i) => result(100 + i, `C${i}`, "2000-01-01"));
+    const deps = makeDeps((call) =>
+      call.url.startsWith(`${API}/clusters/`) ? json({ id: 7, sub_opinions: [`${API}/opinions/70/`] }) : json(page(20, ...many)),
+    );
+    const res = await findCitingOpinions(7, deps, { history: true });
+    expect(res.ok && res.value.opinions).toHaveLength(MAX_CITING_OPINIONS);
+  });
+
+  it("a throttled search fails the read with its retry time; cached searches are not asked again", async () => {
+    let throttle = true;
+    const deps = makeDeps((call) => {
+      if (throttle && new URL(call.url).searchParams.get("order_by") === "citeCount desc") {
+        return json({ wait_until: "2026-12-04T12:01:00Z" }, 429);
+      }
+      return route(call);
+    });
+    expect(await findCitingOpinions(7, deps, { history: false })).toMatchObject({ ok: false, reason: "rate_limited", retryAt: "2026-12-04T12:01:00.000Z" });
+    throttle = false;
+    const before = deps.calls.length;
+    expect((await findCitingOpinions(7, deps, { history: false })).ok).toBe(true);
+    expect(deps.calls.length - before).toBe(1);
   });
 });
 

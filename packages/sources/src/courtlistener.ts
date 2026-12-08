@@ -98,11 +98,83 @@ function auth(deps: SourceDeps): Auth {
 }
 
 /**
- * Where a 429 is remembered: CourtListener throttles citation lookup and the rest of the API separately.
- * The value is the ISO time requests may start again.
+ * Which requests share a remembered 429. CourtListener throttles citation lookup and the rest of the API
+ * separately; the treatment check's requests are kept apart again, so its 429 never blocks the existence,
+ * court and quote checks.
  */
-const blockKey = (url: string) =>
-  url === LOOKUP_URL ? "cl:blocked-until:citation-lookup" : "cl:blocked-until:api";
+export type ClRequestGroup = "api" | "treatment";
+
+/** The default hourly share of CourtListener requests for the treatment check (SPECTOR_TREATMENT_HOURLY_REQUESTS). */
+export const DEFAULT_TREATMENT_HOURLY_REQUESTS = 20;
+/** CourtListener's free tier allows 5 requests a minute; treatment takes at most 2 of them by default. */
+export const DEFAULT_TREATMENT_MINUTE_REQUESTS = 2;
+
+/** Where a 429 is remembered. The value is the ISO time requests may start again. */
+const blockKey = (url: string, group: ClRequestGroup) =>
+  url === LOOKUP_URL
+    ? "cl:blocked-until:citation-lookup"
+    : group === "treatment"
+      ? "cl:blocked-until:treatment"
+      : "cl:blocked-until:api";
+
+/**
+ * Counts one treatment request against `deps.treatmentMinuteRequests` for the current clock minute and
+ * `deps.treatmentHourlyRequests` for the current clock hour; no request is made over either. Over the
+ * minute's share: `rate_limited` until the next minute, which the check waits out (pacing). Over the hour's:
+ * `rate_limited` marked `budget`, final for the run.
+ */
+async function takeTreatmentShare(
+  deps: SourceDeps,
+  now: number,
+): Promise<SourceResult<never> | null> {
+  const minute = deps.treatmentMinuteRequests;
+  if (minute !== undefined) {
+    const at = new Date(now).toISOString().slice(0, 16);
+    const key = `cl:treatment-requests:${at}`;
+    if ((await countOf(deps, key)) >= minute) {
+      return {
+        ok: false,
+        reason: "rate_limited",
+        detail: "the treatment check's share of CourtListener requests for this minute is used up",
+        retryAt: new Date(new Date(`${at}:00.000Z`).getTime() + 60 * 1000).toISOString(),
+      };
+    }
+  }
+  const share = deps.treatmentHourlyRequests;
+  const hour = new Date(now).toISOString().slice(0, 13);
+  const hourKey = `cl:treatment-requests:${hour}`;
+  if (share !== undefined && (await countOf(deps, hourKey)) >= share) {
+    const next = new Date(`${hour}:00:00.000Z`).getTime() + 60 * 60 * 1000;
+    return {
+      ok: false,
+      reason: "rate_limited",
+      detail: "the treatment check's hourly share of CourtListener requests is used up",
+      retryAt: new Date(next).toISOString(),
+      budget: true,
+    };
+  }
+  if (minute !== undefined)
+    await bump(deps, `cl:treatment-requests:${new Date(now).toISOString().slice(0, 16)}`, 60);
+  if (share !== undefined) await bump(deps, hourKey, 60 * 60);
+  return null;
+}
+
+async function countOf(deps: SourceDeps, key: string): Promise<number> {
+  return (
+    Number(
+      await Promise.resolve()
+        .then(() => deps.cache.get<number>(key))
+        .catch(() => 0),
+    ) || 0
+  );
+}
+
+async function bump(deps: SourceDeps, key: string, ttlSeconds: number): Promise<void> {
+  const used = await countOf(deps, key);
+  await Promise.resolve()
+    .then(() => deps.cache.set(key, used + 1, ttlSeconds))
+    .catch(() => undefined);
+}
 
 /**
  * A CourtListener request. With `deps.rememberRateLimits`, a 429 is remembered (until its retry time, at most an hour) so the next request
@@ -113,18 +185,27 @@ async function clJson(
   deps: SourceDeps,
   headers: Record<string, string>,
   init?: RequestInit,
+  group: ClRequestGroup = "api",
 ): Promise<SourceResult<unknown>> {
   const remember = deps.rememberRateLimits === true;
-  const key = blockKey(url);
+  const key = blockKey(url, group);
   const now = (deps.now ?? (() => new Date()))().getTime();
   // The value is the block's end, compared with deps.now; the cache's own TTL only cleans it up.
   const blockedUntil = !remember
     ? undefined
     : await Promise.resolve()
-    .then(() => deps.cache.get<string>(key))
-    .catch(() => undefined);
+        .then(() => deps.cache.get<string>(key))
+        .catch(() => undefined);
   if (typeof blockedUntil === "string" && Date.parse(blockedUntil) > now) {
-    return fail("rate_limited", "CourtListener asked to wait; not asked again before then", blockedUntil);
+    return fail(
+      "rate_limited",
+      "CourtListener asked to wait; not asked again before then",
+      blockedUntil,
+    );
+  }
+  if (group === "treatment") {
+    const over = await takeTreatmentShare(deps, now);
+    if (over) return over;
   }
   const res = await fetchJson(
     url,
@@ -136,7 +217,9 @@ async function clJson(
     const until = Math.min(Date.parse(res.retryAt), now + MAX_BLOCK_MS);
     if (until > now) {
       await Promise.resolve()
-        .then(() => deps.cache.set(key, new Date(until).toISOString(), Math.ceil((until - now) / 1000)))
+        .then(() =>
+          deps.cache.set(key, new Date(until).toISOString(), Math.ceil((until - now) / 1000)),
+        )
         .catch(() => undefined);
     }
   }
@@ -271,13 +354,18 @@ export async function resolveClusterCourt(
   if (!a.ok) return a.failure;
 
   const docketId = cluster.docketId;
-  const courtId = await cached(deps, `cl:docket-court:${docketId}`, CLUSTER_TTL_SECONDS, async () => {
-    const res = await clJson(`${API}/dockets/${docketId}/?fields=id,court_id`, deps, a.headers);
-    if (!res.ok) return res;
-    const parsed = z.object({ court_id: z.string().min(1) }).safeParse(res.value);
-    if (!parsed.success) return unexpected("docket");
-    return ok(parsed.data.court_id);
-  });
+  const courtId = await cached(
+    deps,
+    `cl:docket-court:${docketId}`,
+    CLUSTER_TTL_SECONDS,
+    async () => {
+      const res = await clJson(`${API}/dockets/${docketId}/?fields=id,court_id`, deps, a.headers);
+      if (!res.ok) return res;
+      const parsed = z.object({ court_id: z.string().min(1) }).safeParse(res.value);
+      if (!parsed.success) return unexpected("docket");
+      return ok(parsed.data.court_id);
+    },
+  );
   if (!courtId.ok) return courtId;
   return ok({ ...cluster, courtId: courtId.value });
 }
@@ -296,7 +384,7 @@ const searchResult = z.object({
   opinions: z.array(z.object({ snippet: z.string().nullish() })).default([]),
 });
 
-const searchPage = z.object({ results: z.array(searchResult) });
+const searchPage = z.object({ count: z.number().nullish(), results: z.array(searchResult) });
 
 const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -374,11 +462,12 @@ function clHtmlToText(html: string): string {
 export async function getClOpinionText(
   clusterId: number,
   deps: SourceDeps,
+  opts: { group?: ClRequestGroup } = {},
 ): Promise<SourceResult<OpinionText>> {
   const a = auth(deps);
   if (!a.ok) return a.failure;
   return cached(deps, `cl:opinion:${clusterId}`, OPINION_TTL_SECONDS, () =>
-    loadClOpinionText(clusterId, deps, a.headers),
+    loadClOpinionText(clusterId, deps, a.headers, opts.group ?? "api"),
   );
 }
 
@@ -386,11 +475,12 @@ async function loadClOpinionText(
   clusterId: number,
   deps: SourceDeps,
   headers: Record<string, string>,
+  group: ClRequestGroup,
 ): Promise<SourceResult<OpinionText>> {
   const url =
     `${API}/opinions/?cluster=${clusterId}` +
     "&fields=id,html_with_citations,html,plain_text,absolute_url";
-  const res = await clJson(url, deps, headers);
+  const res = await clJson(url, deps, headers, undefined, group);
   if (!res.ok) return res;
   const parsed = opinionsPage.safeParse(res.value);
   if (!parsed.success) return unexpected("opinions response");
@@ -431,9 +521,16 @@ async function opinionIds(
   clusterId: number,
   deps: SourceDeps,
   headers: Record<string, string>,
+  group: ClRequestGroup = "api",
 ): Promise<SourceResult<number[]>> {
   return cached(deps, `cl:cluster-opinions:${clusterId}`, CLUSTER_TTL_SECONDS, async () => {
-    const res = await clJson(`${API}/clusters/${clusterId}/?fields=id,sub_opinions`, deps, headers);
+    const res = await clJson(
+      `${API}/clusters/${clusterId}/?fields=id,sub_opinions`,
+      deps,
+      headers,
+      undefined,
+      group,
+    );
     if (!res.ok) return res;
     const parsed = z.object({ sub_opinions: z.array(z.string()) }).safeParse(res.value);
     if (!parsed.success) return unexpected("cluster");
@@ -505,4 +602,144 @@ async function loadNegativeTreatment(
       url: `${CL_ORIGIN}${r.absolute_url ?? `/opinion/${r.cluster_id}/`}`,
     })),
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Citing opinions and subsequent history (the treatment check's reading list)
+
+/** Words a later opinion uses when it treats a case negatively or with caution. */
+const CITING_TERMS =
+  "(overruled OR overrule OR abrogated OR reversed OR vacated OR disapproved OR superseded OR repudiated OR " +
+  '"no longer good law" OR "called into doubt" OR "called into question" OR questioned OR criticized OR ' +
+  '"limited to its facts" OR "decline to follow" OR undermined)';
+/** Words of an appeal's disposition: the case's own subsequent history. */
+const HISTORY_TERMS = '(reversed OR vacated OR "reverse the judgment" OR "vacate the judgment")';
+
+/** Later opinions read per case, at most: one CourtListener search must never fan out into hundreds of reads. */
+export const MAX_CITING_OPINIONS = 6;
+/** Of those, at most this many come from the subsequent-history search (the appeal). */
+export const MAX_HISTORY_OPINIONS = 2;
+
+export interface CitingOpinion {
+  clusterId: number;
+  caseName: string;
+  /** Its first citation ("539 U.S. 558"), or "" when CourtListener lists none. */
+  citation: string;
+  dateFiled: string;
+  courtId: string;
+  url: string;
+  /** CourtListener's search excerpt, without its highlight marks: what is read when the text can't be. */
+  snippet: string;
+  /** `history`: found by the reversed-or-vacated search (an appeal); `citing`: any later citing opinion. */
+  from: "citing" | "history";
+}
+
+export interface CitingOpinions {
+  /** At most MAX_CITING_OPINIONS: history first, then most recent and most cited, alternately. */
+  opinions: CitingOpinion[];
+  /** How many later opinions CourtListener found that cite the case with those words. */
+  found: number;
+  /** The cap that applied. */
+  cap: number;
+}
+
+function toCiting(r: z.infer<typeof searchResult>, from: CitingOpinion["from"]): CitingOpinion {
+  return {
+    clusterId: r.cluster_id,
+    caseName: r.caseName ?? "",
+    citation: r.citation[0] ?? "",
+    dateFiled: r.dateFiled ?? "",
+    courtId: r.court_id ?? "",
+    url: `${CL_ORIGIN}${r.absolute_url ?? `/opinion/${r.cluster_id}/`}`,
+    snippet: plainSnippet(r.opinions.find((o) => o.snippet)?.snippet ?? ""),
+    from,
+  };
+}
+
+async function citingSearch(
+  params: Record<string, string>,
+  deps: SourceDeps,
+  headers: Record<string, string>,
+): Promise<SourceResult<{ count: number; results: z.infer<typeof searchResult>[] }>> {
+  const url = searchUrl(params);
+  return cached(deps, `cl:citing:${url}`, TREATMENT_TTL_SECONDS, async () => {
+    const res = await clJson(url, deps, headers, undefined, "treatment");
+    if (!res.ok) return res;
+    const parsed = searchPage.safeParse(res.value);
+    if (!parsed.success) return unexpected("search response");
+    return ok({
+      count: parsed.data.count ?? parsed.data.results.length,
+      results: parsed.data.results,
+    });
+  });
+}
+
+/**
+ * The later opinions the treatment check reads for one case: those that cite it (by its opinion ids, see
+ * `findNegativeTreatment`) and use negative-treatment words, asked twice, most recent first and most cited
+ * first; and, with `history`, those that cite it with an appeal's words, oldest first. At most
+ * MAX_CITING_OPINIONS are returned, the case itself never; `found` is how many CourtListener reported.
+ *
+ * Three or four requests, each cached a day (the cluster's opinion ids for 30). Any failure fails the whole
+ * read, a rate limit with its retry time, so the caller can wait and ask again.
+ */
+export async function findCitingOpinions(
+  clusterId: number,
+  deps: SourceDeps,
+  opts: { history: boolean },
+): Promise<SourceResult<CitingOpinions>> {
+  const a = auth(deps);
+  if (!a.ok) return a.failure;
+  const ids = await opinionIds(clusterId, deps, a.headers, "treatment");
+  if (!ids.ok) return ids;
+  const cites = `cites:(${ids.value.join(" OR ")})`;
+  const q = `${cites} AND ${CITING_TERMS}`;
+
+  const recent = await citingSearch(
+    { type: "o", q, highlight: "on", order_by: "dateFiled desc" },
+    deps,
+    a.headers,
+  );
+  if (!recent.ok) return recent;
+  const cited = await citingSearch(
+    { type: "o", q, highlight: "on", order_by: "citeCount desc" },
+    deps,
+    a.headers,
+  );
+  if (!cited.ok) return cited;
+  let history: z.infer<typeof searchResult>[] = [];
+  let historyCount = 0;
+  if (opts.history) {
+    // Oldest first: every citing opinion is later than the case, so the first ones are where an appeal is.
+    const res = await citingSearch(
+      { type: "o", q: `${cites} AND ${HISTORY_TERMS}`, highlight: "on", order_by: "dateFiled asc" },
+      deps,
+      a.headers,
+    );
+    if (!res.ok) return res;
+    history = res.value.results;
+    historyCount = res.value.count;
+  }
+
+  const picked: CitingOpinion[] = [];
+  const seen = new Set<number>([clusterId]);
+  const take = (r: z.infer<typeof searchResult>, from: CitingOpinion["from"]) => {
+    if (picked.length >= MAX_CITING_OPINIONS || seen.has(r.cluster_id)) return;
+    seen.add(r.cluster_id);
+    picked.push(toCiting(r, from));
+  };
+  for (const r of history.slice(0, MAX_HISTORY_OPINIONS)) take(r, "history");
+  const longest = Math.max(recent.value.results.length, cited.value.results.length);
+  for (let i = 0; i < longest; i++) {
+    const r1 = recent.value.results[i];
+    const r2 = cited.value.results[i];
+    if (r1) take(r1, "citing");
+    if (r2) take(r2, "citing");
+  }
+  return ok({
+    opinions: picked,
+    // The two citing searches ask the same question in two orders; history is a different question.
+    found: Math.max(recent.value.count, cited.value.count) + historyCount,
+    cap: MAX_CITING_OPINIONS,
+  });
 }

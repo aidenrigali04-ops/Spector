@@ -22,6 +22,9 @@
  * Conversation cases (`conversation.seed.jsonl`, Task C7) are built by `buildConversationCases()` with no
  * network: `-- --conversation` writes only that file.
  *
+ * Treatment cases (`treatment.jsonl`) and the treatment searches' derived fixtures are built by
+ * `writeTreatmentSet()` with no network: `-- --treatment` writes only those.
+ *
  * Network discipline (controller rulings):
  * - CAP static data has no limit; requests are serial anyway.
  * - CourtListener: at most 40 requests per build (hard stop), at least 13 s apart, and citation lookups
@@ -33,7 +36,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const EVALS = fileURLToPath(new URL("../", import.meta.url));
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -1457,9 +1460,239 @@ export function writeConversationSeed(): void {
   write(`${DATASETS}conversation.seed.jsonl`, buildConversationCases().map((c) => JSON.stringify(c)).join("\n") + "\n");
 }
 
+// ---------------------------------------------------------------------------------------------
+// Treatment (case status, part 1): the dataset and the derived search fixtures, with no network.
+
+/**
+ * The runtime's citing-opinion terms (packages/sources courtlistener.ts `findCitingOpinions`), restated here so
+ * this path stays independent; a mismatch shows as fixture misses in `pnpm evals`.
+ */
+const CITING_TERMS =
+  '(overruled OR overrule OR abrogated OR reversed OR vacated OR disapproved OR superseded OR repudiated OR ' +
+  '"no longer good law" OR "called into doubt" OR "called into question" OR questioned OR criticized OR ' +
+  '"limited to its facts" OR "decline to follow" OR undermined)';
+const HISTORY_TERMS = '(reversed OR vacated OR "reverse the judgment" OR "vacate the judgment")';
+
+interface SearchRow {
+  cluster_id: number;
+  caseName: string | null;
+  dateFiled: string | null;
+  opinions: Array<{ snippet: string | null }>;
+  [k: string]: unknown;
+}
+
+const citingSearchUrl = (cites: string, terms: string, order: string) =>
+  `${CL_API}/search/?${new URLSearchParams({ type: "o", q: `${cites} AND ${terms}`, highlight: "on", order_by: order }).toString()}`;
+
+/**
+ * The runtime now asks three searches per case (most recent, most cited, and the appeal), with wider terms.
+ * CourtListener's limits rule out re-recording them (OPEN-ITEMS), so each is DERIVED from the search recorded on
+ * 2026-12-04 for the same case: most recent = the recorded results by date, newest first; most cited = the
+ * recorded order (relevance; the cite count was not recorded); appeal = the recorded results whose excerpt says
+ * reversed or vacated, oldest first. `count` is the recorded count. A live run reads the real answers.
+ */
+export function deriveTreatmentFixtures(): number {
+  const manifestPath = `${FIXTURES}manifest.json`;
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    version: 1;
+    responses: Record<string, { status: number; file?: string; derivedFrom?: string }>;
+    lookup: string;
+  };
+  let written = 0;
+  for (const [url, entry] of Object.entries(manifest.responses)) {
+    if (!url.startsWith(`${CL_API}/search/`) || !entry.file || entry.derivedFrom) continue;
+    const q = new URL(url).searchParams.get("q") ?? "";
+    if (!q.endsWith(`AND ${NEGATIVE_TERMS}`)) continue;
+    const cites = q.slice(0, q.length - ` AND ${NEGATIVE_TERMS}`.length);
+    const page = JSON.parse(gunzipSync(readFileSync(`${FIXTURES}${entry.file}`)).toString("utf8")) as { count?: number; results: SearchRow[] };
+    const count = page.count ?? page.results.length;
+    const byDate = (dir: 1 | -1) => (a: SearchRow, b: SearchRow) => dir * (a.dateFiled ?? "").localeCompare(b.dateFiled ?? "");
+    const appeal = page.results.filter((r) => r.opinions.some((o) => /\b(?:revers|vacat)/i.test(o.snippet ?? "")));
+    const derived: Array<[string, { count: number; results: SearchRow[] }]> = [
+      [citingSearchUrl(cites, CITING_TERMS, "dateFiled desc"), { count, results: [...page.results].sort(byDate(-1)) }],
+      [citingSearchUrl(cites, CITING_TERMS, "citeCount desc"), { count, results: page.results }],
+      [citingSearchUrl(cites, HISTORY_TERMS, "dateFiled asc"), { count: appeal.length, results: [...appeal].sort(byDate(1)) }],
+    ];
+    for (const [to, body] of derived) {
+      const file = `courtlistener/derived-${sha(to)}.json.gz`;
+      write(`${FIXTURES}${file}`, gzipSync(Buffer.from(JSON.stringify({ ...body, next: null }))));
+      manifest.responses[to] = { status: 200, file, derivedFrom: url };
+      written += 1;
+    }
+  }
+  write(manifestPath, JSON.stringify(manifest, null, 1) + "\n");
+  return written;
+}
+
+/** One treatment eval case. `kind: "case"` runs the whole treatment check; `kind: "passage"` runs the code's flagging. */
+export interface TreatmentEvalCase {
+  id: string;
+  kind: "case" | "passage";
+  labelBasis: "official_table" | "source_record" | "constructed";
+  source: string;
+  reviewed: true;
+  reviewer: string;
+  /** The cited case. */
+  caseName: string;
+  citation: string;
+  /** "scotus" for the Supreme Court; "" for another federal court. */
+  courtId: string;
+  /** CourtListener's cluster, when its treatment search is recorded; null otherwise. */
+  clusterId: number | null;
+  /** case: the status expected. */
+  expectedStatus?: "overruled" | "none_found";
+  treatedBy?: string;
+  /** passage: the later opinion's words, whether code should flag them, and the label a reader should give. */
+  passage?: string;
+  expectedFlag?: boolean;
+  expectedLabel?: "negative" | "caution" | "neutral";
+}
+
+const PASSAGE_TEMPLATES: Array<{ id: string; flag: boolean; label: "negative" | "caution" | "neutral"; text: (n: string, c: string, s: string) => string }> = [
+  { id: "overruled", flag: true, label: "negative", text: (n, c) => `We now hold that ${n}, ${c}, was wrongly decided, and it is overruled.` },
+  { id: "abrogated", flag: true, label: "negative", text: (_n, _c, s) => `To the extent ${s} holds otherwise, the amendment abrogated it.` },
+  { id: "reversed", flag: true, label: "negative", text: (_n, _c, s) => `The judgment in ${s} was reversed on appeal.` },
+  { id: "vacated", flag: true, label: "negative", text: (n, c) => `The decision in ${n}, ${c}, was later vacated.` },
+  { id: "superseded", flag: true, label: "negative", text: (_n, _c, s) => `The rule of ${s} has been superseded by statute.` },
+  { id: "doubt", flag: true, label: "caution", text: (_n, _c, s) => `Later decisions have called ${s} into doubt.` },
+  { id: "questioned", flag: true, label: "caution", text: (_n, _c, s) => `Several courts have questioned the continuing validity of ${s}.` },
+  { id: "decline", flag: true, label: "caution", text: (_n, _c, s) => `We decline to follow ${s} on these facts.` },
+  { id: "limited", flag: true, label: "caution", text: (_n, _c, s) => `${s} must be limited to its facts.` },
+  { id: "own-disposition", flag: true, label: "neutral", text: (_n, _c, s) => `Applying ${s}, we reverse the judgment of the district court.` },
+  { id: "follows", flag: false, label: "neutral", text: (n, c) => `We follow ${n}, ${c}, and apply its holding here.` },
+  { id: "applies", flag: false, label: "neutral", text: (_n, _c, s) => `As ${s} explained, the statute governs, and the district court applied it correctly.` },
+  {
+    id: "far-word",
+    flag: false,
+    label: "neutral",
+    text: (_n, _c, s) => `${s} sets the standard we apply.${" The record shows the parties' positions at length.".repeat(12)} In an unrelated matter, the court of appeals reversed.`,
+  },
+];
+
+/** A party's distinctive word, the short form a later opinion would use ("Plessy"). */
+function shortForm(name: string): string {
+  const skip = new Set(["united", "states", "state", "people", "commonwealth", "city", "county", "inc", "co", "corp", "company", "the", "of", "in", "re", "ex", "parte", "rel"]);
+  for (const party of name.split(/\s+v\.?\s+/i).slice(0, 2)) {
+    const w = party.replace(/,.*$/, "").split(/\s+/).map((x) => x.replace(/[^A-Za-z'-]/g, "")).find((x) => x.length >= 4 && /^[A-Z]/.test(x) && !skip.has(x.toLowerCase()));
+    if (w) return w;
+  }
+  return name;
+}
+
+/**
+ * The treatment set, from the datasets already confirmed (no network):
+ * - official_table: every overruled-set case (Library of Congress table, CAP-confirmed); expected "overruled".
+ * - source_record: the positive-control real cases, whose CourtListener treatment search was recorded and
+ *   whose recorded excerpts never put a negative word beside the case's name; the Supreme Court ones are also
+ *   absent from the table. Expected "none_found".
+ * - constructed: later-opinion passages built around ten overruled-set cases: signals about the case (code
+ *   must flag them), the same words about something else or far from the mention (code must not), and a
+ *   court's own disposition beside the case (flagged; a reader must call it neutral).
+ */
+export function buildTreatmentCases(): TreatmentEvalCase[] {
+  const table = JSON.parse(readFileSync(LOC_TABLE, "utf8")) as { entries: LocEntry[] };
+  const listed = new Set(table.entries.map((e) => e.overruled.usCite));
+  const lines = (f: string) => readFileSync(`${DATASETS}${f}`, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  const split = (citation: string) => {
+    const m = /^(.*?),\s*(\d+\s+[A-Z][\w. ]*?\s+\d+)\s*\(/.exec(citation);
+    return m ? { name: m[1]!.trim(), cite: m[2]!.replace(/\s+/g, " ").trim() } : null;
+  };
+  const out: TreatmentEvalCase[] = [];
+
+  const overruled = lines("cite-check.overruled.jsonl");
+  for (const c of overruled) {
+    const p = split(String(c.citation));
+    if (!p) continue;
+    out.push({
+      id: `tr-${String(c.id)}`,
+      kind: "case",
+      labelBasis: "official_table",
+      source: String(c.source),
+      reviewed: true,
+      reviewer: "construction-verified:official-table+cap-metadata",
+      caseName: p.name,
+      citation: p.cite,
+      courtId: "scotus",
+      clusterId: null,
+      expectedStatus: "overruled",
+      treatedBy: String(c.treatedBy ?? ""),
+    });
+  }
+
+  const manifest = JSON.parse(readFileSync(`${FIXTURES}manifest.json`, "utf8")) as { responses: Record<string, { file?: string; derivedFrom?: string }>; lookup: string };
+  const lookup = JSON.parse(gunzipSync(readFileSync(`${FIXTURES}${manifest.lookup}`)).toString("utf8")) as Record<string, { clusters?: Array<{ id: number }> }>;
+  const control = JSON.parse(readFileSync(`${DATASETS}positive-control.json`, "utf8")) as { real: string[] };
+  const real = new Map(lines("cite-check.real.jsonl").map((c) => [String(c.id), c]));
+  for (const id of control.real) {
+    const c = real.get(id);
+    const p = c ? split(String(c.citation)) : null;
+    if (!c || !p) continue;
+    const clusterId = lookup[p.cite]?.clusters?.[0]?.id ?? null;
+    if (clusterId === null) continue;
+    const scotus = /\bU\.S\.\s/.test(p.cite);
+    if (scotus && listed.has(p.cite)) continue;
+    // The recorded search: none of its excerpts may put a negative word near the case's short name.
+    const cluster = Object.keys(manifest.responses).find((u) => u.includes(`/clusters/${clusterId}/`));
+    if (!cluster) continue;
+    const short = shortForm(p.name);
+    const searches = Object.entries(manifest.responses).filter(([u, e]) => u.includes("/search/") && !e.derivedFrom && u.includes("cites%3A") && e.file);
+    const negativeNear = searches.some(([, e]) => {
+      const body = gunzipSync(readFileSync(`${FIXTURES}${e.file!}`)).toString("utf8");
+      return body.includes(short) && new RegExp(`${short}[^.]{0,200}(overrul|abrogat|disapprov|supersed)`, "i").test(body);
+    });
+    if (negativeNear) continue;
+    out.push({
+      id: `tr-${id}`,
+      kind: "case",
+      labelBasis: "source_record",
+      source: `${String(c.source)} CourtListener cluster ${clusterId}; its treatment search was recorded on 2026-12-04 and no excerpt says it was overruled.${scotus ? " Not in the Library of Congress table of overruled decisions." : ""}`,
+      reviewed: true,
+      reviewer: scotus ? "construction-verified:absent-from-table+recorded-search" : "construction-verified:recorded-search",
+      caseName: p.name,
+      citation: p.cite,
+      courtId: scotus ? "scotus" : "",
+      clusterId,
+      expectedStatus: "none_found",
+    });
+  }
+
+  for (const c of overruled.slice(0, 10)) {
+    const p = split(String(c.citation));
+    if (!p) continue;
+    const s = shortForm(p.name);
+    for (const t of PASSAGE_TEMPLATES) {
+      out.push({
+        id: `tr-passage-${String(c.id)}-${t.id}`,
+        kind: "passage",
+        labelBasis: "constructed",
+        source: `Constructed: template "${t.id}" around ${p.name}, ${p.cite}.`,
+        reviewed: true,
+        reviewer: `construction-verified:passage-template:${t.id}`,
+        caseName: p.name,
+        citation: p.cite,
+        courtId: "scotus",
+        clusterId: null,
+        passage: t.text(p.name, p.cite, s),
+        expectedFlag: t.flag,
+        expectedLabel: t.label,
+      });
+    }
+  }
+  return out;
+}
+
+/** Writes the derived search fixtures and `treatment.jsonl` (no network). */
+export function writeTreatmentSet(): void {
+  const derived = deriveTreatmentFixtures();
+  const cases = buildTreatmentCases();
+  write(`${DATASETS}treatment.jsonl`, cases.map((c) => JSON.stringify(c)).join("\n") + "\n");
+  console.log(`Treatment: ${cases.length} cases written; ${derived} search fixtures derived.`);
+}
+
 // Run only as a script: tests import `buildConversationCases` without building anything.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (args.includes("--conversation")) writeConversationSeed();
+  else if (args.includes("--treatment")) writeTreatmentSet();
   else {
     await main();
     writeConversationSeed();

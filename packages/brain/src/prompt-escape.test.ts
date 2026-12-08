@@ -47,7 +47,7 @@ function expectNoForgedTags(build: (value: string) => string, tags: readonly str
 }
 
 const SUPPORT_TAGS = ["opinion", "proposition", "citation"];
-const TREATMENT_TAGS = ["cited_case", "snippet"];
+const TREATMENT_TAGS = ["cited_case", "passage"];
 const SUMMARY_TAGS = [...WRAPPED_TAGS, "transcript"];
 
 describe("no wrapped value can open or close its wrapper's tag", () => {
@@ -58,9 +58,9 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
     );
   });
 
-  it("the treatment classifier: the cited case and the snippet", () => {
+  it("the treatment reader: the cited case and the passage", () => {
     expectNoForgedTags(
-      (v) => treatmentUserTurn({ citedCaseName: v, citedCite: "", citingCaseName: "A v. B", dateFiled: "2020-01-01", snippet: v }),
+      (v) => treatmentUserTurn({ citedCaseName: v, citedCite: "", citingCaseName: "A v. B", dateFiled: "2020-01-01", passage: v }),
       TREATMENT_TAGS,
     );
   });

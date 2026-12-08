@@ -21,6 +21,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
+import { answerTreatmentQuestion, treatmentQuestion } from "./treatment-question";
 
 export interface TurnInput {
   text: string;
@@ -54,7 +55,10 @@ const outOfScopeAnswer = (): Answer => ({
  * Yields what `start` pushes as it arrives, then returns what it resolved to, or rethrows what it threw.
  * Stops (without an error, returning undefined) as soon as `signal` is aborted.
  */
-async function* pushed<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: AbortSignal): AsyncGenerator<T, R | undefined> {
+async function* pushed<T, R>(
+  start: (push: (item: T) => void) => Promise<R>,
+  signal: AbortSignal,
+): AsyncGenerator<T, R | undefined> {
   const queue: T[] = [];
   let wake: (() => void) | null = null;
   let outcome: { value: R } | { error: unknown } | null = null;
@@ -92,7 +96,12 @@ async function* pushed<T, R>(start: (push: (item: T) => void) => Promise<R>, sig
 }
 
 /** The events `checkAnswer` emits as they arrive (see `pushed`); `checkAnswer` stops checking once `signal` is aborted. */
-function streamChecks(answer: Answer, ctx: ConversationContext, deps: CiteCheckDeps, signal: AbortSignal): AsyncGenerator<CheckEvent, unknown> {
+function streamChecks(
+  answer: Answer,
+  ctx: ConversationContext,
+  deps: CiteCheckDeps,
+  signal: AbortSignal,
+): AsyncGenerator<CheckEvent, unknown> {
   return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal), signal);
 }
 
@@ -117,7 +126,15 @@ type TextDelta = Extract<ChatEvent, { type: "text_delta" }>;
  * `answer` (labelled general in code, whatever the model wrote), one `mention` per citation with its status,
  * and `final`. No facts are proposed after it.
  */
-async function* generalTurn(text: string, ctx: ConversationContext, mode: RunMode, messageId: string, model: ConversationModel, check: CiteCheckDeps, signal: AbortSignal): AsyncGenerator<ChatEvent> {
+async function* generalTurn(
+  text: string,
+  ctx: ConversationContext,
+  mode: RunMode,
+  messageId: string,
+  model: ConversationModel,
+  check: CiteCheckDeps,
+  signal: AbortSignal,
+): AsyncGenerator<ChatEvent> {
   const generateText = model.generateText?.bind(model);
   if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
   const self = profileForMode(mode);
@@ -155,7 +172,10 @@ async function* generalTurn(text: string, ctx: ConversationContext, mode: RunMod
     quotes: held.quotes,
   };
   yield { type: "answer", messageId, answer };
-  yield* pushed<CheckEvent, void>((emit) => checkGeneralText(held.text, found, check, emit, signal), signal);
+  yield* pushed<CheckEvent, void>(
+    (emit) => checkGeneralText(held.text, found, check, emit, signal),
+    signal,
+  );
   if (signal.aborted) return;
   yield { type: "final", messageId };
 }
@@ -166,22 +186,34 @@ function withSignal(model: ConversationModel, signal: AbortSignal): Conversation
   const generateText = model.generateText?.bind(model);
   return {
     generate: (req) => model.generate({ ...req, signal: join(req.signal) }),
-    ...(generateText ? { generateText: (req) => generateText({ ...req, signal: join(req.signal) }) } : {}),
+    ...(generateText
+      ? { generateText: (req) => generateText({ ...req, signal: join(req.signal) }) }
+      : {}),
   };
 }
 
-const sameFact = (label: string, value: string) => `${label.trim().toLowerCase()}\u0000${value.trim().toLowerCase()}`;
+const sameFact = (label: string, value: string) =>
+  `${label.trim().toLowerCase()}\u0000${value.trim().toLowerCase()}`;
 
 /** The fact finder's proposals, less any the fact sheet already has (the same label and value, any case). */
-async function newFacts(text: string, ctx: ConversationContext, model: StructuredModel): Promise<FactProposal[]> {
+async function newFacts(
+  text: string,
+  ctx: ConversationContext,
+  model: StructuredModel,
+): Promise<FactProposal[]> {
   const known = new Set(ctx.facts.map((f) => sameFact(f.label, f.value)));
-  return (await proposeFacts(text, ctx.documents, model)).filter((p) => !known.has(sameFact(p.label, p.value)));
+  return (await proposeFacts(text, ctx.documents, model)).filter(
+    (p) => !known.has(sameFact(p.label, p.value)),
+  );
 }
 
 /**
  * One conversation turn, as the events the browser receives.
  *
  * - `/cite-check` → `start_check` (no model call). `/remember` → `final` only (Task C6 stores the memory).
+ * - A question whether a named or cited case is still good law, overruled or reversed (`treatmentQuestion`) →
+ *   `routed` (a case-law question), the answer built in code from the treatment check, one `source` per later
+ *   authority as Verify finishes it, `final`. No router or composer call.
  * - Otherwise `routed`, then:
  *   - something missing → `clarify` with the fixed copy, `final`;
  *   - a cite-check request → `start_check`;
@@ -211,11 +243,37 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
 
+    // "Is Bowers v. Hardwick still good law?": the treatment lookup answers, in code, with no router call.
+    const asked = treatmentQuestion(text);
+    if (asked) {
+      yield { type: "routed", intent: "case_law_question" };
+      const check = {
+        ...deps.check,
+        stopped: () => signal.aborted || (deps.check.stopped?.() ?? false),
+      };
+      const reply = await answerTreatmentQuestion(asked, text, check);
+      if (signal.aborted) return;
+      if (reply.kind === "clarify") {
+        yield { type: "clarify", question: reply.question };
+        yield { type: "final", messageId };
+        return;
+      }
+      const answer = normalizeAnswer(reply.answer);
+      yield { type: "answer", messageId, answer };
+      yield* streamChecks(answer, ctx, deps.check, signal);
+      if (signal.aborted) return;
+      yield { type: "final", messageId };
+      return;
+    }
+
     const route = await routeMessage(text, ctx, model);
     yield { type: "routed", intent: route.intent };
 
     if (route.missing) {
-      yield { type: "clarify", question: route.missing === "jurisdiction" ? ASK_JURISDICTION_COPY : ASK_DOCUMENT_COPY };
+      yield {
+        type: "clarify",
+        question: route.missing === "jurisdiction" ? ASK_JURISDICTION_COPY : ASK_DOCUMENT_COPY,
+      };
       yield { type: "final", messageId };
       return;
     }

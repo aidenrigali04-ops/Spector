@@ -5,6 +5,7 @@ import {
   CHECK_BATCH_SIZE,
   citationWork,
   createRunMemo,
+  treatmentCaseCap,
   stageCheckBatch,
   stageFind,
   stageFinish,
@@ -44,7 +45,9 @@ export function treatmentWaitCapSeconds(
   if (!raw) return DEFAULT_TREATMENT_WAIT_CAP_SECONDS;
   const cap = Number(raw);
   if (!Number.isFinite(cap) || cap < 0) {
-    throw configError(`SPECTOR_TREATMENT_WAIT_CAP_SECONDS must be 0 or more seconds (got "${raw}").`);
+    throw configError(
+      `SPECTOR_TREATMENT_WAIT_CAP_SECONDS must be 0 or more seconds (got "${raw}").`,
+    );
   }
   return cap;
 }
@@ -56,13 +59,16 @@ export function treatmentWaitCapSeconds(
  * call it too. Returns the wait cap.
  */
 export function validateCiteCheckDeps(
-  deps: Pick<CiteCheckDeps, "maxCitations" | "treatmentWaitCapSeconds">,
+  deps: Pick<CiteCheckDeps, "maxCitations" | "treatmentWaitCapSeconds" | "treatmentMaxCases">,
   env: Record<string, string | undefined> = process.env,
 ): { treatmentWaitCapSeconds: number } {
   const max = deps.maxCitations;
   if (!Number.isInteger(max) || max < 1 || max > MAX_CITATIONS_PER_RUN) {
-    throw configError(`maxCitations must be a whole number from 1 to ${MAX_CITATIONS_PER_RUN} (got ${max}).`);
+    throw configError(
+      `maxCitations must be a whole number from 1 to ${MAX_CITATIONS_PER_RUN} (got ${max}).`,
+    );
   }
+  treatmentCaseCap(deps, env);
   return { treatmentWaitCapSeconds: treatmentWaitCapSeconds(deps, env) };
 }
 
@@ -123,7 +129,10 @@ export async function runCiteCheck(
     const lookups = await stage((e) => stageLookUp(e, input.text, found, deps));
 
     let pending: PendingTreatment[] = [];
-    for (const batch of chunks(citationWork(found, lookups, deps.maxCitations), CHECK_BATCH_SIZE)) {
+    for (const batch of chunks(
+      citationWork(found, lookups, deps.maxCitations, treatmentCaseCap(deps)),
+      CHECK_BATCH_SIZE,
+    )) {
       const { pendingTreatment } = await stage((e) => stageCheckBatch(e, batch, deps, memo));
       pending.push(...pendingTreatment);
     }
@@ -135,7 +144,9 @@ export async function runCiteCheck(
       const finalAttempt = retryAt >= deadline || retry >= MAX_TREATMENT_RETRIES;
       await sleep(Math.min(retryAt, deadline) - Date.now());
       const waiting = pending;
-      ({ pendingTreatment: pending } = await stage((e) => stageTreatment(e, waiting, deps, finalAttempt, memo)));
+      ({ pendingTreatment: pending } = await stage((e) =>
+        stageTreatment(e, waiting, deps, finalAttempt, memo),
+      ));
     }
 
     await stage((e) => stageFinish(e, startedAt));

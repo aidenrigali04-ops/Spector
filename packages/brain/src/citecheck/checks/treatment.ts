@@ -1,18 +1,41 @@
-import type { CheckResult } from "@spector/core";
-import { SpendRefusal } from "../../spend/errors";
+import { createHash } from "node:crypto";
 import {
-  findNegativeTreatment,
+  cautionLine,
+  COVERAGE_LIMIT,
+  excerptLimit,
+  findingLine,
+  noneFoundLine,
+  overruledByLine,
+  passageCapLimit,
+  readLimit,
+  tableLimit,
+  unconfirmedLine,
+  unreadLine,
+  type CheckResult,
+  type TreatmentFinding,
+  type TreatmentSource,
+  type TreatmentStatus,
+} from "@spector/core";
+import {
+  findCitingOpinions,
+  getClOpinionText,
   OVERRULED_CURRENT_THROUGH,
   overruledBy,
+  scanForTreatment,
+  shortNames,
+  type CitedCaseRefs,
+  type CitingOpinion,
+  type FlaggedPassage,
   type SourceDeps,
-  type TreatmentSnippet,
 } from "@spector/sources";
+import { SpendRefusal } from "../../spend/errors";
 import { scrubIdentityLeaks } from "../../identity";
 import { FIXED_ROLES } from "../../profiles";
 import { BrainError, RunStoppedError, type StructuredModel } from "../../providers/types";
 import {
   TREATMENT_MAX_TOKENS,
-  TreatmentLabel,
+  TREATMENT_PROMPT_VERSION,
+  TreatmentPassageLabel,
   treatmentSystemLayers,
   treatmentUserTurn,
 } from "../prompts/treatment";
@@ -27,21 +50,39 @@ const NOT_IN_INDEX_COPY = "This case isn't in CourtListener's citation index";
 /** Shown only once the caller has stopped waiting out a rate limit (its final attempt). */
 export const TREATMENT_RATE_LIMITED_COPY =
   "Treatment couldn't be checked: the case database asked us to slow down";
+/**
+ * Spector's own hourly share of CourtListener for treatment is used up. Final for this run: the existence and
+ * quote checks keep the rest of the allowance, and waiting up to an hour would hold the whole run.
+ */
+export const TREATMENT_SHARE_USED_COPY =
+  "Treatment wasn't checked: Spector's hourly allowance of CourtListener requests for this check is used up, so the existence and quote checks keep theirs. Check again in an hour";
 /** How long to wait when a rate limit names no retry time. */
 export const DEFAULT_TREATMENT_RETRY_SECONDS = 60;
 const NOT_AVAILABLE_COPY = "Treatment checks aren't available right now";
 const SEARCH_DOWN_COPY = "Treatment couldn't be checked: CourtListener isn't available right now";
-const REVIEW_FAILED_COPY = "The treatment review couldn't finish";
-const NO_LIST_CHECK_COPY = "Couldn't check this case against the list of overruled Supreme Court decisions";
+const NO_LIST_CHECK_COPY =
+  "Couldn't check this case against the list of overruled Supreme Court decisions";
 
-/** At most this many search snippets are read, in the order CourtListener returned them. */
-export const MAX_CLASSIFIED_SNIPPETS = 10;
+/** Flagged passages read by the model per case, at most: one call each, never one per citing opinion. */
+export const MAX_FLAGGED_PASSAGES = 8;
+/** Flagged passages taken from one later opinion, at most. */
+const MAX_PASSAGES_PER_OPINION = 2;
+/** Findings kept on the status, at most. */
+const MAX_FINDINGS = 5;
+/** How long a passage's label is kept: the passage and the prompt version are its key, so it can't go stale. */
+const LABEL_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const result = (
   outcome: CheckResult["outcome"],
   reason: string,
   extra: Partial<CheckResult> = {},
-): CheckResult => ({ kind: "treatment", outcome, performedBy: "treatment_graph", reason, ...extra });
+): CheckResult => ({
+  kind: "treatment",
+  outcome,
+  performedBy: "treatment_graph",
+  reason,
+  ...extra,
+});
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 const SUPREME_COURT_REPORTERS = new Set(["U.S.", "S. Ct.", "L. Ed.", "L. Ed. 2d"].map(squash));
@@ -66,7 +107,10 @@ const US_CITE = /^\s*(\d+)\s+U\.\s?S\.\s+(\d+)\s*$/;
  * Reports, and those the sources list. The table is keyed by U.S. Reports citation, and a brief may cite
  * the same decision in S. Ct. or L. Ed.
  */
-function usCites(rc: ResolvedCase, c: Pick<FoundCitation, "volume" | "reporter" | "page">): string[] {
+function usCites(
+  rc: ResolvedCase,
+  c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+): string[] {
   const own =
     c.reporter !== undefined && squash(c.reporter) === "us" && c.volume && c.page
       ? [`${c.volume} U.S. ${c.page}`]
@@ -78,28 +122,159 @@ function usCites(rc: ResolvedCase, c: Pick<FoundCitation, "volume" | "reporter" 
   return [...new Set(found)];
 }
 
+const MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+/** "2022-06-24" → "June 2022". */
+function monthYear(iso: string): string {
+  const m = /^(\d{4})-(\d{2})/.exec(iso);
+  return m ? `${MONTHS[Number(m[2]) - 1] ?? ""} ${m[1]}`.trim() : iso;
+}
+
+const yearOf = (date: string) => /^\d{4}/.exec(date)?.[0] ?? "";
+const norm = (s: string) =>
+  s.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Whether `quote` is in `text`, word for word (whitespace and curly quotes aside). An empty quote never is. */
+export function quoteIsIn(quote: string, text: string): boolean {
+  const q = norm(quote);
+  return q.length > 0 && norm(text).includes(q);
+}
+
+const ABBREVIATIONS = new Set([
+  "v",
+  "vs",
+  "co",
+  "corp",
+  "inc",
+  "ltd",
+  "no",
+  "nos",
+  "ct",
+  "ed",
+  "app",
+  "cir",
+  "supp",
+  "mr",
+  "ms",
+  "mrs",
+  "dr",
+  "jr",
+  "sr",
+  "st",
+  "art",
+  "sec",
+  "id",
+  "cf",
+  "e.g",
+  "i.e",
+  "u.s",
+  "n.y",
+  "cal",
+  "rev",
+  "stat",
+  "ann",
+  "dist",
+  "div",
+  "dept",
+]);
+
+/** Where sentences end in `text`: after . ! or ? and a space before a capital, but not after "v." or "U.S.". */
+function sentenceEnds(text: string): number[] {
+  const ends: number[] = [];
+  for (const m of text.matchAll(/[.!?]["')\]]*\s+(?=["'(]?[A-Z])/g)) {
+    const before = /(\S+)$/.exec(text.slice(0, m.index + 1))?.[1] ?? "";
+    const word = before
+      .replace(/^[("']+/, "")
+      .replace(/\.$/, "")
+      .toLowerCase();
+    if (word.length <= 1 || ABBREVIATIONS.has(word) || /\.[a-z]$/.test(word)) continue;
+    ends.push(m.index + m[0].length);
+  }
+  return ends;
+}
+
+/** The sentence of `passage` that carries a match of `re`, as written: the table path's passage, chosen in code. */
+function sentenceWith(passage: string, re: RegExp): string {
+  const at = re.exec(passage)?.index;
+  if (at === undefined) return "";
+  const ends = sentenceEnds(passage);
+  const start = ends.filter((e) => e <= at).at(-1) ?? 0;
+  const end = ends.find((e) => e > at) ?? passage.length;
+  return passage.slice(start, end).trim();
+}
+
+export type TreatmentDeps = {
+  sources: SourceDeps;
+  model: StructuredModel;
+  today: string;
+  /** Asked before each later opinion is read: once true, nothing new starts (`RunStoppedError`). */
+  stopped?: () => boolean | Promise<boolean>;
+};
+
 /**
- * Treatment: has later authority overruled or questioned this case.
+ * Treatment: has later authority overruled, reversed or questioned this case.
  *
- * - The Supreme Court is looked up in the Library of Congress table of overruled decisions. A hit warns
- *   and ends the check, with no search. A miss goes on to the CourtListener search, because the table is the
- *   2022 edition and misses later overrulings such as Chevron.
- * - A Supreme Court case with no U.S. Reports citation to look up can never pass: it warns on a negative
- *   search hit and is otherwise uncertain.
- * - Other federal cases are searched in CourtListener for later opinions with negative-treatment words. The
- *   hits are leads, not verdicts: each snippet (at most 10) is classified for whether it says THIS case was
- *   overruled, abrogated, superseded or called into doubt.
+ * - The Supreme Court is looked up in the Library of Congress table of overruled decisions. A hit is the
+ *   status; CourtListener is then read only for the overruling passage, chosen in code, with no model call.
+ *   A miss goes on to CourtListener, because the table runs only through 2022 and misses later overrulings.
+ * - Otherwise the later opinions that cite the case with negative words are read (`findCitingOpinions`: most
+ *   recent and most cited, and for a lower court its appeal), at most MAX_CITING_OPINIONS. Code flags the
+ *   passages around each mention of the case that carry a signal (`scanForTreatment`), at most
+ *   MAX_FLAGGED_PASSAGES. The model reads only those, one call each, and quotes the words it relied on; a
+ *   quote that isn't in the fetched text is dropped and its passage is unconfirmed.
  * - State cases, cases of unknown court and cases outside CourtListener's citation index are out of
- *   coverage. A failed lookup is never a pass. A rate limit always returns `retryAt` (the source's, else
- *   60 seconds from now) for the caller to wait on and retry; its out-of-coverage result is what the caller
- *   shows only if it gives up.
+ *   coverage. A failed lookup is never a pass. A rate limit returns `retryAt` (the source's, else 60 seconds
+ *   from now) for the caller to wait on and retry; its out-of-coverage result is shown only if it gives up.
+ * - The result carries the structured `treatment` status: its line, findings with passages and links,
+ *   sources, how many later opinions were read of how many found, and the honest limits.
+ */
+/**
+ * Whether the treatment verdict for this case needs no CourtListener request: a court the check doesn't
+ * cover, or a case CourtListener doesn't hold (the overruled table is read in code). A case on the overruled table still reads CourtListener for
+ * the overruling passage, so it is not free; when the run's cap stops that reading it still shows the table's
+ * verdict (`capped` in `treatmentCheck`).
+ */
+export function treatmentIsFree(
+  rc: ResolvedCase,
+  c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+): boolean {
+  if (isSupremeCourt(rc, c)) return rc.clusterId === null;
+  return rc.federal !== true || rc.clusterId === null;
+}
+
+/**
+ * `opts.capped`: the run's cap on cases that read CourtListener has been reached. The checks that need no
+ * request still run (the overruled table, the court tests); the reading is replaced by this line.
  */
 export async function treatmentCheck(
   rc: ResolvedCase,
-  deps: { sources: SourceDeps; model: StructuredModel; today: string },
+  deps: TreatmentDeps,
   c: Pick<FoundCitation, "volume" | "reporter" | "page">,
+  opts: { capped?: string } = {},
 ): Promise<{ result: CheckResult; retryAt?: string }> {
   const supreme = isSupremeCourt(rc, c);
+  const citedCite = c.volume && c.reporter && c.page ? `${c.volume} ${c.reporter} ${c.page}` : "";
+  const refs: CitedCaseRefs = {
+    cites: [...new Set([citedCite, ...usCites(rc, c), ...rc.citations].filter(Boolean))],
+    names: shortNames(rc.name),
+  };
+  const limits = (read: number, found: number, searched: boolean) => [
+    COVERAGE_LIMIT,
+    ...(supreme ? [tableLimit(monthYear(OVERRULED_CURRENT_THROUGH))] : []),
+    ...(searched ? [readLimit(read, found)] : []),
+  ];
 
   let listChecked = false;
   if (supreme) {
@@ -109,7 +284,7 @@ export async function treatmentCheck(
       const entry = overruledBy(cite);
       if (entry) {
         return {
-          result: result("warn", `${entry.inPart ? "Overruled in part by" : "Overruled by"} ${entry.overruledBy}`),
+          result: await tableResult(rc, deps, refs, entry, limits, opts.capped === undefined),
         };
       }
     }
@@ -119,19 +294,21 @@ export async function treatmentCheck(
   }
 
   if (rc.clusterId === null) return { result: result("out_of_coverage", NO_CLUSTER_COPY) };
+  if (opts.capped !== undefined) return { result: result("out_of_coverage", opts.capped) };
 
-  const search = await findNegativeTreatment(rc.clusterId, deps.sources);
+  const now = () => deps.sources.now?.() ?? new Date();
+  const retryLater = (retryAt?: string) => ({
+    result: result("out_of_coverage", TREATMENT_RATE_LIMITED_COPY),
+    retryAt:
+      retryAt ?? new Date(now().getTime() + DEFAULT_TREATMENT_RETRY_SECONDS * 1000).toISOString(),
+  });
+  const shareUsed = () => ({ result: result("out_of_coverage", TREATMENT_SHARE_USED_COPY) });
+
+  const search = await findCitingOpinions(rc.clusterId, deps.sources, { history: !supreme });
   if (!search.ok) {
     switch (search.reason) {
       case "rate_limited":
-        return {
-          result: result("out_of_coverage", TREATMENT_RATE_LIMITED_COPY),
-          retryAt:
-            search.retryAt ??
-            new Date(
-              (deps.sources.now?.() ?? new Date()).getTime() + DEFAULT_TREATMENT_RETRY_SECONDS * 1000,
-            ).toISOString(),
-        };
+        return search.budget ? shareUsed() : retryLater(search.retryAt);
       case "not_configured":
         return { result: result("out_of_coverage", NOT_AVAILABLE_COPY) };
       case "not_found":
@@ -141,86 +318,262 @@ export async function treatmentCheck(
     }
   }
 
-  const snippets = search.value.slice(0, MAX_CLASSIFIED_SNIPPETS);
-  const citedCite = c.volume && c.reporter && c.page ? `${c.volume} ${c.reporter} ${c.page}` : "";
+  // Each later opinion's text, one at a time (a rate limit stops the case; what was read stays cached).
+  const flagged: { opinion: CitingOpinion; passage: FlaggedPassage; text: string }[] = [];
+  let flaggedTotal = 0;
+  let excerpts = 0;
+  for (const opinion of search.value.opinions) {
+    if (deps.stopped && (await deps.stopped())) throw new RunStoppedError();
+    const read = await getClOpinionText(opinion.clusterId, deps.sources, { group: "treatment" });
+    if (!read.ok && read.reason === "rate_limited")
+      return read.budget ? shareUsed() : retryLater(read.retryAt);
+    const text = read.ok ? read.value.text : opinion.snippet;
+    if (!read.ok) excerpts += 1;
+    const passages = scanForTreatment(text, refs, MAX_PASSAGES_PER_OPINION);
+    flaggedTotal += passages.length;
+    for (const passage of passages) {
+      if (flagged.length < MAX_FLAGGED_PASSAGES) flagged.push({ opinion, passage, text });
+    }
+  }
+
   // Every call is let finish before a stop (spend cap, owner) is rethrown, so the cost of the calls already sent
   // is recorded on this case before it is saved.
-  const settled = await Promise.allSettled(snippets.map((s) => classify(rc.name, citedCite, s, deps.model)));
+  const settled = await Promise.allSettled(
+    flagged.map((f) => classify(rc.name, citedCite, f, deps)),
+  );
   const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
   if (rejected) throw rejected.reason;
-  const labels = settled.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof classify>>>).value);
+  const labels = settled.map((r) => (r as PromiseFulfilledResult<ClassifiedPassage>).value);
 
-  const negative = labels.findIndex((l) => l.treatment === "negative");
-  if (negative !== -1) {
-    const s = snippets[negative]!;
-    const where = s.citingCite ? ` (${s.citingCite})` : "";
-    return {
-      result: result(
-        "warn",
-        `${s.citingCaseName || "A later opinion"}${where} may treat ${rc.name} negatively: ${labels[negative]!.reason}`,
-        { evidenceText: s.snippet },
-      ),
+  const findings: (TreatmentFinding & { byThisOpinion: boolean; date: string })[] = [];
+  let unconfirmed = 0;
+  labels.forEach((l, i) => {
+    if (l.kind === "unconfirmed") {
+      unconfirmed += 1;
+      return;
+    }
+    if (l.label.label === "neutral") return;
+    const { opinion, passage, text } = flagged[i]!;
+    // Code has the last word: the quote must be in the passage, and so in the text that was fetched.
+    if (!quoteIsIn(l.label.quote, passage.text) || !quoteIsIn(l.label.quote, text)) {
+      unconfirmed += 1;
+      return;
+    }
+    const signal =
+      l.label.signal === "none" ? (passage.signals[0]?.word ?? "questioned") : l.label.signal;
+    const base = {
+      label: l.label.label,
+      signal,
+      caseName: opinion.caseName,
+      year: yearOf(opinion.dateFiled),
     };
-  }
+    findings.push({
+      ...base,
+      line: findingLine(base, l.label.byThisOpinion),
+      citation: opinion.citation,
+      url: opinion.url,
+      quote: l.label.quote.trim(),
+      from: "courtlistener",
+      byThisOpinion: l.label.byThisOpinion,
+      date: opinion.dateFiled,
+    });
+  });
 
+  // One finding per later opinion: its most serious passage.
+  const rank = (f: (typeof findings)[number]) =>
+    f.label === "negative" ? (f.byThisOpinion ? 0 : 1) : 2;
+  const ordered = findings.sort((a, b) => rank(a) - rank(b) || b.date.localeCompare(a.date));
+  const perOpinion = ordered.filter((f, i) => ordered.findIndex((g) => g.url === f.url) === i);
+  const negatives = perOpinion.filter((f) => f.label === "negative");
+  const cautions = perOpinion.filter((f) => f.label === "caution");
+
+  const read = search.value.opinions.length;
+  const statusLimits = [
+    ...limits(read, search.value.found, true),
+    ...(excerpts > 0 ? [excerptLimit(excerpts)] : []),
+    ...(flaggedTotal > MAX_FLAGGED_PASSAGES ? [passageCapLimit(MAX_FLAGGED_PASSAGES)] : []),
+  ];
+  const status = (s: Pick<TreatmentStatus, "status" | "line">): TreatmentStatus => ({
+    ...s,
+    asOf: deps.today,
+    sources: supreme ? ["loc_table", "courtlistener"] : ["courtlistener"],
+    findings: perOpinion.slice(0, MAX_FINDINGS).map(({ byThisOpinion: _b, date: _d, ...f }) => f),
+    read,
+    found: search.value.found,
+    limits: statusLimits,
+  });
+
+  if (negatives.length > 0) {
+    const top = negatives[0]!;
+    const t = status({
+      status: top.signal === "overruled" || top.signal === "abrogated" ? "overruled" : "negative",
+      line: top.line,
+    });
+    return { result: result("warn", t.line, { evidenceText: top.quote, treatment: t }) };
+  }
+  if (cautions.length > 0) {
+    const t = status({
+      status: "caution",
+      line: cautionLine(
+        cautions.length,
+        cautions.map((f) => f.signal),
+      ),
+    });
+    return { result: result("warn", t.line, { evidenceText: cautions[0]!.quote, treatment: t }) };
+  }
+  if (unconfirmed > 0) {
+    const t = status({ status: "unconfirmed", line: unconfirmedLine(unconfirmed) });
+    return { result: result("uncertain", t.line, { treatment: t }) };
+  }
+  // A later opinion read only from its excerpt may treat the case in words the excerpt left out: never a pass.
+  if (excerpts > 0) {
+    const t = status({ status: "unconfirmed", line: unreadLine(excerpts) });
+    return { result: result("uncertain", t.line, { treatment: t }) };
+  }
   // A Supreme Court case that could not be looked up in the table is never given a pass.
-  if (supreme && !listChecked) return { result: result("uncertain", NO_LIST_CHECK_COPY) };
-
-  if (labels.length > 0 && labels.every((l) => l.failed)) {
-    return { result: result("uncertain", REVIEW_FAILED_COPY) };
+  if (supreme && !listChecked) {
+    const t = status({ status: "none_found", line: NO_LIST_CHECK_COPY });
+    return { result: result("uncertain", NO_LIST_CHECK_COPY, { treatment: t }) };
   }
-
-  const unclear = labels.filter((l) => l.treatment === "unclear").length;
-  if (unclear > 0) {
-    return {
-      result: result(
-        "uncertain",
-        `${unclear} later ${unclear === 1 ? "opinion" : "opinions"} may treat this case negatively, but the excerpt${
-          unclear === 1 ? " isn't" : "s aren't"
-        } clear enough to tell. Review ${unclear === 1 ? "it" : "them"} in CourtListener`,
-      ),
-    };
-  }
-
-  const asOf = supreme
-    ? `as of ${deps.today}; the list of overruled decisions runs through ${OVERRULED_CURRENT_THROUGH}`
-    : `as of ${deps.today}`;
-  return { result: result("pass", `No negative treatment found (${asOf})`) };
+  const t = status({ status: "none_found", line: noneFoundLine(deps.today) });
+  return { result: result("pass", t.line, { treatment: t }) };
 }
 
-type ClassifiedSnippet = TreatmentLabel & { failed: boolean };
+/**
+ * A table hit: the status is the table's. CourtListener is read for the overruling opinion's passage, chosen in
+ * code (the sentence of a flagged passage that says "overrule"), with no model call. Any failure there leaves
+ * the status without a passage; it never delays or weakens it.
+ */
+async function tableResult(
+  rc: ResolvedCase,
+  deps: TreatmentDeps,
+  refs: CitedCaseRefs,
+  entry: NonNullable<ReturnType<typeof overruledBy>>,
+  limits: (read: number, found: number, searched: boolean) => string[],
+  readCourtListener = true,
+): Promise<CheckResult> {
+  const finding: TreatmentFinding = {
+    label: "negative",
+    signal: "overruled",
+    line: overruledByLine(entry.overruledBy, entry.inPart),
+    caseName: entry.name,
+    citation: entry.cite.startsWith("No.") ? "" : entry.cite,
+    year: String(entry.year),
+    url: tableUrl(entry.cite),
+    quote: "",
+    from: "loc_table",
+  };
+  const sources: TreatmentSource[] = ["loc_table"];
+  let read = 0;
+  let found = 0;
+  let searched = false;
+  if (rc.clusterId !== null && readCourtListener) {
+    const search = await findCitingOpinions(rc.clusterId, deps.sources, { history: false });
+    if (search.ok) {
+      searched = true;
+      read = search.value.opinions.length;
+      found = search.value.found;
+      const key = squash(entry.cite);
+      const overruling = search.value.opinions.find(
+        (o) => o.citation && squash(o.citation) === key,
+      );
+      if (overruling) {
+        const text = await getClOpinionText(overruling.clusterId, deps.sources, {
+          group: "treatment",
+        });
+        if (text.ok) {
+          const passage = scanForTreatment(text.value.text, refs).find((p) =>
+            p.signals.some((s) => s.word === "overruled"),
+          );
+          const quote = passage ? sentenceWith(passage.text, /\boverrul/i) : "";
+          if (quote && quoteIsIn(quote, text.value.text)) {
+            finding.quote = quote;
+            finding.url = overruling.url;
+            sources.push("courtlistener");
+          }
+        }
+      }
+    }
+  }
+  const treatment: TreatmentStatus = {
+    status: "overruled",
+    line: finding.line,
+    asOf: deps.today,
+    sources,
+    findings: [finding],
+    read,
+    found,
+    limits: limits(read, found, searched),
+  };
+  return result("warn", finding.line, {
+    ...(finding.quote ? { evidenceText: finding.quote } : {}),
+    treatment,
+  });
+}
 
-/** One snippet, judged for the cited case only. A snippet that can't be read or judged is unclear. */
+/** CourtListener's citation address for a U.S. Reports cite ("539 U.S. 558"); its search when it has none. */
+function tableUrl(cite: string): string {
+  const m = /^(\d+)\s+U\.\s?S\.\s+(\d+)/.exec(cite);
+  return m
+    ? `https://www.courtlistener.com/c/U.S./${m[1]}/${m[2]}/`
+    : `https://www.courtlistener.com/?q=${encodeURIComponent(cite)}`;
+}
+
+type ClassifiedPassage =
+  { kind: "labelled"; label: TreatmentPassageLabel } | { kind: "unconfirmed" };
+
+/** One flagged passage, read for the cited case only. Cached by prompt version, case and passage. */
 async function classify(
   citedCaseName: string,
   citedCite: string,
-  s: TreatmentSnippet,
-  model: StructuredModel,
-): Promise<ClassifiedSnippet> {
-  if (s.snippet.trim().length === 0) {
-    return { treatment: "unclear", reason: "The excerpt was empty.", failed: false };
-  }
+  f: { opinion: CitingOpinion; passage: FlaggedPassage },
+  deps: TreatmentDeps,
+): Promise<ClassifiedPassage> {
+  const key = `treatment-label:${createHash("sha256")
+    .update(
+      JSON.stringify([
+        TREATMENT_PROMPT_VERSION,
+        citedCaseName,
+        citedCite,
+        f.opinion.clusterId,
+        f.passage.text,
+      ]),
+    )
+    .digest("hex")}`;
+  const hit = await Promise.resolve()
+    .then(() => deps.sources.cache.get<TreatmentPassageLabel>(key))
+    .catch(() => undefined);
+  const known = hit === undefined ? null : TreatmentPassageLabel.safeParse(hit);
+  if (known?.success) return { kind: "labelled", label: known.data };
   try {
-    const { data } = await model.generate({
-      binding: FIXED_ROLES.treatmentClassifier,
+    const { data } = await deps.model.generate({
+      binding: FIXED_ROLES.treatmentPassage,
       system: treatmentSystemLayers(),
       user: treatmentUserTurn({
         citedCaseName,
         citedCite,
-        citingCaseName: s.citingCaseName,
-        dateFiled: s.dateFiled,
-        snippet: s.snippet,
+        citingCaseName: f.opinion.caseName,
+        dateFiled: f.opinion.dateFiled,
+        passage: f.passage.text,
       }),
-      schema: TreatmentLabel,
+      schema: TreatmentPassageLabel,
       maxTokens: TREATMENT_MAX_TOKENS,
       context: { purpose: "treatment_classify" },
     });
-    return { treatment: data.treatment, reason: scrubIdentityLeaks(data.reason, "auto"), failed: false };
+    const label = { ...data, reason: scrubIdentityLeaks(data.reason, "auto") };
+    await Promise.resolve()
+      .then(() => deps.sources.cache.set(key, label, LABEL_TTL_SECONDS))
+      .catch(() => undefined);
+    return { kind: "labelled", label };
   } catch (err) {
-    // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner:
-    // it ends the stage and is never an "unclear" label.
-    if (err instanceof BrainError && !(err instanceof SpendRefusal) && !(err instanceof RunStoppedError)) {
-      return { treatment: "unclear", reason: "The excerpt couldn't be classified.", failed: true };
+    // A spend stop is never one check's problem: it fails the run (pipeline.ts). Nor is a stop by the owner.
+    // A refusal or any other model failure leaves the passage unconfirmed, never neutral.
+    if (
+      err instanceof BrainError &&
+      !(err instanceof SpendRefusal) &&
+      !(err instanceof RunStoppedError)
+    ) {
+      return { kind: "unconfirmed" };
     }
     throw err;
   }

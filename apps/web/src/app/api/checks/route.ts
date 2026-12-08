@@ -6,7 +6,12 @@ import { listLimit, publicRecord } from "@/lib/check-record";
 import { reconcile, workflowRuns } from "@/lib/check-history";
 import type { CheckStore } from "@/lib/check-store";
 import { storeForAccess } from "@/lib/check-access";
-import { CHECKS_UNAVAILABLE_COPY, routeCheckAccess, storeViewer, type CheckAccess } from "@/lib/check-viewer";
+import {
+  CHECKS_UNAVAILABLE_COPY,
+  routeCheckAccess,
+  storeViewer,
+  type CheckAccess,
+} from "@/lib/check-viewer";
 import { schedulePurge } from "@/lib/check-retention";
 import { assertChecksConfigured, verifyClientFromEnv } from "@/lib/checks-deps";
 import {
@@ -59,6 +64,7 @@ export async function POST(request: Request) {
     validateCiteCheckDeps({
       maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
       treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
+      treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
     });
     assertChecksConfigured(process.env);
   } catch (err) {
@@ -68,10 +74,12 @@ export async function POST(request: Request) {
   // run starts or the day's slot is spent. A visitor where no local store can exist (a deployment: members' checks
   // are in the hosted database) is asked to sign in.
   const store = await storeForAccess(process.env, access);
-  if (!store && access.kind === "visitor" && !checkStoreAllowed(process.env)) return error(401, SIGN_IN_TO_CHECK_COPY);
+  if (!store && access.kind === "visitor" && !checkStoreAllowed(process.env))
+    return error(401, SIGN_IN_TO_CHECK_COPY);
   if (!store && access.kind !== "open") return error(503, CHECKS_UNAVAILABLE_COPY);
   // Production: the hosted database, its run counter and its spend ledger with a cap, or no run starts.
-  if ((await productionLiveRefusal(process.env)) !== null) return error(503, CHECKS_UNAVAILABLE_COPY);
+  if ((await productionLiveRefusal(process.env)) !== null)
+    return error(503, CHECKS_UNAVAILABLE_COPY);
 
   const parsed = await parseCheckRequest(request, {
     env: process.env,
@@ -89,7 +97,11 @@ export async function POST(request: Request) {
   try {
     // A visitor's first check sets their visitor cookie. The id goes to the store only, never into the run.
     const ownerId =
-      access.kind === "open" ? null : access.kind === "member" ? access.member.userId : (access.viewer?.memberId ?? (await startVisitor(process.env)));
+      access.kind === "open"
+        ? null
+        : access.kind === "member"
+          ? access.member.userId
+          : (access.viewer?.memberId ?? (await startVisitor(process.env)));
     const run = await start(citeCheckWorkflow, [
       {
         documentName: parsed.documentName,
@@ -98,11 +110,17 @@ export async function POST(request: Request) {
         spectorModel: parsed.spectorModel,
         maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
         treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
+        treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
         today: new Date().toISOString().slice(0, 10),
       },
     ]);
     try {
-      await recordStart(access, store, { id: run.runId, documentName: parsed.documentName, mode: parsed.mode, ownerId });
+      await recordStart(access, store, {
+        id: run.runId,
+        documentName: parsed.documentName,
+        mode: parsed.mode,
+        ownerId,
+      });
     } catch (err) {
       // A run its runner could never stream, stop or delete (every route needs the row) is cancelled.
       await getRun(run.runId)

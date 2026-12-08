@@ -42,6 +42,39 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 - The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
 - Forkserver behaviour across a Fluid instance freeze and thaw is untested.
 
+## Case status, part 1: treatment (2026-12-07)
+
+Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superpowers/specs/2026-12-07-case-treatment-design.md`.
+
+- **Eval fixtures (resolved 2026-12-07):** 33 later-opinion texts were recorded with the free CourtListener-only recorder (`pnpm --filter @spector/evals record:cl`, no model calls, 13 s apart, at most 40 requests a run). `pnpm evals` passes: positive control 8 of 10 real green, `treatment.no_treatment_flagged` 0 of 8. 24 texts stay unrecorded (2 positive-control cases and some conversation cases still read "couldn't be checked"); no gate needs them. One request timed out and was skipped; the recorder now skips a slow text instead of stopping.
+- The passage reader (`treatmentPassage`, Sonnet at medium effort) has never run against the live model. Its recall and precision gates read "awaiting live run".
+- Budget (fix rounds 1 and 2): treatment reads later opinions for the first 3 cases per run that need CourtListener, by position (SPECTOR_TREATMENT_MAX_CASES). A case whose verdict needs no request (a state or unknown court, no CourtListener record) takes no place. Past the cap a case says it wasn't checked and why ("Unchecked", as for a state case), except that a Supreme Court case on the overruled table still shows "Overruled" from the table, without the overruling passage. Treatment may make 2 CourtListener requests per clock minute (SPECTOR_TREATMENT_MINUTE_REQUESTS; past that it waits for the next minute, within the run's wait cap) and 20 per clock hour (SPECTOR_TREATMENT_HOURLY_REQUESTS; past that it stops for the run, without waiting). Its 429 is remembered apart from the other checks' (`cl:blocked-until:treatment`), so it never blocks them. Parked minor: both shares are counted in the source cache by read-then-write, so two runs at once (or two instances, each with its own memory layer in front of the database cache) can go a request or two over. CourtListener's own per-minute limit may be per token, so the other checks' traffic plus treatment's 2 can still reach it.
+- Per case: 6 later opinions read (history first, then the most recent and the most cited), 2 flagged passages per opinion, 8 per case, 5 findings shown; up to about 10 CourtListener requests.
+- A CourtListener 429 while reading throws away the partial read; the run waits (up to the wait cap) and reads the case again.
+- In the eval fixtures, the "most cited" and "history" searches are derived from the recorded "recent" search, not recorded on their own. The `source_record` negatives are labelled from that same recorded search (older query terms), so `no_treatment_flagged` is partly circular.
+- Subsequent history (a reversal on appeal) is found only when the appellate opinion cites the case in CourtListener.
+- The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
+- `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
+- Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
+- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
+- Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
+- Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
+- Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
+- Migration: `20261223001300_fact_sources.sql` (renamed from 20261211000000 and edited after its first commit). It must never have been applied to a hosted or shared database under the old name; if it was, `add column` fails. Confirm before merge.
+
+### Add to client context
+
+- With no matter open (a chat outside a matter, a check not filed to one), selecting text offers nothing (decided 2026-12-07). A client-level record without a matter is parked: chat context reads matter facts only.
+- The source link is checked by kind (CourtListener https for a case; `/checks/<run id>` or `/chats/<uuid>`), and the text is checked on the server against that source. Not found word for word, or a source that can't be read (including the overruled-decisions table's link, which names no opinion), it is kept as the member's note ("Note on …", no quote).
+- A selection that runs across parts of a chat answer with headings between them isn't found word for word, so it is kept as a note.
+- Parked minor: the fact sheet shows a fact's source only through its "From …" or "Note on …" label; the link itself isn't shown.
+- The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
+- A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
+- Parked minor: provenance on insert is still self-asserted through the Data API. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
+- Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
+- Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
+- Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
+
 ## Sign-in with password and code (2026-12-07)
 
 Left over from the review of the sign-in change (lane I).

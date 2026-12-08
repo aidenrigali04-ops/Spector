@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TreatmentStatus } from "./treatment";
 
 /**
  * The six independent checks every citation goes through (PLAN.md §4).
@@ -52,5 +53,7 @@ export const CheckResult = z.object({
   evidenceText: z.string().optional(),
   /** Character-level diff for quote mismatches. */
   diff: z.string().optional(),
+  /** The treatment check's structured status: its line, passages, sources and limits. */
+  treatment: TreatmentStatus.optional(),
 });
 export type CheckResult = z.infer<typeof CheckResult>;

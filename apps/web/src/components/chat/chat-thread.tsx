@@ -8,6 +8,11 @@ import { AppFrame } from "@/components/shell/app-frame";
 import { ChatColumn } from "@/components/shell/chat-column";
 import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
+import {
+  ClientContextProvider,
+  SelectionPopover,
+  type SelectionSource,
+} from "@/components/firm/selection-popover";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
@@ -140,69 +145,85 @@ export function ChatThread({
   const view = threadView(chat.turns);
   const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
   const last = chat.turns.at(-1);
+  // Where a selection in this chat's answers or sources came from, when added to the matter's context.
+  const chatSource: SelectionSource = {
+    kind: "chat",
+    ref: `/chats/${chatId}`,
+    // The fact sheet keeps at most 300 characters of a source's title; a long first question is cut.
+    title: Array.from(title ?? last?.question ?? NEW_CHAT_TITLE)
+      .slice(0, 300)
+      .join(""),
+  };
 
   return (
-    <AppFrame
-      preview={preview}
-      nav={nav}
-      title={title ?? last?.question ?? NEW_CHAT_TITLE}
-      titleIn="bar"
-      recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
-      // A panel only once there is something to show in it: a document, or a checked citation.
-      previewContent={
-        document || view.citations.length > 0
-          ? {
-              sources: <SourceView view={view} settled={settled} live={!settled} />,
-              document: document ? (
-                <QuoteDocument name={document.name} text={document.text} passage={passage} />
-              ) : undefined,
-            }
-          : undefined
-      }
-    >
-      <ChatColumn
-        empty={chat.turns.length === 0}
-        prompt={CHAT_PROMPT}
-        composer={
-          <Composer
-            onStart={startCheck}
-            starting={chat.busy}
-            running={false}
-            onStop={() => undefined}
-            chat={{
-              onAsk: ask,
-              matter: matter ? { ...matter, locked: true } : null,
-              initialDocument:
-                handed?.document ??
-                (handed?.ask?.document && "text" in handed.ask.document
-                  ? handed.ask.document
-                  : null),
-              filedChecks,
-              reads: true,
-              // Only a member reaches a chat.
-              remember: true,
-            }}
-          />
+    <ClientContextProvider matter={matter}>
+      <AppFrame
+        preview={preview}
+        nav={nav}
+        title={title ?? last?.question ?? NEW_CHAT_TITLE}
+        titleIn="bar"
+        recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
+        // A panel only once there is something to show in it: a document, or a checked citation.
+        previewContent={
+          document || view.citations.length > 0
+            ? {
+                sources: (
+                  <SelectionPopover source={chatSource}>
+                    <SourceView view={view} settled={settled} live={!settled} />
+                  </SelectionPopover>
+                ),
+                document: document ? (
+                  <QuoteDocument name={document.name} text={document.text} passage={passage} />
+                ) : undefined,
+              }
+            : undefined
         }
-        notice={notice}
       >
-        {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
-        {chat.turns.map((turn) => (
-          <ChatTurn
-            key={turn.id}
-            anchor={turn === last ? lastTurn : undefined}
-            turn={turn}
-            busy={chat.busy && turn === last}
-            document={document}
-            onRetry={() => chat.retry(turn.id)}
-            onCheck={startCheck}
-            onOpenQuote={document ? openQuote : undefined}
-            matterId={matter?.id ?? null}
-            chatId={chatId}
-          />
-        ))}
-      </ChatColumn>
-    </AppFrame>
+        <ChatColumn
+          empty={chat.turns.length === 0}
+          prompt={CHAT_PROMPT}
+          composer={
+            <Composer
+              onStart={startCheck}
+              starting={chat.busy}
+              running={false}
+              onStop={() => undefined}
+              chat={{
+                onAsk: ask,
+                matter: matter ? { ...matter, locked: true } : null,
+                initialDocument:
+                  handed?.document ??
+                  (handed?.ask?.document && "text" in handed.ask.document
+                    ? handed.ask.document
+                    : null),
+                filedChecks,
+                reads: true,
+                // Only a member reaches a chat.
+                remember: true,
+              }}
+            />
+          }
+          notice={notice}
+        >
+          {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
+          {chat.turns.map((turn) => (
+            <ChatTurn
+              key={turn.id}
+              anchor={turn === last ? lastTurn : undefined}
+              turn={turn}
+              busy={chat.busy && turn === last}
+              document={document}
+              onRetry={() => chat.retry(turn.id)}
+              onCheck={startCheck}
+              onOpenQuote={document ? openQuote : undefined}
+              matterId={matter?.id ?? null}
+              chatId={chatId}
+              source={chatSource}
+            />
+          ))}
+        </ChatColumn>
+      </AppFrame>
+    </ClientContextProvider>
   );
 }
 
@@ -246,10 +267,13 @@ function ChatTurn({
   onCheck,
   matterId,
   chatId,
+  source,
 }: {
   anchor?: Ref<HTMLDivElement>;
   /** The chat, for feedback on its answers. */
   chatId: string;
+  /** The chat, as a selection in its answer is added to the matter's context. */
+  source: SelectionSource;
   /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
@@ -267,15 +291,17 @@ function ChatTurn({
         text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
       />
       {reply.kind === "answer" ? (
-        <ChatAnswerCard
-          answer={reply.answer}
-          sources={reply.sources}
-          final={reply.final}
-          mentions={reply.mentions}
-          textUnchecked={reply.textUnchecked}
-          interrupted={reply.interrupted === true}
-          onOpenQuote={onOpenQuote}
-        />
+        <SelectionPopover source={source}>
+          <ChatAnswerCard
+            answer={reply.answer}
+            sources={reply.sources}
+            final={reply.final}
+            mentions={reply.mentions}
+            textUnchecked={reply.textUnchecked}
+            interrupted={reply.interrupted === true}
+            onOpenQuote={onOpenQuote}
+          />
+        </SelectionPopover>
       ) : reply.kind === "clarify" ? (
         <p className="max-w-prose text-base">{reply.question}</p>
       ) : reply.kind === "start_check" ? (
@@ -299,7 +325,11 @@ function ChatTurn({
         </p>
       ) : null}
       {/* Feedback is for an answer that finished; one cut off by an error offers Try again instead. */}
-      {reply.kind === "answer" && reply.final && reply.messageId && !turn.error && !reply.interrupted ? (
+      {reply.kind === "answer" &&
+      reply.final &&
+      reply.messageId &&
+      !turn.error &&
+      !reply.interrupted ? (
         <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
       ) : null}
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (

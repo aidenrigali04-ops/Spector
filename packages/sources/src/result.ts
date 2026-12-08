@@ -12,7 +12,14 @@ export type SourceFailureReason =
  */
 export type SourceResult<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: SourceFailureReason; detail?: string; retryAt?: string };
+  | {
+      ok: false;
+      reason: SourceFailureReason;
+      detail?: string;
+      retryAt?: string;
+      /** Set on a `rate_limited` that is Spector's own treatment share running out, not CourtListener's 429. */
+      budget?: true;
+    };
 
 export function ok<T>(value: T): SourceResult<T> {
   return { ok: true, value };

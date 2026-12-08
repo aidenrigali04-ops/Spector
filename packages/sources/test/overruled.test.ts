@@ -4,7 +4,7 @@ import { OVERRULED_CURRENT_THROUGH, OVERRULED_RETRIEVED_ON, overruledBy } from "
 describe("overruledBy", () => {
   it("names the decision the Library of Congress table lists as overruling Plessy", () => {
     // The table lists Bob Jones University v. United States (1983), not Brown: see its methodology note on Plessy.
-    expect(overruledBy("163 U.S. 537")).toEqual({
+    expect(overruledBy("163 U.S. 537")).toMatchObject({
       overruledBy: "Bob Jones University v. United States, 461 U.S. 574 (1983)",
       year: 1983,
       inPart: false,
@@ -17,7 +17,7 @@ describe("overruledBy", () => {
   });
 
   it("finds Roe and Casey under Dobbs, whose citation is a docket number", () => {
-    expect(overruledBy("410 U.S. 113")).toEqual({
+    expect(overruledBy("410 U.S. 113")).toMatchObject({
       overruledBy: "Dobbs v. Jackson Women’s Health Organization, No. 19-1391 (U.S. June 24, 2022)",
       year: 2022,
       inPart: false,

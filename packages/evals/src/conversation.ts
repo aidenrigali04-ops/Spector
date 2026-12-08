@@ -105,7 +105,7 @@ export function loadConversationCases(): ConversationCase[] {
 
 /**
  * The answer checks' models, as the fixture runner answers them: support reviewers say "supported" quoting
- * the proposition's quotation as the opinion writes it; the treatment classifier says neutral.
+ * the proposition's quotation as the opinion writes it; the treatment reader says neutral.
  */
 class ConversationCheckModel implements StructuredModel {
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
@@ -122,7 +122,7 @@ class ConversationCheckModel implements StructuredModel {
       };
       return { data: req.schema.parse(audit), usage, servedByFallback: false };
     }
-    const data = { treatment: "neutral", reason: "Fixture verdict: no sign of negative treatment." };
+    const data = { label: "neutral", signal: "none", byThisOpinion: false, quote: "", reason: "Fixture verdict: no sign of negative treatment." };
     return { data: req.schema.parse(data), usage, servedByFallback: false };
   }
 }

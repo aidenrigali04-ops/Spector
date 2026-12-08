@@ -56,6 +56,14 @@ vi.mock("@/lib/local-db", async (importActual) => {
       actual.localDbOn(env) ? db : null,
   };
 });
+// The selection's sources, without the network: a CourtListener opinion and a check run's stored events.
+const OPINION_TEXT =
+  "We conclude now that Bowers was not correct when it was decided, and it is not correct today. It ought not to remain binding precedent.";
+let runEvents: unknown[] | null = null;
+vi.mock("@/lib/selection-texts", () => ({
+  opinionText: async (clusterId: number) => (clusterId === 130160 ? OPINION_TEXT : null),
+  readableRunEvents: async () => runEvents,
+}));
 vi.mock("@/lib/checks-deps", () => ({
   citeCheckDeps: async () => fixtureCheckDeps(),
   verifyClientFromEnv: () => ({ documentText: async () => ({ text: "" }) }),
@@ -63,10 +71,17 @@ vi.mock("@/lib/checks-deps", () => ({
 
 const { POST: CREATE } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
-const { addFactAction, approveFactAction, deleteFactAction, updateFactAction } =
-  await import("@/app/(paper)/(app)/matters/[id]/actions");
+const {
+  addFactAction,
+  addToClientContextAction,
+  approveFactAction,
+  deleteFactAction,
+  updateFactAction,
+} = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
-const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY } = await import("./fact-sheet-copy");
+const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY, SELECTION_TOO_LONG } =
+  await import("./fact-sheet-copy");
+const { isGeneralAnswer } = await import("@spector/core");
 
 const LEASE = "THIS LEASE is made on 1 April 2024.\nThe term of this lease ends on 31 March 2027.";
 const dispute = SEED.matters.contractDispute;
@@ -114,6 +129,7 @@ const form = (fields: Record<string, string>) => {
   return f;
 };
 
+let lastChat = "";
 async function ask(body: Record<string, unknown>, text: string): Promise<ChatEvent[]> {
   const made = await CREATE(
     new Request("http://localhost/api/chats", {
@@ -123,6 +139,7 @@ async function ask(body: Record<string, unknown>, text: string): Promise<ChatEve
     }),
   );
   const { id } = (await made.json()) as { id: string };
+  lastChat = id;
   const res = await SEND(
     new Request(`http://localhost/api/chats/${id}/messages`, {
       method: "POST",
@@ -252,5 +269,137 @@ describe("the fact sheet's actions", () => {
   it("signed out goes to sign-in", async () => {
     member = null;
     await expect(approveFactAction(dispute, PROPOSAL)).rejects.toThrow("redirect:/sign-in");
+  });
+});
+
+describe("Add to client context", () => {
+  const PASSAGE = "Bowers was not correct when it was decided, and it is not correct today.";
+  const SOURCE = {
+    kind: "case",
+    ref: "https://www.courtlistener.com/opinion/130160/lawrence-v-texas/",
+    title: "Lawrence v. Texas",
+  };
+
+  it("adds the selection word for word, with its source, who added it and when, and an activity line", async () => {
+    expect(
+      await addToClientContextAction(dispute, { text: `  ${PASSAGE}\n`, source: SOURCE }),
+    ).toEqual({ ok: true });
+    const fact = (await listFacts(db, dana, dispute)).find((f) => f.value === PASSAGE);
+    expect(fact).toMatchObject({
+      kind: "other",
+      label: "From Lawrence v. Texas",
+      sourceQuote: PASSAGE,
+      source: SOURCE,
+      approvedById: dana.userId,
+    });
+    const line = (await listActivity(db, dana, dispute)).find(
+      (a) => a.action === "matter_fact_added" && a.detail.label === "From Lawrence v. Texas",
+    );
+    expect(line?.detail).toEqual({ label: "From Lawrence v. Texas", source: "case" });
+  });
+
+  it("refuses a walled matter like a missing one, a long selection, and an unknown source", async () => {
+    member = priya;
+    const walled = await addToClientContextAction(ridgeway, { text: PASSAGE, source: SOURCE });
+    expect(walled).toEqual({ ok: false, error: FACT_NOT_FOUND_COPY });
+    expect(await addToClientContextAction(MISSING, { text: PASSAGE, source: SOURCE })).toEqual(
+      walled,
+    );
+    member = dana;
+    expect(
+      await addToClientContextAction(dispute, { text: "x".repeat(1001), source: SOURCE }),
+    ).toEqual({ ok: false, error: SELECTION_TOO_LONG });
+    expect(
+      await addToClientContextAction(dispute, {
+        text: PASSAGE,
+        source: { ...SOURCE, kind: "email" },
+      }),
+    ).toEqual({ ok: false, error: FACT_NOT_FOUND_COPY });
+  });
+});
+
+describe("Add to client context checks the source", () => {
+  const CASE = {
+    kind: "case",
+    ref: "https://www.courtlistener.com/opinion/130160/lawrence-v-texas/",
+    title: "Lawrence v. Texas",
+  };
+
+  it("keeps text not found word for word in its source as the member's note, never as a quote", async () => {
+    const invented = "Lawrence held that every statute about privacy is void.";
+    expect(await addToClientContextAction(dispute, { text: invented, source: CASE })).toEqual({
+      ok: true,
+      note: true,
+    });
+    expect((await listFacts(db, dana, dispute)).find((f) => f.value === invented)).toMatchObject({
+      label: "Note on Lawrence v. Texas",
+      sourceQuote: null,
+      source: CASE,
+    });
+  });
+
+  it("refuses a link that isn't CourtListener's for a case, or Spector's own path for a check or chat", async () => {
+    for (const source of [
+      { ...CASE, ref: "javascript:alert(1)" },
+      { ...CASE, ref: "http://www.courtlistener.com/opinion/130160/x/" },
+      { ...CASE, ref: "https://courtlistener.com.evil.example/opinion/1/x/" },
+      { kind: "chat", ref: "https://example.com/chats/1", title: "A chat" },
+      { kind: "chat", ref: "/chats/not-a-uuid", title: "A chat" },
+      { kind: "check", ref: "/checks/../admin", title: "A check" },
+    ]) {
+      expect(
+        await addToClientContextAction(dispute, { text: "Bowers was not correct", source }),
+      ).toEqual({
+        ok: false,
+        error: FACT_NOT_FOUND_COPY,
+      });
+    }
+  });
+
+  it("quotes from a chat's stored answer and a check's stored results; text they don't hold is a note", async () => {
+    const events = await ask({ matterId: dispute }, "When does the lease end?");
+    const answer = events.find((e) => e.type === "answer");
+    if (answer?.type !== "answer" || isGeneralAnswer(answer.answer))
+      throw new Error("expected an answer");
+    const line = answer.answer.bottomLine.trim();
+    const chat = { kind: "chat", ref: `/chats/${lastChat}`, title: "When does the lease end?" };
+    expect(await addToClientContextAction(dispute, { text: line, source: chat })).toEqual({
+      ok: true,
+    });
+    expect((await listFacts(db, dana, dispute)).find((f) => f.value === line)).toMatchObject({
+      sourceQuote: line,
+      source: chat,
+    });
+
+    member = sam;
+    expect(
+      await addToClientContextAction(dispute, { text: "made up for the record", source: chat }),
+    ).toEqual({
+      ok: true,
+      note: true,
+    });
+    member = dana;
+
+    runEvents = [
+      {
+        type: "check_completed",
+        reason: "No negative treatment found in CourtListener as of 2026-12-07",
+      },
+    ];
+    const check = { kind: "check", ref: "/checks/wrun_01ABC", title: "Brief.pdf" };
+    const found = "No negative treatment found in CourtListener";
+    expect(await addToClientContextAction(dispute, { text: found, source: check })).toEqual({
+      ok: true,
+    });
+    runEvents = null;
+    expect(
+      await addToClientContextAction(dispute, {
+        text: "No negative treatment found",
+        source: check,
+      }),
+    ).toEqual({
+      ok: true,
+      note: true,
+    });
   });
 });
