@@ -1,5 +1,6 @@
 import { escapeAttr, escapeText } from "../citecheck/prompts/escape";
 import { jurisdictionTag, type SystemLayer } from "../prompt";
+import type { UserBlock } from "../providers/types";
 import { HISTORY_TURNS, type ConversationContext } from "./contracts";
 
 /** Bump on any change to ROUTE_PLAYBOOK or the routing turn, and add a line to VERSIONS.md. */
@@ -8,7 +9,7 @@ export const ROUTE_PROMPT_VERSION = "2026-12-07.1";
  * Bump on any change to ANSWER_PLAYBOOK, GENERAL_PLAYBOOK, either preferences layer or either answer turn, and add
  * a line to VERSIONS.md.
  */
-export const ANSWER_PROMPT_VERSION = "2026-12-07.5";
+export const ANSWER_PROMPT_VERSION = "2026-12-08.1";
 
 /** Every tag that wraps data. Text inside any of them is escaped so it cannot open or close one. */
 export const WRAPPED_TAGS = [
@@ -192,34 +193,76 @@ export function routeUserTurn(question: string, ctx: ConversationContext): strin
   ].join("\n");
 }
 
-/** The composer's turn: memories, history, facts, checks, documents (each wrapped and escaped), today's date, then the question. */
-export function answerUserTurn(question: string, ctx: ConversationContext, today: string): string {
-  const parts: string[] = [];
-  if (ctx.memories.length > 0) {
-    parts.push(["<memories>", ...ctx.memories.map((m) => `<memory>${text(m)}</memory>`), "</memories>"].join("\n"));
+/**
+ * One document as user blocks, wrapped in its name: a stored one by its file (uploaded already escaped,
+ * `storedDocumentText`), else its text inline, escaped.
+ */
+export function documentBlocks(d: ConversationContext["documents"][number]): UserBlock[] {
+  const open = `<document name="${escapeAttr(d.name)}">`;
+  if (d.fileRef) {
+    return [
+      { type: "text", text: open },
+      { type: "file", ref: d.fileRef, chars: d.text?.length ?? d.chars ?? 0 },
+      { type: "text", text: "</document>" },
+    ];
   }
-  parts.push(historyBlock(ctx.history, HISTORY_TURNS));
-  parts.push(
-    [
-      "<facts>",
-      ...ctx.facts.map((f) => `<fact id="${escapeAttr(f.id)}" label="${escapeAttr(f.label)}">${text(f.value)}</fact>`),
-      "</facts>",
-    ].join("\n"),
-  );
-  parts.push(
-    [
-      "<checks>",
-      ...ctx.checks.map(
-        (c) => `<check run_ref="${escapeAttr(c.runRef)}" document="${escapeAttr(c.documentName)}">${text(c.line)}</check>`,
-      ),
-      "</checks>",
-    ].join("\n"),
-  );
-  for (const d of ctx.documents) parts.push(`<document name="${escapeAttr(d.name)}">\n${text(d.text)}\n</document>`);
-  parts.push(todayBlock(today));
-  parts.push(questionBlock(question));
-  parts.push("Answer the question in the fixed order, naming one source for every point.");
-  return parts.join("\n");
+  return [{ type: "text", text: `${open}\n${text(d.text ?? "")}\n</document>` }];
+}
+
+/** A stored document's file content: its text escaped as it is inline, so it can't close its own tag. */
+export const storedDocumentText = (documentText: string): string => text(documentText);
+
+/** Joins each text block into the next text block (with a new line) unless it carries a cache mark. */
+function joinText(blocks: UserBlock[]): UserBlock[] {
+  const out: UserBlock[] = [];
+  for (const b of blocks) {
+    const last = out.at(-1);
+    if (b.type === "text" && last?.type === "text" && !last.cache) out[out.length - 1] = { ...b, text: `${last.text}\n${b.text}` };
+    else out.push(b);
+  }
+  return out;
+}
+
+/**
+ * The composer's turn. First what holds from turn to turn: documents (a stored one by its file), facts and checks,
+ * each wrapped and escaped, with a cache breakpoint after the checks, so a follow-up reads them from the cache.
+ * Then what changes every turn: memories, history, today's date, the question.
+ */
+export function answerUserTurn(question: string, ctx: ConversationContext, today: string): UserBlock[] {
+  const facts = [
+    "<facts>",
+    ...ctx.facts.map((f) => `<fact id="${escapeAttr(f.id)}" label="${escapeAttr(f.label)}">${text(f.value)}</fact>`),
+    "</facts>",
+  ].join("\n");
+  const checks = [
+    "<checks>",
+    ...ctx.checks.map(
+      (c) => `<check run_ref="${escapeAttr(c.runRef)}" document="${escapeAttr(c.documentName)}">${text(c.line)}</check>`,
+    ),
+    "</checks>",
+  ].join("\n");
+  const volatile: string[] = [];
+  if (ctx.memories.length > 0) {
+    volatile.push(["<memories>", ...ctx.memories.map((m) => `<memory>${text(m)}</memory>`), "</memories>"].join("\n"));
+  }
+  volatile.push(historyBlock(ctx.history, HISTORY_TURNS));
+  volatile.push(todayBlock(today));
+  volatile.push(questionBlock(question));
+  volatile.push("Answer the question in the fixed order, naming one source for every point.");
+  return joinText([
+    ...ctx.documents.flatMap(documentBlocks),
+    { type: "text", text: facts },
+    { type: "text", text: checks, cache: true },
+    { type: "text", text: volatile.join("\n") },
+  ]);
+}
+
+/** The fact finder's turn: the documents (a stored one by its file), a cache breakpoint after them, then the question. */
+export function factsUserTurn(question: string, documents: ConversationContext["documents"]): UserBlock[] {
+  const docs = joinText(documents.flatMap(documentBlocks));
+  const last = docs.at(-1);
+  if (last) docs[docs.length - 1] = { ...last, cache: true };
+  return joinText([...docs, { type: "text", text: `${questionBlock(question)}\nPropose the facts.` }]);
 }
 
 /**

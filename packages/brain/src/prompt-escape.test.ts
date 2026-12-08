@@ -3,8 +3,8 @@ import { escapeText } from "./citecheck/prompts/escape";
 import { supportUserTurn } from "./citecheck/prompts/support";
 import { treatmentUserTurn } from "./citecheck/prompts/treatment";
 import { context } from "./conversation/test-support";
-import { answerUserTurn, routeUserTurn, WRAPPED_TAGS } from "./conversation/prompt";
-import { factsUserTurn } from "./conversation/propose-facts";
+import { answerUserTurn, factsUserTurn, routeUserTurn, storedDocumentText, WRAPPED_TAGS } from "./conversation/prompt";
+import { userText } from "./providers/types";
 import { summaryUserTurn } from "./conversation/summarize";
 import { buildSystemLayers } from "./prompt";
 
@@ -68,7 +68,7 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
   it("the composer: memories, history, facts, checks, documents and the question", () => {
     expectNoForgedTags(
       (v) =>
-        answerUserTurn(
+        userText(answerUserTurn(
           v,
           context({
             memories: [v],
@@ -78,7 +78,7 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
             documents: [{ name: "d.pdf", text: v }],
           }),
           "2026-12-07",
-        ),
+        )),
       WRAPPED_TAGS,
     );
   });
@@ -95,7 +95,12 @@ describe("no wrapped value can open or close its wrapper's tag", () => {
   });
 
   it("the fact finder: the documents and the question", () => {
-    expectNoForgedTags((v) => factsUserTurn(v, [{ name: "d.pdf", text: v }]), WRAPPED_TAGS);
+    expectNoForgedTags((v) => userText(factsUserTurn(v, [{ name: "d.pdf", text: v }])), WRAPPED_TAGS);
+  });
+
+  it("a stored document's file: uploaded escaped, so it can't close the tag it is sent in", () => {
+    expectNoForgedTags((v) => storedDocumentText(v), WRAPPED_TAGS);
+    expectNoForgedTags((v) => userText(answerUserTurn("Q?", context({ documents: [{ name: "d.pdf", text: v, fileRef: "f1" }] }), "2026-12-07")), WRAPPED_TAGS);
   });
 
   it("the jurisdiction layer of the system prompt", () => {

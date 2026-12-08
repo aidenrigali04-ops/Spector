@@ -6,6 +6,7 @@ export * from "./compose";
 export * from "./general";
 export * from "./grounding";
 export * from "./fixture";
+export * from "./files";
 export * from "./check-answer";
 export * from "./converse";
 export * from "./propose-facts";

@@ -51,7 +51,8 @@ export function estimateInputTokens(req: Pick<StructuredRequest<unknown>, "syste
   } catch {
     schemaChars = 4_000;
   }
-  const chars = req.system.reduce((n, l) => n + l.text.length, 0) + req.user.length + schemaChars;
+  const userChars = typeof req.user === "string" ? req.user.length : req.user.reduce((n, b) => n + (b.type === "text" ? b.text.length : b.chars), 0);
+  const chars = req.system.reduce((n, l) => n + l.text.length, 0) + userChars + schemaChars;
   return Math.ceil(chars / CHARS_PER_TOKEN) + INPUT_OVERHEAD_TOKENS;
 }
 

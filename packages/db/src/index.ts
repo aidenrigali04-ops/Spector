@@ -59,6 +59,13 @@ export {
   type UserMessageContent,
 } from "./repo/conversations";
 export {
+  chatDocument,
+  clearChatDocument,
+  deleteConversationWithFiles,
+  saveChatDocument,
+  type StoredChatDocument,
+} from "./repo/conversation-documents";
+export {
   assistantText,
   buildChatContext,
   CONTEXT_CHECKS_MAX,

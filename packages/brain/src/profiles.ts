@@ -144,6 +144,11 @@ export interface BrainProfile {
   depth: Depth;
   /** Writes the answer (and plans/critiques at deep depths). */
   composer: ModelBinding;
+  /**
+   * The composer's output budget per answer. Thinking counts against it, so it is far larger than an answer
+   * needs, and larger where the effort is higher. Not a model or effort change.
+   */
+  composerMaxTokens: number;
   planner: ModelBinding | null;
   opposingCounsel: ModelBinding | null;
   /** Adversarial passes after composing. */
@@ -163,6 +168,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "lyxe",
     depth: "quick",
     composer: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "low" },
+    composerMaxTokens: 16_000,
     planner: null,
     opposingCounsel: null,
     opposingCounselPasses: 0,
@@ -174,6 +180,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "fyse",
     depth: "standard",
     composer: opus("medium"),
+    composerMaxTokens: 16_000,
     planner: opus("medium"),
     opposingCounsel: null,
     opposingCounselPasses: 0,
@@ -185,6 +192,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "sylis",
     depth: "deep",
     composer: opus("xhigh"),
+    composerMaxTokens: 32_000,
     planner: opus("high"),
     opposingCounsel: opus("high"),
     opposingCounselPasses: 1,
@@ -196,6 +204,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "anton-3",
     depth: "deep_plus",
     composer: opus("max"),
+    composerMaxTokens: 32_000,
     planner: opus("xhigh"),
     opposingCounsel: opus("xhigh"),
     opposingCounselPasses: 2,

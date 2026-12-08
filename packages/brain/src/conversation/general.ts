@@ -6,9 +6,6 @@ import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
 import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn } from "./prompt";
 
-/** Output budget per general answer. Thinking counts against it, so it is far larger than the answer needs. */
-export const GENERAL_MAX_TOKENS = 16_000;
-
 /** The general answer's system prompt: the shared layers (jurisdiction included), then the member's preferences. */
 export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): SystemLayer[] {
   return [
@@ -23,11 +20,12 @@ export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): Sy
  */
 export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode): TextRequest {
   const own: ConversationContext = { ...ctx, documents: [] };
+  const profile = BRAIN_PROFILES[profileForMode(mode)];
   return {
-    binding: BRAIN_PROFILES[profileForMode(mode)].composer,
+    binding: profile.composer,
     system: generalSystemLayers(own, mode),
     user: generalUserTurn(question, own, todayIn(ctx.timezone)),
-    maxTokens: GENERAL_MAX_TOKENS,
+    maxTokens: profile.composerMaxTokens,
     context: { purpose: "chat_general" },
   };
 }

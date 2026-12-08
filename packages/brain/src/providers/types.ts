@@ -3,11 +3,28 @@ import type { ModelBinding } from "../profiles";
 import type { SystemLayer } from "../prompt";
 import type { CallContext } from "../worklog/purposes";
 
+/**
+ * One piece of a user turn. `cache` puts a cache breakpoint on the block: everything up to and including it (the
+ * system prompt, then the turn's blocks so far) is a cacheable prefix (the 5-minute cache). A `file` block is a
+ * document the provider already holds, sent by its reference (`ref`, server-side only: never shown, logged or
+ * sent to the browser); `chars` is its length, for the spend estimate.
+ */
+export type UserBlock = { type: "text"; text: string; cache?: boolean } | { type: "file"; ref: string; chars: number; cache?: boolean };
+
+/** A user turn: one string, or blocks in order. */
+export type UserContent = string | UserBlock[];
+
+/** A user turn's text: a string as is; blocks' text joined with new lines, files left out. */
+export function userText(user: UserContent): string {
+  if (typeof user === "string") return user;
+  return user.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n");
+}
+
 export interface StructuredRequest<T> {
   binding: ModelBinding;
   system: SystemLayer[];
-  /** Volatile content: evidence ledger, the question, claims to audit. */
-  user: string;
+  /** Volatile content: evidence ledger, the question, claims to audit. Blocks when part of it is a cacheable prefix. */
+  user: UserContent;
   schema: z.ZodType<T>;
   maxTokens?: number;
   signal?: AbortSignal;
@@ -15,9 +32,17 @@ export interface StructuredRequest<T> {
   context?: CallContext;
 }
 
+/** A call's tokens. `cacheWriteTokens`: input written to the cache (absent where a model doesn't say). */
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens?: number;
+}
+
 export interface StructuredResult<T> {
   data: T;
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  usage: Usage;
   /** True when a server-side fallback model served the request after a refusal. */
   servedByFallback: boolean;
 }
@@ -31,7 +56,7 @@ export interface StructuredModel {
 export interface TextRequest {
   binding: ModelBinding;
   system: SystemLayer[];
-  user: string;
+  user: UserContent;
   maxTokens?: number;
   signal?: AbortSignal;
   /** Who asked and why, for the AI work log. Ids and a purpose only; never sent to a model. */
@@ -45,7 +70,7 @@ export interface TextRequest {
 export interface TextResult {
   /** The whole answer: the final text, never the pieces of an answer that was started again. */
   text: string;
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  usage: Usage;
   servedByFallback: boolean;
 }
 

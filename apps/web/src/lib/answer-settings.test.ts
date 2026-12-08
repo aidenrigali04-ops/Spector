@@ -6,6 +6,7 @@ import {
   FixtureChatModel,
   type StructuredModel,
   type StructuredRequest,
+  userText,
 } from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
 import {
@@ -124,14 +125,14 @@ function recorder(opts: { failSummary?: boolean } = {}) {
   const model: StructuredModel = {
     async generate(req) {
       requests.push(req as StructuredRequest<unknown>);
-      if (opts.failSummary && req.user.endsWith("Summarize the conversation."))
+      if (opts.failSummary && userText(req.user).endsWith("Summarize the conversation."))
         throw new Error("upstream 529 from the provider");
       return inner.generate(req);
     },
   };
   const summaries = () =>
     requests.filter(
-      (r) => r.binding === FIXED_ROLES.extractor && r.user.endsWith("Summarize the conversation."),
+      (r) => r.binding === FIXED_ROLES.extractor && userText(r.user).endsWith("Summarize the conversation."),
     );
   return { model, requests, summaries };
 }
@@ -157,7 +158,7 @@ async function turn(
     db,
     member: m,
     conversationId: id,
-    turn: { text, mode: "quick", slash, document: null, retry: false },
+    turn: { text, mode: "quick", slash, document: null, keepDocument: false, retry: false },
     ctx,
     model,
     check: fixtureCheckDeps(),
@@ -230,6 +231,7 @@ describe("/remember in a chat", () => {
         mode: "quick",
         slash: null,
         document: null,
+        keepDocument: false,
         retry: false,
       },
       // A matter that doesn't exist: the database refuses the item.
@@ -318,7 +320,7 @@ describe("Settings actions", () => {
     expect(prefs).toMatch(/Answer length: Short/);
     expect(prefs).toMatch(/Citation style: Plain/);
     const router = requests.find((r) => r.binding === FIXED_ROLES.router)!;
-    expect(router.user).toContain("<jurisdiction>New York</jurisdiction>");
+    expect(userText(router.user)).toContain("<jurisdiction>New York</jurisdiction>");
   });
 
   it("refuse a bad choice or an overlong jurisdiction", async () => {

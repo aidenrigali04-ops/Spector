@@ -510,6 +510,16 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
 - While streaming, the leak hold can keep a letter after an apostrophe (the "t" of "can't") until the next delta.
 - On fixtures the new wording proves nothing about the model. A live run of the conversation set waits for the owner's yes.
 
+### From the brain phase 2 review (cost, latency and chat documents by file; 2026-12-08)
+
+- **No route deletes a chat.** `deleteChat` (apps/web/src/lib/chat-server.ts) deletes a chat and removes its stored document's file, race-safe, but nothing calls it yet. Until a delete route exists, a stored file stays with the provider until its chip is removed or a new document replaces it. A firm or member removal cascades the rows away without removing their files; that needs a sweep (an outbox of references to delete) before live documents go to the provider.
+- **After a reload the document's text isn't held**, so its quotes can't be checked: none are shown, and the answer says so. Checked quotes after a reload need the text kept (owner Q1) or native citations (B5).
+- **Each turn that reuses a stored file first asks the provider whether it still exists** (one extra request, free), so a file gone elsewhere is dropped rather than breaking the chat.
+- **The fact finder's spend reservation now overlaps the checks'.** Near the ledger cap, it could make a check's model call fail with the cap reached where the old order would have passed.
+- **A new document is uploaded before the first event is sent**, so the first turn with a large document waits for the upload. It could overlap the routing call.
+- **`maxDuration` is 300 s**, the ceiling on every plan. A Thorough turn that waits long on a rate-limited source can reach it. Raising it needs a plan that allows more.
+- The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
+
 ## Not started
 
 Left from the plans in progress:

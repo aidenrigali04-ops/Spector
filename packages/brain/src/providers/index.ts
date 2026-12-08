@@ -4,7 +4,8 @@ import { GeminiModel } from "./gemini";
 import type { StructuredModel, StructuredRequest, StructuredResult } from "./types";
 
 export * from "./types";
-export { AnthropicModel, checkAnthropicAccess, createAnthropicClient } from "./anthropic";
+export { AnthropicFileStore, AnthropicModel, checkAnthropicAccess, createAnthropicClient } from "./anthropic";
+export { MemoryFileStore, type DocumentFileStore } from "./files";
 export { checkGeminiAccess, createGeminiClient, GeminiModel, resolveModelId } from "./gemini";
 
 /** Routes each request to the right provider based on its binding. Lazily creates clients. */

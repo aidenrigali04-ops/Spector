@@ -99,15 +99,36 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
  * One document quotation against the conversation's documents: "exact" as soon as one document holds it
  * word for word, "exact_with_alterations" when one holds it allowing for the quote's own brackets or
  * ellipses, else "mismatch" when one holds something close, else "not_found". Null when the verify service
- * couldn't be asked: never reported as checked.
+ * couldn't be asked, or the check was stopped: never reported as checked. Never throws.
  */
-async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient): Promise<QuoteResult | null> {
-  if (ctx.documents.length === 0) return "not_found";
+/** The most document quotations sent to Verify at once: each request carries the whole document. */
+export const QUOTE_CHECKS_AT_ONCE = 4;
+
+/** Runs tasks with at most `n` in flight; each answer comes back on its own promise, in any order. */
+function limiter(n: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (active >= n) await new Promise<void>((r) => waiting.push(r));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient, signal?: AbortSignal): Promise<QuoteResult | null> {
+  const texts = ctx.documents.flatMap((d) => (d.text === null ? [] : [{ text: d.text }]));
+  if (texts.length === 0) return "not_found";
   const q = squash(quote);
-  const docs = [...ctx.documents].sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
+  const docs = texts.sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
   let best: QuoteResult = "not_found";
   try {
     for (const d of docs) {
+      if (signal?.aborted) return null;
       const r = await verify.matchQuote(quote, null, d.text);
       if (r.status === "exact") return "exact";
       if (r.status === "exact_with_alterations") best = "exact_with_alterations";
@@ -189,6 +210,13 @@ export async function checkAnswer(
   signal?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
+  // Document quotations are checked alongside the cases (each its own verify request), up to
+  // QUOTE_CHECKS_AT_ONCE at a time; each is still emitted in answer order below.
+  const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
+  const limit = limiter(QUOTE_CHECKS_AT_ONCE);
+  for (const { item, index, source } of items(a)) {
+    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, signal)));
+  }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
   let byId = new Map<string, CitationView>();
@@ -225,7 +253,7 @@ export async function checkAnswer(
       const citation = raw ? viewOf(raw) : uncheckedView(`unread-${item}-${index}`, source.citation);
       emit({ type: "source", item, index, citation, quote: null });
     } else if (source.kind === "document") {
-      const quote = await checkQuote(source.quote, ctx, deps.verify);
+      const quote = await quoteChecks.get(`${item}:${index}`)!;
       if (signal?.aborted) return;
       emit({ type: "source", item, index, citation: null, quote });
     }

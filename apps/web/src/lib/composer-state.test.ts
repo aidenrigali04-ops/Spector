@@ -357,6 +357,25 @@ describe("with chat on (C4)", () => {
     expect(s.lastSent).toBe("Q?");
   });
 
+  it("a chat's document kept after a reload is a chip with its name; a question goes with it kept, never its text", () => {
+    const s = reduce([{ type: "keptDocument", document: { name: "lease.pdf" } }]);
+    expect(s.chips).toMatchObject([{ kind: "stored", name: "lease.pdf", removeLabel: "Remove lease.pdf" }]);
+    expect(submission(reduce([{ type: "input", value: "When does it end?" }], s), chat)).toEqual({
+      kind: "ask",
+      ask: { text: "When does it end?", mode: "quick", document: { name: "lease.pdf", kept: true }, matterId: null },
+    });
+    // Its text isn't here: it can't be checked, and alone it sends nothing.
+    expect(canSend(s)).toBe(false);
+    expect(submission(s, chat)).toEqual({ kind: "none" });
+  });
+
+  it("a kept document is replaced by a new one, and removing it leaves no document", () => {
+    const s = reduce([{ type: "keptDocument", document: { name: "lease.pdf" } }]);
+    expect(reduce([{ type: "remove", id: s.chips[0]!.id }], s).chips).toEqual([]);
+    const replaced = reduce([{ type: "attachDocument", document: { name: "notice.pdf", text: "The notice." } }], s);
+    expect(replaced.chips).toMatchObject([{ kind: "paste", name: "notice.pdf" }]);
+  });
+
   it("/remember is a slash command", () => {
     expect(SLASH_COMMANDS).toContainEqual({ id: "remember", name: "/remember", description: "Remember this for later answers" });
   });

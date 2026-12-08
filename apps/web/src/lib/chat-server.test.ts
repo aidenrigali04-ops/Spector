@@ -168,8 +168,15 @@ describe("parseTurnRequest", () => {
     const parsed = await parseTurnRequest(json({ text: " When does the lease end? ", mode: "thorough", document: { name: "lease.txt", text: "The term ends." } }), noExtract);
     expect(parsed).toEqual({
       ok: true,
-      turn: { text: "When does the lease end?", mode: "thorough", slash: null, document: { name: "lease.txt", text: "The term ends." }, retry: false },
+      turn: { text: "When does the lease end?", mode: "thorough", slash: null, document: { name: "lease.txt", text: "The term ends." }, keepDocument: false, retry: false },
     });
+  });
+
+  it("reads a kept document's flag, which a turn that sends its document never has", async () => {
+    const kept = await parseTurnRequest(json({ text: "When?", mode: "quick", keepDocument: true }), noExtract);
+    expect(kept).toMatchObject({ ok: true, turn: { document: null, keepDocument: true } });
+    const both = await parseTurnRequest(json({ text: "When?", mode: "quick", keepDocument: true, document: { name: "a.txt", text: "A." } }), noExtract);
+    expect(both).toMatchObject({ ok: true, turn: { keepDocument: false } });
   });
 
   it("refuses an empty question, an unknown mode or slash, and extra fields", async () => {
@@ -197,7 +204,7 @@ describe("parseTurnRequest", () => {
     form.set("mode", "quick");
     form.set("file", new File(["%PDF"], "brief.pdf"));
     const parsed = await parseTurnRequest(new Request("http://localhost/x", { method: "POST", body: form }), async (_f, name) => ({ text: `text of ${name}` }));
-    expect(parsed).toEqual({ ok: true, turn: { text: "What does it say?", mode: "quick", slash: null, document: { name: "brief.pdf", text: "text of brief.pdf" }, retry: false } });
+    expect(parsed).toEqual({ ok: true, turn: { text: "What does it say?", mode: "quick", slash: null, document: { name: "brief.pdf", text: "text of brief.pdf" }, keepDocument: false, retry: false } });
   });
 });
 

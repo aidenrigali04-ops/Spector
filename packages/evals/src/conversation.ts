@@ -23,6 +23,7 @@ import {
   type StructuredRequest,
   type StructuredResult,
   type TurnInput,
+  userText,
   type VerifyClient,
 } from "@spector/brain";
 import {
@@ -111,11 +112,11 @@ class ConversationCheckModel implements StructuredModel {
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     if (req.binding === FIXED_ROLES.auditor || req.binding === FIXED_ROLES.tiebreaker) {
-      const opinion = /<opinion id="[^"]*">\n([\s\S]*)\n<\/opinion>/.exec(req.user)?.[1] ?? "";
-      const quoted = /"([^"]+)"/.exec(/<proposition>([\s\S]*?)<\/proposition>/.exec(req.user)?.[1] ?? "")?.[1] ?? "";
+      const opinion = /<opinion id="[^"]*">\n([\s\S]*)\n<\/opinion>/.exec(userText(req.user))?.[1] ?? "";
+      const quoted = /"([^"]+)"/.exec(/<proposition>([\s\S]*?)<\/proposition>/.exec(userText(req.user))?.[1] ?? "")?.[1] ?? "";
       const words = quoted.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
       const audit: ClaimAudit = {
-        claimId: /<citation claim_id="([^"]*)">/.exec(req.user)?.[1] ?? "",
+        claimId: /<citation claim_id="([^"]*)">/.exec(userText(req.user))?.[1] ?? "",
         verdict: "supported",
         supportingQuote: new RegExp(words.join("\\s+")).exec(opinion)?.[0] ?? quoted,
         reason: "Fixture verdict: the proposition quotes this opinion.",
@@ -301,7 +302,7 @@ function fromContext(s: SourceRef, ctx: ConversationContext, intent: Intent | un
   switch (s.kind) {
     case "document": {
       const q = squash(s.quote);
-      return q.split(" ").length >= 4 && ctx.documents.some((d) => squash(d.text).includes(q));
+      return q.split(" ").length >= 4 && ctx.documents.some((d) => d.text !== null && squash(d.text).includes(q));
     }
     case "fact":
       return ctx.facts.some((f) => f.id === s.factId);

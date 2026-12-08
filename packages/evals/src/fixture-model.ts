@@ -1,4 +1,4 @@
-import { FIXED_ROLES, type ClaimAudit, type StructuredModel, type StructuredRequest, type StructuredResult } from "@spector/brain";
+import { FIXED_ROLES, userText, type ClaimAudit, type StructuredModel, type StructuredRequest, type StructuredResult } from "@spector/brain";
 import type { CiteCheckCase } from "./schema";
 
 const OPINION_RE = /<opinion id="[^"]*">\n([\s\S]*)\n<\/opinion>/;
@@ -36,8 +36,8 @@ export class FixtureModel implements StructuredModel {
     this.calls += 1;
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     if (req.binding === FIXED_ROLES.auditor || req.binding === FIXED_ROLES.tiebreaker) {
-      const claimId = CLAIM_RE.exec(req.user)?.[1] ?? "";
-      const opinion = OPINION_RE.exec(req.user)?.[1] ?? "";
+      const claimId = CLAIM_RE.exec(userText(req.user))?.[1] ?? "";
+      const opinion = OPINION_RE.exec(userText(req.user))?.[1] ?? "";
       const data: ClaimAudit =
         this.kase.category === "unsupported_proposition"
           ? {
@@ -55,7 +55,7 @@ export class FixtureModel implements StructuredModel {
       return { data: req.schema.parse(data), usage, servedByFallback: false };
     }
     if (req.binding === FIXED_ROLES.treatmentPassage) {
-      return { data: req.schema.parse(fixtureTreatmentLabel(req.user, this.kase.category === "negative_treatment")), usage, servedByFallback: false };
+      return { data: req.schema.parse(fixtureTreatmentLabel(userText(req.user), this.kase.category === "negative_treatment")), usage, servedByFallback: false };
     }
     throw new Error("The fixture model has no answer for this request.");
   }

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { buildChatContext, getConversation, isUuid } from "@spector/db";
+import { buildChatContext, chatDocument, getConversation, isUuid } from "@spector/db";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { MemberProvider } from "@/components/shell/member";
 import { chatOn } from "@/lib/chat-server";
@@ -42,6 +42,8 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   const chat = await getConversation(db, member, id);
   if (!chat) notFound();
   const context = chat.matterId ? await buildChatContext(db, member, id, []) : null;
+  // The chat's stored document, by name only: its file reference never leaves the server.
+  const stored = await chatDocument(db, member, id);
   const { name, role, firmName } = member;
   return (
     <MemberProvider member={{ name, role, firmName }}>
@@ -56,6 +58,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         matter={
           chat.matterId && chat.matterName ? { id: chat.matterId, name: chat.matterName } : null
         }
+        storedDocument={stored ? { name: stored.name } : null}
         filedChecks={context?.checks.length ?? 0}
         summary={chat.summary}
         summaryThrough={chat.summaryThrough}

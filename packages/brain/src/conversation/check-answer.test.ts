@@ -1,7 +1,7 @@
 import { citationStatusWord, type Answer, type ChatEvent } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { CLIFFORD, CLIFFORD_QUOTE, extractCases, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
-import { answerAsBrief, checkAnswer, type CheckEvent } from "./check-answer";
+import { answerAsBrief, checkAnswer, type CheckEvent, QUOTE_CHECKS_AT_ONCE } from "./check-answer";
 import { context } from "./test-support";
 
 type SourceEvent = Extract<ChatEvent, { type: "source" }>;
@@ -276,5 +276,57 @@ describe("checkAnswer", () => {
     expect(events).toEqual([]);
     expect(deps.verify.extracted).toHaveLength(0);
     expect((deps.model as unknown as { calls: number }).calls).toBe(0);
+  });
+});
+
+describe("document quotations are checked in parallel (brain phase 2)", () => {
+  it("asks for every quotation at once, and still emits each in answer order", async () => {
+    const quotes = ["The term of this lease ends on 31 March 2027.", "Rent is $4,000 a month, payable in advance.", "The term of this lease ends on 31 March 2027."];
+    const a: Answer = {
+      ...ANSWER,
+      why: quotes.map((quote, i) => ({ point: `p${i}`, source: { kind: "document" as const, quote } })),
+      missing: [],
+    };
+    const deps = fixtureCheckDeps();
+    const matchQuote = deps.verify.matchQuote.bind(deps.verify);
+    let inFlight = 0;
+    let most = 0;
+    let call = 0;
+    deps.verify.matchQuote = async (...args: Parameters<typeof matchQuote>) => {
+      const delay = [40, 5, 20][call++] ?? 0;
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await new Promise((r) => setTimeout(r, delay));
+      inFlight -= 1;
+      return matchQuote(...args);
+    };
+    const { sources } = await run(a, deps);
+    expect(most).toBe(3);
+    expect(sources.map((s) => [s.item, s.index, s.quote])).toEqual([
+      ["why", 0, "exact"],
+      ["why", 1, "exact"],
+      ["why", 2, "exact"],
+    ]);
+  });
+
+  it("never has more than QUOTE_CHECKS_AT_ONCE quotations out at a time", async () => {
+    const quotes = Array.from({ length: 7 }, (_, i) => (i % 2 ? "Rent is $4,000 a month, payable in advance." : "The term of this lease ends on 31 March 2027."));
+    const a: Answer = { ...ANSWER, why: quotes.map((quote, i) => ({ point: `p${i}`, source: { kind: "document" as const, quote } })), missing: [] };
+    const deps = fixtureCheckDeps();
+    const matchQuote = deps.verify.matchQuote.bind(deps.verify);
+    let inFlight = 0;
+    let most = 0;
+    deps.verify.matchQuote = async (...args: Parameters<typeof matchQuote>) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      await Promise.resolve();
+      await Promise.resolve();
+      inFlight -= 1;
+      return matchQuote(...args);
+    };
+    const { sources } = await run(a, deps);
+    expect(QUOTE_CHECKS_AT_ONCE).toBe(4);
+    expect(most).toBe(QUOTE_CHECKS_AT_ONCE);
+    expect(sources.map((s) => s.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 });

@@ -119,7 +119,7 @@ async function WorkLog() {
                     <Badge tone={outcome(r.outcome).tone}>{outcome(r.outcome).label}</Badge>
                   </TD>
                   <TD numeric className="text-ink-2">
-                    {(r.inputTokens + r.cacheReadTokens + r.outputTokens).toLocaleString("en-US")}
+                    {(r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens).toLocaleString("en-US")}
                   </TD>
                   <TD numeric className="text-ink-2">
                     {r.durationMs < 1000 ? `${r.durationMs} ms` : `${(r.durationMs / 1000).toFixed(1)} s`}

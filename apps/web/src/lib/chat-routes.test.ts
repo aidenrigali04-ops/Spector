@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PROVIDER_MODELS } from "@spector/brain";
-import { citationStatusWord, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
+import { chatFileStoreFromEnv, PROVIDER_MODELS, type MemoryFileStore } from "@spector/brain";
+import { citationStatusWord, DOCUMENT_GONE_COPY, DOCUMENT_QUOTES_UNCHECKED_COPY, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
+  chatDocument,
   createConversation,
   getConversation,
   listAnswerFeedback,
@@ -21,8 +23,9 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
 
 vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
 
-// `createConversation` can be made to throw, as it does when the database fails.
+// `createConversation` and `saveChatDocument` can be made to throw, as they do when the database fails.
 let createFails = false;
+let saveFails = false;
 vi.mock("@spector/db", async (importActual) => {
   const actual = await importActual<typeof import("@spector/db")>();
   return {
@@ -30,6 +33,10 @@ vi.mock("@spector/db", async (importActual) => {
     createConversation: async (...args: Parameters<typeof actual.createConversation>) => {
       if (createFails) throw new Error("insert failed: Ridgeway matter");
       return actual.createConversation(...args);
+    },
+    saveChatDocument: async (...args: Parameters<typeof actual.saveChatDocument>) => {
+      if (saveFails) throw new Error("insert failed: conversation_documents");
+      return actual.saveChatDocument(...args);
     },
   };
 });
@@ -60,10 +67,12 @@ vi.mock("@/lib/checks-deps", async (importActual) => {
 });
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
-const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
+const { POST: SEND, maxDuration: SEND_MAX_DURATION } = await import("@/app/api/chats/[id]/messages/route");
 const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
+const { DELETE: CLEAR_DOCUMENT } = await import("@/app/api/chats/[id]/document/route");
+const { deleteChat, turnDocuments } = await import("./chat-server");
 
 const BRIEF = (await import("node:fs")).readFileSync(
   resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "conversation", "sample-brief.txt"),
@@ -130,6 +139,12 @@ async function events(res: Response): Promise<{ events: ChatEvent[]; raw: string
 
 const of = <K extends ChatEvent["type"]>(events: ChatEvent[], type: K) =>
   events.filter((e): e is Extract<ChatEvent, { type: K }> => e.type === type);
+
+describe("a turn's time limit", () => {
+  it("is set on the route, long enough for a Thorough turn that waits out the treatment cap (600 s by default)", () => {
+    expect(SEND_MAX_DURATION).toBe(300);
+  });
+});
 
 describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () => {
   it("streams routed, answer, a source per case and quote, then final, and stores the settled answer", async () => {
@@ -412,5 +427,166 @@ describe("fix round 1", () => {
     await events(await send(id, { text: "Write me a poem about autumn", mode: "quick", retry: true }));
     const stored = await getConversation(db, dana, id);
     expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(2);
+  }, 60_000);
+});
+
+describe("a chat's stored document (Files API, brain phase 2)", () => {
+  const store = () => chatFileStoreFromEnv({ SPECTOR_FIXTURE_MODE: "true" }) as MemoryFileStore;
+  const withBrief = (text = BRIEF, name = "sample-brief.txt") => ({ text: LIMITATIONS, mode: "quick", document: { name, text } });
+  const clear = (id: string) => CLEAR_DOCUMENT(new Request(`http://localhost/api/chats/${id}/document`, { method: "DELETE" }), { params: Promise.resolve({ id }) } as never);
+  const turnOf = (over: Record<string, unknown> = {}) => ({ text: LIMITATIONS, mode: "quick" as const, slash: null, document: null, keepDocument: false, retry: false, ...over });
+  /** No stored reference may reach a response, a stored message or an event: checked with the provider's real shape. */
+  const noRef = (ref: string, ...outputs: unknown[]) => {
+    expect(ref).toMatch(/^file_[0-9a-f]{24}$/);
+    for (const o of outputs) expect(typeof o === "string" ? o : JSON.stringify(o)).not.toContain(ref);
+  };
+
+  afterEach(() => {
+    saveFails = false;
+  });
+
+  it("is stored once and sent by its file while its chip stays; no file reference reaches the browser", async () => {
+    const files = store();
+    const id = await newChat();
+    const before = files.size;
+    const first = await events(await send(id, withBrief()));
+    expect(first.events.at(-1)!.type).toBe("final");
+    const kept = (await chatDocument(db, dana, id))!;
+    expect(kept).toMatchObject({ name: "sample-brief.txt", chars: BRIEF.length });
+    expect(files.size).toBe(before + 1);
+    expect(files.get(kept.fileRef)).toContain("time-barred");
+    const again = await events(await send(id, withBrief()));
+    expect(files.size).toBe(before + 1);
+    noRef(kept.fileRef, first.raw, again.raw, await getConversation(db, dana, id));
+  }, 60_000);
+
+  it("after a reload, a kept chip attaches it by its file: no quote from it is shown, and the answer says why", async () => {
+    const id = await newChat();
+    await events(await send(id, withBrief()));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    const reload = await events(await send(id, { text: LIMITATIONS, mode: "quick", keepDocument: true }));
+    expect(of(reload.events, "routed")[0]!.intent).toBe("document_question");
+    expect(of(reload.events, "clarify")).toEqual([]);
+    const answer = of(reload.events, "answer")[0]!.answer as { why: { source: { kind: string } }[]; missing: { flag: string }[] };
+    expect(answer.why.every((w) => w.source.kind !== "document")).toBe(true);
+    expect(answer.missing[0]!.flag).toBe(DOCUMENT_QUOTES_UNCHECKED_COPY);
+    expect(of(reload.events, "source").every((e) => e.quote === null)).toBe(true);
+    noRef(fileRef, reload.raw, await getConversation(db, dana, id));
+  }, 60_000);
+
+  it("removing its chip clears it on the server with its file; later turns, a general request too, get no document", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nRemoved.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    member = sam;
+    expect((await clear(id)).status).toBe(204);
+    expect(files.get(fileRef)).toBeDefined();
+    member = dana;
+    expect((await clear(id)).status).toBe(204);
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    expect(files.get(fileRef)).toBeUndefined();
+    // Even a client that still says "kept" gets nothing: the document is gone, so it is asked for again.
+    const stale = await events(await send(id, { text: "Draft a polite email to the client.", mode: "quick", keepDocument: true }));
+    expect(of(stale.events, "clarify")).toEqual([{ type: "clarify", question: DOCUMENT_GONE_COPY }]);
+    const general = await events(await send(id, { text: "Draft a polite email to the client.", mode: "quick" }));
+    expect(of(general.events, "routed")[0]!.intent).not.toBe("document_question");
+  }, 60_000);
+
+  it("a turn sent with no document and no kept chip clears it too (a retry clears nothing)", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nCleared by a turn.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    await turnDocuments(db, dana, id, turnOf({ retry: true }), files);
+    expect(await chatDocument(db, dana, id)).toMatchObject({ fileRef });
+    expect(await turnDocuments(db, dana, id, turnOf(), files)).toEqual({ documents: [], documentGone: false });
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    expect(files.get(fileRef)).toBeUndefined();
+  }, 60_000);
+
+  it("a new document replaces the chat's old one, whose file is removed", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nFirst.`)));
+    const first = (await chatDocument(db, dana, id))!.fileRef;
+    await events(await send(id, withBrief(`${BRIEF}\nSecond.`, "second.txt")));
+    const second = (await chatDocument(db, dana, id))!;
+    expect(second).toMatchObject({ name: "second.txt" });
+    expect(files.get(first)).toBeUndefined();
+    expect(files.get(second.fileRef)).toContain("Second.");
+  }, 60_000);
+
+  it("a stored file found gone is dropped: sent again, the text is stored anew; kept, it is asked for again; the chat goes on", async () => {
+    const files = store();
+    const id = await newChat();
+    const text = `${BRIEF}\nGone once.`;
+    await events(await send(id, withBrief(text)));
+    const lost = (await chatDocument(db, dana, id))!.fileRef;
+    await files.remove(lost);
+    const resent = await events(await send(id, withBrief(text)));
+    expect(of(resent.events, "error")).toEqual([]);
+    const fresh = (await chatDocument(db, dana, id))!.fileRef;
+    expect(fresh).not.toBe(lost);
+    expect(files.get(fresh)).toContain("Gone once.");
+
+    await files.remove(fresh);
+    const kept = await events(await send(id, { text: LIMITATIONS, mode: "quick", keepDocument: true }));
+    expect(of(kept.events, "clarify")).toEqual([{ type: "clarify", question: DOCUMENT_GONE_COPY }]);
+    expect(of(kept.events, "error")).toEqual([]);
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    const next = await events(await send(id, { text: TRUST, mode: "quick" }));
+    expect(of(next.events, "answer")).toHaveLength(1);
+  }, 60_000);
+
+  it("a store that fails sends the document inline, and nothing is saved", async () => {
+    const id = await newChat();
+    const failing = { put: vi.fn(async () => Promise.reject(new Error("down"))), remove: vi.fn(async () => undefined), exists: vi.fn(async () => true) };
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text: "Inline text." } }), failing);
+    expect(got).toEqual({ documents: [{ name: "a.txt", text: "Inline text." }], documentGone: false });
+    expect(await chatDocument(db, dana, id)).toBeNull();
+  }, 60_000);
+
+  it("an upload whose record can't be saved is removed, and the document goes inline", async () => {
+    const files = store();
+    const id = await newChat();
+    const before = files.size;
+    saveFails = true;
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text: "Orphan text." } }), files);
+    expect(got).toEqual({ documents: [{ name: "a.txt", text: "Orphan text." }], documentGone: false });
+    expect(files.size).toBe(before);
+  }, 60_000);
+
+  it("a turn that loses the race to store the same document keeps the other's file and removes its own", async () => {
+    const files = store();
+    const id = await newChat();
+    const text = "Raced text.";
+    const { saveChatDocument } = await import("@spector/db");
+    const racing = {
+      put: async (content: string) => {
+        const other = await files.put(content);
+        await saveChatDocument(db, dana, { conversationId: id, name: "a.txt", sha256: createHash("sha256").update(text).digest("hex"), chars: text.length, fileRef: other });
+        return files.put(content);
+      },
+      remove: (ref: string) => files.remove(ref),
+      exists: (ref: string) => files.exists(ref),
+    };
+    const before = files.size;
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text } }), racing);
+    const kept = (await chatDocument(db, dana, id))!.fileRef;
+    expect(got.documents).toEqual([{ name: "a.txt", text, fileRef: kept }]);
+    expect(files.size).toBe(before + 1);
+  }, 60_000);
+
+  it("deleting a chat removes its stored document's file; another member's delete removes nothing", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nA copy.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    expect(await deleteChat(db, sam, id, files)).toBe("not_found");
+    expect(files.get(fileRef)).toBeDefined();
+    expect(await deleteChat(db, dana, id, files)).toBe("ok");
+    expect(files.get(fileRef)).toBeUndefined();
+    expect(await getConversation(db, dana, id)).toBeNull();
   }, 60_000);
 });

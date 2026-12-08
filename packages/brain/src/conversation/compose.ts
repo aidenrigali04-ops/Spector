@@ -8,9 +8,6 @@ import { ANSWER_PLAYBOOK, answerUserTurn, preferencesLayer, todayIn } from "./pr
 
 export { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION } from "./prompt";
 
-/** Output budget per answer. Thinking counts against it, so it is far larger than the answer needs. */
-export const ANSWER_MAX_TOKENS = 16_000;
-
 /** The composer's system prompt: the shared layers, then the app help and the member's preferences. Never any document text. */
 export function answerSystemLayers(ctx: ConversationContext, mode: RunMode): SystemLayer[] {
   return [
@@ -36,12 +33,13 @@ export async function composeAnswer(
   mode: RunMode,
   model: StructuredModel,
 ): Promise<Answer> {
+  const profile = BRAIN_PROFILES[profileForMode(mode)];
   const { data } = await model.generate({
-    binding: BRAIN_PROFILES[profileForMode(mode)].composer,
+    binding: profile.composer,
     system: answerSystemLayers(ctx, mode),
     user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
     schema: Answer,
-    maxTokens: ANSWER_MAX_TOKENS,
+    maxTokens: profile.composerMaxTokens,
     context: { purpose: "compose" },
   });
   return normalizeAnswer(data);

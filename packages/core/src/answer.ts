@@ -182,3 +182,8 @@ export const GENERAL_STOPPED_COPY = "Stopped before it finished. Not checked.";
 export const ASK_JURISDICTION_COPY = "Which court or state is this for?";
 export const TEXT_NOT_CHECKED_COPY = "Citations in this answer's text were not checked.";
 export const ASK_DOCUMENT_COPY = "Which document? Add it with + or paste it.";
+/** A chat's stored document is gone (removed outside Spector, or stored elsewhere): it is asked for again. */
+export const DOCUMENT_GONE_COPY = "The document attached to this chat is no longer available. Add it again to ask about it.";
+/** After a reload the document's text isn't held, so no quote from it can be checked: none is shown. */
+export const DOCUMENT_QUOTES_UNCHECKED_COPY =
+  "Quotes from the document can't be checked after the page reloads, so none are shown. Add the document again to see checked quotes.";

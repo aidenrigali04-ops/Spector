@@ -58,7 +58,7 @@ describe("a chat turn", () => {
       db,
       member: sam,
       conversationId: id,
-      turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, retry: false },
+      turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
       ctx,
       model: new FixtureChatModel(),
       check: fixtureCheckDeps(),

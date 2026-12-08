@@ -74,7 +74,7 @@ describe("enforceGrounding", () => {
     const help = answer([{ kind: "help" }]);
     expect(enforceGrounding(help, ctx).outside).toBe(1);
     expect(enforceGrounding(help, ctx, { intent: "document_question" }).answer.why[0]!.source).toEqual({ kind: "none" });
-    expect(enforceGrounding(help, ctx, { intent: "app_question" })).toEqual({ answer: help, outside: 0 });
+    expect(enforceGrounding(help, ctx, { intent: "app_question" })).toEqual({ answer: help, outside: 0, unchecked: 0 });
   });
 
   it("checks what is missing as well as the reasons", () => {
@@ -99,5 +99,16 @@ describe("enforceGrounding", () => {
       tricked,
     );
     expect(outside).toBe(2);
+  });
+
+  it("counts a quote against a document whose text isn't held (a reload) as unchecked, and drops it", () => {
+    const stored = context({ documents: [{ name: "lease.pdf", text: null, fileRef: "file_1", chars: 60 }] });
+    const quoted = answer([{ kind: "document", quote: "The term ends on 31 March 2027." }, { kind: "fact", factId: "f-999" }]);
+    const { answer: out, outside, unchecked } = enforceGrounding(quoted, stored);
+    expect(out.why.map((w) => w.source)).toEqual([{ kind: "none" }, { kind: "none" }]);
+    expect(outside).toBe(2);
+    expect(unchecked).toBe(1);
+    // With the text held, a quote that isn't in it is simply outside the record, not unchecked.
+    expect(enforceGrounding(answer([{ kind: "document", quote: "The term ends on 31 March 2030." }]), ctx).unchecked).toBe(0);
   });
 });

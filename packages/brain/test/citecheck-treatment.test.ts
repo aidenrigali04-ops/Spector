@@ -16,7 +16,7 @@ import {
 import type { FoundCitation } from "../src/citecheck/types";
 import { findIdentityLeaks } from "../src/identity";
 import { FIXED_ROLES } from "../src/profiles";
-import { BrainError, type StructuredModel, type StructuredRequest } from "../src/providers/types";
+import { BrainError, userText, type StructuredModel, type StructuredRequest } from "../src/providers/types";
 import { SpendRefusal } from "../src/spend/errors";
 
 const API = "https://www.courtlistener.com/api/rest/v4";
@@ -106,7 +106,7 @@ function model(answer: (user: string) => TreatmentPassageLabel | Error) {
   const m: StructuredModel = {
     async generate<T>(req: StructuredRequest<T>) {
       calls.push(req as StructuredRequest<unknown>);
-      const a = answer(req.user);
+      const a = answer(userText(req.user));
       if (a instanceof Error) throw a;
       return {
         data: req.schema.parse(a),
@@ -283,9 +283,9 @@ describe("treatmentCheck: reading later opinions", () => {
     const { result } = await check(rc(), fedCite, deps, m.model);
     expect(m.calls).toHaveLength(1);
     expect(m.calls[0]!.binding).toEqual(FIXED_ROLES.treatmentPassage);
-    expect(m.calls[0]!.user).toContain('<passage citing_case="Later v. Case"');
-    expect(m.calls[0]!.user).toContain(OVERRULE);
-    expect(m.calls[0]!.user).toContain("<cited_case>Smith v. Jones, 250 F.3d 100</cited_case>");
+    expect(userText(m.calls[0]!.user)).toContain('<passage citing_case="Later v. Case"');
+    expect(userText(m.calls[0]!.user)).toContain(OVERRULE);
+    expect(userText(m.calls[0]!.user)).toContain("<cited_case>Smith v. Jones, 250 F.3d 100</cited_case>");
     expect(result).toMatchObject({
       outcome: "warn",
       reason: "Overruled by Later v. Case (2010)",

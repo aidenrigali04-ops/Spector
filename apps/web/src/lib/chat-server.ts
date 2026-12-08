@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import {
+  chatFileStoreFromEnv,
   chatModelFromEnv,
   converse,
   publicErrorMessage,
@@ -8,7 +9,10 @@ import {
   VerifyRejectedError,
   type ChatModel,
   type CiteCheckDeps,
+  storeChatDocument,
+  type ConversationContext as TurnContext,
   type ConversationModel,
+  type DocumentFileStore,
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
@@ -16,8 +20,12 @@ import {
   addMemory,
   addMessage,
   buildChatContext,
+  chatDocument,
+  clearChatDocument,
+  deleteConversationWithFiles,
   getConversation,
   MEMORY_TEXT_MAX,
+  saveChatDocument,
   saveSummary,
   settleAnswer,
   summaryDue,
@@ -70,6 +78,16 @@ export function chatModel(env: Env): ChatModel | null {
 /** Chat is on: the local firm database with the recorded replies, or the hosted one with live answers configured. */
 export function chatOn(env: Env): boolean {
   return chatModel(env) !== null;
+}
+
+/**
+ * Where this deployment stores chat documents, decided as `chatModel` decides: the in-memory store with the
+ * recorded replies locally, the Files API when chat answers live; null when chat is off.
+ */
+export function chatFileStore(env: Env): DocumentFileStore | null {
+  if (localDbOn(env)) return chatFileStoreFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+  if (!chatLiveConfigured(env)) return null;
+  return chatFileStoreFromEnv({ ...env, SPECTOR_FIXTURE_MODE: undefined });
 }
 
 /** Chat answers live (paid) here: the hosted path of `chatModel`. */
@@ -128,6 +146,8 @@ const TurnBody = z
     mode: RunMode,
     slash: z.enum(["cite-check", "remember"]).nullable().optional(),
     document: DocumentBody.optional(),
+    /** No document sent, but the chat's stored one is still attached (its chip, after a reload). */
+    keepDocument: z.boolean().optional(),
     /** The same question asked again after a failure: kept once (see `runTurn`). */
     retry: z.boolean().optional(),
   })
@@ -138,6 +158,8 @@ export interface Turn {
   mode: RunMode;
   slash: "cite-check" | "remember" | null;
   document: { name: string; text: string } | null;
+  /** The chat's stored document stays attached (no document sent: its chip after a reload). */
+  keepDocument: boolean;
   retry: boolean;
 }
 
@@ -151,10 +173,13 @@ function turnFrom(body: unknown): ParsedTurn {
   if (!parsed.success) {
     return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
   }
-  const { text, mode, slash, document, retry } = parsed.data;
+  const { text, mode, slash, document, keepDocument, retry } = parsed.data;
   // Up to 4 MB, as checks: the question and the document together.
   if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
-  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null, retry: retry === true } };
+  return {
+    ok: true,
+    turn: { text, mode, slash: slash ?? null, document: document ?? null, keepDocument: !document && keepDocument === true, retry: retry === true },
+  };
 }
 
 /**
@@ -264,15 +289,130 @@ export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: Abort
 /**
  * The context a chat's next turn may read, or null when the member can't read the chat (the route answers
  * 404). Called before the request body is read, so a file is never sent to be read for a chat the member
- * can't use; the turn's document is added with `withDocument`.
+ * can't use; the turn's document is added with `withDocuments`.
  */
 export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Promise<ConversationContext | null> {
   return buildChatContext(db, m, conversationId, []);
 }
 
-/** The context with the turn's document (Choice 5: sent with each turn, never stored). */
-export function withDocument(ctx: ConversationContext, turn: Turn): ConversationContext {
-  return { ...ctx, documents: turn.document ? [turn.document] : [] };
+/** The context with the turn's documents (`turnDocuments`). */
+export function withDocuments(ctx: ConversationContext, documents: TurnContext["documents"]): TurnContext {
+  return { ...ctx, documents };
+}
+
+/** What a turn reads of the chat's document, and whether a kept one turned out to be gone (it is asked for again). */
+export interface TurnDocuments {
+  documents: TurnContext["documents"];
+  documentGone: boolean;
+}
+
+/** Removes stored files; one that can't be removed is logged without detail (never its reference). */
+async function removeFiles(store: DocumentFileStore, refs: string[]): Promise<void> {
+  for (const ref of refs) await store.remove(ref).catch((err: unknown) => console.error("Removing a stored chat document failed", errorSummary(err)));
+}
+
+/** Whether a stored file is still there. A check that fails (not a missing file) counts as there: the turn tries it. */
+async function fileThere(store: DocumentFileStore, ref: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    return await store.exists(ref, signal);
+  } catch (err) {
+    console.error("Checking a stored chat document failed", errorSummary(err));
+    return true;
+  }
+}
+
+/**
+ * Clears the chat's stored document (its chip removed) and removes its file. Nothing for a chat the member
+ * can't read.
+ */
+export async function removeChatDocument(db: SpectorDb, member: Actor, conversationId: string, store: DocumentFileStore | null): Promise<void> {
+  const refs = await clearChatDocument(db, member, conversationId);
+  if (store) await removeFiles(store, refs);
+}
+
+/**
+ * The turn's documents (brain phase 2, Files API; the text itself is still never stored here, Choice 5). A chat
+ * holds one stored document, attached only when the turn carries it or keeps it:
+ * - sent with the turn: stored with the chat once (by its hash), then it goes by its file with its text here.
+ *   A new document replaces the chat's old one (its file removed). A stored file found gone is dropped and the
+ *   text stored again. A store or save that fails sends it inline (an upload left unsaved is removed);
+ * - kept (its chip after a reload): the stored document goes by its file, its text not here, so the model reads
+ *   it but no quote is kept against it (the answer says so). One found gone is dropped and `documentGone` set:
+ *   it is asked for again. One bad file never breaks the chat's later turns;
+ * - neither (the chip removed): nothing is attached, and the stored document is cleared with its file (a
+ *   retry, which may come from before a reload, clears nothing).
+ * The file reference stays on the server: it is never in an event, a stored message or a response.
+ */
+export async function turnDocuments(
+  db: SpectorDb,
+  member: Actor,
+  conversationId: string,
+  turn: Turn,
+  store: DocumentFileStore | null,
+  signal?: AbortSignal,
+): Promise<TurnDocuments> {
+  const none: TurnDocuments = { documents: [], documentGone: false };
+  if (!turn.document) {
+    if (!store) return none;
+    if (!turn.keepDocument) {
+      if (!turn.retry) {
+        await removeChatDocument(db, member, conversationId, store).catch((err: unknown) =>
+          console.error("Clearing a chat's document failed", errorSummary(err)),
+        );
+      }
+      return none;
+    }
+    const stored = await chatDocument(db, member, conversationId);
+    if (stored && (await fileThere(store, stored.fileRef, signal))) {
+      return { documents: [{ name: stored.name, text: null, fileRef: stored.fileRef, chars: stored.chars }], documentGone: false };
+    }
+    if (stored) await clearChatDocument(db, member, conversationId, stored.fileRef);
+    return { documents: [], documentGone: true };
+  }
+
+  const { name, text } = turn.document;
+  const inline: TurnDocuments = { documents: [{ name, text }], documentGone: false };
+  if (!store) return inline;
+  const hash = sha256(text);
+  try {
+    const stored = await chatDocument(db, member, conversationId);
+    if (stored?.sha256 === hash) {
+      if (await fileThere(store, stored.fileRef, signal)) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
+      // Gone: its row is dropped and the text stored again below.
+      await clearChatDocument(db, member, conversationId, stored.fileRef);
+    }
+    const ref = await storeChatDocument(store, text, signal);
+    let saved: Awaited<ReturnType<typeof saveChatDocument>>;
+    try {
+      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref });
+    } catch (err) {
+      await removeFiles(store, [ref]);
+      throw err;
+    }
+    // The chat can't be read now (deleted mid-turn): the upload is removed and the document goes inline.
+    if (!saved) {
+      await removeFiles(store, [ref]);
+      return inline;
+    }
+    // Another turn stored the same document first: its file is kept, this one removed. A replaced document's
+    // file is removed.
+    await removeFiles(store, [...(saved.fileRef === ref ? [] : [ref]), ...saved.replaced]);
+    return { documents: [{ name, text, fileRef: saved.fileRef }], documentGone: false };
+  } catch (err) {
+    console.error("Storing a chat document failed; it is sent inline", errorSummary(err));
+    return inline;
+  }
+}
+
+/**
+ * Deletes one of the member's chats and then its stored document's file (the read and the delete are one locked
+ * transaction, so a turn can't store one in between). A file that can't be removed is logged without detail and
+ * the chat stays deleted. "not_found" for a chat the member can't delete.
+ */
+export async function deleteChat(db: SpectorDb, member: Actor, conversationId: string, store: DocumentFileStore | null): Promise<"ok" | "not_found"> {
+  const { status, fileRefs } = await deleteConversationWithFiles(db, member, conversationId);
+  if (store) await removeFiles(store, fileRefs);
+  return status;
 }
 
 /** A retry whose question is already the chat's last question is not stored again. */
@@ -378,7 +518,9 @@ export async function* runTurn(opts: {
   member: Actor;
   conversationId: string;
   turn: Turn;
-  ctx: ConversationContext;
+  ctx: TurnContext;
+  /** A kept stored document turned out to be gone (`turnDocuments`): the turn asks for it again. */
+  documentGone?: boolean;
   model: ConversationModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
@@ -393,7 +535,7 @@ export async function* runTurn(opts: {
   const remember = rememberText(turn);
   if (remember !== null) {
     try {
-      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
+      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId ?? null);
     } catch (err) {
       if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
     } finally {
@@ -413,7 +555,7 @@ export async function* runTurn(opts: {
       document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
     });
     const events = converse(
-      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
+      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending", ...(opts.documentGone ? { documentGone: true } : {}) },
       { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
     );
     for await (const e of events) {

@@ -18,6 +18,7 @@ import {
   checkCitationsLabel,
   composerReducer,
   initComposer,
+  isDocumentChip,
   isLongPaste,
   NOTHING_TO_SEND_COPY,
   slashMatches,
@@ -87,6 +88,10 @@ export interface ComposerChat {
   matter?: { id: string; name: string; locked: boolean } | null;
   /** A document to start with (handed over from a check, or kept from the chat's last question). */
   initialDocument?: { name: string; text: string } | null;
+  /** The chat's stored document after a reload (its name only): a chip that keeps it attached until removed. */
+  storedDocument?: { name: string } | null;
+  /** A document chip was removed: the chat's stored document is cleared on the server. */
+  onDocumentRemoved?: () => void;
   /** Filed checks the matter's answers read. */
   filedChecks?: number;
   /**
@@ -113,6 +118,8 @@ function initWithChat(
       ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }),
       announcement: null,
     };
+  else if (chat?.storedDocument)
+    state = { ...composerReducer(state, { type: "keptDocument", document: chat.storedDocument }), announcement: null };
   return state;
 }
 
@@ -328,7 +335,11 @@ export function Composer({
           >
             <ContextChips
               chips={state.chips}
-              onRemove={(chipId) => dispatch({ type: "remove", id: chipId })}
+              onRemove={(chipId) => {
+                const removed = state.chips.find((c) => c.id === chipId);
+                dispatch({ type: "remove", id: chipId });
+                if (removed && isDocumentChip(removed)) chat?.onDocumentRemoved?.();
+              }}
               focusInput={focusInput}
             />
             <label htmlFor={`${id}-input`} className="sr-only">

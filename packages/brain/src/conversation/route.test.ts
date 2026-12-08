@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { userText } from "../providers/types";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError } from "../providers/types";
 import { routeMessage } from "./route";
@@ -13,9 +14,9 @@ describe("routeMessage", () => {
     expect(out).toEqual({ intent: "document_question", missing: null });
     expect(requests).toHaveLength(1);
     expect(requests[0]!.binding).toBe(FIXED_ROLES.router);
-    expect(requests[0]!.user).toContain("When does the lease end?");
-    expect(requests[0]!.user).toContain("lease.pdf");
-    expect(requests[0]!.user).not.toContain("31 March 2027");
+    expect(userText(requests[0]!.user)).toContain("When does the lease end?");
+    expect(userText(requests[0]!.user)).toContain("lease.pdf");
+    expect(userText(requests[0]!.user)).not.toContain("31 March 2027");
   });
 
   it("falls back to a document question on a refusal when a document is attached", async () => {

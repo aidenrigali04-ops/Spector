@@ -1,9 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
 import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
+import type { DocumentFileStore } from "./files";
 import {
   BrainError,
   statusText,
@@ -14,6 +15,7 @@ import {
   type TextModel,
   type TextRequest,
   type TextResult,
+  type UserContent,
 } from "./types";
 
 /** Models that accept server-side refusal fallbacks. Haiku 5.5 has none. */
@@ -31,6 +33,49 @@ export function createAnthropicClient(opts: { apiKey?: string } = {}): Anthropic
   return new Anthropic({ ...opts, maxRetries: 0 });
 }
 type ParsedResponse = Awaited<ReturnType<ParseFn>>;
+type Params = Parameters<ParseFn>[0];
+
+/**
+ * The largest output budget a structured answer waits for in one response. Above it the SDK refuses a
+ * non-streamed request (it could outlast its 10-minute timeout), so the answer is streamed and the final
+ * message read instead: the same request, the same result.
+ */
+export const NONSTREAMED_MAX_TOKENS = 21_000;
+
+const ephemeral = { cache_control: { type: "ephemeral" as const } };
+
+/** The system layers as text blocks, a cache mark on each cached layer. */
+function systemBlocks(system: StructuredRequest<unknown>["system"]): Params["system"] {
+  return system.map((layer) => ({ type: "text" as const, text: layer.text, ...(layer.cache ? ephemeral : {}) }));
+}
+
+/**
+ * The user turn: a string as is; blocks in order, text as text blocks and a stored file as a document block by
+ * its file id, a cache mark where a block asks for one.
+ */
+function userContent(user: UserContent): string | Anthropic.Beta.Messages.BetaContentBlockParam[] {
+  if (typeof user === "string") return user;
+  return user.map((b) =>
+    b.type === "text"
+      ? { type: "text" as const, text: b.text, ...(b.cache ? ephemeral : {}) }
+      : { type: "document" as const, source: { type: "file" as const, file_id: b.ref }, ...(b.cache ? ephemeral : {}) },
+  );
+}
+
+/** Whether a request writes to the cache: a cached system layer or a marked user block. */
+function writesCache(req: Pick<StructuredRequest<unknown>, "system" | "user">): boolean {
+  return req.system.some((l) => l.cache) || (typeof req.user !== "string" && req.user.some((b) => b.cache === true));
+}
+
+/** The usage a result reports. */
+function resultUsage(u: ParsedResponse["usage"]) {
+  return {
+    inputTokens: u.input_tokens,
+    outputTokens: u.output_tokens,
+    cacheReadTokens: u.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: u.cache_creation_input_tokens ?? 0,
+  };
+}
 
 /** Billed usage: each attempt when the response lists them (a server-side fallback), else the totals. */
 function anthropicUsage(response: Pick<ParsedResponse, "usage">): AttemptUsage[] {
@@ -84,28 +129,25 @@ export class AnthropicModel implements StructuredModel, TextModel {
           estimate: {
             inputTokens: estimateInputTokens(req),
             outputTokens: maxTokens,
-            cacheWrite: req.system.some((l) => l.cache),
+            cacheWrite: writesCache(req),
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
         },
-        () =>
-          this.#parse(
-            {
-              model: binding.model,
-              max_tokens: maxTokens,
-              system: req.system.map((layer) => ({
-                type: "text" as const,
-                text: layer.text,
-                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
-              })),
-              messages: [{ role: "user", content: req.user }],
-              thinking: { type: "adaptive" },
-              output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
-              ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
-            },
-            { signal: req.signal },
-          ),
+        () => {
+          const params = {
+            model: binding.model,
+            max_tokens: maxTokens,
+            system: systemBlocks(req.system),
+            messages: [{ role: "user" as const, content: userContent(req.user) }],
+            thinking: { type: "adaptive" as const },
+            output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
+            ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
+          };
+          return maxTokens > NONSTREAMED_MAX_TOKENS
+            ? this.#stream(params, { signal: req.signal }).finalMessage()
+            : this.#parse(params, { signal: req.signal });
+        },
         anthropicUsage,
       );
     } catch (err) {
@@ -121,11 +163,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
 
     return {
       data: response.parsed_output as T,
-      usage: {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-        cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
-      },
+      usage: resultUsage(response.usage),
       servedByFallback,
     };
   }
@@ -151,7 +189,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
           estimate: {
             inputTokens: estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }),
             outputTokens: maxTokens,
-            cacheWrite: req.system.some((l) => l.cache),
+            cacheWrite: writesCache(req),
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
@@ -161,12 +199,8 @@ export class AnthropicModel implements StructuredModel, TextModel {
             {
               model: binding.model,
               max_tokens: maxTokens,
-              system: req.system.map((layer) => ({
-                type: "text" as const,
-                text: layer.text,
-                ...(layer.cache ? { cache_control: { type: "ephemeral" as const } } : {}),
-              })),
-              messages: [{ role: "user", content: req.user }],
+              system: systemBlocks(req.system),
+              messages: [{ role: "user", content: userContent(req.user) }],
               thinking: { type: "adaptive" },
               output_config: { effort: binding.effort },
               ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
@@ -195,13 +229,52 @@ export class AnthropicModel implements StructuredModel, TextModel {
       .join("");
     return {
       text,
-      usage: {
-        inputTokens: message.usage.input_tokens,
-        outputTokens: message.usage.output_tokens,
-        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
-      },
+      usage: resultUsage(message.usage),
       servedByFallback: (message.usage.iterations ?? []).some((i) => i.type === "fallback_message"),
     };
+  }
+}
+
+/**
+ * A chat's documents stored with the Files API: uploaded once as plain text, sent by file id on later turns
+ * (`UserBlock` "file"), deleted with the chat. File operations are free, so they are not metered. Every file
+ * gets the same name: the document's own name never leaves Spector. Failures are provider errors with no detail
+ * (the provider's message could echo a file id). Credentials come from the environment, as for the model.
+ */
+export class AnthropicFileStore implements DocumentFileStore {
+  readonly #files: Pick<Anthropic["files"], "upload" | "delete" | "retrieveMetadata">;
+
+  constructor(client: Pick<Anthropic, "files"> = createAnthropicClient()) {
+    this.#files = client.files;
+  }
+
+  async put(content: string, signal?: AbortSignal): Promise<string> {
+    try {
+      const file = await toFile(Buffer.from(content, "utf8"), "document.txt", { type: "text/plain" });
+      const uploaded = await this.#files.upload({ file }, signal ? { signal } : undefined);
+      return uploaded.id;
+    } catch (err) {
+      throw new BrainError("Storing the document failed", "provider", { cause: err });
+    }
+  }
+
+  /** False only when the provider says the file is gone (404); any other failure is a provider error. */
+  async exists(ref: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.#files.retrieveMetadata(ref, null, signal ? { signal } : undefined);
+      return true;
+    } catch (err) {
+      if (err instanceof NotFoundError) return false;
+      throw new BrainError("Checking a stored document failed", "provider", { cause: err });
+    }
+  }
+
+  async remove(ref: string): Promise<void> {
+    try {
+      await this.#files.delete(ref);
+    } catch (err) {
+      throw new BrainError("Removing a stored document failed", "provider", { cause: err });
+    }
   }
 }
 

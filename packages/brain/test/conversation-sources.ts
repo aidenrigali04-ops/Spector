@@ -11,7 +11,7 @@ import type { CiteCheckDeps } from "../src/citecheck/pipeline";
 import type { FoundCitationRaw, QuoteMatchResult, VerifyClient } from "../src/citecheck/types";
 import type { ClaimAudit } from "../src/contracts";
 import { FIXED_ROLES } from "../src/profiles";
-import type { StructuredModel, StructuredRequest, StructuredResult } from "../src/providers/types";
+import { userText, type StructuredModel, type StructuredRequest, type StructuredResult } from "../src/providers/types";
 
 /** A real case in the eval fixtures, and a sentence of its opinion. */
 export const CLIFFORD = "Helvering v. Clifford, 309 U.S. 331 (1940)";
@@ -168,9 +168,9 @@ export function checkModel(): StructuredModel & { calls: number } {
       this.calls += 1;
       const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
       if (req.binding === FIXED_ROLES.auditor || req.binding === FIXED_ROLES.tiebreaker) {
-        const opinion = OPINION_RE.exec(req.user)?.[1] ?? "";
+        const opinion = OPINION_RE.exec(userText(req.user))?.[1] ?? "";
         const quoted =
-          QUOTED_RE.exec(/<proposition>([\s\S]*?)<\/proposition>/.exec(req.user)?.[1] ?? "")?.[1] ??
+          QUOTED_RE.exec(/<proposition>([\s\S]*?)<\/proposition>/.exec(userText(req.user))?.[1] ?? "")?.[1] ??
           "";
         const words = quoted
           .trim()
@@ -178,7 +178,7 @@ export function checkModel(): StructuredModel & { calls: number } {
           .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
         const asWritten = new RegExp(words.join("\\s+")).exec(opinion)?.[0] ?? quoted;
         const audit: ClaimAudit = {
-          claimId: CLAIM_RE.exec(req.user)?.[1] ?? "",
+          claimId: CLAIM_RE.exec(userText(req.user))?.[1] ?? "",
           verdict: "supported",
           supportingQuote: asWritten,
           reason: "Fixture verdict: the proposition quotes this opinion.",
