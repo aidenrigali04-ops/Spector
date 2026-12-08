@@ -1,6 +1,6 @@
 "use client";
 
-import { checkProperty, type EditableObject, type PropertyValue } from "@spector/core";
+import { checkProperty, type Checked, type EditableObject, type PropertyValue } from "@spector/core";
 import { clsx } from "clsx";
 import { Check } from "lucide-react";
 import { Select as RadixSelect } from "radix-ui";
@@ -66,10 +66,13 @@ export function useInlineSave({
   value,
   trigger,
   onSaved,
+  check,
 }: {
   object: EditableObject;
   id: string;
   property: string;
+  /** How a value is checked before it's sent, when not by the built-in property's rules: one of the firm's own. */
+  check?: (value: unknown) => Checked;
   /** The value the page was given. */
   value: PropertyValue;
   /** The property's edit button, where the keyboard goes back after an edit. */
@@ -186,7 +189,7 @@ export function useInlineSave({
     },
     save: (next, returnFocus) => {
       if (current.current !== "editing") return true;
-      const checked = checkProperty(object, property, next);
+      const checked = check ? check(next) : checkProperty(object, property, next);
       if (!checked.ok) {
         setError(checked.message);
         return false;
