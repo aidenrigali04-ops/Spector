@@ -57,6 +57,21 @@ export function aboutKeys(defs: readonly CustomProperty[], layout: readonly stri
   return layout.filter((k) => keys.has(k));
 }
 
+/**
+ * The keys a layout is saved as: those chosen, in their order, with each archived property the saved layout
+ * holds kept in its slot, so a property restored is back where it was rather than dropped from About.
+ */
+export function layoutToSave(saved: readonly string[] | null, chosen: readonly string[], archived: readonly string[]): string[] {
+  const gone = new Set(archived);
+  const queue = chosen.filter((k) => !gone.has(k));
+  const out: string[] = [];
+  for (const key of saved ?? []) {
+    if (gone.has(key)) out.push(key);
+    else if (queue.length) out.push(queue.shift()!);
+  }
+  return [...out, ...queue];
+}
+
 /** A custom property's key, from how the address and the history name it ("properties.tier"); null for anything else. */
 export function customKey(property: string): string | null {
   if (!property.startsWith(PREFIX)) return null;

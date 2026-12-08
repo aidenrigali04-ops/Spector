@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CLIENT_TABLE, shownColumns } from "./columns";
 import {
   aboutKeys,
+  layoutToSave,
   checkCustomValue,
   customColumns,
   customFilterProperties,
@@ -295,5 +296,18 @@ describe("a record's About card", () => {
     expect(aboutKeys(defs, ["tier", "fax", "deleted_since", "referral"])).toEqual(["tier", "referral"]);
     // An empty layout is a choice: About shows none of the firm's own.
     expect(aboutKeys(defs, [])).toEqual([]);
+  });
+});
+
+describe("a layout as it's saved", () => {
+  it("keeps an archived property where it was, so it's back in its place once restored", () => {
+    // Saved: fax (archived since), tier, referral. Chosen now: referral, tier, then headcount added.
+    expect(layoutToSave(["fax", "tier", "referral"], ["referral", "tier", "headcount"], ["fax"])).toEqual(["fax", "referral", "tier", "headcount"]);
+    expect(layoutToSave(["tier", "fax", "referral"], ["referral"], ["fax"])).toEqual(["referral", "fax"]);
+  });
+
+  it("is what was chosen when nothing was saved, or nothing saved is archived", () => {
+    expect(layoutToSave(null, ["tier", "referral"], ["fax"])).toEqual(["tier", "referral"]);
+    expect(layoutToSave(["referral", "tier"], ["tier"], [])).toEqual(["tier"]);
   });
 });

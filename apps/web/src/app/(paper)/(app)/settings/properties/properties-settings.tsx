@@ -105,7 +105,7 @@ export function PropertiesSettings({ properties, canManage }: { properties: Reco
           ) : undefined
         }
       >
-        The firm&apos;s own fields on clients, people and matters. They show on every record, and as columns and filters in the lists.
+        The firm&apos;s own fields on clients, people and matters. Every record has them in All properties, and Record layouts picks those its About card shows.
         {canManage ? null : " Owners and admins change them."}
       </SettingsHeader>
 

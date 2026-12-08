@@ -13,7 +13,7 @@ export default function PropertiesPage() {
       fallback={
         <>
           <SettingsHeader title="Properties">
-            The firm&apos;s own fields on clients, people and matters. They show on every record, and as columns and filters in the lists.
+            The firm&apos;s own fields on clients, people and matters. Every record has them in All properties, and Record layouts picks those its About card shows.
           </SettingsHeader>
           <TableSkeleton rows={4} />
         </>
