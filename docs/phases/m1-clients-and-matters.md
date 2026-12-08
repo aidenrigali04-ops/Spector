@@ -1050,7 +1050,7 @@ Every work stage stalls after 30 days.
 
 ## Slice 5: Import and clean data
 
-Two pull requests: custom properties and record layouts first (Tasks 26 to 29), then import, merge and data quality (Tasks 30 to 33), which import into the properties the first one makes.
+Three pull requests: custom properties on records and record layouts first (Tasks 26 to 29), then custom properties in the index (Task 29b), then import, merge and data quality (Tasks 30 to 33), which import into the properties the first two make.
 
 ### Calls made for this slice
 
@@ -1110,13 +1110,22 @@ Two pull requests: custom properties and record layouts first (Tasks 26 to 29), 
 - `settings/properties`: tabs for Clients, People and Matters, the properties in their groups, and an Archived view. Create property and Edit property open in a sheet; Archive comes with Undo.
 - **Tests:** action tests on PGlite for create, edit, archive and restore; a member refused; a stale edit refused, naming who changed it.
 
-### Task 29: Custom properties on records, in the index, and record layouts
+### Task 29: Custom properties on records, and record layouts
 
-- The About card shows the layout's properties, and All properties lists every one, grouped.
-- Custom values edit in place, with history.
-- The index offers them in Edit columns, More filters and bulk Edit.
+- `supabase/migrations/20261223001000_record_layouts.sql` and `packages/db/test/record-layouts.test.ts`: `public.record_layouts`, one per firm and kind of record, its properties' keys in order. Members read it; owners and admins save it or put the default back; each key is a property of that kind the firm has, named once; a change is in the audit log.
+- The About card shows the layout's properties after Spector's own, and All properties ("View all properties") lists every one, Spector's own first and then the firm's in their groups, found by name.
+- Custom values edit in place, checked as their type before they're sent, with history.
 - Settings, Record layouts lets owners and admins choose and order the About card's properties for each kind of record.
-- **Tests:** a layout saved and read back; a custom value edited, filtered on and bulk-edited.
+- **Calls:**
+  - A layout orders the firm's own properties. Spector's own keep their place above them, since some depend on the record (Industry only for an organization, Contact roles only for someone at a client).
+  - With no layout saved, About shows every live property in its group's order. A firm with many properties saves a shorter one.
+  - An archived property stays in a saved layout, in its slot, so it's back where it was once restored.
+- **Tests:** a layout saved and read back, refused to a member, refused over someone else's save; a custom value edited with history, refused when it isn't its type or its property is archived, and refused on a walled record.
+
+### Task 29b: Custom properties in the index (its own pull request)
+
+- The index offers them in Edit columns, More filters and bulk Edit; the address's parsers take the firm's properties, so a saved view or a link keeps a custom filter or column.
+- **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo.
 
 ### Tasks 30 to 33 (the second pull request; detailed when it starts)
 
