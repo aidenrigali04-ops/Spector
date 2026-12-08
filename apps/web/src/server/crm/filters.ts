@@ -1,9 +1,10 @@
 import "server-only";
-import { filterToSql, namedSegments, type Condition, type FilterProperty, type Segment } from "@spector/core";
+import { customFilterProperties, customKey, filterToSql, namedSegments, type Condition, type FilterProperty, type Segment } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
+import { propertiesIn } from "./custom-properties";
 import type { Where } from "./query";
 
 export type RecordObject = "client" | "person" | "matter";
@@ -34,10 +35,12 @@ export function segmentsIn(q: Queryable, viewer: Viewer, object: RecordObject): 
 export const firmSegments = cache(async (object: RecordObject): Promise<SegmentChoice[]> => asViewer((q, viewer) => segmentsIn(q, viewer, object)));
 
 const namesASegment = (filters: Filters) => [...filters.more, ...filters.adv.flat()].some((c) => c.property === "segment");
+const namesCustom = (filters: Filters) => [...filters.more, ...filters.adv.flat()].some((c) => customKey(c.property) !== null);
 
 /**
  * The address's More chips and groups as one SQL condition over the index view, its values bound
- * into `where`; null when they narrow nothing. "Me" is the reader, and days are the firm's.
+ * into `where`; null when they narrow nothing. "Me" is the reader, and days are the firm's. `properties`
+ * are the index's own; the firm's own properties are read here when a filter names one.
  */
 export async function filterSql(
   q: Queryable,
@@ -49,9 +52,12 @@ export async function filterSql(
 ): Promise<string | null> {
   if (!filters.more.length && !filters.adv.length) return null;
   const segments = namesASegment(filters) ? await segmentsIn(q, viewer, object) : [];
+  // A filter on one of the firm's own properties narrows only once its live property checks it; a segment from
+  // filters may hold one too. An archived one's filter narrows nothing.
+  const custom = namesCustom(filters) || segments.some((s) => s.kind === "filter") ? customFilterProperties(await propertiesIn(q, viewer, object)) : [];
   return filterToSql(
     filters,
-    properties,
+    [...properties, ...custom],
     { now: new Date(), timeZone: viewer.firm.timezone, me: viewer.id, segments: new Map(segments.map((s) => [s.id, s])) },
     (value) => where.p(value),
   );

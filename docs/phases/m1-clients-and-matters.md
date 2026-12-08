@@ -1125,9 +1125,21 @@ Three pull requests: custom properties on records and record layouts first (Task
 
 ### Task 29b: Custom properties in the index (its own pull request)
 
-- The index offers them in Edit columns, More filters and bulk Edit; the address's parsers take the firm's properties, so a saved view or a link keeps a custom filter or column.
+- The index offers them in Edit columns, More filters, Advanced filters and bulk Edit; a saved view or a link keeps a custom filter or column.
 - The index projects live keys only (`properties -> 'key'` for each live property it shows). It never sends a record's `properties` JSON whole: an archived property's values aren't shown (#23's review, M2).
-- **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo; an archived property's values are in no response.
+- **Calls:**
+  - **The address keeps a custom filter by its shape** (`properties.<key>`, an operator, a plain value), without the firm's properties; the live property checks it before it narrows anything. A link or a saved view reads the same anywhere, and a filter on an archived property narrows nothing and isn't shown, and works again once the property is restored.
+  - **A custom column shows only while its property is live.** Its values come from the shown keys alone, read as the viewer, so a walled record shows none.
+  - **Cells edit in place** with the record's own editor (checked as their type, with history). A person property offers anyone at the firm, in its cell, its filter and bulk Edit. An individual client among People has nothing to edit in a person property's column.
+  - **Bulk Edit sets a custom value** through `bulk_update`, which now takes `properties.<key>`: the record's other properties stay, an empty value takes the key away, the database checks the value as it does any write, and Undo puts back what each record held unless someone has changed it since. An option archived since can't be chosen again, so Undo leaves those records as they are and counts them as not put back.
+  - **Sorting by a custom property waits for Slice 7**, as the slice's calls say; its header doesn't sort.
+  - **Export** writes the custom columns shown, as the table shows them: a choice's label, a person's name, money and numbers as numbers, a date as a day.
+- **Migration** `20261223001200_bulk_custom_properties.sql`: `bulk_update` and `bulk_revert` accept `properties.<key>` on clients, people and matters. It sorts after #26's `20261223001100_notifications`.
+- **Tests:**
+  - core (`custom-properties.test.ts`): a custom condition kept by its shape and dropped when it isn't one; it narrows nothing until its live property checks it; a custom key with digits in `cols`; a saved view with a custom filter opens unchanged.
+  - db (`bulk-custom-properties.test.ts`): bulk Edit sets one key with history and leaves the others; an empty value takes it away; a value that isn't its type, an archived property, another kind's property and a bad key are refused; Undo leaves a later change standing; a walled matter and another firm's client aren't changed.
+  - server on PGlite (`clients/custom-index.test.ts`): a custom column's values, and only the live shown ones; a walled matter's values only for those on it; filters, grouped too, and none from an archived property; bulk Edit on a selection and on all a filter matches, with Undo; refusals; Undo after an option is archived; export.
+  - jsdom (`custom-index.test.tsx`): the filters, Edit columns and bulk Edit get the firm's live properties; a cell shows its value as its type reads.
 
 ### Tasks 30 to 33 (the second pull request; detailed when it starts)
 

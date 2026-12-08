@@ -15,6 +15,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
+import { shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { LogChoices, TaskItem } from "./client-record";
@@ -63,6 +64,8 @@ export interface MatterRow {
   /** The firm's day it closed. */
   closedOn: string | null;
   createdAt: string;
+  /** Its values of the firm's own properties the table shows, by key; none for the rest. */
+  custom: Record<string, unknown>;
 }
 
 const MATTER_COLUMNS =
@@ -105,6 +108,7 @@ type IndexRow = {
   next_task_due: string | null;
   closed_on: string | null;
   created_at: string | null;
+  custom?: Record<string, unknown> | null;
 };
 
 function toMatterRow(r: IndexRow): MatterRow {
@@ -135,6 +139,7 @@ function toMatterRow(r: IndexRow): MatterRow {
     nextTask: r.next_task_title ? { title: r.next_task_title, dueAt: r.next_task_due } : null,
     closedOn: r.closed_on,
     createdAt: r.created_at!,
+    custom: r.custom ?? {},
   };
 }
 
@@ -171,7 +176,7 @@ export async function listMatters(query: MatterQuery, read: IndexRead = {}): Pro
     if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
     const got = await pageOf<IndexRow>(q, {
       from: "public.matter_index",
-      columns: MATTER_COLUMNS,
+      columns: `${MATTER_COLUMNS}, ${await shownCustomSql(q, viewer, "matter", query.cols)}`,
       where,
       order: matterOrder(query),
       page: query.page,
