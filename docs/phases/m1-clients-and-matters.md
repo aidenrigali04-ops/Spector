@@ -1143,6 +1143,8 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 - **Duplicates.** A row is a duplicate when it matches a record the importer can see: a client by domain, email, phone (its digits, at least 7) or name (folded, as the conflict search folds it); a person by email, phone or full name. A row that repeats an earlier row of the file is one too. The importer chooses once per run: **Skip duplicates** (the default) or **Update the matching record** (only the mapped columns with a value). A row that matches two or more records is skipped and says so. A record the importer can't see isn't a match, as with Create client: the row makes a new record, and nothing confirms the other exists.
 - **Every new client is conflict-checked** as Create client checks it: the conflict search on its name runs as it's saved, and its audit line keeps the search.
 - **The dry run is the run, rolled back.** The same database function runs every insert, update, check and refusal, then rolls them back and returns the outcomes, so the dry run meets exactly what the run would. Import runs it again for real; the real outcomes are what history keeps.
+- **Update never renames.** A row that updates its record leaves the record's name (a client's name, a person's first and last name) as it is: the name is how the row matched, and renaming a client is a lawyer's step with its own conflict search (update_property). Every other mapped column with a value is set.
+- **Former clients import.** Create client makes only leads and clients, but a firm moving its history in needs its former clients in the conflicts search, so an import may make them.
 - **Undo** is one step, once, for the run's creator or an owner or admin. What the run created goes to Recently deleted (restorable for 90 days), except a record that has gained a matter or a party since, which stays and says why (bulk delete's rule). What it updated goes back value by value, unless someone has changed that value since (bulk Undo's rule).
 - **Audit:** "Imported 198 clients from clients.csv" and "Undid the import of clients.csv", with the counts.
 
@@ -1151,9 +1153,9 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 - Create `supabase/migrations/20261223001300_imports.sql` and `packages/db/test/imports.test.ts`. The version sorts after #26's `001100` and 29b's `001200`.
 - **Produces:**
   - `public.import_runs`: id, workspace_id, object (`client` or `person`), file_name, on_match (`skip` or `update`), mapping (column header → property), row_count and the created, updated, skipped and refused counts, created_by, created_at, undone_at, undone_by.
-  - `public.import_rows`: run, row number, outcome (`created`, `updated`, `skipped`, `refused`), record_id, reason (a code: `duplicate`, `duplicate_in_file`, `ambiguous`, `invalid`, `name_taken`, or the database's refusal), the column it's about, what an update changed (`{key: {before, after}}`), and the cells of a row that wasn't imported.
-  - RLS: a run and its rows are read by their creator and the firm's owners and admins; a row's record only while the reader can see it. Only the two functions below write them.
-  - `public.import_records(target_object, firm, file_name, on_match, mapping, rows, dry)`, security invoker: for each row, matches, then creates (clients through the conflict-search path) or updates or skips, each in its own savepoint, so one refused row refuses only itself. With `dry`, everything is rolled back and only the outcomes come back.
+  - `public.import_rows`: run, row number, outcome (`created`, `updated`, `skipped`, `refused`), record_id, reason (a code: `duplicate`, `duplicate_in_file`, `ambiguous`, `unchanged`, `invalid`, `name_taken`, `client_not_found`, `client_ambiguous`, `not_allowed`), the file's column it's about and why, what an update changed (`{key: {before, after}}`), and the cells of a row that wasn't imported.
+  - RLS: a run and its rows are read by their creator and the firm's owners and admins; a row's record only while the reader can see it. No one writes them directly: the two functions below keep them through definer steps the API can't reach (`private.keep_import_run`, `private.close_import_run`), each in the caller's own name.
+  - `public.import_records(target_object, firm, file_name, on_match, mapping, file_rows, dry)`, security invoker: for each row, matches, then creates (clients through the conflict-search path) or updates or skips, each in its own savepoint, so one refused row refuses only itself. With `dry`, everything is rolled back and only the outcomes come back.
   - `public.undo_import(run)`, security invoker: the rules above; returns `{deleted, kept: [{id, reason}], reverted, unchanged}`.
 - **Tests:**
   - a run creates, updates, skips and refuses rows as told, and keeps each row's outcome;
@@ -1161,7 +1163,8 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
   - duplicates by each key, and within the file; a match the importer can't see (a walled client) isn't one;
   - a custom value that isn't its type, or of an archived option, refuses that row only;
   - every new client carries its conflict search;
-  - undo: deletes what it made, keeps a record that gained a matter, puts back what it updated unless changed since, and runs once;
+  - a name a deleted client still holds is refused as taken; a dry run that would assign a client notifies no one;
+  - undo: deletes what it made, keeps a record that gained a matter, puts back what it updated unless changed since, and runs once; an owner may undo another's run, another attorney may not;
   - a member reads only their own runs; another firm reads none; no one writes a run or a row directly.
 
 #### Task 31: Reading the file (core)

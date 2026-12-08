@@ -256,10 +256,12 @@ describe("import runs", () => {
 
   it("Update the matching record sets the mapped values with history, and skips a row that changes nothing or matches two records", async () => {
     const got = await asUser(db, SAM, async (tx) => {
-      const other = await id("insert into public.clients (workspace_id, kind, name, status, email, created_by) values ($1, 'organization', 'Harbor Freight Lines', 'client', 'ops@harbor.example', $2) returning id", [
+      // Not RETURNING: that checks the new row against the read wall, which can't see it yet.
+      await tx.query("insert into public.clients (workspace_id, kind, name, status, email, created_by) values ($1, 'organization', 'Harbor Freight Lines', 'client', 'ops@harbor.example', $2)", [
         firm,
         SAM,
       ]);
+      const other = (await clientNamed(tx, "Harbor Freight Lines")).rows[0]!.id;
       const answer = await importRows(
         tx,
         [
@@ -347,7 +349,7 @@ describe("import runs", () => {
       const again = await refused(tx, () => tx.query("select public.undo_import($1)", [answer.run]));
       const run = await one<{ undone_by: string }>("select undone_by from public.import_runs where id = $1", [answer.run], tx);
       await actAs(tx, RACHEL);
-      const audit = (await tx.query<{ summary: string }>("select summary from public.audit_events where action like 'import.%' order by created_at, summary")).rows;
+      const audit = (await tx.query<{ summary: string }>("select summary from public.audit_events where action like 'import.%' order by id")).rows;
       return { undone: undone.answer, juniper, acmeNow, ivory, again, run, audit };
     });
     expect(got.undone).toEqual({ deleted: 1, kept: [{ id: got.juniper, reason: "has_matters" }], reverted: 1, unchanged: 1 });
@@ -359,6 +361,48 @@ describe("import runs", () => {
       "Imported clients.csv: 2 clients created, 1 updated",
       "Undid the import of clients.csv: 1 client deleted, 1 value put back",
     ]);
+  });
+
+  it("a dry run that would give someone clients tells no one; the run tells them", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const rows = [{ n: 2, values: { name: "Nimbus Air", responsible_id: PRIYA } }];
+      await importRows(tx, rows, { dry: true });
+      await actAs(tx, PRIYA);
+      const afterDry = (await tx.query("select 1 from public.notifications where kind = 'assigned'")).rows.length;
+      await actAs(tx, SAM);
+      await importRows(tx, rows);
+      await actAs(tx, PRIYA);
+      const afterRun = (await tx.query("select 1 from public.notifications where kind = 'assigned'")).rows.length;
+      return { afterDry, afterRun };
+    });
+    expect(got).toEqual({ afterDry: 0, afterRun: 1 });
+  });
+
+  it("a name a deleted client still holds is refused as taken, and the row says how to go on", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      await tx.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Old Mill Bakery', 'lead', $2)", [firm, SAM]);
+      await tx.query("update public.clients set deleted_at = now() where name = 'Old Mill Bakery'");
+      return importRows(tx, [{ n: 2, values: { name: "Old Mill Bakery" } }, { n: 3, values: { name: "Orchard Lane Co" } }]);
+    });
+    expect(outcomes(got)).toEqual([
+      [2, "refused", "name_taken"],
+      [3, "created", null],
+    ]);
+    expect(got.rows[0]).toMatchObject({ column: "Name", detail: "A client named Old Mill Bakery already exists, perhaps in Recently deleted." });
+  });
+
+  it("a run is undone by its maker or an owner or admin, not by another attorney", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const sams = await importRows(tx, [{ n: 2, values: { name: "Quarry Stone Ltd" } }]);
+      await actAs(tx, DEV);
+      const dev = await refused(tx, () => tx.query("select public.undo_import($1)", [sams.run]));
+      await actAs(tx, RACHEL);
+      const rachel = (await one<{ answer: { deleted: number } }>("select public.undo_import($1) as answer", [sams.run], tx)).answer;
+      const run = await one<{ undone_by: string }>("select undone_by from public.import_runs where id = $1", [sams.run], tx);
+      return { dev, deleted: rachel.deleted, undoneBy: run.undone_by };
+    });
+    // Dev can't read Sam's run, so to him there's no such import.
+    expect(got).toEqual({ dev: "P0002", deleted: 1, undoneBy: RACHEL });
   });
 
   it("only those who create clients import, and only into their own firm", async () => {
