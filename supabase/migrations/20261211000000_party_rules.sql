@@ -12,6 +12,10 @@
 --    search no longer covers the matter: conflicts_stale until the next search, and Cleared goes back
 --    to In review. Clearing waits for a search that covers the parties, whatever the status was. The
 --    server's writes (the seed, an import) are taken as they are.
+-- 5. Walls hold. The audit line for a reopened search names no party: a party can be a client or person
+--    behind another matter's wall, and everyone who reads this matter reads the line. A search run by
+--    someone who can't see every party (one behind a wall) doesn't cover the matter, so it stays stale
+--    until someone who can see them all runs it.
 
 -- ───────────────────────────── 1. removed, dated by the database ─────────────────────────────
 alter table public.matter_parties
@@ -108,7 +112,6 @@ create or replace function private.reopen_conflicts()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   m public.matters;
-  party_name text;
 begin
   if auth.uid() is null or new.removed_at is not null or not private.searched_role(new.role) then
     return null;
@@ -141,16 +144,13 @@ begin
   where t.id = m.id;
   perform set_config('spector.conflicts_reopen', '', true);
 
+  -- No name: the line is read by everyone who reads the matter, and the party may be behind another
+  -- matter's wall. Its id leads to it for whoever can see it.
   if m.conflicts_status = 'cleared' then
-    select coalesce(c.name, btrim(p.first_name || coalesce(' ' || p.last_name, '')), new.organization)
-    into party_name
-    from (select 1) one
-    left join public.clients c on c.id = new.client_id
-    left join public.people p on p.id = new.person_id;
     perform private.audit(m.workspace_id, 'matter.conflicts_reopened',
-      format('Sent conflicts for %s (%s) back to review: %s added as %s', m.name, m.number, party_name,
+      format('Sent conflicts for %s (%s) back to review: a party was added as %s', m.name, m.number,
         replace(new.role::text, '_', ' ')),
-      'matter', m.id::text, jsonb_build_object('party', party_name, 'role', new.role));
+      'matter', m.id::text, jsonb_build_object('party_id', new.id, 'role', new.role));
   end if;
   return null;
 end;
@@ -162,7 +162,8 @@ create trigger matter_parties_reopen_conflicts
   for each row execute function private.reopen_conflicts();
 
 -- ───────────────────────────── 3. the conflict search ─────────────────────────────
--- As in record_guards, with removed parties kept and marked; live hits come first.
+-- As in record_guards, with removed parties kept and marked; live hits come first. A party on a deleted matter
+-- is still found, marked as removed: no longer on a live matter, but once on the other side of one.
 drop function public.conflict_search(text, uuid);
 create function public.conflict_search(q text, ws uuid)
 returns table (
@@ -201,7 +202,7 @@ language sql stable security invoker set search_path = '' as $$
     where c.workspace_id = ws
     union all
     select 'client', c.id, c.name, m.id, m.name, m.number, mp.role::text, c.status::text,
-      c.deleted_at is not null, mp.removed_at is not null,
+      c.deleted_at is not null, mp.removed_at is not null or m.deleted_at is not null,
       (select count(*) from needles n where c.name_folded like n.pattern)
     from public.matter_parties mp
     join public.clients c on c.id = mp.client_id
@@ -209,7 +210,7 @@ language sql stable security invoker set search_path = '' as $$
     where mp.workspace_id = ws
     union all
     select 'person', p.id, p.first_name || coalesce(' ' || p.last_name, ''), m.id, m.name, m.number, mp.role::text, null,
-      p.deleted_at is not null, coalesce(mp.removed_at is not null, false),
+      p.deleted_at is not null, coalesce(mp.removed_at is not null or m.deleted_at is not null, false),
       (select count(*) from needles n where p.name_folded like n.pattern)
     from public.people p
     left join public.matter_parties mp on mp.person_id = p.id
@@ -217,7 +218,7 @@ language sql stable security invoker set search_path = '' as $$
     where p.workspace_id = ws
     union all
     select 'organization', mp.id, mp.organization, m.id, m.name, m.number, mp.role::text, null,
-      false, mp.removed_at is not null,
+      false, mp.removed_at is not null or m.deleted_at is not null,
       (select count(*) from needles n where mp.organization_folded like n.pattern)
     from public.matter_parties mp
     join public.matters m on m.id = mp.matter_id
@@ -231,8 +232,22 @@ $$;
 revoke all on function public.conflict_search(text, uuid) from public, anon;
 grant execute on function public.conflict_search(text, uuid) to authenticated, service_role;
 
--- A matter's own search: the client and the parties on the matter now. The search covers them, so
--- conflicts_stale is off again.
+-- How many names a full search of a matter asks about: its client, and each party on it now in a searched
+-- role. Security definer, so a search can tell whether it saw them all; to someone who can't read the matter
+-- it says nothing (just the client).
+create or replace function private.searched_name_count(target uuid)
+returns integer language sql stable security definer set search_path = '' as $$
+  select 1 + count(*)::integer
+  from public.matter_parties mp
+  where mp.matter_id = target and mp.removed_at is null and private.searched_role(mp.role)
+    and private.can_read_matter(target)
+$$;
+revoke all on function private.searched_name_count(uuid) from public, anon;
+grant execute on function private.searched_name_count(uuid) to authenticated, service_role;
+
+-- A matter's own search: the client and the parties on the matter now. A search that saw them all covers
+-- them, so conflicts_stale is off again. One that couldn't (a party behind a wall the searcher isn't on)
+-- leaves it on, and says partial: someone who can see every party runs it before conflicts are cleared.
 create or replace function public.check_matter_conflicts(target uuid)
 returns jsonb
 language plpgsql security invoker set search_path = '' as $$
@@ -240,6 +255,8 @@ declare
   matter_row public.matters;
   asked jsonb;
   result_hits jsonb;
+  seen integer;
+  complete boolean;
   checked timestamptz := now();
 begin
   select * into matter_row from public.matters t where t.id = target and t.deleted_at is null for update;
@@ -277,18 +294,23 @@ begin
     order by x.kind, x.record_id, x.matter_id, x.role, x.ord, x.rank
   )
   select coalesce((select jsonb_agg(k.hit order by k.ord, k.rank) from kept k), '[]'::jsonb),
-         coalesce((select jsonb_agg(jsonb_build_object('query', n.query, 'as', n.role_as) order by n.ord) from names n), '[]'::jsonb)
-  into result_hits, asked;
+         coalesce((select jsonb_agg(jsonb_build_object('query', n.query, 'as', n.role_as) order by n.ord)
+                   from names n where n.query is not null), '[]'::jsonb),
+         (select count(*)::integer from names n where n.query is not null)
+  into result_hits, asked, seen;
+  -- A party the searcher can't see, or whose person or client they can't, has no name here.
+  complete := seen >= private.searched_name_count(target);
 
   -- The search's own write, and what the audit log keeps of it.
   perform set_config('spector.conflicts_search', jsonb_build_object('queries', asked)::text, true);
   update public.matters t
   set conflicts_status = 'in_review', conflicts_checked_at = checked, conflicts_hits = result_hits,
-      conflicts_stale = false
+      conflicts_stale = not complete
   where t.id = target;
   perform set_config('spector.conflicts_search', '', true);
 
-  return jsonb_build_object('checked', true, 'hits', result_hits, 'checked_at', checked);
+  return jsonb_build_object('checked', true, 'hits', result_hits, 'checked_at', checked)
+    || case when complete then '{}'::jsonb else jsonb_build_object('partial', true) end;
 end;
 $$;
 
@@ -401,7 +423,7 @@ revoke all on function public.change_party_role(uuid, public.party_role, public.
 grant execute on function public.change_party_role(uuid, public.party_role, public.party_role) to authenticated, service_role;
 
 -- ───────────────────────────── People: the roles held now ─────────────────────────────
--- As in person_index, with a party's roles only while it's on the matter.
+-- As in person_index, with a party's roles only while it's on a live matter.
 create or replace view public.person_index with (security_invoker = on) as
 select
   p.id,
@@ -419,6 +441,7 @@ select
   case when c.id is null then '{}'::text[] else p.client_roles end as contact_roles,
   coalesce(
     (select array_agg(distinct mp.role order by mp.role)::text[] from public.matter_parties mp
+     join public.matters m on m.id = mp.matter_id and m.deleted_at is null
      where mp.person_id = p.id and mp.removed_at is null),
     '{}'::text[]
   ) as party_roles,
@@ -445,6 +468,7 @@ select
   '{}'::text[],
   coalesce(
     (select array_agg(distinct mp.role order by mp.role)::text[] from public.matter_parties mp
+     join public.matters m on m.id = mp.matter_id and m.deleted_at is null
      where mp.client_id = c.id and mp.removed_at is null),
     '{}'::text[]
   ),

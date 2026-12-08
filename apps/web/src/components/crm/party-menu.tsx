@@ -66,7 +66,13 @@ export function usePartyChanges(matter: { id: string; name: string }, parties: M
       setRoles((all) => new Map(all).set(party.id, role));
       const result = await attempt(() => changePartyRole({ id: party.id, expected: before, role }));
       if (!result.ok) {
-        setRoles((all) => new Map(all).set(party.id, before));
+        // Back to what the record says: a refusal because someone else changed it reads the record again,
+        // and pinning the old role over that would send a stale one next time.
+        setRoles((all) => {
+          const next = new Map(all);
+          next.delete(party.id);
+          return next;
+        });
         notify(result.message, { tone: "danger" });
         return;
       }

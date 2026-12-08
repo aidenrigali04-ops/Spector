@@ -637,8 +637,9 @@ At the end of this slice, Matters opens on its own index, the HubSpot deals inde
 
 1. **Two people move the same matter at once.** The second move is refused, saying who moved it and to where. The board shows the matter where it really is. Pinned in Tasks 18 and 22.
 2. **Every path that opens a matter is guarded.**
-   - The paths: `move_matter`, a direct update of `status` or `intake_stage_id`, an insert as open, `update_property`, a deleted stage whose matters move to Open, and the restore of a deleted matter.
+   - The paths: `move_matter`, a direct update of `status` or `intake_stage_id`, an insert as open, `update_property`, and a deleted stage whose matters move to Open.
    - Each is refused unless the conflicts are cleared and the engagement is signed.
+   - Restoring a deleted matter isn't opening it (decided 2026-12-07). It comes back as it was. An open matter whose conflicts went back to review while it was open, because a party joined, is still open.
    - Pinned in Tasks 18, 24 and 25.
 3. **The practice area changes on an open matter.** Its work stage moves to the new practice area's first stage, or to none, and never points into another pipeline. Pinned in Task 17.
 4. **A stage is removed or reordered while someone's board is open.** A move to a stage that no longer exists is refused as stale, and the board reads itself again. A stage with matters in it can't be removed until a destination is chosen. Pinned in Tasks 18 and 25.

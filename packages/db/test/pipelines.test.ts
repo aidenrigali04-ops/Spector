@@ -859,7 +859,13 @@ describe("a matter's parties", () => {
     expect(got.adverse).toMatchObject({ added: true });
     // Back to review, waiting for a search; the last one stays on record, its time and hits as they were.
     expect(got.afterAdverse).toEqual({ ...got.before, conflicts_status: "in_review", conflicts_stale: true });
-    expect(got.audit).toEqual([{ summary: expect.stringContaining("Dockside lease"), details: { party: "Pellucid Holdings", role: "adverse_party" } }]);
+    // No party's name: the line is read by everyone who reads the matter (walls-slice3 covers why).
+    expect(got.audit).toEqual([
+      {
+        summary: expect.stringMatching(/^Sent conflicts for Dockside lease \(.+\) back to review: a party was added as adverse party$/),
+        details: { party_id: got.adverse.id, role: "adverse_party" },
+      },
+    ]);
     expect(got).toMatchObject({ clearing: "23514", forged: "42501", skipping: "23514" });
     expect(got.searched).toMatchObject({ conflicts_status: "in_review", conflicts_stale: false });
     expect(got.cleared.saved).toBe(true);
@@ -1116,11 +1122,24 @@ describe("deleting a matter", () => {
 });
 
 describe("editing stages", () => {
-  it("a member can't write a flow's audit line directly", async () => {
-    const got = await asUser(db, RACHEL, (tx) =>
-      refused(tx, () => tx.query("select private.audit_flow($1, 'pipeline.stages_edited', 'Edited the stages of Intake')", [firm])),
-    );
-    expect(got).toMatchObject({ code: "42501", message: "only the database calls this" });
+  it("a member can't write the stages' audit line themselves", async () => {
+    const intake = await pipelineId(firm, "Intake");
+    const lines = (tx: TestTx) =>
+      one<{ n: number }>("select count(*)::int as n from public.audit_events where action = 'pipeline.stages_edited' and target_id = $1", [intake], tx);
+    const got = await asUser(db, MARCUS, async (tx) => {
+      const before = (await lines(tx)).n;
+      // Handing over a summary and renaming the pipeline (an admin may) writes no line.
+      await tx.query("select set_config('spector.stages_edited', '{\"added\": [\"Forged\"]}', true)");
+      await tx.query("update public.pipelines set name = name where id = $1", [intake]);
+      const renamed = (await lines(tx)).n;
+      // Only the database sets when the pipeline was saved, and only it writes audit lines.
+      const stamped = await refused(tx, () => tx.query("update public.pipelines set updated_at = now() where id = $1", [intake]));
+      const direct = await refused(tx, () => tx.query("select private.audit($1, 'pipeline.stages_edited', 'Edited the stages of Intake')", [firm]));
+      return { before, renamed, stamped: stamped.code, direct };
+    });
+    expect(got.renamed).toBe(got.before);
+    expect(got.stamped).toBe("42501");
+    expect(got.direct).toMatchObject({ code: "42501", message: "only the database calls this" });
   });
 
   interface Draft {

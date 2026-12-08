@@ -54,6 +54,8 @@ export function ConflictsPanel({
   const [, startTransition] = useTransition();
   const [doing, setDoing] = useState<"search" | ConflictsStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  // The person's last search here couldn't see every party: someone on the matter's team runs the next.
+  const [partial, setPartial] = useState(false);
   const status = useRef<HTMLElement>(null);
   const def = propertyDef("matter", "conflicts_status");
   const searched = matter.conflictsCheckedAt !== null;
@@ -73,7 +75,8 @@ export function ConflictsPanel({
         result = { ok: false, reason: "failed" };
       }
       setDoing(null);
-      if (result.ok) announce(`Search finished: ${found(result.hits)}`);
+      setPartial(result.ok && result.partial);
+      if (result.ok) announce(`Search finished: ${found(result.hits)}${result.partial ? ". It couldn't see every party" : ""}`);
       else setFailure(result.reason === "missing" ? GONE : "Couldn't run the conflict search. Try again.");
     });
   };
@@ -124,7 +127,9 @@ export function ConflictsPanel({
       {stale ? (
         <p className="flex items-start gap-1.5 text-sm font-medium text-warn">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          Parties changed after the last search. Search again before clearing.
+          {partial
+            ? "Your search couldn't see every party on this matter, so it doesn't cover them. Someone on the matter's team needs to run it before conflicts can be cleared."
+            : "Parties changed after the last search. Search again before clearing."}
         </p>
       ) : null}
       {searched ? <Results hits={matter.conflictsHits} /> : <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>}

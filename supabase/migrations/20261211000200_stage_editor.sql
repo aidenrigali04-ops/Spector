@@ -2,48 +2,12 @@
 -- edit a pipeline's stages, as in HubSpot's pipeline editor. One save adds, renames, reorders and
 -- removes stages and sets when each one stalls and what it requires. A removed stage's matters move to
 -- the stage the admin picks for them. Open and Closed stay where they are: last, and named as they are.
-
--- A flow a member starts (saving a pipeline's stages) writes its own audit line. private.audit refuses a member's
--- session outside a trigger, so the flow calls private.audit_flow instead: the same write, reached only through a
--- security definer flow. Members may execute it (main's rule since 20261207500000: a missing grant crashed the
--- Postgres 17 image), and it refuses them inside: called directly, it runs as the member (security invoker), and
--- a member's role is refused; called from a flow, it runs as the flow's owner.
-create or replace function private.audit_flow(
-  ws uuid,
-  action text,
-  summary text,
-  target_type text default null,
-  target_id text default null,
-  details jsonb default '{}'::jsonb,
-  fallback_actor uuid default null,
-  p_matter uuid default null,
-  p_client uuid default null
-)
-returns void language plpgsql security invoker set search_path = '' as $$
-declare
-  actor uuid := coalesce((select auth.uid()), fallback_actor);
-  label text;
-  on_matter uuid := coalesce(p_matter, case when target_type = 'matter' then target_id::uuid end);
-  on_client uuid := coalesce(p_client, case when target_type = 'client' then target_id::uuid end);
-begin
-  if current_user in ('anon', 'authenticated') then
-    raise exception 'only the database calls this' using errcode = 'insufficient_privilege';
-  end if;
-  if actor is null then
-    select w.created_by into actor from public.workspaces w where w.id = ws;
-    label := 'Spector';
-  else
-    select coalesce(nullif(p.display_name, ''), p.email) into label from public.profiles p where p.id = actor;
-    label := coalesce(label, 'Former member');
-  end if;
-  insert into public.audit_events
-    (workspace_id, actor_id, action, summary, actor_label, target_type, target_id, detail, matter_id, client_id)
-  values (ws, actor, action, left(summary, 500), left(label, 200), target_type, target_id, coalesce(details, '{}'::jsonb),
-    on_matter, on_client);
-end;
-$$;
-revoke all on function private.audit_flow(uuid, text, text, text, text, jsonb, uuid, uuid, uuid) from public;
-grant execute on function private.audit_flow(uuid, text, text, text, text, jsonb, uuid, uuid, uuid) to anon, authenticated, service_role;
+--
+-- Walls hold. The save runs as the database, so it counts and names only the matters the admin can read:
+-- an admin outside a walled matter's team learns nothing of it from the editor. A walled matter in a
+-- removed stage still moves: to the stage picked, or to the first stage kept when it can't go there.
+-- The audit line is written as main's are, from a trigger on the save's own write (the pipeline's
+-- updated_at, which only the database sets), with what the save hands it.
 
 create or replace function public.save_pipeline(pipeline uuid, expected_updated_at timestamptz, stages jsonb, moves jsonb)
 returns jsonb
@@ -108,8 +72,9 @@ begin
     raise exception 'A pipeline keeps at least one stage before Open.' using errcode = '23514';
   end if;
 
-  -- Where each removed stage's matters go: a stage this save keeps. Only the matters people see are
-  -- counted. A matter that can't open stays out of Open, however it would get there.
+  -- Where each removed stage's matters go: a stage this save keeps. Only the live matters the admin can
+  -- read are counted; the rest move without a word. A matter that can't open stays out of Open, however
+  -- it would get there.
   for s in
     select t.id, t.name from public.pipeline_stages t
     where t.pipeline_id = pipeline and t.kind = 'active' and not (t.id::text = any (given))
@@ -117,7 +82,8 @@ begin
   loop
     select count(*) into live from public.matters m
     where m.workspace_id = ws and m.deleted_at is null
-      and s.id = case p.kind when 'work' then m.work_stage_id else m.intake_stage_id end;
+      and s.id = case p.kind when 'work' then m.work_stage_id else m.intake_stage_id end
+      and private.can_read_matter(m.id);
     select t.* into dest from public.pipeline_stages t
     where t.pipeline_id = pipeline and t.id::text = moves ->> s.id::text and (t.kind <> 'active' or t.id::text = any (given));
     if live > 0 and dest.id is null then
@@ -125,7 +91,8 @@ begin
     elsif live > 0 and dest.kind = 'open' then
       select count(*) into unready from public.matters m
       where m.workspace_id = ws and m.deleted_at is null and m.intake_stage_id = s.id
-        and (m.conflicts_status <> 'cleared' or m.engagement_status <> 'signed');
+        and (m.conflicts_status <> 'cleared' or m.engagement_status <> 'signed')
+        and private.can_read_matter(m.id);
       if unready > 0 then
         return jsonb_build_object('saved', false, 'reason', 'not_ready', 'id', s.id, 'stage', s.name, 'matters', unready);
       end if;
@@ -196,9 +163,11 @@ begin
   -- Open, then Closed, end the intake pipeline.
   update public.pipeline_stages t set position = pos + case t.kind when 'open' then 0 else 1 end
   where t.pipeline_id = pipeline and t.kind <> 'active';
+  -- The save's own write, and what the audit line keeps of it (private.audit_stages_edited).
+  perform set_config('spector.stages_edited',
+    jsonb_build_object('added', to_jsonb(added), 'renamed', renamed, 'removed', removed)::text, true);
   update public.pipelines t set updated_at = now() where t.id = pipeline;
-  perform private.audit_flow(ws, 'pipeline.stages_edited', format('Edited the stages of %s', p.name), 'pipeline', pipeline::text,
-    jsonb_build_object('added', to_jsonb(added), 'renamed', renamed, 'removed', removed));
+  perform set_config('spector.stages_edited', '', true);
 
   -- The pipeline's shape is checked now, so a bad save is refused here and not at commit.
   set constraints public.pipeline_stages_position_key, public.pipeline_stages_shape, public.pipelines_shape immediate;
@@ -209,3 +178,26 @@ $$;
 
 revoke all on function public.save_pipeline(uuid, timestamptz, jsonb, jsonb) from public, anon;
 grant execute on function public.save_pipeline(uuid, timestamptz, jsonb, jsonb) to authenticated, service_role;
+
+-- Every save of a pipeline's stages, as save_pipeline hands it over. Only the database sets a pipeline's
+-- updated_at (members may change its name alone), so a member can't write this line any other way.
+create or replace function private.audit_stages_edited()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  edited jsonb := nullif(current_setting('spector.stages_edited', true), '')::jsonb;
+begin
+  if edited is null then
+    return null;
+  end if;
+  perform set_config('spector.stages_edited', '', true);
+  perform private.audit(new.workspace_id, 'pipeline.stages_edited', format('Edited the stages of %s', new.name),
+    'pipeline', new.id::text, edited);
+  return null;
+end;
+$$;
+
+revoke all on function private.audit_stages_edited() from public;
+
+create trigger pipelines_audit_stages_edited
+  after update of updated_at on public.pipelines
+  for each row execute function private.audit_stages_edited();
