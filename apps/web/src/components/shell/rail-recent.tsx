@@ -44,8 +44,9 @@ export function startedTime(iso: string, now: Date = new Date()): string {
 
 const rowClass = (current: boolean) =>
   clsx(
-    "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover hover:text-ink",
-    current && "bg-paper font-medium text-ink shadow-[0_0_0_1px_var(--line)]",
+    // Above the rail's sliding key (rail.tsx), which marks the current row: under it, the row's text was hidden.
+    "relative z-[1] flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover hover:text-ink",
+    current && "font-medium text-ink hover:bg-transparent",
   );
 
 /**
