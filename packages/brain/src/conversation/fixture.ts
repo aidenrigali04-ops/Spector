@@ -134,7 +134,7 @@ function fixtureSummary(user: string): string {
  * Fixture mode (SPECTOR_FIXTURE_MODE=true, any case): the same rule as the web app's checks. Refused in
  * production: a production server asked to use fixtures throws.
  */
-function fixtureModeEnabled(env: Env): boolean {
+export function fixtureModeEnabled(env: Env): boolean {
   const on = typeof env.SPECTOR_FIXTURE_MODE === "string" && env.SPECTOR_FIXTURE_MODE.trim().toLowerCase() === "true";
   if (!on) return false;
   if (env.NODE_ENV === "production") {

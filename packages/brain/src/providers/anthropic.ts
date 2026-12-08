@@ -1,9 +1,10 @@
-import Anthropic from "@anthropic-ai/sdk";
+import Anthropic, { toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
 import { estimateInputTokens, FALLBACK_HOPS, meteredCall, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
+import type { DocumentFileStore } from "./files";
 import {
   BrainError,
   statusText,
@@ -231,6 +232,38 @@ export class AnthropicModel implements StructuredModel, TextModel {
       usage: resultUsage(message.usage),
       servedByFallback: (message.usage.iterations ?? []).some((i) => i.type === "fallback_message"),
     };
+  }
+}
+
+/**
+ * A chat's documents stored with the Files API: uploaded once as plain text, sent by file id on later turns
+ * (`UserBlock` "file"), deleted with the chat. File operations are free, so they are not metered. Every file
+ * gets the same name: the document's own name never leaves Spector. Failures are provider errors with no detail
+ * (the provider's message could echo a file id). Credentials come from the environment, as for the model.
+ */
+export class AnthropicFileStore implements DocumentFileStore {
+  readonly #files: Pick<Anthropic["files"], "upload" | "delete">;
+
+  constructor(client: Pick<Anthropic, "files"> = createAnthropicClient()) {
+    this.#files = client.files;
+  }
+
+  async put(content: string, signal?: AbortSignal): Promise<string> {
+    try {
+      const file = await toFile(Buffer.from(content, "utf8"), "document.txt", { type: "text/plain" });
+      const uploaded = await this.#files.upload({ file }, signal ? { signal } : undefined);
+      return uploaded.id;
+    } catch (err) {
+      throw new BrainError("Storing the document failed", "provider", { cause: err });
+    }
+  }
+
+  async remove(ref: string): Promise<void> {
+    try {
+      await this.#files.delete(ref);
+    } catch (err) {
+      throw new BrainError("Removing a stored document failed", "provider", { cause: err });
+    }
   }
 }
 
