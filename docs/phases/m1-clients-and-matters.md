@@ -1048,6 +1048,91 @@ Every work stage stalls after 30 days.
 - [ ] **Step 4: Run** them, then the whole suite. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(matters): admins edit stages`.
 
+## Slice 5: Import and clean data
+
+Three pull requests: custom properties on records and record layouts first (Tasks 26 to 29), then custom properties in the index (Task 29b), then import, merge and data quality (Tasks 30 to 33), which import into the properties the first two make.
+
+### Calls made for this slice
+
+- **A custom property belongs to one kind of record** (clients, people or matters), as in HubSpot. Its value lives in the record's `properties`, under the property's key.
+- **Six types:**
+  - Text (one line, up to 500 characters).
+  - Number.
+  - Money (US dollars, to the cent).
+  - Date.
+  - Choice (one of up to 100 live options).
+  - Person (a member of the firm).
+- **Owners and admins make and change properties.** Everyone sees them and fills them in on the records they can edit.
+- **The key and the type are fixed once the property is made.** A new type would leave stored values and their history meaning something else. The label, group, description and options can change.
+  - An option is archived, never removed (from #23's review, 2026-12-08). A record that holds it keeps it and shows its label; nothing is changed to it, and filters still find it, marked. Restoring it is the undo. No record is scanned for it, so the answer is the same whether a walled record, a deleted one or none holds it.
+  - A group can't take Spector's own section's name (Client, Contact or Matter information).
+  - A property is archived, never deleted. Its values stay on the records, hidden, and come back when it's restored.
+- **The database checks every value on every write** (the app, an import, a bulk edit, the seed). A value for a property that doesn't exist, or that's archived, is refused. A write into a firm the person isn't in is refused as row-level security refuses it, before the check reads anything of that firm's.
+- **At most 100 live custom properties per kind of record.**
+- **A record layout is the firm's, set by owners and admins.** It says which properties the About card shows, and in what order. Every property is still one click away, in All properties (HubSpot's "View all properties").
+- **Custom properties are columns, filters and bulk edits on the index,** like the built-in ones. Sorting by them waits for Slice 7.
+
+### Review focus (Slice 5)
+
+1. **A property's key in SQL.** A key is checked against `^[a-z][a-z0-9_]{0,39}$` in the database, so it can never break out of the filter or column expression that names it. Pinned in Tasks 26 and 27.
+2. **A value that isn't its type** (a number as text, a date like `2026-02-30`, an option that isn't offered, someone outside the firm) is refused by the database however it arrives. Pinned in Task 26.
+3. **An archived property.** Its values aren't shown, filtered on, exported or edited, and they come back unchanged when it's restored. Pinned in Tasks 26 and 28.
+4. **Two admins edit the same property at once.** The second save is refused, saying who changed it. Pinned in Task 28.
+5. **Walls.** A property's values are only as readable as the record they're on. Pinned in Task 26.
+
+### Task 26: Custom properties in the database
+
+- Create `supabase/migrations/20261223000900_custom_properties.sql` and `packages/db/test/custom-properties.test.ts`.
+- **Produces:**
+  - `public.property_definitions`: id, workspace_id, object, key, label, type, options, group_name, description, position, archived_at, created_by, updated_at.
+  - `matters.properties`.
+  - A before-write check on clients, people and matters that holds each changed key to its live definition.
+  - `update_property` accepting `properties.<key>`, with the same "someone else changed it" answer.
+  - `properties` on the three index views.
+  - Audit lines for a property made, changed, archived and restored.
+- **Tests:**
+  - only an admin makes or changes a property, and another firm sees none;
+  - each type's good and bad values are held by the database;
+  - an archived property's values stay and can't be changed;
+  - an option is archived, never removed, and answers the same whoever holds it;
+  - update_property saves a custom value with history, and refuses a stale one;
+  - a walled record's custom values are as hidden as the record.
+
+### Task 27: Custom properties in core
+
+- **Produces:**
+  - `CustomProperty` and `checkCustomValue(def, value)`.
+  - `customFilterProperties(defs)` and `customColumns(defs)`, whose SQL expressions only ever hold a checked key.
+  - `PropertyValue` gains numbers.
+- **Tests:** each type's value rules, and the filter SQL for each type with a hostile key refused.
+
+### Task 28: Settings, Properties
+
+- `settings/properties`: tabs for Clients, People and Matters, the properties in their groups, and an Archived view. Create property and Edit property open in a sheet; Archive comes with Undo.
+- **Tests:** action tests on PGlite for create, edit, archive and restore; a member refused; a stale edit refused, naming who changed it.
+
+### Task 29: Custom properties on records, and record layouts
+
+- `supabase/migrations/20261223001000_record_layouts.sql` and `packages/db/test/record-layouts.test.ts`: `public.record_layouts`, one per firm and kind of record, its properties' keys in order. Members read it; owners and admins save it or put the default back; each key is a property of that kind the firm has, named once; a change is in the audit log.
+- The About card shows the layout's properties after Spector's own, and All properties ("View all properties") lists every one, Spector's own first and then the firm's in their groups, found by name.
+- Custom values edit in place, checked as their type before they're sent, with history.
+- Settings, Record layouts lets owners and admins choose and order the About card's properties for each kind of record.
+- **Calls:**
+  - A layout orders the firm's own properties. Spector's own keep their place above them, since some depend on the record (Industry only for an organization, Contact roles only for someone at a client).
+  - With no layout saved, About shows every live property in its group's order. A firm with many properties saves a shorter one.
+  - An archived property stays in a saved layout, in its slot, so it's back where it was once restored.
+- **Tests:** a layout saved and read back, refused to a member, refused over someone else's save; a custom value edited with history, refused when it isn't its type or its property is archived, and refused on a walled record.
+
+### Task 29b: Custom properties in the index (its own pull request)
+
+- The index offers them in Edit columns, More filters and bulk Edit; the address's parsers take the firm's properties, so a saved view or a link keeps a custom filter or column.
+- The index projects live keys only (`properties -> 'key'` for each live property it shows). It never sends a record's `properties` JSON whole: an archived property's values aren't shown (#23's review, M2).
+- **Tests:** a custom value shown as a column, filtered on and bulk-edited, with Undo; an archived property's values are in no response.
+
+### Tasks 30 to 33 (the second pull request; detailed when it starts)
+
+Import runs with mapping, a dry run and undo; import history with each row's outcome; suggested duplicates and a side-by-side merge; the data quality list.
+
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
 **4. Views and bulk work.** Tables `saved_views` (private or firm), per-person tab order, `segments` (fixed or filter-based) with members. AND/OR filter groups on any property, including linked records ("has an open litigation matter", "adverse party on any matter"), turned into PostgREST filters by a pure, tested builder. Save view or Reset when a saved view's filters change, All views, drag to reorder tabs, Edit columns (choose, order, resize) saved with the view. Selecting rows swaps the filter row for the bulk bar: Assign attorney, Edit, Add to segment, Export, Delete, each with Undo; Select all 150 after a page. Export to CSV or Excel, recorded in the audit log.

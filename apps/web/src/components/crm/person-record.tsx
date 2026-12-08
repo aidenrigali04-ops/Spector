@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import type { LogChoices } from "@/server/crm/client-record";
 import type { Member } from "@/server/crm/members";
+import type { RecordCustom } from "@/server/crm/record-custom";
 import type { PersonDetail, PersonRecord } from "@/server/crm/person-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { tabTitle } from "@/lib/title";
@@ -19,6 +20,7 @@ import { EditableProperty, propertyDef, ReadOnlyProperty, RecordAnnouncer, type 
 import { ContactLines, OPPOSED, PARTY_ROLE, Prop, STATUS_WORD, UpcomingTasks, WorkLine } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
+import { AllProperties, CustomAbout } from "./record-custom";
 import { QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 import { TimelineSubject } from "./timeline";
@@ -38,12 +40,15 @@ const NO_CHOICES: PropertyChoices = { attorneys: [], practices: [] };
 
 export function PersonRecordView({
   record,
+  custom,
   members,
   logChoices,
   now,
   timeZone,
 }: {
   record: PersonRecord;
+  /** The firm's own properties of people, and this person's values of them. */
+  custom: RecordCustom;
   members: Member[];
   /** What Note, Call, Meeting and Task offer: the matters they can be about, and who can be mentioned. */
   logChoices: LogChoices;
@@ -66,7 +71,7 @@ export function PersonRecordView({
           <>
             <Identity record={record} taskContext={taskContext} readOnly={readOnly} onSaved={reread} />
             <Section title="About this person">
-              <About person={person} hasClient={record.client !== null} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+              <About person={person} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
             </Section>
           </>
         }
@@ -164,6 +169,8 @@ function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRe
 function About({
   person,
   hasClient,
+  custom,
+  members,
   timeZone,
   readOnly,
   onSaved,
@@ -171,6 +178,8 @@ function About({
   person: PersonDetail;
   /** Contact roles are roles at a client: someone at none has none to set. */
   hasClient: boolean;
+  custom: RecordCustom;
+  members: Member[];
   timeZone: string;
   readOnly: boolean;
   onSaved: () => void;
@@ -181,19 +190,27 @@ function About({
     ) : (
       <EditableProperty key={key} object="person" id={person.id} def={propertyDef("person", key)} value={value} choices={NO_CHOICES} timeZone={timeZone} onSaved={onSaved} />
     );
+  const shown: [string, PropertyValue][] = [
+    ["first_name", person.firstName],
+    ["last_name", person.lastName],
+    ["email", person.email],
+    ["phone", person.phone],
+    ["title", person.title],
+    ["company", person.company],
+    ...(hasClient ? ([["client_roles", person.roles]] as [string, PropertyValue][]) : []),
+  ];
+  const shared = { object: "person" as const, id: person.id, custom, members, timeZone, readOnly, onSaved };
   return (
-    <dl className="flex flex-col gap-3">
-      {property("first_name", person.firstName)}
-      {property("last_name", person.lastName)}
-      {property("email", person.email)}
-      {property("phone", person.phone)}
-      {property("title", person.title)}
-      {property("company", person.company)}
-      {hasClient ? property("client_roles", person.roles) : null}
-      <Prop label="Created">
-        <DateCell at={person.createdAt} timeZone={timeZone} />
-      </Prop>
-    </dl>
+    <>
+      <dl className="flex flex-col gap-3">
+        {shown.map(([key, value]) => property(key, value))}
+        <CustomAbout {...shared} />
+        <Prop label="Created">
+          <DateCell at={person.createdAt} timeZone={timeZone} />
+        </Prop>
+      </dl>
+      <AllProperties {...shared} name={person.name} choices={NO_CHOICES} builtIn={shown.map(([key, value]) => ({ def: propertyDef("person", key), value }))} />
+    </>
   );
 }
 

@@ -4,6 +4,7 @@ export * from "./search";
 export * from "./time";
 export * from "./changed";
 export * from "./properties";
+export * from "./custom-properties";
 export * from "./mentions";
 export * from "./due";
 export * from "./matter-number";

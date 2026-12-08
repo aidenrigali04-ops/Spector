@@ -10,7 +10,8 @@ import { startOfDayBefore, zonedTime } from "./time";
  * every condition is one SQL condition over the view, its values bound as parameters.
  */
 
-export type PropertyType = "text" | "choice" | "member" | "number" | "date" | "datetime" | "boolean" | "tags" | "matter" | "segment";
+/** number: a count, compared as a whole number. decimal: a firm's own number or amount, compared as it is. */
+export type PropertyType = "text" | "choice" | "member" | "number" | "decimal" | "date" | "datetime" | "boolean" | "tags" | "matter" | "segment";
 
 export type Op =
   | "contains"
@@ -87,6 +88,7 @@ export const OPS_BY_TYPE: Record<PropertyType, readonly Op[]> = {
   choice: ["any", "none", "known", "unknown"],
   member: ["any", "none", "known", "unknown"],
   number: ["eq", "gt", "lt"],
+  decimal: ["eq", "gt", "lt", "known", "unknown"],
   date: ["on", "before", "after", "last_days", "over_days", "known", "unknown"],
   datetime: ["on", "before", "after", "last_days", "over_days", "known", "unknown"],
   boolean: ["is"],
@@ -216,6 +218,8 @@ const MAX_CHOICE = 100;
 const MAX_LIST = 50;
 const MAX_DAYS = 3650;
 const MAX_NUMBER = 1e9;
+/** What a firm's own number can hold (20261223000900_custom_properties). */
+const MAX_DECIMAL = 1e15;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -239,9 +243,9 @@ function strings(value: unknown, max: number): string[] | null {
   return raw.length ? out : null;
 }
 
-function number(value: unknown): number | null {
+function number(value: unknown, max = MAX_NUMBER): number | null {
   const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
-  return Number.isFinite(n) && Math.abs(n) <= MAX_NUMBER ? n : null;
+  return Number.isFinite(n) && Math.abs(n) <= max ? n : null;
 }
 
 function days(value: unknown): number | null {
@@ -272,6 +276,8 @@ function clean(property: FilterProperty, op: Op, value: unknown): Cleaned {
     }
     case "number":
       return number(value) ?? INVALID;
+    case "decimal":
+      return number(value, MAX_DECIMAL) ?? INVALID;
     case "date":
     case "datetime":
       if (op === "last_days" || op === "over_days") return days(value) ?? INVALID;
@@ -522,6 +528,8 @@ function render(condition: Condition, map: ReadonlyMap<string, FilterProperty>, 
       if (op === "lt") return `${column} < ${bind(Math.ceil(n))}`;
       return Number.isInteger(n) ? `${column} = ${bind(n)}` : NO_ONE;
     }
+    case "decimal":
+      return `${column} ${op === "gt" ? ">" : op === "lt" ? "<" : "="} ${bind(value as number)}`;
     case "date":
     case "datetime":
       return dateCondition(column, property.type, op, value, ctx, bind);
