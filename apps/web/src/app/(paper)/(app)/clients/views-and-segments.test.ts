@@ -25,6 +25,7 @@ const views = await import("./view-actions");
 const bulk = await import("./bulk-actions");
 const { listClients } = await import("@/server/crm/clients");
 const { listSegments } = await import("@/server/crm/segments");
+const { POST: exportPost } = await import("@/app/api/crm/export/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 const { bellhaven, ridgeway } = SEED.clients;
@@ -125,5 +126,89 @@ describe("bulk work", () => {
       deleted: { ids: [], clients: [] },
       refused: [{ id: ridgeway, name: "Ridgeway Holdings LLC", reason: "has_matters" }],
     });
+  });
+});
+
+describe("every action on all N checks the list is still what was selected", () => {
+  const CHANGED = "The list changed since you selected it: 2 match now. Select them again.";
+
+  it("assigning changes nothing when more or fewer match now", async () => {
+    await expect(bulk.bulkUpdate({ object: "client", target: { params: "", expected: 3 }, property: "industry", value: "Shipping" })).resolves.toEqual({
+      ok: false,
+      message: CHANGED,
+    });
+    expect((await q<{ n: number }>("select count(*)::int as n from public.clients where industry = 'Shipping'"))[0]!.n).toBe(0);
+  });
+
+  it("adding to a segment adds nothing, and makes no segment, when more or fewer match now", async () => {
+    await expect(segments.addToSegment({ object: "client", segment: { name: "Shipping clients" }, target: { params: "", expected: 1 } })).resolves.toEqual({
+      ok: false,
+      message: CHANGED,
+    });
+    expect((await listSegments()).map((s) => s.name)).not.toContain("Shipping clients");
+  });
+
+  it("taking out of a segment takes nothing out when more or fewer match now", async () => {
+    const made = await segments.addToSegment({ object: "client", segment: { name: "Harbor list" }, target: { ids: [bellhaven, ridgeway] } });
+    if (!made.ok) throw new Error(made.message);
+    await expect(segments.removeFromSegment({ object: "client", segment: made.segment.id, target: { params: "", expected: 5 } })).resolves.toEqual({
+      ok: false,
+      message: CHANGED,
+    });
+    expect(await names(inSegment(made.segment.id))).toHaveLength(2);
+  });
+});
+
+describe("Undo puts back only values the record could hold", () => {
+  it("refuses an Undo whose old values don't pass the checks a change would", async () => {
+    const tooLong = "x".repeat(81);
+    await expect(
+      bulk.bulkRevert({ object: "client", property: "industry", value: "Shipping", undo: [{ before: tooLong, ids: [bellhaven] }] }),
+    ).resolves.toEqual({ ok: false, message: "That can't be undone." });
+    await expect(
+      bulk.bulkRevert({ object: "client", property: "status", value: "lead", undo: [{ before: "no such status", ids: [bellhaven] }] }),
+    ).resolves.toEqual({ ok: false, message: "That can't be undone." });
+    // An empty old value comes back, and text comes back as a change would save it: trimmed.
+    await q("update public.clients set industry = 'Shipping' where id = any($1)", [[bellhaven, ridgeway]]);
+    await expect(
+      bulk.bulkRevert({ object: "client", property: "industry", value: "Shipping", undo: [{ before: null, ids: [bellhaven] }, { before: "  Marine  ", ids: [ridgeway] }] }),
+    ).resolves.toEqual({ ok: true, count: 2, skipped: 0 });
+    expect(await q("select industry from public.clients where id = any($1) order by name", [[bellhaven, ridgeway]])).toEqual([{ industry: null }, { industry: "Marine" }]);
+  });
+});
+
+describe("the Segments page", () => {
+  it("dates a segment by its own edits and the additions this reader can see", async () => {
+    const made = await segments.createSegment({ object: "client", name: "Dated list" });
+    if (!made.ok) throw new Error(made.message);
+    const dated = async () => new Date((await listSegments()).find((s) => s.id === made.id)!.updatedAt).getTime();
+    const created = await dated();
+    await segments.addToSegment({ object: "client", segment: { id: made.id }, target: { ids: [bellhaven] } });
+    const [added] = await q<{ at: string }>("select added_at::text as at from public.segment_members where segment_id = $1", [made.id]);
+    expect(new Date(added!.at).getTime()).toBeGreaterThan(created);
+    expect(await dated()).toBe(new Date(added!.at).getTime());
+  });
+});
+
+describe("export", () => {
+  const exported = async (object: string, params: string) => {
+    const res = await exportPost(
+      new Request("http://localhost/api/crm/export", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ object, params, format: "csv" }) }),
+    );
+    expect(res.status).toBe(200);
+    const [line] = await q<{ detail: { view: string | null; count: number } }>(
+      "select detail from public.audit_events where workspace_id = $1 and action like '%.exported' order by id desc limit 1",
+      [SEED.firmId],
+    );
+    return line!.detail;
+  };
+
+  it("names the view in the audit line when the firm may see it, and never a private one", async () => {
+    expect(await exported("client", "")).toMatchObject({ view: "All clients" });
+    const mine = await views.saveView({ object: "client", name: "Clients to drop", visibility: "private", params: "" });
+    const firm = await views.saveView({ object: "client", name: "Firm book", visibility: "firm", params: "" });
+    if (!mine.ok || !firm.ok) throw new Error("Couldn't save the views");
+    expect(await exported("client", `view=${mine.view.id}`)).toMatchObject({ view: null });
+    expect(await exported("client", `view=${firm.view.id}`)).toMatchObject({ view: "Firm book" });
   });
 });

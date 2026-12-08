@@ -43,7 +43,10 @@ export async function listSegments(): Promise<SegmentRow[]> {
   const data = await asViewer((q) =>
     rows<{ id: string; name: string; object: RecordObject; kind: "fixed" | "filter"; created_by: string; updated_at: string }>(
       q,
-      "select id, name, object, kind, created_by, updated_at from public.segments where workspace_id = $1 and deleted_at is null order by object, name",
+      // Dated by its own edits and the additions this reader can see: walled members leave no trace.
+      `select s.id, s.name, s.object, s.kind, s.created_by,
+              greatest(s.updated_at, (select max(m.added_at) from public.segment_members m where m.segment_id = s.id)) as updated_at
+       from public.segments s where s.workspace_id = $1 and s.deleted_at is null order by s.object, s.name`,
       [viewer.firm.id],
     ),
   );

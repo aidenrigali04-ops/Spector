@@ -162,6 +162,11 @@ async function records(object: EditableObject, target: z.infer<typeof Target>): 
             : `Segments take up to ${BULK_LIMIT.toLocaleString("en-US")} ${MANY[object]} at a time.`,
     };
   }
+  // Every record the address matched must still be what matches: if the list grew or shrank, nothing is done.
+  const count = found.ids.length + found.clients.length;
+  if (count !== target.expected) {
+    return { ok: false, message: `The list changed since you selected it: ${count.toLocaleString("en-US")} match now. Select them again.` };
+  }
   return { ok: true, ids: [...found.ids, ...found.clients] };
 }
 

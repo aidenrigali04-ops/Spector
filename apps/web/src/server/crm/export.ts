@@ -47,6 +47,8 @@ export interface ExportSheet {
   title: string;
   /** The view the records came from, as its tab names it. */
   view: string;
+  /** The saved view they came from, if any: the audit line names it only if the firm may see it. */
+  viewId: string | null;
   header: string[];
   rows: XlsxCell[][];
 }
@@ -163,6 +165,7 @@ function sheetOf<R>(title: string, view: string, columns: readonly TableColumn[]
   return {
     title,
     view,
+    viewId: null,
     header: shown.map((c) => c.label),
     rows: rows.map((r) => shown.map((c) => values[c.key]!(r, timeZone))),
   };
@@ -179,6 +182,7 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
   const read: IndexRead = { pageSize: CHUNK, ...(ids ? { ids } : {}) };
   const saved = askedView(address);
   const savedName = saved ? (await viewsFor(object)).find((v) => v.id === saved.id)?.name : undefined;
+  const from = (sheet: ExportSheet): Exported => ({ ok: true, sheet: { ...sheet, viewId: savedName === undefined ? null : saved!.id } });
 
   if (object === "client") {
     const { query, missing } = await resolveView(object, address, parseClientQuery);
@@ -187,7 +191,7 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
     const rows = await readAll((page) => listClients({ ...query, page }, read));
     if (!rows) return { ok: false, reason: "too_many" };
     const columns = shownColumns(CLIENT_TABLE, query.cols, query.view);
-    return { ok: true, sheet: sheetOf(TITLE.client, savedName ?? CLIENT_VIEW_NAMES[query.view], columns, CLIENT_VALUES, rows, timeZone) };
+    return from(sheetOf(TITLE.client, savedName ?? CLIENT_VIEW_NAMES[query.view], columns, CLIENT_VALUES, rows, timeZone));
   }
   if (object === "person") {
     const { query, missing } = await resolveView(object, address, parsePersonQuery);
@@ -196,7 +200,7 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
     const rows = await readAll((page) => listPeople({ ...query, page }, read));
     if (!rows) return { ok: false, reason: "too_many" };
     const columns = shownColumns(PERSON_TABLE, query.cols);
-    return { ok: true, sheet: sheetOf(TITLE.person, savedName ?? PERSON_VIEW_NAMES[query.view], columns, PERSON_VALUES, rows, timeZone) };
+    return from(sheetOf(TITLE.person, savedName ?? PERSON_VIEW_NAMES[query.view], columns, PERSON_VALUES, rows, timeZone));
   }
   const { query, missing } = await resolveView(object, address, parseMatterQuery);
   if (missing) return { ok: false, reason: "view_missing" };
@@ -204,7 +208,7 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
   const rows = await readAll((page) => listMatters({ ...query, page }, read));
   if (!rows) return { ok: false, reason: "too_many" };
   const columns = shownColumns(MATTER_TABLE, query.cols);
-  return { ok: true, sheet: sheetOf(TITLE.matter, savedName ?? MATTER_VIEW_NAMES[query.view], columns, MATTER_VALUES, rows, timeZone) };
+  return from(sheetOf(TITLE.matter, savedName ?? MATTER_VIEW_NAMES[query.view], columns, MATTER_VALUES, rows, timeZone));
 }
 
 /** A cell in CSV's words: a day as "2026-12-05", a time as "2026-12-05 14:30", empty as "". */

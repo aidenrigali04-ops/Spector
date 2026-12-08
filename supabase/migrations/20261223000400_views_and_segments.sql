@@ -166,23 +166,24 @@ grant execute on function private.check_segment_member() to authenticated, servi
 create trigger segment_members_check before insert on public.segment_members
   for each row execute function private.check_segment_member();
 
--- The segment's Updated date moves when its members change, whoever changes them.
-create or replace function private.touch_segments()
-returns trigger language plpgsql security definer set search_path = '' as $$
-begin
-  if tg_op = 'INSERT' then
-    update public.segments s set updated_at = now() where s.id in (select a.segment_id from added a);
-  else
-    update public.segments s set updated_at = now() where s.id in (select r.segment_id from removed r);
-  end if;
-  return null;
-end;
+-- Who may see a segment's member: a member of the firm who can read the record, as its index lists it. A
+-- person segment holds people and clients who are people. Security invoker: it answers only what the
+-- caller could find out by reading the record. A record behind a wall is no one's business but its team's,
+-- so its membership is hidden like the record, and a segment's Updated date doesn't move when one is added
+-- or taken out: each reader's Segments page dates a segment by its own edits and the additions they can see.
+create or replace function private.can_see_segment_member(seg uuid, rec uuid)
+returns boolean language sql stable security invoker set search_path = '' as $$
+  select exists (
+    select 1 from public.segments s
+    where s.id = seg
+      and case s.object
+        when 'client' then private.can_read_client(rec)
+        when 'matter' then private.can_read_matter(rec)
+        else private.can_read_person(rec) or private.can_read_client(rec)
+      end);
 $$;
-revoke all on function private.touch_segments() from public;
-create trigger segment_members_touch_on_add after insert on public.segment_members
-  referencing new table as added for each statement execute function private.touch_segments();
-create trigger segment_members_touch_on_remove after delete on public.segment_members
-  referencing old table as removed for each statement execute function private.touch_segments();
+revoke all on function private.can_see_segment_member(uuid, uuid) from public, anon;
+grant execute on function private.can_see_segment_member(uuid, uuid) to authenticated, service_role;
 
 alter table public.segments enable row level security;
 alter table public.segment_members enable row level security;
@@ -196,11 +197,11 @@ create policy segments_creator_update on public.segments for update to authentic
   with check ((select private.is_workspace_member(workspace_id))
               and (created_by = (select auth.uid()) or (select private.is_workspace_admin(workspace_id))));
 create policy segment_members_member_select on public.segment_members for select to authenticated
-  using ((select private.is_workspace_member(workspace_id)));
+  using ((select private.is_workspace_member(workspace_id)) and private.can_see_segment_member(segment_id, record_id));
 create policy segment_members_member_insert on public.segment_members for insert to authenticated
   with check ((select private.is_workspace_member(workspace_id)) and added_by = (select auth.uid()));
 create policy segment_members_member_delete on public.segment_members for delete to authenticated
-  using ((select private.is_workspace_member(workspace_id)));
+  using ((select private.is_workspace_member(workspace_id)) and private.can_see_segment_member(segment_id, record_id));
 revoke all on public.segments, public.segment_members from anon, authenticated;
 grant select on public.segments, public.segment_members to authenticated;
 grant insert (workspace_id, object, name, kind, params) on public.segments to authenticated;
@@ -406,9 +407,11 @@ where r.deleted_at is null;
 
 -- ───────────────────────────── exports ─────────────────────────────
 -- Every export is recorded by the member who made it, and the audit log says so: "Exported 150 clients
--- to Excel". A member records only their own export, in their own firm, and can't change it afterwards.
--- The line is written by a trigger on that write, as main's audit lines are. A member sees their own
--- exports, and the firm's owners and admins see everyone's, as HubSpot's export history does.
+-- to Excel". The export route records it through public.record_export, in the member's own name and firm,
+-- and no one can change it afterwards; members can't write the table directly. The line is written by a
+-- trigger on that write, as main's audit lines are. A member of the firm sees their own exports, and its
+-- owners and admins see everyone's, as HubSpot's export history does. The view's name is kept only when
+-- the firm may see it: a firm view or a built-in one. A private view is its owner's alone, admins included.
 create table public.record_exports (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
@@ -424,14 +427,42 @@ create index record_exports_exported_by_idx on public.record_exports (exported_b
 
 alter table public.record_exports enable row level security;
 create policy record_exports_select on public.record_exports for select to authenticated
-  using (exported_by = (select auth.uid()) or (select private.is_workspace_admin(workspace_id)));
-create policy record_exports_insert_own on public.record_exports for insert to authenticated
-  with check ((select private.is_workspace_member(workspace_id)) and exported_by = (select auth.uid()));
+  using ((select private.is_workspace_member(workspace_id))
+         and (exported_by = (select auth.uid()) or (select private.is_workspace_admin(workspace_id))));
 
 revoke all on public.record_exports from anon, authenticated;
 grant select on public.record_exports to authenticated;
-grant insert (workspace_id, object, format, row_count, view_name) on public.record_exports to authenticated;
 grant all on public.record_exports to service_role;
+
+-- Records the caller's export. `view_id`: the saved view it came from; its name is kept if it's a firm view
+-- of the firm's. Otherwise `builtin`, the built-in view's name (core's *_VIEW_NAMES), kept only if it is
+-- one. A row count is the member's own claim, as it always was: the route passes what it sent.
+create or replace function public.record_export(ws uuid, target_object text, format text, row_count integer,
+                                                view_id uuid default null, builtin text default null)
+returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  shown text;
+begin
+  if (select auth.uid()) is null or not private.is_workspace_member(ws) then
+    raise exception 'Only a member of the firm records its exports' using errcode = '42501';
+  end if;
+  if view_id is not null then
+    select v.name into shown from public.saved_views v
+     where v.id = record_export.view_id and v.workspace_id = ws and v.object::text = target_object and v.visibility = 'firm';
+  elsif builtin = any (case target_object
+      when 'client' then array['All clients', 'My clients', 'Leads', 'Needs attention']
+      when 'person' then array['All people', 'Client contacts', 'Individual clients', 'Parties and counsel']
+      when 'matter' then array['All matters', 'My matters', 'Intake', 'Stalled']
+    end) then
+    shown := builtin;
+  end if;
+  insert into public.record_exports (workspace_id, exported_by, object, format, row_count, view_name)
+  values (ws, (select auth.uid()), target_object, record_export.format, record_export.row_count, shown);
+end;
+$$;
+revoke all on function public.record_export(uuid, text, text, integer, uuid, text) from public, anon;
+grant execute on function public.record_export(uuid, text, text, integer, uuid, text) to authenticated, service_role;
 
 create or replace function private.audit_record_export()
 returns trigger language plpgsql security definer set search_path = '' as $$

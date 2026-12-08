@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   CLIENT_PROPERTIES,
+  CLIENT_VIEW_NAMES,
+  MATTER_VIEW_NAMES,
+  PERSON_VIEW_NAMES,
   filterToSql,
   MATTER_PROPERTIES,
   OPS_BY_TYPE,
@@ -77,8 +80,8 @@ const newMatter = (fields: Record<string, unknown> = {}) => {
 
 beforeAll(async () => {
   db = await createTestDb();
-  // These suites test firm-wide records, so their matters are open to the firm. Walls on the
-  // new tables are tested in walls-crm.test.ts.
+  // These suites test firm-wide records, so their matters are open to the firm. Walls on what
+  // slice 4 adds are tested in walls-slice4.test.ts.
   await db.query("alter table public.matters alter column access set default 'open'");
   await createUser(db, RACHEL, "rachel.lee@haleortiz.example");
   await createUser(db, MARCUS, "marcus.ortiz@haleortiz.example");
@@ -559,26 +562,33 @@ describe("filters on the index views", () => {
 });
 
 describe("exports", () => {
-  const record = (tx: TestTx, ws: string, object: string, format: string, rows: number, view: string | null) =>
-    tx.query("insert into public.record_exports (workspace_id, object, format, row_count, view_name) values ($1, $2, $3, $4, $5)", [
-      ws,
-      object,
-      format,
-      rows,
-      view,
-    ]);
+  const record = (tx: TestTx, ws: string, object: string, format: string, rows: number, view: { id?: string; builtin?: string } = {}) =>
+    tx.query("select public.record_export($1, $2, $3, $4, $5, $6)", [ws, object, format, rows, view.id ?? null, view.builtin ?? null]);
+  const lines = (tx: TestTx) =>
+    tx
+      .query<{ action: string; summary: string; actor_id: string; detail: unknown }>(
+        "select action, summary, actor_id, detail from public.audit_events where workspace_id = $1 and action like '%.exported' order by id",
+        [firm],
+      )
+      .then((r) => r.rows);
 
   it("a member records their own export, and a trigger puts it in the audit log", async () => {
     const logged = await asUser(db, PRIYA, async (tx) => {
-      await record(tx, firm, "client", "xlsx", 150, "Commercial clients");
-      await record(tx, firm, "person", "csv", 1, null);
-      await record(tx, firm, "matter", "csv", 12, "All matters");
+      const commercial = await id(
+        "insert into public.saved_views (workspace_id, object, name, visibility) values ($1, 'client', 'Commercial clients', 'firm') returning id",
+        [firm],
+        tx,
+      );
+      await record(tx, firm, "client", "xlsx", 150, { id: commercial });
+      await record(tx, firm, "person", "csv", 1);
+      await record(tx, firm, "matter", "csv", 12, { builtin: "All matters" });
       const bad = await codes(tx, [
-        () => record(tx, firm, "invoice", "csv", 1, null),
-        () => record(tx, firm, "client", "pdf", 1, null),
-        () => record(tx, firm, "client", "csv", 10001, null),
-        () => record(tx, otherFirm, "client", "csv", 1, null),
-        // Not someone else's export, not one changed afterwards, and not an audit line of their own making.
+        () => record(tx, firm, "invoice", "csv", 1),
+        () => record(tx, firm, "client", "pdf", 1),
+        () => record(tx, firm, "client", "csv", 10001),
+        () => record(tx, otherFirm, "client", "csv", 1),
+        // Not written directly, not someone else's, not changed afterwards, and not an audit line of their own making.
+        () => tx.query("insert into public.record_exports (workspace_id, object, format, row_count) values ($1, 'client', 'csv', 1)", [firm]),
         () =>
           tx.query("insert into public.record_exports (workspace_id, exported_by, object, format, row_count) values ($1, $2, 'client', 'csv', 1)", [
             firm,
@@ -587,15 +597,9 @@ describe("exports", () => {
         () => tx.query("update public.record_exports set row_count = 0"),
         () => tx.query("select private.audit($1, 'clients.exported', 'Exported 9 clients to CSV')", [firm]),
       ]);
-      const events = (
-        await tx.query<{ action: string; summary: string; actor_id: string; detail: unknown }>(
-          "select action, summary, actor_id, detail from public.audit_events where workspace_id = $1 and action like '%.exported' order by id",
-          [firm],
-        )
-      ).rows;
-      return { bad, events };
+      return { bad, events: await lines(tx) };
     });
-    expect(logged.bad).toEqual(["23514", "23514", "23514", "42501", "42501", "42501", "42501"]);
+    expect(logged.bad).toEqual(["23514", "23514", "23514", "42501", "42501", "42501", "42501", "42501"]);
     expect(logged.events).toEqual([
       { action: "clients.exported", summary: "Exported 150 clients to Excel", actor_id: PRIYA, detail: { format: "xlsx", count: 150, view: "Commercial clients" } },
       { action: "people.exported", summary: "Exported 1 person to CSV", actor_id: PRIYA, detail: { format: "csv", count: 1, view: null } },
@@ -603,9 +607,46 @@ describe("exports", () => {
     ]);
   });
 
-  it("a member sees their own exports; the firm's admins see everyone's", async () => {
+  it("keeps a view's name only when the firm may see it: a firm view or a built-in one", async () => {
+    const views = await asUser(db, PRIYA, async (tx) => {
+      const mine = await id("insert into public.saved_views (workspace_id, object, name) values ($1, 'client', 'Clients to drop') returning id", [firm], tx);
+      const firmView = await id(
+        "insert into public.saved_views (workspace_id, object, name, visibility) values ($1, 'client', 'Firm pipeline', 'firm') returning id",
+        [firm],
+        tx,
+      );
+      await record(tx, firm, "client", "csv", 4, { id: mine });
+      await record(tx, firm, "client", "csv", 4, { id: firmView });
+      await record(tx, firm, "matter", "csv", 4, { id: firmView }); // a client view isn't a matter export's
+      await record(tx, firm, "client", "csv", 4, { id: randomUUID() });
+      await record(tx, firm, "client", "csv", 4, { builtin: "Leads" });
+      await record(tx, firm, "client", "csv", 4, { builtin: "Clients Priya is dropping" });
+      return (await lines(tx)).map((l) => (l.detail as { view: string | null }).view);
+    });
+    expect(views).toEqual([null, "Firm pipeline", null, null, "Leads", null]);
+  });
+
+  it("the database's built-in view names are core's", async () => {
+    const accepted = await asUser(db, PRIYA, async (tx) => {
+      const names: [string, string][] = [
+        ...Object.values(CLIENT_VIEW_NAMES).map((n) => ["client", n] as [string, string]),
+        ...Object.values(PERSON_VIEW_NAMES).map((n) => ["person", n] as [string, string]),
+        ...Object.values(MATTER_VIEW_NAMES).map((n) => ["matter", n] as [string, string]),
+      ];
+      for (const [object, builtin] of names) await record(tx, firm, object, "csv", 1, { builtin });
+      return (await lines(tx)).map((l) => (l.detail as { view: string | null }).view);
+    });
+    expect(accepted).toEqual([...Object.values(CLIENT_VIEW_NAMES), ...Object.values(PERSON_VIEW_NAMES), ...Object.values(MATTER_VIEW_NAMES)]);
+  });
+
+  it("a member of the firm sees their own exports; its admins see everyone's; someone who left sees none", async () => {
     const seen = await asUser(db, PRIYA, async (tx) => {
-      await record(tx, firm, "client", "csv", 3, null);
+      await record(tx, firm, "client", "csv", 3);
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [DEV]);
+      await record(tx, firm, "client", "csv", 2);
+      await tx.query("reset role");
+      await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, DEV]);
+      await tx.query("set local role authenticated");
       const counts: Record<string, number> = {};
       for (const [who, user] of [
         ["priya", PRIYA],
@@ -618,7 +659,7 @@ describe("exports", () => {
       }
       return counts;
     });
-    expect(seen).toEqual({ priya: 1, dev: 0, marcus: 1, outsider: 0 });
+    expect(seen).toEqual({ priya: 1, dev: 0, marcus: 2, outsider: 0 });
   });
 });
 

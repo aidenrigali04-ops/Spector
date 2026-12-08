@@ -55,13 +55,22 @@ const many = (object: EditableObject) => NOUNS[object][1];
 /** Database refusals that mean the value itself is wrong, not that saving failed. */
 const BAD_VALUE = new Set(["22P02", "22007", "22008", "22023", "23502", "23514"]);
 
+/** Why an action on "all N" did nothing: the address matches another number now. */
+const listChanged = (count: number) => `The list changed since you selected it: ${count.toLocaleString("en-US")} match now. Select them again.`;
+
 type Resolved = { ok: true; ids: string[]; clients: string[] } | { ok: false; message: string };
 
-/** The records a target means now. */
+/**
+ * The records a target means now. Every record the address matched must still be what matches: if the
+ * list grew or shrank since the person chose "all N", nothing is done to it.
+ */
 async function resolve(object: EditableObject, target: z.infer<typeof Target>): Promise<Resolved> {
   if ("ids" in target) return object === "person" ? { ok: true, ...(await peopleByKind(target.ids)) } : { ok: true, ids: target.ids, clients: [] };
   const found = await matchingRecords(object, target.params);
-  if (found.ok) return found;
+  if (found.ok) {
+    const count = found.ids.length + found.clients.length;
+    return count === target.expected ? found : { ok: false, message: listChanged(count) };
+  }
   return {
     ok: false,
     message:
@@ -127,7 +136,14 @@ export async function bulkRevert(input: { object: EditableObject; property: stri
   if (!object.success || !undo.success || !isBulkEditable(input.object, input.property)) return { ok: false, message: "That can't be undone." };
   const saved = checkProperty(object.data, input.property, input.value);
   if (!saved.ok) return { ok: false, message: "That can't be undone." };
-  const changes = undo.data.flatMap(({ before, ids }) => ids.map((id) => ({ id, before })));
+  // What each record held goes back as a change would save it; a value no change could save doesn't go back.
+  const groups: { before: PropertyValue; ids: string[] }[] = [];
+  for (const { before, ids } of undo.data) {
+    const held = before === null ? { ok: true as const, value: null } : checkProperty(object.data, input.property, before as PropertyValue);
+    if (!held.ok) return { ok: false, message: "That can't be undone." };
+    groups.push({ before: held.value ?? null, ids });
+  }
+  const changes = groups.flatMap(({ before, ids }) => ids.map((id) => ({ id, before })));
   if (changes.length > BULK_LIMIT) return { ok: false, message: "That can't be undone." };
 
   const { data: answer, error } = await tryAsViewer((q) =>
@@ -158,10 +174,6 @@ export async function bulkDelete(input: { object: EditableObject; target: BulkTa
   try {
     const records = await resolve(object.data, target.data);
     if (!records.ok) return records;
-    const found = records.ids.length + records.clients.length;
-    if ("expected" in target.data && found !== target.data.expected) {
-      return { ok: false, message: `The list changed since you selected it: ${found.toLocaleString("en-US")} match now. Select them again.` };
-    }
 
     type Answer = { deleted: string[]; refused: { id: string; name: string; reason: "has_matters" | "is_party" }[] };
     // People's rows and their individual clients go in one transaction: all of them, or none.
