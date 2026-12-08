@@ -296,7 +296,7 @@ const searchResult = z.object({
   opinions: z.array(z.object({ snippet: z.string().nullish() })).default([]),
 });
 
-const searchPage = z.object({ results: z.array(searchResult) });
+const searchPage = z.object({ count: z.number().nullish(), results: z.array(searchResult) });
 
 const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -505,4 +505,131 @@ async function loadNegativeTreatment(
       url: `${CL_ORIGIN}${r.absolute_url ?? `/opinion/${r.cluster_id}/`}`,
     })),
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Citing opinions and subsequent history (the treatment check's reading list)
+
+/** Words a later opinion uses when it treats a case negatively or with caution. */
+const CITING_TERMS =
+  '(overruled OR overrule OR abrogated OR reversed OR vacated OR disapproved OR superseded OR repudiated OR ' +
+  '"no longer good law" OR "called into doubt" OR "called into question" OR questioned OR criticized OR ' +
+  '"limited to its facts" OR "decline to follow" OR undermined)';
+/** Words of an appeal's disposition: the case's own subsequent history. */
+const HISTORY_TERMS = '(reversed OR vacated OR "reverse the judgment" OR "vacate the judgment")';
+
+/** Later opinions read per case, at most: one CourtListener search must never fan out into hundreds of reads. */
+export const MAX_CITING_OPINIONS = 6;
+/** Of those, at most this many come from the subsequent-history search (the appeal). */
+export const MAX_HISTORY_OPINIONS = 2;
+
+export interface CitingOpinion {
+  clusterId: number;
+  caseName: string;
+  /** Its first citation ("539 U.S. 558"), or "" when CourtListener lists none. */
+  citation: string;
+  dateFiled: string;
+  courtId: string;
+  url: string;
+  /** CourtListener's search excerpt, without its highlight marks: what is read when the text can't be. */
+  snippet: string;
+  /** `history`: found by the reversed-or-vacated search (an appeal); `citing`: any later citing opinion. */
+  from: "citing" | "history";
+}
+
+export interface CitingOpinions {
+  /** At most MAX_CITING_OPINIONS: history first, then most recent and most cited, alternately. */
+  opinions: CitingOpinion[];
+  /** How many later opinions CourtListener found that cite the case with those words. */
+  found: number;
+  /** The cap that applied. */
+  cap: number;
+}
+
+function toCiting(r: z.infer<typeof searchResult>, from: CitingOpinion["from"]): CitingOpinion {
+  return {
+    clusterId: r.cluster_id,
+    caseName: r.caseName ?? "",
+    citation: r.citation[0] ?? "",
+    dateFiled: r.dateFiled ?? "",
+    courtId: r.court_id ?? "",
+    url: `${CL_ORIGIN}${r.absolute_url ?? `/opinion/${r.cluster_id}/`}`,
+    snippet: plainSnippet(r.opinions.find((o) => o.snippet)?.snippet ?? ""),
+    from,
+  };
+}
+
+async function citingSearch(
+  params: Record<string, string>,
+  deps: SourceDeps,
+  headers: Record<string, string>,
+): Promise<SourceResult<{ count: number; results: z.infer<typeof searchResult>[] }>> {
+  const url = searchUrl(params);
+  return cached(deps, `cl:citing:${url}`, TREATMENT_TTL_SECONDS, async () => {
+    const res = await clJson(url, deps, headers);
+    if (!res.ok) return res;
+    const parsed = searchPage.safeParse(res.value);
+    if (!parsed.success) return unexpected("search response");
+    return ok({ count: parsed.data.count ?? parsed.data.results.length, results: parsed.data.results });
+  });
+}
+
+/**
+ * The later opinions the treatment check reads for one case: those that cite it (by its opinion ids, see
+ * `findNegativeTreatment`) and use negative-treatment words, asked twice, most recent first and most cited
+ * first; and, with `history`, those that cite it with an appeal's words, oldest first after `decided`. At most
+ * MAX_CITING_OPINIONS are returned, the case itself never; `found` is how many CourtListener reported.
+ *
+ * Three or four requests, each cached a day (the cluster's opinion ids for 30). Any failure fails the whole
+ * read, a rate limit with its retry time, so the caller can wait and ask again.
+ */
+export async function findCitingOpinions(
+  clusterId: number,
+  deps: SourceDeps,
+  opts: { history: boolean; decided?: string },
+): Promise<SourceResult<CitingOpinions>> {
+  const a = auth(deps);
+  if (!a.ok) return a.failure;
+  const ids = await opinionIds(clusterId, deps, a.headers);
+  if (!ids.ok) return ids;
+  const cites = `cites:(${ids.value.join(" OR ")})`;
+  const q = `${cites} AND ${CITING_TERMS}`;
+
+  const recent = await citingSearch({ type: "o", q, highlight: "on", order_by: "dateFiled desc" }, deps, a.headers);
+  if (!recent.ok) return recent;
+  const cited = await citingSearch({ type: "o", q, highlight: "on", order_by: "citeCount desc" }, deps, a.headers);
+  if (!cited.ok) return cited;
+  let history: z.infer<typeof searchResult>[] = [];
+  if (opts.history) {
+    const after: Record<string, string> =
+      opts.decided && /^\d{4}-\d{2}-\d{2}$/.test(opts.decided) ? { filed_after: opts.decided } : {};
+    const res = await citingSearch(
+      { type: "o", q: `${cites} AND ${HISTORY_TERMS}`, highlight: "on", order_by: "dateFiled asc", ...after },
+      deps,
+      a.headers,
+    );
+    if (!res.ok) return res;
+    history = res.value.results;
+  }
+
+  const picked: CitingOpinion[] = [];
+  const seen = new Set<number>([clusterId]);
+  const take = (r: z.infer<typeof searchResult>, from: CitingOpinion["from"]) => {
+    if (picked.length >= MAX_CITING_OPINIONS || seen.has(r.cluster_id)) return;
+    seen.add(r.cluster_id);
+    picked.push(toCiting(r, from));
+  };
+  for (const r of history.slice(0, MAX_HISTORY_OPINIONS)) take(r, "history");
+  const longest = Math.max(recent.value.results.length, cited.value.results.length);
+  for (let i = 0; i < longest; i++) {
+    const r1 = recent.value.results[i];
+    const r2 = cited.value.results[i];
+    if (r1) take(r1, "citing");
+    if (r2) take(r2, "citing");
+  }
+  return ok({
+    opinions: picked,
+    found: Math.max(recent.value.count, cited.value.count),
+    cap: MAX_CITING_OPINIONS,
+  });
 }

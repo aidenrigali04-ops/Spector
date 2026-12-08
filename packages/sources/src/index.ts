@@ -11,3 +11,4 @@ export * from "./overruled";
 export * from "./quote-pages";
 export * from "./reporters";
 export * from "./result";
+export * from "./treatment-scan";
