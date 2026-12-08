@@ -1,11 +1,14 @@
 import { PGlite } from "@electric-sql/pglite";
 import { vector } from "@electric-sql/pglite-pgvector";
 import { bodyText, recentGroup, type RecentGroup } from "@spector/core/docs";
-import { describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { beforeAll, describe, expect, it } from "vitest";
 import { generateDocs, HAND_MATTERS, STARTER_TEMPLATES, type SeedDoc } from "../seed/docs";
 import { generateFirm, SEED_NOW, type SyntheticFirm } from "../seed/generate";
+import { seedFirms, type AccountMaker } from "../seed/seed";
+import { seedDocs } from "../seed/seed-docs";
 import { applyMigrations } from "../src/migrate";
-import { MIGRATIONS_DIR } from "./harness";
+import { asUser, createTestDb, MIGRATIONS_DIR, testSpectorDb, type TestPg } from "./harness";
 
 /*
  * The firm's documents (M4 Docs): 36 of them on the firm's matters, with the Docs home's recents
@@ -168,4 +171,163 @@ describe("the firm's documents", () => {
       await pg.close();
     }
   }, 60_000);
+});
+
+/** Accounts the way Supabase Auth makes them: a row in auth.users, which fires the profile trigger. */
+function directAccounts(db: TestPg): AccountMaker {
+  return async ({ email, name, title }) => {
+    const found = await db.query<{ id: string }>("select id from auth.users where email = $1", [
+      email,
+    ]);
+    if (found.rows[0]) return { id: found.rows[0].id, created: false };
+    const id = randomUUID();
+    await db.query(
+      "insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, jsonb_build_object('display_name', $3::text, 'title', $4::text))",
+      [id, email, name, title],
+    );
+    return { id, created: true };
+  };
+}
+
+describe("seeding the documents into Hale & Ortiz", () => {
+  let db: TestPg;
+  let firmId: string;
+  let people: Awaited<ReturnType<typeof seedFirms>>["people"];
+  let added: Awaited<ReturnType<typeof seedDocs>>;
+  const expected = generateDocs(firm, SEED_NOW);
+
+  beforeAll(async () => {
+    db = await createTestDb();
+    const seeded = await seedFirms(testSpectorDb(db), directAccounts(db));
+    firmId = seeded.firmId;
+    people = seeded.people;
+    added = await seedDocs(testSpectorDb(db), firmId, people);
+  }, 120_000);
+
+  const count = async (sql: string) =>
+    Number((await db.query<{ n: number }>(sql, [firmId])).rows[0]!.n);
+
+  it("adds all 36 documents, none skipped, and the people's stars and opens with them", async () => {
+    expect(added.skipped).toEqual([]);
+    expect(added.documents).toBe(36);
+    expect(added.states).toBe(expected.reduce((n, d) => n + d.state.length, 0));
+    expect(
+      await count("select count(*)::int as n from public.documents where workspace_id = $1"),
+    ).toBe(36);
+    expect(
+      await count(
+        "select count(*)::int as n from public.documents where workspace_id = $1 and deleted_at is not null",
+      ),
+    ).toBe(2);
+  });
+
+  it("files each on its matter and that matter's client, owned and written by the person the story names", async () => {
+    const rows = await db.query<{
+      title: string;
+      matter: string;
+      client: string;
+      owner_id: string;
+      created_by: string;
+      updated_by: string;
+    }>(
+      `select d.title, m.number as matter, c.name as client, d.owner_id, d.created_by, d.updated_by
+       from public.documents d join public.matters m on m.id = d.matter_id join public.clients c on c.id = d.client_id
+       where d.workspace_id = $1`,
+      [firmId],
+    );
+    const byTitle = new Map(rows.rows.map((r) => [r.title, r]));
+    expect(byTitle.size).toBe(36);
+    for (const d of expected) {
+      const r = byTitle.get(d.title)!;
+      expect(r, d.title).toMatchObject({
+        matter: d.matter,
+        client: d.client,
+        owner_id: people[d.owner],
+        created_by: people[d.owner],
+        updated_by: people[d.updatedBy],
+      });
+    }
+    expect(byTitle.get("Vendor NDA v3, Northwind markup")).toMatchObject({
+      matter: "1001.014",
+      owner_id: people.rachel,
+    });
+  });
+
+  it("writes the seed's own times and text, and Rachel's stars", async () => {
+    const r = await db.query<{ created_at: Date; updated_at: Date; body_text: string }>(
+      "select created_at, updated_at, body_text from public.documents where workspace_id = $1 and title = 'Opposition to MSJ, draft'",
+      [firmId],
+    );
+    const d = expected.find((x) => x.title === "Opposition to MSJ, draft")!;
+    expect(new Date(r.rows[0]!.created_at).toISOString()).toBe(new Date(d.createdAt).toISOString());
+    expect(new Date(r.rows[0]!.updated_at).toISOString()).toBe(new Date(d.updatedAt).toISOString());
+    expect(r.rows[0]!.body_text).toBe(bodyText(d.content));
+    expect(
+      await count(
+        "select count(*)::int as n from public.document_user_state where workspace_id = $1 and starred",
+      ),
+    ).toBe(expected.reduce((n, x) => n + x.state.filter((s) => s.starred).length, 0));
+  });
+
+  it("adds nothing the second time", async () => {
+    const again = await seedDocs(testSpectorDb(db), firmId, people);
+    expect(again).toEqual({ documents: 0, states: 0, skipped: [] });
+    expect(
+      await count("select count(*)::int as n from public.documents where workspace_id = $1"),
+    ).toBe(36);
+  });
+
+  it("skips a document whose matter the firm lacks, and says so", async () => {
+    const stray: SeedDoc = {
+      ...expected[0]!,
+      title: "A document on a matter nobody has",
+      matter: "9999.999",
+    };
+    const r = await seedDocs(testSpectorDb(db), firmId, people, [stray]);
+    expect(r.documents).toBe(0);
+    expect(r.skipped).toHaveLength(1);
+    expect(r.skipped[0]).toMatch(/9999\.999/);
+  });
+
+  it("keeps walls: every seeded matter is open, and when one is walled a member off its team can't read its documents", async () => {
+    // The seed's matters are all open to the firm, so none of its documents sits behind a wall as seeded.
+    expect(
+      await count(
+        "select count(*)::int as n from public.matters where workspace_id = $1 and access <> 'open'",
+      ),
+    ).toBe(0);
+    const doc = expected.find((d) => d.matter === "1030.003" && !d.removedAt)!;
+    const readable = (who: string) =>
+      asUser(
+        db,
+        who,
+        async (tx) =>
+          (
+            await tx.query<{ id: string }>("select id from public.documents where title = $1", [
+              doc.title,
+            ])
+          ).rows.length,
+      );
+    expect(await readable(people.sofia)).toBe(1);
+    await db.query(
+      "update public.matters set access = 'walled' where workspace_id = $1 and number = '1030.003'",
+      [firmId],
+    );
+    try {
+      const onTeam = await db.query<{ user_id: string }>(
+        "select t.user_id from public.matter_team t join public.matters m on m.id = t.matter_id where m.workspace_id = $1 and m.number = '1030.003'",
+        [firmId],
+      );
+      const team = new Set(onTeam.rows.map((t) => t.user_id));
+      expect(team.size).toBeGreaterThan(0);
+      expect(team.has(people.sofia)).toBe(false);
+      expect(await readable(people.sofia)).toBe(0);
+      expect(await readable([...team][0]!)).toBe(1);
+    } finally {
+      await db.query(
+        "update public.matters set access = 'open' where workspace_id = $1 and number = '1030.003'",
+        [firmId],
+      );
+    }
+  });
 });
