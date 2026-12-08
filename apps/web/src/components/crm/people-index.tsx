@@ -33,6 +33,7 @@ import { IndexTable, IndexTableSkeleton, useRow, type IndexColumn } from "./inde
 import { rememberList } from "./list-memory";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
+import { useCustomCells, useCustomTable, useFilterProperties } from "./custom-index";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
 import { FilterMenu, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
@@ -80,6 +81,9 @@ const NO_CHOICES: PropertyChoices = { attorneys: [], practices: [] };
 
 const SEARCH = { label: "Search people", placeholder: "Name, email, phone or client" };
 
+const personName = (r: PersonRow) => r.name;
+const isClientRow = (r: PersonRow) => r.record === "client";
+
 export function PeopleViewTabs() {
   return <ViewTabs index={PEOPLE_INDEX} />;
 }
@@ -88,6 +92,7 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
   const { query, navigate } = useIndexState<PersonQuery>();
   const selection = useIndexSelection();
   const choices = { members: [], practices: [], segments };
+  const properties = useFilterProperties(PERSON_PROPERTIES);
   const keep = useSaveAsSegment("person", personSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
   const update = (patch: Partial<PersonQuery>) => {
     const next: PersonQuery = { ...query, ...patch, page: 1 };
@@ -110,8 +115,8 @@ export function PeopleToolbar({ segments }: { segments: SegmentOption[] }) {
       <div role="search" aria-label="Filter people" className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
         <FilterMenu label="Role" options={ROLE_OPTIONS} selected={query.role} onChange={(role) => update({ role: role as PersonRole[] })} />
-        <MoreFilters properties={PERSON_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={PERSON_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
@@ -201,7 +206,10 @@ export function PeopleTable({
     navigate(next, personQueryToParams(next), history);
   };
 
-  const { columns, widthOf, resize, editor } = useTableColumns<PersonRow>({ table: PERSON_TABLE, cols: query.cols, cells, onChange: (cols) => go({ cols }) });
+  const table = useCustomTable(PERSON_TABLE);
+  // An individual client among People holds the firm's client properties, not its person ones: nothing to edit here.
+  const custom = useCustomCells<PersonRow>("person", personName, timeZone, isClientRow);
+  const { columns, widthOf, resize, editor } = useTableColumns<PersonRow>({ table, cols: query.cols, cells: { ...cells, ...custom }, onChange: (cols) => go({ cols }) });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -343,7 +351,7 @@ export function PeopleIndexFallback() {
 
 /** The rows' shape while they load: the columns the address asks for, at their widths. */
 export function PeopleResultsSkeleton({ cols = null }: { cols?: ColumnSpec[] | null }) {
-  const [name, ...rest] = shownColumns(PERSON_TABLE, cols);
+  const [name, ...rest] = shownColumns(useCustomTable(PERSON_TABLE), cols);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />

@@ -5,6 +5,7 @@ import { cache } from "react";
 import { asViewer, row, rows } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
 import type { RecordObject } from "./filters";
+import { firmMembers } from "./members";
 
 /** A firm's own property as Settings shows it: who last changed it, and the stamp an edit is checked against. */
 export interface PropertyDefinition extends CustomProperty {
@@ -48,4 +49,30 @@ export async function shownCustomSql(q: Queryable, viewer: Viewer, object: Recor
   if (!asked.size) return customValuesSql([]);
   const live = customColumns(await propertiesIn(q, viewer, object)).map((c) => customKey(c.key)!);
   return customValuesSql(live.filter((k) => asked.has(k)));
+}
+
+/** What an index offers of the firm's own properties: the live ones of its kind, and who a person property can be. */
+export interface IndexProperties {
+  defs: CustomProperty[];
+  members: { value: string; label: string }[];
+}
+
+/** The same for a page, as the browser needs it: no one's stamps, and the firm's people only when a property is a person. */
+export async function indexProperties(object: RecordObject): Promise<IndexProperties> {
+  const defs = (await firmProperties(object))
+    .filter((d) => !d.archived)
+    .map(({ id, object, key, label, type, options, group, description, position, archived }): CustomProperty => ({
+      id,
+      object,
+      key,
+      label,
+      type,
+      options,
+      group,
+      description,
+      position,
+      archived,
+    }));
+  const members = defs.some((d) => d.type === "person") ? (await firmMembers()).map((m) => ({ value: m.id, label: m.name })) : [];
+  return { defs, members };
 }

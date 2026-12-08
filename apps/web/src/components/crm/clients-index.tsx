@@ -44,6 +44,7 @@ import { TabLinks } from "./tab-links";
 import { ViewChanges, ViewTabs, type ViewIndex } from "./view-tabs";
 import { CreateClientButton } from "./create-client-dialog";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
+import { useCustomCells, useCustomTable, useFilterProperties } from "./custom-index";
 
 /*
  * Clients on the shared record index: the views, the quick filters and the table's columns.
@@ -78,6 +79,8 @@ const CLEARED = {
   adv: [],
 } satisfies Partial<ClientQuery>;
 
+const clientName = (r: ClientRow) => r.name;
+
 const isFiltered = (q: ClientQuery) =>
   Boolean(q.q || q.attorney.length || q.status.length || q.practice.length || q.activity || q.more.length || q.adv.length);
 
@@ -109,6 +112,7 @@ export function ClientToolbar({
   segments: SegmentOption[];
 }) {
   const choices = { members: attorneys, practices, segments };
+  const properties = useFilterProperties(CLIENT_PROPERTIES);
   const { query, navigate } = useIndexState<ClientQuery>();
   const selection = useIndexSelection();
   const keep = useSaveAsSegment("client", clientSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
@@ -171,8 +175,8 @@ export function ClientToolbar({
             update({ activity: (activity as ActivityWindow | undefined) ?? null })
           }
         />
-        <MoreFilters properties={CLIENT_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={CLIENT_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
@@ -271,11 +275,13 @@ export function ClientsTable({
     navigate(next, clientQueryToParams(next), history);
   };
 
+  const table = useCustomTable(CLIENT_TABLE);
+  const custom = useCustomCells<ClientRow>("client", clientName, timeZone);
   const { columns, widthOf, resize, editor } = useTableColumns<ClientRow>({
-    table: CLIENT_TABLE,
+    table,
     view: query.view,
     cols: query.cols,
-    cells,
+    cells: { ...cells, ...custom },
     onChange: (cols) => go({ cols }),
   });
 
@@ -515,7 +521,7 @@ export function ClientsIndexFallback() {
 
 /** The rows' shape while they load: the columns the address asks for, at their widths. */
 export function ClientResultsSkeleton({ cols = null, view }: { cols?: ColumnSpec[] | null; view?: string }) {
-  const [name, ...rest] = shownColumns(CLIENT_TABLE, cols, view);
+  const [name, ...rest] = shownColumns(useCustomTable(CLIENT_TABLE), cols, view);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTableSkeleton name={{ header: name!.label, width: name!.width }} columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))} />
