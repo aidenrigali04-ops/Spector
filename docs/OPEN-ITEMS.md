@@ -42,6 +42,26 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 - The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
 - Forkserver behaviour across a Fluid instance freeze and thaw is untested.
 
+## Case status, part 1: treatment (2026-12-07)
+
+Built on feat/case-treatment; awaiting review. Spec: `docs/superpowers/specs/2026-12-07-case-treatment-design.md`.
+
+- The passage reader (`treatmentPassage`, Sonnet at medium effort) has never run against the live model. Its recall and precision gates read "awaiting live run"; the code-side gates pass on recorded data.
+- Caps: 6 later opinions read per case (history first, then the most recent and the most cited), 2 flagged passages per opinion, 8 per case, 5 findings shown. Each read costs up to about 10 CourtListener requests per case, against the free limits of 5 a minute, 50 an hour and 125 a day; a 429 stops the reading and the status says what was read.
+- 33 opinion-text requests in the eval run are unrecorded and are read from the search excerpt instead. Record them on the next live recording run.
+- In the eval fixtures, the "most cited" and "history" searches are derived from the recorded "recent" search, not recorded on their own.
+- Subsequent history (a reversal on appeal) is found only when the appellate opinion cites the case in CourtListener.
+- The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
+- `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
+- Chat finds a treatment question by its words ("good law", "overruled", "reversed" and similar) plus a case name or citation, before the router. A question worded otherwise goes to the router as before.
+
+### Add to client context
+
+- With no matter open (a chat outside a matter, a check not filed to one), selecting text offers nothing (decided 2026-12-07). A client-level record without a matter is parked: chat context reads matter facts only.
+- The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
+- A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
+- Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
+
 ## Sign-in with password and code (2026-12-07)
 
 Left over from the review of the sign-in change (lane I).
