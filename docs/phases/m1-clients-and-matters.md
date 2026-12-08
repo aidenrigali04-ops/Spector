@@ -20,7 +20,7 @@
 - axe reports no violations, and every flow works by keyboard alone.
 - Copy: sentence case, plain verbs, the same name for an action from button to toast ("Create client" → "Client created").
 - Read the relevant guide in `node_modules/next/dist/docs/` before writing Next code. Pages keep instant navigation: a static frame, dynamic data inside `<Suspense>` with skeletons the shape of the content.
-- Work stays on branch `spector-shell`, committed locally. Nothing is pushed.
+- Work starts from `main` and goes back to `main` as a pull request (owner, 2026-12-07).
 
 ## Review focus
 

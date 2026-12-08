@@ -1,0 +1,389 @@
+# M5: Invoicing (Stripe) build brief
+
+> **For agentic workers:** use superpowers:executing-plans (or superpowers:subagent-driven-development with few agents) to build this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Invoicing becomes the firm's Stripe Invoicing, screen for screen: the invoices list under status tabs, the full-page editor with a live preview, the invoice's page with its timeline, and the page where a client pays. Under it go the parts law firms need and Stripe lacks: time, expenses and rates feeding each draft, review and approval by the responsible attorney, and trust kept apart from earned fees.
+
+**Architecture:** New migrations add billing settings, rates, timers, time entries, expenses, invoices with lines, recipients and events, a number counter, payments, refunds, credit notes, client credits and tax rates, each with RLS and a PGlite test. Money is visible only to owners, admins, billing and attorneys; paralegals and staff see their own time and expenses (`private.can_see_billing()`). Every state change goes through a SQL function (`invoice_finalize`, `invoice_void`, `payment_record`…) that enforces the allowed transitions and writes `invoice_events` and `audit_events`. Pure logic (cents, rounding, totals, discounts, tax, due dates and past due in the firm's time zone, durations, the index query) lives in `@spector/core/billing` with Vitest tests. Payments go through a `PaymentProvider` interface (server-only) with a simulated provider shaped like Stripe's PaymentIntents and events, and an idempotency key on every call; a real processor replaces it at go-live. Pages are server components under `/invoices`; the editor, preview and pay page are client components in `apps/web/src/components/billing/`.
+
+**Tech stack:** Next 16 (cache components), React 19, Tailwind 4, Radix, Supabase (Postgres 17, PostgREST, Storage), `@react-pdf/renderer` for the invoice PDF (one template, rendered in the browser for the preview and on the server when an invoice is finalized), React Email with `nodemailer` to the local Mailpit, Vitest, PGlite, and Playwright with axe.
+
+**Spec:** the [Invoicing (Stripe) blueprint](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL#5b71dc3b-1821) in the Product Development Plan, the plan's Invoicing section under Clients, and the row this module adds to `docs/PLAN.md` §6: "Log a week of work on a matter, turn it into an invoice its attorney approves, send it, and take a test payment on the pay page." The blueprint's Small list is the bar for acceptance.
+
+## Global constraints
+
+Everything in Start here applies. On top of it:
+
+- **Stripe's screens in Stripe's places, in Spector's look.** Module tabs Invoices, Time, Expenses, Payments and Overview, each added when its slice lands. The module opens on Invoices; for paralegals and staff it opens on their Time. Reuse Clients' index table, filters, pagination and column editor.
+- **Money is whole cents.** `bigint` cents in the database, integers in TypeScript, USD only, never floating point. Each line rounds once, half away from zero, and totals add rounded lines. Hours derive from recorded minutes by the firm's increment (0.1 hour, rounded up, by default).
+- **Who sees money.** Owners, admins, billing and attorneys see invoices, payments and rates; paralegals and staff see only their own time and expenses. Every policy reads through `private.can_see_billing()`, and approval through `private.can_approve(invoice_id)` (the matter's lead attorney, an admin or the owner), so Phase 1's matter access changes one place.
+- **A finalized invoice is fixed.** A trigger refuses any change to a finalized invoice's lines, amounts, client or matter, whoever asks, the service role included. Only the state-change functions move it, and the time entries and expenses on it lock with it.
+- **Gap-free numbers,** assigned at finalization from one counter row per firm and year: `HO-2026-0001`, the prefix from billing settings. Drafts have no number.
+- **Nothing leaves without approval.** A draft can't be sent until its attorney approves it (a firm setting, on by default); reminders follow a schedule an admin sets; anything Spector drafts for a client waits for a lawyer.
+- **Test mode, plainly.** Every surface that takes or shows a payment says Test mode while the processor is simulated. The pay form accepts only the listed test card numbers and never stores card data; at go-live the real processor's hosted fields replace it, so Spector never handles card numbers.
+- **The pay link is a capability.** `/pay/<token>` sits outside the signed-in app: 32 random bytes per invoice, readable only through a function that returns that one invoice's client-facing fields, rate-limited, and showing Paid or Void once it can no longer be paid.
+- **Mail lands in Mailpit.** Turn on `[inbucket] smtp_port` in this checkout's `config.toml` (54355) and send through it locally.
+- **Dates in the firm's time zone:** entry dates, due dates, and past due from the firm's midnight.
+- **Everything is on the record.** Every state change writes `invoice_events` (the invoice's timeline) and `audit_events`.
+
+## Review focus
+
+The reviewer checks these first. Each is pinned by tests named in the tasks.
+
+1. **Money math:** 0.1 hour at $333.33, a one-third discount, three lines that each round, a $0.005 tax result, a 100% discount, a $0.00 invoice, the largest amount a client could owe. Totals always equal the sum of the rounded lines shown, to the cent. Pinned by `invoiceTotals` tests in Task 1 and the matching SQL in Task 2.
+2. **Double actions:** a double-click on Finalize, two tabs finalizing the same draft, a retried payment. One number is used, one email goes out, one charge is taken. Pinned by the `invoice_finalize` tests in Task 2, idempotency tests in Slice 3, and the e2e in Task 5.
+3. **Changing what was sent:** a finalized invoice's lines, amounts, client or matter can't change through the app, the API, RLS or the service role, and its time entries lock with it. Pinned in Task 2.
+4. **Numbers:** gap-free and unique per firm and year, even when two people finalize at once; a voided invoice keeps its number. Pinned in Task 2 and by the concurrency e2e in Task 5.
+5. **Who sees money:** a paralegal or staff member reads no invoice, rate, payment or colleague's time through any table, view or function. Pinned in Task 2, and again in Slices 2 and 3 as those tables arrive.
+6. **The pay link:** a guessed token, another firm's token, a token for a void or paid invoice, and an amount altered in the request. The server takes the amount from the invoice, and the page shows only that invoice. Pinned in Slice 3.
+7. **The firm's time zone:** "Net 30" counts the firm's days; Past due turns at the firm's midnight; an entry at 11:30 pm New York time belongs to that day. Pinned by `dueDate` and `isPastDue` tests in Task 1.
+
+## Slices
+
+M5 is extra-large and ships in seven slices. Each ends with working software, green tests and a local commit. Slice 1 is written task by task below; the rest are outlined and get their tasks when they start.
+
+| Slice | What you can do at the end |
+| --- | --- |
+| **1. The invoices list and the editor** | Open Invoices in the seeded firm and work Stripe's list: status tabs with counts and totals, search, filters, columns and keys. Create a draft in the full-page editor with a live preview of the PDF; finalize it with a gap-free number; open any invoice's page with its lines and timeline; void it or mark it uncollectible |
+| 2. Time, expenses and rates | Run the timer from the top bar; log time on the Time page; add expenses with receipts; set rates with client and matter overrides; approve entries; see a matter's unbilled work; add it to a draft in one click; review the draft (write down, no charge, move) and have the attorney approve it |
+| 3. Sending and getting paid | Send by email with the PDF and pay link, previewed in the editor's Email and Payment page tabs; pay on the pay page with a test card or a bank transfer; get receipts; record a check, wire, cash or transfer from trust, in full or in part; reminders on the firm's schedule; Past due; the Payments tab; the simulated clock |
+| 4. Corrections | Issue credit notes (reduce what's owed, refund, or credit the client), refund payments, revise a sent invoice, handle a simulated dispute, and apply a client's credit to the next invoice |
+| 5. Billing across the firm | Billing runs; Overview with the aging chart, collected, unbilled work and realization; Clients' Due column, Billing card and overdue invoices under Needs attention; matter budgets; retainer requests into trust; CSV, Excel and LEDES exports; billing settings |
+| 6. AI in Invoicing | Time suggestions with narratives, narrative cleanup, the pre-bill check, invoice from words, collections drafts and billing answers in the chat, each through the gateway |
+| 7. Acceptance | The side-by-side review against Stripe, a screen-reader pass, the phone layout, and the acceptance list as Playwright tests |
+
+## Calls made where the blueprint is silent
+
+- **The list comes before time.** Slice 1 builds Stripe's list and editor with lines typed in, so the module's working surface exists from the first slice. Seeded invoices carry their time lines' date, timekeeper, hours and rate as line fields; Slice 2's seed adds the time entries behind them and links them.
+- **One matter per invoice.** Stripe bills a customer; law firms bill a matter. Every invoice has a client and one of its matters. A combined invoice across matters waits until someone asks for it.
+- **Bill to comes from the matter.** The matter's billing contacts first, then the client's people with the billing contact role, then the client's own email. Editable on the draft, and copied onto the invoice when it's finalized.
+- **Stripe's statuses, stored; the rest derived.** Stored: draft, open, paid, void, uncollectible. Derived and never stored: Past due and Partially paid. Approval is its own field on a draft: not required, waiting or approved.
+- **Finalize now, Send in Slice 3.** With no mail until Slice 3, Slice 1's main button is Finalize invoice. Slice 3 makes it Send invoice, with Finalize without sending in its menu.
+- **Revise means void and redraft.** Revising an open invoice voids it and opens a new draft with the same lines, marked "Revision of HO-2026-0412", which takes the next number when finalized. A paid or partly paid invoice is corrected with a credit note instead.
+- **No trust balance.** As the plan says, Spector lists payments made into trust through it but shows no trust balance. A transfer from trust to pay an invoice is recorded by hand as a payment method, with its date and reference.
+- **The simulated processor follows Stripe's payment lifecycle:** waiting for a payment method, processing, then succeeded or failed. Cards settle at once or ask for authentication; bank transfers settle three business days later on the simulated clock. Its events land in `payment_provider_events` and move the invoice exactly once. Test cards are Stripe's own: 4242 4242 4242 4242 succeeds, 4000 0000 0000 0002 is declined, and 4000 0000 0000 3220 asks for authentication.
+- **A simulated clock, in development only,** modeled on Stripe's test clocks: an offset on the firm's billing "now", so reminders, Past due and bank settlement can be tested in seconds. It's refused outside development.
+- **No surcharges.** Card fees aren't passed to clients; the rules differ by state and card network.
+- **Tax is off by default.** Firms can define tax rates for the states that tax legal services and apply them per line.
+- **The PDF is kept, not rebuilt.** It's rendered and stored when the invoice is finalized and never regenerated, because it's the record of what was sent. Drafts preview in the browser.
+- **Rates are fixed on the entry.** An entry keeps the rate in force on its date. A later rate change reprices nothing unless someone chooses Reprice on the draft.
+- **Approval is on by default.** The matter's lead attorney approves; owners and admins can approve any invoice; billing coordinators prepare and send but don't approve.
+
+## Stripe, surface by surface
+
+This is the reverse-engineering inventory: each part of Stripe Invoicing, what Spector builds for it, and the slice it lands in. Before each slice's screenshot review, put Stripe's dashboard beside Spector for the surfaces that slice owns and close every gap.
+
+| Surface | What Stripe does | What Spector builds | Slice |
+| --- | --- | --- | --- |
+| Invoices list | Status tabs (All, Draft, Outstanding, Past due, Paid), search, filters, columns, export | The same, with client and matter columns and filters | 1, 5 |
+| Create invoice | A full-page form beside a live preview of the PDF, email and payment page: customer, currency, items, quantity, price, tax, discounts, how to collect, due date, payment methods, memo, footer, custom fields | The same, with client and matter for customer, unbilled time and expenses for the catalog, USD only, and no automatic charging until go-live | 1, 2 |
+| Review | A summary before the invoice is final | The same, with the approval state | 1, 2 |
+| Invoice page | Amount, status, number and actions; summary; lines; payments; credit notes; a timeline of events | The same, with the matter chip and approval | 1, 3, 4 |
+| Payment page | The customer's page to view, pay and download the invoice and receipt | The pay page in the firm's brand, marked Test mode | 3 |
+| Invoice PDF | Branded, with number, dates, bill to, lines, totals, memo and footer | The same, with the matter, each time line's timekeeper and hours, and the firm's payment instructions | 1 |
+| Invoice email | Branded, with the amount, due date, a pay button and the PDF attached | The same | 3 |
+| Reminders | Settings to remind before, on and after the due date | The same, in the firm's billing settings | 3, 5 |
+| Customers | Billing details, invoice settings and a credit balance | Clients and their people, billing contacts from the matter, and a client credit balance | 1, 4 |
+| Product catalog | Products and prices | Rates per timekeeper with client and matter overrides, a firm list of flat-fee items, expense types | 2 |
+| Payments | A list with statuses, refunds and disputes | The same, simulated | 3, 4 |
+| Credit notes | Reduce what's owed, refund, or credit the balance, with a reason | The same | 4 |
+| Status changes | Void, mark uncollectible, mark paid outside Stripe | The same; paid outside becomes Record payment | 1, 3 |
+| Revising | Correcting a finalized invoice | Void and redraft, linked both ways | 4 |
+| Billing overview | Charts of what's billed, paid and outstanding | Overview: aging, collected, unbilled work and realization | 5 |
+| Test clocks | Move time forward to test billing | The simulated clock | 3 |
+| Idempotency keys and events | Safe retries, and every change as an event | An idempotency key on every provider call and state change; `payment_provider_events` and `invoice_events` | 1, 3 |
+| Subscriptions, quotes, payment links, automatic tax, revenue recognition, currencies | Recurring billing, proposals, links, tax, accounting, multi-currency | Not built here: quotes are Agreements' job, recurring flat fees come from billing runs, tax rates are set by hand, USD only | none |
+
+## An invoice's life
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Draft
+    Draft --> Open: finalize, after approval
+    Open --> Open: partial payment
+    Open --> Paid: paid in full
+    Open --> Void: void or revise
+    Open --> Uncollectible: mark uncollectible
+    Uncollectible --> Void: void
+    Uncollectible --> Paid: paid later
+    Void --> Draft: revise opens a new draft
+    Draft --> [*]: delete
+```
+
+Only the state-change functions move an invoice along these arrows, and each move writes the timeline. A draft can also be deleted. A partial payment keeps an invoice Open; credit notes and refunds adjust a Paid invoice without touching its lines. Revising voids the original and opens a new draft (the dashed line).
+
+## Data
+
+Every table has `workspace_id` and RLS, and gets a PGlite test in `packages/db/test/`. Policies on money read through `private.can_see_billing()`; time entries and expenses also let members read and write their own. Invoices and payments change only through SQL functions that check the caller and write the timeline; the browser never updates those rows directly. Amounts are `bigint` cents. Migrations are numbered on the day `20261221` only, counting up the time part (`20261221000000`, `20261221000100`, …); the main build skips that day. No name below is taken yet.
+
+| Table or function | What it holds or does | Slice |
+| --- | --- | --- |
+| `billing_settings` | One row per firm: number prefix (HO) and starting number, default terms (Net 30), memo, footer, payment instructions, time increment (6 minutes, rounded up), approval required (on), reminder schedule, and the simulated clock's offset (development only) | 1, 3, 5 |
+| `invoice_number_counters` | One row per firm and year; finalizing takes the next number under a row lock | 1 |
+| `invoices` | Client, matter, `status` (draft, open, paid, void, uncollectible), `approval` (not required, waiting, approved) with approver and time, `number`, issue and due dates, terms, `bill_to` (copied at finalization), memo, footer, discount, `subtotal_cents`, `discount_cents`, `tax_cents`, `total_cents`, `amount_paid_cents`, `amount_due_cents`, `pay_token`, `pdf_path`, `revision_of`, `finalized_at`, `paid_at`, `voided_at`, and `version` for the draft's save check | 1 |
+| `invoice_lines` | Kind (time, flat fee, expense, adjustment), date, timekeeper, description, minutes, `rate_cents`, quantity, `amount_cents`, UTBMS task and activity codes, position; later `time_entry_id` or `expense_id` | 1, 2 |
+| `invoice_recipients` | To and Cc, from the matter's billing contacts | 1 |
+| `invoice_events` | The timeline: created, edited, approval asked, approved, finalized, sent, viewed, reminded, payment succeeded or failed, refunded, voided, marked uncollectible, revised; each with actor, time and details | 1 |
+| `billing_rates` | A timekeeper's rate for the firm, one client or one matter, from a date; the most specific rate in force on the entry's date wins | 2 |
+| `timers` | At most one running timer per member: matter, narrative, started, paused time | 2 |
+| `time_entries` | Member, matter, date, minutes, narrative, billable kind (billable, no charge, non-billable), `rate_cents` fixed when entered, `amount_cents`, status (draft, submitted, approved, billed, written off), `invoice_id`, UTBMS codes | 2 |
+| `expenses` and the `receipts` bucket | Member, matter, date, type, description, `amount_cents`, billable, receipt file, status as for time | 2 |
+| `payments` | Invoice, method (card, bank transfer, check, wire, cash, transfer from trust), status (requires payment method, processing, succeeded, failed), `amount_cents`, destination (operating or trust), reference, `idempotency_key` (unique per firm), provider id | 3 |
+| `payment_provider_events` | Every event the processor sends, kept once by its id and applied once | 3 |
+| `email_outbox` | Invoice, reminder and receipt emails waiting to go; each sent once | 3 |
+| `refunds`, `credit_notes`, `client_credits` | Money returned; amounts taken off an invoice with a reason; a client's credit balance and its uses | 4 |
+| `tax_rates`, `matter_budgets`, `billing_runs`, `retainer_requests` | Firm tax rates; a matter's fee budget; drafts made in one batch; requests for money into trust | 5 |
+| `private.can_see_billing()`, `private.can_approve(invoice_id)` | The two access checks: owners, admins, billing and attorneys see money; the matter's lead attorney, admins and the owner approve | 1 |
+| `private.billing_now()` | `now()` plus the simulated clock's offset, used for due dates, Past due and every billing time | 1 |
+| `invoice_create_draft`, `invoice_save_draft`, `invoice_delete_draft` | Start a draft for a matter; save its fields and lines only if `version` still matches (a stale save is refused, never merged); delete a draft | 1 |
+| `invoice_finalize(invoice_id, idempotency_key)` | Checks approval, takes the number, copies bill to, totals the lines in SQL, sets the due date in the firm's time zone, locks the invoice and writes the timeline; the same key returns the same invoice | 1 |
+| `invoice_void`, `invoice_mark_uncollectible`, `invoice_duplicate`, `invoice_set_pdf` | State changes from the invoice page; a new draft with the same lines; the stored PDF's path, set once | 1 |
+| `invoice_index` view, `invoice_list`, `invoice_tab_totals` | List rows with the derived Past due and Partially paid and the client and matter names; the list and the tab counts and totals, both filtered by one private function so they always agree | 1 |
+| `invoice_request_approval`, `invoice_approve`, `time_entry_…`, `expense_…`, `invoice_add_unbilled`, `matter_wip` view | Approval; time and expenses; unbilled work per matter and onto a draft | 2 |
+| `invoice_send`, `payment_record`, `payment_start`, `payment_apply_event`, `pay_page(token)` | Sending; recording and taking payments; the pay page's read of one invoice | 3 |
+| `invoice_revise`, `credit_note_issue`, `refund_create` | Corrections | 4 |
+| `ar_aging` view | What each client owes, by age | 5 |
+
+**The lock.** A trigger on `invoices` and `invoice_lines` refuses every change to a finalized invoice except its status, payment and PDF columns, and those only while a state-change function has set a transaction-local flag. The service role gets no exception. From Slice 2, the same trigger locks the time entries and expenses on a finalized invoice.
+
+**The same math twice.** Amounts are computed in SQL inside `invoice_finalize`, so the stored total is the database's, and in core for the editor's live preview. Both test suites read one table of cases, `packages/core/src/billing/money-cases.json`: Vitest checks `lineAmountCents` and `invoiceTotals` against it, and the PGlite test checks `private.line_amount_cents` and `invoice_finalize`. If they drift, a test fails.
+
+**The processor** (Slice 3). `apps/web/src/server/billing/provider.ts` defines `PaymentProvider`: `startPayment({ invoiceId, amountCents, method, idempotencyKey })`, `confirmCard(paymentId, cardNumber)` and `refund({ paymentId, amountCents, idempotencyKey })`. `SimulatedProvider` implements it and delivers its events to `/api/billing/events`, signed with `BILLING_WEBHOOK_SECRET`. That is the path the real processor's webhooks take at go-live. Each event is stored in `payment_provider_events` by its id and applied by `payment_apply_event`, so a repeated event changes nothing.
+
+**Jobs** (Slice 3). `/api/cron/billing`, protected by `CRON_SECRET`, sends due reminders, settles bank transfers whose three business days have passed on the simulated clock, and empties `email_outbox`. Locally, the simulated clock's Advance button and the e2e helpers call it. A cron schedule waits for go-live; leave `apps/web/vercel.json` as it is.
+
+## Slice 1: the invoices list and the editor
+
+### Calls made for this slice
+
+- **Only approvers finalize in Slice 1.** Finalizing as the matter's lead attorney, an admin or the owner counts as approval. A billing coordinator can make and edit drafts; where Finalize would be, they see "Needs Marcus Ortiz's approval", naming the matter's lead attorney, until Slice 2 lets them ask for it.
+- **Lines are typed in.** Time lines take date, timekeeper, narrative, hours and rate; flat-fee and expense lines take a description, quantity and amount. Slice 2 adds unbilled work and links lines to entries.
+- **One discount per invoice,** a percentage or an amount, taken off the subtotal and rounded once. Tax shows None until Slice 5.
+- **The preview is the PDF.** `InvoiceDocument` is one `@react-pdf/renderer` component. The editor renders it in the browser, loaded only on the editor, and finalizing renders it on the server and stores it. Preview and stored PDF can't differ. The Email and Payment page tabs arrive in Slice 3.
+- **The stored PDF is never rebuilt.** If storing fails after finalizing, the first Download PDF renders and stores it; once stored, it stays.
+- **Addresses:** `/invoices`, `/invoices/new?matter=<id>`, `/invoices/<id>` for every invoice, `/invoices/<id>/edit` for drafts. A paralegal or staff member gets Not found at any invoice's address, which doesn't confirm it exists.
+- **Autosave** runs 800 ms after typing stops and on leaving the page, through `invoice_save_draft` with the draft's version. A stale save shows "This draft changed in another tab. Reload to see it." and overwrites nothing.
+- **The list shows 25 a page, newest first.** The tabs are Stripe's: All, Draft, Outstanding, Past due, Paid. Void and uncollectible invoices show under All. Each tab shows its count and total for the filters in force.
+- **Numbers can start anywhere,** as in Stripe: `billing_settings` holds the starting number for the year. The seed starts Hale & Ortiz at 73, so its invoices run HO-2026-0073 to HO-2026-0420.
+- **Seeded paid invoices have no payment rows yet.** Slice 3's seed adds the payments behind them, as Slice 2's adds the time entries behind the time lines.
+
+### Task 1: Money, dates and numbers in core
+
+**Files:**
+
+- Create: `packages/core/src/billing/money.ts`, `totals.ts`, `dates.ts`, `numbers.ts`, `query.ts`, `index.ts`, each with a `.test.ts`, and `money-cases.json`
+- Modify: `packages/core/src/index.ts` (export `./billing`)
+
+**Interfaces:**
+
+- Produces `formatMoney(cents: number): string` ("$1,980.00", "−$45.00") and `parseMoney(input: string): number | null`, which takes "1980", "$1,980.5" and "1,980.50" and refuses a third decimal or letters.
+- Produces `billableMinutes(minutes: number, incrementMinutes: number): number` and `lineAmountCents(line: { kind: LineKind; minutes?: number; quantity?: number; rateCents: number }, incrementMinutes: number): number`, in whole numbers only, rounding half away from zero.
+- Produces `invoiceTotals(lines: { amountCents: number }[], discount: { kind: "percent"; basisPoints: number } | { kind: "amount"; cents: number } | null): { subtotalCents; discountCents; taxCents; totalCents }`.
+- Produces `firmDate(instant: Date, timeZone: string): string`, `dueDate(issuedOn: string, terms: Terms): string`, `isPastDue(dueOn: string, now: Date, timeZone: string): boolean` and `displayStatus(invoice, now, timeZone): DisplayStatus` (draft, open, past\_due, partially\_paid, paid, void, uncollectible).
+- Produces `invoiceNumber(prefix: string, year: number, sequence: number): string` ("HO-2026-0001").
+- Produces `parseInvoiceQuery(params: URLSearchParams): InvoiceQuery` and `invoiceQueryToParams(query: InvoiceQuery): URLSearchParams`, covering tab, search, client, matter, created and due ranges, amount range, sort and page.
+- Produces `money-cases.json`: rows of `{ name, lines, discount, increment, expected }`, which Task 2's SQL test reads too.
+
+* [ ] **Step 1: Write the failing tests** in the `.test.ts` files:
+  - `lineAmountCents and invoiceTotals match every row of money-cases.json`
+  - `0.1 hour at $333.33 is $33.33, and 7 minutes bill as 0.2 hours by default`
+  - `a one-third discount rounds once, and the total equals the rounded lines less the rounded discount`
+  - `a 100% discount gives $0.00, and $99,999,999.99 survives every step`
+  - `formatMoney and parseMoney round-trip every amount; parseMoney refuses 19.805 and 12a`
+  - `Net 30 issued Dec 6, 2026 is due Jan 5, 2027; Due on receipt is due the day it's issued`
+  - `11:30 pm in New York on Dec 6 is Dec 6 for the firm, though it's Dec 7 in UTC`
+  - `isPastDue turns at the firm's midnight after the due date, not UTC's`
+  - `invoiceNumber pads to four digits and keeps counting past 9999`
+  - `parseInvoiceQuery drops unknown or malformed values and round-trips through invoiceQueryToParams`
+* [ ] **Step 2: Run** `pnpm --filter @spector/core test -- billing` and see them fail.
+* [ ] **Step 3: Write the code.** Integers only: no `toFixed`, no floating-point multiply on money. Write at least 30 rows into `money-cases.json`, including every case in Review focus.
+* [ ] **Step 4: Run** the tests green, then the whole `@spector/core` suite (the provider-name test must stay green).
+* [ ] **Step 5: Commit** `feat(core): invoice money, dates and numbers`.
+
+### Task 2: Invoices in the database
+
+**Files:**
+
+- Create: `supabase/migrations/20261221000000_invoices_core.sql`, `packages/db/test/invoices.test.ts`
+- Modify: `packages/db/src/database.types.ts` (regenerated)
+
+**Interfaces:**
+
+- Produces enums `invoice_status` (draft, open, paid, void, uncollectible), `invoice_approval` (not\_required, waiting, approved) and `invoice_line_kind` (time, flat\_fee, expense, adjustment).
+- Produces tables `billing_settings`, `invoice_number_counters`, `invoices`, `invoice_lines`, `invoice_recipients` and `invoice_events` as in Data, and a private `invoices` storage bucket for PDFs. A trigger gives every new firm its billing settings, and the migration gives them to existing firms.
+- Produces `private.can_see_billing() returns boolean`, `private.can_approve(invoice_id uuid) returns boolean`, `private.billing_now() returns timestamptz` and `private.line_amount_cents(kind invoice_line_kind, minutes int, quantity int, rate_cents bigint, increment_minutes int) returns bigint`.
+- Produces `public.invoice_create_draft(matter_id uuid) returns invoices`, `public.invoice_save_draft(invoice_id uuid, version int, fields jsonb, lines jsonb) returns invoices`, `public.invoice_delete_draft(invoice_id uuid) returns void`, `public.invoice_finalize(invoice_id uuid, idempotency_key uuid) returns invoices`, `public.invoice_void(invoice_id uuid, reason text) returns invoices`, `public.invoice_mark_uncollectible(invoice_id uuid) returns invoices`, `public.invoice_duplicate(invoice_id uuid) returns invoices` and `public.invoice_set_pdf(invoice_id uuid, path text) returns void`.
+- Produces view `invoice_index` (security invoker): `id, number, status, display_status, approval, client_id, client_name, matter_id, matter_number, matter_name, lead_id, total_cents, amount_due_cents, issued_on, due_on, created_at, finalized_at`. Produces `public.invoice_list(filters jsonb, tab text, sort text, page int, page_size int) returns setof invoice_index` and `public.invoice_tab_totals(filters jsonb) returns table (tab text, invoices int, total_cents bigint)`, both filtered by `private.invoice_matches`.
+
+* [ ] **Step 1: Write the failing tests** in `packages/db/test/invoices.test.ts`, on the Hale & Ortiz fixture:
+  - `every firm has billing settings, and a new firm gets them`
+  - `a draft starts with the matter's client, its billing contacts as recipients, the firm's terms and memo, and no number`
+  - `saving with a stale version is refused and changes nothing`
+  - `private.line_amount_cents and invoice_finalize match every row of money-cases.json`
+  - `finalizing numbers invoices from the firm's starting number with no gaps, per year`
+  - `finalizing twice with the same key returns the same invoice and uses one number`
+  - `a finalized invoice's lines, amounts, client and matter can't change for any role, the service role included`
+  - `voiding keeps the number; a void invoice can't be edited, voided again or marked uncollectible`
+  - `only the matter's lead attorney, an admin or the owner finalizes; a billing coordinator's finalize is refused`
+  - `paralegals and staff read no invoice, line, event or setting through tables, views or functions, and another firm reads nothing`
+  - `the due date counts the firm's days, and past due turns at the firm's midnight on the simulated clock`
+  - `invoice_list and invoice_tab_totals agree for every tab and filter`
+* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- invoices` and see them fail.
+* [ ] **Step 3: Write the migration.** Every money policy calls `private.can_see_billing()`. `invoice_finalize` takes the counter row `for update` and stores totals computed by `private.line_amount_cents`. The lock trigger works as Data describes. Times come from `private.billing_now()`, never `now()`.
+* [ ] **Step 4: Run** the tests green, then `pnpm db:reset`, `pnpm db:types` and the whole `@spector/db` suite.
+* [ ] **Step 5: Commit** `feat(db): invoices, lines and numbering`.
+
+### Task 3: A year of invoices in the seed
+
+**Files:**
+
+- Create: `packages/db/seed/billing.ts` (the data), `packages/db/seed/seed-billing.ts` (the writer), `packages/db/test/seed-billing.test.ts`
+- Modify: `packages/db/seed/seed.ts` (one call, after matters are written, as Docs did)
+
+**Interfaces:**
+
+- Consumes the seeded firm, members, clients and matters. Produces one seed writer called once from `seed.ts`; running it twice changes nothing.
+- Hale & Ortiz's settings: prefix HO, starting number 73, Net 30, memo "Thank you for your business.", payment instructions with a test bank account, approval on. Rates for the story: Rachel and Marcus $650, Priya $375, Daniel $175.
+- The blueprint's list: 352 invoices from February to December, dated relative to the day the seed runs so the totals hold on any day. Draft 4 ($18,240.00), Outstanding 31 ($96,410.00), of which Past due 6 ($22,705.00), Paid 309 ($1,169,760.00), and 8 void or uncollectible. Each invoice's lines follow its matter's fee terms: hourly matters bill time lines, flat-fee matters a flat fee, contingency matters only expenses.
+- The story rows from the wireframe: HO-2026-0412, Acme Corp, Office lease renewal, $12,480.00, past due; HO-2026-0418, Smith Dental Group, Smith v. Jones, $3,150.00, open; HO-2026-0398, Helen Greer, Estate plan, $8,920.00, paid; HO-2026-0420, Orbit Robotics, Series A financing, $41,600.00, open; and the $2,025.00 draft on Office lease renewal with the editor wireframe's four lines.
+- Edge cases: a one-third discount, a 100% discount ($0.00), a client name with accents, a 40-line invoice, and a void invoice whose number stays in the sequence. Northgate has billing settings and no invoices.
+
+* [ ] **Step 1: Write the failing tests** in `packages/db/test/seed-billing.test.ts`:
+  - `the tab totals match the blueprint's list`
+  - `numbers run HO-2026-0073 to HO-2026-0420 without gaps, in finalization order, and the story invoices have their numbers`
+  - `every invoice's lines follow its matter's fee terms, and its stored totals equal invoiceTotals of its lines`
+  - `the Office lease renewal draft is $2,025.00 with the wireframe's four lines`
+  - `Northgate has billing settings and no invoices`
+  - `seeding twice changes nothing`
+* [ ] **Step 2: Run** `pnpm --filter @spector/db test -- seed-billing` and see them fail.
+* [ ] **Step 3: Write the data and the writer.** Finalize through `invoice_finalize`, with the simulated clock set to each invoice's date, so the seed exercises the real path.
+* [ ] **Step 4: Run** the tests green, then `pnpm db:reset && pnpm db:seed` and look at the numbers in Studio.
+* [ ] **Step 5: Commit** `feat(seed): a year of invoices`.
+
+### Task 4: The invoices list
+
+**Files:**
+
+- Create: `apps/web/src/app/(app)/invoices/layout.tsx` (the module tabs: Invoices now, the rest as their slices land), `apps/web/src/components/billing/invoices-index.tsx`, `status-tabs.tsx`, `status-pill.tsx`, `billing-nav.tsx`, `apps/web/src/server/billing/invoices.ts`, `apps/web/e2e/billing-support.ts`, `apps/web/e2e/invoices-index.spec.ts`
+- Modify: `apps/web/src/app/(app)/invoices/page.tsx` (replace the placeholder), `apps/web/e2e/auth.setup.ts` and `support.ts` (sign-ins for Marcus, Sofia and Daniel, a few lines)
+
+**Interfaces:**
+
+- Consumes `IndexTable`, `RecordIndex`, `IndexToolbar`, `useTableColumns`, `MoreFilters` and the pagination from `components/crm`, unchanged, and `invoice_list` and `invoice_tab_totals`.
+- Produces `readInvoices(query: InvoiceQuery): Promise<{ rows: InvoiceRow[]; total: number; tabs: TabTotal[] }>`.
+- Columns by default: Amount, Status, Invoice, Client, Matter, Due, Created. Also available: Amount due, Finalized, Lead attorney. Status pills: Draft gray, Open blue, Past due red, Partially paid amber, Paid green, Void and Uncollectible gray. The client and matter chips open their previews; the row opens the invoice.
+- Header actions: Export (Slice 5) and Create invoice, which asks for the matter first.
+
+* [ ] **Step 1: Write the failing e2e tests** in `invoices-index.spec.ts`:
+  - `the tabs show the seeded counts and totals, and choosing one filters the list`
+  - `search finds an invoice by number, client or matter`
+  - `client, matter, created, due date and amount filters combine, show as chips and survive a reload`
+  - `columns can be shown, hidden and reordered, and the choice is remembered`
+  - `Past due shows on open invoices after their due date, with the days overdue on hover`
+  - `Daniel, a paralegal, sees no invoices, totals or tabs`
+  - `Northgate's empty list offers Create invoice`
+  - `the list works by keyboard and passes axe`
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-index` and see them fail.
+* [ ] **Step 3: Build the list.** Stripe's list in Spector's look: tab cards with count and total above the table, filter chips beside search, the column editor at the right.
+* [ ] **Step 4: Run** the tests green and screenshot the list beside Stripe's at 1440 and 390 wide.
+* [ ] **Step 5: Commit** `feat(invoices): the invoices list`.
+
+### Task 5: The editor
+
+**Files:**
+
+- Create: `apps/web/src/app/(app)/invoices/new/page.tsx`, `apps/web/src/app/(app)/invoices/[id]/edit/page.tsx`, `apps/web/src/components/billing/invoice-editor.tsx`, `line-editor.tsx`, `invoice-preview.tsx`, `invoice-document.tsx`, `review-sheet.tsx`, `apps/web/src/server/billing/drafts.ts` (server actions), `apps/web/src/server/billing/pdf.ts`, `apps/web/e2e/invoices-editor.spec.ts`
+- Modify: `apps/web/package.json` (add `@react-pdf/renderer`)
+
+**Interfaces:**
+
+- Produces server actions `createDraft(matterId)`, `saveDraft(id, version, fields, lines)` (the new version, or `{ stale: true }`), `deleteDraft(id)` and `finalizeInvoice(id, idempotencyKey)`. `finalizeInvoice` calls `invoice_finalize`, renders `InvoiceDocument` with `renderToBuffer`, stores it at `invoices/<firm id>/<invoice id>.pdf` and calls `invoice_set_pdf`.
+- Produces `InvoiceDocument({ invoice, lines, firm })`: the firm's name and logo, INVOICE, number, dates, bill to, matter, time lines with timekeeper and hours, fees, expenses, discount, total due, memo, footer and payment instructions. A draft shows DRAFT across the page.
+- The editor follows the blueprint's wireframe: Client, Matter (the client's open matters), Bill to (add or remove recipients), the lines, + Add item, Discount, Tax (None), Terms (Due on receipt, Net 15, 30, 45, 60, or a date), Memo, and "Footer, custom fields and more". The PDF preview sits on the right and can be hidden. The header shows "Draft saved", Save draft and Review invoice.
+- Keys: ⌘S saves now, ⌘Enter opens Review, Esc closes the editor (and asks first only if a save is pending).
+- Review is a sheet with the summary (client, matter, bill to, total, due date) and Finalize invoice. The idempotency key is made when the sheet opens, so a double-click or a retry reuses it.
+
+* [ ] **Step 1: Write the failing e2e tests** in `invoices-editor.spec.ts`:
+  - `creating from a matter fills client, bill to, terms and memo, and saves a draft without a number`
+  - `typing a line updates its amount, the totals and the preview within a second`
+  - `edits survive a reload; a stale tab is told to reload and overwrites nothing`
+  - `Review shows the summary, and Finalize takes the next number, stores the PDF and opens the invoice page`
+  - `a double-click on Finalize, and a second tab finalizing the same draft, use one number`
+  - `ten drafts finalized at once get ten consecutive numbers` (the concurrency check, against the local database)
+  - `Sofia, a billing coordinator, sees "Needs Marcus Ortiz's approval" where Finalize would be`
+  - `amounts accept $1,980.50 and 1980.5, and refuse 19.805`
+  - `the editor works by keyboard (⌘S, ⌘Enter, Esc) and passes axe`
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-editor` and see them fail.
+* [ ] **Step 3: Build the editor.** Totals come from core's `invoiceTotals` while editing; the stored total always comes from `invoice_finalize`. Load `@react-pdf/renderer` with a dynamic import on the editor only, and keep typing under 16 ms a keystroke on a 40-line draft.
+* [ ] **Step 4: Run** the tests green and screenshot the editor and the stored PDF beside Stripe's.
+* [ ] **Step 5: Commit** `feat(invoices): the editor, review and finalize`.
+
+### Task 6: The invoice page
+
+**Files:**
+
+- Create: `apps/web/src/app/(app)/invoices/[id]/page.tsx`, `apps/web/src/app/(app)/invoices/[id]/pdf/route.ts`, `apps/web/src/components/billing/invoice-page.tsx`, `invoice-timeline.tsx`, `invoice-actions.tsx`, `void-dialog.tsx`, `apps/web/src/server/billing/invoice.ts`, `apps/web/e2e/invoices-page.spec.ts`
+- Modify: `apps/web/src/components/crm/matter-record.tsx` (a Create invoice action, a few lines)
+
+**Interfaces:**
+
+- The page follows Stripe's: amount, status pill, number, and the client and matter chips at the top; then Summary (bill to, issued, due, terms, memo), Lines, and the Timeline from `invoice_events`. Payments joins in Slice 3.
+- Actions by state. Draft: Edit invoice, Delete draft. Open: Download PDF, Duplicate, Void, Mark uncollectible. Paid, void or uncollectible: Download PDF, Duplicate. The number copies on click.
+- `/invoices/<id>/pdf` streams the stored file to people who can see billing; anyone else gets Not found.
+
+* [ ] **Step 1: Write the failing e2e tests** in `invoices-page.spec.ts`:
+  - `an open invoice shows its amount, status, number, client, matter, lines and timeline`
+  - `Download PDF returns the stored file, the same bytes every time`
+  - `Void asks for a reason, keeps the number, and the invoice leaves Outstanding`
+  - `Mark uncollectible moves it out of Outstanding and records who did it`
+  - `Duplicate opens a new draft with the same lines and no number`
+  - `a draft's page offers Edit invoice and Delete draft, and deleting returns to the list`
+  - `Create invoice on Office lease renewal's record opens the editor for that matter`
+  - `Daniel gets Not found at an invoice's address and its PDF's`
+* [ ] **Step 2: Run** `pnpm --filter @spector/web e2e invoices-page` and see them fail.
+* [ ] **Step 3: Build the page.**
+* [ ] **Step 4: Run** the tests green, then the full gates and the whole e2e suite.
+* [ ] **Step 5: Commit** `feat(invoices): the invoice page`, then the review and the slice report.
+
+## Slices 2 to 7, outlined
+
+**2. Time, expenses and rates.** Rates: a timekeeper's default with client and matter overrides from a date, on a Rates page under billing settings. The timer sits in the top bar (a few lines in the shell): start, pause and stop, switch matters, one running timer per person, and the elapsed time in the tab's title. The Time tab has a week grid and a list, both by matter. Quick entry, "1.5 smith v jones draft reply to motion", is parsed in core by `parseQuickEntry` into hours, matter and narrative. Each entry has a billable kind (billable, no charge, non-billable), UTBMS task and activity codes on litigation matters, and a status: submitted, then approved by the matter's attorney. The Expenses tab takes receipts by drag or paste into the `receipts` bucket, with expense types. A matter's unbilled work (`matter_wip`) shows on the draft as "+ Add unbilled work (6)"; added entries become linked lines, are billed and locked when the invoice is finalized, and are released if the line is removed or the invoice voided. Pre-bill review on the draft: write down by amount or percent, no charge, move to another matter with a note, split, and Reprice at today's rates. Approval: a billing coordinator asks, the lead attorney sees it under Needs attention and approves or sends it back with a note, and Finalize needs approval when the firm requires it. For paralegals and staff, the module opens on their Time. The seed adds the entries behind every seeded time line and the six unbilled entries on Office lease renewal.
+
+**3. Sending and getting paid.** The editor's main button becomes Send invoice, with Finalize without sending in its menu. The email is a React Email template with the amount, due date, a Pay button and the PDF attached. It goes to the To and Cc recipients through `email_outbox` and nodemailer to Mailpit. Resend is in the invoice's menu. The editor gains Email and Payment page preview tabs. The pay page at `/pay/<token>` shows the firm's brand, the invoice summary, Download invoice, and Pay by card or Pay by bank transfer, all under a Test mode banner. Card payments go through `SimulatedProvider` with Stripe's test cards. A bank transfer settles three business days later on the simulated clock. Opening the page writes "viewed" once a day, and the page is rate-limited per address. Receipts go by email and stay on the page as Paid. Record payment covers check, wire, cash and transfer from trust, in full or in part, and destination trust for retainers. The Payments tab lists every payment with its status. Reminders go before, on and after the due date by the firm's schedule, once each, and stop when the invoice is paid or voided. The simulated clock, in development only, has Advance 1 day, Advance 1 week and Advance to a date, and each advance calls `/api/cron/billing`. The seed adds payments behind the paid invoices, a partly paid invoice, and a failed card attempt.
+
+**4. Corrections.** Credit notes reduce what's owed, refund to the original payment, or credit the client's balance. Each has a reason (billing error, courtesy, duplicate, other), its own PDF and a number like HO-2026-0412-CN-01. Refunds can be full or partial, with an idempotency key, through the processor. Revise voids the original and opens a linked draft, "Revision of HO-2026-0412", and is offered only while nothing has been paid. Disputes are simulated with Stripe's test card 4000 0000 0000 0259: the dispute needs a response, evidence can be uploaded, and the simulated clock decides won or lost. A client's credit balance applies by itself when their next invoice is finalized, as Stripe's customer balance does. An uncollectible invoice can still be paid later.
+
+**5. Billing across the firm.** Billing runs: pick matters with unbilled work (by client, lead attorney, practice area or minimum amount), make every draft at once, then work the review queue, approve in bulk and send in bulk. The Overview tab shows aging (current, 1–30, 31–60, 61–90, over 90 days), collected this month, unbilled work, realization (billed ÷ worked value) and collection rate (collected ÷ billed), by attorney and practice area. Export from the list to CSV or Excel with core's `toCsv` and `toXlsx`, and LEDES 1998B for one invoice, pinned by a fixture file. In Clients, a few lines each: a Due column on the client index, a Billing card on client and matter records, and overdue invoices under Needs attention. Matter budgets alert at 80% and 100%. Retainer requests ask for money into trust through the pay page and are listed with no trust balance shown. The billing settings page: prefix and starting number, terms, memo, footer, payment instructions, time increment, approval, reminder schedule, tax rates, flat-fee items and expense types.
+
+**6. AI in Invoicing.** The blueprint's AI table, each a gateway feature with structured output, a versioned prompt, sample fixtures for tests, and an eval set:
+
+- Time suggestions from the day's calendar, email and document work, with drafted narratives, each one for the person to accept.
+- Narrative cleanup in the firm's style, flagging block billing and vague entries.
+- The pre-bill check: duplicates, budget overruns, rate mismatches, block billing, missing codes, and entries on closed matters.
+- Invoice from words: "Bill Acme for the lease work through Friday" makes a draft for a lawyer to review.
+- Collections drafts: reminders written for a lawyer to approve, never sent on their own.
+- Billing answers in the chat ("What does Acme owe?"), reading only what the asker may see.
+
+Without a live key, build the UI, the plumbing, the access checks and fixture replays; skip live prompt tuning and live eval runs.
+
+**7. Acceptance.** The side-by-side review against Stripe for every row of the inventory. A VoiceOver pass: amounts read with their currency, status pills carry text, and the editor's preview is labeled. The phone layout, with the list as cards, the invoice page, and the pay page treated as first class because clients pay from their phones. Every keyboard shortcut. And the acceptance list below as Playwright tests.
+
+## Acceptance
+
+M5 is done when each of these passes as a Playwright test on the seeded data, and the full gates are green.
+
+- [ ] A week of logged work on Office lease renewal becomes a draft that the attorney reviews and approves; it's sent, paid with 4242 4242 4242 4242 on the pay page, and shows as paid on Acme's record, with the invoice and the receipt in Mailpit.
+- [ ] The list's tabs, counts and totals match the seeded data and change as soon as an invoice changes state.
+- [ ] Every amount agrees to the cent in the editor, the PDF, the email, the pay page and the database, for every case in `money-cases.json`.
+- [ ] Numbers stay gap-free and unique when ten drafts are finalized at once, and a voided invoice keeps its number.
+- [ ] A finalized invoice can't change by any path; corrections go through credit notes or revision, and both show on the timeline.
+- [ ] A paralegal sees their own time and expenses and nothing else of billing, on every page, address and function.
+- [ ] The pay link shows one invoice to whoever holds it and nothing else; a void or paid invoice can't be paid; the amount always comes from the server.
+- [ ] The declined and authentication cards behave as they do in Stripe, and a retried payment charges once.
+- [ ] Reminders go out on the firm's schedule on the simulated clock, once each, and stop when the invoice is paid or voided.
+- [ ] Every page passes axe, works by keyboard alone, and holds up at 390 pixels wide.
+
+### Skipped until a live AI key
+
+Built anyway: every AI feature's UI, its gateway plumbing, access checks and fixture replays, and each eval set's cases with `source` set and `reviewed: false`. Skipped: live prompt tuning, live eval runs and any published numbers for time suggestions, narrative cleanup, the pre-bill check, invoice from words, collections drafts and billing answers. The real payment processor also waits for go-live: hosted card fields replace the test form, and its webhooks use `/api/billing/events`.

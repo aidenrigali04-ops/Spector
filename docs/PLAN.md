@@ -265,18 +265,19 @@ Nine phases plus a parallel site track, in order (from the Product Development P
 | **M2. Calendar (Google Calendar)** | Open a week grid that looks like Google Calendar, even for a new firm; create, drag and resize events by mouse and keyboard; turn a scheduling order into approved deadlines | L |
 | **M3. Messages (Slack)** | Chat in real time in a matter's channel from two browsers, reply in threads, and ask @Spector to summarize a 30-reply thread | L |
 | **M4. Docs (Google Docs)** | Start a contract from a template or with Draft with AI, comment and suggest, accept the changes, and restore a named version | XL |
+| **M5. Invoicing (Stripe)** | Log a week of work on a matter, turn it into an invoice its attorney approves, send it, and take a test payment on the pay page | XL |
 | **1. Firm setup, access and documents** | Set up a firm with its brand kit, invite a team, create clients and matters, and search 20 uploaded documents. A walled colleague sees nothing, not even in search | L |
 | **2. Chat, preview and Verify** | Name a client in the composer and get cited answers, with documents opening in the preview. Upload a brief with planted fake citations and see each one flagged | XL |
 | **3. CRM, client onboarding and portal** | A web inquiry books a consultation, becomes a lead and clears conflicts; the client signs an engagement letter on a phone in the firm's brand, pays a retainer through the fake provider, and the matter opens | XL |
 | **4. Docs and templates** | Two browsers co-edit a contract, and the redlined file opens in Word with the same tracked changes. A firm's Word letter becomes a template with merge fields | XL |
 | **5. Agents and review tables** | Start a research memo and walk away; it finishes with every citation verified. Build a 50-document review table and export it to Excel | L |
-| **6. Agreements, invoicing and calendar** | Bulk-send fee agreements with reminders; turn a week of logged work into an approved invoice and take a test payment; see every matter deadline on the firm calendar | XL |
+| **6. Agreements, invoicing and calendar** | Bulk-send fee agreements with reminders; turn a week of logged work into an approved invoice and take a test payment (built in M5; this phase deepens it); see every matter deadline on the firm calendar | XL |
 | **7. Meetings and messages** | Record a test consultation after consent and get notes, tasks and a time entry on the matter; discuss it in the matter's channel and ask @Spector for a summary | L |
 | **8. Word and Outlook add-ins** | In Word, verify a brief's citations and apply an AI edit as a tracked change | M |
 | **S. Site and SEO engine** (alongside 1 to 3) | Browse the site and all 188 page shells locally, with Lighthouse SEO at 100 | L |
 | **Go-live** (when the owner decides) | Spector runs on the internet for a pilot firm: hosted Supabase, Vercel, a production AI account with zero data retention, a security review, real connectors and payments | M |
 
-M1 to M4 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Spector writes is marked unchecked.
+M1 to M5 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Spector writes is marked unchecked.
 
 **Done, for every phase:** the acceptance list passes in a demo; unit, database, integration and end-to-end tests are green; AI evaluations meet their targets with results saved; no known security issue is open and walls are tested; the owner approves before the next phase starts.
 
