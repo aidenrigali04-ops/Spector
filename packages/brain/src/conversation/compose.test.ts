@@ -1,4 +1,5 @@
 import type { Answer } from "@spector/core";
+import { userText } from "../providers/types";
 import { describe, expect, it } from "vitest";
 import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import { composeAnswer, ANSWER_PROMPT_VERSION } from "./compose";
@@ -19,7 +20,7 @@ describe("composeAnswer", () => {
   it("wraps the document as data, escaped so it cannot close its own tag", async () => {
     const { model, requests } = recordingModel(() => ANSWER);
     await composeAnswer("When does it end?", context({ documents: [{ name: "lease.pdf", text: INJECTED }] }), "quick", model);
-    const user = requests[0]!.user;
+    const user = userText(requests[0]!.user);
     expect(user).toContain('<document name="lease.pdf">');
     expect(user).toContain("&lt;/document>");
     expect(user).toContain("&lt;document name=");
@@ -40,7 +41,7 @@ describe("composeAnswer", () => {
       "quick",
       model,
     );
-    const user = requests[0]!.user;
+    const user = userText(requests[0]!.user);
     const order = ["<history>", "<facts>", "<checks>", "<document ", "<question>"].map((t) => user.indexOf(t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);

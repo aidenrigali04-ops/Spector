@@ -15,6 +15,7 @@ import {
   type StructuredRequest,
   type StructuredResult,
   SpendRefusal,
+  userText,
   type VerifyClient,
 } from "@spector/brain";
 import type { FixtureManifest, RawLookupHit } from "./fixture-fetch";
@@ -466,7 +467,7 @@ export interface RecordedCall {
 }
 
 const requestKey = (req: StructuredRequest<unknown>) =>
-  sha(JSON.stringify([stageOf(req.binding), req.system.map((l) => l.text), req.user]));
+  sha(JSON.stringify([stageOf(req.binding), req.system.map((l) => l.text), userText(req.user)]));
 
 const emptyStage = (): StageUse => ({ calls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, usd: 0, ms: 0 });
 

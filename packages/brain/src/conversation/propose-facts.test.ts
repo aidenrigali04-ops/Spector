@@ -1,4 +1,5 @@
 import type { ChatEvent } from "@spector/core";
+import { userText } from "../providers/types";
 import { describe, expect, it } from "vitest";
 import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
@@ -25,7 +26,7 @@ describe("proposeFacts", () => {
     const proposals = await proposeFacts("When does the lease end?", DOCS, model);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.binding).toBe(FIXED_ROLES.extractor);
-    expect(requests[0]!.user).toContain(LEASE.split("\n")[1]);
+    expect(userText(requests[0]!.user)).toContain(LEASE.split("\n")[1]);
     expect(proposals.map((p) => p.label)).toEqual(["Lease ends", "Landlord"]);
   });
 

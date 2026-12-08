@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { converse, loadFixtureReplies, type FixtureReply } from "@spector/brain";
+import { converse, loadFixtureReplies, userText, type FixtureReply } from "@spector/brain";
 import { SEED } from "@spector/db";
 import type { ChatEvent } from "@spector/core";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -105,7 +105,7 @@ describe("the conversation gates, as recorded", () => {
         ...deps,
         model: {
           generate: (req) => deps.model.generate(req),
-          generateText: (req) => (seen.push(req.user), deps.model.generateText!(req)),
+          generateText: (req) => (seen.push(userText(req.user)), deps.model.generateText!(req)),
         },
       });
     const { gate: g } = await gate("conversation.over_refusal_rate", { cases: cases.filter((c) => c.id === "conv-answered-follow-up-shorter"), turn: watching });

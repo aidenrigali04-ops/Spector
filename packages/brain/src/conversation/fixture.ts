@@ -12,6 +12,7 @@ import {
   type StructuredResult,
   type TextRequest,
   type TextResult,
+  userText,
 } from "../providers/types";
 import { questionFromTurn } from "./prompt";
 import { RouteDecision } from "./route";
@@ -84,10 +85,11 @@ export class FixtureChatModel implements ChatModel {
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     this.calls += 1;
-    if (req.binding === FIXED_ROLES.extractor && isSummaryTurn(req.user)) {
-      return { data: req.schema.parse({ summary: fixtureSummary(req.user) }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+    const user = userText(req.user);
+    if (req.binding === FIXED_ROLES.extractor && isSummaryTurn(user)) {
+      return { data: req.schema.parse({ summary: fixtureSummary(user) }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
     }
-    const question = questionFromTurn(req.user);
+    const question = questionFromTurn(user);
     const reply = question === null ? undefined : this.#lookup(normalizeQuestion(question));
     const data =
       req.binding === FIXED_ROLES.router
@@ -105,7 +107,7 @@ export class FixtureChatModel implements ChatModel {
   /** The recorded general answer, a word (and its trailing space) per delta. Stops when `req.signal` is aborted. */
   async generateText(req: TextRequest): Promise<TextResult> {
     this.calls += 1;
-    const question = questionFromTurn(req.user);
+    const question = questionFromTurn(userText(req.user));
     const text = question === null ? undefined : this.#lookup(normalizeQuestion(question))?.text;
     if (text === undefined) throw new BrainError("No recorded general answer for this question", "provider");
     for (const word of text.match(/\s*\S+\s*/g) ?? []) {

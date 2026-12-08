@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { userText } from "../providers/types";
 import type { StructuredRequest } from "../providers/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { supportSystemLayers } from "../citecheck/prompts/support";
@@ -104,10 +105,10 @@ describe("today's date", () => {
 
   it("is today's date in the requests sent, and never in the system prompt (so the cached prefix holds)", async () => {
     const compose = (await chatRequests()).find((r) => r.context?.purpose === "compose")!;
-    expect(compose.user).toMatch(TODAY);
+    expect(userText(compose.user)).toMatch(TODAY);
     expect(systemText(compose.system)).not.toMatch(TODAY);
     const general = generalRequest("When?", context(), "quick");
-    expect(general.user).toMatch(TODAY);
+    expect(userText(general.user)).toMatch(TODAY);
     expect(systemText(general.system)).not.toMatch(TODAY);
   });
 
@@ -151,8 +152,8 @@ describe("today's date, in the firm's time zone", () => {
     const ctx = context({ timezone: "America/New_York" });
     const { model, requests } = recordingModel(() => ANSWER);
     await composeAnswer("When is the reply due?", ctx, "quick", model);
-    expect(requests[0]!.user).toContain("<today>2026-12-30</today>");
-    expect(generalRequest("When is the reply due?", ctx, "quick").user).toContain("<today>2026-12-30</today>");
+    expect(userText(requests[0]!.user)).toContain("<today>2026-12-30</today>");
+    expect(userText(generalRequest("When is the reply due?", ctx, "quick").user)).toContain("<today>2026-12-30</today>");
     expect(generalRequest("When is the reply due?", context({ timezone: null }), "quick").user).toContain("<today>2026-12-31</today>");
   });
 });

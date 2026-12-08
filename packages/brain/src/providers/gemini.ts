@@ -3,7 +3,7 @@ import { z } from "zod";
 import { FIXED_ROLES } from "../profiles";
 import type { SpendLedger } from "../spend/ledger";
 import { estimateInputTokens, meteredCall } from "../spend/meter";
-import { BrainError, statusText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import { BrainError, statusText, userText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
 
@@ -40,6 +40,10 @@ export class GeminiModel implements StructuredModel {
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     if (req.binding.provider !== "google") throw new BrainError("Wrong provider for GeminiModel", "config");
     const model = resolveModelId(req.binding.model);
+    // Text only: a document held by another provider can't be read here. Cache marks don't apply.
+    if (typeof req.user !== "string" && req.user.some((b) => b.type === "file")) {
+      throw new BrainError("This provider can't read a stored document", "config");
+    }
 
     const maxTokens = req.maxTokens ?? 16000;
     let response;
@@ -60,7 +64,7 @@ export class GeminiModel implements StructuredModel {
         () =>
           this.#generate({
             model,
-            contents: req.user,
+            contents: userText(req.user),
             config: {
               systemInstruction: req.system.map((l) => l.text).join("\n\n"),
               responseMimeType: "application/json",
