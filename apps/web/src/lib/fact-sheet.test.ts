@@ -63,10 +63,16 @@ vi.mock("@/lib/checks-deps", () => ({
 
 const { POST: CREATE } = await import("@/app/api/chats/route");
 const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
-const { addFactAction, approveFactAction, deleteFactAction, updateFactAction } =
-  await import("@/app/(paper)/(app)/matters/[id]/actions");
+const {
+  addFactAction,
+  addToClientContextAction,
+  approveFactAction,
+  deleteFactAction,
+  updateFactAction,
+} = await import("@/app/(paper)/(app)/matters/[id]/actions");
 const { readChatStream } = await import("./chat-stream-client");
-const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY } = await import("./fact-sheet-copy");
+const { FACT_LABEL_REQUIRED, FACT_NOT_FOUND_COPY, SELECTION_TOO_LONG } =
+  await import("./fact-sheet-copy");
 
 const LEASE = "THIS LEASE is made on 1 April 2024.\nThe term of this lease ends on 31 March 2027.";
 const dispute = SEED.matters.contractDispute;
@@ -252,5 +258,51 @@ describe("the fact sheet's actions", () => {
   it("signed out goes to sign-in", async () => {
     member = null;
     await expect(approveFactAction(dispute, PROPOSAL)).rejects.toThrow("redirect:/sign-in");
+  });
+});
+
+describe("Add to client context", () => {
+  const PASSAGE = "Bowers was not correct when it was decided, and it is not correct today.";
+  const SOURCE = {
+    kind: "case",
+    ref: "https://www.courtlistener.com/opinion/130160/lawrence-v-texas/",
+    title: "Lawrence v. Texas",
+  };
+
+  it("adds the selection word for word, with its source, who added it and when, and an activity line", async () => {
+    expect(
+      await addToClientContextAction(dispute, { text: `  ${PASSAGE}\n`, source: SOURCE }),
+    ).toEqual({ ok: true });
+    const fact = (await listFacts(db, dana, dispute)).find((f) => f.value === PASSAGE);
+    expect(fact).toMatchObject({
+      kind: "other",
+      label: "From Lawrence v. Texas",
+      sourceQuote: PASSAGE,
+      source: SOURCE,
+      approvedById: dana.userId,
+    });
+    const line = (await listActivity(db, dana, dispute)).find(
+      (a) => a.action === "matter_fact_added" && a.detail.label === "From Lawrence v. Texas",
+    );
+    expect(line?.detail).toEqual({ label: "From Lawrence v. Texas", source: "case" });
+  });
+
+  it("refuses a walled matter like a missing one, a long selection, and an unknown source", async () => {
+    member = priya;
+    const walled = await addToClientContextAction(ridgeway, { text: PASSAGE, source: SOURCE });
+    expect(walled).toEqual({ ok: false, error: FACT_NOT_FOUND_COPY });
+    expect(await addToClientContextAction(MISSING, { text: PASSAGE, source: SOURCE })).toEqual(
+      walled,
+    );
+    member = dana;
+    expect(
+      await addToClientContextAction(dispute, { text: "x".repeat(1001), source: SOURCE }),
+    ).toEqual({ ok: false, error: SELECTION_TOO_LONG });
+    expect(
+      await addToClientContextAction(dispute, {
+        text: PASSAGE,
+        source: { ...SOURCE, kind: "email" },
+      }),
+    ).toEqual({ ok: false, error: FACT_NOT_FOUND_COPY });
   });
 });

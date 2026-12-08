@@ -5,6 +5,9 @@ import {
   addFact,
   deleteFact,
   FACT_LABEL_MAX,
+  FACT_SOURCE_KINDS,
+  FACT_SOURCE_REF_MAX,
+  FACT_SOURCE_TITLE_MAX,
   FACT_VALUE_MAX,
   isUuid,
   updateFact,
@@ -20,6 +23,8 @@ import {
   FACT_NOT_FOUND_COPY,
   FACT_VALUE_REQUIRED,
   FACT_VALUE_TOO_LONG,
+  fromLabel,
+  SELECTION_TOO_LONG,
   type ApproveFactResult,
 } from "@/lib/fact-sheet-copy";
 import { firmContext } from "@/lib/firm";
@@ -140,6 +145,46 @@ export async function approveFactAction(
   const { kind, label, value, quote } = parsed.data.proposal;
   const state = await change(parsed.data.matterId, () =>
     addFact(db, member, parsed.data.matterId, { kind, label, value, sourceQuote: quote || null }),
+  );
+  return state?.error ? { ok: false, error: state.error } : { ok: true };
+}
+
+const SelectionSource = z.object({
+  kind: z.enum(FACT_SOURCE_KINDS),
+  ref: z.string().trim().min(1).max(FACT_SOURCE_REF_MAX),
+  title: z.string().trim().min(1).max(FACT_SOURCE_TITLE_MAX),
+});
+
+/**
+ * "Add to client context": the selected text, word for word, as a fact on the matter's sheet, with where it
+ * came from (a case, a check or a chat). The member is its approver; the database stamps when, follows the
+ * matter's wall and writes the activity line. Announce ADDED_TO_CONTEXT_COPY on `{ ok: true }`.
+ */
+export async function addToClientContextAction(
+  matterId: string,
+  selection: { text: string; source: { kind: string; ref: string; title: string } },
+): Promise<ApproveFactResult> {
+  const { db, member } = await firmContext();
+  const parsed = z
+    .object({
+      matterId: Id,
+      text: z.string().trim().min(1, FACT_VALUE_REQUIRED).max(FACT_VALUE_MAX, SELECTION_TOO_LONG),
+      source: SelectionSource,
+    })
+    .safeParse({ matterId, ...selection });
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    return { ok: false, error: issue?.path[0] === "text" ? issue.message : FACT_NOT_FOUND_COPY };
+  }
+  const { text, source } = parsed.data;
+  const state = await change(parsed.data.matterId, () =>
+    addFact(db, member, parsed.data.matterId, {
+      kind: "other",
+      label: fromLabel(source.title),
+      value: text,
+      sourceQuote: text,
+      source,
+    }),
   );
   return state?.error ? { ok: false, error: state.error } : { ok: true };
 }

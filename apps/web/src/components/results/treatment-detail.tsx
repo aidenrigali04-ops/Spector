@@ -1,4 +1,5 @@
 import type { TreatmentStatus } from "@spector/core";
+import { SelectionPopover } from "@/components/firm/selection-popover";
 
 /**
  * What the treatment check found, under its status line: each later authority as a plain line linking to
@@ -13,15 +14,27 @@ export function TreatmentDetail({ treatment }: { treatment: TreatmentStatus }) {
           {treatment.findings.map((f) => (
             <li key={`${f.url}|${f.line}`} className="flex flex-col gap-1">
               <p className="text-sm">
-                <a href={f.url} target="_blank" rel="noreferrer" className="text-cta-ink underline-offset-4 hover:underline">
+                <a
+                  href={f.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-cta-ink underline-offset-4 hover:underline"
+                >
                   {f.line}
                 </a>
-                {f.from === "loc_table" ? <span className="text-muted"> (Library of Congress table)</span> : null}
+                {f.from === "loc_table" ? (
+                  <span className="text-muted"> (Library of Congress table)</span>
+                ) : null}
               </p>
               {f.quote ? (
-                <blockquote data-treatment-passage="" className="max-w-[75ch] border-l-2 border-line pl-4 text-sm">
-                  {f.quote}
-                </blockquote>
+                <SelectionPopover source={{ kind: "case", ref: f.url, title: f.caseName }}>
+                  <blockquote
+                    data-treatment-passage=""
+                    className="max-w-[75ch] border-l-2 border-line pl-4 text-sm"
+                  >
+                    {f.quote}
+                  </blockquote>
+                </SelectionPopover>
               ) : null}
             </li>
           ))}

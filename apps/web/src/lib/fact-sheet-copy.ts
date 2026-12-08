@@ -5,7 +5,8 @@ import { FACT_KIND_LABELS, FACT_KINDS, type FactKind, type FactProposal } from "
 export { FACT_KIND_LABELS, FACT_KINDS, type FactKind, type FactProposal };
 
 export const FACT_SHEET_HEADING = "Fact sheet";
-export const FACT_SHEET_EMPTY_COPY = "No facts yet. Spector suggests facts from documents you ask about.";
+export const FACT_SHEET_EMPTY_COPY =
+  "No facts yet. Spector suggests facts from documents you ask about.";
 export const ADD_FACT_COPY = "Add a fact";
 export const FACT_FIELD_LABELS = { label: "Label", value: "Value", kind: "Type" } as const;
 export const EDIT_FACT_COPY = "Edit";
@@ -29,3 +30,15 @@ export const FACT_NOT_FOUND_COPY = "This fact or matter wasn't found.";
 export const FACT_FAILED_COPY = "The fact sheet couldn't be changed. Please try again.";
 
 export type ApproveFactResult = { ok: true } | { ok: false; error: string };
+
+/** "Add to client context": a selection added word for word to the open matter's fact sheet. */
+export const ADD_TO_CONTEXT_COPY = "Add to client context";
+/** The shortcut while text is selected; the button carries it as aria-keyshortcuts. */
+export const ADD_TO_CONTEXT_SHORTCUT = "Alt+Shift+A";
+export const ADDED_TO_CONTEXT_COPY = "Added to client context";
+export const SELECTION_TOO_LONG = "Select 1,000 characters or fewer.";
+/** The fact's label: where the text came from. Cut to the fact sheet's 120 characters. */
+export const fromLabel = (title: string) => {
+  const label = `From ${title.trim()}`;
+  return label.length <= 120 ? label : `${label.slice(0, 119).trimEnd()}…`;
+};

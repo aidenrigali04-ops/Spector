@@ -27,11 +27,14 @@ export function FileToMatter({
   checkId,
   matter: initialMatter,
   canFile,
+  onFiled,
 }: {
   checkId: string;
   matter: { id: string; name: string } | null;
   /** The viewer ran this check (`mine`) and is a signed-in member. */
   canFile: boolean;
+  /** Told the matter once the check is filed or moved. */
+  onFiled?: (matter: { id: string; name: string }) => void;
 }) {
   const [matter, setMatter] = useState(initialMatter);
   const [open, setOpen] = useState(false);
@@ -76,6 +79,7 @@ export function FileToMatter({
       return;
     }
     setMatter(result.matter);
+    onFiled?.(result.matter);
     toAnnounce.current = filedToLine(result.matter.name);
     setAnnouncement("");
     setOpen(false);
