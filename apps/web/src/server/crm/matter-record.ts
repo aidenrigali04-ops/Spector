@@ -57,7 +57,12 @@ export interface MatterDetail {
   conflictsStatus: ConflictsStatus;
   /** When the last conflict search ran; null before the first. */
   conflictsCheckedAt: string | null;
+  /** What the last search found that this reader may read (the database's walls decide). */
   conflictsHits: MatterConflictHit[];
+  /** How many more it found that this reader can't read: on a walled matter, or found only through a party behind a wall. */
+  conflictsHidden: number;
+  /** Whether this reader can see every name a full search asks about: only such a reader searches, or clears. */
+  seesEveryParty: boolean;
   /** A name joined the matter's conflict search after the last one ran: clearing waits for the next. */
   conflictsStale: boolean;
   intakeStageId: string;
@@ -161,7 +166,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
         engagement_status: EngagementStatus;
         conflicts_status: ConflictsStatus;
         conflicts_checked_at: string | null;
-        conflicts_hits: unknown;
+        conflicts_review: { hits: (ConflictRow & { query: string; as: string })[]; hidden: number; sees_every_party: boolean };
         conflicts_stale: boolean;
         intake_stage_id: string;
         intake_entered_at: string;
@@ -175,7 +180,7 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       }>(
         q,
         `select id, client_id, number, name, status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status,
-                conflicts_status, conflicts_checked_at, conflicts_hits, conflicts_stale, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
+                conflicts_status, conflicts_checked_at, public.matter_conflict_review(id) as conflicts_review, conflicts_stale, intake_stage_id, intake_entered_at, work_stage_id, work_entered_at,
                 opened_on, closed_on, created_at, deleted_at, deleted_by
          from public.matters where workspace_id = $1 and id = $2`,
         [firm, id],
@@ -279,7 +284,9 @@ export const getMatterRecord = cache(async (id: string): Promise<MatterRecord | 
       engagementStatus: row.engagement_status,
       conflictsStatus: row.conflicts_status,
       conflictsCheckedAt: row.conflicts_checked_at,
-      conflictsHits: ((row.conflicts_hits ?? []) as unknown as (ConflictRow & { query?: string; as?: string })[]).map(toHit),
+      conflictsHits: row.conflicts_review.hits.map(toHit),
+      conflictsHidden: row.conflicts_review.hidden,
+      seesEveryParty: row.conflicts_review.sees_every_party,
       conflictsStale: row.conflicts_stale,
       intakeStageId: row.intake_stage_id,
       intakeEnteredAt: row.intake_entered_at,

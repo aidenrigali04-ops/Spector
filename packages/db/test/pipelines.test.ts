@@ -536,7 +536,8 @@ describe("moving a matter", () => {
 });
 
 describe("a matter's conflicts", () => {
-  type Hit = { kind: string; name: string; status: string | null; role: string | null; matter_number: string | null; query: string; as: string };
+  type Hit = { kind: string; record_id: string; matter_id: string | null; role: string | null; sources: { as: string }[] };
+  type Named = { kind: string; name: string; status: string | null; role: string | null; matter_number: string | null; query: string; as: string };
 
   it("a conflict search covers the client and the opposing parties, not the matter's own", async () => {
     const kestrel = await id(
@@ -553,10 +554,12 @@ describe("a matter's conflicts", () => {
       [firm, matter, wren, fenn, RACHEL],
     );
     // A former client shares the adverse party's name. Another shares the witness's, and witnesses aren't searched.
-    await db.query(
-      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Tobias Wren', 'former', $2), ($1, 'person', 'Odile Fenn', 'former', $2)",
+    const formerWren = await id(
+      "insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Tobias Wren', 'former', $2) returning id",
       [firm, RACHEL],
     );
+    await db.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'person', 'Odile Fenn', 'former', $2)", [firm, RACHEL]);
+    const wrenParty = await id("select id from public.matter_parties where matter_id = $1 and person_id = $2", [matter, wren]);
 
     const got = await asUser(db, RACHEL, async (tx) => {
       const answer = (await one<{ a: { checked: boolean; hits: Hit[]; checked_at: string } }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
@@ -568,11 +571,16 @@ describe("a matter's conflicts", () => {
       const audited = await tx.query<{ details: { hits: Hit[] } }>("select detail as details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1", [
         matter,
       ]);
+      const review = (await one<{ r: { hits: Named[] } }>("select public.matter_conflict_review($1) as r", [matter], tx)).r;
       await actAs(tx, OUTSIDER);
       const outsider = (await one<{ a: unknown }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
-      return { answer, kept, audited: audited.rows, outsider };
+      return { answer, kept, audited: audited.rows, review, outsider };
     });
+    // Stored and audited as ids, each with the names that found it; the review gives a reader the names.
     expect(got.answer.hits).toEqual([
+      { kind: "client", record_id: formerWren, matter_id: null, role: null, deleted: false, removed: false, sources: [{ as: "adverse_party", party_id: wrenParty }] },
+    ]);
+    expect(got.review.hits).toEqual([
       expect.objectContaining({ kind: "client", name: "Tobias Wren", status: "former", role: null, matter_number: null, query: "Tobias Wren", as: "adverse_party" }),
     ]);
     expect(got.answer.checked).toBe(true);
@@ -596,15 +604,16 @@ describe("a matter's conflicts", () => {
       );
       const byProperty = await refused(tx, () => tx.query(`select public.update_property('matter', $1, 'conflicts_status', '"not_started"', '"cleared"')`, [matter]));
       const checked = (await one<{ a: { hits: Hit[] } }>("select public.check_matter_conflicts($1) as a", [matter], tx)).a;
+      const named = (await one<{ r: { hits: Named[] } }>("select public.matter_conflict_review($1) as r", [matter], tx)).r.hits;
       const saved = (await one<{ s: unknown }>(`select public.update_property('matter', $1, 'conflicts_status', '"in_review"', '"cleared"') as s`, [matter], tx)).s;
       const audit = await tx.query<{ summary: string; details: { hits: Hit[]; checked_at: string } }>(
         "select summary, detail as details from public.audit_events where action = 'matter.conflicts_cleared' and target_id = $1",
         [matter],
       );
-      return { direct: direct.code, forged: forged.code, byProperty: byProperty.code, hits: checked.hits, saved, audit: audit.rows };
+      return { direct: direct.code, forged: forged.code, byProperty: byProperty.code, hits: checked.hits, named, saved, audit: audit.rows };
     });
     expect(got).toMatchObject({ direct: "23514", forged: "42501", byProperty: "23514", saved: { saved: true, value: "cleared" } });
-    expect(got.hits.map((h) => [h.name, h.as])).toEqual([["Quill Harrow", "adverse_party"]]);
+    expect(got.named.map((h) => [h.name, h.as])).toEqual([["Quill Harrow", "adverse_party"]]);
     expect(got.audit).toHaveLength(1);
     expect(got.audit[0]!.details.hits).toEqual(got.hits);
     expect(got.audit[0]!.summary).toContain("Harbor lease");
@@ -907,7 +916,7 @@ describe("a matter's parties", () => {
       // The matter's own search covers who is on it now.
       await tx.query("select public.check_matter_conflicts($1)", [matter]);
       const asked = (
-        await one<{ q: { query: string; as: string }[] }>(
+        await one<{ q: { as: string; client_id?: string; party_id?: string }[] }>(
           "select detail -> 'queries' as q from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1",
           [matter],
           tx,
@@ -951,7 +960,8 @@ describe("a matter's parties", () => {
     expect(got.removed).toEqual({ removed_by: RACHEL, dated_now: true });
     expect(got).toMatchObject({ backdate: "42501", reattribute: "42501", hard: "42501" });
     expect(got.whileRemoved).toEqual([{ matter_name: "Quarry dispute", role: "adverse_party", removed: true }]);
-    expect(got.asked).toEqual([{ query: "Acme Corp", as: "client" }]);
+    // The audit line names what was searched by id: the client, and no party while the only one is removed.
+    expect(got.asked).toEqual([{ as: "client", client_id: acme }]);
     expect(got.witnessRoles ?? []).toEqual([]);
     expect(got.undone).toEqual({ removed_at: null, removed_by: null });
     expect(got.afterUndo).toEqual([{ matter_name: "Quarry dispute", role: "adverse_party", removed: false }]);

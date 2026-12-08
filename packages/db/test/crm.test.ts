@@ -689,9 +689,16 @@ describe("create_client", () => {
     ]);
     const event = result.events[1];
     expect(event!.details.conflict_check?.query).toBe("Jones Bakery");
-    expect(event!.details.conflict_check?.hits).toContainEqual(
-      expect.objectContaining({ kind: "person", name: "Robert Jones", matter_number: "1018.003", role: "adverse_party" }),
-    );
+    // What it found, as ids: everyone who reads the client reads the line, and a hit can be behind a wall.
+    expect(event!.details.conflict_check?.hits).toContainEqual({
+      kind: "person",
+      record_id: robertJones,
+      matter_id: smithVJones,
+      role: "adverse_party",
+      deleted: false,
+      removed: false,
+    });
+    for (const hit of event!.details.conflict_check?.hits ?? []) expect(hit).not.toHaveProperty("name");
   });
 
   it("a client added any other way has no conflict search in its audit event", async () => {

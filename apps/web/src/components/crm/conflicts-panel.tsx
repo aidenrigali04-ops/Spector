@@ -2,7 +2,7 @@
 
 import { changedAgo, CONFLICTS_STATUSES, exactTime, type ConflictsStatus } from "@spector/core";
 import { clsx } from "clsx";
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { CircleCheck, Lock, TriangleAlert } from "lucide-react";
 import { useRef, useState, useTransition } from "react";
 import { checkConflicts, decideConflicts, type SearchResult } from "@/app/(paper)/(app)/matters/actions";
 import type { SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
@@ -17,11 +17,16 @@ import { PARTY_ROLE } from "./record-parts";
  * found under each name it searched, and the reviewer's call. A search puts the matter In review;
  * the reviewer marks it cleared, or a conflict. The status keeps its history, and the audit log keeps
  * each search with what it found.
+ *
+ * Walls: a reader sees only the hits they may read, and how many more there are. Someone who can't
+ * see every party (one is behind a wall they're not on) neither searches nor clears: the panel says
+ * who does. Someone who can't see every hit doesn't clear either. The database holds both rules.
  */
 
 const TONE: Record<ConflictsStatus, BadgeTone> = { not_started: "neutral", in_review: "warn", cleared: "ok", conflict: "danger" };
 const WORD = Object.fromEntries(CONFLICTS_STATUSES.map((s) => [s.value, s.label])) as Record<ConflictsStatus, string>;
 const GONE = "This matter was deleted, or you no longer have access to it.";
+const WALLED = "Your search wasn't run: a party on this matter is behind a wall you're not on.";
 
 type Group = { query: string; as: MatterConflictHit["as"]; hits: MatterConflictHit[] };
 
@@ -54,14 +59,15 @@ export function ConflictsPanel({
   const [, startTransition] = useTransition();
   const [doing, setDoing] = useState<"search" | ConflictsStatus | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
-  // The person's last search here couldn't see every party: someone on the matter's team runs the next.
-  const [partial, setPartial] = useState(false);
   const status = useRef<HTMLElement>(null);
   const def = propertyDef("matter", "conflicts_status");
   const searched = matter.conflictsCheckedAt !== null;
   // A name joined the search after it ran: the next search comes before any clearing.
   const stale = matter.conflictsStale;
   const current = matter.conflictsStatus;
+  // A party is behind a wall this person isn't on: someone who can see every party searches and clears.
+  const walled = !matter.seesEveryParty;
+  const canClear = searched && !stale && !walled && matter.conflictsHidden === 0 && (current === "in_review" || current === "conflict");
 
   const search = () => {
     if (doing) return;
@@ -75,9 +81,8 @@ export function ConflictsPanel({
         result = { ok: false, reason: "failed" };
       }
       setDoing(null);
-      setPartial(result.ok && result.partial);
-      if (result.ok) announce(`Search finished: ${found(result.hits)}${result.partial ? ". It couldn't see every party" : ""}`);
-      else setFailure(result.reason === "missing" ? GONE : "Couldn't run the conflict search. Try again.");
+      if (result.ok) announce(`Search finished: ${found(result.hits)}`);
+      else setFailure(result.reason === "missing" ? GONE : result.reason === "partial" ? WALLED : "Couldn't run the conflict search. Try again.");
     });
   };
 
@@ -124,21 +129,30 @@ export function ConflictsPanel({
         </div>
       </dl>
 
-      {stale ? (
+      {walled ? (
+        <p className={clsx("flex items-start gap-1.5 text-sm", stale ? "font-medium text-warn" : "text-ink-2")}>
+          <Lock aria-hidden className="mt-0.5 size-4 shrink-0" />
+          {stale
+            ? "Parties changed after the last search, and one is behind a wall you're not on. Someone who can see every party searches again before conflicts can be cleared."
+            : "A party on this matter is behind a wall you're not on. Someone who can see every party runs its conflict search and clears it."}
+        </p>
+      ) : stale ? (
         <p className="flex items-start gap-1.5 text-sm font-medium text-warn">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          {partial
-            ? "Your search couldn't see every party on this matter, so it doesn't cover them. Someone on the matter's team needs to run it before conflicts can be cleared."
-            : "Parties changed after the last search. Search again before clearing."}
+          Parties changed after the last search. Search again before clearing.
         </p>
       ) : null}
-      {searched ? <Results hits={matter.conflictsHits} /> : <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>}
+      {searched ? (
+        <Results hits={matter.conflictsHits} hidden={matter.conflictsHidden} clearedBySomeoneElse={!walled} />
+      ) : (
+        <p className="text-xs text-muted">Searches the client&apos;s name and each party&apos;s across the firm&apos;s records.</p>
+      )}
 
       {/* The reviewer's call comes first, neither one favored; searching again is the quieter way. Each
           button keeps its place as the others come and go, so the one pressed keeps the keyboard. */}
       {readOnly ? null : (
         <div data-conflicts-actions className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-          {searched && !stale && (current === "in_review" || current === "conflict") ? (
+          {canClear ? (
             <Button size="sm" loading={doing === "cleared"} onClick={() => decide("cleared")}>
               Mark cleared
             </Button>
@@ -148,9 +162,11 @@ export function ConflictsPanel({
               Mark conflict
             </Button>
           ) : null}
-          <Button size="sm" variant={searched && !stale ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
-            {searched ? "Search again" : "Run conflict search"}
-          </Button>
+          {walled ? null : (
+            <Button size="sm" variant={searched && !stale ? "link" : "secondary"} loading={doing === "search"} onClick={search}>
+              {searched ? "Search again" : "Run conflict search"}
+            </Button>
+          )}
         </div>
       )}
       {failure ? (
@@ -162,8 +178,13 @@ export function ConflictsPanel({
   );
 }
 
-function Results({ hits }: { hits: MatterConflictHit[] }) {
-  if (!hits.length) {
+/**
+ * `hidden`: how many more the search found that this reader can't read. They count, so the number
+ * matches the board's; `clearedBySomeoneElse` says who clears when that keeps this reader from it.
+ */
+function Results({ hits, hidden, clearedBySomeoneElse }: { hits: MatterConflictHit[]; hidden: number; clearedBySomeoneElse: boolean }) {
+  const total = hits.length + hidden;
+  if (!total) {
     return (
       <p className="flex items-center gap-1.5 text-sm text-ok">
         <CircleCheck aria-hidden className="size-4 shrink-0" />
@@ -175,7 +196,7 @@ function Results({ hits }: { hits: MatterConflictHit[] }) {
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-1.5 text-sm font-medium text-warn">
         <TriangleAlert aria-hidden className="size-4 shrink-0" />
-        {hits.length} possible {hits.length === 1 ? "conflict" : "conflicts"}
+        {total} possible {total === 1 ? "conflict" : "conflicts"}
       </p>
       {byName(hits).map((g) => (
         <div key={`${g.as}:${g.query}`} className="rounded-md border border-line px-2.5 pt-2 pb-1">
@@ -189,6 +210,13 @@ function Results({ hits }: { hits: MatterConflictHit[] }) {
           </ul>
         </div>
       ))}
+      {hidden ? (
+        <p className="flex items-start gap-1.5 text-xs text-muted">
+          <Lock aria-hidden className="mt-px size-3.5 shrink-0" />
+          {hits.length ? `${hidden} more ${hidden === 1 ? "is" : "are"}` : hidden === 1 ? "It's" : "They're"} on records behind a wall you&apos;re not on.
+          {clearedBySomeoneElse ? " Someone who can see them clears conflicts." : null}
+        </p>
+      ) : null}
     </div>
   );
 }

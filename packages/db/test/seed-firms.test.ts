@@ -58,7 +58,8 @@ describe("the seeded firms", () => {
 
   it("runs Maria Lopez's conflict search, which finds the firm's old Oakhurst client", async () => {
     const r = await db.query<{ conflicts_status: string; checked: boolean; hits: { name: string }[] }>(
-      "select conflicts_status::text, conflicts_checked_at is not null as checked, conflicts_hits as hits from public.matters where workspace_id = $1 and number = '1150.001'",
+      // The matter keeps the hits as ids; the review names them for whoever reads it.
+      "select conflicts_status::text, conflicts_checked_at is not null as checked, public.matter_conflict_review(id) -> 'hits' as hits from public.matters where workspace_id = $1 and number = '1150.001'",
       [first.firmId],
     );
     const lopez = r.rows[0]!;

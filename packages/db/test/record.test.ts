@@ -867,7 +867,9 @@ describe("editing a property", () => {
     const [first, second] = result.events;
     expect(first).toMatchObject({ action: "client.renamed", actor_id: RACHEL, target_id: northwind });
     expect(first!.details).toMatchObject({ from: "Northwind Traders", to: "Acme Northwind", conflict_check: { query: "Acme Northwind" } });
-    expect(first!.details.conflict_check.hits).toEqual(result.renamed.conflicts);
+    // The person saw the names; the line, read by everyone who reads the client, keeps ids.
+    const ids = ({ kind, record_id, matter_id, role, deleted, removed }: Record<string, unknown>) => ({ kind, record_id, matter_id, role, deleted, removed });
+    expect(first!.details.conflict_check.hits).toEqual((result.renamed.conflicts ?? []).map(ids));
     expect(second!.details).toMatchObject({ from: "Acme Northwind", to: "Bluefin Northwind", conflict_check: { query: "Bluefin Northwind" } });
     expect(named(second!.details.conflict_check.hits)).toContain(bluefin);
     expect(named(second!.details.conflict_check.hits)).not.toContain(northwind);

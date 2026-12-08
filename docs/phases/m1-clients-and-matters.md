@@ -731,6 +731,7 @@ Every work stage stalls after 30 days.
     - `'not_ready'`, with `blockers: ('conflicts'|'engagement')[]`.
   - The trigger `matters_guard_opening`. A write that makes `status = 'open'` from anything else raises SQLSTATE 23514 with the message "A matter opens only after its conflicts are cleared and its engagement is signed."
   - `public.check_matter_conflicts(target uuid) returns jsonb` (`{hits, checked_at}`). It sets `conflicts_status = 'in_review'`, `conflicts_checked_at` and `conflicts_hits`, and audits `matter.conflicts_checked`.
+    - Since `20261222100000_conflict_walls` (the Slice 3 re-review's N1 and N3): the hits and the audit line hold ids, each hit with the names that found it (`sources`). `public.matter_conflict_review(target)` names them for the reader, leaving out what their walls hide (`hidden` counts it). Only someone who can see every party searches; anyone else gets `{checked: false, reason: 'partial'}` and nothing is written. Clearing needs someone who sees every party and every hit.
   - Clearing needs `conflicts_checked_at`, enforced by a check constraint. A change to Cleared audits `matter.conflicts_cleared` with the hits.
   - `update_property` accepts `'matter'` for these properties: name, number, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status and conflicts_status. It never accepts status or a stage.
   - The matters history trigger is replaced: it covers the new columns, and stage moves are recorded as `intake_stage_id` and `work_stage_id`.
