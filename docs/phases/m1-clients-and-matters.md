@@ -668,7 +668,7 @@ At the end of this slice, Matters opens on its own index, the HubSpot deals inde
     - `originating_id uuid` (a member)
     - `conflicts_status not null default 'not_started'`
     - `conflicts_checked_at timestamptz`
-    - `conflicts_hits jsonb not null default '[]'`
+    - `conflicts_hits jsonb not null default '[]'` (replaced by `conflicts_hit_count` and `public.conflict_evidence` in `20261222100000_conflict_walls`)
     - `engagement_status not null default 'not_sent'`
     - `intake_stage_id uuid not null`
     - `intake_entered_at timestamptz not null`
@@ -731,6 +731,7 @@ Every work stage stalls after 30 days.
     - `'not_ready'`, with `blockers: ('conflicts'|'engagement')[]`.
   - The trigger `matters_guard_opening`. A write that makes `status = 'open'` from anything else raises SQLSTATE 23514 with the message "A matter opens only after its conflicts are cleared and its engagement is signed."
   - `public.check_matter_conflicts(target uuid) returns jsonb` (`{hits, checked_at}`). It sets `conflicts_status = 'in_review'`, `conflicts_checked_at` and `conflicts_hits`, and audits `matter.conflicts_checked`.
+    - Since `20261222100000_conflict_walls` (the Slice 3 re-review's N1 and N3, and the #22 review): a search's hits are rows of `public.conflict_evidence` (ids only, one row per hit and per name that found it), written by a trigger and read under row-level security: a reader gets a row only when they may read the searched matter, the record found, the hit's matter and the name that found it. `matters.conflicts_hit_count` keeps the total. `public.matter_conflict_review(target)` (security invoker) names what the reader may read, each hit once under the first name they may see; `hidden` is the count less what they see. Hits from before the migration whose name can't be traced are listed as found by an earlier search. Only someone who can see every party and every hit searches; anyone else gets `{checked: false, reason: 'partial'}` and nothing is written. Clearing refuses with 23514 and detail `conflicts_walled_party` or `conflicts_hidden_hits`. Audit lines carry counts and the names searched, not hits; lines written before the migration with names in them are visible only to the person who wrote them.
   - Clearing needs `conflicts_checked_at`, enforced by a check constraint. A change to Cleared audits `matter.conflicts_cleared` with the hits.
   - `update_property` accepts `'matter'` for these properties: name, number, practice_area, jurisdiction, fee_terms, lead_id, originating_id, engagement_status and conflicts_status. It never accepts status or a stage.
   - The matters history trigger is replaced: it covers the new columns, and stage moves are recorded as `intake_stage_id` and `work_stage_id`.

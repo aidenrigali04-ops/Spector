@@ -225,7 +225,7 @@ test.describe("a matter's record, as Rachel Lee", () => {
   });
 
   test("the conflict search lists the hit, and Mark cleared records it", async ({ page }) => {
-    await createTestClient(FORMER, { status: "former" });
+    const former = await createTestClient(FORMER, { status: "former" });
     const client = await createTestClient(CLIENT);
     const id = await addIntakeMatter(client, "BI-003", "Supplier dispute", { stage: "Conflicts", daysInStage: 5 });
     await addPartyOrganization(id, FORMER, "adverse_party");
@@ -254,7 +254,9 @@ test.describe("a matter's record, as Rachel Lee", () => {
     expect(await matterRow(id)).toMatchObject({ conflicts_status: "cleared" });
     const audit = await auditEventsFor(id);
     expect(audit.map((e) => e.action)).toEqual(expect.arrayContaining(["matter.conflicts_checked", "matter.conflicts_cleared"]));
-    expect(audit.find((e) => e.action === "matter.conflicts_cleared")?.details).toMatchObject({ hits: [expect.objectContaining({ name: FORMER, status: "former" })] });
+    // The log keeps ids: everyone who reads the matter reads it, and a hit can be behind a wall.
+    expect(audit.find((e) => e.action === "matter.conflicts_cleared")?.details).toMatchObject({ hits: [expect.objectContaining({ kind: "client", record_id: former })] });
+    expect(JSON.stringify(audit)).not.toContain(FORMER);
 
     // The search's history: who started it, and who cleared it.
     await conflicts.getByRole("button", { name: "Conflicts history" }).click();

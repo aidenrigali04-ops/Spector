@@ -3,7 +3,7 @@
 import { checkProperty, isEditable, type EditableObject, type PropertyValue } from "@spector/core";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
-import { asViewer, call, pgCode } from "@/server/sql";
+import { asViewer, call, pgCode, pgDetail } from "@/server/sql";
 
 /** What happened to a change: saved; refused because someone else changed it first; or not saved. */
 export type SaveResult =
@@ -19,6 +19,12 @@ export interface SaveInput {
   expected: PropertyValue;
   value: PropertyValue;
 }
+
+/** Why the database refused to clear a matter's conflicts, when a wall is the reason. */
+const CLEARING: Record<string, string> = {
+  conflicts_walled_party: "A party on this matter is behind a wall you're not on. Someone who can see every party clears conflicts.",
+  conflicts_hidden_hits: "Some of what the conflict search found is behind a wall you're not on. Someone who can see it clears conflicts.",
+};
 
 const Target = z.object({ object: z.enum(["client", "person", "matter"]), id: z.uuid(), property: z.string().max(60) });
 
@@ -71,9 +77,9 @@ export async function saveProperty(input: SaveInput): Promise<SaveResult> {
     if (code === "23505" && object === "client" && property === "name") {
       return { ok: false, reason: "invalid", message: "A client with this name already exists." };
     }
-    // Clearing conflicts is the record of a search: there has to be one.
+    // Clearing conflicts is the record of a search: there has to be one, and the person clearing sees all of it.
     if (code === "23514" && object === "matter" && property === "conflicts_status") {
-      return { ok: false, reason: "invalid", message: "Run a conflict search that includes every party before clearing conflicts." };
+      return { ok: false, reason: "invalid", message: CLEARING[pgDetail(error) ?? ""] ?? "Run a conflict search that includes every party before clearing conflicts." };
     }
     if (code && BAD_VALUE.has(code)) return { ok: false, reason: "invalid", message: "That value can't be saved. Check it and try again." };
     console.error("[spector] Could not save a property", error);

@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import { renderToString } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import type { MatterConflictHit, MatterDetail } from "@/server/crm/matter-record";
+import { ConflictsPanel } from "./conflicts-panel";
+
+// The panel follows the walls the database holds: a reader who can't see every party neither searches nor
+// clears, and one who can't see every hit doesn't clear. Hidden hits still count, as the board's card does.
+
+const HIT: MatterConflictHit = {
+  kind: "client",
+  id: "00000000-0000-4000-8000-0000000000c1",
+  name: "Loud Signs",
+  status: "lead",
+  role: null,
+  matter: null,
+  deleted: false,
+  removed: false,
+  query: "Loud Corp",
+  as: "related_party",
+};
+
+const MATTER: MatterDetail = {
+  id: "00000000-0000-4000-8000-0000000000a1",
+  number: "2026-0001",
+  name: "Harbor lease",
+  status: "intake",
+  practiceArea: null,
+  jurisdiction: null,
+  feeTerms: null,
+  leadId: null,
+  leadName: null,
+  originatingId: null,
+  originatingName: null,
+  engagementStatus: "not_sent",
+  conflictsStatus: "in_review",
+  conflictsCheckedAt: "2026-12-08T15:00:00.000Z",
+  conflictsHits: [HIT],
+  conflictsHidden: 0,
+  seesEveryParty: true,
+  conflictsStale: false,
+  intakeStageId: "00000000-0000-4000-8000-0000000000b1",
+  intakeEnteredAt: "2026-12-08T15:00:00.000Z",
+  workStageId: null,
+  workEnteredAt: null,
+  openedOn: null,
+  closedOn: null,
+  createdAt: "2026-12-08T15:00:00.000Z",
+  lastActivityAt: null,
+  deleted: null,
+};
+
+function render(change: Partial<MatterDetail>) {
+  const root = document.createElement("div");
+  root.innerHTML = renderToString(
+    <TooltipProvider>
+      <ConflictsPanel matter={{ ...MATTER, ...change }} choices={{ attorneys: [], practices: [] }} timeZone="America/New_York" />
+    </TooltipProvider>,
+  );
+  const buttons = [...root.querySelectorAll("[data-conflicts-actions] button")].map((b) => b.textContent?.trim());
+  return { text: root.textContent ?? "", buttons };
+}
+
+describe("the conflicts panel", () => {
+  it("offers the search and the decision to someone who sees every party and every hit", () => {
+    const { text, buttons } = render({});
+    expect(buttons).toEqual(["Mark cleared", "Mark conflict", "Search again"]);
+    expect(text).toContain("1 possible conflict");
+    expect(text).not.toContain("behind a wall");
+  });
+
+  it("counts the hits behind a wall, and leaves searching again and clearing to someone who can see them", () => {
+    const { text, buttons } = render({ conflictsHidden: 2 });
+    // A search that can't see them would wipe them: the database refuses it, so it isn't offered.
+    expect(buttons).toEqual(["Mark conflict"]);
+    expect(text).toContain("3 possible conflicts");
+    expect(text).toContain("2 more are on records behind a wall you're not on. Someone who can see them searches again and clears conflicts.");
+  });
+
+  it("asks someone who can see the hidden hits to search again when parties changed", () => {
+    const { text, buttons } = render({ conflictsHidden: 1, conflictsStale: true });
+    expect(buttons).toEqual(["Mark conflict"]);
+    expect(text).toContain("Parties changed after the last search. Someone who can see everything it found searches again before conflicts can be cleared.");
+    expect(text).not.toContain("Search again before clearing");
+  });
+
+  it("lists what an earlier search found under that, not under a name", () => {
+    const { text } = render({ conflictsHits: [HIT, { ...HIT, id: "00000000-0000-4000-8000-0000000000c2", name: "Granite Quarry", query: "", as: "earlier" }] });
+    expect(text).toContain("2 possible conflicts");
+    expect(text).toContain("Found by an earlier search");
+  });
+
+  it("says so when every hit is behind a wall", () => {
+    const { text } = render({ conflictsHits: [], conflictsHidden: 1 });
+    expect(text).toContain("1 possible conflict");
+    expect(text).toContain("It's on records behind a wall you're not on.");
+  });
+
+  it("neither searches nor clears for someone who can't see every party, and says who does", () => {
+    const { text, buttons } = render({ seesEveryParty: false, conflictsHidden: 2 });
+    expect(buttons).toEqual(["Mark conflict"]);
+    expect(text).toContain("A party on this matter is behind a wall you're not on. Someone who can see every party runs its conflict search and clears it.");
+    // The hidden hits are counted, without a second note on who clears.
+    expect(text).toContain("2 more are on records behind a wall you're not on.");
+    expect(text).not.toContain("Someone who can see them clears");
+  });
+
+  it("tells someone outside the wall that the search waits for someone inside it", () => {
+    const { text, buttons } = render({ seesEveryParty: false, conflictsStale: true });
+    expect(buttons).toEqual(["Mark conflict"]);
+    expect(text).toContain("Parties changed after the last search, and one is behind a wall you're not on.");
+    expect(text).not.toContain("Search again before clearing");
+  });
+
+  it("asks for a search before clearing when parties changed, to someone who can run it", () => {
+    const { text, buttons } = render({ conflictsStale: true });
+    expect(buttons).toEqual(["Mark conflict", "Search again"]);
+    expect(text).toContain("Parties changed after the last search. Search again before clearing.");
+  });
+});
