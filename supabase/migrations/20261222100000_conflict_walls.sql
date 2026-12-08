@@ -65,26 +65,25 @@ comment on column public.matters.conflicts_hit_count is
   'How many hits the last full conflict search found. What they are is in public.conflict_evidence.';
 
 -- Each hit of a matter's last full search, once for each name that found it (`source`: the matter's client,
--- a party on it, or "earlier" for one stored before sources were kept). hit_ord is the hit's place in the
--- results; source_ord the name's among those that found it.
+-- a party on it, or "earlier" for one stored before sources were kept). Nothing in a row says where it sits
+-- among the others, a random id included: a reader who sees only some rows can't tell where the hidden ones
+-- are, or which names found a hit they can see as well. The review orders them as it reads them.
 create table public.conflict_evidence (
-  id bigint generated always as identity primary key,
+  id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   matter_id uuid not null references public.matters (id) on delete cascade,
   checked_at timestamptz not null,
-  hit_ord integer not null,
   kind text not null constraint conflict_evidence_kind check (kind in ('client', 'person', 'organization')),
   record_id uuid not null,
   hit_matter_id uuid,
   role text,
   deleted boolean not null default false,
   removed boolean not null default false,
-  source_ord integer not null,
   source jsonb not null constraint conflict_evidence_source check (
     source ->> 'as' = 'earlier'
     or (source ->> 'as' = 'client' and source ? 'client_id')
     or (source ->> 'as' not in ('client', 'earlier') and source ? 'party_id')),
-  constraint conflict_evidence_once unique (matter_id, hit_ord, source_ord)
+  constraint conflict_evidence_once unique nulls not distinct (matter_id, kind, record_id, hit_matter_id, role, source)
 );
 create index conflict_evidence_workspace_idx on public.conflict_evidence (workspace_id);
 
@@ -132,12 +131,12 @@ begin
   end if;
   delete from public.conflict_evidence e where e.matter_id = new.id;
   insert into public.conflict_evidence
-    (workspace_id, matter_id, checked_at, hit_ord, kind, record_id, hit_matter_id, role, deleted, removed, source_ord, source)
-  select new.workspace_id, new.id, new.conflicts_checked_at, h.ord, h.hit ->> 'kind', (h.hit ->> 'record_id')::uuid,
+    (workspace_id, matter_id, checked_at, kind, record_id, hit_matter_id, role, deleted, removed, source)
+  select new.workspace_id, new.id, new.conflicts_checked_at, h.hit ->> 'kind', (h.hit ->> 'record_id')::uuid,
          (h.hit ->> 'matter_id')::uuid, h.hit ->> 'role', coalesce((h.hit ->> 'deleted')::boolean, false),
-         coalesce((h.hit ->> 'removed')::boolean, false), s.nth, s.source
-  from jsonb_array_elements(coalesce(search -> 'hits', '[]'::jsonb)) with ordinality as h (hit, ord)
-  cross join lateral jsonb_array_elements(h.hit -> 'sources') with ordinality as s (source, nth);
+         coalesce((h.hit ->> 'removed')::boolean, false), s.source
+  from jsonb_array_elements(coalesce(search -> 'hits', '[]'::jsonb)) as h (hit)
+  cross join lateral jsonb_array_elements(h.hit -> 'sources') as s (source);
   return null;
 end;
 $$;
@@ -228,6 +227,12 @@ begin
                                  or new.conflicts_hit_count is distinct from old.conflicts_hit_count))) then
     raise exception 'A conflict search is recorded only by running one.' using errcode = '42501';
   end if;
+  -- The server may record a search some other way; what that search found isn't kept (no evidence is), so
+  -- nor is how many.
+  if auth.uid() is null and not searching and tg_op = 'UPDATE'
+     and new.conflicts_checked_at is distinct from old.conflicts_checked_at then
+    new.conflicts_hit_count := 0;
+  end if;
   if auth.uid() is not null and not searching and not reopening
      and ((tg_op = 'INSERT' and new.conflicts_stale)
        or (tg_op = 'UPDATE' and new.conflicts_stale is distinct from old.conflicts_stale)) then
@@ -296,14 +301,24 @@ language sql stable security invoker set search_path = '' as $$
   with searched as (
     select m.id, m.conflicts_hit_count from public.matters m where m.id = target
   ),
-  first as (
-    select distinct on (e.hit_ord) e.*
+  -- Each row's name, in the order the search asks them: the client, the parties as they joined the matter,
+  -- then an earlier search's.
+  ranked as (
+    select e.*,
+           case e.source ->> 'as' when 'client' then 0 when 'earlier' then 2 else 1 end as rank_as,
+           (select sp.created_at from public.matter_parties sp where sp.id = (e.source ->> 'party_id')::uuid) as party_at,
+           e.source ->> 'party_id' as party_key
     from public.conflict_evidence e
     join searched s on s.id = e.matter_id
-    order by e.hit_ord, e.source_ord
+  ),
+  -- Each hit once, under the first name the reader can see.
+  first as (
+    select distinct on (r.kind, r.record_id, r.hit_matter_id, r.role) r.*
+    from ranked r
+    order by r.kind, r.record_id, r.hit_matter_id, r.role, r.rank_as, r.party_at, r.party_key
   ),
   shown as (
-    select f.hit_ord, f.kind, f.record_id, f.hit_matter_id, f.role, f.deleted, f.removed, f.source ->> 'as' as role_as,
+    select f.rank_as, f.party_at, f.party_key, f.kind, f.record_id, f.hit_matter_id, f.role, f.deleted, f.removed, f.source ->> 'as' as role_as,
            case f.source ->> 'as'
              when 'earlier' then null
              when 'client' then (select sc.name from public.clients sc where sc.id = (f.source ->> 'client_id')::uuid)
@@ -326,7 +341,8 @@ language sql stable security invoker set search_path = '' as $$
                         'kind', x.kind, 'record_id', x.record_id, 'name', x.name,
                         'matter_id', x.hit_matter_id, 'matter_name', x.matter_name, 'matter_number', x.matter_number,
                         'role', x.role, 'status', x.status, 'deleted', x.deleted, 'removed', x.removed,
-                        'query', x.query, 'as', x.role_as) order by x.hit_ord)
+                        'query', x.query, 'as', x.role_as)
+                        order by x.rank_as, x.party_at, x.party_key, x.name, x.matter_number, x.record_id)
                       from shown x), '[]'::jsonb),
     'hidden', greatest(coalesce((select s.conflicts_hit_count from searched s), 0) - (select count(*) from shown), 0),
     'sees_every_party', private.sees_every_party(target))
@@ -425,12 +441,12 @@ create policy audit_hide_named_conflicts on public.audit_events as restrictive f
 alter table public.matters disable trigger user;
 
 insert into public.conflict_evidence
-  (workspace_id, matter_id, checked_at, hit_ord, kind, record_id, hit_matter_id, role, deleted, removed, source_ord, source)
-select m.workspace_id, m.id, coalesce(m.conflicts_checked_at, m.updated_at), h.ord, h.hit ->> 'kind', (h.hit ->> 'record_id')::uuid,
+  (workspace_id, matter_id, checked_at, kind, record_id, hit_matter_id, role, deleted, removed, source)
+select m.workspace_id, m.id, coalesce(m.conflicts_checked_at, m.updated_at), h.hit ->> 'kind', (h.hit ->> 'record_id')::uuid,
        (h.hit ->> 'matter_id')::uuid, h.hit ->> 'role', coalesce((h.hit ->> 'deleted')::boolean, false),
-       coalesce((h.hit ->> 'removed')::boolean, false), s.nth, s.source
+       coalesce((h.hit ->> 'removed')::boolean, false), s.source
 from public.matters m
-cross join lateral jsonb_array_elements(m.conflicts_hits) with ordinality as h (hit, ord)
+cross join lateral jsonb_array_elements(m.conflicts_hits) as h (hit)
 cross join lateral (
   select coalesce(case
     -- Hits kept with their names' ids already (this change's first form, on a database that ran it).
@@ -446,10 +462,15 @@ cross join lateral (
         and coalesce(c.name, btrim(pe.first_name || coalesce(' ' || pe.last_name, '')), mp.organization) = h.hit ->> 'query')
   end, '[{"as": "earlier"}]'::jsonb) as sources
 ) x
-cross join lateral jsonb_array_elements(x.sources) with ordinality as s (source, nth)
-where m.conflicts_hits <> '[]'::jsonb;
+cross join lateral jsonb_array_elements(x.sources) as s (source)
+where m.conflicts_hits <> '[]'::jsonb
+-- The same hit under the same name twice in an old search is kept once.
+on conflict on constraint conflict_evidence_once do nothing;
 
-update public.matters m set conflicts_hit_count = jsonb_array_length(m.conflicts_hits) where m.conflicts_hits <> '[]'::jsonb;
+update public.matters m
+   set conflicts_hit_count = (select count(*) from (select distinct e.kind, e.record_id, e.hit_matter_id, e.role
+                                                    from public.conflict_evidence e where e.matter_id = m.id) d)
+ where m.conflicts_hits <> '[]'::jsonb;
 
 alter table public.matters enable trigger user;
 

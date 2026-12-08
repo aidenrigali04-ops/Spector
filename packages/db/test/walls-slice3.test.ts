@@ -360,8 +360,8 @@ describe("what a conflict search keeps", () => {
         (
           await refused(tx, () =>
             tx.query(
-              `insert into public.conflict_evidence (workspace_id, matter_id, checked_at, hit_ord, kind, record_id, source_ord, source)
-               values ($1, $2, now(), 9, 'client', $3, 1, '{"as": "earlier"}')`,
+              `insert into public.conflict_evidence (workspace_id, matter_id, checked_at, kind, record_id, source)
+               values ($1, $2, now(), 'client', $3, '{"as": "earlier"}')`,
               [firm, harbor, quiet],
             ),
           )
@@ -373,6 +373,46 @@ describe("what a conflict search keeps", () => {
       ];
     });
     expect(codes).toEqual(["42501", "42501", "42501", "42501"]);
+  });
+
+  it("says nothing of where hidden rows sit: no sequence and no place in the results", async () => {
+    const { rows } = await db.query<{ column_name: string; data_type: string }>(
+      "select column_name, data_type from information_schema.columns where table_schema = 'public' and table_name = 'conflict_evidence' order by ordinal_position",
+    );
+    expect(rows.map((r) => r.column_name)).toEqual([
+      "id", "workspace_id", "matter_id", "checked_at", "kind", "record_id", "hit_matter_id", "role", "deleted", "removed", "source",
+    ]);
+    expect(rows.find((r) => r.column_name === "id")!.data_type).toBe("uuid");
+    // Each hit once under each name, a hit with no matter included.
+    const twice = await asUser(db, OWNER, async (tx) => {
+      await tx.query("reset role");
+      const row = [firm, harbor, quiet, '{"as": "earlier"}'];
+      const insert = () =>
+        tx.query("insert into public.conflict_evidence (workspace_id, matter_id, checked_at, kind, record_id, source) values ($1, $2, now(), 'client', $3, $4)", row);
+      await insert();
+      return (await refused(tx, insert)).code;
+    });
+    expect(twice).toBe("23505");
+  });
+
+  it("is kept with its count: a search recorded without one leaves neither", async () => {
+    const got = await asUser(db, TEAM, async (tx) => {
+      await addWalledParties(tx);
+      await tx.query("select public.check_matter_conflicts($1)", [harbor]);
+      const searched = await searchOf(tx);
+      // The server, signed in as no one.
+      await tx.query("reset role");
+      await tx.query("select set_config('request.jwt.claim.sub', '', true)");
+      await tx.query("update public.matters set conflicts_checked_at = now() + interval '1 minute' where id = $1", [harbor]);
+      const after = await one<{ count: number; rows: number }>(
+        "select conflicts_hit_count as count, (select count(*)::int from public.conflict_evidence e where e.matter_id = m.id) as rows from public.matters m where m.id = $1",
+        [harbor],
+        tx,
+      );
+      return { searched: searched.count, after };
+    });
+    expect(got.searched).toBeGreaterThan(0);
+    expect(got.after).toEqual({ count: 0, rows: 0 });
   });
 });
 
@@ -467,13 +507,13 @@ describe.skipIf(ON_REAL_POSTGRES)("a search stored before its hits were ids", ()
 
     await applyRest();
     const kept = async (m: string) =>
-      (await before.query("select hit_ord, record_id, source from public.conflict_evidence where matter_id = $1 order by hit_ord, source_ord", [m])).rows;
+      (await before.query("select record_id, source from public.conflict_evidence where matter_id = $1 order by source ->> 'as', record_id", [m])).rows;
     expect(await kept(matter)).toEqual([
-      { hit_ord: 1, record_id: bakeryTwo, source: { as: "client", client_id: client } },
-      { hit_ord: 2, record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } },
-      { hit_ord: 3, record_id: quarry, source: { as: "earlier" } },
+      { record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } },
+      { record_id: bakeryTwo, source: { as: "client", client_id: client } },
+      { record_id: quarry, source: { as: "earlier" } },
     ]);
-    expect(await kept(half)).toEqual([{ hit_ord: 1, record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } }]);
+    expect(await kept(half)).toEqual([{ record_id: tidewater, source: { as: "adverse_party", party_id: tidewaterSupply } }]);
     expect(await kept(never)).toEqual([]);
     const counts = await before.query("select name, conflicts_hit_count as count from public.matters where workspace_id = $1 order by name", [ws]);
     expect(counts.rows).toEqual([

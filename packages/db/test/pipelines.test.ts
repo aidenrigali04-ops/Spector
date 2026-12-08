@@ -569,7 +569,7 @@ describe("a matter's conflicts", () => {
         tx,
       );
       const evidence = (
-        await tx.query("select hit_ord, kind, record_id, hit_matter_id, role, deleted, removed, source_ord, source from public.conflict_evidence where matter_id = $1", [matter])
+        await tx.query("select kind, record_id, hit_matter_id, role, deleted, removed, source from public.conflict_evidence where matter_id = $1", [matter])
       ).rows;
       const audited = await tx.query<{ details: Record<string, unknown> }>(
         "select detail as details from public.audit_events where action = 'matter.conflicts_checked' and target_id = $1",
@@ -590,7 +590,7 @@ describe("a matter's conflicts", () => {
     expect(got.answer.checked).toBe(true);
     expect(got.kept).toEqual({ conflicts_status: "in_review", count: 1, checked_at: got.answer.checked_at });
     expect(got.evidence).toEqual([
-      { hit_ord: 1, kind: "client", record_id: formerWren, hit_matter_id: null, role: null, deleted: false, removed: false, source_ord: 1, source: { as: "adverse_party", party_id: wrenParty } },
+      { kind: "client", record_id: formerWren, hit_matter_id: null, role: null, deleted: false, removed: false, source: { as: "adverse_party", party_id: wrenParty } },
     ]);
     expect(got.audited).toHaveLength(1);
     expect(got.audited[0]!.details).toMatchObject({ count: 1, checked_at: got.answer.checked_at });
