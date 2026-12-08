@@ -214,3 +214,33 @@ describe("copy summary", () => {
     expect(button("Copy summary")).toBeTruthy();
   });
 });
+
+describe("the report's treatment status", () => {
+  it("shows the status line, the linked later opinion, its passage and the limits under the treatment check", () => {
+    const at = "2026-12-07T00:00:00Z";
+    const treatment = {
+      status: "overruled" as const,
+      line: "Overruled by Later v. Case (2010)",
+      asOf: "2026-12-07",
+      sources: ["courtlistener" as const],
+      findings: [
+        { label: "negative" as const, signal: "overruled", line: "Overruled by Later v. Case (2010)", caseName: "Later v. Case", citation: "", year: "2010", url: "https://www.courtlistener.com/opinion/1/x/", quote: "Smith is overruled.", from: "courtlistener" as const },
+      ],
+      read: 1,
+      found: 1,
+      limits: ["CourtListener's coverage has gaps, and unpublished state decisions are thin."],
+    };
+    const v = reduceRun([
+      { runId: "r", seq: 0, at, type: "run_started", task: "Check citations" },
+      { runId: "r", seq: 1, at, type: "citation_extracted", citationId: "c1", rawText: "Smith v. Jones, 250 F.3d 100" },
+      { runId: "r", seq: 2, at, type: "check_completed", citationId: "c1", kind: "treatment", outcome: "warn", reason: treatment.line, treatment },
+      { runId: "r", seq: 3, at, type: "badge_assigned", citationId: "c1", badge: "caution" },
+      { runId: "r", seq: 4, at, type: "run_completed", durationMs: 1 },
+    ]);
+    const html = renderToString(<CheckReport view={v} meta={META} checkId="r" fixtureMode={false} />);
+    expect(html).toContain("Overruled by Later v. Case (2010)");
+    expect(html).toContain('href="https://www.courtlistener.com/opinion/1/x/"');
+    expect(html).toContain("Smith is overruled.");
+    expect(html).toContain("coverage has gaps");
+  });
+});
