@@ -49,6 +49,12 @@ export function pgCode(err: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
+/** A database error's detail line, when Postgres gives one: what a refusal names as its reason. */
+export function pgDetail(err: unknown): string | undefined {
+  const detail = (err as { detail?: unknown } | null)?.detail;
+  return typeof detail === "string" ? detail : undefined;
+}
+
 /** A database refusal, as the actions read it. */
 export interface DbError {
   code?: string;

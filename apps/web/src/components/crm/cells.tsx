@@ -19,6 +19,16 @@ export function EmptyCell({ children }: { children?: React.ReactNode }) {
   );
 }
 
+/** Plain text, cut short with the whole of it on hover; a dash when there's none. */
+export function TextCell({ value }: { value: string | null }) {
+  return value ? <span title={value}>{value}</span> : <EmptyCell />;
+}
+
+/** How many: the number, or a dash for none. */
+export function CountCell({ value }: { value: number }) {
+  return value ? <span>{value}</span> : <EmptyCell />;
+}
+
 /** A time as the table shows it ("2 hours ago", "Dec 4"), with the exact time on hover. */
 export function TimeCell({ at, now, timeZone, empty }: { at: string | null; now: Date; timeZone: string; empty: string }) {
   if (!at) return <EmptyCell>{empty}</EmptyCell>;

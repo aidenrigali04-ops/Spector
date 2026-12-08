@@ -13,7 +13,7 @@ import { useShell } from "../shell/shell-context";
 import { Badge, Button, Skeleton, Tip } from "../ui";
 import { RecordCount, RecordIndex } from "./record-index";
 import { TaskCheck, TaskMenu, TaskProvider, useTaskActions, useTaskChecks, type EditableTask, type TaskContext } from "./task-sheet";
-import { ViewTabs } from "./view-tabs";
+import { TabLinks } from "./tab-links";
 
 /*
  * My tasks, as HubSpot's task list: open tasks grouped by when they're due, in the firm's days
@@ -91,7 +91,7 @@ export function MyTasks({
           ) : null
         }
       >
-        <ViewTabs
+        <TabLinks
           label="Tasks"
           current={queue ? "open" : view}
           tabs={[

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkProperty, isEditable } from "./properties";
+import { BULK_PROPERTIES, checkProperty, isBulkEditable, isEditable } from "./properties";
 
 const ok = (value: unknown) => ({ ok: true, value });
 const no = (message: string) => ({ ok: false, message });
@@ -87,9 +87,18 @@ describe("checkProperty", () => {
   });
 
   it("a matter's status and stages move only through its pipeline, never as properties", () => {
-    for (const property of ["status", "intake_stage_id", "work_stage_id", "opened_on", "conflicts_checked_at", "conflicts_hits"]) {
+    for (const property of ["status", "intake_stage_id", "work_stage_id", "opened_on", "conflicts_checked_at", "conflicts_hit_count"]) {
       expect(isEditable("matter", property)).toBe(false);
     }
     expect(isEditable("matter", "engagement_status")).toBe(true);
+  });
+});
+
+describe("isBulkEditable", () => {
+  it("a matter's practice area is set one matter at a time, since it picks the matter's work stages", () => {
+    expect(BULK_PROPERTIES.matter).not.toContain("practice_area");
+    expect(isBulkEditable("matter", "practice_area")).toBe(false);
+    expect(isBulkEditable("client", "practice_area")).toBe(true);
+    expect(isBulkEditable("matter", "jurisdiction")).toBe(true);
   });
 });

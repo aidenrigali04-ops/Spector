@@ -1,10 +1,13 @@
 import "server-only";
-import { parseMatterQuery, type MatterQuery, type RequirableProperty } from "@spector/core";
+import { parseMatterQuery, type EngagementStatus, type MatterQuery, type RequirableProperty } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
+import type { Viewer } from "@/server/viewer";
 import type { StageKind } from "./matter-record";
 import { matterFacets, narrowMatters, type PipelineChoice } from "./matters";
+import { Where } from "./query";
 import { UUID } from "./timeline";
+import { resolveView } from "./views";
 
 /*
  * Matters as HubSpot's deals board: a column for each stage of one pipeline, with how many matters
@@ -31,6 +34,11 @@ export interface Card {
   name: string;
   clientName: string;
   leadName: string | null;
+  practiceArea: string | null;
+  jurisdiction: string | null;
+  engagementStatus: EngagementStatus;
+  /** The firm's day it entered Open. */
+  openedOn: string | null;
   /** When it entered this column's stage. */
   enteredAt: string;
   /** It has sat in this column's stage past the stage's limit. */
@@ -61,7 +69,7 @@ export interface Board {
 }
 
 const CARD_COLUMNS =
-  "id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, conflicts_stale, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id";
+  "id, number, name, status, client_name, lead_name, intake_entered_at, work_entered_at, stalled, next_task_title, next_task_due, conflicts_status, conflicts_hit_count, conflicts_stale, engagement_status, practice_area, jurisdiction, fee_terms, lead_id, originating_id, opened_on";
 
 type CardRow = {
   id: string | null;
@@ -79,6 +87,7 @@ type CardRow = {
   conflicts_hit_count: number | null;
   conflicts_stale: boolean | null;
   engagement_status: "not_sent" | "sent" | "signed" | "declined" | null;
+  opened_on: string | null;
   practice_area: string | null;
   jurisdiction: string | null;
   fee_terms: string | null;
@@ -102,6 +111,10 @@ function toCard(r: CardRow, kind: "intake" | "work"): Card {
     name: r.name ?? "",
     clientName: r.client_name ?? "",
     leadName: r.lead_name,
+    practiceArea: r.practice_area?.trim() || null,
+    jurisdiction: r.jurisdiction?.trim() || null,
+    engagementStatus: r.engagement_status ?? "not_sent",
+    openedOn: r.opened_on,
     enteredAt: (kind === "work" ? r.work_entered_at : r.intake_entered_at)!,
     // The index's stalled is for the stage a matter shows: its work stage once open. On the intake
     // board that's this column only while the matter is still in intake.
@@ -131,7 +144,7 @@ const toStage = (s: StageRow): BoardStage => ({
 async function columnCards(query: MatterQuery, stage: BoardStage, kind: "intake" | "work", offset: number) {
   return asViewer(async (q, viewer) => {
     const entered = kind === "work" ? "work_entered_at" : "intake_entered_at";
-    const where = narrowMatters(query, viewer);
+    const where = await narrowMatters(q, new Where(), query, viewer);
     where.and(`${kind === "work" ? "work_stage_id" : "intake_stage_id"} = ${where.p(stage.id)}`);
     const got = await rows<CardRow & { total_count: number }>(
       q,
@@ -149,11 +162,11 @@ async function columnCards(query: MatterQuery, stage: BoardStage, kind: "intake"
 async function countOfColumn(
   q: Queryable,
   query: MatterQuery,
-  viewer: { id: string; firm: { id: string } },
+  viewer: Viewer,
   kind: "intake" | "work",
   stageId: string,
 ): Promise<number> {
-  const where = narrowMatters(query, viewer);
+  const where = await narrowMatters(q, new Where(), query, viewer);
   where.and(`${kind === "work" ? "work_stage_id" : "intake_stage_id"} = ${where.p(stageId)}`);
   const r = await q.query<{ n: number }>(`select count(*)::int as n from public.matter_index ${where}`, where.params);
   return r.rows[0]?.n ?? 0;
@@ -185,7 +198,8 @@ export async function getBoard(query: MatterQuery): Promise<Board> {
  */
 export async function moreColumnCards(search: string, stageId: string, offset: number): Promise<{ cards: Card[]; count: number } | null> {
   if (!UUID.test(stageId)) return null;
-  const query = parseMatterQuery(new URLSearchParams(search));
+  // A saved view's address may be just the view: its filters are the view's own.
+  const { query } = await resolveView("matter", new URLSearchParams(search), parseMatterQuery);
   const found = await asViewer((q) =>
     oneRow<StageRow & { pipeline_kind: "intake" | "work" }>(
       q,

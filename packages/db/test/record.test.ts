@@ -843,14 +843,14 @@ describe("editing a property", () => {
     expect((await one<{ status: string }>("select status from public.clients where id = $1", [gone])).status).toBe("lead");
   });
 
-  it("renaming a client keeps the conflict search on the new name as evidence", async () => {
+  it("renaming a client keeps how many its search on the new name found; a rename made another way isn't searched past the walls", async () => {
     const northwind = await newClient("Northwind Traders");
     const result = await asUser(db, RACHEL, async (tx) => {
       const renamed = await edit(tx, "client", northwind, "name", "Northwind Traders", "Acme Northwind");
-      // A rename made another way is kept with its own search.
+      // A rename made another way: a search there would run past every wall, so none runs.
       await tx.query("update public.clients set name = 'Bluefin Northwind' where id = $1", [northwind]);
       const events = (
-        await tx.query<{ action: string; actor_id: string; target_id: string; details: { from: string; to: string; conflict_check: { query: string; hits: { kind: string; record_id: string; name: string }[] } } }>(
+        await tx.query<{ action: string; actor_id: string; target_id: string; details: { from: string; to: string; conflict_check: { query: string; count: number | null; reason?: string } } }>(
           "select action, actor_id, target_id, detail as details from public.audit_events where workspace_id = $1 and action = 'client.renamed' order by id",
           [firm],
         )
@@ -867,10 +867,9 @@ describe("editing a property", () => {
     const [first, second] = result.events;
     expect(first).toMatchObject({ action: "client.renamed", actor_id: RACHEL, target_id: northwind });
     expect(first!.details).toMatchObject({ from: "Northwind Traders", to: "Acme Northwind", conflict_check: { query: "Acme Northwind" } });
-    expect(first!.details.conflict_check.hits).toEqual(result.renamed.conflicts);
-    expect(second!.details).toMatchObject({ from: "Acme Northwind", to: "Bluefin Northwind", conflict_check: { query: "Bluefin Northwind" } });
-    expect(named(second!.details.conflict_check.hits)).toContain(bluefin);
-    expect(named(second!.details.conflict_check.hits)).not.toContain(northwind);
+    // The person saw the names; the line, read by everyone who reads the client, keeps how many there were.
+    expect(first!.details.conflict_check).toEqual({ query: "Acme Northwind", count: (result.renamed.conflicts ?? []).length });
+    expect(second!.details).toEqual({ from: "Acme Northwind", to: "Bluefin Northwind", conflict_check: { query: "Bluefin Northwind", count: null, reason: "not searched" } });
   });
 
   it("only listed properties can be edited", async () => {

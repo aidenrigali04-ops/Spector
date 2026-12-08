@@ -1,4 +1,5 @@
 export * from "./index-query";
+export * from "./filters";
 export * from "./search";
 export * from "./time";
 export * from "./changed";
@@ -7,3 +8,4 @@ export * from "./mentions";
 export * from "./due";
 export * from "./matter-number";
 export * from "./pipeline";
+export * from "./columns";

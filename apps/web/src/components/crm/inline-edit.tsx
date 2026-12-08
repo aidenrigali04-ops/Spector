@@ -364,7 +364,7 @@ export function ChoiceEditor({
           onKeyDown={(e) => {
             if (e.key === "Enter") e.preventDefault();
           }}
-          className="z-[var(--z-palette)] max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-48 overflow-hidden rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise"
+          className="z-[var(--z-float)] max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-48 overflow-hidden rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise"
         >
           <RadixSelect.Viewport>
             {options.map((o) => (

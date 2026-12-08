@@ -1,9 +1,19 @@
 import "server-only";
 import { unstable_rethrow } from "next/navigation";
-import { type MatterQuery, type MatterSortKey, type MatterStatus } from "@spector/core";
+import {
+  MATTER_PROPERTIES,
+  type ConflictsStatus,
+  type EngagementStatus,
+  type FeeTerms,
+  type MatterQuery,
+  type MatterSortKey,
+  type MatterStatus,
+} from "@spector/core";
+import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
-import { getViewer } from "@/server/viewer";
+import { getViewer, type Viewer } from "@/server/viewer";
+import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { LogChoices, TaskItem } from "./client-record";
 import type { Option } from "./clients";
@@ -40,10 +50,21 @@ export interface MatterRow {
   /** The firm's day it entered Open. */
   openedOn: string | null;
   lastActivityAt: string | null;
+  jurisdiction: string | null;
+  feeTerms: FeeTerms | null;
+  conflictsStatus: ConflictsStatus;
+  engagementStatus: EngagementStatus;
+  originatingId: string | null;
+  originatingName: string | null;
+  /** The soonest open task on it. */
+  nextTask: { title: string; dueAt: string | null } | null;
+  /** The firm's day it closed. */
+  closedOn: string | null;
+  createdAt: string;
 }
 
 const MATTER_COLUMNS =
-  "id, number, name, status, client_id, client_name, client_kind, practice_area, lead_id, lead_name, intake_stage, work_stage, stage_entered_at, stalled_after_days, stalled, opened_on, last_activity_at";
+  "id, number, name, status, client_id, client_name, client_kind, practice_area, lead_id, lead_name, intake_stage, work_stage, stage_entered_at, stalled_after_days, stalled, opened_on, last_activity_at, jurisdiction, fee_terms, conflicts_status, engagement_status, originating_id, originating_name, next_task_title, next_task_due, closed_on, created_at";
 
 /** The view's column behind each sort. Names sort folded, so "Álvarez" sits with the A's. */
 const SORT_COLUMN: Record<MatterSortKey, string> = {
@@ -72,6 +93,16 @@ type IndexRow = {
   stalled: boolean | null;
   opened_on: string | null;
   last_activity_at: string | null;
+  jurisdiction: string | null;
+  fee_terms: FeeTerms | null;
+  conflicts_status: ConflictsStatus | null;
+  engagement_status: EngagementStatus | null;
+  originating_id: string | null;
+  originating_name: string | null;
+  next_task_title: string | null;
+  next_task_due: string | null;
+  closed_on: string | null;
+  created_at: string | null;
 };
 
 function toMatterRow(r: IndexRow): MatterRow {
@@ -93,12 +124,23 @@ function toMatterRow(r: IndexRow): MatterRow {
     stalled: r.stalled ?? false,
     openedOn: r.opened_on,
     lastActivityAt: r.last_activity_at,
+    jurisdiction: r.jurisdiction,
+    feeTerms: r.fee_terms,
+    conflictsStatus: r.conflicts_status ?? "not_started",
+    engagementStatus: r.engagement_status ?? "not_sent",
+    originatingId: r.originating_id,
+    originatingName: r.originating_name,
+    nextTask: r.next_task_title ? { title: r.next_task_title, dueAt: r.next_task_due } : null,
+    closedOn: r.closed_on,
+    createdAt: r.created_at!,
   };
 }
 
-/** The conditions on matter_index for the reader's firm and the address's view, search and filters. */
-export function narrowMatters(query: MatterQuery, viewer: { id: string; firm: { id: string } }): Where {
-  const where = new Where();
+/**
+ * Narrows `where` over matter_index to the reader's firm and the address's view, search, quick filters,
+ * More chips and Advanced filters' groups: the table, the board, bulk work and export read the same matters.
+ */
+export async function narrowMatters(q: Queryable, where: Where, query: MatterQuery, viewer: Viewer): Promise<Where> {
   where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
   if (query.view === "mine") where.and(`lead_id = ${where.p(viewer.id)}`);
   else if (query.view === "intake") where.and("status = 'intake'");
@@ -107,28 +149,31 @@ export function narrowMatters(query: MatterQuery, viewer: { id: string; firm: { 
   if (query.lead.length) where.and(`lead_id = any(${where.p(query.lead)}::uuid[])`);
   if (query.practice.length) where.and(`practice_area = any(${where.p(query.practice)}::text[])`);
   if (query.status.length) where.and(`status::text = any(${where.p(query.status)}::text[])`);
+  const filters = await filterSql(q, viewer, "matter", query, MATTER_PROPERTIES, where);
+  if (filters) where.and(filters);
   return where;
 }
 
+/** The order a list of matters reads in: the address's sorts, then by number, then by id, so pages never overlap. */
+export const matterOrder = (query: MatterQuery) =>
+  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "number") ? [] : ["number asc"]), "id asc"].join(", ");
+
 /**
- * One page of the firm's matters for the index's view, search, filters and sort. A page past the
- * end (a hand-edited URL, or a filter that shrank the list) shows the last page instead.
+ * One page of the firm's matters for the index's view, search, filters and sort; `read` narrows it to
+ * a selection or changes how many a page holds. A page past the end (a hand-edited URL, or a filter
+ * that shrank the list) shows the last page instead.
  */
-export async function listMatters(query: MatterQuery): Promise<{ rows: MatterRow[]; total: number; page: number }> {
+export async function listMatters(query: MatterQuery, read: IndexRead = {}): Promise<{ rows: MatterRow[]; total: number; page: number }> {
   return asViewer(async (q, viewer) => {
-    // Then by number, then by id, so pages never overlap.
-    const order = [
-      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
-      ...(query.sort.some((s) => s.key === "number") ? [] : ["number asc"]),
-      "id asc",
-    ].join(", ");
+    const where = await narrowMatters(q, new Where(), query, viewer);
+    if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
     const got = await pageOf<IndexRow>(q, {
       from: "public.matter_index",
       columns: MATTER_COLUMNS,
-      where: narrowMatters(query, viewer),
-      order,
+      where,
+      order: matterOrder(query),
       page: query.page,
-      pageSize: query.pageSize,
+      pageSize: read.pageSize ?? query.pageSize,
     });
     return { rows: got.rows.map(toMatterRow), total: got.total, page: got.page };
   });

@@ -75,7 +75,7 @@ export function Shell({
     const set = (next: Partial<Toast>) =>
       setToasts((all) => all.map((t) => (t.id === toast.id ? { ...t, ...next } : t)));
     set({ undoing: true });
-    let undone = false;
+    let undone: boolean | string = false;
     try {
       undone = await undo.run();
     } catch {
@@ -84,7 +84,7 @@ export function Shell({
     // Undone, it says so and can't be undone again; if not, Undo stays to try again.
     set(
       undone
-        ? { text: undo.done, tone: "ok", undo: undefined, undoing: false }
+        ? { text: typeof undone === "string" ? undone : undo.done, tone: "ok", undo: undefined, undoing: false }
         : { text: "Couldn't undo. Try again.", tone: "danger", undoing: false },
     );
   }, []);

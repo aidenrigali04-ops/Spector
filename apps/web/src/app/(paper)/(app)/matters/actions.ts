@@ -126,22 +126,26 @@ export async function fillAndMove(input: { id: string; stageId: string; expected
   return moved;
 }
 
-/** `partial`: the person couldn't see every party (one is behind a wall), so the search doesn't cover the matter. */
-export type SearchResult = { ok: true; hits: number; partial: boolean } | { ok: false; reason: "missing" | "failed" };
+/** `partial`: the person can't see every party (one is behind a wall), so their search wasn't run or kept. */
+export type SearchResult = { ok: true; hits: number } | { ok: false; reason: "missing" | "partial" | "failed" };
 
 /** Runs the matter's conflict search: the client's name and each party's. The matter goes to In review. */
 export async function checkConflicts(id: string): Promise<SearchResult> {
   if (!z.uuid().safeParse(id).success) return { ok: false, reason: "missing" };
   const { data: answer, error } = await tryAsViewer((q) =>
-    call<{ checked: true; hits: unknown[]; partial?: true } | { checked: false }>(q, "public.check_matter_conflicts(target => $1)", [id]),
+    call<{ checked: true; hits: unknown[] } | { checked: false; reason: "missing" | "partial" }>(q, "public.check_matter_conflicts(target => $1)", [id]),
   );
   if (error) {
     console.error("[spector] Could not run a matter's conflict search", error);
     return { ok: false, reason: "failed" };
   }
-  if (!answer.checked) return { ok: false, reason: "missing" };
+  if (!answer.checked) {
+    // A party went behind a wall after the page loaded: the record reads again and says so.
+    if (answer.reason === "partial") refresh();
+    return { ok: false, reason: answer.reason === "partial" ? "partial" : "missing" };
+  }
   refresh();
-  return { ok: true, hits: answer.hits.length, partial: answer.partial === true };
+  return { ok: true, hits: answer.hits.length };
 }
 
 /** What the search's review decided: cleared, or a conflict. Saved only while it's still what the person saw. */

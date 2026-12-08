@@ -2,7 +2,7 @@
 
 import { clsx } from "clsx";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useMemo, useOptimistic, useSyncExternalStore, useTransition } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useOptimistic, useState, useSyncExternalStore, useTransition } from "react";
 
 /*
  * The frame every record index shares (Clients now; People and Matters later), modeled on
@@ -45,7 +45,11 @@ export function RecordCount({ value }: { value: number }) {
 
 /** The filter bar's row: search and quick filters on the left, anything else on the right. */
 export function IndexToolbar({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={clsx("flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 md:px-6", className)}>{children}</div>;
+  return (
+    <div data-index-toolbar className={clsx("flex shrink-0 flex-wrap items-center gap-2 px-4 py-3 md:px-6", className)}>
+      {children}
+    </div>
+  );
 }
 
 interface IndexState<Q> {
@@ -59,6 +63,61 @@ interface IndexState<Q> {
 
 /** The index's state, and the query the server rendered with: what a part shows while it hydrates. */
 const IndexStateContext = createContext<(IndexState<unknown> & { served: unknown }) | null>(null);
+
+/**
+ * What's selected, shared by the table's checkboxes and the bar that takes the filters' place:
+ * rows on this page, or every row the filters match ("all N"). Rows belong to the list they were
+ * chosen from: another page, filter or sort starts with none. All of them stays across pages and
+ * sorts, until the filters change.
+ */
+export interface IndexSelection {
+  /** The rows on this page that are selected: with `all`, every one. */
+  ids: ReadonlySet<string>;
+  all: boolean;
+  /** How many are selected: the rows chosen, or every match. */
+  count: number;
+  /** How many rows match, and the rows on this page, as the table last showed them. */
+  total: number;
+  rows: readonly string[];
+  select: (ids: Set<string>) => void;
+  selectAll: () => void;
+  clear: () => void;
+}
+
+interface Chosen {
+  /** The list the rows were chosen from (see scopeOf); "" for nothing chosen. */
+  scope: string;
+  ids: ReadonlySet<string>;
+  all: boolean;
+}
+
+const NOTHING: ReadonlySet<string> = new Set();
+const NONE: Chosen = { scope: "", ids: NOTHING, all: false };
+/** What changes how a list looks, not which rows it has. */
+const LOOKS = ["cols", "card"];
+/** What changes which rows are on a page, not which rows match. */
+const PAGING = ["page", "pageSize", "sort"];
+
+/** The query as a key, without what doesn't change the rows in question. */
+const scopeOf = (query: unknown, ignore: string[]) =>
+  JSON.stringify(Object.entries(query as Record<string, unknown>).filter(([key]) => !ignore.includes(key)));
+
+const SelectionContext = createContext<(IndexSelection & { show: (rows: readonly string[], total: number) => void }) | null>(null);
+
+/** The index's selection. */
+export function useIndexSelection(): IndexSelection {
+  const selection = useContext(SelectionContext);
+  if (!selection) throw new Error("useIndexSelection must be used inside <IndexStateProvider>");
+  return selection;
+}
+
+/** The table says which rows are on screen, and how many match, for the selection and the bar. */
+export function useShownRows(rows: readonly { id: string }[], total: number) {
+  const selection = useContext(SelectionContext);
+  const show = selection?.show;
+  const key = rows.map((r) => r.id).join();
+  useEffect(() => show?.(key ? key.split(",") : [], total), [show, key, total]);
+}
 
 const noSubscription = () => () => {};
 
@@ -78,7 +137,16 @@ export function useHydrated(): boolean {
  * Holds an index's query. Changes show at once (optimistically) and the address follows; the
  * server renders the new rows from the address, so a reload or a shared link shows the same list.
  */
-export function IndexStateProvider<Q>({ query, children }: { query: Q; children: React.ReactNode }) {
+export function IndexStateProvider<Q>({
+  query,
+  noun,
+  children,
+}: {
+  query: Q;
+  /** What the index lists, one and many: "client", "clients". */
+  noun: readonly [string, string];
+  children: React.ReactNode;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
@@ -98,7 +166,41 @@ export function IndexStateProvider<Q>({ query, children }: { query: Q; children:
   );
 
   const value = useMemo(() => ({ query: optimistic, served: query, pending, navigate }), [optimistic, query, pending, navigate]);
-  return <IndexStateContext.Provider value={value as IndexState<unknown> & { served: unknown }}>{children}</IndexStateContext.Provider>;
+
+  const [chosen, setChosen] = useState<Chosen>(NONE);
+  const [shown, setShown] = useState<{ rows: readonly string[]; total: number }>({ rows: [], total: 0 });
+  const pageScope = scopeOf(optimistic, LOOKS);
+  const allScope = scopeOf(optimistic, [...LOOKS, ...PAGING]);
+  const show = useCallback((rows: readonly string[], total: number) => setShown({ rows, total }), []);
+  const selection = useMemo(() => {
+    const live = chosen.all ? chosen.scope === allScope : chosen.scope === pageScope;
+    const ids: ReadonlySet<string> = !live ? NOTHING : chosen.all ? new Set(shown.rows) : new Set(shown.rows.filter((id) => chosen.ids.has(id)));
+    return {
+      ids,
+      all: live && chosen.all,
+      count: !live ? 0 : chosen.all ? shown.total : ids.size,
+      total: shown.total,
+      rows: shown.rows,
+      select: (next: Set<string>) => setChosen(next.size ? { scope: pageScope, ids: next, all: false } : NONE),
+      selectAll: () => setChosen({ scope: allScope, ids: NOTHING, all: true }),
+      clear: () => setChosen(NONE),
+      show,
+    };
+  }, [chosen, shown, pageScope, allScope, show]);
+
+  return (
+    <IndexStateContext.Provider value={value as IndexState<unknown> & { served: unknown }}>
+      <SelectionContext.Provider value={selection}>
+        {children}
+        {/* Always here, so a screen reader hears the selection change, including the first row chosen. */}
+        <p role="status" aria-label="Selection" className="sr-only">
+          {selection.count
+            ? `${selection.all ? "All " : ""}${selection.count.toLocaleString("en-US")} ${selection.count === 1 ? noun[0] : noun[1]} selected`
+            : ""}
+        </p>
+      </SelectionContext.Provider>
+    </IndexStateContext.Provider>
+  );
 }
 
 export function useIndexState<Q>(): IndexState<Q> {

@@ -515,7 +515,7 @@ function RequiredMenu({ label, required, onChange }: { label: string; required: 
           align="start"
           sideOffset={4}
           collisionPadding={8}
-          className="z-[var(--z-palette)] w-56 rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise outline-none"
+          className="z-[var(--z-float)] w-56 rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise outline-none"
         >
           {REQUIRABLE_PROPERTIES.map((p) => (
             <DropdownMenu.CheckboxItem

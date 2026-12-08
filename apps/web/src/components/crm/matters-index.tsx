@@ -1,15 +1,26 @@
 "use client";
 
 import {
+  CONFLICTS_STATUSES,
+  MATTER_PROPERTIES,
+  MATTER_TABLE,
   daysInStage,
   DEFAULT_MATTER_QUERY,
+  dueLabel,
   matterQueryToParams,
+  matterViewParams,
   PAGE_SIZES,
+  parseMatterQuery,
+  shownColumns,
+  type ColumnSpec,
   type MatterLayout,
   type MatterQuery,
   type MatterStatus,
-  type MatterView,
   type PageSize,
+  matterSegmentParams,
+  MATTER_VIEWS,
+  MATTER_VIEW_NAMES,
+  matterStageLabel,
 } from "@spector/core";
 import { clsx } from "clsx";
 import { Check, ChevronDown, Kanban, Settings2, Table2 } from "lucide-react";
@@ -22,7 +33,8 @@ import type { MatterRow, PipelineChoice } from "@/server/crm/matters";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, floating, menuItem, menuLabel, Monogram, Segmented, Skeleton, Tip } from "../ui";
-import { EmptyCell, TimeCell } from "./cells";
+import { DateCell, EmptyCell, TextCell, TimeCell } from "./cells";
+import { CardFields, useTableColumns } from "./edit-columns";
 import { IndexMenu } from "./clients-index";
 import { CreateMatterButton } from "./create-matter-sheet";
 import { IndexTable, IndexTableSkeleton, useRow, type IndexColumn } from "./index-table";
@@ -30,10 +42,15 @@ import { rememberList } from "./list-memory";
 import { StageEditor } from "./stage-editor";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
+import { AdvancedFilters, MoreFilters } from "./filter-builder";
 import { FilterMenu, pill, SearchBox } from "./quick-filters";
-import { IndexToolbar, useIndexState } from "./record-index";
+import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
+import { useIndexExport } from "./export-dialog";
+import { useSaveAsSegment } from "./segments";
+import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
 import { dateOnly, MATTER_STATUS } from "./record-parts";
-import { ViewTabs } from "./view-tabs";
+import { TabLinks } from "./tab-links";
+import { ViewChanges, ViewTabs, type ViewIndex } from "./view-tabs";
 
 /*
  * Matters on the shared record index, as HubSpot's deals: the views, the quick filters and the
@@ -46,52 +63,28 @@ const hrefOf = (query: MatterQuery) => {
   return params ? `/matters?${params}` : "/matters";
 };
 
-const VIEWS: { key: MatterView; label: string }[] = [
-  { key: "all", label: "All matters" },
-  { key: "mine", label: "My matters" },
-  { key: "intake", label: "Intake" },
-  { key: "stalled", label: "Stalled" },
-];
+const VIEWS = MATTER_VIEWS.map((key) => ({ key, label: MATTER_VIEW_NAMES[key] }));
 
-/** A view starts unfiltered, keeping how you like the list shown: its sort, page size and layout. */
-const viewQuery = (view: MatterView, from: MatterQuery): MatterQuery => ({
-  ...DEFAULT_MATTER_QUERY,
-  lead: [],
-  practice: [],
-  status: [],
-  view,
-  sort: from.sort.map((s) => ({ ...s })),
-  pageSize: from.pageSize,
-  layout: from.layout,
-  pipeline: from.pipeline,
-});
+/** How Matters opens and keeps its views. Table or Board, and the board's pipeline, stay as each person left them. */
+const MATTER_INDEX: ViewIndex<MatterQuery> = {
+  builtIns: VIEWS,
+  path: "/matters",
+  defaults: DEFAULT_MATTER_QUERY,
+  parse: parseMatterQuery,
+  toParams: matterQueryToParams,
+  viewParams: matterViewParams,
+};
 
-const CLEARED = { q: "", lead: [], practice: [], status: [] } satisfies Partial<MatterQuery>;
+const CLEARED = { q: "", lead: [], practice: [], status: [], more: [], adv: [] } satisfies Partial<MatterQuery>;
 
-const isFiltered = (q: MatterQuery) => Boolean(q.q || q.lead.length || q.practice.length || q.status.length);
+const isFiltered = (q: MatterQuery) => Boolean(q.q || q.lead.length || q.practice.length || q.status.length || q.more.length || q.adv.length);
 
 const STATUS_OPTIONS = (["intake", "open", "closed"] as const).map((value) => ({ value, label: MATTER_STATUS[value] }));
 
 const SEARCH = { label: "Search matters", placeholder: "Name, number or client" };
 
 export function MatterViewTabs({ stalled }: { stalled: number }) {
-  const { query, navigate } = useIndexState<MatterQuery>();
-  return (
-    <ViewTabs
-      label="Views"
-      current={query.view}
-      tabs={VIEWS.map((v) => ({
-        key: v.key,
-        label: v.label,
-        href: hrefOf(viewQuery(v.key, query)),
-        count: v.key === "stalled" ? stalled : undefined,
-      }))}
-      onSelect={(key) => {
-        const next = viewQuery(key as MatterView, query);
-        navigate(next, matterQueryToParams(next), "push");
-      }}
-    />
-  );
+  return <ViewTabs index={MATTER_INDEX} counts={{ stalled }} />;
 }
 
 /** Where the index is narrow (beside the preview), only the icons show, as HubSpot's switch has; the names stay for screen readers. */
@@ -122,19 +115,38 @@ export function MatterToolbar({
   pipelines,
   canEditStages = false,
   timeZone,
+  segments,
 }: {
   leads: Option[];
   practices: string[];
   pipelines: PipelineChoice[];
+  /** The firm's matter segments, for the Segment filter and Add to segment. */
+  segments: SegmentOption[];
   /** An owner or admin: Edit stages sits beside the pipeline it edits. */
   canEditStages?: boolean;
   timeZone: string;
 }) {
   const { query, navigate } = useIndexState<MatterQuery>();
+  const selection = useIndexSelection();
+  const choices = { members: leads, practices, segments };
+  const keep = useSaveAsSegment("matter", matterSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
   const update = (patch: Partial<MatterQuery>) => {
     const next: MatterQuery = { ...query, ...patch, page: 1 };
     navigate(next, matterQueryToParams(next));
   };
+  if (selection.count) {
+    return (
+      <BulkBar
+        object="matter"
+        noun={["matter", "matters"]}
+        params={matterQueryToParams(query).toString()}
+        choices={{ attorneys: leads, practices }}
+        assign={{ property: "lead_id", label: "Assign lead" }}
+        segments={segments}
+        inSegment={fixedSegmentIn(query.more, segments)}
+      />
+    );
+  }
   /** The board's pipeline and the layout are where you are, not a filter: Back returns from them. */
   const go = (patch: Partial<MatterQuery>) => {
     const next: MatterQuery = { ...query, ...patch, page: 1 };
@@ -143,6 +155,7 @@ export function MatterToolbar({
   return (
     <IndexToolbar>
       {query.layout === "board" ? <PipelineMenu pipelines={pipelines} current={query.pipeline} onPick={(pipeline) => go({ pipeline })} /> : null}
+      {query.layout === "board" ? <CardFields card={query.card} onChange={(card) => navigate({ ...query, card }, matterQueryToParams({ ...query, card }))} /> : null}
       {query.layout === "board" && canEditStages ? <EditStages pipelines={pipelines} current={query.pipeline} timeZone={timeZone} /> : null}
       {/* Where the index is narrow (a phone, or beside the preview) the filters take a row of their own, under the pipeline and the layout. */}
       <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
@@ -156,11 +169,14 @@ export function MatterToolbar({
           emptyText="No practice areas yet"
         />
         <FilterMenu label="Status" options={STATUS_OPTIONS} selected={query.status} onChange={(status) => update({ status: status as MatterStatus[] })} />
+        <MoreFilters properties={MATTER_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={MATTER_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
           </Button>
         ) : null}
+        <ViewChanges index={MATTER_INDEX} />
       </div>
       <Segmented aria-label="Layout" value={query.layout} options={LAYOUTS} onValueChange={(layout) => go({ layout })} className="ml-auto" />
     </IndexToolbar>
@@ -229,25 +245,33 @@ function PipelineMenu({ pipelines, current, onPick }: { pipelines: PipelineChoic
   );
 }
 
-const NUMBER = { key: "number", header: "Number", width: 104, sort: { key: "number", first: "asc" } } as const;
-const NAME = { header: "Matter", width: 280, sort: { key: "name", first: "asc" } } as const;
+const NUMBER_SORT = { key: "number", first: "asc" } as const;
+const NAME_SORT = { key: "name", first: "asc" } as const;
+const CONFLICTS_LABEL = Object.fromEntries(CONFLICTS_STATUSES.map((c) => [c.value, c.label]));
 
-const SHAPES = [
-  { key: "client", header: "Client", width: 232 },
-  { key: "stage", header: "Stage", width: 200 },
-  { key: "lead", header: "Lead attorney", width: 176 },
-  { key: "practice", header: "Practice area", width: 168 },
-  { key: "opened", header: "Opened", width: 128 },
-  { key: "last_activity", header: "Last activity", width: 144 },
-] as const;
+/** A day the firm keeps ("2026-03-15"), as the table shows it; a dash for none. */
+function DayCell({ day }: { day: string | null }) {
+  return day ? (
+    <time dateTime={day} className="tabular-nums">
+      {dateOnly(day)}
+    </time>
+  ) : (
+    <EmptyCell />
+  );
+}
 
-const shape = (key: (typeof SHAPES)[number]["key"]) => SHAPES.find((s) => s.key === key)!;
-
-/** The stage a matter shows: where it is in intake, its work stage once open, or the end it reached. */
-export function stageLabel(row: Pick<MatterRow, "status" | "intakeStage" | "workStage">): string {
-  if (row.status === "intake") return `In intake · ${row.intakeStage}`;
-  if (row.status === "open") return row.workStage ?? row.intakeStage;
-  return row.intakeStage;
+/** Its soonest open task, and when it's due: in the firm's warning color once overdue. */
+function NextTaskCell({ task, now, timeZone }: { task: MatterRow["nextTask"]; now: Date; timeZone: string }) {
+  if (!task) return <EmptyCell>No open tasks</EmptyCell>;
+  const due = task.dueAt ? dueLabel(new Date(task.dueAt), now, timeZone) : null;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate" title={task.title}>
+        {task.title}
+      </span>{" "}
+      {due ? <span className={clsx("ml-auto shrink-0 text-xs tabular-nums", due.overdue ? "font-medium text-warn" : "text-muted")}>{due.text}</span> : null}
+    </span>
+  );
 }
 
 /** Its stage, and once it has sat there past the stage's limit, for how many days. */
@@ -256,7 +280,7 @@ function StageCell({ row, now, timeZone }: { row: MatterRow; now: Date; timeZone
   const days = daysInStage(row.stageEnteredAt, now, timeZone);
   return (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span className="truncate">{stageLabel(row)}</span>
+      <span className="truncate">{matterStageLabel(row)}</span>
       {row.stalled ? (
         <Tip label={`In ${stage} for ${days} days. Matters stall in ${stage} after ${row.stalledAfterDays} ${row.stalledAfterDays === 1 ? "day" : "days"}.`} side="top">
           <span className="shrink-0 cursor-default text-xs font-medium text-warn tabular-nums">
@@ -311,53 +335,51 @@ export function MattersTable({
   const { query, navigate, pending } = useIndexState<MatterQuery>();
   const { preview, openRecord } = useShell();
 
-  // Selection belongs to the rows on screen: another page or filter starts with none.
-  const rowsKey = rows.map((r) => r.id).join();
-  const [selection, setSelection] = useState({ key: rowsKey, ids: new Set<string>() });
-  const selected = selection.key === rowsKey ? selection.ids : new Set<string>();
-  const setSelected = (ids: Set<string>) => setSelection({ key: rowsKey, ids });
+  const selection = useIndexSelection();
+  useShownRows(rows, total);
+  useIndexExport({ object: "matter", noun: ["matter", "matters"], params: matterQueryToParams(query).toString(), total });
 
-  const lead = useMemo<IndexColumn<MatterRow>>(() => ({ ...NUMBER, render: (r) => <span className="tabular-nums">{r.number}</span> }), []);
-
-  const columns = useMemo<IndexColumn<MatterRow>[]>(() => {
+  const cells = useMemo<Record<string, Pick<IndexColumn<MatterRow>, "render" | "sort">>>(() => {
     const at = new Date(now);
-    return [
-      { ...shape("client"), sort: { key: "client", first: "asc" }, render: (r) => <ClientCell row={r} /> },
-      { ...shape("stage"), render: (r) => <StageCell row={r} now={at} timeZone={timeZone} /> },
-      {
-        ...shape("lead"),
-        // Saved, the row keeps its place until the list is read again.
-        render: (r) => (
-          <EditableCell
-            object="matter"
-            id={r.id}
-            rowName={r.name}
-            def={propertyDef("matter", "lead_id")}
-            value={r.leadId}
-            choices={{ ...choices, names: r.leadId ? { [r.leadId]: r.leadName } : undefined }}
-            timeZone={timeZone}
-          />
-        ),
-      },
-      { ...shape("practice"), render: (r) => (r.practiceArea ? <span title={r.practiceArea}>{r.practiceArea}</span> : <EmptyCell />) },
-      {
-        ...shape("opened"),
-        sort: { key: "opened", first: "desc" },
-        render: (r) =>
-          r.openedOn ? (
-            <time dateTime={r.openedOn} className="tabular-nums">
-              {dateOnly(r.openedOn)}
-            </time>
-          ) : (
-            <EmptyCell />
-          ),
-      },
-      {
-        ...shape("last_activity"),
+    // Saved, the row keeps its place until the list is read again.
+    const editable = (r: MatterRow, key: string, value: string | null) => (
+      <EditableCell
+        object="matter"
+        id={r.id}
+        rowName={r.name}
+        def={propertyDef("matter", key)}
+        value={value}
+        choices={{
+          ...choices,
+          names: {
+            ...(r.leadId ? { [r.leadId]: r.leadName } : {}),
+            ...(r.originatingId ? { [r.originatingId]: r.originatingName } : {}),
+          },
+        }}
+        timeZone={timeZone}
+      />
+    );
+    return {
+      client: { sort: { key: "client", first: "asc" }, render: (r) => <ClientCell row={r} /> },
+      stage: { render: (r) => <StageCell row={r} now={at} timeZone={timeZone} /> },
+      status: { render: (r) => MATTER_STATUS[r.status] },
+      lead: { render: (r) => editable(r, "lead_id", r.leadId) },
+      originating: { render: (r) => editable(r, "originating_id", r.originatingId) },
+      practice: { render: (r) => <TextCell value={r.practiceArea} /> },
+      jurisdiction: { render: (r) => editable(r, "jurisdiction", r.jurisdiction) },
+      fee_terms: { render: (r) => editable(r, "fee_terms", r.feeTerms) },
+      // Set from the matter's Conflicts card, by its search and review.
+      conflicts: { render: (r) => CONFLICTS_LABEL[r.conflictsStatus] },
+      engagement: { render: (r) => editable(r, "engagement_status", r.engagementStatus) },
+      next_task: { render: (r) => <NextTaskCell task={r.nextTask} now={at} timeZone={timeZone} /> },
+      opened: { sort: { key: "opened", first: "desc" }, render: (r) => <DayCell day={r.openedOn} /> },
+      closed: { render: (r) => <DayCell day={r.closedOn} /> },
+      last_activity: {
         sort: { key: "last_activity", first: "desc" },
         render: (r) => <TimeCell at={r.lastActivityAt} now={at} timeZone={timeZone} empty="No activity" />,
       },
-    ];
+      created: { render: (r) => <DateCell at={r.createdAt} timeZone={timeZone} /> },
+    };
   }, [now, timeZone, choices]);
 
   // The record's "Matters" link comes back to this list as it is now.
@@ -371,14 +393,18 @@ export function MattersTable({
     navigate(next, matterQueryToParams(next), history);
   };
 
+  const { columns, widthOf, resize, editor } = useTableColumns<MatterRow>({ table: MATTER_TABLE, cols: query.cols, cells, onChange: (cols) => go({ cols }) });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTable
         label="Matters"
         rows={rows}
-        lead={lead}
+        lead={{ key: "number", header: "Number", width: widthOf("number"), sort: NUMBER_SORT, render: (r) => <span className="tabular-nums">{r.number}</span> }}
         name={{
-          ...NAME,
+          header: "Matter",
+          width: widthOf("name"),
+          sort: NAME_SORT,
           text: (r) => r.name,
           href: (r) => `/matters/${r.id}`,
           render: (r) => (
@@ -388,10 +414,12 @@ export function MattersTable({
           ),
         }}
         columns={columns}
+        onResize={resize}
+        end={editor}
         sort={query.sort}
         onSort={(sort) => go({ sort: sort as MatterQuery["sort"], page: 1 })}
-        selected={selected}
-        onSelectedChange={setSelected}
+        selected={selection.ids}
+        onSelectedChange={selection.select}
         openId={openId}
         onPreview={previewRow}
         pending={pending}
@@ -403,8 +431,6 @@ export function MattersTable({
         pageSize={pageSize}
         sizes={PAGE_SIZES}
         chosenSize={query.pageSize}
-        selected={selected.size}
-        onClearSelection={() => setSelected(new Set())}
         hrefFor={(p) => hrefOf({ ...query, page: p })}
         onPage={(p) => go({ page: p }, "push")}
         onPageSize={(size) => go({ pageSize: size, page: 1 })}
@@ -450,7 +476,7 @@ export function MatterActions() {
 export function MattersIndexFallback() {
   return (
     <>
-      <ViewTabs
+      <TabLinks
         label="Views"
         current=""
         tabs={VIEWS.map((v) => ({ key: v.key, label: v.label, href: v.key === "all" ? "/matters" : `/matters?view=${v.key}` }))}
@@ -470,10 +496,16 @@ export function MattersIndexFallback() {
   );
 }
 
-export function MatterResultsSkeleton() {
+/** The rows' shape while they load: the columns the address asks for, at their widths. */
+export function MatterResultsSkeleton({ cols = null }: { cols?: ColumnSpec[] | null }) {
+  const [number, name, ...rest] = shownColumns(MATTER_TABLE, cols);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <IndexTableSkeleton lead={NUMBER} name={NAME} columns={[...SHAPES]} />
+      <IndexTableSkeleton
+        lead={{ header: number!.label, width: number!.width }}
+        name={{ header: name!.label, width: name!.width }}
+        columns={rest.map((c) => ({ key: c.key, header: c.label, width: c.width, align: c.align }))}
+      />
       <div className="h-11 shrink-0 border-t border-line" />
     </div>
   );

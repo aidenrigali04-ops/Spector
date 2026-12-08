@@ -1,9 +1,10 @@
 import "server-only";
-import { type ClientStatus, type PersonQuery, type PersonSortKey } from "@spector/core";
+import { PERSON_PROPERTIES, type ClientStatus, type PersonQuery, type PersonSortKey } from "@spector/core";
 import { cache } from "react";
 import type { Queryable } from "@spector/db";
 import { asViewer, row } from "@/server/sql";
-import { getViewer } from "@/server/viewer";
+import { getViewer, type Viewer } from "@/server/viewer";
+import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { ContactRole, LogChoices, TaskItem } from "./client-record";
 import type { PartyRole } from "./conflicts";
@@ -90,25 +91,41 @@ function toPersonRow(r: IndexRow): PersonRow {
  * One page of People for the view, search, roles and sort. A page past the end (a hand-edited
  * URL, or a filter that shrank the list) shows the last page instead.
  */
-export async function listPeople(query: PersonQuery): Promise<{ rows: PersonRow[]; total: number; page: number }> {
+/**
+ * Narrows `where` over person_index to the reader's firm and the address's view, search, roles, More
+ * chips and Advanced filters' groups: the table, bulk work and export read the same people.
+ */
+export async function narrowPeople(q: Queryable, where: Where, query: PersonQuery, viewer: Viewer): Promise<Where> {
+  where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
+  if (query.view === "contacts") where.and("record = 'person' and client_id is not null");
+  else if (query.view === "individuals") where.and("record = 'client'");
+  else if (query.view === "parties") where.and("party_roles <> '{}'");
+  where.search(query.q, { matterNumbers: false });
+  if (query.role.length) {
+    const roles = where.p(query.role);
+    where.and(`contact_roles::text[] && ${roles}::text[] or party_roles::text[] && ${roles}::text[]`);
+  }
+  const filters = await filterSql(q, viewer, "person", query, PERSON_PROPERTIES, where);
+  if (filters) where.and(filters);
+  return where;
+}
+
+/** The order a list of people reads in: the address's sorts, then by name, then by id, so pages never overlap. */
+export const personOrder = (query: PersonQuery) =>
+  [...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)), ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]), "id asc"].join(", ");
+
+export async function listPeople(query: PersonQuery, read: IndexRead = {}): Promise<{ rows: PersonRow[]; total: number; page: number }> {
   return asViewer(async (q, viewer) => {
-    const where = new Where();
-    where.and(`workspace_id = ${where.p(viewer.firm.id)}`);
-    if (query.view === "contacts") where.and("record = 'person' and client_id is not null");
-    else if (query.view === "individuals") where.and("record = 'client'");
-    else if (query.view === "parties") where.and("party_roles <> '{}'");
-    where.search(query.q, { matterNumbers: false });
-    if (query.role.length) {
-      const roles = where.p(query.role);
-      where.and(`contact_roles::text[] && ${roles}::text[] or party_roles::text[] && ${roles}::text[]`);
-    }
-    // Then by name, then by id, so pages never overlap.
-    const order = [
-      ...query.sort.map((s) => orderBy(SORT_COLUMN[s.key], s.dir)),
-      ...(query.sort.some((s) => s.key === "name") ? [] : ["sort_name asc"]),
-      "id asc",
-    ].join(", ");
-    const got = await pageOf<IndexRow>(q, { from: "public.person_index", columns: PERSON_COLUMNS, where, order, page: query.page, pageSize: query.pageSize });
+    const where = await narrowPeople(q, new Where(), query, viewer);
+    if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
+    const got = await pageOf<IndexRow>(q, {
+      from: "public.person_index",
+      columns: PERSON_COLUMNS,
+      where,
+      order: personOrder(query),
+      page: query.page,
+      pageSize: read.pageSize ?? query.pageSize,
+    });
     return { rows: got.rows.map(toPersonRow), total: got.total, page: got.page };
   });
 }
