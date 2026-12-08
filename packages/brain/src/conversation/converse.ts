@@ -21,6 +21,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
+import { answerTreatmentQuestion, treatmentQuestion } from "./treatment-question";
 
 export interface TurnInput {
   text: string;
@@ -182,6 +183,9 @@ async function newFacts(text: string, ctx: ConversationContext, model: Structure
  * One conversation turn, as the events the browser receives.
  *
  * - `/cite-check` → `start_check` (no model call). `/remember` → `final` only (Task C6 stores the memory).
+ * - A question whether a named or cited case is still good law, overruled or reversed (`treatmentQuestion`) →
+ *   `routed` (a case-law question), the answer built in code from the treatment check, one `source` per later
+ *   authority as Verify finishes it, `final`. No router or composer call.
  * - Otherwise `routed`, then:
  *   - something missing → `clarify` with the fixed copy, `final`;
  *   - a cite-check request → `start_check`;
@@ -207,6 +211,20 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
     if (slash === "remember") {
+      yield { type: "final", messageId };
+      return;
+    }
+
+    // "Is Bowers v. Hardwick still good law?": the treatment lookup answers, in code, with no router call.
+    const asked = treatmentQuestion(text);
+    if (asked) {
+      yield { type: "routed", intent: "case_law_question" };
+      const check = { ...deps.check, stopped: () => signal.aborted || (deps.check.stopped?.() ?? false) };
+      const answer = normalizeAnswer(await answerTreatmentQuestion(asked, text, check));
+      if (signal.aborted) return;
+      yield { type: "answer", messageId, answer };
+      yield* streamChecks(answer, ctx, deps.check, signal);
+      if (signal.aborted) return;
       yield { type: "final", messageId };
       return;
     }
