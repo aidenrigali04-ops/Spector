@@ -1,18 +1,20 @@
 "use client";
 
 import { clsx } from "clsx";
-import { CornerDownLeft, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CornerDownLeft, FileText, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
-import { useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { MODULES } from "@/lib/modules";
+import type { PaletteDoc } from "@/server/docs/record-queries";
 import { ProductLogo } from "@/components/brand/logos";
 import { Kbd } from "../ui";
+import { useViewerOrNull } from "../viewer";
 import { useShell } from "./shell-context";
 
 interface Command {
   id: string;
-  group: "Actions" | "Chats" | "Clients" | "Matters" | "Go to";
+  group: "Actions" | "Chats" | "Clients" | "Matters" | "Documents" | "Go to";
   label: string;
   detail?: string;
   /** A product logo for places, an icon for everything else. */
@@ -39,7 +41,11 @@ export function CommandPalette({
         >
           <Dialog.Title className="sr-only">Search Spector</Dialog.Title>
           {/* Mounted only while open, so every visit starts with an empty box. */}
-          {open ? <PaletteBody close={() => onOpenChange(false)} /> : null}
+          {open ? (
+            <Suspense fallback={null}>
+              <PaletteBody close={() => onOpenChange(false)} />
+            </Suspense>
+          ) : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -88,15 +94,54 @@ function PaletteBody({ close }: { close: () => void }) {
     [router, startChat],
   );
 
+  // Documents are found by the server, by title and by their text: at most five, after a short pause. Only for a
+  // signed-in member: a visitor has no documents, and the search would be sent to sign in.
+  const [found, setFound] = useState<{ q: string; docs: PaletteDoc[] } | null>(null);
+  const signedIn = useViewerOrNull() !== null;
+  const term = query.trim();
+  useEffect(() => {
+    if (!term || !signedIn) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch("/api/docs/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: term }),
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? (res.json() as Promise<{ docs: PaletteDoc[] }>) : null))
+        .then((body) => body && setFound({ q: term, docs: body.docs }))
+        .catch(() => {});
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [term, signedIn]);
+
   const results = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length)
       return commands.filter((c) => c.group !== "Clients" && c.group !== "Matters");
-    return commands.filter((c) => {
+    const matches = commands.filter((c) => {
       const hay = `${c.label} ${c.detail ?? ""} ${c.group}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-  }, [commands, query]);
+    if (!found || found.q !== term) return matches;
+    const docs = found.docs.map<Command>((d) => ({
+      id: `doc-${d.id}`,
+      group: "Documents",
+      label: d.title,
+      detail: d.filing,
+      art: <FileText />,
+      run: () => router.push(`/docs/${d.id}`),
+    }));
+    // Documents sit before the places to go to.
+    const at = matches.findIndex((c) => c.group === "Go to");
+    return at < 0
+      ? [...matches, ...docs]
+      : [...matches.slice(0, at), ...docs, ...matches.slice(at)];
+  }, [commands, found, query, router, term]);
 
   const index = Math.min(active, Math.max(0, results.length - 1));
 

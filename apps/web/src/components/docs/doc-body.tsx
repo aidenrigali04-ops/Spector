@@ -1,0 +1,165 @@
+"use client";
+
+import type { DocJSON } from "@spector/core/docs";
+import Highlight from "@tiptap/extension-highlight";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import TextAlign from "@tiptap/extension-text-align";
+import { Color, FontFamily, FontSize, TextStyle } from "@tiptap/extension-text-style";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { EditorState } from "@tiptap/pm/state";
+import { EditorContent, useEditor, type Editor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import { clsx } from "clsx";
+import { memo, useEffect, useRef, useState } from "react";
+import { runCommand, type DocUi } from "./commands";
+import { Indent, setIndentTextWidth } from "./extensions/indent";
+import { LineSpacingExtension } from "./extensions/line-spacing";
+import { NamedStyle } from "./extensions/named-style";
+import { isPainting, PaintFormat } from "./extensions/paint-format";
+import { DocShortcuts } from "./extensions/shortcuts";
+import { detectPlatform } from "./platform";
+
+/*
+ * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline, links,
+ * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
+ * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
+ * line spacing, Title and Subtitle) and paint format. Keys come from the one shortcut table. This is
+ * the only module that makes an editor, and the editor loads it on its route alone (see
+ * doc-editor.tsx), so no other page carries Tiptap.
+ */
+
+const BLOCKS = ["paragraph", "heading"];
+
+const EXTENSIONS = [
+  StarterKit.configure({
+    heading: { levels: [1, 2, 3] },
+    // A click in the text puts the caret there, as in Google Docs; links open from their own menu (Slice 2).
+    link: { openOnClick: false, autolink: true, defaultProtocol: "https" },
+  }),
+  TextStyle,
+  FontFamily,
+  FontSize,
+  Color,
+  Highlight.configure({ multicolor: true }),
+  TextAlign.configure({ types: BLOCKS, alignments: ["left", "center", "right", "justify"] }),
+  TaskList,
+  TaskItem.configure({
+    nested: true,
+    // Tiptap's own view of an item leaves its data-type off; the page's checklist styles find items by it.
+    HTMLAttributes: { "data-type": "taskItem" },
+    // Each box is named by its item, so a screen reader says what's being checked.
+    a11y: { checkboxLabel: (node) => node.textContent || "Empty checklist item" },
+  }),
+  Subscript,
+  Superscript,
+  LineSpacingExtension.configure({ types: BLOCKS }),
+  NamedStyle,
+  PaintFormat,
+];
+
+/**
+ * The page's type: serif at 12pt (16px), as a legal document is set, with Google Docs' sizes for its
+ * styles (Title 26, Subtitle 15, Heading 1 to 3 at 20, 16 and 14), lists indented from the margin,
+ * and checklists with their boxes.
+ */
+const TEXT = clsx(
+  "min-h-[16rem] font-serif text-doc leading-[1.5] text-ink outline-none @min-[880px]/doc:min-h-[var(--page-text-h,864px)] focus-visible:outline-none",
+  "data-[painting=true]:cursor-copy",
+  "[&>*:first-child]:mt-0 [&_p]:mb-3",
+  "[&_p[data-named-style=title]]:mb-2 [&_p[data-named-style=title]]:text-[26pt] [&_p[data-named-style=title]]:leading-[1.15]",
+  "[&_p[data-named-style=subtitle]]:mb-4 [&_p[data-named-style=subtitle]]:text-[15pt] [&_p[data-named-style=subtitle]]:leading-snug [&_p[data-named-style=subtitle]]:text-muted",
+  "[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:text-[20pt] [&_h1]:leading-tight [&_h1]:font-semibold",
+  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:leading-snug [&_h2]:font-semibold",
+  "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-[14pt] [&_h3]:leading-snug [&_h3]:font-semibold",
+  "[&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
+  "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0",
+  "[&_li[data-type=taskItem]]:flex [&_li[data-type=taskItem]]:items-start [&_li[data-type=taskItem]]:gap-1 [&_li[data-type=taskItem]]:pl-0",
+  "[&_li[data-type=taskItem]>div]:min-w-0 [&_li[data-type=taskItem]>div]:flex-1",
+  // The box is the app's 16px checkbox, drawn on the item's label; the real checkbox lies over it,
+  // see-through and 24px square, so it's an easy target (WCAG 2.5.8) and shows its focus ring.
+  "[&_li[data-type=taskItem]>label]:relative [&_li[data-type=taskItem]>label]:flex [&_li[data-type=taskItem]>label]:size-6 [&_li[data-type=taskItem]>label]:shrink-0 [&_li[data-type=taskItem]>label]:items-center [&_li[data-type=taskItem]>label]:justify-center",
+  "[&_li[data-type=taskItem]>label]:before:size-4 [&_li[data-type=taskItem]>label]:before:rounded-xs [&_li[data-type=taskItem]>label]:before:border [&_li[data-type=taskItem]>label]:before:border-line-strong [&_li[data-type=taskItem]>label]:before:bg-paper",
+  "[&_li[data-type=taskItem]>label]:has-checked:before:border-cta [&_li[data-type=taskItem]>label]:has-checked:before:bg-cta",
+  "[&_li[data-type=taskItem]>label]:after:pointer-events-none [&_li[data-type=taskItem]>label]:after:absolute [&_li[data-type=taskItem]>label]:after:top-[6px] [&_li[data-type=taskItem]>label]:after:left-[9.5px] [&_li[data-type=taskItem]>label]:after:h-[9px] [&_li[data-type=taskItem]>label]:after:w-[5px] [&_li[data-type=taskItem]>label]:after:rotate-45 [&_li[data-type=taskItem]>label]:after:border-r-2 [&_li[data-type=taskItem]>label]:after:border-b-2 [&_li[data-type=taskItem]>label]:after:border-white [&_li[data-type=taskItem]>label]:after:opacity-0 [&_li[data-type=taskItem]>label]:has-checked:after:opacity-100",
+  "[&_li[data-type=taskItem]_input]:absolute [&_li[data-type=taskItem]_input]:inset-0 [&_li[data-type=taskItem]_input]:m-0 [&_li[data-type=taskItem]_input]:size-6 [&_li[data-type=taskItem]_input]:cursor-pointer [&_li[data-type=taskItem]_input]:appearance-none [&_li[data-type=taskItem]_input]:rounded-sm [&_li[data-type=taskItem]_input]:bg-transparent [&_li[data-type=taskItem]_input]:focus-visible:outline-2 [&_li[data-type=taskItem]_input]:focus-visible:outline-cta",
+  "[&_li[data-checked=true]>div]:text-muted [&_li[data-checked=true]>div]:line-through",
+  "[&_blockquote]:mb-3 [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-4 [&_blockquote]:text-ink-2",
+  "[&_code]:rounded-xs [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.875em]",
+  "[&_pre]:mb-3 [&_pre]:rounded-md [&_pre]:bg-surface [&_pre]:p-3 [&_pre]:text-sm [&_pre_code]:bg-transparent [&_pre_code]:p-0",
+  "[&_a]:text-cta-ink [&_a]:underline [&_hr]:my-6 [&_hr]:border-line-strong",
+);
+
+export interface DocBodyProps {
+  /** What the editor starts from. It's read each time the editor is made: again after the page was hidden for Back. */
+  content: () => DocJSON;
+  editable: boolean;
+  /** The editor, once there is one (and null once it's gone), so the page can focus it or replace its text. */
+  onReady: (editor: Editor | null) => void;
+  /** The text changed: the document as it is now. */
+  onChange: (doc: ProseMirrorNode) => void;
+  /** What the editor's keys may open around it (the link box). Read once: the page keeps it the same. */
+  ui: DocUi;
+  /** How wide the text is, in inches (the page setup's): indents keep half an inch of line within it. */
+  textWidth: number;
+}
+
+function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBodyProps) {
+  const editableNow = useRef(editable);
+  const [extensions] = useState(() => [
+    ...EXTENSIONS,
+    Indent.configure({ types: BLOCKS }),
+    DocShortcuts.configure({
+      platform: detectPlatform(),
+      run: (id, editor) => runCommand(id, editor, ui),
+    }),
+  ]);
+  const [editorProps] = useState(() => ({
+    attributes: (state: EditorState) => ({
+      "aria-label": "Document text",
+      "aria-multiline": "true",
+      "aria-readonly": String(!editableNow.current),
+      // Read-only text still takes the keyboard, to select and copy it and to scroll the page.
+      tabindex: "0",
+      class: TEXT,
+      "data-painting": String(isPainting(state)),
+    }),
+  }));
+
+  // Null for a moment while the page is hidden for Back: Tiptap destroys the editor and makes it again.
+  const editor: Editor | null = useEditor({
+    extensions,
+    // A getter, so an editor made again (Tiptap destroys it while the page is hidden for Back)
+    // starts from the latest text rather than the text the page first opened with.
+    get content() {
+      return content();
+    },
+    editable,
+    autofocus: editable ? "start" : false,
+    // The editor loads in the browser only, so it can render at once.
+    immediatelyRender: true,
+    shouldRerenderOnTransaction: false,
+    editorProps,
+    onUpdate: ({ editor }) => onChange(editor.state.doc),
+  });
+
+  useEffect(() => {
+    onReady(editor);
+    return () => onReady(null);
+  }, [editor, onReady]);
+
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) setIndentTextWidth(editor, textWidth);
+  }, [editor, textWidth]);
+
+  useEffect(() => {
+    editableNow.current = editable;
+    if (editor && !editor.isDestroyed && editor.isEditable !== editable)
+      editor.setEditable(editable, false);
+  }, [editor, editable]);
+
+  return <EditorContent editor={editor} data-doc-text="" />;
+}
+
+export default memo(DocBody);

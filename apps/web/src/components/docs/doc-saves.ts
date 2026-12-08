@@ -1,0 +1,414 @@
+import { hideSaveAlert, showSaveAlert } from "./save-alerts";
+
+/*
+ * Every document's unsaved text, kept for the tab rather than for the editor on screen. Next keeps a
+ * page hidden for Back and later drops it, and a hidden page runs nothing; so what isn't saved, the
+ * saving and the guard against closing the tab live here, one entry per document, whatever page is
+ * on screen:
+ *
+ * - Saves go one at a time, each naming the revision the last one made, after a pause in typing (at
+ *   most 5 seconds into a burst), and when the editor goes: another page of the app, another tab,
+ *   closing.
+ * - A save that fails keeps its text and tries again by itself (sooner at first, then every 15
+ *   seconds), when the connection comes back, on the next change and on Retry. A refusal that sending
+ *   the same text again would get again (signed out, no such document for this person, too large)
+ *   doesn't try again by itself: only the next change, the connection coming back, or Retry do.
+ * - While anything isn't saved, the browser asks before the tab closes or reloads.
+ * - If a document's save fails while its editor isn't on screen, a notice says so wherever the person
+ *   is, with Open, which goes back to the document and its unsaved text.
+ * - A save refused because someone saved since ("stale") or because the document went to the trash
+ *   ("removed") stops saving and keeps the text for the person to copy, or to save after Restore.
+ * - A save whose answer was lost may have landed: its attempt is remembered, and when the next save
+ *   is refused for a newer revision made by that very attempt, the editor carries on from it.
+ */
+
+/** Where a document's text stands. */
+export type SaveStatus = "saved" | "saving" | "unsaved" | "error" | "stale" | "removed";
+
+/** The document as the editor has it: ProseMirror's node, read as JSON only when it's sent. */
+export interface Snapshot {
+  toJSON(): unknown;
+}
+
+/** Who saved the newer revision a save was refused for, and when. */
+export interface Newer {
+  by: string | null;
+  at: string | null;
+}
+
+type Answer =
+  | { saved: true }
+  | { stale: Newer }
+  | { removed: true }
+  /** Worth trying again (the connection, the server), or not until the text changes. */
+  | { failed: "retry" | "final"; tooLarge?: true };
+
+const DELAY_MS = 800;
+const MAX_WAIT_MS = 5000;
+/** How long a failed save waits before trying again, by how many have failed in a row. */
+const RETRY_MS = [1000, 2000, 4000, 8000, 15_000];
+/** A browser lets a request outlive its page only when it's small. */
+const KEEPALIVE_MAX = 60_000;
+/** The save route's refusals that the same text, sent again, would get again. */
+const REFUSED = new Set([400, 401, 403, 404, 413]);
+
+export class DocSaves {
+  readonly id: string;
+  /** For the notice: the title as the editor last showed it. */
+  title: string;
+  /** The revision the last save made (or the document was read at): the next save names it. */
+  revision: number;
+  status: SaveStatus = "saved";
+  newer: Newer | null = null;
+  /** The last save was refused as too long (413): its own message, and no Retry, which would get the same. */
+  tooLarge = false;
+
+  /** Changed and not sent yet. */
+  private waiting: Snapshot | null = null;
+  /** On its way. */
+  private sending: Snapshot | null = null;
+  /** Refused (stale or removed): not saved, kept for the person. */
+  private kept: Snapshot | null = null;
+  /** The last text saved from this tab: what an editor made again shows if the page it read is older. */
+  private lastSaved: { snapshot: Snapshot; revision: number } | null = null;
+  /** Attempts whose answer never came: any of them may have landed. */
+  private lost = new Map<string, Snapshot>();
+  private since = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private failures = 0;
+  private running: Promise<void> | null = null;
+  private stopped = false;
+  private onScreen = 0;
+  private listeners = new Set<() => void>();
+
+  constructor(doc: { id: string; revision: number; title: string }) {
+    this.id = doc.id;
+    this.revision = doc.revision;
+    this.title = doc.title;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getStatus = () => this.status;
+
+  /** The title as the editor shows it now, for a notice raised while it's elsewhere. */
+  retitle = (title: string) => {
+    if (title === this.title) return;
+    this.title = title;
+    changed(this);
+  };
+
+  /** Whether something typed isn't saved: waiting, on its way, failed, or refused. */
+  dirty = () => this.waiting !== null || this.sending !== null || this.kept !== null;
+
+  /**
+   * What an editor made now should show instead of the page it read: text that isn't saved, or text
+   * saved here since that page was read. Null when the page is current.
+   */
+  resumeFrom = (pageRevision: number): Snapshot | null => {
+    const unsaved = this.waiting ?? this.kept ?? this.sending;
+    if (unsaved) return unsaved;
+    if (this.lastSaved && this.lastSaved.revision > pageRevision) return this.lastSaved.snapshot;
+    this.adopt(pageRevision);
+    return null;
+  };
+
+  /**
+   * The page read a newer revision than any saved here (another tab saved, say): it's the one the
+   * next save names, unless something here isn't saved, which that save then finds out about.
+   */
+  adopt = (pageRevision: number) => {
+    if (pageRevision <= this.revision || this.dirty()) return false;
+    this.revision = pageRevision;
+    this.lastSaved = null;
+    return true;
+  };
+
+  /** The content changed: it saves when typing pauses, and at the latest 5 seconds into a burst. */
+  change = (snapshot: Snapshot) => {
+    if (this.stopped) return;
+    const now = Date.now();
+    if (!this.waiting) this.since = now;
+    this.waiting = snapshot;
+    this.clearTimer();
+    const wait = Math.max(0, Math.min(DELAY_MS, this.since + MAX_WAIT_MS - now));
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.flush();
+    }, wait);
+    this.set(this.sending ? "saving" : "unsaved");
+  };
+
+  /** Saves what's waiting now, after the save in flight. Resolves once nothing is left, or saving failed or stopped. */
+  flush = async () => {
+    while (this.running) await this.running;
+    this.clearTimer();
+    this.clearRetry();
+    if (!this.waiting || this.stopped) return;
+    const run = this.drain();
+    this.running = run;
+    try {
+      await run;
+    } finally {
+      if (this.running === run) this.running = null;
+      changed(this);
+    }
+  };
+
+  /**
+   * Forgets what isn't saved and stops saving, so leaving doesn't ask: before a reload that replaces it. A save
+   * already on its way comes to nothing here, whatever it's answered.
+   */
+  discard = () => {
+    this.clearTimer();
+    this.clearRetry();
+    this.waiting = null;
+    this.kept = null;
+    this.stopped = true;
+    entries.delete(this.id);
+    changed(this);
+  };
+
+  /** Saving again after a removal was undone (Restore): what was kept goes first. */
+  resume = () => {
+    if (this.status !== "removed") return;
+    this.stopped = false;
+    this.waiting = this.kept;
+    this.kept = null;
+    this.set(this.waiting ? "unsaved" : "saved");
+    void this.flush();
+  };
+
+  /** An editor shows this document. Returns what to call when it goes (another page, hidden, gone). */
+  attach = () => {
+    this.onScreen += 1;
+    // Its notice, if it had one, is on screen now as the editor's own status.
+    hideSaveAlert(this.id);
+    // Something failed while it was away: try again now that it's back.
+    if (this.status === "error") void this.flush();
+    return () => {
+      this.onScreen -= 1;
+      // Leaving: save on the way out. A failure from here on shows wherever the person is.
+      void this.flush();
+      changed(this);
+    };
+  };
+
+  get visible() {
+    return this.onScreen > 0;
+  }
+
+  private set(status: SaveStatus) {
+    if (status !== this.status) {
+      this.status = status;
+      for (const listener of this.listeners) listener();
+    }
+    changed(this);
+  }
+
+  private clearTimer() {
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  private clearRetry() {
+    if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+  }
+
+  /** Saves what's waiting, one save after another, until nothing is left or a newer change is still settling. */
+  private async drain() {
+    while (this.waiting && !this.stopped && this.timer === undefined) {
+      const snapshot = this.waiting;
+      this.waiting = null;
+      this.sending = snapshot;
+      this.set("saving");
+      const answer = await this.send(snapshot);
+      this.sending = null;
+      // Discarded (Reload) while it was on its way: whatever the answer, nothing is kept or tried again.
+      if (this.stopped) return;
+      if ("saved" in answer) {
+        this.failures = 0;
+        this.tooLarge = false;
+        this.lastSaved = { snapshot, revision: this.revision };
+        continue;
+      }
+      if ("stale" in answer || "removed" in answer) {
+        // Nothing more is saved; what wasn't is kept until it's discarded or, after Restore, saved.
+        this.stopped = true;
+        this.kept = this.waiting ?? snapshot;
+        this.waiting = null;
+        this.clearTimer();
+        this.newer = "stale" in answer ? answer.stale : null;
+        this.set("stale" in answer ? "stale" : "removed");
+        return;
+      }
+      // Kept to try again, unless something newer is already waiting.
+      this.waiting ??= snapshot;
+      this.failures += 1;
+      this.tooLarge = "tooLarge" in answer && answer.tooLarge === true;
+      this.set("error");
+      if (answer.failed === "retry") this.scheduleRetry();
+      return;
+    }
+    if (!this.stopped) this.set(!this.waiting ? "saved" : this.failures ? "error" : "unsaved");
+  }
+
+  private scheduleRetry() {
+    this.clearRetry();
+    const wait = RETRY_MS[Math.min(this.failures, RETRY_MS.length) - 1] ?? RETRY_MS.at(-1)!;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.flush();
+    }, wait);
+  }
+
+  /** One save, as the route handler takes it: the revision it read, an attempt id, and the content. */
+  private async send(snapshot: Snapshot): Promise<Answer> {
+    const attempt = newAttempt();
+    const body = JSON.stringify({ revision: this.revision, attempt, content: snapshot.toJSON() });
+    let res: Response;
+    try {
+      res = await fetch(`/api/docs/${this.id}/save`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body,
+        // Small saves can outlive the page, so closing the tab right after typing still saves.
+        keepalive: body.length < KEEPALIVE_MAX,
+      });
+    } catch {
+      // Gone before an answer: it may have landed.
+      this.noteLost(attempt, snapshot);
+      return { failed: "retry" };
+    }
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+
+    if (res.ok && typeof data?.revision === "number") {
+      this.revision = data.revision;
+      this.lost.clear();
+      return { saved: true };
+    }
+    if (res.status === 409 && data?.stale && typeof data.stale === "object") {
+      const stale = data.stale as Record<string, unknown>;
+      const own = typeof stale.save_id === "string" ? this.lost.get(stale.save_id) : undefined;
+      this.lost.clear();
+      if (own && typeof stale.revision === "number") {
+        // The newer revision is this tab's own save, whose answer was lost: carry on from it.
+        this.revision = stale.revision;
+        if (own === snapshot) return { saved: true };
+        // Discarded (Reload) meanwhile: nothing more goes out.
+        return this.stopped ? { failed: "final" } : this.send(snapshot);
+      }
+      return {
+        stale: {
+          by: typeof stale.updated_by_name === "string" ? stale.updated_by_name : null,
+          at: typeof stale.updated_at === "string" ? stale.updated_at : null,
+        },
+      };
+    }
+    if (res.status === 410) {
+      this.lost.clear();
+      return { removed: true };
+    }
+    if (res.status === 413) return { failed: "final", tooLarge: true };
+    // The server failed partway: it may have saved before it did.
+    if (res.status >= 500) this.noteLost(attempt, snapshot);
+    // Refused as it is (signed out, not from this app, no such document for this person, too large, not a
+    // document): trying again by itself won't help. The text stays, and the next change or Retry tries.
+    return { failed: REFUSED.has(res.status) ? "final" : "retry" };
+  }
+
+  /**
+   * Remembers an attempt that may have landed. Any of them can be the one that did (those that never
+   * reached the server didn't), so all are kept until the server next answers; during an outage that's
+   * one id per retry, the text itself shared.
+   */
+  private noteLost(attempt: string, snapshot: Snapshot) {
+    this.lost.set(attempt, snapshot);
+  }
+}
+
+/** A save's own id: a UUID, from the browser's crypto (a secure page) or, failing that, its random bytes. */
+function newAttempt(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6]! & 0x0f) | 0x40;
+  b[8] = (b[8]! & 0x3f) | 0x80;
+  const hex = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/* ───────────────────────────── the tab's documents ───────────────────────────── */
+
+const entries = new Map<string, DocSaves>();
+
+/**
+ * The saves of one document in this tab, made on first use. One per document for the tab's life, so
+ * an editor shown again, or made again after its page was dropped, picks up where the last one was.
+ * On the server (the editor's first render) each is made fresh and kept nowhere.
+ */
+export function savesFor(doc: { id: string; revision: number; title: string }): DocSaves {
+  if (typeof window === "undefined") return new DocSaves(doc);
+  let saves = entries.get(doc.id);
+  if (!saves) {
+    saves = new DocSaves(doc);
+    entries.set(doc.id, saves);
+    listen();
+  }
+  return saves;
+}
+
+/** Saves every document's waiting text now. */
+function flushAll() {
+  for (const saves of entries.values()) void saves.flush();
+}
+
+const anyDirty = () => [...entries.values()].some((s) => s.dirty());
+
+function onBeforeUnload(event: BeforeUnloadEvent) {
+  if (!anyDirty()) return;
+  flushAll();
+  event.preventDefault();
+  // Older browsers ask only when this is set.
+  event.returnValue = "";
+}
+
+let listening = false;
+let guarded = false;
+
+function listen() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushAll();
+  });
+  window.addEventListener("pagehide", flushAll);
+  window.addEventListener("online", flushAll);
+}
+
+/** After any change to a document's saves: the close guard, and its notice when its editor isn't on screen. */
+function changed(saves: DocSaves) {
+  if (typeof window === "undefined") return;
+  // The guard is there only while something isn't saved: a page with it can't be kept for Back by the browser.
+  const dirty = anyDirty();
+  if (dirty && !guarded) window.addEventListener("beforeunload", onBeforeUnload);
+  else if (!dirty && guarded) window.removeEventListener("beforeunload", onBeforeUnload);
+  guarded = dirty;
+
+  if (saves.visible) return;
+  const failed = saves.status === "error" || saves.status === "stale" || saves.status === "removed";
+  if (failed && saves.dirty())
+    showSaveAlert({
+      id: saves.id,
+      title: saves.title,
+      status: saves.status as "error" | "stale" | "removed",
+      tooLarge: saves.status === "error" && saves.tooLarge,
+    });
+  else hideSaveAlert(saves.id);
+}

@@ -65,13 +65,19 @@ const SEED_MATTERS: SeedMatter[] = [
 ];
 
 /**
- * Seeds the firm, once: each part (people, then clients and matters) is skipped when its first row already
+ * Seeds the firm, once: each part (people, clients and matters, then documents) is skipped when its first row already
  * exists, so a restart never re-adds what someone changed. Runs as the server; the audit trail names the
  * firm's owner as the author.
  */
 export async function seedLocalFirm(db: SpectorDb): Promise<void> {
   await seedPeople(db);
   await seedClientsAndMatters(db);
+  // Sample documents must never stop a database from opening: a person may have removed a member or a client since.
+  try {
+    await seedLocalDocs(db);
+  } catch (err) {
+    console.warn("[spector] The sample documents were not added", err);
+  }
 }
 
 async function seedClientsAndMatters(db: SpectorDb): Promise<void> {
@@ -101,6 +107,134 @@ async function seedClientsAndMatters(db: SpectorDb): Promise<void> {
           lead,
         ]);
       }
+    }
+  });
+}
+
+interface SeedDoc {
+  id: string;
+  clientId: string;
+  matterId: string | null;
+  owner: string;
+  updatedBy: string;
+  /** How long ago it was last changed, so the recents fall under Today, Yesterday, Previous 7 days... */
+  hoursAgo: number;
+  /** A heading, then its paragraphs. */
+  title: string;
+  paragraphs: string[];
+}
+
+/** Docs: a few documents on Bellhaven, and one on the walled Ridgeway acquisition, which Priya doesn't see. */
+const SEED_DOCS: SeedDoc[] = [
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c01",
+    clientId: SEED.clients.bellhaven,
+    matterId: SEED.matters.contractDispute,
+    owner: dana,
+    updatedBy: sam,
+    hoursAgo: 2,
+    title: "Demand letter to Coastline Freight",
+    paragraphs: [
+      "We represent Bellhaven Marine Supply Inc. in its dispute with Coastline Freight Co. over the March supply agreement.",
+      "Coastline has not delivered the second and third shipments due under section 4. Bellhaven demands delivery, or a refund of the deposit, within 14 days of this letter.",
+    ],
+  },
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c02",
+    clientId: SEED.clients.bellhaven,
+    matterId: SEED.matters.contractDispute,
+    owner: sam,
+    updatedBy: sam,
+    hoursAgo: 26,
+    title: "Research memo: notice and cure",
+    paragraphs: [
+      "Question: whether Bellhaven had to give Coastline written notice and a chance to cure before ending the agreement.",
+      "Short answer: yes. Section 11 requires 10 days' written notice; the March emails likely satisfy it.",
+    ],
+  },
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c03",
+    clientId: SEED.clients.bellhaven,
+    matterId: SEED.matters.leaseRenewal,
+    owner: priya,
+    updatedBy: priya,
+    hoursAgo: 75,
+    title: "Lease amendment: Pier 4 warehouse",
+    paragraphs: [
+      "This First Amendment extends the lease of the Pier 4 warehouse between Harbor Point Properties LLC and Bellhaven Marine Supply Inc.",
+      "The term is extended by five years. Base rent for the first extended year is $18.50 per square foot, rising 3% each year after.",
+    ],
+  },
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c04",
+    clientId: SEED.clients.bellhaven,
+    matterId: null,
+    owner: dana,
+    updatedBy: dana,
+    hoursAgo: 24 * 12,
+    title: "Engagement letter",
+    paragraphs: [
+      "Thank you for choosing Marrow & Lisle LLP. This letter sets out the scope of our work for Bellhaven Marine Supply Inc. and how we bill for it.",
+      "Dana Okafor is the partner responsible for your matters. Please sign and return a copy.",
+    ],
+  },
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c05",
+    clientId: SEED.clients.ridgeway,
+    matterId: SEED.matters.ridgewayAcquisition,
+    owner: sam,
+    updatedBy: dana,
+    hoursAgo: 5,
+    title: "Due diligence request list",
+    paragraphs: [
+      "Ridgeway Holdings LLC asks the target to provide the following by the end of the month.",
+      "Corporate records, the last three years of audited financial statements, material contracts, and any pending or threatened litigation.",
+    ],
+  },
+  {
+    id: "5eed0000-0000-4000-8000-0000000d0c06",
+    clientId: SEED.clients.bellhaven,
+    matterId: SEED.matters.contractDispute,
+    owner: dana,
+    updatedBy: dana,
+    hoursAgo: 24 * 45,
+    title: "Litigation hold notice",
+    paragraphs: [
+      "Bellhaven must keep every document and message about Coastline Freight, the supply agreement and the missed shipments.",
+      "Do not delete email, texts or files on these subjects until the firm tells you in writing that the hold is lifted.",
+    ],
+  },
+];
+
+/** Seeds Docs' documents, once: skipped when the first is there. As the server, so they keep their own times. */
+async function seedLocalDocs(db: SpectorDb): Promise<void> {
+  await db.asServer(async (q) => {
+    const first = await q.query("select 1 from public.documents where id = $1", [SEED_DOCS[0]!.id]);
+    if (first.rows.length > 0) return;
+    const text = (value: string) => [{ type: "text", text: value }];
+    for (const d of SEED_DOCS) {
+      const content = {
+        type: "doc",
+        content: [
+          { type: "heading", attrs: { level: 1 }, content: text(d.title) },
+          ...d.paragraphs.map((p) => ({ type: "paragraph", content: text(p) })),
+        ],
+      };
+      // Its text is the editor's: one line per block. Made two days before its last change.
+      const bodyText = [d.title, ...d.paragraphs].join("\n");
+      // Each row goes in only where it still fits: its people, client and matter must still be there.
+      await q.query(
+        `insert into public.documents (id, workspace_id, client_id, matter_id, title, content, body_text, owner_id,
+           created_by, updated_by, created_at, updated_at)
+         select $1, $2, $3, $4, $5, $6::jsonb, $7, $8, $8, $9,
+           now() - make_interval(hours => $10 + 48), now() - make_interval(hours => $10)
+         where exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $8)
+           and exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $9)
+           and exists (select 1 from public.clients where id = $3 and workspace_id = $2 and deleted_at is null)
+           and ($4::uuid is null or exists (select 1 from public.matters where id = $4 and workspace_id = $2 and deleted_at is null))
+         on conflict (id) do nothing`,
+        [d.id, SEED.firmId, d.clientId, d.matterId, d.title, JSON.stringify(content), bodyText, d.owner, d.updatedBy, d.hoursAgo],
+      );
     }
   });
 }

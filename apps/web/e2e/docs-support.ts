@@ -1,0 +1,231 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/*
+ * Support for Docs' browser tests (docs-*.spec.ts), which run on main's local mode: the dev server on its own
+ * PGlite database with the seeded firm, Marrow & Lisle LLP. People sign in with the sign-in page's "Sign in as"
+ * list. The tests make and read documents through the server's local-only test-data route
+ * (/api/docs/e2e, see src/server/docs/e2e-data.ts), because the database lives inside the server.
+ *
+ * Seeded: clients Bellhaven Marine Supply Inc. and Ridgeway Holdings LLC; matters 2026-0001 (Bellhaven contract
+ * dispute, open to the firm), 2026-0002 (Bellhaven lease renewal, team only: Dana and Priya), 2026-0003
+ * (Ridgeway acquisition review, walled: Dana and Sam); people Dana Okafor (owner), Sam Reyes (attorney) and
+ * Priya Natarajan (paralegal); and six documents (see SEEDED).
+ */
+
+/** Signed-in sessions that docs-auth.setup.ts saves before the specs run (git-ignored). */
+export const AUTH_STATE = {
+  dana: "e2e/.auth/docs-dana.json",
+  priya: "e2e/.auth/docs-priya.json",
+} as const;
+
+export type Person = "dana" | "sam" | "priya";
+
+/** The seeded firm's clients and matters, as the screens name them. */
+export const BELLHAVEN = "Bellhaven Marine Supply Inc.";
+export const RIDGEWAY = "Ridgeway Holdings LLC";
+export const CONTRACT = {
+  number: "2026-0001",
+  name: "Bellhaven contract dispute",
+  label: "2026-0001 · Bellhaven contract dispute",
+} as const;
+export const LEASE = {
+  number: "2026-0002",
+  name: "Bellhaven lease renewal",
+  label: "2026-0002 · Bellhaven lease renewal",
+} as const;
+export const ACQUISITION = {
+  number: "2026-0003",
+  name: "Ridgeway acquisition review",
+  label: "2026-0003 · Ridgeway acquisition review",
+} as const;
+
+/** The seeded documents: what each is called and where it is filed. */
+export const SEEDED = {
+  demand: {
+    title: "Demand letter to Coastline Freight",
+    filed: CONTRACT.label,
+    owner: "Dana Okafor",
+  },
+  memo: { title: "Research memo: notice and cure", filed: CONTRACT.label, owner: "Sam Reyes" },
+  lease: {
+    title: "Lease amendment: Pier 4 warehouse",
+    filed: LEASE.label,
+    owner: "Priya Natarajan",
+  },
+  engagement: { title: "Engagement letter", filed: BELLHAVEN, owner: "Dana Okafor" },
+  diligence: { title: "Due diligence request list", filed: ACQUISITION.label, owner: "Sam Reyes" },
+  hold: { title: "Litigation hold notice", filed: CONTRACT.label, owner: "Dana Okafor" },
+} as const;
+
+/** The test server's address: where the specs' own requests (not the browser's) go. */
+const ORIGIN = `http://localhost:${process.env.SPECTOR_E2E_PORT ?? 3100}`;
+
+/** One request to the server's test-data route; its answer. */
+async function ask<T = unknown>(op: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${ORIGIN}/api/docs/e2e`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Host: new URL(ORIGIN).host },
+    body: JSON.stringify(op),
+  });
+  const body = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
+  if (!res.ok)
+    throw new Error(
+      `The test-data route said ${res.status} to ${JSON.stringify(op).slice(0, 200)}: ${body.error ?? ""}`,
+    );
+  return body.result as T;
+}
+
+/**
+ * Signs a seeded person in the way main's local mode does: the sign-in page lists them, "Sign in as <first
+ * name>" sets the session and goes to the app. Waits until the app's sidebar is there.
+ */
+export async function signInAs(page: Page, firstName: "Dana" | "Sam" | "Priya"): Promise<void> {
+  await page.goto("/sign-in");
+  await page.getByRole("button", { name: `Sign in as ${firstName}` }).click();
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
+}
+
+/**
+ * Waits until React has hydrated an element. Under next dev the page shows well before its parts
+ * hydrate, one Suspense boundary at a time; a modal opened before then marks the server's HTML
+ * aria-hidden under React, which reports it as a hydration mismatch.
+ */
+export async function expectHydrated(element: Locator): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        element.evaluate((node) =>
+          Object.keys(node).some((key) => key.startsWith("__reactFiber$")),
+        ),
+      {
+        message: "React hydrated the element",
+      },
+    )
+    .toBe(true);
+}
+
+/**
+ * No WCAG 2.2 A or AA violations axe can find, the Next.js dev overlay aside. Opening and closing
+ * animations end first: a dialog read mid-fade is partly transparent, and its text fails contrast.
+ */
+export async function expectAccessible(page: Page): Promise<void> {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+    .exclude("nextjs-portal")
+    .analyze();
+  const found = violations.flatMap((v) =>
+    v.nodes.map((n) => `${v.id}: ${v.help}\n    ${n.html.slice(0, 240)}`),
+  );
+  expect(found).toEqual([]);
+}
+
+/* ───────────────────────────── documents ───────────────────────────── */
+
+/** A document's content: ProseMirror JSON, as the editor saves it. */
+export type TestDocContent = {
+  type: string;
+  text?: string;
+  attrs?: Record<string, unknown>;
+  content?: TestDocContent[];
+};
+
+/** A document's id, by its exact title: to open it, or one Priya can't. */
+export const documentIdByTitle = (title: string) => ask<string>({ op: "idByTitle", title });
+
+/**
+ * A document made for one test, owned by Dana unless `owner` is given: filed on a seeded matter by number, or on
+ * a client by name (Bellhaven unless given) with no matter. `removed` puts it in the trash, removed by its owner
+ * just now. Remove it with deleteDocumentsTitledLike (or deleteDocuments, once a test renamed it).
+ */
+export const createTestDocument = (doc: {
+  title: string;
+  matterNumber?: string;
+  clientName?: string;
+  content?: TestDocContent;
+  removed?: boolean;
+  owner?: Person;
+}) =>
+  ask<string>({
+    op: "create",
+    title: doc.title,
+    matter: doc.matterNumber,
+    client: doc.clientName,
+    content: doc.content,
+    removed: doc.removed,
+    owner: doc.owner,
+  });
+
+/** Many empty documents at once for one test, Dana's, filed on Bellhaven alone. Remove them with deleteDocuments. */
+export const createTestDocuments = (titles: string[]) =>
+  ask<string[]>({ op: "createMany", titles });
+
+/** Deletes for good every document whose title starts with `prefix`, and what people had of them. */
+export const deleteDocumentsTitledLike = (prefix: string) =>
+  ask({ op: "deleteDocuments", titleStartsWith: prefix }).then(() => undefined);
+
+/** Deletes these documents for good, whatever a test renamed them to. */
+export const deleteDocuments = (ids: string[]) =>
+  ids.length ? ask({ op: "deleteDocuments", ids }).then(() => undefined) : Promise.resolve();
+
+/** A document as the database keeps it: to check what the editor saved. */
+export const documentRow = (id: string) =>
+  ask<{
+    title: string;
+    body_text: string;
+    revision: number;
+    deleted_at: string | null;
+    updated_at: string;
+  }>({ op: "row", id });
+
+/** A document's text as stored: its ProseMirror JSON. */
+export const documentContent = (id: string) => ask<unknown>({ op: "content", id });
+
+/** What one person has of a document: their star, and when they last opened it. */
+export const documentStateOf = (id: string, person: Person) =>
+  ask<{ starred: boolean; last_opened_at: string | null }>({ op: "state", id, person });
+
+/** Says a person last opened a document at `at`, as the editor would: to place it in their recents. */
+export const setDocumentOpened = (id: string, person: Person, at: Date) =>
+  ask({ op: "opened", id, person, at: at.toISOString() }).then(() => undefined);
+
+/** Where a document is filed: its client's name, and its matter's number when it has one. */
+export const documentFiling = (id: string) =>
+  ask<{ client: string; matter: string | null }>({ op: "filing", id });
+
+/** Puts a document in the trash as Dana did, just now: as another tab or a colleague would. */
+export const markDocumentRemoved = (id: string) => ask({ op: "remove", id }).then(() => undefined);
+
+/** How many of the firm's documents were started from one of Spector's starters: the firm's own count, which orders its strip. */
+export const templateUsesAt = (name: string) => ask<number>({ op: "uses", template: name });
+
+/* ───────────────────────────── records ───────────────────────────── */
+
+/** A seeded client's id, by name. */
+export const clientIdByName = (name: string) => ask<string>({ op: "clientId", name });
+
+/** A seeded matter's id, by number ("2026-0001"). */
+export const matterIdByNumber = (number: string) => ask<string>({ op: "matterId", number });
+
+/** A client made for one test, deleted already if asked. Remove it with deleteClientsWithDocumentsNamed. */
+export const createTestClient = (name: string, deleted = false) =>
+  ask<string>({ op: "addClient", name, deleted });
+
+/** A matter on a test client, in intake or closed; its number is the firm's next. */
+export const addMatter = (client: string, name: string, status: "intake" | "closed" = "intake") =>
+  ask<{ id: string; number: string }>({ op: "addMatter", client, name, status });
+
+/** Removes for good the clients a test made with this name, with their matters and documents. Only for names no seed uses. */
+export const deleteClientsWithDocumentsNamed = (name: string) =>
+  ask({ op: "deleteClients", name }).then(() => undefined);
+
+/** A seeded person's id. */
+export const memberId = (person: Person) => ask<string>({ op: "personId", person });
