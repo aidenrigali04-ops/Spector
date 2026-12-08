@@ -15,6 +15,11 @@ Read [docs/PLAN.md](docs/PLAN.md) first. It is the source of truth for architect
 - Python: `services/verify`, managed with uv; ruff for lint and format.
 - Deploys: the root `vercel.json` (Vercel Services: `web` and a private `verify`, reached through a binding) holds the `web` service's `installCommand`, which deletes `node_modules` and runs `pnpm install --frozen-lockfile` on every Vercel build. Keep it (a test checks it): a restored `node_modules` cache once hid a dependency and broke production (2026-12-04).
 
+## Branches and pull requests (owner, 2026-12-07)
+- Every branch starts from `main`, and every piece of work goes back as a pull request to `main`. No work is based on `spector-shell` or any other long-lived branch; rebase on `origin/main` before each slice.
+- Never push to `main`: every push to `main` deploys production. The owner merges a PR once CI and a review pass.
+- The product name is Spector. Any "Specter" in a doc, brief or branch is changed to Spector (`SPECTOR_` for env names).
+
 ## Before you say something is done
 
 `pnpm lint && pnpm typecheck && pnpm test && pnpm evals && pnpm verify:test`
