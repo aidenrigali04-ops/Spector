@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import {
+  chatFileStoreFromEnv,
   chatModelFromEnv,
   converse,
   publicErrorMessage,
@@ -8,7 +9,10 @@ import {
   VerifyRejectedError,
   type ChatModel,
   type CiteCheckDeps,
+  storeChatDocument,
+  type ConversationContext as TurnContext,
   type ConversationModel,
+  type DocumentFileStore,
   type StructuredModel,
 } from "@spector/brain";
 import { RunMode, type ChatEvent } from "@spector/core";
@@ -16,8 +20,12 @@ import {
   addMemory,
   addMessage,
   buildChatContext,
+  chatDocumentFile,
+  deleteConversationWithFiles,
   getConversation,
+  latestChatDocument,
   MEMORY_TEXT_MAX,
+  saveChatDocumentFile,
   saveSummary,
   settleAnswer,
   summaryDue,
@@ -70,6 +78,16 @@ export function chatModel(env: Env): ChatModel | null {
 /** Chat is on: the local firm database with the recorded replies, or the hosted one with live answers configured. */
 export function chatOn(env: Env): boolean {
   return chatModel(env) !== null;
+}
+
+/**
+ * Where this deployment stores chat documents, decided as `chatModel` decides: the in-memory store with the
+ * recorded replies locally, the Files API when chat answers live; null when chat is off.
+ */
+export function chatFileStore(env: Env): DocumentFileStore | null {
+  if (localDbOn(env)) return chatFileStoreFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+  if (!chatLiveConfigured(env)) return null;
+  return chatFileStoreFromEnv({ ...env, SPECTOR_FIXTURE_MODE: undefined });
 }
 
 /** Chat answers live (paid) here: the hosted path of `chatModel`. */
@@ -270,9 +288,61 @@ export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Pr
   return buildChatContext(db, m, conversationId, []);
 }
 
-/** The context with the turn's document (Choice 5: sent with each turn, never stored). */
-export function withDocument(ctx: ConversationContext, turn: Turn): ConversationContext {
-  return { ...ctx, documents: turn.document ? [turn.document] : [] };
+/** The context with the turn's documents (`turnDocuments`). */
+export function withDocuments(ctx: ConversationContext, documents: TurnContext["documents"]): TurnContext {
+  return { ...ctx, documents };
+}
+
+/**
+ * The turn's documents (brain phase 2, Files API; the text itself is still never stored here, Choice 5):
+ * - sent with the turn: stored with the chat once (by its hash), then it goes by its file with its text here;
+ * - not sent (a reload, or the chip removed): the chat's latest stored document goes by its file, its text not
+ *   here, so the model reads it but no quote is kept against it;
+ * - none at all: none.
+ * A store that fails leaves the document inline, as before (logged without detail). The file reference stays
+ * on the server: it is never in an event, a stored message or a response.
+ */
+export async function turnDocuments(
+  db: SpectorDb,
+  member: Actor,
+  conversationId: string,
+  turn: Turn,
+  store: DocumentFileStore | null,
+  signal?: AbortSignal,
+): Promise<TurnContext["documents"]> {
+  if (!turn.document) {
+    const latest = store ? await latestChatDocument(db, member, conversationId) : null;
+    return latest ? [{ name: latest.name, text: null, fileRef: latest.fileRef, chars: latest.chars }] : [];
+  }
+  const { name, text } = turn.document;
+  if (!store) return [{ name, text }];
+  const hash = sha256(text);
+  try {
+    const found = await chatDocumentFile(db, member, conversationId, hash);
+    if (found) return [{ name, text, fileRef: found.fileRef }];
+    const ref = await storeChatDocument(store, text, signal);
+    const kept = await saveChatDocumentFile(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref });
+    // Another turn stored it first: its file is kept, this one removed.
+    if (kept?.fileRef !== ref) await store.remove(ref).catch(() => undefined);
+    return [{ name, text, ...(kept ? { fileRef: kept.fileRef } : {}) }];
+  } catch (err) {
+    console.error("Storing a chat document failed; it is sent inline", errorSummary(err));
+    return [{ name, text }];
+  }
+}
+
+/**
+ * Deletes one of the member's chats and then its stored documents' files. A file that can't be removed is
+ * logged without detail and the chat stays deleted. "not_found" for a chat the member can't delete.
+ */
+export async function deleteChat(db: SpectorDb, member: Actor, conversationId: string, store: DocumentFileStore | null): Promise<"ok" | "not_found"> {
+  const { status, fileRefs } = await deleteConversationWithFiles(db, member, conversationId);
+  if (store) {
+    for (const ref of fileRefs) {
+      await store.remove(ref).catch((err: unknown) => console.error("Removing a deleted chat's document failed", errorSummary(err)));
+    }
+  }
+  return status;
 }
 
 /** A retry whose question is already the chat's last question is not stored again. */
@@ -378,7 +448,7 @@ export async function* runTurn(opts: {
   member: Actor;
   conversationId: string;
   turn: Turn;
-  ctx: ConversationContext;
+  ctx: TurnContext;
   model: ConversationModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
@@ -393,7 +463,7 @@ export async function* runTurn(opts: {
   const remember = rememberText(turn);
   if (remember !== null) {
     try {
-      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
+      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId ?? null);
     } catch (err) {
       if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
     } finally {

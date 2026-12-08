@@ -1,11 +1,12 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PROVIDER_MODELS } from "@spector/brain";
+import { chatFileStoreFromEnv, PROVIDER_MODELS, type MemoryFileStore } from "@spector/brain";
 import { citationStatusWord, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
   createConversation,
   getConversation,
+  latestChatDocument,
   listAnswerFeedback,
   listWork,
   memberOf,
@@ -64,6 +65,7 @@ const { POST: SEND, maxDuration: SEND_MAX_DURATION } = await import("@/app/api/c
 const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
+const { deleteChat } = await import("./chat-server");
 
 const BRIEF = (await import("node:fs")).readFileSync(
   resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "conversation", "sample-brief.txt"),
@@ -169,6 +171,44 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     const question = stored!.messages.find((m) => m.role === "user")!;
     expect(question.content).toMatchObject({ text: LIMITATIONS, document: { name: "sample-brief.txt" } });
     expect(JSON.stringify(question.content)).not.toContain("time-barred");
+  }, 60_000);
+
+  it("stores a chat's document once and reads it by its file after a reload; no file reference reaches the browser", async () => {
+    const store = chatFileStoreFromEnv({ SPECTOR_FIXTURE_MODE: "true" }) as MemoryFileStore;
+    const id = await newChat();
+    const before = store.size;
+    const first = await events(await send(id, { text: LIMITATIONS, mode: "quick", document: { name: "sample-brief.txt", text: BRIEF } }));
+    expect(first.events.at(-1)!.type).toBe("final");
+    const kept = await latestChatDocument(db, dana, id);
+    expect(kept).toMatchObject({ name: "sample-brief.txt", chars: BRIEF.length });
+    expect(store.size).toBe(before + 1);
+    expect(store.get(kept!.fileRef)).toContain("time-barred");
+
+    // The chip still attached: the same document is not stored again.
+    await events(await send(id, { text: LIMITATIONS, mode: "quick", document: { name: "sample-brief.txt", text: BRIEF } }));
+    expect(store.size).toBe(before + 1);
+
+    // A reload: no document sent, and the chat still has it (no request to attach one).
+    const reload = await events(await send(id, { text: LIMITATIONS, mode: "quick" }));
+    expect(of(reload.events, "routed")[0]!.intent).toBe("document_question");
+    expect(of(reload.events, "clarify")).toEqual([]);
+    expect(of(reload.events, "answer")).toHaveLength(1);
+    for (const raw of [first.raw, reload.raw]) expect(raw).not.toContain(kept!.fileRef);
+    const stored = await getConversation(db, dana, id);
+    expect(JSON.stringify(stored)).not.toContain(kept!.fileRef);
+  }, 60_000);
+
+  it("deleting a chat removes its stored documents", async () => {
+    const store = chatFileStoreFromEnv({ SPECTOR_FIXTURE_MODE: "true" }) as MemoryFileStore;
+    const id = await newChat();
+    await events(await send(id, { text: LIMITATIONS, mode: "quick", document: { name: "sample-brief.txt", text: `${BRIEF}\nA copy.` } }));
+    const { fileRef } = (await latestChatDocument(db, dana, id))!;
+    expect(store.get(fileRef)).toBeDefined();
+    expect(await deleteChat(db, sam, id, store)).toBe("not_found");
+    expect(store.get(fileRef)).toBeDefined();
+    expect(await deleteChat(db, dana, id, store)).toBe("ok");
+    expect(store.get(fileRef)).toBeUndefined();
+    expect(await getConversation(db, dana, id)).toBeNull();
   }, 60_000);
 
   it("shows a fabricated case as Not found, never Verified", async () => {

@@ -8,6 +8,7 @@ import {
 import { isUuid } from "@spector/db";
 import {
   CHAT_NOT_FOUND_COPY,
+  chatFileStore,
   chatModel,
   ndjsonResponse,
   parseTurnRequest,
@@ -16,8 +17,9 @@ import {
   scheduleSummary,
   SIGN_IN_TO_ASK_COPY,
   turnContext,
+  turnDocuments,
   turnRefusal,
-  withDocument,
+  withDocuments,
 } from "@/lib/chat-server";
 import { citeCheckDeps, verifyClientFromEnv } from "@/lib/checks-deps";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
@@ -62,11 +64,11 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   );
   if (!parsed.ok) return error(parsed.status, parsed.message);
   const { turn } = parsed;
-  const context = withDocument(readable, turn);
 
   // Before any model call: a live chat's ledger, then the member's daily question count. A `/remember` never
-  // reaches the model, so it is neither refused nor counted.
-  if (rememberText(turn) === null) {
+  // reaches the model, so it is neither refused nor counted, and needs no document.
+  const remember = rememberText(turn) !== null;
+  if (!remember) {
     const refused = await turnRefusal(process.env, member);
     if (refused) return error(refused.status, refused.message);
   }
@@ -93,6 +95,10 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
+  // The turn's document, stored with the chat once and sent by its file; after a reload, the chat's stored one.
+  const documents = remember ? [] : await turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal);
+  const context = withDocuments(readable, documents);
+
   const onDone = scheduleSummary(after, db, member, id, model);
   const events = runTurn({
     db,
