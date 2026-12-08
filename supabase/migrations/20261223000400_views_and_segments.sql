@@ -271,7 +271,7 @@ select
   m.updated_at,
   m.search_text || ' ' || c.name_folded as search_text,
   -- How many names the last conflict search found: a board card asks for their review.
-  coalesce(jsonb_array_length(m.conflicts_hits), 0) as conflicts_hit_count,
+  m.conflicts_hit_count,
   -- A name joined the search after the last one ran: the card asks for a new search.
   m.conflicts_stale,
   -- Facts for filters (Slice 4): the roles of its parties on it now, its client's status, and its segments.
