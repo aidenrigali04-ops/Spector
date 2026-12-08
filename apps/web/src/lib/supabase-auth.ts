@@ -84,3 +84,17 @@ export async function signedInUserId(env: Env = process.env): Promise<string | n
   const sub = data?.claims?.sub;
   return !error && typeof sub === "string" && UUID.test(sub) ? sub : null;
 }
+
+/**
+ * Supabase Auth's admin API (inviting, deleting an invited account), with the server's secret key
+ * (`SUPABASE_SECRET_KEY`, `sb_secret_...`), keeping nothing. Null when real sign-in is off or there is no secret key:
+ * the team screen then says invites aren't set up. Server-only, like this module; never sent to a browser.
+ */
+export function supabaseAdmin(env: Env = process.env): SupabaseClient | null {
+  const keys = supabaseAuthOn(env) ? supabaseAuthKeys(env) : null;
+  const secret = env.SUPABASE_SECRET_KEY?.trim();
+  if (!keys || !secret?.startsWith("sb_secret_")) return null;
+  return createClient(keys.url, secret, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+}
