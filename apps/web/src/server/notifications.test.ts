@@ -21,8 +21,9 @@ vi.mock("@/server/viewer", () => ({
   getViewer: async () => ({ id: me, role: me === dana ? "owner" : "attorney", firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" } }),
 }));
 
-const { inbox, unreadCount } = await import("./notifications");
+const { inbox, notificationPreferences, unreadCount } = await import("./notifications");
 const actions = await import("@/app/(paper)/(app)/notification-actions");
+const preferences = await import("@/app/(paper)/(app)/settings/notifications/actions");
 const { GET } = await import("@/app/api/notifications/route");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../supabase/migrations/", import.meta.url));
@@ -134,5 +135,32 @@ describe("notifications", () => {
   it("refuses ids that aren't ids, and a time that isn't one", async () => {
     await expect(actions.markRead(["nope"])).resolves.toEqual({ ok: false });
     await expect(actions.markAllRead({ through: "yesterday" })).resolves.toEqual({ ok: false });
+  });
+});
+
+describe("notification preferences", () => {
+  const ALL_ON = { mentions: true, assignments: true, follows: true };
+
+  it("are all on until a person turns one off, are theirs alone, and are kept", async () => {
+    expect(await notificationPreferences()).toEqual(ALL_ON);
+    await expect(preferences.savePreference({ kind: "mentions", on: false })).resolves.toEqual({ ok: true });
+    expect(await notificationPreferences()).toEqual({ ...ALL_ON, mentions: false });
+    expect(await as(sam, () => notificationPreferences())).toEqual(ALL_ON);
+
+    // Off, a mention tells Dana nothing; on again, it does.
+    await note(sam, { client: bellhaven }, "@Dana Okafor quick question.", [dana]);
+    expect(await unreadCount()).toBe(0);
+    await expect(preferences.savePreference({ kind: "mentions", on: true })).resolves.toEqual({ ok: true });
+    await preferences.savePreference({ kind: "follows", on: false });
+    await note(sam, { client: bellhaven }, "@Dana Okafor another one.", [dana]);
+    expect(await unreadCount()).toBe(1);
+    expect(await notificationPreferences()).toEqual({ ...ALL_ON, follows: false });
+    await preferences.savePreference({ kind: "follows", on: true });
+  });
+
+  it("refuses a kind that isn't one, and a setting that isn't on or off", async () => {
+    await expect(preferences.savePreference({ kind: "everything" as never, on: false })).resolves.toEqual({ ok: false });
+    await expect(preferences.savePreference({ kind: "mentions", on: "no" as never })).resolves.toEqual({ ok: false });
+    expect(await notificationPreferences()).toEqual(ALL_ON);
   });
 });

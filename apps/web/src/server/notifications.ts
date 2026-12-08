@@ -141,3 +141,21 @@ export async function unreadCount(): Promise<number> {
     return found?.n ?? 0;
   });
 }
+
+export interface NotificationPreferences {
+  mentions: boolean;
+  assignments: boolean;
+  follows: boolean;
+}
+
+/** What the signed-in person hears about: everything until they turn something off. */
+export async function notificationPreferences(): Promise<NotificationPreferences> {
+  return asViewer(async (q, viewer) => {
+    const [found] = await rows<NotificationPreferences>(
+      q,
+      "select mentions, assignments, follows from public.notification_preferences where workspace_id = $1 and user_id = auth.uid()",
+      [viewer.firm.id],
+    );
+    return found ?? { mentions: true, assignments: true, follows: true };
+  });
+}
