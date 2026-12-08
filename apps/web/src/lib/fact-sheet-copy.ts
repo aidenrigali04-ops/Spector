@@ -29,7 +29,8 @@ export const FACT_VALUE_TOO_LONG = "Use 1,000 characters or fewer.";
 export const FACT_NOT_FOUND_COPY = "This fact or matter wasn't found.";
 export const FACT_FAILED_COPY = "The fact sheet couldn't be changed. Please try again.";
 
-export type ApproveFactResult = { ok: true } | { ok: false; error: string };
+/** `note`: added as the member's note, because the text wasn't found word for word in its source. */
+export type ApproveFactResult = { ok: true; note?: boolean } | { ok: false; error: string };
 
 /** "Add to client context": a selection added word for word to the open matter's fact sheet. */
 export const ADD_TO_CONTEXT_COPY = "Add to client context";
@@ -38,7 +39,10 @@ export const ADD_TO_CONTEXT_SHORTCUT = "Alt+Shift+A";
 export const ADDED_TO_CONTEXT_COPY = "Added to client context";
 export const SELECTION_TOO_LONG = "Select 1,000 characters or fewer.";
 /** The fact's label: where the text came from. Cut to the fact sheet's 120 characters. */
-export const fromLabel = (title: string) => {
-  const label = `From ${title.trim()}`;
-  return label.length <= 120 ? label : `${label.slice(0, 119).trimEnd()}…`;
-};
+const cut = (label: string) => (label.length <= 120 ? label : `${label.slice(0, 119).trimEnd()}…`);
+/** A selection found word for word in its source: kept as a quote. */
+export const fromLabel = (title: string) => cut(`From ${title.trim()}`);
+/** A selection not found in its source: kept as the member's note, never as a quote. */
+export const noteLabel = (title: string) => cut(`Note on ${title.trim()}`);
+export const ADDED_AS_NOTE_COPY =
+  "Added to client context as your note: it wasn't found word for word in its source";

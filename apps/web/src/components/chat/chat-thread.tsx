@@ -149,7 +149,10 @@ export function ChatThread({
   const chatSource: SelectionSource = {
     kind: "chat",
     ref: `/chats/${chatId}`,
-    title: title ?? last?.question ?? NEW_CHAT_TITLE,
+    // The fact sheet keeps at most 300 characters of a source's title; a long first question is cut.
+    title: Array.from(title ?? last?.question ?? NEW_CHAT_TITLE)
+      .slice(0, 300)
+      .join(""),
   };
 
   return (

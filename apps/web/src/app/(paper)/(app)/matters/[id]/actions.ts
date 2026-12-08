@@ -9,7 +9,9 @@ import {
   FACT_SOURCE_REF_MAX,
   FACT_SOURCE_TITLE_MAX,
   FACT_VALUE_MAX,
+  getConversation,
   isUuid,
+  type SpectorDb,
   updateFact,
   type FactChange,
 } from "@spector/db";
@@ -24,10 +26,12 @@ import {
   FACT_VALUE_REQUIRED,
   FACT_VALUE_TOO_LONG,
   fromLabel,
+  noteLabel,
   SELECTION_TOO_LONG,
   type ApproveFactResult,
 } from "@/lib/fact-sheet-copy";
 import { firmContext } from "@/lib/firm";
+import { refAllowed, textInSource, type SourceTexts } from "@/lib/selection-source";
 import { errorSummary } from "@/lib/error-summary";
 
 /**
@@ -149,16 +153,44 @@ export async function approveFactAction(
   return state?.error ? { ok: false, error: state.error } : { ok: true };
 }
 
-const SelectionSource = z.object({
-  kind: z.enum(FACT_SOURCE_KINDS),
-  ref: z.string().trim().min(1).max(FACT_SOURCE_REF_MAX),
-  title: z.string().trim().min(1).max(FACT_SOURCE_TITLE_MAX),
-});
+const SelectionSource = z
+  .object({
+    kind: z.enum(FACT_SOURCE_KINDS),
+    ref: z.string().trim().min(1).max(FACT_SOURCE_REF_MAX),
+    title: z.string().trim().min(1).max(FACT_SOURCE_TITLE_MAX),
+  })
+  .refine(refAllowed);
+
+/** The real readers for `textInSource`: each as the signed-in member, so a wall or another visitor's check reads as nothing. */
+function sourceTexts(
+  db: SpectorDb,
+  member: Awaited<ReturnType<typeof firmContext>>["member"],
+): SourceTexts {
+  return {
+    async chat(id) {
+      const chat = await getConversation(db, member, id);
+      return chat
+        ? chat.messages.filter((m) => m.role === "assistant").map((m) => m.content)
+        : null;
+    },
+    async check(id) {
+      const { readableRunEvents } = await import("@/lib/selection-texts");
+      return readableRunEvents(id);
+    },
+    async opinion(clusterId) {
+      const { opinionText } = await import("@/lib/selection-texts");
+      return opinionText(clusterId);
+    },
+  };
+}
 
 /**
- * "Add to client context": the selected text, word for word, as a fact on the matter's sheet, with where it
- * came from (a case, a check or a chat). The member is its approver; the database stamps when, follows the
- * matter's wall and writes the activity line. Announce ADDED_TO_CONTEXT_COPY on `{ ok: true }`.
+ * "Add to client context": the selected text, word for word, on the matter's fact sheet, with where it came
+ * from (a case, a check or a chat). The source link is checked by kind (a CourtListener https link, or a
+ * check's or chat's path in Spector), and the text is checked against that source on the server: found word
+ * for word, it is kept as a quote ("From <title>"); not found, or the source can't be read, it is kept as
+ * the member's note ("Note on <title>"), never presented as a quote. The member is its approver; the
+ * database stamps when, follows the matter's wall and writes the activity line.
  */
 export async function addToClientContextAction(
   matterId: string,
@@ -177,14 +209,22 @@ export async function addToClientContextAction(
     return { ok: false, error: issue?.path[0] === "text" ? issue.message : FACT_NOT_FOUND_COPY };
   }
   const { text, source } = parsed.data;
+  let quoted = false;
+  try {
+    quoted = await textInSource(text, source, sourceTexts(db, member));
+  } catch (err) {
+    // A source that can't be read is no proof: the text is kept as the member's note.
+    console.error("Checking a selection against its source failed", errorSummary(err));
+  }
   const state = await change(parsed.data.matterId, () =>
     addFact(db, member, parsed.data.matterId, {
       kind: "other",
-      label: fromLabel(source.title),
+      label: quoted ? fromLabel(source.title) : noteLabel(source.title),
       value: text,
-      sourceQuote: text,
+      sourceQuote: quoted ? text : null,
       source,
     }),
   );
-  return state?.error ? { ok: false, error: state.error } : { ok: true };
+  if (state?.error) return { ok: false, error: state.error };
+  return quoted ? { ok: true } : { ok: true, note: true };
 }

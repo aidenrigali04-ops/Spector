@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import {
   ADD_TO_CONTEXT_COPY,
   ADD_TO_CONTEXT_SHORTCUT,
+  ADDED_AS_NOTE_COPY,
   ADDED_TO_CONTEXT_COPY,
   FACT_FAILED_COPY,
 } from "@/lib/fact-sheet-copy";
@@ -48,7 +49,10 @@ export function ClientContextProvider({
 }
 
 type Phase =
-  { phase: "open" } | { phase: "adding" } | { phase: "added" } | { phase: "failed"; error: string };
+  | { phase: "open" }
+  | { phase: "adding" }
+  | { phase: "added"; note: boolean }
+  | { phase: "failed"; error: string };
 interface Picked {
   text: string;
   top: number;
@@ -147,8 +151,9 @@ function Selectable({
       result = { ok: false, error: FACT_FAILED_COPY };
     }
     if (result.ok) {
-      setPhase({ phase: "added" });
-      setAnnouncement(`${ADDED_TO_CONTEXT_COPY}: ${matter.name}`);
+      const note = result.note === true;
+      setPhase({ phase: "added", note });
+      setAnnouncement(`${note ? ADDED_AS_NOTE_COPY : ADDED_TO_CONTEXT_COPY}: ${matter.name}`);
       timer.current = setTimeout(close, 2500);
     } else {
       held.current = false;
@@ -199,7 +204,9 @@ function Selectable({
               style={{ top: picked.top, left }}
             >
               {phase.phase === "added" ? (
-                <p className="px-1 text-xs text-muted">{ADDED_TO_CONTEXT_COPY}</p>
+                <p className="max-w-[240px] px-1 text-xs text-muted">
+                  {phase.note ? ADDED_AS_NOTE_COPY : ADDED_TO_CONTEXT_COPY}
+                </p>
               ) : (
                 <Button
                   variant="ghost"

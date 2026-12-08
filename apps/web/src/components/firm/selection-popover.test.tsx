@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   ADD_TO_CONTEXT_COPY,
+  ADDED_AS_NOTE_COPY,
   ADDED_TO_CONTEXT_COPY,
   SELECTION_TOO_LONG,
 } from "@/lib/fact-sheet-copy";
@@ -120,5 +121,14 @@ describe("SelectionPopover", () => {
     await flush();
     expect(document.querySelector("[role=alert]")?.textContent).toBe(SELECTION_TOO_LONG);
     expect(addButton()!.disabled).toBe(false);
+  });
+
+  it("says when the text was added as the member's note, not as a quote", async () => {
+    addToClientContextAction.mockResolvedValue({ ok: true, note: true });
+    render(MATTER);
+    select("passage");
+    act(() => addButton()!.click());
+    await flush();
+    expect(document.body.textContent).toContain(ADDED_AS_NOTE_COPY);
   });
 });
