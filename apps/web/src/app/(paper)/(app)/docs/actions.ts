@@ -1,0 +1,190 @@
+"use server";
+
+import { PAPER_SIZE_IDS, parsePageSetup, type PageSetup } from "@spector/core/docs";
+import { z } from "zod";
+import { call, tryAsViewer, type DbError } from "@/server/sql";
+
+/*
+ * What a document does as the signed-in person: start one (blank or from a template), rename, move, copy, remove
+ * and restore it, set up its pages, star it, and note that it was opened. Its text saves through
+ * /api/docs/[id]/save (server/docs/save.ts), whose body has no 1 MB cap. The database decides who may, behind the
+ * matter walls: a document behind one answers as a missing one does, and filing on a matter or under a client
+ * the person can't read fails as filing on a missing one does. None of them reads the page again: the editor on
+ * screen already shows the change, and a page read would replace what someone is typing; the Docs home refreshes
+ * its own list after its own changes.
+ */
+
+/** Why a change to a document didn't happen. */
+type DocError = "missing" | "invalid" | "failed";
+
+/** The database's refusals, as the screen tells them: not there (or not theirs to see), not allowed, or anything else. */
+function docError(error: DbError, what: string): { error: DocError } {
+  if (error.code === "P0002") return { error: "missing" };
+  // A filing that doesn't fit (a matter of another client, a deleted client or matter, a client or matter the
+  // person can't read, which fails as a missing one does), or a malformed value.
+  if (["23514", "23503", "23502", "22P02", "42501"].includes(error.code ?? ""))
+    return { error: "invalid" };
+  console.error(`[spector] Could not ${what}`, error);
+  return { error: "failed" };
+}
+
+const Id = z.uuid();
+const Filing = z.object({ clientId: z.uuid(), matterId: z.uuid().nullable() });
+const Create = Filing.extend({ templateId: z.uuid().nullable() });
+
+/**
+ * Starts a document filed under a client, and one of its matters when given: blank and called "Untitled
+ * document", or a copy of a template's text (and its plain text, for search) under the template's name. One call:
+ * the database copies the template, or refuses one that isn't there.
+ */
+export async function createDocument(input: {
+  clientId: string;
+  matterId: string | null;
+  templateId: string | null;
+}): Promise<{ id: string } | { error: DocError }> {
+  const parsed = Create.safeParse(input);
+  if (!parsed.success) return { error: "invalid" };
+  const { clientId, matterId, templateId } = parsed.data;
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    call<string>(
+      q,
+      "public.document_create(ws => $1, client => $2, matter => $3, title => null, template => $4)",
+      [viewer.firm.id, clientId, matterId, templateId],
+    ),
+  );
+  if (error) return docError(error, "create a document");
+  return { id: data };
+}
+
+/** Files a document under another client, or another matter. A matter files it under that matter's client. */
+export async function moveDocument(
+  id: string,
+  filing: { clientId: string; matterId: string | null },
+): Promise<{ ok: true } | { error: DocError }> {
+  const parsed = Filing.safeParse(filing);
+  if (!Id.safeParse(id).success || !parsed.success) return { error: "invalid" };
+  const { error } = await tryAsViewer((q) =>
+    call<null>(q, "public.document_move(doc => $1, client => $2, matter => $3)", [
+      id,
+      parsed.data.clientId,
+      parsed.data.matterId,
+    ]),
+  );
+  return error ? docError(error, "move a document") : { ok: true };
+}
+
+/** Makes a copy, "Copy of …", filed where the document is, owned by whoever copied it. */
+export async function copyDocument(id: string): Promise<{ id: string } | { error: DocError }> {
+  if (!Id.safeParse(id).success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer((q) =>
+    call<string>(q, "public.document_copy(doc => $1)", [id]),
+  );
+  return error ? docError(error, "copy a document") : { id: data };
+}
+
+/** Puts a document in the trash, where it can be restored for 30 days. */
+export async function removeDocument(id: string): Promise<{ ok: true } | { error: DocError }> {
+  if (!Id.safeParse(id).success) return { error: "invalid" };
+  const { error } = await tryAsViewer((q) =>
+    call<null>(q, "public.document_remove(doc => $1)", [id]),
+  );
+  return error ? docError(error, "remove a document") : { ok: true };
+}
+
+const Rename = z.object({ id: z.uuid(), title: z.string().max(10_000) });
+
+/**
+ * Renames a document. The database tidies the title (trimmed, "Untitled document" when empty, cut at 200
+ * characters) and returns it as stored.
+ */
+export async function renameDocument(
+  id: string,
+  title: string,
+): Promise<{ title: string } | { error: "missing" | "failed" }> {
+  const parsed = Rename.safeParse({ id, title });
+  if (!parsed.success) return { error: "failed" };
+  const { data, error } = await tryAsViewer((q) =>
+    call<string>(q, "public.document_rename(doc => $1, title => $2)", [
+      parsed.data.id,
+      parsed.data.title,
+    ]),
+  );
+  if (!error) return { title: data };
+  if (error.code === "P0002") return { error: "missing" };
+  console.error("[spector] Could not rename a document", error);
+  return { error: "failed" };
+}
+
+const Margins = z.strictObject({
+  top: z.number(),
+  right: z.number(),
+  bottom: z.number(),
+  left: z.number(),
+});
+const PageSetupInput = z.strictObject({
+  size: z.enum(PAPER_SIZE_IDS),
+  orientation: z.enum(["portrait", "landscape"]),
+  margins: Margins,
+  pageless: z.boolean(),
+});
+
+/**
+ * Sets a document's page setup (File > Page setup): its own row, not the text's save, so it never waits on or
+ * races a save. The database checks the margins leave an inch of text, as the dialog does, and returns the setup
+ * as stored.
+ */
+export async function setDocumentPageSetup(
+  id: string,
+  setup: PageSetup,
+): Promise<{ setup: PageSetup } | { error: DocError }> {
+  const parsed = PageSetupInput.safeParse(setup);
+  if (!Id.safeParse(id).success || !parsed.success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer((q) =>
+    call<unknown>(q, "public.document_page_setup(doc => $1, setup => $2::jsonb)", [
+      id,
+      JSON.stringify(parsed.data),
+    ]),
+  );
+  if (error) return docError(error, "change a document's page setup");
+  return { setup: parsePageSetup(data) };
+}
+
+/** Stars a document for the signed-in person, or takes their star off. Nobody else sees it. */
+export async function starDocument(
+  id: string,
+  on: boolean,
+): Promise<{ ok: true } | { error: "missing" | "failed" }> {
+  if (!Id.safeParse(id).success || typeof on !== "boolean") return { error: "failed" };
+  const { error } = await tryAsViewer((q) =>
+    call<null>(q, `public.document_star(doc => $1, "on" => $2)`, [id, on]),
+  );
+  if (!error) return { ok: true };
+  if (error.code === "P0002") return { error: "missing" };
+  console.error("[spector] Could not star a document", error);
+  return { error: "failed" };
+}
+
+/** Brings a document back from the trash, within 30 days of its removal. */
+export async function restoreDocument(
+  id: string,
+): Promise<{ ok: true } | { error: "expired" | "missing" | "failed" }> {
+  if (!Id.safeParse(id).success) return { error: "missing" };
+  const { error } = await tryAsViewer((q) =>
+    call<null>(q, "public.document_restore(doc => $1)", [id]),
+  );
+  if (!error) return { ok: true };
+  if (error.code === "P0001" && error.message === "expired") return { error: "expired" };
+  if (error.code === "P0002") return { error: "missing" };
+  console.error("[spector] Could not restore a document", error);
+  return { error: "failed" };
+}
+
+/** Notes that the signed-in person opened a document, for their recents. Quietly does nothing if it can't. */
+export async function markDocumentOpened(id: string): Promise<void> {
+  if (!Id.safeParse(id).success) return;
+  const { error } = await tryAsViewer((q) =>
+    call<null>(q, "public.document_opened(doc => $1)", [id]),
+  );
+  if (error && error.code !== "P0002")
+    console.error("[spector] Could not note a document as opened", error);
+}
