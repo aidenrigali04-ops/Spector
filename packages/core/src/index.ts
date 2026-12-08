@@ -12,3 +12,4 @@ export * from "./answer";
 export * from "./roles";
 export * from "./crm";
 export * from "./export";
+export * from "./treatment";

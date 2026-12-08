@@ -3,6 +3,7 @@ import { Badge } from "./badge";
 import { CheckKind, CheckOutcome } from "./checks";
 import { AuthorityKind } from "./legal";
 import { RunMode } from "./modes";
+import { TreatmentStatus } from "./treatment";
 
 /**
  * RunEvents: the typed, append-only log every Brain run emits (PLAN.md §3.2).
@@ -88,6 +89,8 @@ export const RunEvent = z.discriminatedUnion("type", [
     evidenceText: z.string().optional(),
     /** The text as the document quoted it, for quote checks. */
     quotedText: z.string().optional(),
+    /** Treatment checks: the structured status (line, passages with links, sources, limits). */
+    treatment: TreatmentStatus.optional(),
   }),
   z.object({ ...base, type: z.literal("badge_assigned"), citationId: z.string(), badge: Badge }),
   z.object({ ...base, type: z.literal("claim_repaired"), claimId: z.string(), attempt: z.number().int().positive() }),
