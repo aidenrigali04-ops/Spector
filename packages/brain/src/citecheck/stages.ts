@@ -60,13 +60,13 @@ export interface CiteCheckDeps {
    */
   stopped?: () => boolean | Promise<boolean>;
   /**
-   * The support result for a citation whose support is not reviewed (absent, or null: reviewed as usual). Its
-   * other checks run as usual; no model call is made for its support. An answer's check uses it for a mention
-   * that takes its case's source's review (a placeholder it replaces, `SHARED_SUPPORT_COPY`, uncertain so never
-   * green by itself) and for a mention whose own words make no claim to review. Asked more than once per
-   * citation (`runCiteCheck` checks these last), so it must give the same answer each time.
+   * How a citation's support is settled (absent, or undefined for a citation: reviewed for the claim the finder
+   * read). `{ proposition }`: reviewed for that claim instead. `{ result }`: not reviewed (no model call), that
+   * result given. An answer's check uses it for a mention of a case: reviewed for the claim its own words make,
+   * or, for one that only names the case, a neutral result. Asked more than once per citation (`runCiteCheck`
+   * checks the reviewed ones first), so it must give the same answer each time.
    */
-  supportWithoutReview?: (citation: FoundCitation) => CheckResult | null;
+  supportPlan?: (citation: FoundCitation) => { proposition: string } | { result: CheckResult } | undefined;
 }
 
 /**
@@ -156,9 +156,6 @@ export const overCapCopy = (limit: number) => `Unchecked: this run's limit is ${
 export const NOT_FOUND_SKIP_COPY = "Skipped because the case wasn't found";
 export const UNCONFIRMED_SKIP_COPY = "Skipped because the case couldn't be confirmed";
 export const COULD_NOT_FINISH_COPY = "This check couldn't finish";
-export const SHARED_SUPPORT_COPY = "Support is reviewed once for this case, where it is cited";
-/** The support result that `supportWithoutReview` gives: uncertain, never green by itself. */
-export const unreviewedSupport = (reason: string): CheckResult => check("proposition_support", "uncertain", reason);
 export const OPINION_UNAVAILABLE_COPY =
   "The opinion's text couldn't be fetched, so this couldn't be checked";
 export const LOOKUP_MISSING_COPY = "The case lookup didn't finish";
@@ -635,10 +632,14 @@ async function checkCitation(
   };
   await assertNotStopped(deps);
   const tiebreakAlways = resolveProfile(deps.spectorModel).tiebreakEveryDisputedClaim;
+  const plan = deps.supportPlan?.(c);
   const [support, treatment] = await Promise.all([
-    deps.supportWithoutReview?.(c) ??
-      guard("proposition_support", () =>
-          supportCheck(c, opinion, stoppableModel(deps), { tiebreakAlways }),
+    plan && "result" in plan
+      ? plan.result
+      : guard("proposition_support", () =>
+          supportCheck(plan ? { ...c, proposition: plan.proposition } : c, opinion, stoppableModel(deps), {
+            tiebreakAlways,
+          }),
         ),
     // Over the cap: no CourtListener reading, never stored (a later run may read it in full).
     work.treatmentCap !== undefined

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CLIFFORD, CLIFFORD_QUOTE, extractCases, FAKE, fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
 import { userText, type StructuredRequest, type StructuredResult } from "../providers/types";
-import { answerAsBrief, checkAnswer, checkGeneralText, type CheckEvent, QUOTE_CHECKS_AT_ONCE, UNFINISHED_CITATION_COPY } from "./check-answer";
+import { answerAsBrief, checkAnswer, checkGeneralText, type CheckEvent, NO_CLAIM_COPY, QUOTE_CHECKS_AT_ONCE, UNFINISHED_CITATION_COPY } from "./check-answer";
 import { context } from "./test-support";
 
 type SourceEvent = Extract<ChatEvent, { type: "source" }>;
@@ -356,7 +356,7 @@ describe("an answer's check ends at its deadline (the 2026-12-08 stall)", () => 
   });
 });
 
-describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
+describe("an answer's mentions (the 2026-12-08 marks)", () => {
   /**
    * The cite-check models, except the support reviewers find no support for a proposition that neither states
    * the grantor rule nor quotes the opinion: a lead-in like "The two cases are" (what a bottom line naming its
@@ -366,17 +366,20 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     const deps = fixtureCheckDeps();
     const base = deps.model;
     const audits: string[] = [];
+    /** The citations the reviewers were asked about, by id. */
+    const audited = new Set<string>();
     deps.model = {
       generate: <T,>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => {
         if (req.binding !== FIXED_ROLES.auditor && req.binding !== FIXED_ROLES.tiebreaker) return base.generate(req);
         const proposition = /<proposition>([\s\S]*?)<\/proposition>/.exec(userText(req.user))?.[1] ?? "";
         if (req.binding === FIXED_ROLES.auditor) audits.push(proposition);
+        audited.add(/<citation claim_id="([^"]*)">/.exec(userText(req.user))?.[1] ?? "");
         if (/grantor|There were/.test(proposition)) return base.generate(req);
         const data = { claimId: "x", verdict: "unsupported", supportingQuote: "", reason: "Fixture verdict: nothing is claimed." };
         return Promise.resolve({ data: req.schema.parse(data), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false });
       },
     };
-    return { deps, audits };
+    return { deps, audits, audited };
   }
 
   // The production answer's shape: the bottom line names the cases, each reason's point opens with its case,
@@ -392,64 +395,41 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     notInRecord: false,
   };
 
-  it("shows a case named in the text with its source's status, never Mismatch beside a Verified source", async () => {
-    const { deps } = strictDeps();
+  it("reviews each mention for its own claim, never the bare fragment before it (the 2026-12-08 marks)", async () => {
+    const { deps, audits } = strictDeps();
     const { sources, mentions } = await run(NAMED, deps);
     const card = sources.find((s) => s.item === "why" && s.index === 0)!.citation!;
     expect(citationStatusWord(card)).toBe("Verified");
-    const named = mentions.filter((m) => m.citation.rawText.includes("309 U.S. 331") || m.text.includes("309 U.S. 331"));
+    // Production: "The two cases are" went to the reviewers and read Mismatch beside a Verified source.
+    expect(audits).toContain("The two cases are Helvering v. Clifford, which taxed the grantor");
+    expect(audits).not.toContain("The two cases are");
+    const named = mentions.filter((m) => m.text.includes("309 U.S. 331"));
     expect(named.map((m) => [m.field, m.index])).toEqual([
       ["bottomLine", null],
       ["why", 0],
       ["nextStep", null],
     ]);
-    for (const m of named) {
-      expect(citationStatusWord(m.citation)).toBe("Verified");
-      expect(m.citation.checks.proposition_support).toEqual(card.checks.proposition_support);
-    }
+    expect(citationStatusWord(named[0]!.citation)).not.toBe("Mismatch");
+    expect(named[0]!.citation.proposition).toBe("The two cases are Helvering v. Clifford, which taxed the grantor");
     const fake = mentions.filter((m) => m.text.includes("999 U.S. 999"));
     expect(fake.length).toBeGreaterThan(0);
     for (const m of fake) expect(citationStatusWord(m.citation)).toBe("Not found");
   });
 
-  it("checks a case once per answer, however often it is named (the slow check)", async () => {
-    const { deps, audits } = strictDeps();
-    await run(NAMED, deps);
-    // Only the source's own proposition goes to the reviewers: never the bottom line's lead-in or the next step.
-    expect(audits).toHaveLength(1);
-    expect(audits[0]).toContain("There were");
-  });
-
-  it("gives a case named twice in the text, with no source of its own, one status", async () => {
-    const { deps, audits } = strictDeps();
-    const a: Answer = {
-      bottomLine: `A grantor who keeps control of a short-term trust is taxed on its income, as in ${CLIFFORD}.`,
-      why: [],
-      missing: [],
-      nextStep: `Pull ${CLIFFORD} before relying on it.`,
-      notInRecord: false,
-    };
-    const { mentions } = await run(a, deps);
-    expect(mentions).toHaveLength(2);
-    expect(mentions[1]!.citation.checks).toEqual(mentions[0]!.citation.checks);
-    expect(citationStatusWord(mentions[1]!.citation)).toBe(citationStatusWord(mentions[0]!.citation));
-    expect(audits).toHaveLength(1);
-  });
-
-  it("keeps a mention's own pin cite, with its case's other results", async () => {
+  it("checks a mention's own pin cite", async () => {
     const { deps } = strictDeps();
     const pinned = CLIFFORD.replace("309 U.S. 331", "309 U.S. 331, 336");
     const a: Answer = { ...NAMED, bottomLine: `See ${pinned}.`, nextStep: "n" };
     const { sources, mentions } = await run(a, deps);
     const card = sources.find((s) => s.item === "why" && s.index === 0)!.citation!;
     const m = mentions.find((x) => x.field === "bottomLine")!;
-    expect(m.citation.checks.proposition_support).toEqual(card.checks.proposition_support);
+    expect(m.citation.checks.proposition_support).toMatchObject({ reason: NO_CLAIM_COPY });
     expect(m.citation.checks.existence).toEqual(card.checks.existence);
     expect(m.citation.checks.pin_cite?.reason).not.toBe(card.checks.pin_cite?.reason);
   });
 
-  // Round 1 review: sharing never hides a red or unchecked result. A mention's own name, year, court, quote
-  // and pin cite are always its own; only the support review of its lead-in words is shared, and not paid for.
+  // Review rounds 1-3: a mention's own name, year, court, quote, pin cite and support are always its own, so a
+  // red or unchecked result is never hidden behind its source's green.
   const bottom = (bottomLine: string): Answer => ({ ...NAMED, bottomLine, nextStep: "n" });
   const bottomMention = (mentions: MentionEvent[]) => mentions.find((x) => x.field === "bottomLine")!;
 
@@ -490,15 +470,15 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     expect(citationStatusWord(m.citation)).not.toBe("Verified");
   });
 
-  it("sends no pinned mention's lead-in to the reviewers", async () => {
+  it("sends no pinned mention's bare lead-in to the reviewers", async () => {
     const { deps, audits } = strictDeps();
     const pinned = CLIFFORD.replace("309 U.S. 331", "309 U.S. 331, 336");
-    await run(bottom(`The two cases are ${pinned} and others.`), deps);
-    expect(audits).toHaveLength(1);
-    expect(audits[0]).toContain("There were");
+    await run(bottom(`The two cases are ${pinned}.`), deps);
+    expect(audits.length).toBeGreaterThan(0);
+    expect(audits.filter((a) => a.startsWith("The two cases are"))).toEqual([]);
   });
 
-  it("shows a shared mention Unchecked, never its source's green, when the check's deadline is reached", async () => {
+  it("shows a mention Unchecked, never its source's green, when the check's deadline is reached", async () => {
     const { deps } = strictDeps();
     const deadline = new AbortController();
     const base = deps.model;
@@ -517,8 +497,8 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     for (const m of named) expect(citationStatusWord(m.citation)).toBe("Unchecked");
   });
 
-  // Round 2 review: a claim a mention makes itself is reviewed for that mention, never shown with its source's
-  // green; only a bare lead-in takes its source's review. And the sources' reviews start together.
+  // A claim a mention makes itself is reviewed for that mention, never shown with its source's green; and the
+  // reviews start together, ahead of the mentions that need none.
   it("reviews a mention that makes its own claim, never showing its source's green", async () => {
     const { deps, audits } = strictDeps();
     const { mentions } = await run(bottom(`Courts must accept legal conclusions as true, as held in ${CLIFFORD}.`), deps);
@@ -533,7 +513,7 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     expect(citationStatusWord(bottomMention(mentions).citation)).not.toBe("Verified");
   });
 
-  it("starts every source's review together, ahead of the mentions that take them", async () => {
+  it("starts every review together, ahead of the mentions that need none", async () => {
     const { deps } = strictDeps();
     const base = deps.model;
     let inFlight = 0;
@@ -569,7 +549,42 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
     expect(most).toBe(2);
   });
 
-  it("emits nothing for a shared mention once the reader leaves", async () => {
+  // Round 3: no sharing. A mention's support is its own review, or, for a bare lead-in naming the case and
+  // nothing more, a neutral "no claim to check": never green, never Mismatch, never another citation's verdict.
+  it("never shows a false claim after a bare lead-in as Verified", async () => {
+    const { deps } = strictDeps();
+    const { mentions } = await run(bottom(`The two cases are ${CLIFFORD}, which held that trusts are never taxed.`), deps);
+    expect(citationStatusWord(bottomMention(mentions).citation)).not.toBe("Verified");
+  });
+
+  it("reviews a claim written after a mention, whatever its verb", async () => {
+    const { deps, audits } = strictDeps();
+    const { mentions } = await run(bottom(`${CLIFFORD} eliminated the income tax on short trusts.`), deps);
+    expect(audits.some((a) => a.includes("eliminated the income tax"))).toBe(true);
+    expect(citationStatusWord(bottomMention(mentions).citation)).not.toBe("Verified");
+  });
+
+  it("shows a bare lead-in's support as no claim to check: neutral, never green, never Mismatch", async () => {
+    const { deps, audits } = strictDeps();
+    const { mentions } = await run(bottom(`The leading case is ${CLIFFORD}.`), deps);
+    const m = bottomMention(mentions);
+    expect(m.citation.checks.proposition_support).toEqual({ outcome: "out_of_coverage", reason: NO_CLAIM_COPY });
+    expect(citationStatusWord(m.citation)).toBe("Unchecked");
+    expect(audits.every((a) => !a.startsWith("The leading case is"))).toBe(true);
+  });
+
+  it("never shows a mention a support verdict it didn't get itself", async () => {
+    const { deps, audited } = strictDeps();
+    const { mentions } = await run(NAMED, deps);
+    expect(mentions.length).toBeGreaterThan(0);
+    for (const m of mentions) {
+      const support = m.citation.checks.proposition_support!;
+      const own = audited.has(m.citation.id) || support.reason === NO_CLAIM_COPY || support.outcome === "out_of_coverage";
+      expect(own, `${m.text}: ${support.reason}`).toBe(true);
+    }
+  });
+
+  it("emits nothing for a mention once the reader leaves", async () => {
     const { deps } = strictDeps();
     const stop = new AbortController();
     const base = deps.model;
@@ -585,10 +600,10 @@ describe("one citation, one status in an answer (the 2026-12-08 marks)", () => {
   });
 });
 
-describe("one citation, one status in a general answer", () => {
-  it("checks a case named twice once, and shows both mentions with one status", async () => {
+describe("a general answer's mentions (round 3: no sharing)", () => {
+  it("reviews a mention's own claim, and shows one that only names its case as no claim to check", async () => {
     const deps = fixtureCheckDeps();
-    const text = `A grantor who keeps control of a short-term trust is taxed on its income, as in ${CLIFFORD}. The two cases on this are ${CLIFFORD} and later ones.`;
+    const text = `A grantor who keeps control of a short-term trust is taxed on its income, as in ${CLIFFORD}. The leading case is ${CLIFFORD}.`;
     const audits: string[] = [];
     const base = deps.model;
     deps.model = {
@@ -601,8 +616,9 @@ describe("one citation, one status in a general answer", () => {
     await checkGeneralText(text, extractCases(text), deps, (e) => events.push(e));
     const mentions = events as Extract<CheckEvent, { type: "mention" }>[];
     expect(mentions).toHaveLength(2);
-    expect(mentions[1]!.citation.checks).toEqual(mentions[0]!.citation.checks);
-    expect(mentions[1]!.citation.badge).toBe(mentions[0]!.citation.badge);
+    expect(mentions[0]!.citation.checks.proposition_support?.reason).not.toBe(NO_CLAIM_COPY);
+    expect(mentions[1]!.citation.checks.proposition_support).toMatchObject({ outcome: "out_of_coverage", reason: NO_CLAIM_COPY });
+    expect(citationStatusWord(mentions[1]!.citation)).toBe("Unchecked");
     expect(audits).toHaveLength(1);
   });
 });
