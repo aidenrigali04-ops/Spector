@@ -1,8 +1,9 @@
 "use server";
 
-import { checkProperty, isEditable, type EditableObject, type PropertyValue } from "@spector/core";
+import { checkCustomValue, checkProperty, customKey, isEditable, type Checked, type EditableObject, type PropertyValue } from "@spector/core";
 import { z } from "zod";
 import { toConflictHit, type ConflictHit, type ConflictRow } from "@/server/crm/conflicts";
+import { firmProperties } from "@/server/crm/custom-properties";
 import { asViewer, call, pgCode, pgDetail } from "@/server/sql";
 
 /** What happened to a change: saved; refused because someone else changed it first; or not saved. */
@@ -42,18 +43,28 @@ type Answer =
 /** Database refusals that mean the value itself is wrong, not that saving failed. */
 const BAD_VALUE = new Set(["22P02", "22007", "22008", "22023", "23502", "23514"]);
 
+const NOT_EDITABLE: SaveResult = { ok: false, reason: "invalid", message: "This property can't be edited." };
+
+/** A value held to its property: a built-in one's rules, or the firm's own property as it is now. */
+async function check(object: EditableObject, property: string, value: unknown): Promise<Checked | null> {
+  if (isEditable(object, property)) return checkProperty(object, property, value);
+  const key = customKey(property);
+  if (!key) return null;
+  const def = (await firmProperties(object)).find((d) => d.key === key);
+  return def ? checkCustomValue(def, value) : null;
+}
+
 /**
  * Saves one property of a client, a person or a matter, as the signed-in person, unless someone changed it
- * since they saw it. The page decides what to refresh: a record refreshes, a list keeps its rows
- * where they are.
+ * since they saw it: a built-in one, or one of the firm's own (`properties.<key>`). The page decides what to
+ * refresh: a record refreshes, a list keeps its rows where they are.
  */
 export async function saveProperty(input: SaveInput): Promise<SaveResult> {
   const target = Target.safeParse(input);
-  if (!target.success || !isEditable(target.data.object, target.data.property)) {
-    return { ok: false, reason: "invalid", message: "This property can't be edited." };
-  }
+  if (!target.success) return NOT_EDITABLE;
   const { object, id, property } = target.data;
-  const checked = checkProperty(object, property, input.value);
+  const checked = await check(object, property, input.value);
+  if (!checked) return NOT_EDITABLE;
   if (!checked.ok) return { ok: false, reason: "invalid", message: checked.message };
 
   let answer: Answer;

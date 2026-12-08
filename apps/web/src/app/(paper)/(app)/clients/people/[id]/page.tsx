@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { PersonRecordView } from "@/components/crm/person-record";
 import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { firmMembers, type Member } from "@/server/crm/members";
+import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { getPersonRecord, isIndividualClient, toPersonLogChoices, type PersonRecord } from "@/server/crm/person-record";
 import { getViewer } from "@/server/viewer";
 
@@ -36,10 +37,10 @@ export default function PersonPage({ params }: PageProps<"/clients/people/[id]">
 
 async function PersonRecordLoader({ params }: Pick<PageProps<"/clients/people/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [PersonRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[]];
+  let loaded: [PersonRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], RecordCustom];
   let individual = false;
   try {
-    loaded = await Promise.all([getPersonRecord(id), getViewer(), firmMembers()]);
+    loaded = await Promise.all([getPersonRecord(id), getViewer(), firmMembers(), recordCustom("person", id)]);
     // An individual client is a client, not a contact: their record is the client's.
     if (!loaded[0]) individual = await isIndividualClient(id);
   } catch (error) {
@@ -48,11 +49,12 @@ async function PersonRecordLoader({ params }: Pick<PageProps<"/clients/people/[i
     return <RecordLoadError what="person" />;
   }
   if (individual) redirect(`/clients/${id}`);
-  const [record, viewer, members] = loaded;
+  const [record, viewer, members, custom] = loaded;
   if (!record) notFound();
   return (
     <PersonRecordView
       record={record}
+      custom={custom}
       members={members}
       logChoices={toPersonLogChoices(record, members, viewer.id)}
       now={new Date().toISOString()}

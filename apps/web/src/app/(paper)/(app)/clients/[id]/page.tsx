@@ -6,6 +6,7 @@ import { RecordLoadError, RecordSkeleton } from "@/components/crm/record-frame";
 import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/client-record";
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
+import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -38,19 +39,20 @@ export default function ClientPage({ params }: PageProps<"/clients/[id]">) {
 
 async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>];
+  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom];
   try {
-    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers(), clientFacets()]);
+    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("client", id)]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
     return <RecordLoadError what="client" />;
   }
-  const [record, viewer, members, facets] = loaded;
+  const [record, viewer, members, facets, custom] = loaded;
   if (!record) notFound();
   return (
     <ClientRecordView
       record={record}
+      custom={custom}
       members={members}
       choices={{ attorneys: facets.attorneys, practices: facets.practices }}
       logChoices={toLogChoices(record, members, viewer.id)}

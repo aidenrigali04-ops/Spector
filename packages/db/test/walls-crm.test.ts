@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { asUser, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, type TestPg } from "./harness";
+import { asUser, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, type TestPg, type TestTx } from "./harness";
 
 // The shell's tables (people, parties, activities, tasks, pins, property history) and its views follow the
 // applied walls: a walled matter, and a client whose only matter is walled, are invisible to the rest of the firm.
@@ -333,4 +333,182 @@ describe.skipIf(ON_REAL_POSTGRES)("matters that existed before the shell's colum
     expect(rows.rows[0]!.client_status).toBe("client");
     await before.close();
   }, 120_000);
+});
+
+/** What a write answers, from inside a transaction that goes on after it. */
+async function answer(tx: TestTx, write: () => Promise<unknown>): Promise<{ code: string; message: string }> {
+  await tx.query("savepoint answer");
+  try {
+    await write();
+  } catch (err) {
+    await tx.query("rollback to savepoint answer");
+    const { code, message } = err as { code?: string; message: string };
+    return { code: code ?? "?", message };
+  }
+  await tx.query("release savepoint answer");
+  return { code: "ok", message: "" };
+}
+
+describe("a firm's own properties behind the walls", () => {
+  const STAGES = [
+    { value: "loi", label: "LOI" },
+    { value: "signed", label: "Signed" },
+    { value: "closed", label: "Closed" },
+  ];
+  let trashed: string;
+
+  // The team fills in the firm's properties on the walled matter, its client, the client's contact and the
+  // person who is a party only on it. A deleted matter holds the third stage; no record holds LOI.
+  beforeAll(async () => {
+    for (const [object, key, label, type, options] of [
+      ["client", "tier", "Tier", "choice", [{ value: "gold", label: "Gold" }]],
+      ["client", "partner", "Partner", "person", []],
+      ["person", "bar_number", "Bar number", "text", []],
+      ["matter", "deal_stage", "Deal stage", "choice", STAGES],
+    ] as const) {
+      await db.query("insert into public.property_definitions (workspace_id, object, key, label, type, options) values ($1, $2, $3, $4, $5, $6)", [
+        firm,
+        object,
+        key,
+        label,
+        type,
+        JSON.stringify(options),
+      ]);
+    }
+    // Kept, as asUser's work isn't: a transaction of the team's own, committed.
+    await db.transaction(async (tx) => {
+      await tx.exec("set local role authenticated");
+      await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [TEAM]);
+      for (const [object, id, property, value] of [
+        ["client", CLIENT, "properties.tier", "gold"],
+        ["person", PERSON, "properties.bar_number", "NY-0101"],
+        ["person", ADVERSE, "properties.bar_number", "NY-0102"],
+        ["matter", MATTER, "properties.deal_stage", "signed"],
+      ] as const) {
+        const r = (await tx.query<{ r: { saved: boolean } }>("select public.update_property($1, $2, $3, 'null', $4::jsonb) as r", [object, id, property, JSON.stringify(value)]))
+          .rows[0]!.r;
+        if (!r.saved) throw new Error(`${property} wasn't saved`);
+      }
+    });
+    const gone = (
+      await db.query<{ id: string }>("insert into public.clients (workspace_id, kind, name, created_by) values ($1, 'organization', 'Gone Corp', $2) returning id", [
+        firm,
+        OWNER,
+      ])
+    ).rows[0]!.id;
+    trashed = (
+      await db.query<{ id: string }>(
+        `insert into public.matters (workspace_id, client_id, name, access, created_by, properties)
+         values ($1, $2, 'Gone deal', 'open', $3, '{"deal_stage": "closed"}') returning id`,
+        [firm, gone, OWNER],
+      )
+    ).rows[0]!.id;
+    await db.query("update public.matters set deleted_at = now() where id = $1", [trashed]);
+  });
+
+  it("a walled record's values, its client's and its people's, are as hidden as the record, history included", async () => {
+    const seen = (user: string) =>
+      asUser(db, user, async (tx) => {
+        const n = async (sql: string, params: unknown[]) => (await tx.query(sql, params)).rows.length;
+        return {
+          client: await n("select properties from public.clients where id = $1", [CLIENT]),
+          clientIndex: await n("select properties from public.client_index where id = $1", [CLIENT]),
+          people: await n("select properties from public.people where id = any($1)", [[PERSON, ADVERSE]]),
+          personIndex: await n("select properties from public.person_index where id = any($1)", [[PERSON, ADVERSE]]),
+          matter: await n("select properties from public.matters where id = $1", [MATTER]),
+          matterIndex: await n("select properties from public.matter_index where id = $1", [MATTER]),
+          history: await n("select 1 from public.property_changes where workspace_id = $1 and property like 'properties.%'", [firm]),
+        };
+      });
+    expect(await seen(TEAM)).toEqual({ client: 1, clientIndex: 1, people: 2, personIndex: 2, matter: 1, matterIndex: 1, history: 4 });
+    const none = { client: 0, clientIndex: 0, people: 0, personIndex: 0, matter: 0, matterIndex: 0, history: 0 };
+    expect(await seen(OWNER)).toEqual(none);
+    expect(await seen(OTHER)).toEqual(none);
+  });
+
+  it("editing a walled record's value answers as for a record that isn't there, and changes nothing", async () => {
+    const NOBODY = "00000000-0000-4000-8000-00000000b0ff";
+    const got = await asUser(db, OWNER, async (tx) => {
+      const edit = async (object: string, id: string, property: string, value: string) =>
+        (await tx.query<{ r: unknown }>("select public.update_property($1, $2, $3, 'null', $4::jsonb) as r", [object, id, property, JSON.stringify(value)])).rows[0]!
+          .r;
+      const out: Record<string, unknown[]> = {};
+      for (const [object, id, property, value] of [
+        ["client", CLIENT, "properties.tier", "gold"],
+        ["person", ADVERSE, "properties.bar_number", "NY-9999"],
+        ["matter", MATTER, "properties.deal_stage", "loi"],
+      ] as const) {
+        out[object] = [await edit(object, id, property, value), await edit(object, NOBODY, property, value)];
+      }
+      return out;
+    });
+    const missing = { saved: false, reason: "missing" };
+    expect(got).toEqual({ client: [missing, missing], person: [missing, missing], matter: [missing, missing] });
+    const kept = await asUser(db, TEAM, async (tx) => (await tx.query("select properties from public.matters where id = $1", [MATTER])).rows);
+    expect(kept).toEqual([{ properties: { deal_stage: "signed" } }]);
+  });
+
+  it("archiving or removing an option answers the same whether a walled record, a deleted one or none holds it", async () => {
+    const got = await asUser(db, OWNER, async (tx) => {
+      const setOptions = (options: object[]) =>
+        tx.query("update public.property_definitions set options = $2 where workspace_id = $1 and object = 'matter' and key = 'deal_stage'", [
+          firm,
+          JSON.stringify(options),
+        ]);
+      const out: Record<string, { archive: { code: string; message: string }; remove: { code: string; message: string } }> = {};
+      for (const o of STAGES) {
+        const archive = await answer(tx, () => setOptions(STAGES.map((s) => (s.value === o.value ? { ...s, archived: true } : s))));
+        await setOptions(STAGES);
+        const remove = await answer(tx, () => setOptions(STAGES.filter((s) => s.value !== o.value)));
+        out[o.value] = { archive, remove: { ...remove, message: remove.message.replace(o.label, "X") } };
+      }
+      return out;
+    });
+    const same = { archive: { code: "ok", message: "" }, remove: { code: "23514", message: "Archive the option X instead of removing it." } };
+    expect(got).toEqual({ loi: same, signed: same, closed: same });
+  });
+
+  it("a write into another firm is refused before anything of that firm is read", async () => {
+    // Firm A's paralegal, who knows Walls LLP's id. Each try answers as row-level security does, whatever it names.
+    const rls = (table: string) => ({ code: "42501", message: `new row violates row-level security policy for table "${table}"` });
+    await db.query(
+      "insert into public.property_definitions (workspace_id, object, key, label, type) select $1, 'person', 'filler_' || g, 'Filler ' || g, 'text' from generate_series(1, 99) g",
+      [firm],
+    );
+    try {
+      const got = await asUser(db, PARA, async (tx) => {
+        const client = (properties: object) => () =>
+          tx.query("insert into public.clients (workspace_id, kind, name, properties) values ($1, 'organization', 'Probe', $2)", [firm, JSON.stringify(properties)]);
+        const person = (properties: object) => () =>
+          tx.query("insert into public.people (workspace_id, first_name, last_name, properties) values ($1, 'Pro', 'Be', $2)", [firm, JSON.stringify(properties)]);
+        const out = [];
+        for (const write of [
+          client({ guess: "x" }), // a key the firm doesn't have
+          client({ tier: "x" }), // one it has, with a value it can't hold
+          client({ tier: "gold" }), // one of its options
+          client({ partner: OTHER }), // someone who works there
+          client({ partner: PARA }), // someone who doesn't
+          person({ bar_number: "NY-1" }),
+        ]) {
+          out.push(await answer(tx, write));
+        }
+        // Walls LLP has 100 live person properties now: the count isn't the answer either.
+        const definition = await answer(tx, () =>
+          tx.query("insert into public.property_definitions (workspace_id, object, key, label, type) values ($1, 'person', 'probe', 'Probe', 'text')", [firm]),
+        );
+        return { out, definition };
+      });
+      expect(got.out).toEqual([...Array(5).fill(rls("clients")), rls("people")]);
+      expect(got.definition).toEqual(rls("property_definitions"));
+      // The firm's own owner is held to the 100.
+      const full = await asUser(db, OWNER, (tx) =>
+        answer(tx, () =>
+          tx.query("insert into public.property_definitions (workspace_id, object, key, label, type) values ($1, 'person', 'probe', 'Probe', 'text')", [firm]),
+        ),
+      );
+      expect(full.code).toBe("23514");
+    } finally {
+      await db.query("delete from public.property_definitions where workspace_id = $1 and key like 'filler_%'", [firm]);
+    }
+  });
 });

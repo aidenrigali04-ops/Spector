@@ -8,6 +8,7 @@ import { useId, useRef, useState } from "react";
 import type { ClientDetail, ClientRecord, LogChoices, MatterSummary, PersonSummary } from "@/server/crm/client-record";
 import type { ConflictHit } from "@/server/crm/conflicts";
 import type { Member } from "@/server/crm/members";
+import type { RecordCustom } from "@/server/crm/record-custom";
 import { tabTitle } from "@/lib/title";
 import { RecordDocuments } from "../docs/record-documents";
 import { AddPersonSheet } from "./add-person";
@@ -35,6 +36,7 @@ import {
 import { ContactLines, dateOnly, KIND_LABEL, MATTER_STATUS, Prop, ROLE_LABEL, STATUS_WORD, UpcomingTasks } from "./record-parts";
 import { DeletedBanner, RecordActionsMenu } from "./record-actions";
 import { RecordActivities } from "./record-activities";
+import { AllProperties, CustomAbout } from "./record-custom";
 import { AddButton, Highlight, QuickAction, Quiet, RecentActivity, RecordCrumbs, RecordFrame, Section, SubHeading } from "./record-frame";
 import { TaskProvider, useTaskActions, type TaskContext } from "./task-sheet";
 
@@ -49,6 +51,7 @@ type RecordTab = "overview" | "activities" | "matters";
 
 export function ClientRecordView({
   record,
+  custom,
   members,
   choices,
   logChoices,
@@ -56,6 +59,8 @@ export function ClientRecordView({
   timeZone,
 }: {
   record: ClientRecord;
+  /** The firm's own properties of clients, and this client's values of them. */
+  custom: RecordCustom;
   members: Member[];
   /** Who can be picked as an attorney, and the firm's practice areas. */
   choices: Omit<PropertyChoices, "names">;
@@ -121,7 +126,7 @@ export function ClientRecordView({
             onSaved={reread}
           />
           <Section title="About this client">
-            <About client={client} choices={known} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
+            <About client={client} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
           </Section>
         </>
       }
@@ -346,12 +351,16 @@ function RenameConflicts({ hits, onDismiss }: { hits: ConflictHit[]; onDismiss: 
 function About({
   client,
   choices,
+  custom,
+  members,
   timeZone,
   readOnly,
   onSaved,
 }: {
   client: ClientDetail;
   choices: PropertyChoices;
+  custom: RecordCustom;
+  members: Member[];
   timeZone: string;
   readOnly: boolean;
   onSaved: () => void;
@@ -362,24 +371,37 @@ function About({
     ) : (
       <EditableProperty key={key} object="client" id={client.id} def={propertyDef("client", key)} value={value} choices={choices} timeZone={timeZone} onSaved={onSaved} />
     );
+  const shown: [string, PropertyValue][] = [
+    ["status", client.status],
+    ["responsible_id", client.responsibleId],
+    ["originating_id", client.originatingId],
+    ["practice_area", client.practiceArea],
+    ["client_since", client.clientSince],
+    ["email", client.email],
+    ["phone", client.phone],
+    ["domain", client.domain],
+    ["source", client.source],
+    ...(client.kind === "organization" ? ([["industry", client.industry]] as [string, PropertyValue][]) : []),
+    ["address", client.address],
+    ["ai_consent", client.aiConsent],
+  ];
+  const shared = { object: "client" as const, id: client.id, custom, members, timeZone, readOnly, onSaved };
   return (
-    <dl className="flex flex-col gap-3">
-      {property("status", client.status)}
-      {property("responsible_id", client.responsibleId)}
-      {property("originating_id", client.originatingId)}
-      {property("practice_area", client.practiceArea)}
-      {property("client_since", client.clientSince)}
-      {property("email", client.email)}
-      {property("phone", client.phone)}
-      {property("domain", client.domain)}
-      {property("source", client.source)}
-      {client.kind === "organization" ? property("industry", client.industry) : null}
-      {property("address", client.address)}
-      {property("ai_consent", client.aiConsent)}
-      <Prop label="Created">
-        <DateCell at={client.createdAt} timeZone={timeZone} />
-      </Prop>
-    </dl>
+    <>
+      <dl className="flex flex-col gap-3">
+        {shown.map(([key, value]) => property(key, value))}
+        <CustomAbout {...shared} />
+        <Prop label="Created">
+          <DateCell at={client.createdAt} timeZone={timeZone} />
+        </Prop>
+      </dl>
+      <AllProperties
+        {...shared}
+        name={client.name}
+        choices={choices}
+        builtIn={[["name", client.name] as [string, PropertyValue], ...shown].map(([key, value]) => ({ def: propertyDef("client", key), value }))}
+      />
+    </>
   );
 }
 

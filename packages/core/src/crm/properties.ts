@@ -9,8 +9,8 @@ import { CONFLICTS_STATUSES, ENGAGEMENT_STATUSES, FEE_TERMS } from "./pipeline";
 
 export type EditableObject = "client" | "person" | "matter";
 
-/** A property's value as the database stores it in JSON. */
-export type PropertyValue = string | boolean | string[] | null;
+/** A property's value as the database stores it in JSON: a firm's own numbers and amounts are numbers. */
+export type PropertyValue = string | number | boolean | string[] | null;
 
 export type Checked = { ok: true; value: PropertyValue } | { ok: false; message: string };
 

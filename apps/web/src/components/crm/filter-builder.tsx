@@ -47,6 +47,7 @@ const DEFAULT_OP: Record<PropertyType, Op> = {
   choice: "any",
   member: "any",
   number: "eq",
+  decimal: "eq",
   date: "last_days",
   datetime: "last_days",
   boolean: "is",
@@ -137,6 +138,7 @@ export function describeCondition(condition: Condition, property: FilterProperty
       return `${op === "all" ? "all of" : "none of"} ${named(labels)}`;
     }
     case "number":
+    case "decimal":
       return op === "eq" ? String(value) : `${op === "gt" ? "more than" : "less than"} ${value as number}`;
     case "date":
     case "datetime":
@@ -166,6 +168,7 @@ function TypedValue({
   type,
   label,
   suffix,
+  decimal,
   autoFocus,
 }: {
   value: string;
@@ -173,6 +176,8 @@ function TypedValue({
   type: "text" | "number";
   label: string;
   suffix?: string;
+  /** A firm's own number or amount: any decimal, not just a count. */
+  decimal?: boolean;
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState(value);
@@ -195,8 +200,8 @@ function TypedValue({
         value={text}
         data-autofocus={autoFocus || undefined}
         min={type === "number" && suffix ? 1 : undefined}
-        step={type === "number" ? 1 : undefined}
-        inputMode={type === "number" ? "numeric" : undefined}
+        step={type === "number" ? (decimal ? "any" : 1) : undefined}
+        inputMode={type === "number" ? (decimal ? "decimal" : "numeric") : undefined}
         autoComplete="off"
         spellCheck={false}
         onChange={(e) => {
@@ -260,6 +265,10 @@ function ValueEditor({ property, condition, onChange, choices }: { property: Fil
       return <TypedValue type="text" label="Value" value={typeof value === "string" ? value : ""} onCommit={onChange} autoFocus />;
     case "number":
       return <TypedValue type="number" label="Value" value={value === undefined ? "" : String(value)} onCommit={(v) => onChange(v === "" ? undefined : Number(v))} autoFocus />;
+    case "decimal":
+      return (
+        <TypedValue type="number" decimal label="Value" value={value === undefined ? "" : String(value)} onCommit={(v) => onChange(v === "" ? undefined : Number(v))} autoFocus />
+      );
     case "date":
     case "datetime":
       if (op === "last_days" || op === "over_days") {

@@ -383,6 +383,11 @@ describe("last activity", () => {
 
 describe("property history", () => {
   it("changing a client's status records who changed it and both values; history can't be edited or deleted, the server included", async () => {
+    // A custom value is held to its property (20261223000900): the firm has a Referral property.
+    await db.query(
+      "insert into public.property_definitions (workspace_id, object, key, label, type) values ($1, 'client', 'referral', 'Referral', 'text')",
+      [firm],
+    );
     const history = await asUser(db, MARCUS, async (tx) => {
       await tx.query("update public.clients set status = 'former' where id = $1", [pemberton]);
       await tx.query(`update public.clients set properties = properties || '{"referral": "Bar association"}' where id = $1`, [
