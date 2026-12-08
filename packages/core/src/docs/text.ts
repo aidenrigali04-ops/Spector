@@ -1,0 +1,61 @@
+import { fold } from "../crm/search";
+import type { DocJSON } from "./build";
+
+/** A document's text is searched and previewed, never kept whole past this many characters. */
+const MAX_LENGTH = 200_000;
+
+/** The text of one block: text nodes, plus the label of any inline node (a chip) that has one. */
+function inlineText(node: DocJSON): string {
+  if (typeof node.text === "string") return node.text;
+  if (node.type === "hardBreak") return "\n";
+  if (node.content) return node.content.map(inlineText).join("");
+  const label = node.attrs?.label;
+  return typeof label === "string" ? label : "";
+}
+
+const TEXT_BLOCKS = new Set(["paragraph", "heading", "codeBlock"]);
+
+function collect(node: DocJSON, lines: string[]): void {
+  if (!TEXT_BLOCKS.has(node.type ?? "") && node.content) {
+    for (const child of node.content) collect(child, lines);
+    return;
+  }
+  const line = inlineText(node);
+  if (line) lines.push(line);
+}
+
+/** The plain text of a document: one line per block (list items included), chip labels in place. */
+export function bodyText(content: DocJSON): string {
+  const lines: string[] = [];
+  collect(content, lines);
+  return lines.join("\n").slice(0, MAX_LENGTH);
+}
+
+/**
+ * About `length` characters of the text around the first case- and accent-blind match of the query,
+ * with … where it was cut; null when the query is empty or isn't in the text.
+ */
+export function snippet(text: string, query: string, length = 140): string | null {
+  const needle = fold(query.trim());
+  if (!needle) return null;
+
+  const flat = text.replace(/\s+/g, " ").trim();
+  // Fold letter by letter (a base letter and its marks together), remembering where each folded
+  // character came from, since folding can change the length.
+  let folded = "";
+  const origin: number[] = [];
+  for (const m of flat.matchAll(/\P{M}\p{M}*/gu)) {
+    const piece = fold(m[0]);
+    for (let i = 0; i < piece.length; i++) origin.push(m.index);
+    folded += piece;
+  }
+  const at = folded.indexOf(needle);
+  if (at < 0) return null;
+
+  const start = origin[at] ?? 0;
+  const matchEnd = origin[at + needle.length - 1] ?? start;
+  const center = Math.round((start + matchEnd) / 2);
+  const to = Math.min(flat.length, Math.max(0, center - Math.floor(length / 2)) + length);
+  const from = Math.max(0, to - length);
+  return `${from > 0 ? "…" : ""}${flat.slice(from, to).trim()}${to < flat.length ? "…" : ""}`;
+}
