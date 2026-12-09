@@ -568,3 +568,9 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - Reviews start together only while 4 or fewer citations are reviewed (`pipeline.ts` batches of 4, in text order). An answer that reviews 5 or more, such as one where mentions make their own claims, can push a source card's review into a second batch, which runs after the first. Fix: order source citations before mentions reviewed for their own claim, and add a test with 5 or more reviewed citations.
   - A next-step line that names a case ("Pull X before relying on it") is reviewed for its own claim and may read Mismatch.
   - Words after a citation such as "(en banc)" count as a claim, so that mention is reviewed instead of showing "No claim to check".
+
+- **Logo, speed and spinner (ui/logo-speed-spinner, 2026-12-08), minor review notes:**
+  - `next/dynamic` caches a failed chunk import. After a deploy, a stale tab opening a preview whose chunk is gone (404) lands on the whole-page error screen. Retry the import once, or fall back to a reload prompt. The lazy previews have no test.
+  - A structured answer that has fully arrived but has no checkable sources shows "Spector is answering…" until its final event.
+  - The per-citation pending badges, the history list icon and `run-panel.tsx:189` still use the old small spinner, so two spinner styles can show at once.
+  - zod still adds about 25 kB gz to every page through `@spector/core`, and Home and chat show a blank area while they load (no `loading.tsx`).
