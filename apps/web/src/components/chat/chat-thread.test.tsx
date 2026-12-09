@@ -170,10 +170,15 @@ describe("ChatThread", () => {
     await flush();
     expect(sent).toHaveLength(1);
     expect(document.body.textContent).toContain("Spector is answering…");
+    // The working mark turns beside the words while the answer is on its way.
+    expect(document.querySelectorAll("[data-testid=answering] .spector-working")).toHaveLength(1);
     const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
     line({ type: "routed", intent: "case_law_question" });
     line({ type: "answer", messageId: "a9", answer: ANSWER });
     await flush();
+    // Streaming: one mark, now on the answer's working line.
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    expect(document.querySelector("[data-testid=answer-working] .spector-working")).not.toBeNull();
     expect(document.querySelector("[data-testid=source-status]")!.textContent).toBe("Checking");
     line({
       type: "source",
@@ -191,6 +196,36 @@ describe("ChatThread", () => {
     expect(document.body.textContent).toContain(
       "Citations in this answer's text were not checked.",
     );
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
+  });
+
+  it("stops the working mark the moment the answer fails", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }),
+      ),
+    );
+    handOff("c-fail", {
+      ask: { text: "Is a grantor taxed?", mode: "quick", document: null, matterId: null },
+    });
+    mount([], { chatId: "c-fail" });
+    await flush();
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "answer", messageId: "a1", answer: ANSWER });
+    await flush();
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    line({ type: "error", message: "Spector couldn't finish this answer." });
+    feed.close();
+    await flush();
+    expect(document.querySelector("[role=alert]")!.textContent).toContain(
+      "Spector couldn't finish this answer.",
+    );
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
   });
 
   it("under StrictMode (next dev) a handed-over question is posted exactly once and its answer arrives", async () => {

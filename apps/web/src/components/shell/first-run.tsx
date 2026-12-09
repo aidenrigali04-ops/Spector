@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import { SpectorMark } from "@/components/brand/logos";
 import { useSyncExternalStore } from "react";
 import { NEW_SESSION_PROMPT } from "./chat-column";
 
@@ -27,14 +27,7 @@ export function FirstRunIntro() {
   return (
     <div className="flex flex-col items-center gap-2 text-center">
       <h2 className="flex min-h-(--text-3xl--line-height) items-center justify-center gap-3 font-serif text-3xl font-medium tracking-tight">
-        <Image
-          src="/brand/spector-logo.png"
-          alt=""
-          width={32}
-          height={32}
-          priority
-          className="size-8 shrink-0"
-        />
+        <SpectorMark size={32} className="size-8" />
         <span>{greeting ?? " "}</span>
       </h2>
       <p className="max-w-prose text-base text-balance text-muted">{NEW_SESSION_PROMPT}</p>

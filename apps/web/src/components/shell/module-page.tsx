@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { navFeatures } from "@/lib/checks-server";
 import { MODULE_LINES } from "./module-placeholder";
-import { ModuleFrame } from "./page-frame";
+import { ModuleFrame } from "./module-frame";
 import { withMember } from "./signed-in";
 
 /** The modules shown as a preview screen until their phase builds them, by address. */
