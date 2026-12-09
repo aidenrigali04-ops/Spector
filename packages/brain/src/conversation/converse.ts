@@ -212,6 +212,11 @@ type DraftDelta = Extract<ChatEvent, { type: "answer_draft" }>;
  * identity leaks scrubbed as it streams (`holdIdentityLeaks` holds back only a tail that could still become one, so
  * a leak never streams). Nothing reaches the reader until the spool is drained: started before the route is known,
  * an answer the route doesn't call for is never shown (`converse`).
+ *
+ * An answer written with the full budget that runs out of it (a long draft) is continued once: a second request
+ * is sent the text so far and writes the rest, streamed on after it, so the draft completes instead of ending in
+ * an error. A second stop at the limit is an error. The early answer is never continued: it is written again with
+ * the full budget (`generalTurn`).
  */
 function startGeneral(
   text: string,
@@ -228,28 +233,59 @@ function startGeneral(
     const request = generalRequest(text, ctx, mode);
     let reset = how.again === true;
     let hold = holdIdentityLeaks(self);
-    const show = (shown: string) => {
-      if (!shown) return;
-      push(reset ? { type: "text_delta", text: shown, reset: true } : { type: "text_delta", text: shown });
+    // What the model wrote, and what the reader has been shown, since the last restart.
+    let written = "";
+    let shown = "";
+    const show = (part: string) => {
+      if (!part) return;
+      push(reset ? { type: "text_delta", text: part, reset: true } : { type: "text_delta", text: part });
+      shown = reset ? part : shown + part;
       reset = false;
     };
-    const result = await generateText({
-      ...request,
-      // Started before the route is known: a smaller budget, and logged as discarded if the route doesn't use it.
-      ...(how.early
-        ? { maxTokens: Math.min(EARLY_GENERAL_MAX_TOKENS, request.maxTokens ?? EARLY_GENERAL_MAX_TOKENS), context: { ...request.context, heldFor: how.early.used } }
-        : {}),
+    try {
+      const result = await generateText({
+        ...request,
+        // Started before the route is known: a smaller budget, and logged as discarded if the route doesn't use it.
+        ...(how.early
+          ? { maxTokens: Math.min(EARLY_GENERAL_MAX_TOKENS, request.maxTokens ?? EARLY_GENERAL_MAX_TOKENS), context: { ...request.context, heldFor: how.early.used } }
+          : {}),
+        signal,
+        onText: (delta) => {
+          if (!delta) return;
+          written += delta;
+          show(hold.push(delta));
+        },
+        onRestart: () => {
+          reset = true;
+          written = "";
+          hold = holdIdentityLeaks(self);
+        },
+      });
+      show(hold.end());
+      return result.text;
+    } catch (err) {
+      if (how.early || !(err instanceof BrainError && err.code === "truncated") || written.trim() === "" || signal.aborted) throw err;
+    }
+    // A long draft ran out of the full budget: continued once from where it stops.
+    show(hold.end());
+    const before = written;
+    const beforeShown = shown;
+    hold = holdIdentityLeaks(self);
+    const rest = await generateText({
+      ...generalRequest(text, ctx, mode, before),
       signal,
       onText: (delta) => {
         if (delta) show(hold.push(delta));
       },
       onRestart: () => {
-        reset = true;
+        // The continuation starts again: the reader keeps the text before it.
         hold = holdIdentityLeaks(self);
+        reset = true;
+        show(beforeShown);
       },
     });
     show(hold.end());
-    return result.text;
+    return before + rest.text;
   }, signal);
 }
 
