@@ -430,6 +430,19 @@
   }
 }
 
+/* The working mark (WorkingMark): one calm turn every 1.4s, on the compositor (transform only). */
+@keyframes spector-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spector-working {
+  animation: spector-turn 1.4s linear infinite;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
 /* Skeletons breathe instead of sweeping: calmer on a screen full of them. */
 @keyframes breathe {
   0%,
@@ -492,5 +505,13 @@
   .thinking-shimmer {
     animation: none;
     color: var(--muted);
+  }
+  /* No turning: the working mark breathes (opacity only), so a run still reads as live. */
+  .spector-working {
+    animation-name: breathe !important;
+    animation-duration: 2.4s !important;
+    animation-timing-function: ease-in-out !important;
+    animation-iteration-count: infinite !important;
+    will-change: opacity;
   }
 }

@@ -92,6 +92,37 @@ export function SpectorMark({ size = 24, className, title }: LogoProps) {
   );
 }
 
+/**
+ * The mark while Spector works (an answer streaming, its citations being checked, a document being read): it
+ * turns, calm and steady (`spector-working` in globals.css; with reduced motion it breathes instead). It is
+ * decorative: the status text beside it says what is happening. `moving={false}` holds it still and quiet
+ * (reconnecting). The same box as the loader it replaced, so nothing moves when it comes or goes.
+ */
+export function WorkingMark({
+  size = 16,
+  moving = true,
+  className,
+}: {
+  size?: number;
+  moving?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      data-working-mark={moving ? "moving" : "still"}
+      className={clsx(
+        "inline-flex shrink-0",
+        moving ? "spector-working" : "opacity-50",
+        className,
+      )}
+      style={{ width: size, height: size }}
+    >
+      <SpectorMark size={size} />
+    </span>
+  );
+}
+
 /** The mark with the name set beside it, for the rail, sign-in and emails. */
 export function SpectorWordmark({ size = 22, className }: { size?: number; className?: string }) {
   return (

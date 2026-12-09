@@ -1,6 +1,7 @@
 "use client";
 
-import { ChatAnswerCard } from "@/components/results/chat-answer-card";
+import { WorkingMark } from "@/components/brand/logos";
+import { ANSWERING_COPY, ChatAnswerCard } from "@/components/results/chat-answer-card";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
@@ -33,7 +34,7 @@ import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
-export const ANSWERING_COPY = "Spector is answering…";
+export { ANSWERING_COPY };
 export const CHECK_NEEDS_DOCUMENT_COPY =
   "Add a file or paste a brief, then send it to check its citations.";
 
@@ -325,7 +326,8 @@ function ChatTurn({
           )}
         </div>
       ) : busy && !turn.error ? (
-        <p className="text-sm text-muted" aria-live="polite">
+        <p data-testid="answering" className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
+          <WorkingMark size={16} />
           {ANSWERING_COPY}
         </p>
       ) : null}

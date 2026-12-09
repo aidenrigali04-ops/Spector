@@ -5,7 +5,8 @@ import { cn } from "@/lib/cn";
 import { durationText, type StepState, type TimelineStep } from "@/lib/run-timeline";
 import type { RunPhase } from "@/lib/run-ui";
 import type { CitationView, RunView } from "@spector/core";
-import { Check, CircleDashed, Clock3, LoaderCircle } from "lucide-react";
+import { WorkingMark } from "@/components/brand/logos";
+import { Check, CircleDashed, Clock3 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ResultBadge } from "./result-badge";
 import { resultStatus, resultStrip, shortCite } from "./results";
@@ -19,18 +20,12 @@ const STATE_WORD: Record<StepState, string> = {
   unfinished: "Not finished",
 };
 
-/** The working treatment: the primary-coloured turning loader, held still while reconnecting or with reduced motion. */
+/**
+ * The working treatment: the Spector mark turning (WorkingMark), held still while reconnecting. With reduced
+ * motion it breathes instead of turning. Decorative: the step's or the line's words say what is happening.
+ */
 export function WorkingIcon({ moving, className }: { moving: boolean; className?: string }) {
-  return (
-    <LoaderCircle
-      aria-hidden
-      className={cn(
-        "size-4 shrink-0",
-        moving ? "animate-spin text-cta-ink motion-reduce:animate-none" : "text-muted",
-        className,
-      )}
-    />
-  );
+  return <WorkingMark size={16} moving={moving} className={className} />;
 }
 
 function StepIcon({ state, moving }: { state: StepState; moving: boolean }) {
