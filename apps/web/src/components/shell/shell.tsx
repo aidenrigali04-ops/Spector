@@ -166,7 +166,7 @@ export function Shell({
   return (
     <ShellContext.Provider value={api}>
       <TooltipProvider>
-        {/* The desk: the rail sits on it, and the work sits on paper panels with a gutter around them. */}
+        {/* Full bleed: the rail on the desk, and the work on paper filling the rest of the window, a hairline between. */}
         <div className="flex h-dvh overflow-hidden bg-desk">
           <a
             href="#content"
@@ -183,7 +183,7 @@ export function Shell({
           <main
             id="content"
             tabIndex={-1}
-            className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none bg-paper md:my-[var(--gutter)] md:mr-[var(--gutter)] md:rounded-lg md:border md:border-line md:shadow-xs"
+            className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none bg-paper md:border-l md:border-line"
           >
             <TopBar onOpenMenu={() => setDrawer(true)} />
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>

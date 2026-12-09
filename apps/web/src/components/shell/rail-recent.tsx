@@ -14,7 +14,41 @@ export interface RecentChat {
   id: string;
   title: string | null;
   updatedAt: string;
+  /** Pinned by this member: listed first, under Pinned. */
+  pinned?: boolean;
+  /** False for a chat shared with this member (under Shared with me). Missing reads as their own. */
+  owned?: boolean;
+  sharedBy?: string | null;
 }
+
+type RecentRow = ReturnType<typeof recentRows>[number];
+
+/** Recent's groups, in order: Pinned, Shared with me, then Today, Previous 7 days and Older. Empty groups are left out. */
+export function groupRecent(rows: readonly RecentRow[], now: Date = new Date()): { label: string; rows: RecentRow[] }[] {
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const weekAgo = startOfToday - 6 * 24 * 60 * 60 * 1000;
+  const groups: Record<string, RecentRow[]> = {
+    Pinned: [],
+    "Shared with me": [],
+    Today: [],
+    "Previous 7 days": [],
+    Older: [],
+  };
+  for (const row of rows) {
+    const at = Date.parse(row.at);
+    if (row.kind === "chat" && row.chat.pinned) groups.Pinned!.push(row);
+    else if (row.kind === "chat" && row.chat.owned === false) groups["Shared with me"]!.push(row);
+    else if (at >= startOfToday) groups.Today!.push(row);
+    else if (at >= weekAgo) groups["Previous 7 days"]!.push(row);
+    else groups.Older!.push(row);
+  }
+  return Object.entries(groups)
+    .filter(([, list]) => list.length > 0)
+    .map(([label, list]) => ({ label, rows: list }));
+}
+
+/** A long title fades out at the right edge instead of an ellipsis. */
+const FADE = "min-w-0 flex-1 overflow-hidden whitespace-nowrap [mask-image:linear-gradient(to_right,black_80%,transparent)]";
 
 /** Recent's rows: checks and chats together, newest first, at most `limit`. */
 export function recentRows(
@@ -27,7 +61,10 @@ export function recentRows(
     ...chats.map((chat) => ({ kind: "chat" as const, at: chat.updatedAt, chat })),
   ];
   if (chats.length === 0) return rows;
-  return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, limit);
+  // Pinned chats are kept whatever their age (the list asked for them first).
+  const sorted = rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const pinned = sorted.filter((r) => r.kind === "chat" && r.chat.pinned);
+  return [...pinned, ...sorted.filter((r) => !(r.kind === "chat" && r.chat.pinned))].slice(0, Math.max(limit, pinned.length));
 }
 
 /** A chat's name in Recent: its title (the first question), or "New chat" before it has one. */
@@ -45,7 +82,7 @@ export function startedTime(iso: string, now: Date = new Date()): string {
 const rowClass = (current: boolean) =>
   clsx(
     // Above the rail's sliding key (rail.tsx), which marks the current row: under it, the row's text was hidden.
-    "relative z-[1] flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover hover:text-ink",
+    "relative z-[1] flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-sm text-ink-2 transition-colors duration-[120ms] ease-out hover:bg-nav-hover hover:text-ink motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cta",
     current && "font-medium text-ink hover:bg-transparent",
   );
 
@@ -72,8 +109,12 @@ export function RailRecent({ pathname }: { pathname: string | null }) {
     );
   }
   return (
-    <ul aria-label="Recent" className="flex flex-col gap-px">
-      {rows.map((row) => {
+    <div aria-label="Recent" role="group" className="flex flex-col">
+      {groupRecent(rows).map((group) => (
+        <section key={group.label} aria-label={group.label} className="flex flex-col">
+          <h3 className="px-2 pt-3 pb-1 text-[11px] font-medium text-muted">{group.label}</h3>
+          <ul className="flex flex-col gap-px">
+      {group.rows.map((row) => {
         if (row.kind === "chat") {
           const href = `/chats/${encodeURIComponent(row.chat.id)}`;
           const current = pathname === href;
@@ -82,11 +123,11 @@ export function RailRecent({ pathname }: { pathname: string | null }) {
               <Link
                 href={href}
                 aria-current={current ? "page" : undefined}
-                title={`Chat · ${startedTime(row.chat.updatedAt)}`}
+                title={`${chatName(row.chat)} · ${row.chat.owned === false && row.chat.sharedBy ? `Shared by ${row.chat.sharedBy}` : "Chat"} · ${startedTime(row.chat.updatedAt)}`}
                 className={rowClass(current)}
               >
-                <span className="min-w-0 flex-1 truncate">{chatName(row.chat)}</span>
-                <span data-testid="recent-state" className="shrink-0 text-xs text-muted">
+                <span className={FADE}>{chatName(row.chat)}</span>
+                <span data-testid="recent-state" className="sr-only">
                   Chat
                 </span>
               </Link>
@@ -111,7 +152,7 @@ export function RailRecent({ pathname }: { pathname: string | null }) {
               title={check.summary ? `${detail} · ${check.summary}` : detail}
               className={rowClass(current)}
             >
-              <span className="min-w-0 flex-1 truncate">{check.documentName}</span>
+              <span className={FADE}>{check.documentName}</span>
               <span data-testid="recent-state" className="shrink-0 text-xs text-muted">
                 {CHECK_STATE_WORDS[check.state]}
               </span>
@@ -119,6 +160,9 @@ export function RailRecent({ pathname }: { pathname: string | null }) {
           </li>
         );
       })}
-    </ul>
+          </ul>
+        </section>
+      ))}
+    </div>
   );
 }

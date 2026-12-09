@@ -15,7 +15,7 @@ export function TopBar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const { preview, togglePreview, previewAvailable } = useShell();
 
   return (
-    <header className="flex h-[var(--topbar-h)] shrink-0 items-center gap-2 px-2 md:px-4">
+    <header className="flex h-[var(--topbar-h)] shrink-0 items-center gap-2 border-b border-line px-2 md:px-4">
       <IconButton label="Open menu" className="md:hidden" onClick={onOpenMenu}>
         <Menu />
       </IconButton>

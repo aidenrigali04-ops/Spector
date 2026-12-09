@@ -22,6 +22,8 @@ import { useIsWide, useViewportWidth } from "./use-layout";
 export const PREVIEW_MIN_WIDTH = 320;
 export const PREVIEW_MAX_WIDTH = 720;
 export const PREVIEW_DEFAULT_WIDTH = 440;
+/** localStorage: "open" or "closed", the person's last choice for the side panel; unset until they choose. */
+export const PREVIEW_OPEN_KEY = "spector:preview-open";
 /** The chat column never gets narrower than this when the preview is dragged wider. */
 const CHAT_MIN_WIDTH = 420;
 /** The shell's open rail and its gutter, which the preview can't take. */
@@ -107,9 +109,23 @@ export function AppFrame({
     maxWidth,
   );
 
+  // The panel's open or closed choice is remembered (PREVIEW_OPEN_KEY). Closed by the person, the panel stays
+  // closed when a page would open it on its own (a first citation, say); a click on a citation still opens it.
+  // Left open, it opens again on the next page that has one.
+  const [openChoice, setOpenChoice] = usePersistentState(PREVIEW_OPEN_KEY, "auto");
+  const heldClosed = openChoice === "closed" && !preview.openedByUser;
+  const { show } = preview;
+  useEffect(() => {
+    if (hasPreview && wide && openChoice === "open") show();
+  }, [hasPreview, wide, openChoice, show]);
+  const closeByPerson = () => {
+    setOpenChoice("closed");
+    preview.close();
+  };
+
   // On a phone the preview is modal, so it only opens when the person asked for it.
   const sheetOpen = hasPreview && !wide && preview.open && preview.openedByUser;
-  const panelOpen = hasPreview && wide && preview.open;
+  const panelOpen = hasPreview && wide && preview.open && !heldClosed;
 
   function returnFocus() {
     if (!focusIfPresent(preview.takeOpener())) focusIfPresent(toggleRef.current);
@@ -139,7 +155,7 @@ export function AppFrame({
     <PreviewPanel
       tab={preview.tab}
       onTabChange={preview.setTab}
-      onClose={preview.close}
+      onClose={closeByPerson}
       content={previewContent ?? {}}
       inSheet={inSheet}
     />
@@ -168,11 +184,12 @@ export function AppFrame({
               label={shown ? "Hide preview" : "Show preview"}
               aria-expanded={shown}
               aria-controls={panelOpen ? previewId : undefined}
-              onClick={() =>
-                !wide && preview.open && !sheetOpen
-                  ? preview.show(undefined, { user: true })
-                  : preview.toggle()
-              }
+              onClick={() => {
+                if (wide) setOpenChoice(shown ? "closed" : "open");
+                if (wide && heldClosed) preview.show(undefined, { user: true });
+                else if (!wide && preview.open && !sheetOpen) preview.show(undefined, { user: true });
+                else preview.toggle();
+              }}
             >
               {shown ? <PanelRightClose /> : <PanelRight />}
             </IconButton>
@@ -210,7 +227,7 @@ export function AppFrame({
                   // Escape closes the panel too, as it does the phone sheet.
                   if (e.key === "Escape" && !e.defaultPrevented) {
                     e.preventDefault();
-                    preview.close();
+                    closeByPerson();
                   }
                 }}
                 className="flex shrink-0 flex-col border-l border-line bg-paper"

@@ -1,0 +1,453 @@
+"use client";
+
+import { clsx } from "clsx";
+import {
+  Archive,
+  ArchiveRestore,
+  Briefcase,
+  ChevronDown,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { DropdownMenu } from "radix-ui";
+import { useContext, useEffect, useState } from "react";
+import { Button, Checkbox, Dialog, Input, menuItem, menuItemDanger, menuLabel, menuSeparator } from "../ui";
+import { ShellContext } from "./shell-context";
+import { TopBarActions, TopBarCrumbs } from "./top-bar-crumbs";
+
+/** The chat as its menu needs it. */
+export interface ChatMenuChat {
+  id: string;
+  title: string;
+  /** The member started it. False: shared with them, read-only. */
+  owned: boolean;
+  /** Who shared it, for a chat that isn't the member's. */
+  sharedBy?: string | null;
+  pinned: boolean;
+  archived: boolean;
+  matter: { id: string; name: string } | null;
+}
+
+/** The ⋯ menu and its popovers: 12px corners, a soft shadow, a short fade and scale in (none under reduced motion). */
+export const CHAT_MENU_SURFACE =
+  "z-[var(--z-float)] min-w-52 rounded-[12px] border border-line bg-card p-1 text-sm text-ink shadow-float outline-none origin-[var(--radix-dropdown-menu-content-transform-origin)] data-[state=open]:animate-[chat-menu-in_150ms_ease-out] motion-reduce:animate-none!";
+
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cta";
+
+async function send(url: string, method: string, body?: unknown): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (res.ok) return { ok: true, message: "" };
+    const json = (await res.json().catch(() => null)) as { error?: string } | null;
+    return { ok: false, message: json?.error ?? "That didn't work. Try again." };
+  } catch {
+    return { ok: false, message: "That didn't work. Try again." };
+  }
+}
+
+/** PATCH /api/chats/<id>: one change from the menu. */
+export const changeChat = (id: string, change: Record<string, unknown>) =>
+  send(`/api/chats/${encodeURIComponent(id)}`, "PATCH", change);
+
+type Pane = null | "matter" | "share" | "delete";
+
+/**
+ * A chat's header (Claude-style): its title with a chevron that opens the chat's menu, and a Share button at the
+ * right. The owner's menu: Pin, Rename (in place), Add to matter, Share, Archive, Delete (asks first). A chat shared
+ * with the member is read-only: Pin and Archive only, which change their own list.
+ */
+export function ChatBar({ chat }: { chat: ChatMenuChat }) {
+  const router = useRouter();
+  const shell = useContext(ShellContext);
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState(chat.title);
+  const [pinned, setPinned] = useState(chat.pinned);
+  const [archived, setArchived] = useState(chat.archived);
+  const [pane, setPane] = useState<Pane>(null);
+  // A new title from the server (after a refresh) replaces the one shown.
+  const [given, setGiven] = useState(chat.title);
+  if (given !== chat.title) {
+    setGiven(chat.title);
+    setTitle(chat.title);
+  }
+
+  const refreshList = () => shell?.refreshRecent(`menu:${Date.now()}`);
+  const fail = (message: string) => shell?.notify(message, { tone: "danger" });
+
+  async function mark(change: { pinned?: boolean; archived?: boolean }, done: string) {
+    const r = await changeChat(chat.id, change);
+    if (!r.ok) return fail(r.message);
+    if (change.pinned !== undefined) setPinned(change.pinned);
+    if (change.archived !== undefined) setArchived(change.archived);
+    shell?.notify(done);
+    refreshList();
+  }
+
+  async function rename(next: string) {
+    setRenaming(false);
+    const clean = next.replace(/\s+/g, " ").trim();
+    if (!clean || clean === title) return;
+    const before = title;
+    setTitle(clean);
+    const r = await changeChat(chat.id, { title: clean });
+    if (!r.ok) {
+      setTitle(before);
+      return fail(r.message);
+    }
+    refreshList();
+    router.refresh();
+  }
+
+  return (
+    <>
+      <TopBarCrumbs>
+        <li aria-current="page" className="flex min-w-0 items-center">
+          {renaming ? (
+            <RenameField initial={title} onDone={rename} onCancel={() => setRenaming(false)} />
+          ) : (
+            <DropdownMenu.Root modal={false}>
+              <DropdownMenu.Trigger
+                aria-label={`${title}: chat options`}
+                className={clsx(
+                  "flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-sm font-medium text-ink transition-colors duration-[120ms] ease-out hover:bg-surface data-[state=open]:bg-surface motion-reduce:transition-none",
+                  FOCUS,
+                )}
+              >
+                <span className="min-w-0 truncate">{title}</span>
+                <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content align="start" sideOffset={6} className={CHAT_MENU_SURFACE}>
+                  {chat.owned ? null : (
+                    <DropdownMenu.Label className={menuLabel}>
+                      Shared by {chat.sharedBy ?? "a colleague"}. Read only.
+                    </DropdownMenu.Label>
+                  )}
+                  <DropdownMenu.Item
+                    className={menuItem}
+                    onSelect={() => void mark({ pinned: !pinned }, pinned ? "Unpinned" : "Pinned")}
+                  >
+                    {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                    {pinned ? "Unpin" : "Pin"}
+                  </DropdownMenu.Item>
+                  {chat.owned ? (
+                    <>
+                      <DropdownMenu.Item className={menuItem} onSelect={() => setRenaming(true)}>
+                        <Pencil aria-hidden />
+                        Rename
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        className={menuItem}
+                        disabled={chat.matter !== null}
+                        onSelect={() => setPane("matter")}
+                      >
+                        <Briefcase aria-hidden />
+                        <span className="min-w-0 flex-1 truncate">
+                          {chat.matter ? `On ${chat.matter.name}` : "Add to matter"}
+                        </span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item className={menuItem} onSelect={() => setPane("share")}>
+                        <Users aria-hidden />
+                        Share
+                      </DropdownMenu.Item>
+                    </>
+                  ) : null}
+                  <DropdownMenu.Item
+                    className={menuItem}
+                    onSelect={() =>
+                      void mark({ archived: !archived }, archived ? "Restored to your chats" : "Archived")
+                    }
+                  >
+                    {archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+                    {archived ? "Unarchive" : "Archive"}
+                  </DropdownMenu.Item>
+                  {chat.owned ? (
+                    <>
+                      <DropdownMenu.Separator className={menuSeparator} />
+                      <DropdownMenu.Item className={menuItemDanger} onSelect={() => setPane("delete")}>
+                        <Trash2 aria-hidden />
+                        Delete
+                      </DropdownMenu.Item>
+                    </>
+                  ) : null}
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+          )}
+        </li>
+      </TopBarCrumbs>
+      {chat.owned ? (
+        <TopBarActions>
+          <Button variant="secondary" size="sm" className={clsx("order-first", FOCUS)} onClick={() => setPane("share")}>
+            <Users aria-hidden />
+            Share
+          </Button>
+        </TopBarActions>
+      ) : null}
+
+      {pane === "matter" ? (
+        <MatterDialog
+          chatId={chat.id}
+          onClose={() => setPane(null)}
+          onFiled={(name) => {
+            setPane(null);
+            shell?.notify(`Added to ${name}`);
+            refreshList();
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {pane === "share" ? <ShareDialog chatId={chat.id} onClose={() => setPane(null)} /> : null}
+      {pane === "delete" ? (
+        <Dialog
+          open
+          onOpenChange={(open) => (open ? null : setPane(null))}
+          title="Delete this chat?"
+          description="Its questions and answers are deleted for good, for anyone it's shared with too."
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setPane(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={async () => {
+                  const r = await send(`/api/chats/${encodeURIComponent(chat.id)}`, "DELETE");
+                  if (!r.ok) return fail(r.message);
+                  setPane(null);
+                  shell?.notify("Chat deleted");
+                  refreshList();
+                  router.push("/");
+                }}
+              >
+                Delete
+              </Button>
+            </>
+          }
+        />
+      ) : null}
+    </>
+  );
+}
+
+function RenameField({
+  initial,
+  onDone,
+  onCancel,
+}: {
+  initial: string;
+  onDone: (title: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <input
+      aria-label="Chat name"
+      autoFocus
+      value={value}
+      maxLength={80}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          onDone(value);
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          onCancel();
+        }
+      }}
+      onBlur={() => onDone(value)}
+      className="h-7 w-[min(28rem,60vw)] rounded-md border border-line-strong bg-paper px-2 text-sm font-medium text-ink outline-none focus:border-cta"
+    />
+  );
+}
+
+interface FoundMatter {
+  id: string;
+  name: string;
+  clientName?: string | null;
+}
+
+/** Add to matter: find a matter the member can see (the search answers only those) and file the chat on it. */
+function MatterDialog({
+  chatId,
+  onClose,
+  onFiled,
+}: {
+  chatId: string;
+  onClose: () => void;
+  onFiled: (name: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [found, setFound] = useState<FoundMatter[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const query = q.trim();
+    if (!query) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetch("/api/crm/matters/search", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ q: query }),
+        signal: controller.signal,
+      })
+        .then((res) => (res.ok ? res.json() : { matters: [] }))
+        .then((body: { matters?: FoundMatter[] }) => setFound(body.matters ?? []))
+        .catch(() => undefined);
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [q]);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => (open ? null : onClose())}
+      title="Add to matter"
+      description="The matter's access then applies: only people who can see the matter see this chat."
+    >
+      <Input aria-label="Find a matter" placeholder="Find a matter" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      <ul aria-label="Matters" className="mt-2 flex max-h-64 flex-col gap-px overflow-y-auto">
+        {(q.trim() ? found : []).map((m) => (
+          <li key={m.id}>
+            <button
+              type="button"
+              className={clsx(
+                "flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm transition-colors duration-[120ms] hover:bg-surface motion-reduce:transition-none",
+                FOCUS,
+              )}
+              onClick={async () => {
+                const r = await changeChat(chatId, { matterId: m.id });
+                if (!r.ok) return setError(r.message);
+                onFiled(m.name);
+              }}
+            >
+              <span className="font-medium text-ink">{m.name}</span>
+              {m.clientName ? <span className="text-xs text-muted">{m.clientName}</span> : null}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {q.trim() && found.length === 0 ? <p className="mt-2 text-sm text-muted">No matters found</p> : null}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
+  );
+}
+
+interface Person {
+  id: string;
+  name: string;
+  email: string;
+}
+
+/**
+ * Share with people at the firm, signed in: named members or everyone. Never a public link. The matter's access
+ * still applies, so someone who can't see the matter won't see the chat.
+ */
+export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () => void }) {
+  const shell = useContext(ShellContext);
+  const [loaded, setLoaded] = useState<{ people: Person[] } | null>(null);
+  const [firm, setFirm] = useState(false);
+  const [members, setMembers] = useState<Set<string>>(new Set());
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/chats/${encodeURIComponent(chatId)}/shares`, { signal: controller.signal, cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const body = (await res.json()) as { firm: boolean; members: string[]; people: Person[] };
+        setFirm(body.firm);
+        setMembers(new Set(body.members));
+        setLoaded({ people: body.people });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("Sharing couldn't be read. Try again.");
+      });
+    return () => controller.abort();
+  }, [chatId]);
+
+  async function save() {
+    setSaving(true);
+    const r = await send(`/api/chats/${encodeURIComponent(chatId)}/shares`, "PUT", { firm, members: [...members] });
+    setSaving(false);
+    if (!r.ok) return setError(r.message);
+    shell?.notify(firm || members.size > 0 ? "Sharing saved" : "No longer shared");
+    onClose();
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => (open ? null : onClose())}
+      title="Share chat"
+      description="People at your firm, signed in, can read it. Only you can change it. Anyone who can't see its matter won't see it."
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!loaded || saving} onClick={() => void save()}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      {loaded ? (
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2.5 rounded-md px-1 py-1.5 text-sm">
+            <Checkbox checked={firm} onCheckedChange={(v) => setFirm(v === true)} />
+            <span className="font-medium">Everyone at the firm</span>
+          </label>
+          <p className="px-1 pt-2 pb-1 text-xs font-medium text-muted">Or choose people</p>
+          <ul aria-label="People" className="flex max-h-60 flex-col overflow-y-auto">
+            {loaded.people.map((p) => (
+              <li key={p.id}>
+                <label className="flex items-center gap-2.5 rounded-md px-1 py-1.5 text-sm">
+                  <Checkbox
+                    checked={firm || members.has(p.id)}
+                    disabled={firm}
+                    onCheckedChange={(v) =>
+                      setMembers((prev) => {
+                        const next = new Set(prev);
+                        if (v === true) next.add(p.id);
+                        else next.delete(p.id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                  <span className="truncate text-xs text-muted">{p.email}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : error ? null : (
+        <p className="text-sm text-muted">Loading people</p>
+      )}
+      {error ? (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </Dialog>
+  );
+}

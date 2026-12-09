@@ -19,3 +19,9 @@ export const NO_FEATURES: NavFeatures = { checksOn: false, history: false };
 export function historyOn(features: NavFeatures): boolean {
   return features.checksOn && features.history;
 }
+
+/**
+ * Where Settings opens: its first section, linked to directly. `/settings` itself is only a redirect in the config,
+ * so a link to it made every visit a second round trip through the redirect, and the page swapped in late.
+ */
+export const SETTINGS_HOME = "/settings/firm";
