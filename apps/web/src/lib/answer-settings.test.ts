@@ -10,6 +10,7 @@ import {
 } from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
 import {
+  addFact,
   addMessage,
   createConversation,
   getConversation,
@@ -98,6 +99,9 @@ beforeAll(async () => {
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
   priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
+  // A matter with a fact: a case-law question in a chat with nothing to read gets the general answer (2026-12-09),
+  // and these tests read the composed answer's recorded replies.
+  expect(await addFact(db, dana, SEED.matters.contractDispute, { kind: "party", label: "Client", value: "Bellhaven Ltd." })).toBe("ok");
 }, 120_000);
 
 afterAll(async () => {
@@ -311,7 +315,7 @@ describe("Settings actions", () => {
     expect((await getPreferencesAction()).answerLength).toBe("standard");
 
     const { model, requests } = recorder();
-    const id = await chat(dana, null);
+    const id = await chat(dana, SEED.matters.contractDispute);
     await turn(dana, id, TRUST, model);
     const composer = requests.find(
       (r) => r.binding !== FIXED_ROLES.router && r.binding !== FIXED_ROLES.extractor,
@@ -376,7 +380,7 @@ describe("Settings actions", () => {
 
 describe("summarized history", () => {
   async function longChat(m: MemberRow): Promise<string> {
-    const id = await chat(m, null);
+    const id = await chat(m, SEED.matters.contractDispute);
     // 30,000 characters of stored turns.
     for (let i = 0; i < 10; i++) {
       await addMessage(db, m, id, "user", {
@@ -455,7 +459,7 @@ describe("summarized history", () => {
 
   it("a failure to schedule after() is logged, and the answer still streams", async () => {
     member = sam;
-    const id = await chat(sam, null);
+    const id = await chat(sam, SEED.matters.contractDispute);
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     afterImpl = () => {
       throw new Error("after() was called outside a request scope");
