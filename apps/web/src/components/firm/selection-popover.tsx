@@ -60,6 +60,8 @@ interface Picked {
 }
 
 const MARK = "data-selection-popover";
+/** The surface's name when it offers more than "Add to client context". */
+const SELECTION_ACTIONS_LABEL = "Selected text";
 const isShortcut = (e: KeyboardEvent) =>
   e.altKey && e.shiftKey && !e.metaKey && !e.ctrlKey && e.code === "KeyA";
 const WIDTH = 260;
@@ -69,19 +71,24 @@ const WIDTH = 260;
  * "Add to client context": the button, or Alt+Shift+A while the text is selected, adds the text word for
  * word to the matter's fact sheet with `source`; Escape closes it. The innermost popover around a selection
  * answers. With no matter open (no ClientContextProvider, or one with null) it renders `children` alone and
- * offers nothing (decided 2026-12-07: nothing to add to, so nothing shown).
+ * offers nothing (decided 2026-12-07: nothing to add to, so nothing shown), unless `actions` gives it more to
+ * offer: those buttons sit in the same surface, after "Add to client context" when there is a matter, and the
+ * surface becomes a toolbar (a chat answer's "Add to client" and Copy).
  */
 export function SelectionPopover({
   source,
+  actions,
   children,
 }: {
   source: SelectionSource;
+  /** More buttons for the selected text; `close` closes the surface. */
+  actions?: (picked: { text: string; close: () => void }) => ReactNode;
   children: ReactNode;
 }) {
   const matter = useContext(MatterContext);
-  if (!matter) return <>{children}</>;
+  if (!matter && !actions) return <>{children}</>;
   return (
-    <Selectable matter={matter} source={source}>
+    <Selectable matter={matter} source={source} actions={actions}>
       {children}
     </Selectable>
   );
@@ -90,10 +97,12 @@ export function SelectionPopover({
 function Selectable({
   matter,
   source,
+  actions,
   children,
 }: {
-  matter: ClientContextMatter;
+  matter: ClientContextMatter | null;
   source: SelectionSource;
+  actions?: (picked: { text: string; close: () => void }) => ReactNode;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -141,7 +150,7 @@ function Selectable({
   }, [hide]);
 
   const add = useCallback(async () => {
-    if (!picked || held.current) return;
+    if (!picked || !matter || held.current) return;
     held.current = true;
     setPhase({ phase: "adding" });
     let result: Awaited<ReturnType<typeof addToClientContextAction>>;
@@ -196,14 +205,14 @@ function Selectable({
       {picked
         ? createPortal(
             <div
-              role="group"
-              aria-label={ADD_TO_CONTEXT_COPY}
+              role={actions ? "toolbar" : "group"}
+              aria-label={actions ? SELECTION_ACTIONS_LABEL : ADD_TO_CONTEXT_COPY}
               // Pressing the button must not clear the selection it adds.
               onMouseDown={(e) => e.preventDefault()}
               className={cn(MENU_SURFACE, "fixed z-50 flex flex-col items-start gap-1")}
               style={{ top: picked.top, left }}
             >
-              {phase.phase === "added" ? (
+              {!matter ? null : phase.phase === "added" ? (
                 <p className="max-w-[240px] px-1 text-xs text-muted">
                   {phase.note ? ADDED_AS_NOTE_COPY : ADDED_TO_CONTEXT_COPY}
                 </p>
@@ -219,6 +228,7 @@ function Selectable({
                   <Kbd>{ADD_TO_CONTEXT_SHORTCUT}</Kbd>
                 </Button>
               )}
+              {actions ? actions({ text: picked.text, close }) : null}
               {phase.phase === "failed" ? (
                 <p role="alert" className="max-w-[240px] px-1 text-xs text-danger">
                   {phase.error}
