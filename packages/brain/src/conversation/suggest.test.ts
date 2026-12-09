@@ -131,3 +131,23 @@ describe("the suggestion call never holds a turn or spends after it", () => {
     expect(events.map((e) => e.type)).not.toContain("suggestions");
   });
 });
+
+describe("a long answer is read as its start and end, never as a draft cut mid-clause", () => {
+  const draft = `MUTUAL NON-DISCLOSURE AGREEMENT\n${"1.1 Each party shall keep the other's Confidential Information secret. ".repeat(120)}\n7.2 Survival. The obligations in this section survive termination for three years.\n8. Governing law. This Agreement is governed by the laws of Delaware.`;
+  const long = { ...input, question: "Draft a mutual NDA.", answer: { ...GENERAL, text: draft } };
+
+  it("sends the start, a line saying how much is left out, and the end", () => {
+    const turn = suggestUserTurn(long);
+    expect(turn).toContain("MUTUAL NON-DISCLOSURE AGREEMENT");
+    expect(turn).toContain("characters of the answer are not shown here. The answer is complete.]");
+    expect(turn).toContain("This Agreement is governed by the laws of Delaware.");
+    expect(SUGGEST_PLAYBOOK).toContain("never suggest finishing, completing or continuing it");
+  });
+
+  it("drops a suggestion to finish such an answer; a short answer's suggestions are kept", async () => {
+    const raw = ["Finish the cut-off survival clause in section 7.2", "Add a non-solicitation clause"];
+    const { model } = recordingModel(() => ({ suggestions: raw }));
+    expect(await suggestNext(long, model)).toEqual(["Add a non-solicitation clause"]);
+    expect(guardSuggestions(raw, "q")).toEqual(raw);
+  });
+});

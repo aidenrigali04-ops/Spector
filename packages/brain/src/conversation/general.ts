@@ -16,15 +16,16 @@ export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): Sy
 
 /**
  * The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks.
- * No document goes with it, whatever the context holds.
+ * No document goes with it, whatever the context holds. With `partial` (the answer so far, stopped at the output
+ * budget), the request continues it from where it stops.
  */
-export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode): TextRequest {
+export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode, partial?: string): TextRequest {
   const own: ConversationContext = { ...ctx, documents: [] };
   const profile = BRAIN_PROFILES[profileForMode(mode)];
   return {
     binding: profile.composer,
     system: generalSystemLayers(own, mode),
-    user: generalUserTurn(question, own, todayIn(ctx.timezone)),
+    user: generalUserTurn(question, own, todayIn(ctx.timezone), partial),
     maxTokens: profile.composerMaxTokens,
     context: { purpose: "chat_general" },
   };

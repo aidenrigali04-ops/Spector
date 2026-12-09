@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { findIdentityLeaks } from "../identity";
 import { FIXED_ROLES } from "../profiles";
-import { BrainError, type StructuredRequest, type StructuredResult, type TextRequest, type TextResult } from "../providers/types";
+import { BrainError, userText, type StructuredRequest, type StructuredResult, type TextRequest, type TextResult } from "../providers/types";
 import { BRAIN_PROFILES } from "../profiles";
 import { MemoryWorkLogSink } from "../worklog/entry";
 import { loggedModel } from "../worklog/logged";
@@ -219,5 +219,55 @@ describe("converse: a discarded early answer is logged as discarded, before the 
     setTimeout(gated.release, 5);
     for await (const e of converse(ask("What does res judicata mean?"), { model: loggedModel(gated.model, sink), check: fixtureCheckDeps() })) void e;
     expect(sink.entries.filter((e) => e.purpose === "chat_general").map((e) => e.outcome)).toEqual(["ok"]);
+  });
+});
+
+describe("converse: a long draft that runs out of the full budget is continued once", () => {
+  const LONG = `Draft a mutual non-disclosure agreement between two technology companies exploring a joint venture, with every usual section. ${"Include the usual terms. ".repeat(20)}`;
+
+  it("streams the continuation on after the text so far, and the answer is the whole draft", async () => {
+    const turns: string[] = [];
+    const base = gatedModel("general");
+    const model: ConversationModel = {
+      generate: base.model.generate,
+      async generateText(req) {
+        turns.push(userText(req.user));
+        if (turns.length === 1) {
+          req.onText?.("7.1 Each party keeps the other's secrets. 7.2 Survival: obligations under ");
+          throw new BrainError("cut", "truncated");
+        }
+        req.onText?.("this Agreement survive for three years.");
+        return { text: "this Agreement survive for three years.", usage, servedByFallback: false };
+      },
+    };
+    setTimeout(base.release, 5);
+    expect(startsGeneralEarly(LONG, context(), "quick", model)).toBe(false);
+    const events: ChatEvent[] = [];
+    for await (const e of converse(ask(LONG), { model, check: fixtureCheckDeps() })) events.push(e);
+    expect(turns).toHaveLength(2);
+    expect(turns[1]).toContain("<partial_answer>\n7.1 Each party keeps the other's secrets. 7.2 Survival: obligations under \n</partial_answer>");
+    expect(events.filter((e) => e.type === "text_delta").some((e) => "reset" in e)).toBe(false);
+    expect(events.find((e) => e.type === "answer")).toMatchObject({
+      answer: { text: "7.1 Each party keeps the other's secrets. 7.2 Survival: obligations under this Agreement survive for three years." },
+    });
+    expect(events.some((e) => e.type === "error")).toBe(false);
+  });
+
+  it("a second stop at the limit is an error, not a third call", async () => {
+    let calls = 0;
+    const base = gatedModel("general");
+    const model: ConversationModel = {
+      generate: base.model.generate,
+      async generateText(req) {
+        calls += 1;
+        req.onText?.("More of the draft. ");
+        throw new BrainError("cut", "truncated");
+      },
+    };
+    setTimeout(base.release, 5);
+    const events: ChatEvent[] = [];
+    for await (const e of converse(ask(LONG), { model, check: fixtureCheckDeps() })) events.push(e);
+    expect(calls).toBe(2);
+    expect(events.at(-1)?.type).toBe("error");
   });
 });

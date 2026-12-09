@@ -1,0 +1,114 @@
+import { describe, expect, it } from "vitest";
+import { guardRoute, routeMessage, type RouteDecision } from "./route";
+import { asksForWork, namesJurisdiction, pastedMaterial } from "./route-guards";
+import { SAMPLE_PROMPTS as P } from "./sample-prompts.test-data";
+import { context, recordingModel } from "./test-support";
+
+const ASKED_FOR_DOCUMENT: RouteDecision = { intent: "document_question", missing: null };
+const ASKED_FOR_JURISDICTION: RouteDecision = { intent: "case_law_question", missing: "jurisdiction" };
+const GENERAL: RouteDecision = { intent: "general", missing: null };
+
+describe("the owner's sample prompts (2026-12-08), as the router routed them in production", () => {
+  const pastedInMessage = [P.crossExam, P.deposition, P.leaseVersions, P.redactedFacts];
+  it("text pasted in the message is the document: answered general, never \"Which document?\"", async () => {
+    for (const text of pastedInMessage) {
+      expect(pastedMaterial(text), text.slice(0, 40)).toBe(true);
+      const { model } = recordingModel(() => ASKED_FOR_DOCUMENT);
+      expect(await routeMessage(text, context(), model), text.slice(0, 40)).toEqual(GENERAL);
+      // Also when the router said a document is missing.
+      expect(guardRoute({ intent: "document_question", missing: "document" }, text, context())).toEqual(GENERAL);
+    }
+  });
+
+  it("a stated jurisdiction is never asked for: \"New York\" in the indemnification review", async () => {
+    expect(namesJurisdiction(P.indemnity)).toBe(true);
+    const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
+    expect(await routeMessage(P.indemnity, context(), model)).toEqual(GENERAL);
+  });
+
+  it("strategy on facts in the message is answered, not blocked on a jurisdiction (owner: answer with a label)", async () => {
+    expect(namesJurisdiction(P.opposingCounsel)).toBe(false);
+    const { model } = recordingModel(() => ASKED_FOR_JURISDICTION);
+    expect(await routeMessage(P.opposingCounsel, context(), model)).toEqual(GENERAL);
+  });
+
+  it("the drafting prompts that worked still route general, with nothing missing", () => {
+    for (const text of [P.nda, P.redline, P.forceMajeure, P.clientEmail, P.demandLetter]) {
+      expect(guardRoute(GENERAL, text, context()), text.slice(0, 40)).toEqual(GENERAL);
+    }
+  });
+
+  it("all eleven are covered", () => {
+    expect(Object.keys(P)).toHaveLength(11);
+  });
+});
+
+describe("guardRoute keeps what still needs asking", () => {
+  it("asks for a document when a document question has nothing to read and nothing pasted", () => {
+    expect(guardRoute(ASKED_FOR_DOCUMENT, "What does clause 4 say?", context())).toEqual({ intent: "document_question", missing: "document" });
+    expect(guardRoute(ASKED_FOR_DOCUMENT, "Summarize this contract for me.", context())).toEqual({ intent: "document_question", missing: "document" });
+  });
+
+  it("asks for a jurisdiction only when the question can't be answered without one and none is named", () => {
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", context())).toEqual(ASKED_FOR_JURISDICTION);
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud in Texas?", context()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the limit under California law?", context()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "Is that the rule in the Ninth Circuit?", context()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "Can I appeal this in federal court?", context()).missing).toBeNull();
+    // Named in the member's earlier message.
+    const history = { summary: null, turns: [{ role: "user" as const, text: "I practise in Illinois." }, { role: "assistant" as const, text: "Noted." }] };
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", context({ history })).missing).toBeNull();
+  });
+
+  it("a case-law question that names its jurisdiction, with nothing pasted, stays on the case-law path", () => {
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the statute of limitations for fraud in New York?", context())).toEqual({
+      intent: "case_law_question",
+      missing: null,
+    });
+  });
+
+  it("a message sent with a document stays on the document path, pasted text or not", () => {
+    const docs = [{ name: "lease.pdf", text: "The term ends on 31 March 2027." }];
+    expect(guardRoute(GENERAL, P.leaseVersions, context({ documents: docs }))).toEqual({ intent: "document_question", missing: null });
+    expect(guardRoute(ASKED_FOR_JURISDICTION, P.indemnity, context({ documents: docs })).intent).toBe("case_law_question");
+  });
+
+  it("a matter chat's document question about its facts keeps the document path", () => {
+    const facts = [{ id: "f1", label: "Buyer", value: "Acme" }];
+    expect(guardRoute(ASKED_FOR_DOCUMENT, P.opposingCounsel, context({ facts }))).toEqual(ASKED_FOR_DOCUMENT);
+  });
+});
+
+describe("the detectors", () => {
+  it("pastedMaterial: short questions and a short quoted term are not material", () => {
+    for (const text of [
+      "What does res judicata mean?",
+      'What does "time is of the essence" mean in a contract?',
+      "Summarize this contract.",
+      "Draft a thank-you note to opposing counsel.",
+      "Is this clause enforceable in Texas?",
+    ]) {
+      expect(pastedMaterial(text), text).toBe(false);
+    }
+  });
+
+  it("pastedMaterial: an unclosed quotation running to the end counts", () => {
+    expect(pastedMaterial('Proofread this: "The parties agree that the Seller will deliver the goods no later than thirty days after the order date and')).toBe(true);
+  });
+
+  it("namesJurisdiction: states, D.C., courts and circuits; not a lower-case word or a person's title", () => {
+    for (const text of ["in New York", "under Texas law", "S.D.N.Y.", "the 2d Cir. held", "the Fifth Circuit", "federal court", "Washington, D.C.", "U.S. Supreme Court"]) {
+      expect(namesJurisdiction(text), text).toBe(true);
+    }
+    for (const text of ["a new york minute", "What is a statute of limitations?", "the court held"]) {
+      expect(namesJurisdiction(text), text).toBe(false);
+    }
+  });
+
+  it("asksForWork: drafting, review, strategy and roles", () => {
+    expect(asksForWork("Draft a demand letter")).toBe(true);
+    expect(asksForWork("What are the strongest arguments for the buyer?")).toBe(true);
+    expect(asksForWork("Act as opposing counsel")).toBe(true);
+    expect(asksForWork("How long do I have to sue for fraud?")).toBe(false);
+  });
+});

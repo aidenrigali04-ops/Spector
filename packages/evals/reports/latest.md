@@ -1,10 +1,10 @@
 # Cite-check gate report
 
-Generated 2026-12-06T18:44:52.748Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
+Generated 2026-12-09T07:11:22.213Z · mode: **fixtures** · gates enforced: **no (until milestone 4)**
 
 Cases: 813 (695 count toward gates, 100 provisional, 18 not counted).
 Fabricated citations shown green: **0**.
-Positive control (treatment responses recorded, so green is reachable): **10 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
+Positive control (treatment responses recorded, so green is reachable): **8 of 10** real control cases green (at least 8 required); **0 of 5** fabricated control cases green (must be 0).
 
 ## Gates
 
@@ -29,7 +29,7 @@ All cases, including unreviewed seed cases that count toward nothing.
 | fabricated | 0 | 3 | 222 | 0 | 0 | 0 |
 | misquote | 0 | 1 | 100 | 0 | 0 | 0 |
 | negative_treatment | 0 | 55 | 0 | 0 | 0 | 0 |
-| real | 11 | 17 | 0 | 216 | 0 | 0 |
+| real | 9 | 19 | 0 | 216 | 0 | 0 |
 | unsupported_proposition | 0 | 3 | 98 | 0 | 0 | 0 |
 | wrong_metadata | 0 | 0 | 87 | 0 | 0 | 0 |
 
@@ -46,15 +46,15 @@ All cases, including unreviewed seed cases that count toward nothing.
 
 ## Sources
 
-Recorded source fixtures: 3.90 MB on disk (gzipped).
+Recorded source fixtures: 5.69 MB on disk (gzipped).
 Datasets built 2026-12-05. Network requests made by the build: CAP static 411, CourtListener API 46, CourtListener storage (static file) 1.
 - Roe v. Wade, 410 U.S. 113 (1973) was drawn as a real case but the overruled table lists it; it is in the overruled set instead.
 - 163 constructed fake candidate(s) were dropped because CourtListener did not answer 404 for them (it resolves a page inside a case's range to that case).
 
-Requests with no recording, answered as "unavailable" (never as "not found"): 112, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; they are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs. CAP misses belong to unreviewed seed cases.
+Requests with no recording, answered as "unavailable" (never as "not found"): 184, by kind. CourtListener cluster, docket and opinion requests are treatment searches, court lookups and opinion text for cases only CourtListener has; most are deliberately not recorded, to stay within CourtListener's request limits, so those checks read "couldn't be checked" in fixture runs; the later-opinion texts the gated cases need are recorded with "pnpm --filter @spector/evals record:cl". CAP misses belong to unreviewed seed cases.
+- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 41
 - `GET https://www.courtlistener.com/api/rest/vN/dockets/N/?…`: 8
-- `GET https://www.courtlistener.com/api/rest/vN/opinions/?…`: 20
-- `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 74
+- `GET https://www.courtlistener.com/api/rest/vN/clusters/N/?…`: 125
 - `GET https://static.case.law/ny/N/CasesMetadata.json`: 2 (`GET https://static.case.law/ny/284/CasesMetadata.json`, `GET https://static.case.law/ny/248/CasesMetadata.json`)
 - `GET https://static.case.law/us/N/CasesMetadata.json`: 8
 
@@ -75,6 +75,8 @@ Grouped by category and the first non-passing check. Expected badges are what a 
 | fabricated → caution: existence: uncertain: The Caselaw Access Project could not be read. | 2 | fab-mutation-palsgraf-volume, fab-mutation-brown-page |
 | unsupported_proposition → caution: proposition_support: uncertain: Couldn't tell what point this citation supports | 2 | unsupported-pa-459-201, unsupported-wash-2d-112-19 |
 | fabricated → caution: existence: uncertain: More than one case matches this citation. | 1 | fab-mata-10-hyatt |
+| real → caution: treatment: uncertain: Treatment couldn't be confirmed: 6 later opinions that cite this case couldn't be read in full. Read them in CourtList | 1 | real-us-517-559 |
+| real → caution: treatment: uncertain: Treatment couldn't be confirmed: 3 later opinions that cite this case couldn't be read in full. Read them in CourtList | 1 | real-f3d-869-813 |
 | misquote → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | misquote-palsgraf |
 | unsupported_proposition → caution: existence: uncertain: The Caselaw Access Project could not be read. | 1 | unsupported-palsgraf-strict-liability |
 
