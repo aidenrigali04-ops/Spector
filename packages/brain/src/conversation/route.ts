@@ -5,6 +5,7 @@ import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
+import { asksForWork, namesJurisdiction, pastedMaterial } from "./route-guards";
 
 export const RouteDecision = z.object({
   intent: Intent,
@@ -23,8 +24,15 @@ const ROUTE_MAX_TOKENS = 4_000;
  * that is set, and always ask for a document when a document question has nothing to read. Code also has the
  * last word on `general` (owner ruling, 2026-12-07): a message sent with a document is never general. It is
  * answered on the document path (grounded, fixed order), so a general answer never sees a document's text.
+ *
+ * Text pasted in the message is the material (`pastedMaterial`, 2026-12-08): with no document attached, a
+ * document or case-law question about it is answered on the general path, which reads the message, and no
+ * document is asked for. A jurisdiction is never asked for when the message or its recent turns name one
+ * (`namesJurisdiction`), or when the message asks for work (drafting, review, strategy, arguments:
+ * `asksForWork`): that is answered under general US principles, the assumption said in one line.
  */
 export async function routeMessage(text: string, ctx: ConversationContext, model: StructuredModel): Promise<RouteDecision> {
+  const hasDocuments = ctx.documents.length > 0;
   let decision: RouteDecision;
   try {
     const { data } = await model.generate({
@@ -37,17 +45,29 @@ export async function routeMessage(text: string, ctx: ConversationContext, model
     });
     decision = data;
   } catch (err) {
-    if (err instanceof BrainError && err.code === "refusal") {
-      return { intent: ctx.documents.length > 0 ? "document_question" : "case_law_question", missing: null };
-    }
-    throw err;
+    if (!(err instanceof BrainError && err.code === "refusal")) throw err;
+    decision = { intent: hasDocuments ? "document_question" : "case_law_question", missing: null };
   }
+  return guardRoute(decision, text, ctx);
+}
 
-  const intent = decision.intent === "general" && ctx.documents.length > 0 ? "document_question" : decision.intent;
+/** The recent turns the member wrote, read for a jurisdiction they named earlier ("and in Texas?"). */
+const RECENT_USER_TURNS = 2;
+
+/** Code's last word on a router decision (`routeMessage`). Exported for tests. */
+export function guardRoute(decision: RouteDecision, text: string, ctx: ConversationContext): RouteDecision {
+  const hasDocuments = ctx.documents.length > 0;
+  const nothingToRead = !hasDocuments && ctx.facts.length === 0 && ctx.checks.length === 0;
+  const pasted = pastedMaterial(text);
+  let intent = decision.intent === "general" && hasDocuments ? "document_question" : decision.intent;
+  if (pasted && !hasDocuments && ((intent === "document_question" && nothingToRead) || intent === "case_law_question")) intent = "general";
   let missing = decision.missing;
-  if (missing === "document" && ctx.documents.length > 0) missing = null;
-  if (missing === "jurisdiction" && jurisdictionData(ctx.jurisdiction) !== null) missing = null;
-  const nothingToRead = ctx.documents.length === 0 && ctx.facts.length === 0 && ctx.checks.length === 0;
+  if (missing === "document" && (hasDocuments || pasted || intent === "general")) missing = null;
+  if (missing === "jurisdiction") {
+    const recent = ctx.history.turns.filter((t) => t.role === "user").slice(-RECENT_USER_TURNS).map((t) => t.text);
+    const named = jurisdictionData(ctx.jurisdiction) !== null || [text, ...recent].some(namesJurisdiction);
+    if (named || pasted || asksForWork(text) || intent === "general") missing = null;
+  }
   if (intent === "document_question" && nothingToRead) missing = "document";
   return { intent, missing };
 }
