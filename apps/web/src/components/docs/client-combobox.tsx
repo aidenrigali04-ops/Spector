@@ -231,7 +231,7 @@ export function ClientCombobox({
             ) : (
               <>
                 {option.client.kind === "person" ? (
-                  <Avatar name={option.client.name} size="xs" className="size-5! text-[8px]!" />
+                  <Avatar name={option.client.name} size="xs" className="size-5! text-2xs! tracking-tight" />
                 ) : (
                   <Monogram name={option.client.name} />
                 )}
@@ -266,5 +266,5 @@ export function ClientCombobox({
 }
 
 function PickedMark({ name }: { name: string }) {
-  return <Monogram name={name} className="size-4! text-[8px]!" />;
+  return <Monogram name={name} className="size-4! text-2xs! tracking-tight" />;
 }

@@ -306,7 +306,7 @@ function ClientCell({ row }: { row: MatterRow }) {
       tabIndex={active ? 0 : -1}
       className="flex min-w-0 items-center gap-2 rounded-sm text-ink-2 outline-offset-[-2px] hover:text-cta-ink hover:underline hover:decoration-cta-line hover:underline-offset-2"
     >
-      {row.clientKind === "person" ? <Avatar name={row.clientName} size="xs" className="size-5! text-[8px]!" /> : <Monogram name={row.clientName} />}
+      {row.clientKind === "person" ? <Avatar name={row.clientName} size="xs" className="size-5! text-2xs! tracking-tight" /> : <Monogram name={row.clientName} />}
       <span className="truncate" title={row.clientName}>
         {row.clientName}
       </span>

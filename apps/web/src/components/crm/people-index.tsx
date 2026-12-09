@@ -224,7 +224,7 @@ export function PeopleTable({
           href: recordHref,
           render: (r) => (
             <span className="flex min-w-0 items-center gap-2.5">
-              <Avatar name={r.name} size="xs" className="size-5! text-[8px]!" />
+              <Avatar name={r.name} size="xs" className="size-5! text-2xs! tracking-tight" />
               <span className="truncate font-medium text-ink" title={r.name}>
                 {r.name}
               </span>

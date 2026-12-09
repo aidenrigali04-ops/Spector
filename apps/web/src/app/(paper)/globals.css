@@ -11,10 +11,15 @@
  *  2. Blue means "do this". The action blue marks the primary action, the current selection,
  *     links and focus. It is never decoration. The product logos are the one exception: they
  *     are the brand, drawn in the blue family.
- *  3. Corners are sharp: 2 to 6px. Only things that are round by nature (avatars, status dots)
- *     are circles.
- *  4. Flat by default. Hairlines separate things that sit on the same plane. Shadows mean
- *     something floats above the page: a menu, a dialog, the composer.
+ *  3. Corners are soft and few: 8px for anything you type into or pick (fields, chips, buttons,
+ *     rows), 12px for anything that holds things (cards, menus, popovers, dialogs, panels), 16px
+ *     for the composer, and full for pills and avatars. Use the rounded-* tokens below, never a
+ *     pixel value.
+ *  4. Flat by default. One hairline (--line, or the `divider` utility) separates things that sit
+ *     on the same plane, and never inside a card that already has an edge: there, space or a
+ *     tinted surface does the job. Strong edges (--line-strong) are for the composer, fields with
+ *     focus and warnings. Shadows mean something floats above the page: a menu, a dialog, the
+ *     composer.
  *
  * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
@@ -32,14 +37,14 @@
   ); /* Hover on the desk: a tint of ink, so it works on any grey. */
 
   /* Ink: a deep blue-black, never pure black. */
-  --ink: #0e1422; /* Text. 18.4:1. */
-  --ink-2: #3d4656; /* Secondary text and body copy in dense places. 9.5:1. */
-  --muted: #646d7c; /* Metadata, labels, hints. 5.2:1 on paper, 4.8:1 on the desk. */
+  --ink: #0a0e18; /* Text. 19.3:1. */
+  --ink-2: #4a5363; /* Secondary text and body copy in dense places. 7.8:1, 7.1:1 on the desk. */
+  --muted: #646d7c; /* Metadata, labels, hints. 5.2:1 on paper, 4.8:1 on the desk: the AA floor, keep it. */
   --icon: #737c8a; /* Idle icons only, never running text. 4.2:1. */
   --faint: #8a92a0; /* Placeholders and disabled text. */
 
   /* Lines. Hairlines are a tint of ink so they sit right on paper and on the desk. */
-  --line: rgb(14 20 34 / 0.085); /* Dividers and card edges. */
+  --line: rgb(14 20 34 / 0.065); /* The one hairline: dividers and card edges. */
   --line-strong: #d6dae1; /* The edge of anything you type into. */
   --line-ink: rgb(14 20 34 / 0.16); /* An edge that must be seen, such as a dashed drop zone. */
 
@@ -86,14 +91,16 @@
   /* Motion: short and decelerating, so things arrive and settle. Reduced motion turns it off. */
   --dur-fast: 120ms;
   --dur: 180ms;
-  --dur-slow: 260ms;
+  --dur-slow: 200ms;
+  --dur-menu: 150ms; /* Menus, popovers and tooltips arriving. */
 
   /* Layout. */
   --rail-w: 244px;
   --rail-w-collapsed: 52px;
   --topbar-h: 48px;
   --gutter: 8px; /* The desk showing around each paper panel. */
-  --thread-w: 720px; /* About 75 characters at reading size. */
+  /* A readable answer column: 70 characters. `ch` resolves where it is used, so use it on 15px text. */
+  --thread-w: 70ch;
 
   /* Named layers, so nothing is stacked with a magic number. Use as z-[var(--z-modal)]. */
   --z-raised: 1;
@@ -236,13 +243,13 @@
   --text-base: 0.875rem; /* 14: fields and the composer. */
   --text-base--line-height: 1.375rem;
   --text-md: 0.9375rem; /* 15: answers, the reading size. */
-  --text-md--line-height: 1.625rem;
+  --text-md--line-height: 1.5rem; /* 1.6 */
   --text-doc: 1rem; /* 16: documents in serif. */
   --text-doc--line-height: 1.75rem;
-  --text-lg: 1.0625rem; /* 17: panel and page titles. */
-  --text-lg--line-height: 1.5rem;
+  --text-lg: 1.125rem; /* 18: panel and page titles, semibold. */
+  --text-lg--line-height: 1.625rem;
   --text-lg--letter-spacing: -0.01em;
-  --text-xl: 1.3125rem; /* 21: section heads on settings and records. */
+  --text-xl: 1.25rem; /* 20: section heads on settings and records, semibold. */
   --text-xl--line-height: 1.75rem;
   --text-xl--letter-spacing: -0.015em;
   --text-2xl: 1.625rem; /* 26: the home greeting. */
@@ -252,14 +259,17 @@
   --text-3xl--line-height: 2.5rem;
   --text-3xl--letter-spacing: -0.025em;
 
-  /* Sharp corners. Every step of Tailwind's scale is capped at 6px. */
-  --radius-xs: 2px; /* Marks, kbd, highlights. */
-  --radius-sm: 3px; /* Chips, rail items, small buttons. */
-  --radius-md: 4px; /* Buttons, fields, menu items. */
-  --radius-lg: 6px; /* Panels, the composer, cards, menus, dialogs. */
-  --radius-xl: 6px;
-  --radius-2xl: 6px;
-  --radius-3xl: 6px;
+  /*
+   * The radius scale (rule 3): three steps and full. sm and md are the same 8px, so the older mix of
+   * the two lands on one value.
+   */
+  --radius-xs: 4px; /* Inline marks, kbd, highlights inside text. */
+  --radius-sm: 8px; /* Chips, rows, small buttons. */
+  --radius-md: 8px; /* Buttons, fields, menu items. */
+  --radius-lg: 12px; /* Cards, menus, popovers, dialogs, panels. */
+  --radius-xl: 16px; /* The composer. */
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
 }
 
 /* Base rules live in a layer, so a utility on an element can always override them. */
@@ -493,6 +503,119 @@
   animation: passage-flash 900ms var(--ease-out);
 }
 
+/*
+ * Shared interaction utilities (the polish pass, 2026-12-08). Components use them through ui/focus.ts and
+ * ui/menu.tsx; the rail and the chat header can use them directly.
+ */
+
+/* Menus, popovers and tooltips arrive: a 150ms fade with a slight scale from where they were opened. */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility animate-menu {
+  transform-origin: var(
+    --radix-dropdown-menu-content-transform-origin,
+    var(
+      --radix-popover-content-transform-origin,
+      var(
+        --radix-tooltip-content-transform-origin,
+        var(--radix-hover-card-content-transform-origin, var(--radix-select-content-transform-origin, top))
+      )
+    )
+  );
+  animation: menu-in var(--dur-menu) var(--ease-out);
+}
+
+/* The one floating surface: menus, popovers, hover cards. 12px corners; the float shadow has its own hairline ring. */
+@utility surface-menu {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+
+/* The one divider: a hairline on the same plane. Never inside a card that has an edge of its own. */
+@utility divider {
+  height: 1px;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--line);
+}
+
+/* A quiet neutral fill on hover, in 120ms: buttons, chips and rows change fill, never color or edge. */
+@utility hover-fill {
+  transition-property: background-color, color, transform;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+  &:hover {
+    background-color: var(--nav-hover);
+  }
+}
+
+/* A press: the control gives a little (0.98), unless the reader asked for reduced motion. */
+@utility press {
+  @media (prefers-reduced-motion: no-preference) {
+    &:active {
+      transform: scale(0.98);
+    }
+  }
+}
+
+/* The keyboard focus ring, for anything that drew its own outline off: 2px brand blue, 2px out. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--cta);
+    outline-offset: 2px;
+  }
+}
+
+/* The rail's current page (for the nav): a soft ink-tinted pill, medium weight, never blue fill. */
+@utility nav-pill {
+  border-radius: 9999px;
+}
+
+@utility nav-pill-active {
+  border-radius: 9999px;
+  background-color: rgb(14 20 34 / 0.07);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Streamed text arrives softly: each new piece fades in over 180ms, with no change of size. */
+@utility animate-stream {
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+/* The caret at the end of an answer being written. Reduced motion: a still bar. */
+@keyframes stream-caret-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@utility stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--ink);
+  animation: stream-caret-blink 1s steps(1, end) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -505,6 +628,9 @@
   .thinking-shimmer {
     animation: none;
     color: var(--muted);
+  }
+  .stream-caret {
+    animation: none !important;
   }
   /* No turning: the working mark breathes (opacity only), so a run still reads as live. */
   .spector-working {

@@ -57,6 +57,17 @@ const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
 export const MODE_KEY = "spector:mode";
 export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
 export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
+export const MATTER_PLACEHOLDER = "Ask about this matter…";
+export const DOCUMENT_PLACEHOLDER = "Ask about this document…";
+export const STOP_ANSWER_LABEL = "Stop answering";
+
+/** The input's hint, from what the next question is about: a document first, then the chat's matter. */
+export function composerPlaceholder(state: ComposerState, chatOn: boolean): string {
+  if (!chatOn) return PLACEHOLDER;
+  if (state.chips.some((c) => c.kind !== "matter")) return DOCUMENT_PLACEHOLDER;
+  if (state.chips.some((c) => c.kind === "matter")) return MATTER_PLACEHOLDER;
+  return PLACEHOLDER;
+}
 
 export interface ComposerProps {
   /** Text to start with: the shell's New chat or a module's "start in chat" hands it over. */
@@ -107,6 +118,9 @@ export interface ComposerChat {
    * while a turn is on its way, or when the text isn't a question.
    */
   prompt?: { text: string; key: number } | null;
+  /** An answer is being written: the send button becomes a stop button that calls `onStopAnswer`. */
+  answering?: boolean;
+  onStopAnswer?: () => void;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -355,7 +369,7 @@ export function Composer({
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
               // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
-              "flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow]",
+              "flex flex-col gap-2 rounded-xl border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
@@ -382,7 +396,7 @@ export function Composer({
               onChange={(e) => dispatch({ type: "input", value: e.target.value })}
               onPaste={onPaste}
               onKeyDown={onKeyDown}
-              placeholder={PLACEHOLDER}
+              placeholder={composerPlaceholder(state, chat !== undefined)}
               role="combobox"
               aria-autocomplete="list"
               aria-haspopup="listbox"
@@ -450,11 +464,25 @@ export function Composer({
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
                 </Button>
               ) : null}
+              {chat?.answering && chat.onStopAnswer ? (
+                <button
+                  type="button"
+                  data-testid="stop-answer"
+                  onClick={chat.onStopAnswer}
+                  aria-label={STOP_ANSWER_LABEL}
+                  className={cn(
+                    "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-ink-2 motion-safe:active:scale-[0.98] [&_svg]:size-3.5 [&_svg]:fill-current",
+                    FOCUS_RING,
+                  )}
+                >
+                  <Square aria-hidden />
+                </button>
+              ) : (
               <button
                 type="submit"
                 className={cn(
                   // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
-                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-colors select-none hover:bg-cta-hover",
+                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
                   "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
                   FOCUS_RING,
                   // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
@@ -466,6 +494,7 @@ export function Composer({
               >
                 <ArrowUp aria-hidden />
               </button>
+              )}
               <span id={reasonId} hidden>
                 {NOTHING_TO_SEND_COPY}
               </span>
@@ -526,7 +555,7 @@ export function Composer({
                   focusInput();
                 }}
                 className={cn(
-                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-colors hover:bg-surface",
+                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-[background-color,transform] duration-[var(--dur-fast)] ease-out hover:bg-surface motion-safe:active:scale-[0.98]",
                   FOCUS_RING,
                 )}
               >

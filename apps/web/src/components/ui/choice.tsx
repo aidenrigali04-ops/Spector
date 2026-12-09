@@ -117,7 +117,7 @@ export function Segmented<T extends string>({
           key={o.value}
           value={o.value}
           className={clsx(
-            "inline-flex items-center justify-center gap-1.5 rounded-[3px] font-medium text-muted transition-[color,background-color,box-shadow] duration-[var(--dur-fast)] hover:text-ink data-[state=on]:bg-paper data-[state=on]:text-ink data-[state=on]:shadow-[0_1px_2px_rgb(14_20_34/0.08),0_0_0_0.5px_rgb(14_20_34/0.08)] [&_svg]:size-3.5",
+            "inline-flex items-center justify-center gap-1.5 rounded-sm font-medium text-muted transition-[color,background-color,box-shadow] duration-[var(--dur-fast)] hover:text-ink data-[state=on]:bg-paper data-[state=on]:text-ink data-[state=on]:shadow-[0_1px_2px_rgb(14_20_34/0.08),0_0_0_0.5px_rgb(14_20_34/0.08)] [&_svg]:size-3.5",
             size === "md" ? "h-7 px-3 text-sm" : "h-6 px-2 text-xs",
             fill && "flex-1",
           )}

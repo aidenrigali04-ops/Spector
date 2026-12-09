@@ -308,7 +308,7 @@ export function ClientsTable({
           render: (r) => (
             <span className="flex min-w-0 items-center gap-2.5">
               {r.kind === "person" ? (
-                <Avatar name={r.name} size="xs" className="size-5! text-[8px]!" />
+                <Avatar name={r.name} size="xs" className="size-5! text-2xs! tracking-tight" />
               ) : (
                 <Monogram name={r.name} />
               )}
