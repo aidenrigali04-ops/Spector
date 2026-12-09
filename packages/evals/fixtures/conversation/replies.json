@@ -74,6 +74,11 @@
         "value": "31 March 2027",
         "quote": "The term of this lease ends on 31 March 2027."
       }
+    ],
+    "suggestions": [
+      "Draft a notice of non-renewal",
+      "Can the tenant renew the lease?",
+      "When does the lease end?"
     ]
   },
   {
@@ -771,7 +776,13 @@
       "missing": null
     },
     "answer": null,
-    "text": "Canberra is the capital of Australia."
+    "text": "Canberra is the capital of Australia.",
+    "suggestions": [
+      "Why was Canberra chosen over Sydney?",
+      "Tell me more",
+      "Which is the largest city in Australia?",
+      "Is it still good law?"
+    ]
   },
   {
     "key": "how many days are in a leap year?",

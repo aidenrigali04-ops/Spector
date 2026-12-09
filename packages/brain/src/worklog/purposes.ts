@@ -13,6 +13,8 @@ export const WORK_PURPOSES = [
   "summarize",
   /** Proposing facts for a matter's fact sheet. */
   "propose_facts",
+  /** Suggesting the next prompts under a chat answer. */
+  "suggest_next",
   /** The auditor's reading of whether a case supports a proposition. */
   "support_audit",
   /** The tie-breaker's reading of the same. */

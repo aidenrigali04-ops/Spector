@@ -58,6 +58,7 @@ function mount(
     strict?: boolean;
     summary?: string | null;
     summaryThrough?: string | null;
+    menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
   } = {},
 ) {
   const host = document.createElement("div");
@@ -79,6 +80,7 @@ function mount(
             summary={over.summary ?? null}
             summaryThrough={over.summaryThrough ?? null}
             nav={{ checksOn: true, history: true, chatOn: true }}
+            {...(over.menu ? { menu: over.menu } : {})}
           />
         </TooltipProvider>
       </Wrap>,
@@ -148,6 +150,52 @@ describe("ChatThread", () => {
     const turn = document.querySelector("[data-testid=chat-turn]")!;
     expect(turn.textContent).toContain("Spector couldn't finish checking this answer.");
     expect(turn.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
+  it("offers no next prompts on a chat shared with the member (read only)", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
+    mount(
+      [
+        { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+        { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions: ["Draft the trust amendment"] } },
+      ],
+      { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } },
+    );
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+  });
+
+  it("shows stored next prompts under the latest answer only; a click (or Enter) sends one as the next message", async () => {
+    const sent: { text?: string; mode?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        sent.push(JSON.parse(String(init.body)) as { text?: string });
+        return new Response(new ReadableStream());
+      }),
+    );
+    const answered = (id: string, suggestions: string[]): StoredMessage => ({
+      id,
+      role: "assistant",
+      content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions },
+    });
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      answered("a1", ["Old prompt"]),
+      { id: "u2", role: "user", content: { text: "And the spouse?", slash: null, mode: "quick", document: null } },
+      answered("a2", ["Draft the trust amendment", "What if the grantor dies?"]),
+    ]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns[0]!.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    const chips = [...turns[1]!.querySelectorAll<HTMLButtonElement>('ul[aria-label="Suggested next prompts"] button')];
+    expect(chips.map((b) => b.textContent)).toEqual(["Draft the trust amendment", "What if the grantor dies?"]);
+    expect(chips[0]!.type).toBe("button");
+    await act(async () => chips[0]!.click());
+    await flush();
+    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick" }]);
+    // The new question is on its way: no chips while it is answered.
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    expect([...document.querySelectorAll("[data-testid=chat-turn]")].at(-1)!.textContent).toContain("Draft the trust amendment");
   });
 
   it("asks a question handed over from another page, and renders its events as they arrive", async () => {

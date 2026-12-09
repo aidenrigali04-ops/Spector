@@ -56,6 +56,7 @@ export {
   type ChatListRow,
   type ChatShares,
   settleAnswer,
+  saveSuggestions,
   TITLE_MAX,
   type AssistantMessageContent,
   type ConversationListRow,

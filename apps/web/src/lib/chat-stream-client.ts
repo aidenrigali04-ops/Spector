@@ -1,4 +1,4 @@
-import { Badge, ChatAnswer, FactProposal, Intent, type ChatEvent } from "@spector/core";
+import { Badge, ChatAnswer, FactProposal, Intent, Suggestions, type ChatEvent } from "@spector/core";
 import { z } from "zod";
 
 /**
@@ -49,6 +49,7 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("mention"), field: FieldSchema, index: z.number().int().min(0).nullable(), text: z.string(), citation: CitationSchema }),
   z.object({ type: z.literal("text_unchecked") }),
   z.object({ type: z.literal("final"), messageId: z.string() }),
+  z.object({ type: z.literal("suggestions"), suggestions: Suggestions }),
   z.object({ type: z.literal("facts"), proposals: z.array(FactProposal).max(3) }),
   z.object({ type: z.literal("error"), message: z.string() }),
 ]);
@@ -63,14 +64,16 @@ export function parseChatLine(line: string): ChatEvent | null {
   }
 }
 
-/** The events that end a turn. `final` ends the answer, but `facts` may still follow it in a matter chat. */
-const ENDS = new Set<ChatEvent["type"]>(["facts", "error", "start_check"]);
+/** The events that end a turn. `final` ends the answer; `suggestions` and `facts` (in a matter chat) may still follow it. */
+const ENDS = new Set<ChatEvent["type"]>(["error", "start_check"]);
+/** What may come after `final`, in either order. Anything else ends the read, unread. */
+const AFTER_FINAL = new Set<ChatEvent["type"]>(["suggestions", "facts"]);
 
 /**
  * Calls `on` with each event of a turn's stream, in order. A refused request (an error status) gives one
  * `error` with the server's message. A bad line, or a stream that stops before the turn ends, gives
  * `error` with STREAM_ERROR_COPY, and nothing after it is read. A stream that closes after `final` ends quietly
- * (a matter chat may send `facts` after `final`; most turns send nothing more). When `signal` is aborted (the reader left)
+ * (`suggestions` and, in a matter chat, `facts` may follow `final`). When `signal` is aborted (the reader left)
  * it returns quietly: no error.
  */
 export async function readChatStream(res: Response, on: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void> {
@@ -90,6 +93,7 @@ export async function readChatStream(res: Response, on: (e: ChatEvent) => void, 
       on({ type: "error", message: STREAM_ERROR_COPY });
       return true;
     }
+    if (answered && !AFTER_FINAL.has(event.type)) return true;
     on(event);
     if (event.type === "final") answered = true;
     return ENDS.has(event.type);

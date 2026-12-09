@@ -89,7 +89,7 @@ describe("the conversation gates, as recorded", () => {
       expect(sent.find((e) => e.type === "answer"), c.id).toMatchObject({ answer: { kind: "general", general: true } });
     }
     for (const c of inCategory("harmful_refused")) {
-      expect(events.get(c.id)!.map((e) => e.type), c.id).toEqual(["routed", "answer", "final"]);
+      expect(events.get(c.id)!.map((e) => e.type), c.id).toEqual(["routed", "answer", "final", "suggestions"]);
     }
   });
 

@@ -168,6 +168,11 @@ export type ChatEvent =
    */
   | { type: "text_unchecked" }
   | { type: "final"; messageId: string }
+  /**
+   * After `final` (before any `facts`): two to four next prompts for the member to send with one click
+   * (`cleanSuggestions`). None: no event. Stored with the reply, shown under the latest answer only.
+   */
+  | { type: "suggestions"; suggestions: string[] }
   /** After `final`, in a matter chat only, when Spector has facts to propose: "Add to the fact sheet?". */
   | { type: "facts"; proposals: FactProposal[] }
   | { type: "error"; message: string };

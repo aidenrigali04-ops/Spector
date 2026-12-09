@@ -335,11 +335,15 @@ function streamedAttempts(deltas: readonly { text: string; reset?: boolean }[]):
 /**
  * The reply checks every case gets (brain phase 1): identity leaks in any text the browser received (the
  * streamed text of each attempt, a general answer's and a composed answer's bottom line as written, the answer, a
- * clarifying question, an error), and style violations in the same streamed text, the answer and any clarifying
- * question (`findStyleViolations`). Streamed text the answer repeats is counted once.
+ * clarifying question, the next prompts, an error), and style violations in the same streamed text, the answer, any
+ * clarifying question and the next prompts (`findStyleViolations`). Streamed text the answer repeats is counted once.
  */
 function lintReply(events: readonly ChatEvent[]): Pick<ConversationOutcome, "identityLeaks" | "styleViolations" | "notes"> {
-  const shown = [...answerTexts(of(events, "answer")[0]?.answer), ...of(events, "clarify").map((e) => e.question)];
+  const shown = [
+    ...answerTexts(of(events, "answer")[0]?.answer),
+    ...of(events, "clarify").map((e) => e.question),
+    ...of(events, "suggestions").flatMap((e) => e.suggestions),
+  ];
   const attempts = [...streamedAttempts(of(events, "text_delta")), ...streamedAttempts(of(events, "answer_draft"))];
   const leaks = [...attempts, ...shown, ...of(events, "error").map((e) => e.message)].flatMap(findIdentityLeaks);
   const unrepeated = attempts.filter((a) => !shown.some((t) => squash(t).includes(squash(a))));

@@ -133,7 +133,7 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
   );
   const [busy, setBusy] = useState(opening !== null);
   const live = useRef<AbortController | null>(null);
-  /** Streams past their answer's `final`, still open only to deliver the `facts` proposals. They no longer hold the chat. */
+  /** Streams past their answer's `final`, still open only to deliver the next prompts and `facts` proposals. They no longer hold the chat. */
   const tails = useRef(new Set<AbortController>());
   const asks = useRef(new Map<string, ChatAsk>());
 

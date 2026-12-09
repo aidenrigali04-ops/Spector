@@ -28,6 +28,7 @@ import {
   saveChatDocument,
   saveSummary,
   settleAnswer,
+  saveSuggestions,
   summaryDue,
   type Actor,
   type ConversationContext,
@@ -508,9 +509,10 @@ export function scheduleSummary(
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
- * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ * replies. `suggestions` may follow `final`: passed on and stored with the answer. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
  * A `/remember` is handled here and never reaches the model. When the turn ends (finished, failed or
- * stopped) `onDone` is called with whether it finished (see `scheduleSummary`); without `onDone`, a finished
+ * stopped) `onDone` is called with whether it finished (see `scheduleSummary`; a finished turn calls it at `final`,
+ * so the next prompts and facts never hold it); without `onDone`, a finished
  * turn's summarizing runs unawaited. Either way it never delays or breaks the answer.
  */
 export async function* runTurn(opts: {
@@ -595,12 +597,27 @@ export async function* runTurn(opts: {
         case "final":
           if (answerId) await settleAnswer(db, member, answerId, checked);
           finished = true;
+          // The answer is complete: its summary is scheduled now, never held by the next prompts or the facts.
+          opts.onDone?.(true);
           yield { type: "final", messageId: replyId ?? "none" };
           break;
+        case "suggestions": {
+          // Next prompts after the answer: passed on, and stored with it so a reload shows them.
+          const shown = publicChatEvent(e);
+          if (shown.type !== "suggestions") break;
+          if (answerId) {
+            await saveSuggestions(db, member, answerId, shown.suggestions).catch((err: unknown) =>
+              console.error("Storing next prompts failed", errorSummary(err)),
+            );
+          }
+          yield shown;
+          break;
+        }
         case "facts":
-          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one.
+          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one. The next
+          // prompts may still follow (whichever is ready first comes first).
           yield publicChatEvent(e);
-          return;
+          break;
         default:
           yield e;
       }
