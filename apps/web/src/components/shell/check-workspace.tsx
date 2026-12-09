@@ -94,11 +94,25 @@ export function CheckWorkspace({
     setSeenPath(pathname);
     if (chatStart && pathname !== chatStart.path) setChatStart(null);
   }
-  const chatStarted = useCallback((id: string) => {
+  // The in-place chat on screen: a chat made after the reader left it (Back, New chat, another question) never
+  // moves the address.
+  const shownChat = useRef<number | null>(null);
+  useEffect(() => {
+    shownChat.current = chatStart?.key ?? null;
+  }, [chatStart?.key]);
+  const chatStarted = useCallback((key: number, id: string) => {
+    if (shownChat.current !== key) return;
     const path = `/chats/${encodeURIComponent(id)}`;
-    setChatStart((c) => (c ? { ...c, path } : c));
+    setChatStart((c) => (c?.key === key ? { ...c, path } : c));
     if (window.location.pathname !== path) window.history.pushState(null, "", path);
   }, []);
+  // Forward (or Back) to a chat's address this page no longer holds: the history entry keeps Home's page, so the
+  // chat's page is fetched for its address, as a check's run follows its address (`useCheckSession`).
+  const chatPath = pathname !== null && /^\/chats\/[^/]+\/?$/.test(pathname);
+  const heldPath = chatStart?.path ?? null;
+  useEffect(() => {
+    if (chatPath && heldPath !== pathname) router.refresh();
+  }, [chatPath, heldPath, pathname, router]);
 
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
   async function openChat(h: HandOff): Promise<boolean> {
@@ -207,7 +221,7 @@ export function CheckWorkspace({
       <ChatThread
         key={chatStart.key}
         chatId={null}
-        start={{ ask: chatStart.ask, matter: chatStart.matter, onCreated: chatStarted }}
+        start={{ ask: chatStart.ask, matter: chatStart.matter, onCreated: (id) => chatStarted(chatStart.key, id) }}
         title={null}
         messages={[]}
         matter={chatStart.matter}

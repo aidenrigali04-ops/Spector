@@ -589,6 +589,19 @@ describe("ChatThread started from Home", () => {
     return { calls, made: (r: Response) => made(r), line: (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n")), close: () => feed.close() };
   }
 
+  it("left before the chat exists (Back, New chat): the chat is still made, and the page isn't told", async () => {
+    const io = serve();
+    const created = vi.fn();
+    mountStart(created);
+    await flush();
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(1);
+    act(() => root!.unmount());
+    root = undefined;
+    await act(async () => io.made(Response.json({ id: "c-late" })));
+    await flush();
+    expect(created).not.toHaveBeenCalled();
+  });
+
   it("shows the question and Spector answering in the first frame, before the chat exists", () => {
     serve();
     mountStart(() => {});

@@ -101,6 +101,15 @@ export function ChatThread({
   const [chatId, setChatId] = useState(givenId);
   const making = useRef<Promise<string> | null>(null);
   const onCreated = useRef(start?.onCreated);
+  // Left before the chat exists (Back, New chat): it is still made, and its first question still goes, but the
+  // page that started it isn't told, so the address never moves to a chat no longer on screen.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const makeChat = useCallback(() => {
     making.current ??= startChat(start?.matter?.id ?? null).then((made) => {
       if (!made.ok) {
@@ -108,7 +117,7 @@ export function ChatThread({
         throw new StartChatError(made.message);
       }
       setChatId(made.id);
-      onCreated.current?.(made.id);
+      if (shown.current) onCreated.current?.(made.id);
       return made.id;
     });
     return making.current;

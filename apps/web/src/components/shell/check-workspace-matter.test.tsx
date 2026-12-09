@@ -13,8 +13,9 @@ import type { ShellApi } from "./shell-context";
  */
 
 const push = vi.fn();
+const refresh = vi.fn();
 let pathname = "/";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => pathname }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh }), usePathname: () => pathname }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./chat-column", () => ({
   ChatColumn: ({ composer }: { composer: ReactNode }) => <>{composer}</>,
@@ -59,6 +60,8 @@ afterEach(() => {
   threadMounts = 0;
   pathname = "/";
   startChat.mockClear();
+  push.mockClear();
+  refresh.mockClear();
 });
 
 const MATTER = "5eed0000-0000-4000-8000-0000000a0001";
@@ -151,6 +154,27 @@ describe("Chat from a matter record", () => {
     mount({ text: "", refs: [], key: 4 }, true);
     expect(threadProps).toBeNull();
     expect(composerProps.chat).toBeDefined();
+    expect(refresh).not.toHaveBeenCalled();
+    // Forward: the chat's address again, with nothing here holding it; the page is fetched for it, as on a reload.
+    pathname = "/chats/c9";
+    mount({ text: "", refs: [], key: 4 }, true);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    pushState.mockRestore();
+  });
+
+  it("a chat made after the reader left it (Back, New chat) doesn't move the address", async () => {
+    mount({ text: "", refs: [], key: 5 });
+    const ask: ChatAsk = { text: "What does res judicata mean?", mode: "quick", document: null, matterId: null };
+    await act(async () => void (await composerProps.chat!.onAsk(ask)));
+    const late = threadProps!.start!.onCreated;
+    // The reader leaves before the chat exists: Back to a matter, here, while this page is still drawn.
+    pathname = "/matters/m1";
+    threadProps = null;
+    mount({ text: "", refs: [], key: 5 }, true);
+    expect(threadProps).toBeNull();
+    const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    act(() => late("c9"));
+    expect(pushState).not.toHaveBeenCalled();
     pushState.mockRestore();
   });
 });
