@@ -58,6 +58,7 @@ function mount(
     strict?: boolean;
     summary?: string | null;
     summaryThrough?: string | null;
+    menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
   } = {},
 ) {
   const host = document.createElement("div");
@@ -79,6 +80,7 @@ function mount(
             summary={over.summary ?? null}
             summaryThrough={over.summaryThrough ?? null}
             nav={{ checksOn: true, history: true, chatOn: true }}
+            {...(over.menu ? { menu: over.menu } : {})}
           />
         </TooltipProvider>
       </Wrap>,
@@ -148,6 +150,18 @@ describe("ChatThread", () => {
     const turn = document.querySelector("[data-testid=chat-turn]")!;
     expect(turn.textContent).toContain("Spector couldn't finish checking this answer.");
     expect(turn.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
+  it("offers no next prompts on a chat shared with the member (read only)", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
+    mount(
+      [
+        { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+        { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions: ["Draft the trust amendment"] } },
+      ],
+      { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } },
+    );
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
   });
 
   it("shows stored next prompts under the latest answer only; a click (or Enter) sends one as the next message", async () => {

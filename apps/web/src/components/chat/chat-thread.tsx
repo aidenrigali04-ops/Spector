@@ -294,7 +294,7 @@ export function ChatThread({
               document={document}
               onRetry={() => chat.retry(turn.id)}
               // Next prompts under the latest answer only, and never while a turn is on its way.
-              onPick={turn === last && !chat.busy ? (text) => setPrompt((p) => ({ text, key: (p?.key ?? 0) + 1 })) : undefined}
+              onPick={turn === last && !chat.busy && menu?.owned !== false ? (text) => setPrompt((p) => ({ text, key: (p?.key ?? 0) + 1 })) : undefined}
               onCheck={startCheck}
               onOpenQuote={document ? openQuote : undefined}
               matterId={matter?.id ?? null}
