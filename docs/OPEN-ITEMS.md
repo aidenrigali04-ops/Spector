@@ -581,3 +581,5 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - When the early answer reaches its 8,000-token cap on a general route, the reader sees the cut text until the full rewrite replaces it.
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
+
+- 2026-12-09, chat: a case-law question with nothing to read (no document, fact or check in the matter) goes to the composed, sourced answer, which then says "the material I was given contains no authority" and lists the statute only as a missing item (seen on production: "Is a non-compete enforceable in California?"). Proposed: route it to the labelled general answer, whose cases are still checked. Owner's call; 15 brain tests encode the current path with an empty context.

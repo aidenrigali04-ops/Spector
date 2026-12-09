@@ -5,7 +5,7 @@ import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { ROUTE_PLAYBOOK, routeUserTurn } from "./prompt";
-import { asksForWork, namesJurisdiction, pastedMaterial } from "./route-guards";
+import { asksForWork, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
 
 export const RouteDecision = z.object({
   intent: Intent,
@@ -65,6 +65,7 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   const earlier = ctx.history.summary !== null || ctx.history.turns.some((t) => t.role === "assistant");
   let intent = decision.intent === "general" && hasDocuments ? "document_question" : decision.intent;
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
+  if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
   if (!hasDocuments && intent === "case_law_question" && pasted) intent = "general";
   let missing = decision.missing;
   if (missing === "document" && (hasDocuments || pasted || earlier || intent === "general")) missing = null;

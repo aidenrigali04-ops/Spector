@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { guardRoute, routeMessage, type RouteDecision } from "./route";
-import { asksForWork, namesJurisdiction, pastedMaterial } from "./route-guards";
+import { asksForWork, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
 import { SAMPLE_PROMPTS as P } from "./sample-prompts.test-data";
 import { context, recordingModel } from "./test-support";
 
@@ -150,4 +150,25 @@ it("a case-law question later in a chat stays on the sourced case-law path", () 
   ctx.history.turns.push({ role: "assistant", text: "Earlier answer.", general: true });
   const caseLaw: RouteDecision = { intent: "case_law_question", missing: null };
   expect(guardRoute(caseLaw, "Is a non-compete enforceable in California?", ctx)).toEqual(caseLaw);
+});
+
+describe("\"Which document?\" only when the message points at one (owner, 2026-12-09)", () => {
+  const ASKED: RouteDecision = { intent: "document_question", missing: "document" };
+  it("a statement of facts or a question about the member's matter is answered, never asked for a document", () => {
+    for (const text of [
+      "For this matter: my client is Zephyr Holdings and the deal is worth $4.2 million. Just confirm you have it.",
+      "What is my client's name and the deal value?",
+    ]) {
+      expect(refersToDocument(text), text).toBe(false);
+      expect(guardRoute(ASKED, text, context()), text).toEqual(GENERAL);
+    }
+  });
+
+  it("a message about a document with nothing attached still asks which one", () => {
+    for (const text of ["Summarize the contract I'm working on", "What does section 4 say?", "Review the attached lease"]) {
+      expect(refersToDocument(text), text).toBe(true);
+      expect(guardRoute(ASKED, text, context()), text).toEqual(ASKED);
+    }
+  });
+
 });
