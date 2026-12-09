@@ -150,8 +150,9 @@ export function checkSuggestions(events: readonly CheckEvent[]): string[] {
 /**
  * Two to four next prompts for an answer, from one call on the small fixed model (structured output). Each is
  * held by `guardSuggestions`. A refusal suggests nothing; any other failure is thrown (the caller drops it).
+ * `signal` stops the call (logged `stopped`, booked at what it used).
  */
-export async function suggestNext(input: SuggestInput, model: StructuredModel): Promise<string[]> {
+export async function suggestNext(input: SuggestInput, model: StructuredModel, signal?: AbortSignal): Promise<string[]> {
   let raw: z.infer<typeof RawSuggestions>;
   try {
     ({ data: raw } = await model.generate({
@@ -161,6 +162,7 @@ export async function suggestNext(input: SuggestInput, model: StructuredModel): 
       schema: RawSuggestions,
       maxTokens: SUGGEST_MAX_TOKENS,
       context: { purpose: "suggest_next" },
+      ...(signal ? { signal } : {}),
     }));
   } catch (err) {
     if (err instanceof BrainError && err.code === "refusal") return [];

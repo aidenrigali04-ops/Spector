@@ -156,8 +156,9 @@ async function ask(body: Record<string, unknown>, text: string): Promise<ChatEve
 describe("proposals in a matter chat", () => {
   it("arrive after final, and are in no table until a person adds one", async () => {
     const events = await ask({ matterId: dispute }, "When does the lease end?");
-    expect(events.map((e) => e.type).slice(-3)).toEqual(["final", "suggestions", "facts"]);
-    expect(events.at(-1)).toEqual({ type: "facts", proposals: [PROPOSAL] });
+    // The next prompts and the facts follow `final`, each as soon as it is ready.
+    expect(events.map((e) => e.type).slice(-3).sort()).toEqual(["facts", "final", "suggestions"]);
+    expect(events.find((e) => e.type === "facts")).toEqual({ type: "facts", proposals: [PROPOSAL] });
     expect(await listFacts(db, dana, dispute)).toEqual([]);
 
     expect(await approveFactAction(dispute, PROPOSAL)).toEqual({ ok: true });

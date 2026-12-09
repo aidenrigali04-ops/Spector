@@ -64,8 +64,10 @@ export function parseChatLine(line: string): ChatEvent | null {
   }
 }
 
-/** The events that end a turn. `final` ends the answer, but `suggestions` and then `facts` (in a matter chat) may still follow it. */
-const ENDS = new Set<ChatEvent["type"]>(["facts", "error", "start_check"]);
+/** The events that end a turn. `final` ends the answer; `suggestions` and `facts` (in a matter chat) may still follow it. */
+const ENDS = new Set<ChatEvent["type"]>(["error", "start_check"]);
+/** What may come after `final`, in either order. Anything else ends the read, unread. */
+const AFTER_FINAL = new Set<ChatEvent["type"]>(["suggestions", "facts"]);
 
 /**
  * Calls `on` with each event of a turn's stream, in order. A refused request (an error status) gives one
@@ -91,6 +93,7 @@ export async function readChatStream(res: Response, on: (e: ChatEvent) => void, 
       on({ type: "error", message: STREAM_ERROR_COPY });
       return true;
     }
+    if (answered && !AFTER_FINAL.has(event.type)) return true;
     on(event);
     if (event.type === "final") answered = true;
     return ENDS.has(event.type);

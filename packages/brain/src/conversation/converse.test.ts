@@ -287,7 +287,8 @@ describe("independent work overlaps (brain phase 2)", () => {
     const events: ChatEvent[] = [];
     for await (const e of converse(turn("When does the lease end?", {}, MATTER_CTX()), { model, check })) events.push(e);
     expect(factsStartedWhileChecking).toBe(true);
-    expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final", "suggestions", "facts"]);
+    expect(events.map((e) => e.type).slice(0, 4)).toEqual(["routed", "answer", "source", "final"]);
+    expect(events.map((e) => e.type).slice(4).sort()).toEqual(["facts", "suggestions"]);
   });
 
   it("a reader who leaves during the checks ends the fact finder's call too", async () => {

@@ -92,9 +92,9 @@ describe("converse proposes facts in a matter chat", () => {
 
   it("yields the recorded proposals after final, stored nowhere", async () => {
     const events = await collect(turn(context({ documents: DOCS, matterId: MATTER })));
-    // The recorded next prompts come between `final` and `facts` (the facts end the browser's read).
-    expect(events.map((e) => e.type).slice(-3)).toEqual(["final", "suggestions", "facts"]);
-    expect(events.at(-1)).toEqual({
+    // The recorded next prompts and the facts follow `final`, each as soon as it is ready.
+    expect(events.map((e) => e.type).slice(-3).sort()).toEqual(["facts", "final", "suggestions"]);
+    expect(events.find((e) => e.type === "facts")).toEqual({
       type: "facts",
       proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }],
     });

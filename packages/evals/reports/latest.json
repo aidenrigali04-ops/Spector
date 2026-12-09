@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-09T05:52:37.104Z",
+  "generatedAt": "2026-12-06T18:44:52.748Z",
   "mode": "fixtures",
   "enforceGates": false,
   "gates": [
@@ -108,8 +108,8 @@
       "error": 0
     },
     "real": {
-      "verified": 9,
-      "caution": 19,
+      "verified": 11,
+      "caution": 17,
       "unverified": 0,
       "out_of_coverage": 216,
       "not_extracted": 0,
@@ -141,12 +141,9 @@
   "positiveControl": {
     "real": {
       "cases": 10,
-      "verified": 8,
+      "verified": 10,
       "required": 8,
-      "notVerified": [
-        "real-us-517-559",
-        "real-f3d-869-813"
-      ]
+      "notVerified": []
     },
     "fabricated": {
       "cases": 5,

@@ -90,3 +90,44 @@ describe("converse offers suggestions", () => {
     expect(events.at(-1)).toEqual({ type: "suggestions", suggestions: ["What can Spector help me with?"] });
   });
 });
+
+describe("the suggestion call never holds a turn or spends after it", () => {
+  const LEASE = "THIS LEASE is made on 1 April 2024.\nThe term of this lease ends on 31 March 2027.";
+  const ctx = context({ matterId: "5eed0000-0000-4000-8000-00000000c0de", documents: [{ name: "Lease.pdf", text: LEASE }] });
+  /** The fixture, except that the suggestion call hangs until its signal is aborted. */
+  function hanging() {
+    const fixture = new FixtureChatModel();
+    const seen: AbortSignal[] = [];
+    const model: StructuredModel = {
+      generate(req) {
+        if (req.context?.purpose !== "suggest_next") return fixture.generate(req);
+        seen.push(req.signal!);
+        return new Promise((_, reject) => req.signal!.addEventListener("abort", () => reject(new BrainError("stopped", "stopped"))));
+      },
+    };
+    return { model, seen };
+  }
+
+  it("is stopped after its timeout: the facts still arrive and no model prompt is offered", async () => {
+    const { model, seen } = hanging();
+    const events: ChatEvent[] = [];
+    const turn = { text: "When does the lease end?", slash: null, mode: "quick" as const, ctx, messageId: "m" };
+    for await (const e of converse(turn, { model, check: fixtureCheckDeps(), suggestTimeoutMs: 20 })) events.push(e);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.aborted).toBe(true);
+    expect(events.map((e) => e.type).slice(-2)).toEqual(["final", "facts"]);
+  });
+
+  it("is sent the turn's signal: Stop stops it", async () => {
+    const { model, seen } = hanging();
+    const stop = new AbortController();
+    const turn = { text: "When does the lease end?", slash: null, mode: "quick" as const, ctx, messageId: "m" };
+    const events: ChatEvent[] = [];
+    for await (const e of converse(turn, { model, check: fixtureCheckDeps(), signal: stop.signal })) {
+      events.push(e);
+      if (e.type === "final") stop.abort();
+    }
+    expect(seen[0]!.aborted).toBe(true);
+    expect(events.map((e) => e.type)).not.toContain("suggestions");
+  });
+});
