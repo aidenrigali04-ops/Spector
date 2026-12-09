@@ -77,6 +77,10 @@
   --danger: #c41d3a; /* Not found, overdue, destructive. 5.9:1. */
   --danger-mark: #e5484d;
   --danger-soft: #fdeef1;
+  --danger-fill: #c41d3a; /* The destructive button's fill: white on it is 5.9:1, in both themes. */
+  --danger-fill-hover: #ad1832;
+  --danger-fill-press: #99142c;
+  --switch-off: #c9ced7; /* A switch's track when off. */
 
   /* Citation trust colors, kept under the checker's names. */
   --trust-verified: var(--ok);
@@ -212,6 +216,10 @@
   --color-danger: var(--danger);
   --color-danger-mark: var(--danger-mark);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fill-hover: var(--danger-fill-hover);
+  --color-danger-fill-press: var(--danger-fill-press);
+  --color-switch-off: var(--switch-off);
 
   /* Names the citation checker components still use. */
   --color-text: var(--ink);
@@ -315,6 +323,7 @@
   --danger: #ff8090;
   --danger-mark: #e5484d;
   --danger-soft: #351820;
+  --switch-off: #4a505b;
   --color-status-verified: #3fb56d;
   --color-status-verified-bg: #12291c;
   --color-status-verified-fg: #5fd08f;
@@ -377,6 +386,7 @@
     --danger: #ff8090;
     --danger-mark: #e5484d;
     --danger-soft: #351820;
+    --switch-off: #4a505b;
     --color-status-verified: #3fb56d;
     --color-status-verified-bg: #12291c;
     --color-status-verified-fg: #5fd08f;

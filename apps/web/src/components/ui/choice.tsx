@@ -39,7 +39,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Radi
   return (
     <RadixSwitch.Root
       className={clsx(
-        "group inline-flex h-[18px] w-8 shrink-0 items-center rounded-sm border border-transparent bg-[#c9ced7] p-px transition-colors duration-[var(--dur)] hover:bg-[#bcc2cc] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-cta data-[state=checked]:hover:bg-cta-hover",
+        "group inline-flex h-[18px] w-8 shrink-0 items-center rounded-sm border border-transparent bg-switch-off p-px transition-colors duration-[var(--dur)] hover:bg-[#bcc2cc] disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-cta data-[state=checked]:hover:bg-cta-hover",
         className,
       )}
       {...props}

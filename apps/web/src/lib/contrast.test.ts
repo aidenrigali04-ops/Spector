@@ -120,7 +120,7 @@ describe("the dark palette", () => {
     const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
     expect(parseDesignTokens(media.slice(0, media.indexOf("\n}\n")))).toEqual(parseDesignTokens(block));
   });
-  it.each([...TEXT_PAIRS, ["ink", "card"], ["muted", "surface-strong"]] as [string, string][])(
+  it.each([...TEXT_PAIRS, ["ink", "card"], ["muted", "surface-strong"], ["cta-fg", "danger-fill"], ["cta-fg", "danger-fill-hover"]] as [string, string][])(
     "%s on %s is at least 4.5:1",
     (fg, bg) => {
       expect(contrastRatio(dark[fg]!, dark[bg]!)).toBeGreaterThanOrEqual(4.5);
