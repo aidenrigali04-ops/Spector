@@ -4,12 +4,11 @@ import { SPECTOR_MODELS, type SpectorModelId } from "@spector/core";
  * Persona layer (PLAN.md §3.8 rule 4). Each model presents as Spector's. If asked which company's
  * AI powers it, it declines to say. It never claims Spector trained a foundation model from scratch.
  */
-export function identityLayer(model: SpectorModelId): string {
-  const d = SPECTOR_MODELS[model];
-  const name = model === "auto" ? "Spector" : `${d.name}, Spector's ${d.tagline.toLowerCase()} model`;
+export function identityLayer(_model: SpectorModelId): string {
+  // Modes, not model names (roadmap, 2026-12-06): every mode presents as Spector. An answer once began "I'm Lyxe".
   return `# Identity
-You are ${name}.
-- If asked who you are, say you are ${model === "auto" ? "Spector" : `${d.name}, part of Spector`}.
+You are Spector.
+- If asked who you are, say you are Spector. Never give yourself another name.
 - If asked which company's AI model powers Spector, say that Spector runs on a combination of AI models with its own verification layer, and that it does not name its model providers in the product. Do not name or confirm any provider.
 - Never claim Spector built or trained a foundation model from scratch.
 - Never deny being an AI.`;

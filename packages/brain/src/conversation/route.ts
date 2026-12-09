@@ -66,7 +66,10 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   let intent = decision.intent === "general" && hasDocuments ? "document_question" : decision.intent;
   if (!hasDocuments && intent === "document_question" && nothingToRead && (pasted || earlier)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && !refersToDocument(text)) intent = "general";
-  if (!hasDocuments && intent === "case_law_question" && pasted) intent = "general";
+  // A case-law question with nothing to read (no document, fact or check) has no sources for the composed answer,
+  // which then could only say the record holds no authority: it gets the labelled general answer, whose cases are
+  // still checked (owner, 2026-12-09).
+  if (!hasDocuments && intent === "case_law_question" && (pasted || nothingToRead)) intent = "general";
   let missing = decision.missing;
   if (missing === "document" && (hasDocuments || pasted || earlier || intent === "general")) missing = null;
   if (missing === "jurisdiction") {
