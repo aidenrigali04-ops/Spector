@@ -100,7 +100,7 @@ export function Shell({
       setDrawer(false);
       // Home is the composer; the seed's text starts it there.
       if (window.location.pathname !== "/") router.push("/");
-      requestAnimationFrame(() => document.getElementById("composer-input")?.focus());
+      requestAnimationFrame(() => document.getElementById("composer-input")?.focus({ preventScroll: true }));
     },
     [router],
   );
@@ -132,7 +132,7 @@ export function Shell({
           !target?.closest("input, textarea, select, [contenteditable='true'], [role='dialog']")
         ) {
           e.preventDefault();
-          document.getElementById("composer-input")?.focus();
+          document.getElementById("composer-input")?.focus({ preventScroll: true });
         }
       }
     };
@@ -167,7 +167,7 @@ export function Shell({
     <ShellContext.Provider value={api}>
       <TooltipProvider>
         {/* Full bleed: the rail on the desk, and the work on paper filling the rest of the window, a hairline between. */}
-        <div className="flex h-dvh overflow-hidden bg-desk">
+        <div className="flex h-dvh overflow-clip bg-desk">
           <a
             href="#content"
             className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[var(--z-toast)] focus:rounded-md focus:bg-card focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-float"
@@ -183,7 +183,7 @@ export function Shell({
           <main
             id="content"
             tabIndex={-1}
-            className="flex min-w-0 flex-1 flex-col overflow-hidden outline-none bg-paper md:border-l md:border-line"
+            className="flex min-w-0 flex-1 flex-col overflow-clip outline-none bg-paper md:border-l md:border-line"
           >
             <TopBar onOpenMenu={() => setDrawer(true)} />
             <div className="flex min-h-0 flex-1 flex-col">{children}</div>

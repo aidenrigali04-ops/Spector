@@ -168,7 +168,7 @@ export function CheckWorkspace({
     setComposerKey((k) => k + 1);
     if (window.matchMedia?.(WIDE_QUERY).matches) {
       requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>("#content textarea")?.focus(),
+        document.querySelector<HTMLElement>("#content textarea")?.focus({ preventScroll: true }),
       );
     }
   }
