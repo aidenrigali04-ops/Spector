@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { guardRoute, routeMessage, type RouteDecision } from "./route";
-import { asksForWork, namesJurisdiction, pastedMaterial } from "./route-guards";
+import { asksForWork, namesJurisdiction, pastedMaterial, refersToDocument } from "./route-guards";
 import { SAMPLE_PROMPTS as P } from "./sample-prompts.test-data";
-import { context, recordingModel } from "./test-support";
+import { context, matterContext, recordingModel } from "./test-support";
 
 const ASKED_FOR_DOCUMENT: RouteDecision = { intent: "document_question", missing: null };
 const ASKED_FOR_JURISDICTION: RouteDecision = { intent: "case_law_question", missing: "jurisdiction" };
@@ -50,18 +50,18 @@ describe("guardRoute keeps what still needs asking", () => {
   });
 
   it("asks for a jurisdiction only when the question can't be answered without one and none is named", () => {
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", context())).toEqual(ASKED_FOR_JURISDICTION);
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud in Texas?", context()).missing).toBeNull();
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the limit under California law?", context()).missing).toBeNull();
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "Is that the rule in the Ninth Circuit?", context()).missing).toBeNull();
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "Can I appeal this in federal court?", context()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", matterContext())).toEqual(ASKED_FOR_JURISDICTION);
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud in Texas?", matterContext()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the limit under California law?", matterContext()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "Is that the rule in the Ninth Circuit?", matterContext()).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "Can I appeal this in federal court?", matterContext()).missing).toBeNull();
     // Named in the member's earlier message.
     const history = { summary: null, turns: [{ role: "user" as const, text: "I practise in Illinois." }, { role: "assistant" as const, text: "Noted." }] };
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", context({ history })).missing).toBeNull();
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "How long do I have to sue for fraud?", matterContext({ history })).missing).toBeNull();
   });
 
   it("a case-law question that names its jurisdiction, with nothing pasted, stays on the case-law path", () => {
-    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the statute of limitations for fraud in New York?", context())).toEqual({
+    expect(guardRoute(ASKED_FOR_JURISDICTION, "What is the statute of limitations for fraud in New York?", matterContext())).toEqual({
       intent: "case_law_question",
       missing: null,
     });
@@ -146,8 +146,42 @@ describe("a follow-up on an earlier answer in the same chat (owner, 2026-12-08)"
 });
 
 it("a case-law question later in a chat stays on the sourced case-law path", () => {
-  const ctx = context();
+  const ctx = matterContext();
   ctx.history.turns.push({ role: "assistant", text: "Earlier answer.", general: true });
   const caseLaw: RouteDecision = { intent: "case_law_question", missing: null };
   expect(guardRoute(caseLaw, "Is a non-compete enforceable in California?", ctx)).toEqual(caseLaw);
+});
+
+describe("\"Which document?\" only when the message points at one (owner, 2026-12-09)", () => {
+  const ASKED: RouteDecision = { intent: "document_question", missing: "document" };
+  it("a statement of facts or a question about the member's matter is answered, never asked for a document", () => {
+    for (const text of [
+      "For this matter: my client is Zephyr Holdings and the deal is worth $4.2 million. Just confirm you have it.",
+      "What is my client's name and the deal value?",
+    ]) {
+      expect(refersToDocument(text), text).toBe(false);
+      expect(guardRoute(ASKED, text, context()), text).toEqual(GENERAL);
+    }
+  });
+
+  it("a message about a document with nothing attached still asks which one", () => {
+    for (const text of ["Summarize the contract I'm working on", "What does section 4 say?", "Review the attached lease"]) {
+      expect(refersToDocument(text), text).toBe(true);
+      expect(guardRoute(ASKED, text, context()), text).toEqual(ASKED);
+    }
+  });
+
+});
+
+describe("a case-law question with nothing to read (owner, 2026-12-09)", () => {
+  it("gets the labelled general answer, never an empty sourced one or a blocking question", () => {
+    for (const text of [
+      "What's the statute of limitations for breach of a written contract in Texas?",
+      "Is a non-compete agreement enforceable against an employee in California?",
+      "What notice is needed to end a month-to-month residential lease?",
+    ]) {
+      expect(guardRoute({ intent: "case_law_question", missing: null }, text, context()), text).toEqual(GENERAL);
+      expect(guardRoute(ASKED_FOR_JURISDICTION, text, context()), text).toEqual(GENERAL);
+    }
+  });
 });

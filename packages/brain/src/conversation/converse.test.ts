@@ -22,12 +22,12 @@ import type { ConversationContext } from "./contracts";
 import { converse, type TurnInput } from "./converse";
 import { generalRequest } from "./general";
 import { FixtureChatModel, type FixtureReply } from "./fixture";
-import { context } from "./test-support";
+import { context, matterContext } from "./test-support";
 
 const LEASE = "THIS LEASE is made on 1 April 2024.\nThe term of this lease ends on 31 March 2027.";
 const TRUST_QUESTION = "Is a grantor who keeps control of a short-term trust taxed on its income?";
 
-function turn(text: string, over: Partial<TurnInput> = {}, ctx: ConversationContext = context()): TurnInput {
+function turn(text: string, over: Partial<TurnInput> = {}, ctx: ConversationContext = matterContext()): TurnInput {
   return { text, slash: null, mode: "quick", ctx, messageId: "m-1", ...over };
 }
 

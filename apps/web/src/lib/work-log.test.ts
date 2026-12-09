@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { FixtureChatModel, type StructuredModel } from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
-import { addCheckRun, createConversation, getConversation, listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { addCheckRun, addFact, createConversation, getConversation, listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Recorded sources and a stand-in verify service: never a paid call, never the network.
 import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
@@ -25,6 +25,11 @@ beforeAll(async () => {
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
   priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
+  // Matters with a fact: a case-law question in a chat with nothing to read gets the general answer (2026-12-09),
+  // and these tests read the composed answer's recorded replies.
+  for (const matter of [SEED.matters.contractDispute, SEED.matters.ridgewayAcquisition]) {
+    expect(await addFact(db, dana, matter, { kind: "party", label: "Client", value: "Bellhaven Ltd." })).toBe("ok");
+  }
 }, 120_000);
 
 afterAll(async () => {
@@ -136,7 +141,7 @@ describe("flushWorkLog", () => {
 
 describe("a chat turn's question, stored while the answer starts", () => {
   it("keeps the thread's order: the question, then its answer", async () => {
-    const id = await chat(sam, null);
+    const id = await chat(sam, SEED.matters.contractDispute);
     const ctx = (await turnContext(db, sam, id))!;
     const out: ChatEvent[] = [];
     for await (const e of runTurn({

@@ -9,7 +9,7 @@ import { MemoryWorkLogSink } from "../worklog/entry";
 import { loggedModel } from "../worklog/logged";
 import { converse, EARLY_GENERAL_MAX_CHARS, EARLY_GENERAL_MAX_TOKENS, startsGeneralEarly, type ConversationModel, type TurnInput } from "./converse";
 import { fieldReader } from "./draft";
-import { context } from "./test-support";
+import { context, matterContext } from "./test-support";
 
 /**
  * A plain Quick question's general answer starts beside the router (it no longer waits 1.8 s for the route), and a
@@ -63,7 +63,7 @@ function gatedModel(intent: Intent | Error, over: { composed?: string[]; restart
   return { model, log, release, textSignals };
 }
 
-const ask = (text: string, over: Partial<TurnInput> = {}): TurnInput => ({ text, slash: null, mode: "quick", ctx: context(), messageId: "m", ...over });
+const ask = (text: string, over: Partial<TurnInput> = {}): TurnInput => ({ text, slash: null, mode: "quick", ctx: matterContext(), messageId: "m", ...over });
 
 async function run(input: TurnInput, gated: ReturnType<typeof gatedModel>, releaseAfterMs = 5) {
   setTimeout(gated.release, releaseAfterMs);

@@ -581,3 +581,4 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - When the early answer reaches its 8,000-token cap on a general route, the reader sees the cut text until the full rewrite replaces it.
   - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
   - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
+

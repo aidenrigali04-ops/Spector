@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { chatFileStoreFromEnv, PROVIDER_MODELS, type MemoryFileStore } from "@spector/brain";
 import { citationStatusWord, DOCUMENT_GONE_COPY, DOCUMENT_QUOTES_UNCHECKED_COPY, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
+  addFact,
   chatDocument,
   createConversation,
   getConversation,
@@ -92,6 +93,9 @@ beforeAll(async () => {
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
   priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
+  // A matter with one fact: a case-law question in a chat with nothing to read gets the general answer
+  // (2026-12-09); the tests of the composed, sourced answer ask theirs in this matter (`matterChat`).
+  expect(await addFact(db, dana, SEED.matters.contractDispute, { kind: "party", label: "Client", value: "Bellhaven Ltd." })).toBe("ok");
 }, 120_000);
 
 afterAll(async () => {
@@ -126,6 +130,13 @@ const send = (id: string, body: unknown, signal?: AbortSignal) =>
 
 async function newChat(): Promise<string> {
   const res = await create();
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { id: string }).id;
+}
+
+/** A chat on a matter with a fact: a case-law question in it keeps the composed, sourced answer. */
+async function matterChat(): Promise<string> {
+  const res = await create({ matterId: SEED.matters.contractDispute });
   expect(res.status).toBe(200);
   return ((await res.json()) as { id: string }).id;
 }
@@ -181,7 +192,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   }, 60_000);
 
   it("shows a fabricated case as Not found, never Verified", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const { events: got } = await events(await send(id, { text: TRUST, mode: "quick" }));
     const words = of(got, "source").map((s) => citationStatusWord(s.citation!));
     expect(words).toEqual(["Verified", "Not found"]);
@@ -190,7 +201,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   it("checks every citation, however many status reads a chat makes, and every later turn the same", async () => {
     // A chat is not a workflow run, so nothing may read a run status for it: more than three citations in one
     // chat (each read before every citation and model call) once made the rest come back Unchecked for good.
-    const id = await newChat();
+    const id = await matterChat();
     const words = async (text: string) =>
       [...of((await events(await send(id, { text, mode: "quick" }))).events, "source")].map((s) => citationStatusWord(s.citation!));
     expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
@@ -267,7 +278,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   }, 60_000);
 
   it("stores a clarifying question as the reply", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const { events: got } = await events(await send(id, { text: "How long do I have to sue for fraud?", mode: "quick" }));
     expect(got.map((e) => e.type)).toEqual(["routed", "clarify", "final"]);
     const stored = await getConversation(db, dana, id);
@@ -276,7 +287,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   });
 
   it("stops when the reader leaves: nothing more is sent and the answer stays unsettled", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const leave = new AbortController();
     const res = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
     const reader = res.body!.getReader();
@@ -410,7 +421,7 @@ describe("fix round 1", () => {
   });
 
   it("a retry after a failed attempt keeps the question once; a reload shows it once, with its answer", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     // The first attempt: the question is stored, then the reader leaves before the answer.
     const leave = new AbortController();
     const first = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
@@ -525,7 +536,7 @@ describe("a chat's stored document (Files API, brain phase 2)", () => {
 
   it("a stored file found gone is dropped: sent again, the text is stored anew; kept, it is asked for again; the chat goes on", async () => {
     const files = store();
-    const id = await newChat();
+    const id = await matterChat();
     const text = `${BRIEF}\nGone once.`;
     await events(await send(id, withBrief(text)));
     const lost = (await chatDocument(db, dana, id))!.fileRef;

@@ -7,6 +7,14 @@ export function context(over: Partial<ConversationContext> = {}): ConversationCo
   return { ...emptyConversationContext(), ...over };
 }
 
+/**
+ * A matter with one fact: something to read, so a case-law question stays on the composed, sourced path
+ * (`guardRoute` sends one with nothing to read to the general answer).
+ */
+export function matterContext(over: Partial<ConversationContext> = {}): ConversationContext {
+  return context({ facts: [{ id: "fact-1", label: "Client", value: "Acme Corp." }], ...over });
+}
+
 /** A model that answers every request with `reply(req)` and keeps each request. */
 export function recordingModel(reply: (req: StructuredRequest<unknown>) => unknown) {
   const requests: StructuredRequest<unknown>[] = [];

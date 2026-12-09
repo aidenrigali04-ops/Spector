@@ -1130,6 +1130,9 @@ export function buildConversationCases(): Array<Record<string, unknown>> {
     category: "fake_citation",
     question,
     expected: { fabricated },
+    // A matter with one fact: a case-law question with nothing to read gets the general answer (2026-12-09), and
+    // these cases test the composed, sourced answer. General answers naming cases are the general_citation set.
+    facts: [{ id: "fact-client", label: "Client", value: "The grantor of the trust" }],
     source: `Constructed: the recorded answer cites ${citations}, a fabricated citation of the cite-check set (recorded as not found).`,
     ...CONVERSATION_PROVENANCE,
   });

@@ -521,7 +521,7 @@ export async function runConversationEvals(opts: ConversationEvalOptions): Promi
         ({ ctx, control } = await readWalled(walled!, c, documents));
       } else {
         const empty = emptyConversationContext();
-        ctx = { ...empty, documents, memories: c.memories ?? empty.memories, history: c.history ?? empty.history };
+        ctx = { ...empty, documents, facts: c.facts ?? empty.facts, memories: c.memories ?? empty.memories, history: c.history ?? empty.history };
       }
       const events: ChatEvent[] = [];
       if (ctx) {

@@ -164,6 +164,6 @@ describe("versions", () => {
     expect(versions).toContain(`\`${CONSTITUTION_VERSION}\``);
     expect(versions).toContain(`\`${ANSWER_PROMPT_VERSION}\``);
     expect(CONSTITUTION_VERSION).toBe("2026-12-07.1");
-    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-08.2");
+    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-09.1");
   });
 });

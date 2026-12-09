@@ -97,3 +97,17 @@ const WORK = new RegExp(
 export function asksForWork(text: string): boolean {
   return WORK.test(text);
 }
+
+/**
+ * Whether the message points at a document or a part of one ("the contract", "this lease", "section 4", "the
+ * attached file"). Only such a message, with nothing to read, is asked "Which document?" (owner, 2026-12-09): a
+ * statement of facts or a question about the member's own matter never is.
+ */
+const DOCUMENT_WORD = new RegExp(
+  String.raw`\b(?:contracts?|agreements?|leases?|documents?|docs?|files?|pdfs?|attach(?:ed|ment|ments)?|upload(?:ed)?|clauses?|sections?|exhibits?|schedules?|memos?|briefs?|motions?|complaints?|pleadings?|filings?|transcripts?|depositions?|polic(?:y|ies)|NDA|MSA|SOW|redline|invoices?|deeds?|bylaws)\b`,
+  "i",
+);
+
+export function refersToDocument(text: string): boolean {
+  return DOCUMENT_WORD.test(text);
+}

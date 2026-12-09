@@ -4,7 +4,7 @@ import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredRequest, type StructuredResult, type TextRequest, type TextResult } from "../providers/types";
 import { converse, type ConversationModel } from "./converse";
-import { context } from "./test-support";
+import { context, matterContext } from "./test-support";
 
 /**
  * Time to first text and total for one simple question, on a stand-in model with production's shape scaled down
@@ -84,7 +84,7 @@ async function timed(intent: "general" | "case_law_question" | "out_of_scope") {
     const events: ChatEvent[] = [];
     let done = false;
     const turn = (async () => {
-      for await (const e of converse({ text: "What does res judicata mean, in one sentence?", slash: null, mode: "quick", ctx: context(), messageId: "m" }, { model, check: fixtureCheckDeps() })) {
+      for await (const e of converse({ text: "What does res judicata mean, in one sentence?", slash: null, mode: "quick", ctx: matterContext(), messageId: "m" }, { model, check: fixtureCheckDeps() })) {
         if (first === null && (e.type === "text_delta" || e.type === "answer_draft" || e.type === "answer")) first = Date.now() - start;
         events.push(e);
       }
