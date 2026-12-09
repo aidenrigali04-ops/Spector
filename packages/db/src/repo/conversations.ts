@@ -49,6 +49,13 @@ export type MessageRow =
 export interface ConversationRow {
   id: string;
   title: string | null;
+  /** The member started it. False: it was shared with them, and they read it only. */
+  owned: boolean;
+  /** Who started it, for a chat shared with the member; null for their own. */
+  sharedBy: string | null;
+  /** The member's own marks (conversation_marks). */
+  pinned: boolean;
+  archived: boolean;
   matterId: string | null;
   matterName: string | null;
   /** What Spector keeps of the earlier messages (C6), or null when nothing is summarized. */
@@ -117,6 +124,13 @@ const LIST_SELECT = `
   from public.conversations c
   left join public.matters mt on mt.id = c.matter_id`;
 
+/** Whether the member owns the row `c`, who shared it otherwise, and the member's marks (`mk`); `$3` is the member. */
+const OWNED_AND_MARKS = `(c.created_by = $3) as owned,
+  case when c.created_by = $3 then null
+       else coalesce((select coalesce(nullif(p.display_name, ''), p.email) from public.profiles p where p.id = c.created_by), 'A colleague')
+  end as "sharedBy",
+  (mk.pinned_at is not null) as pinned, (mk.archived_at is not null) as archived`;
+
 /** One conversation with its messages, or null when it doesn't exist or the member can't read it. */
 export async function getConversation(db: SpectorDb, m: Actor, id: string): Promise<ConversationRow | null> {
   if (!isUuid(id)) return null;
@@ -124,11 +138,13 @@ export async function getConversation(db: SpectorDb, m: Actor, id: string): Prom
     const c = (
       await q.query<Omit<ConversationRow, "messages">>(
         `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName", c.summary,
-                to_char(c.summary_through at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "summaryThrough"
+                to_char(c.summary_through at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "summaryThrough",
+                ${OWNED_AND_MARKS}
          from public.conversations c
          left join public.matters mt on mt.id = c.matter_id
+         left join public.conversation_marks mk on mk.conversation_id = c.id and mk.user_id = $3
          where c.id = $1 and c.workspace_id = $2`,
-        [id, m.firmId],
+        [id, m.firmId, m.userId],
       )
     ).rows[0];
     if (!c) return null;
@@ -228,4 +244,181 @@ export async function deleteConversation(db: SpectorDb, m: Actor, id: string): P
     q.query("delete from public.conversations where id = $1 and workspace_id = $2 returning id", [id, m.firmId]),
   );
   return r.rows.length > 0 ? "ok" : "not_found";
+}
+
+/** A chat in the member's list: their own and those shared with them, with their marks. */
+export interface ChatListRow {
+  id: string;
+  title: string | null;
+  updatedAt: string;
+  owned: boolean;
+  sharedBy: string | null;
+  pinned: boolean;
+  archived: boolean;
+  matterId: string | null;
+  matterName: string | null;
+}
+
+/**
+ * The chats in the member's list, pinned first and then the most recently active: their own and those shared with
+ * them (the read rule decides, so a walled matter's chat never appears). `archived`: the archived ones instead.
+ */
+export async function listChats(
+  db: SpectorDb,
+  m: Actor,
+  opts: { archived?: boolean; limit?: number } = {},
+): Promise<ChatListRow[]> {
+  const limit = Math.min(Math.max(Math.trunc(opts.limit ?? LIST_DEFAULT), 1), LIST_MAX);
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<ChatListRow>(
+      `select c.id::text as id, c.title, c.matter_id::text as "matterId", mt.name as "matterName",
+              to_char(c.updated_at at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as "updatedAt",
+              ${OWNED_AND_MARKS}
+       from public.conversations c
+       left join public.matters mt on mt.id = c.matter_id
+       left join public.conversation_marks mk on mk.conversation_id = c.id and mk.user_id = $3
+       where c.workspace_id = $1 and (mk.archived_at is not null) = $2
+       order by (mk.pinned_at is not null) desc, mk.pinned_at desc nulls last, c.updated_at desc, c.id
+       limit $4`,
+      [m.firmId, opts.archived === true, m.userId, limit],
+    ),
+  );
+  return r.rows;
+}
+
+/** Renames one of the member's own chats. A blank title is refused; a long one is cut as a first question is. */
+export async function renameConversation(db: SpectorDb, m: Actor, id: string, title: string): Promise<"ok" | "not_found" | "invalid"> {
+  const clean = conversationTitle(title);
+  if (clean === null) return "invalid";
+  if (!isUuid(id)) return "not_found";
+  const r = await db.asMember(m.userId, (q) =>
+    q.query("update public.conversations set title = $3 where id = $1 and workspace_id = $2 returning id", [id, m.firmId, clean]),
+  );
+  return r.rows.length > 0 ? "ok" : "not_found";
+}
+
+/**
+ * Files one of the member's unfiled chats on a matter they can read. The matter's wall then decides who reads it,
+ * shares included. A filed chat stays on its matter (the database refuses a move): "filed".
+ */
+export async function fileConversation(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  matterId: string,
+): Promise<"ok" | "not_found" | "not_allowed" | "filed"> {
+  if (!isUuid(id)) return "not_found";
+  if (!isUuid(matterId)) return "not_allowed";
+  try {
+    return await db.asMember(m.userId, async (q) => {
+      const current = (
+        await q.query<{ matterId: string | null }>(
+          `select matter_id::text as "matterId" from public.conversations
+           where id = $1 and workspace_id = $2 and private.can_read_conversation(id)`,
+          [id, m.firmId],
+        )
+      ).rows[0];
+      if (!current) return "not_found" as const;
+      if (current.matterId === matterId) return "ok" as const;
+      if (current.matterId !== null) return "filed" as const;
+      const r = await q.query("update public.conversations set matter_id = $3 where id = $1 and workspace_id = $2 returning id", [
+        id,
+        m.firmId,
+        matterId,
+      ]);
+      return r.rows.length > 0 ? ("ok" as const) : ("not_found" as const);
+    });
+  } catch (err) {
+    // A matter the member can't read, or one that doesn't exist or is in another firm.
+    if (isRlsRefusal(err) || pgCode(err) === "23503" || pgCode(err) === "23514") return "not_allowed";
+    throw err;
+  }
+}
+
+/** Pins or archives a chat in the member's own list (their marks only; the chat itself doesn't change). */
+export async function markConversation(
+  db: SpectorDb,
+  m: Actor,
+  id: string,
+  marks: { pinned?: boolean; archived?: boolean },
+): Promise<"ok" | "not_found"> {
+  if (!isUuid(id)) return "not_found";
+  const stamp = (v: boolean | undefined) => (v === undefined ? null : v ? "set" : "clear");
+  try {
+    const r = await db.asMember(m.userId, (q) =>
+      q.query(
+        `insert into public.conversation_marks (conversation_id, workspace_id, pinned_at, archived_at)
+         select c.id, c.workspace_id,
+                case when $3::text = 'set' then now() end,
+                case when $4::text = 'set' then now() end
+         from public.conversations c where c.id = $1 and c.workspace_id = $2
+         on conflict (conversation_id, user_id) do update set
+           pinned_at = case $3::text when 'set' then coalesce(public.conversation_marks.pinned_at, now())
+                                     when 'clear' then null else public.conversation_marks.pinned_at end,
+           archived_at = case $4::text when 'set' then coalesce(public.conversation_marks.archived_at, now())
+                                       when 'clear' then null else public.conversation_marks.archived_at end
+         returning conversation_id`,
+        [id, m.firmId, stamp(marks.pinned), stamp(marks.archived)],
+      ),
+    );
+    return r.rows.length > 0 ? "ok" : "not_found";
+  } catch (err) {
+    if (isRlsRefusal(err)) return "not_found";
+    throw err;
+  }
+}
+
+/** Who one of the member's own chats is shared with: the whole firm, or named members. Null when it isn't theirs. */
+export interface ChatShares {
+  firm: boolean;
+  members: string[];
+}
+
+export async function conversationShares(db: SpectorDb, m: Actor, id: string): Promise<ChatShares | null> {
+  if (!isUuid(id)) return null;
+  return db.asMember(m.userId, async (q) => {
+    const own = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)", [
+      id,
+      m.firmId,
+    ]);
+    if (own.rows.length === 0) return null;
+    const r = await q.query<{ memberId: string | null }>(
+      `select member_id::text as "memberId" from public.conversation_shares where conversation_id = $1 and workspace_id = $2 order by created_at, id`,
+      [id, m.firmId],
+    );
+    return {
+      firm: r.rows.some((s) => s.memberId === null),
+      members: r.rows.flatMap((s) => (s.memberId === null ? [] : [s.memberId])),
+    };
+  });
+}
+
+/**
+ * Shares one of the member's own chats with exactly `next`: the whole firm and/or named members of it (never the
+ * member themselves, never anyone outside the firm). One transaction; "not_allowed" leaves the shares as they were.
+ */
+export async function setConversationShares(db: SpectorDb, m: Actor, id: string, next: ChatShares): Promise<"ok" | "not_found" | "not_allowed"> {
+  if (!isUuid(id)) return "not_found";
+  const members = [...new Set(next.members)];
+  if (members.some((u) => !isUuid(u) || u === m.userId)) return "not_allowed";
+  try {
+    return await db.asMember(m.userId, async (q) => {
+      const own = await q.query("select 1 from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)", [
+        id,
+        m.firmId,
+      ]);
+      if (own.rows.length === 0) return "not_found" as const;
+      await q.query("delete from public.conversation_shares where conversation_id = $1 and workspace_id = $2", [id, m.firmId]);
+      if (next.firm) {
+        await q.query("insert into public.conversation_shares (workspace_id, conversation_id, member_id) values ($1, $2, null)", [m.firmId, id]);
+      }
+      for (const u of members) {
+        await q.query("insert into public.conversation_shares (workspace_id, conversation_id, member_id) values ($1, $2, $3)", [m.firmId, id, u]);
+      }
+      return "ok" as const;
+    });
+  } catch (err) {
+    if (isRlsRefusal(err) || pgCode(err) === "23503") return "not_allowed";
+    throw err;
+  }
 }
