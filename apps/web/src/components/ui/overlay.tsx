@@ -12,7 +12,7 @@ import { Dialog as RadixDialog, Popover as RadixPopover } from "radix-ui";
 
 /** Shared classes for dropdown menus and popovers. */
 export const floating =
-  "z-[var(--z-float)] min-w-48 rounded-lg bg-card p-1 text-sm text-ink shadow-float animate-rise outline-none";
+  "z-[var(--z-float)] min-w-48 surface-menu p-1 text-sm animate-menu outline-none";
 
 const menuItemBase =
   "flex min-h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-sm outline-none select-none data-[disabled]:cursor-default data-[disabled]:text-faint [&>svg]:size-4 [&>svg]:shrink-0";
@@ -25,7 +25,7 @@ export const menuItemDanger = `${menuItemBase} text-danger data-[highlighted]:bg
 /** A group heading inside a menu. Sentence case and quiet. */
 export const menuLabel = "px-2 pt-2 pb-1 text-xs font-medium text-muted";
 
-export const menuSeparator = "-mx-1 my-1 h-px bg-line";
+export const menuSeparator = "divider -mx-1 my-1";
 
 /** A popover: a small panel anchored to what opened it, for a quick form or detail. */
 export function Popover({

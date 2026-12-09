@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * Spector design tokens: ink and paper. Light mode only.
+ * Spector design tokens: ink and paper, in light and dark (the dark palette is after :root).
  *
  * The idea: a lawyer's desk. The work (chats, documents, records) sits on white paper; the
  * desk around it is a quiet cool grey; ink is a deep blue-black; and one signature blue marks
@@ -11,10 +11,15 @@
  *  2. Blue means "do this". The action blue marks the primary action, the current selection,
  *     links and focus. It is never decoration. The product logos are the one exception: they
  *     are the brand, drawn in the blue family.
- *  3. Corners are sharp: 2 to 6px. Only things that are round by nature (avatars, status dots)
- *     are circles.
- *  4. Flat by default. Hairlines separate things that sit on the same plane. Shadows mean
- *     something floats above the page: a menu, a dialog, the composer.
+ *  3. Corners are soft and few: 8px for anything you type into or pick (fields, chips, buttons,
+ *     rows), 12px for anything that holds things (cards, menus, popovers, dialogs, panels), 16px
+ *     for the composer, and full for pills and avatars. Use the rounded-* tokens below, never a
+ *     pixel value.
+ *  4. Flat by default. One hairline (--line, or the `divider` utility) separates things that sit
+ *     on the same plane, and never inside a card that already has an edge: there, space or a
+ *     tinted surface does the job. Strong edges (--line-strong) are for the composer, fields with
+ *     focus and warnings. Shadows mean something floats above the page: a menu, a dialog, the
+ *     composer.
  *
  * Contrast is measured against white unless noted, and every text pair passes WCAG AA.
  */
@@ -32,14 +37,14 @@
   ); /* Hover on the desk: a tint of ink, so it works on any grey. */
 
   /* Ink: a deep blue-black, never pure black. */
-  --ink: #0e1422; /* Text. 18.4:1. */
-  --ink-2: #3d4656; /* Secondary text and body copy in dense places. 9.5:1. */
-  --muted: #646d7c; /* Metadata, labels, hints. 5.2:1 on paper, 4.8:1 on the desk. */
+  --ink: #0a0e18; /* Text. 19.3:1. */
+  --ink-2: #4a5363; /* Secondary text and body copy in dense places. 7.8:1, 7.1:1 on the desk. */
+  --muted: #646d7c; /* Metadata, labels, hints. 5.2:1 on paper, 4.8:1 on the desk: the AA floor, keep it. */
   --icon: #737c8a; /* Idle icons only, never running text. 4.2:1. */
   --faint: #8a92a0; /* Placeholders and disabled text. */
 
   /* Lines. Hairlines are a tint of ink so they sit right on paper and on the desk. */
-  --line: rgb(14 20 34 / 0.085); /* Dividers and card edges. */
+  --line: rgb(14 20 34 / 0.065); /* The one hairline: dividers and card edges. */
   --line-strong: #d6dae1; /* The edge of anything you type into. */
   --line-ink: rgb(14 20 34 / 0.16); /* An edge that must be seen, such as a dashed drop zone. */
 
@@ -72,6 +77,10 @@
   --danger: #c41d3a; /* Not found, overdue, destructive. 5.9:1. */
   --danger-mark: #e5484d;
   --danger-soft: #fdeef1;
+  --danger-fill: #c41d3a; /* The destructive button's fill: white on it is 5.9:1, in both themes. */
+  --danger-fill-hover: #ad1832;
+  --danger-fill-press: #99142c;
+  --switch-off: #c9ced7; /* A switch's track when off. */
 
   /* Citation trust colors, kept under the checker's names. */
   --trust-verified: var(--ok);
@@ -86,14 +95,16 @@
   /* Motion: short and decelerating, so things arrive and settle. Reduced motion turns it off. */
   --dur-fast: 120ms;
   --dur: 180ms;
-  --dur-slow: 260ms;
+  --dur-slow: 200ms;
+  --dur-menu: 150ms; /* Menus, popovers and tooltips arriving. */
 
   /* Layout. */
   --rail-w: 244px;
   --rail-w-collapsed: 52px;
   --topbar-h: 48px;
   --gutter: 8px; /* The desk showing around each paper panel. */
-  --thread-w: 720px; /* About 75 characters at reading size. */
+  /* A readable answer column: 70 characters. `ch` resolves where it is used, so use it on 15px text. */
+  --thread-w: 70ch;
 
   /* Named layers, so nothing is stacked with a magic number. Use as z-[var(--z-modal)]. */
   --z-raised: 1;
@@ -139,6 +150,32 @@
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+/* Literal colours that dark mode overrides: in @theme (not inline), so utilities read them through their variable. */
+@theme {
+  /*
+   * A citation's status (locked, owner 2026-12-06: the status words, colours and icons). Reserved for
+   * citation results: the mark, its soft fill and its text.
+   */
+  --color-status-verified: #00722e;
+  --color-status-verified-bg: #e6f4ec;
+  --color-status-verified-fg: #00722e;
+  --color-status-review: #f2a618;
+  --color-status-review-bg: #fdf3df;
+  --color-status-review-fg: #8a5300;
+  --color-status-problem: #e40014;
+  --color-status-problem-bg: #fdecec;
+  --color-status-problem-fg: #b80010;
+  --color-status-unchecked: #7b848e;
+  --color-status-unchecked-bg: #eef1f4;
+  --color-status-unchecked-fg: #4f5862;
+
+  /* Calendar event kinds on the shown screens. */
+  --color-event-court: #0f7c86;
+  --color-event-deadline: #b4237a;
+  --color-event-meeting: var(--cta);
+  --color-event-consultation: #7445d6;
+}
+
 @theme inline {
   --color-desk: var(--desk);
   --color-paper: var(--paper);
@@ -179,6 +216,10 @@
   --color-danger: var(--danger);
   --color-danger-mark: var(--danger-mark);
   --color-danger-soft: var(--danger-soft);
+  --color-danger-fill: var(--danger-fill);
+  --color-danger-fill-hover: var(--danger-fill-hover);
+  --color-danger-fill-press: var(--danger-fill-press);
+  --color-switch-off: var(--switch-off);
 
   /* Names the citation checker components still use. */
   --color-text: var(--ink);
@@ -196,28 +237,6 @@
   --color-trust-grey-bg: var(--trust-grey-bg);
   --color-ring: var(--cta);
 
-  /*
-   * A citation's status (locked, owner 2026-12-06: the status words, colours and icons). Reserved for
-   * citation results: the mark, its soft fill and its text.
-   */
-  --color-status-verified: #00722e;
-  --color-status-verified-bg: #e6f4ec;
-  --color-status-verified-fg: #00722e;
-  --color-status-review: #f2a618;
-  --color-status-review-bg: #fdf3df;
-  --color-status-review-fg: #8a5300;
-  --color-status-problem: #e40014;
-  --color-status-problem-bg: #fdecec;
-  --color-status-problem-fg: #b80010;
-  --color-status-unchecked: #7b848e;
-  --color-status-unchecked-bg: #eef1f4;
-  --color-status-unchecked-fg: #4f5862;
-
-  /* Calendar event kinds on the shown screens. */
-  --color-event-court: #0f7c86;
-  --color-event-deadline: #b4237a;
-  --color-event-meeting: var(--cta);
-  --color-event-consultation: #7445d6;
 
   /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
@@ -236,13 +255,13 @@
   --text-base: 0.875rem; /* 14: fields and the composer. */
   --text-base--line-height: 1.375rem;
   --text-md: 0.9375rem; /* 15: answers, the reading size. */
-  --text-md--line-height: 1.625rem;
+  --text-md--line-height: 1.5rem; /* 1.6 */
   --text-doc: 1rem; /* 16: documents in serif. */
   --text-doc--line-height: 1.75rem;
-  --text-lg: 1.0625rem; /* 17: panel and page titles. */
-  --text-lg--line-height: 1.5rem;
+  --text-lg: 1.125rem; /* 18: panel and page titles, semibold. */
+  --text-lg--line-height: 1.625rem;
   --text-lg--letter-spacing: -0.01em;
-  --text-xl: 1.3125rem; /* 21: section heads on settings and records. */
+  --text-xl: 1.25rem; /* 20: section heads on settings and records, semibold. */
   --text-xl--line-height: 1.75rem;
   --text-xl--letter-spacing: -0.015em;
   --text-2xl: 1.625rem; /* 26: the home greeting. */
@@ -252,20 +271,154 @@
   --text-3xl--line-height: 2.5rem;
   --text-3xl--letter-spacing: -0.025em;
 
-  /* Sharp corners. Every step of Tailwind's scale is capped at 6px. */
-  --radius-xs: 2px; /* Marks, kbd, highlights. */
-  --radius-sm: 3px; /* Chips, rail items, small buttons. */
-  --radius-md: 4px; /* Buttons, fields, menu items. */
-  --radius-lg: 6px; /* Panels, the composer, cards, menus, dialogs. */
-  --radius-xl: 6px;
-  --radius-2xl: 6px;
-  --radius-3xl: 6px;
+  /*
+   * The radius scale (rule 3): three steps and full. sm and md are the same 8px, so the older mix of
+   * the two lands on one value.
+   */
+  --radius-xs: 4px; /* Inline marks, kbd, highlights inside text. */
+  --radius-sm: 8px; /* Chips, rows, small buttons. */
+  --radius-md: 8px; /* Buttons, fields, menu items. */
+  --radius-lg: 12px; /* Cards, menus, popovers, dialogs, panels. */
+  --radius-xl: 16px; /* The composer. */
+  --radius-2xl: 16px;
+  --radius-3xl: 16px;
+}
+
+/*
+ * Dark: a deep neutral desk (never pure black), the same brand blue, and status colours lifted until
+ * each passes WCAG AA on the dark surfaces (contrast.test.ts checks them). Chosen with the `dark` class
+ * on <html>, or by the device when no choice is stored (no `light` class). Keep the two blocks the same.
+ */
+:root.dark {
+  color-scheme: dark;
+  --desk: #0f1115;
+  --paper: #16181d;
+  --card: #1c1f25;
+  --surface: #22252c;
+  --surface-strong: #2b2f37;
+  --nav-hover: rgb(255 255 255 / 0.06);
+  --ink: #eceef2; /* 15.3:1 on paper. */
+  --ink-2: #b6bcc7; /* 9.3:1. */
+  --muted: #9aa1ad; /* 6.8:1 on paper, 5.2:1 on the strongest surface. */
+  --icon: #8a919d;
+  --faint: #6c7380;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: #353a43;
+  --line-ink: rgb(255 255 255 / 0.2);
+  --cta: #3366ff; /* The same blue, a step lighter: white on it 4.7:1, 3.5:1 against cards. */
+  --cta-hover: #2457f5;
+  --cta-press: #1e4ae0;
+  --cta-ink: #8eaaff; /* 7.9:1 on paper, 6.5:1 on --cta-soft. */
+  --cta-soft: #1b2747;
+  --cta-soft-hover: #213058;
+  --cta-line: #3a5bc7;
+  --focus-halo: rgb(91 131 255 / 0.3);
+  --ok: #5cc88a;
+  --ok-mark: #3fb56d;
+  --ok-soft: #12291c;
+  --warn: #f0b44c;
+  --warn-mark: #e8a01c;
+  --warn-soft: #2e2312;
+  --warn-line: #5c4416;
+  --danger: #ff8090;
+  --danger-mark: #e5484d;
+  --danger-soft: #351820;
+  --switch-off: #4a505b;
+  --color-status-verified: #3fb56d;
+  --color-status-verified-bg: #12291c;
+  --color-status-verified-fg: #5fd08f;
+  --color-status-review: #f2a618;
+  --color-status-review-bg: #2e2312;
+  --color-status-review-fg: #f3bd55;
+  --color-status-problem: #ff4d5e;
+  --color-status-problem-bg: #351820;
+  --color-status-problem-fg: #ff8a96;
+  --color-status-unchecked: #7b848e;
+  --color-status-unchecked-bg: #23272e;
+  --color-status-unchecked-fg: #aab2bc;
+  --color-event-court: #3fb8c4;
+  --color-event-deadline: #e05aa8;
+  --color-event-consultation: #a07ff0;
+  --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-raise: 0 0 0 1px rgb(255 255 255 / 0.05), 0 4px 14px -2px rgb(0 0 0 / 0.5);
+  --shadow-float:
+    0 0 0 1px rgb(255 255 255 / 0.09), 0 2px 4px -1px rgb(0 0 0 / 0.4), 0 12px 28px -6px rgb(0 0 0 / 0.6);
+  --shadow-modal:
+    0 0 0 1px rgb(255 255 255 / 0.09), 0 8px 16px -4px rgb(0 0 0 / 0.5), 0 32px 64px -12px rgb(0 0 0 / 0.7);
+  --shadow-button: 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-halo:
+    0 0 0 4px var(--focus-halo), 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --desk: #0f1115;
+    --paper: #16181d;
+    --card: #1c1f25;
+    --surface: #22252c;
+    --surface-strong: #2b2f37;
+    --nav-hover: rgb(255 255 255 / 0.06);
+    --ink: #eceef2; /* 15.3:1 on paper. */
+    --ink-2: #b6bcc7; /* 9.3:1. */
+    --muted: #9aa1ad; /* 6.8:1 on paper, 5.2:1 on the strongest surface. */
+    --icon: #8a919d;
+    --faint: #6c7380;
+    --line: rgb(255 255 255 / 0.08);
+    --line-strong: #353a43;
+    --line-ink: rgb(255 255 255 / 0.2);
+    --cta: #3366ff; /* The same blue, a step lighter: white on it 4.7:1, 3.5:1 against cards. */
+    --cta-hover: #2457f5;
+    --cta-press: #1e4ae0;
+    --cta-ink: #8eaaff; /* 7.9:1 on paper, 6.5:1 on --cta-soft. */
+    --cta-soft: #1b2747;
+    --cta-soft-hover: #213058;
+    --cta-line: #3a5bc7;
+    --focus-halo: rgb(91 131 255 / 0.3);
+    --ok: #5cc88a;
+    --ok-mark: #3fb56d;
+    --ok-soft: #12291c;
+    --warn: #f0b44c;
+    --warn-mark: #e8a01c;
+    --warn-soft: #2e2312;
+    --warn-line: #5c4416;
+    --danger: #ff8090;
+    --danger-mark: #e5484d;
+    --danger-soft: #351820;
+    --switch-off: #4a505b;
+    --color-status-verified: #3fb56d;
+    --color-status-verified-bg: #12291c;
+    --color-status-verified-fg: #5fd08f;
+    --color-status-review: #f2a618;
+    --color-status-review-bg: #2e2312;
+    --color-status-review-fg: #f3bd55;
+    --color-status-problem: #ff4d5e;
+    --color-status-problem-bg: #351820;
+    --color-status-problem-fg: #ff8a96;
+    --color-status-unchecked: #7b848e;
+    --color-status-unchecked-bg: #23272e;
+    --color-status-unchecked-fg: #aab2bc;
+    --color-event-court: #3fb8c4;
+    --color-event-deadline: #e05aa8;
+    --color-event-consultation: #a07ff0;
+    --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-raise: 0 0 0 1px rgb(255 255 255 / 0.05), 0 4px 14px -2px rgb(0 0 0 / 0.5);
+    --shadow-float:
+      0 0 0 1px rgb(255 255 255 / 0.09), 0 2px 4px -1px rgb(0 0 0 / 0.4), 0 12px 28px -6px rgb(0 0 0 / 0.6);
+    --shadow-modal:
+      0 0 0 1px rgb(255 255 255 / 0.09), 0 8px 16px -4px rgb(0 0 0 / 0.5), 0 32px 64px -12px rgb(0 0 0 / 0.7);
+    --shadow-button: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.5);
+    --shadow-halo:
+      0 0 0 4px var(--focus-halo), 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.5);
+  }
 }
 
 /* Base rules live in a layer, so a utility on an element can always override them. */
 @layer base {
   html {
-    color-scheme: light;
+    color-scheme: light dark;
     -webkit-text-size-adjust: 100%;
     text-rendering: optimizeLegibility;
   }
@@ -279,6 +432,10 @@
   :focus-visible {
     outline: 2px solid var(--cta);
     outline-offset: 2px;
+  }
+
+  html.light {
+    color-scheme: light;
   }
 
   ::selection {
@@ -493,6 +650,119 @@
   animation: passage-flash 900ms var(--ease-out);
 }
 
+/*
+ * Shared interaction utilities (the polish pass, 2026-12-08). Components use them through ui/focus.ts and
+ * ui/menu.tsx; the rail and the chat header can use them directly.
+ */
+
+/* Menus, popovers and tooltips arrive: a 150ms fade with a slight scale from where they were opened. */
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@utility animate-menu {
+  transform-origin: var(
+    --radix-dropdown-menu-content-transform-origin,
+    var(
+      --radix-popover-content-transform-origin,
+      var(
+        --radix-tooltip-content-transform-origin,
+        var(--radix-hover-card-content-transform-origin, var(--radix-select-content-transform-origin, top))
+      )
+    )
+  );
+  animation: menu-in var(--dur-menu) var(--ease-out);
+}
+
+/* The one floating surface: menus, popovers, hover cards. 12px corners; the float shadow has its own hairline ring. */
+@utility surface-menu {
+  background: var(--card);
+  color: var(--ink);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+}
+
+/* The one divider: a hairline on the same plane. Never inside a card that has an edge of its own. */
+@utility divider {
+  height: 1px;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--line);
+}
+
+/* A quiet neutral fill on hover, in 120ms: buttons, chips and rows change fill, never color or edge. */
+@utility hover-fill {
+  transition-property: background-color, color, transform;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+  &:hover {
+    background-color: var(--nav-hover);
+  }
+}
+
+/* A press: the control gives a little (0.98), unless the reader asked for reduced motion. */
+@utility press {
+  @media (prefers-reduced-motion: no-preference) {
+    &:active {
+      transform: scale(0.98);
+    }
+  }
+}
+
+/* The keyboard focus ring, for anything that drew its own outline off: 2px brand blue, 2px out. */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--cta);
+    outline-offset: 2px;
+  }
+}
+
+/* The rail's current page (for the nav): a soft ink-tinted pill, medium weight, never blue fill. */
+@utility nav-pill {
+  border-radius: 9999px;
+}
+
+@utility nav-pill-active {
+  border-radius: 9999px;
+  background-color: rgb(14 20 34 / 0.07);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* Streamed text arrives softly: each new piece fades in over 180ms, with no change of size. */
+@utility animate-stream {
+  animation: fade-in var(--dur) var(--ease-out);
+}
+
+/* The caret at the end of an answer being written. Reduced motion: a still bar. */
+@keyframes stream-caret-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+@utility stream-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.15em;
+  border-radius: 1px;
+  background: var(--ink);
+  animation: stream-caret-blink 1s steps(1, end) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -505,6 +775,9 @@
   .thinking-shimmer {
     animation: none;
     color: var(--muted);
+  }
+  .stream-caret {
+    animation: none !important;
   }
   /* No turning: the working mark breathes (opacity only), so a run still reads as live. */
   .spector-working {

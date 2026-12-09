@@ -107,6 +107,8 @@ export interface UseChat {
   send: (ask: ChatAsk) => Promise<boolean>;
   /** Asks a failed turn's question again, in its place. */
   retry: (turnId: string) => void;
+  /** Stops the answer being written (the composer's stop button). What arrived stays, marked as stopped. */
+  stop: () => void;
 }
 
 let nextLocal = 0;
@@ -228,5 +230,9 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
     [start, turns],
   );
 
-  return { turns, busy, send, retry };
+  const stop = useCallback(() => {
+    live.current?.abort();
+  }, []);
+
+  return { turns, busy, send, retry, stop };
 }

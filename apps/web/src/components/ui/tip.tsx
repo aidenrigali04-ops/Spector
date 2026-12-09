@@ -2,10 +2,10 @@
 
 import { Tooltip } from "radix-ui";
 
-/** Wrap the app once. Tooltips wait 500ms on first hover, then open instantly while you move between them. */
+/** Wrap the app once. Tooltips wait 300ms on first hover, then open instantly while you move between them. */
 export function TooltipProvider({ children }: { children: React.ReactNode }) {
   return (
-    <Tooltip.Provider delayDuration={500} skipDelayDuration={300}>
+    <Tooltip.Provider delayDuration={300} skipDelayDuration={300}>
       {children}
     </Tooltip.Provider>
   );
@@ -34,7 +34,7 @@ export function Tip({
           side={side}
           sideOffset={6}
           collisionPadding={8}
-          className="z-[var(--z-toast)] flex max-w-64 items-center gap-2 rounded-md bg-card px-2 py-1 text-xs font-medium text-ink shadow-float animate-fade"
+          className="z-[var(--z-toast)] flex max-w-64 items-center gap-2 rounded-md bg-card px-2 py-1 text-xs font-medium text-ink shadow-float animate-menu"
         >
           {label}
           {shortcut ? <span className="font-normal text-muted">{shortcut}</span> : null}

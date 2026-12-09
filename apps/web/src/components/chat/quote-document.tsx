@@ -38,7 +38,7 @@ export function QuoteDocument({
         {span ? (
           <>
             {text.slice(0, span.start)}
-            <mark ref={mark} className="rounded-[4px] bg-surface px-0.5 text-ink">
+            <mark ref={mark} className="rounded-xs bg-surface px-0.5 text-ink">
               {text.slice(span.start, span.end)}
             </mark>
             {text.slice(span.end)}

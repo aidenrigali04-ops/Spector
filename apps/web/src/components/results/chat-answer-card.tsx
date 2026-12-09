@@ -148,7 +148,7 @@ export function ChatAnswerCard({
 
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      <p data-testid="bottom-line" className="text-lg font-medium tracking-headline">
+      <p data-testid="bottom-line" className="text-lg font-semibold tracking-headline">
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
 
@@ -157,7 +157,7 @@ export function ChatAnswerCard({
           <ul data-testid="why" className="flex flex-col gap-4">
             {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
-                <p className="text-base">{mark("why", i, w.point)}</p>
+                <p className="text-md">{mark("why", i, w.point)}</p>
                 <SourceLine
                   source={w.source}
                   state={sources[sourceKey("why", i)]}
@@ -174,7 +174,7 @@ export function ChatAnswerCard({
         <Missing
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
-              <p className="text-base">{mark("missing", i, m.flag)}</p>
+              <p className="text-md">{mark("missing", i, m.flag)}</p>
               {m.source.kind !== "none" ? (
                 <SourceLine
                   source={m.source}
@@ -190,7 +190,7 @@ export function ChatAnswerCard({
 
       {answer.nextStep ? (
         <Section title="Next step">
-          <p className="text-base">{mark("nextStep", null, answer.nextStep)}</p>
+          <p className="text-md">{mark("nextStep", null, answer.nextStep)}</p>
         </Section>
       ) : null}
 
@@ -245,12 +245,14 @@ function GeneralAnswerText({
       <p data-testid="general-label" className="text-xs font-medium text-muted">
         {GENERAL_ANSWER_LABEL}
       </p>
-      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-base">
+      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-md">
         {marked(
           answer.text,
           mentions.filter((m) => m.field === "text"),
           final,
         )}
+        {/* While the text is still being written: a caret at its end (still under reduced motion). */}
+        {working && answer.text ? <span aria-hidden data-testid="stream-caret" className="stream-caret" /> : null}
       </div>
       {interrupted ? (
         // Stopped before it finished (while written, or while checked): none of it counts as checked.
@@ -280,7 +282,7 @@ function GeneralAnswerText({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2 pt-6">
+    <section aria-labelledby={id} className="flex flex-col gap-3 pt-7">
       <h3 id={id} className="text-xs font-medium text-muted">
         {title}
       </h3>

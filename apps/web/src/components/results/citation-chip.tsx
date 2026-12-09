@@ -61,7 +61,7 @@ export function CitationChip({
           }}
           className={cn(
             // Inline in running text: the tint wraps with the line (box-decoration-clone).
-            "inline cursor-pointer rounded-[4px] px-1 box-decoration-clone transition-[filter] hover:brightness-95",
+            "inline cursor-pointer rounded-full px-1.5 py-px box-decoration-clone text-[0.9em] transition-[filter] duration-[var(--dur-fast)] hover:brightness-95",
             "underline decoration-current/40 decoration-1 underline-offset-4",
             FOCUS_RING,
             ui?.tone ?? RUN_STATE_TONE,

@@ -278,6 +278,8 @@ export function ChatThread({
                 // Only a member reaches a chat.
                 remember: true,
                 prompt,
+                answering: chat.busy,
+                onStopAnswer: chat.stop,
               }}
             />
             )
@@ -369,7 +371,7 @@ function ChatTurn({
 }) {
   const { reply } = turn;
   return (
-    <div ref={anchor} className="flex scroll-mt-6 flex-col gap-4" data-testid="chat-turn">
+    <div ref={anchor} className="mx-auto flex w-full max-w-[var(--thread-w)] scroll-mt-6 flex-col gap-4 text-md" data-testid="chat-turn">
       <SentLine
         question
         text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}

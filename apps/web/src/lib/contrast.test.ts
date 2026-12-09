@@ -106,3 +106,27 @@ describe("design tokens", () => {
     expect(contrastRatio(tokens[fg]!, tokens[bg]!)).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("the dark palette", () => {
+  const block = css.slice(css.indexOf(":root.dark {"), css.indexOf("@media (prefers-color-scheme: dark)"));
+  const dark = { ...tokens, ...parseDesignTokens(block) };
+  it("overrides every surface, ink and status colour", () => {
+    const own = parseDesignTokens(block);
+    for (const name of ["desk", "paper", "card", "surface", "surface-strong", "ink", "ink-2", "muted", "faint", "line-strong", "cta", "cta-ink", "cta-soft", "ok", "ok-soft", "warn", "warn-soft", "danger", "danger-soft"])
+      expect(own, name).toHaveProperty(name);
+    for (const s of STATUSES) for (const part of ["", "-bg", "-fg"]) expect(own).toHaveProperty(`color-status-${s}${part}`);
+  });
+  it("is the same in the class block and the device block", () => {
+    const media = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+    expect(parseDesignTokens(media.slice(0, media.indexOf("\n}\n")))).toEqual(parseDesignTokens(block));
+  });
+  it.each([...TEXT_PAIRS, ["ink", "card"], ["muted", "surface-strong"], ["cta-fg", "danger-fill"], ["cta-fg", "danger-fill-hover"]] as [string, string][])(
+    "%s on %s is at least 4.5:1",
+    (fg, bg) => {
+      expect(contrastRatio(dark[fg]!, dark[bg]!)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+  it.each([["cta", "paper"], ["cta", "card"], ["cta", "desk"]] as [string, string][])("%s against %s is at least 3:1", (fg, bg) => {
+    expect(contrastRatio(dark[fg]!, dark[bg]!)).toBeGreaterThanOrEqual(3);
+  });
+});

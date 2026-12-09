@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeMenuItem } from "@/components/settings/theme-menu-item";
 import { clsx } from "clsx";
 import {
   Check,
@@ -469,6 +470,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
             <span className="flex-1">Commands and shortcuts</span>
             <Kbd>⌘K</Kbd>
           </DropdownMenu.Item>
+          <ThemeMenuItem />
           <DropdownMenu.Separator className={menuSeparator} />
           <DropdownMenu.Item className={menuItem} onSelect={signOut}>
             <LogOut aria-hidden />
