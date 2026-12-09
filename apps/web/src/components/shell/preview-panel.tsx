@@ -5,7 +5,7 @@ import { Briefcase, Building2, User, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
-import { RecordView } from "./preview-views";
+import { preloadRecordViews, RecordView } from "./preview-views";
 import { useShell, type PreviewTab, type RefKind } from "./shell-context";
 
 /** A record's tab says what kind of record it is. */
@@ -37,6 +37,16 @@ export function PreviewPanel() {
   const [stored, setStored] = usePersistentState("spector:preview-width", "0");
   const width = Number(stored) || 0;
   const dragging = useRef(false);
+
+  // The previews' code, once the page is idle, so the first open doesn't wait on it.
+  useEffect(() => {
+    if (typeof window.requestIdleCallback !== "function") {
+      const t = window.setTimeout(preloadRecordViews, 2000);
+      return () => window.clearTimeout(t);
+    }
+    const id = window.requestIdleCallback(preloadRecordViews, { timeout: 5000 });
+    return () => window.cancelIdleCallback(id);
+  }, []);
 
   useEffect(() => {
     if (!preview.open) return;
