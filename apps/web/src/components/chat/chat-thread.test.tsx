@@ -404,10 +404,21 @@ describe("Recent with chats", () => {
 
 describe("fix round 1: layout, scrolling and the quoted passage", () => {
   it("the composer sits below the thread's scroll area, never inside or over it, and a new answer scrolls into view", async () => {
-    const scrolled: Element[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
+    // Only the thread's own scroller moves: scrollIntoView would also slide the clipped shell frame up.
+    const intoView = vi.fn();
+    Element.prototype.scrollIntoView = intoView;
+    const moved: Element[] = [];
+    HTMLElement.prototype.scrollTo = function (this: HTMLElement) {
+      moved.push(this);
+    } as typeof HTMLElement.prototype.scrollTo;
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) =>
+      typeof el.className === "string" && el.className.includes("overflow-y-auto")
+        ? new Proxy(style(el), { get: (t, k) => (k === "overflowY" ? "auto" : Reflect.get(t, k)) })
+        : style(el),
+    );
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ chats: [] })),
@@ -431,7 +442,10 @@ describe("fix round 1: layout, scrolling and the quoted passage", () => {
       scroller = scroller.parentElement;
     expect(scroller).not.toBeNull();
     expect(scroller!.contains(form)).toBe(false);
-    expect(scrolled).toContain(turn);
+    expect(intoView).not.toHaveBeenCalled();
+    expect(moved).toEqual([scroller]);
+    if (height) Object.defineProperty(HTMLElement.prototype, "scrollHeight", height);
+    vi.mocked(window.getComputedStyle).mockRestore();
   });
 
   it("a quote row opens the Document tab with the quoted passage marked", async () => {

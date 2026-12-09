@@ -185,7 +185,7 @@ export function Composer({
   const active = matches[Math.min(state.menu.active, matches.length - 1)];
   const sendable = canSend(state) && !starting;
 
-  const focusInput = () => textarea.current?.focus();
+  const focusInput = () => textarea.current?.focus({ preventScroll: true });
 
   async function run(sub: Submission) {
     if (sub.kind === "none") return;
@@ -336,7 +336,7 @@ export function Composer({
       depth = 0;
       setDragging(false);
       dispatch({ type: "addFiles", files: Array.from(e.dataTransfer?.files ?? []) });
-      textarea.current?.focus();
+      textarea.current?.focus({ preventScroll: true });
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);

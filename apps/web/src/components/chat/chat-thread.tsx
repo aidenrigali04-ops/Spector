@@ -20,6 +20,7 @@ import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
 import { Button } from "@/components/ui";
+import { scrollWithin } from "@/lib/scroll-within";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";
@@ -180,7 +181,7 @@ export function ChatThread({
   // Smoothly, unless the reader asked for reduced motion: never a snap.
   useEffect(() => {
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    lastTurn.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
+    scrollWithin(lastTurn.current, { block: "start", behavior: still ? "auto" : "smooth" });
   }, [chat.turns.length, lastKind]);
 
   async function startCheck(input: CheckInput): Promise<boolean> {
