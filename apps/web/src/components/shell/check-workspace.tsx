@@ -6,6 +6,7 @@ import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui";
+import { ChatThread } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";
@@ -20,8 +21,8 @@ import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useContext, useEffect, useRef, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { ShellContext, type ContextRef, type Seed } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
@@ -83,9 +84,45 @@ export function CheckWorkspace({
   const currentDocument =
     run && session.documentText ? { name: run.name, text: session.documentText } : null;
 
+  // A question asked here opens its chat in place, at once: the question and Spector answering are on screen in the
+  // same frame, the chat is made while the question is on its way, and the address moves to it with pushState (no
+  // remount, no navigation). Back (or Home, or New chat) returns to the first screen.
+  const [chatStart, setChatStart] = useState<{ key: number; ask: ChatAsk; matter: { id: string; name: string } | null; path: string | null } | null>(null);
+  const pathname = usePathname();
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (chatStart && pathname !== chatStart.path) setChatStart(null);
+  }
+  // The in-place chat on screen: a chat made after the reader left it (Back, New chat, another question) never
+  // moves the address.
+  const shownChat = useRef<number | null>(null);
+  useEffect(() => {
+    shownChat.current = chatStart?.key ?? null;
+  }, [chatStart?.key]);
+  const chatStarted = useCallback((key: number, id: string) => {
+    if (shownChat.current !== key) return;
+    const path = `/chats/${encodeURIComponent(id)}`;
+    setChatStart((c) => (c?.key === key ? { ...c, path } : c));
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
+  }, []);
+  // Forward (or Back) to a chat's address this page no longer holds: the history entry keeps Home's page, so the
+  // chat's page is fetched for its address, as a check's run follows its address (`useCheckSession`).
+  const chatPath = pathname !== null && /^\/chats\/[^/]+\/?$/.test(pathname);
+  const heldPath = chatStart?.path ?? null;
+  useEffect(() => {
+    if (chatPath && heldPath !== pathname) router.refresh();
+  }, [chatPath, heldPath, pathname, router]);
+
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
   async function openChat(h: HandOff): Promise<boolean> {
     setChatNotice(null);
+    // A question opens its chat here, in place. Its matter is the seeded one, the only one Home's composer offers.
+    const matter = h.ask?.matterId && seedMatter?.id === h.ask.matterId ? { id: seedMatter.id, name: seedMatter.label } : null;
+    if (h.ask && !h.document && (h.ask.matterId === null || matter)) {
+      setChatStart({ key: Date.now(), ask: h.ask, matter, path: null });
+      return true;
+    }
     const made = await startChat(h.ask?.matterId ?? null);
     if (!made.ok) {
       setChatNotice(made.message);
@@ -126,6 +163,7 @@ export function CheckWorkspace({
   }
 
   function newCheck() {
+    setChatStart(null);
     session.reset();
     setComposerKey((k) => k + 1);
     if (window.matchMedia?.(WIDE_QUERY).matches) {
@@ -177,6 +215,21 @@ export function CheckWorkspace({
   ) : nav?.checksOn === false ? (
     checksOff
   ) : null;
+
+  if (chatStart && nav) {
+    return (
+      <ChatThread
+        key={chatStart.key}
+        chatId={null}
+        start={{ ask: chatStart.ask, matter: chatStart.matter, onCreated: (id) => chatStarted(chatStart.key, id) }}
+        title={null}
+        messages={[]}
+        matter={chatStart.matter}
+        filedChecks={0}
+        nav={nav}
+      />
+    );
+  }
 
   return (
     <AppFrame

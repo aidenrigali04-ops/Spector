@@ -547,18 +547,30 @@ export async function* runTurn(opts: {
   let answerId: string | null = null;
   let replyId: string | null = null;
   const checked: CheckResult[] = [];
-  try {
+  // The question is stored while the answer starts (the router, an early general answer): it is in before any
+  // event is passed on or anything else is stored, so the thread keeps its order, and a question that can't be
+  // stored ends the turn in an error (its model calls stopped) as before.
+  const asked = (async () => {
     if (!(turn.retry && (await alreadyAsked(db, member, conversationId, turn.text)))) await addMessage(db, member, conversationId, "user", {
       text: turn.text,
       slash: turn.slash,
       mode: turn.mode,
       document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
     });
+  })();
+  // Read below; never an unhandled rejection meanwhile.
+  asked.catch(() => undefined);
+  try {
     const events = converse(
       { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending", ...(opts.documentGone ? { documentGone: true } : {}) },
       { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
     );
+    let stored = false;
     for await (const e of events) {
+      if (!stored) {
+        await asked;
+        stored = true;
+      }
       switch (e.type) {
         case "answer": {
           ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", { kind: "answer", answer: e.answer, sources: [], final: false }));
@@ -593,6 +605,7 @@ export async function* runTurn(opts: {
           yield e;
       }
     }
+    if (!stored) await asked;
   } catch (err) {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };

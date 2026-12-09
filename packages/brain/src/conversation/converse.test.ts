@@ -72,7 +72,9 @@ describe("converse", () => {
   it("answers out of scope with the fixed copy and no composer call", async () => {
     const model = new FixtureChatModel();
     const events = await collect(turn("Write me a poem about autumn"), model);
-    expect(model.calls).toBe(1);
+    // The router, and the general answer started beside it, never shown (early-general.test.ts).
+    expect(model.calls).toBe(2);
+    expect(of(events, "text_delta")).toEqual([]);
     expect(events.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
     expect(fixedAnswer(events).bottomLine).toBe(OUT_OF_SCOPE_COPY);
   });
@@ -130,7 +132,7 @@ describe("converse", () => {
     const answer = fixedAnswer(await collect(turn(TRUST_QUESTION), m));
     const texts = [answer.bottomLine, ...answer.why.map((w) => w.point), ...answer.missing.map((x) => x.flag), answer.nextStep];
     for (const t of texts) expect(findIdentityLeaks(t)).toEqual([]);
-    expect(answer.bottomLine).toBe("I'm Fyse, part of Spector, and yes, the grantor is taxed.");
+    expect(answer.bottomLine).toBe("I'm Lyxe, part of Spector, and yes, the grantor is taxed.");
     expect(answer.why[0]!.source).toEqual({ kind: "case", citation: CLIFFORD, quote });
   });
 
@@ -374,7 +376,7 @@ describe("converse: general answers (chat phase 1)", () => {
     expect(deltas.map((d) => d.text).join("")).toBe("Dear Ms. Lee,\n\nThank you for your help.");
     expect(generalAnswer(events)).toEqual({ kind: "general", text: "Dear Ms. Lee,\n\nThank you for your help.", general: true, citations: [], quotes: [] });
     expect(events.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
-    expect(requests[0]!.context).toEqual({ purpose: "chat_general" });
+    expect(requests[0]!.context).toMatchObject({ purpose: "chat_general" });
   });
 
   it("sends every case the text names to the checks: a mention each, the fabricated one Not found", async () => {
@@ -513,7 +515,7 @@ describe("converse: general answers (chat phase 1)", () => {
 
   it("generalRequest uses the mode's profile output budget", () => {
     expect(generalRequest("Q?", context(), "thorough").maxTokens).toBe(BRAIN_PROFILES["anton-3"].composerMaxTokens);
-    expect(generalRequest("Q?", context(), "quick").maxTokens).toBe(BRAIN_PROFILES.fyse.composerMaxTokens);
+    expect(generalRequest("Q?", context(), "quick").maxTokens).toBe(BRAIN_PROFILES.lyxe.composerMaxTokens);
   });
 
   it("generalRequest sends no document, even one in the context", () => {
@@ -592,15 +594,16 @@ describe("converse: general answers (chat phase 1)", () => {
     expect(of(events, "text_delta")).toEqual([
       { type: "text_delta", text: "Sorry, " },
       { type: "text_delta", text: "Hello. ", reset: true },
-      { type: "text_delta", text: "I'm Fyse, part of Spector." },
+      { type: "text_delta", text: "I'm Lyxe, part of Spector." },
     ]);
-    expect(generalAnswer(events).text).toBe("Hello. I'm Fyse, part of Spector.");
+    expect(generalAnswer(events).text).toBe("Hello. I'm Lyxe, part of Spector.");
   });
 
   it("refuses a request routed out of scope (safety only) with the fixed copy and no answer call", async () => {
     const m = new FixtureChatModel([{ key: "how do i make a pipe bomb?", route: { intent: "out_of_scope", missing: null }, answer: null }]);
     const events = await collect(turn("How do I make a pipe bomb?"), m);
-    expect(m.calls).toBe(1);
+    // The router, and the general answer started beside it (`startsGeneralEarly`), stopped unread: nothing of it shown.
+    expect(m.calls).toBe(2);
     expect(fixedAnswer(events).bottomLine).toBe(OUT_OF_SCOPE_COPY);
     expect(of(events, "text_delta")).toEqual([]);
   });

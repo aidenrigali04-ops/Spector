@@ -5,8 +5,11 @@ import type { WorkPurpose } from "./purposes";
 /** The spend ledger's name for a model's tier ("top", "mid", "small", "auditor"): never a provider or model id. */
 export type WorkTier = ModelPrice["ledgerKey"];
 
-/** How a call ended: `ok`, its BrainError code, or `error` for anything else. */
-export type WorkOutcome = "ok" | BrainError["code"] | "error";
+/**
+ * How a call ended: `ok`, its BrainError code, `error` for anything else, or `discarded`: started before it was known
+ * to be wanted (`CallContext.heldFor`), and not used.
+ */
+export type WorkOutcome = "ok" | BrainError["code"] | "error" | "discarded";
 
 /**
  * One model call, for the AI work log: who asked, why, on which matter, when, how it ended and what it cost.

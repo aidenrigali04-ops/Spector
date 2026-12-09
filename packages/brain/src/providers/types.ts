@@ -36,6 +36,13 @@ export interface StructuredRequest<T> {
    * reads the first one as the time to first text.
    */
   onText?: (delta: string) => void;
+  /**
+   * Stream the answer even when its output budget is small enough to wait for, so `onText` gets its JSON as it is
+   * written (a chat answer shown as it arrives). The result is the same parsed answer.
+   */
+  stream?: boolean;
+  /** Called when a streamed answer starts again (a refusal handed to a fallback model): the text so far is void. */
+  onRestart?: () => void;
 }
 
 /** A call's tokens. `cacheWriteTokens`: input written to the cache (absent where a model doesn't say). */

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { FixtureChatModel, type StructuredModel } from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
-import { addCheckRun, createConversation, listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { addCheckRun, createConversation, getConversation, listWork, memberOf, openLocalDb, SEED, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 // Recorded sources and a stand-in verify service: never a paid call, never the network.
 import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-sources";
@@ -131,5 +131,25 @@ describe("flushWorkLog", () => {
     await flushWorkLog(hanging, 100);
     expect(Date.now() - t).toBeLessThan(1_000);
     await flushWorkLog({ generate: async () => ({}) as never, flush: () => Promise.reject(new Error("x")) } as StructuredModel);
+  });
+});
+
+describe("a chat turn's question, stored while the answer starts", () => {
+  it("keeps the thread's order: the question, then its answer", async () => {
+    const id = await chat(sam, null);
+    const ctx = (await turnContext(db, sam, id))!;
+    const out: ChatEvent[] = [];
+    for await (const e of runTurn({
+      db,
+      member: sam,
+      conversationId: id,
+      turn: { text: "Is a grantor who keeps control of a short-term trust taxed on its income?", mode: "quick", slash: null, document: null, keepDocument: false, retry: false },
+      ctx,
+      model: new FixtureChatModel(),
+      check: fixtureCheckDeps(),
+      onDone: () => undefined,
+    })) out.push(e);
+    expect(out.some((e) => e.type === "final")).toBe(true);
+    expect((await getConversation(db, sam, id))!.messages.map((m) => m.role)).toEqual(["user", "assistant"]);
   });
 });

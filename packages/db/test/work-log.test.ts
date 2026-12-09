@@ -139,6 +139,11 @@ describe("recording", () => {
     expect(await refused(recordWork(db, entry({ outcome: "anthropic" as never })))).toBe("23514");
   });
 
+  it("records a discarded call (an early answer the route didn't use), and still refuses an unknown outcome", async () => {
+    await recordWork(db, entry({ outcome: "discarded" }));
+    expect(await refused(recordWork(db, entry({ outcome: "thrown_away" as never })))).toBe("23514");
+  });
+
   it("refuses an entry without a firm or member", async () => {
     await expect(recordWork(db, entry({ memberId: null }))).rejects.toThrow();
     await expect(recordWork(db, entry({ firmId: null }))).rejects.toThrow();

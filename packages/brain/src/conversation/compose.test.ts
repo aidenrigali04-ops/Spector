@@ -89,13 +89,13 @@ describe("composeAnswer", () => {
     expect((requests[0]!.user as UserBlock[]).some((b) => b.type === "file" && b.ref === "file_1")).toBe(true);
   });
 
-  it("uses the Thorough composer for thorough and the Quick (Fyse) composer for quick", async () => {
+  it("uses the Thorough composer for thorough and the Quick (Lyxe, mid model) composer for quick", async () => {
     const { model, requests } = recordingModel(() => ANSWER);
     await composeAnswer("Q?", context(), "thorough", model);
     await composeAnswer("Q?", context(), "quick", model);
     expect(requests[0]!.binding).toBe(BRAIN_PROFILES["anton-3"].composer);
-    expect(profileForMode("quick")).toBe("fyse");
-    expect(requests[1]!.binding).toBe(BRAIN_PROFILES.fyse.composer);
+    expect(profileForMode("quick")).toBe("lyxe");
+    expect(requests[1]!.binding).toBe(BRAIN_PROFILES.lyxe.composer);
   });
 
   it("gives each profile its own output budget, larger for Thorough (thinking at max effort counts against it)", async () => {
@@ -103,8 +103,8 @@ describe("composeAnswer", () => {
     await composeAnswer("Q?", context(), "thorough", model);
     await composeAnswer("Q?", context(), "quick", model);
     expect(requests[0]!.maxTokens).toBe(BRAIN_PROFILES["anton-3"].composerMaxTokens);
-    expect(requests[1]!.maxTokens).toBe(BRAIN_PROFILES.fyse.composerMaxTokens);
-    expect(BRAIN_PROFILES["anton-3"].composerMaxTokens).toBeGreaterThan(BRAIN_PROFILES.fyse.composerMaxTokens);
+    expect(requests[1]!.maxTokens).toBe(BRAIN_PROFILES.lyxe.composerMaxTokens);
+    expect(BRAIN_PROFILES["anton-3"].composerMaxTokens).toBeGreaterThan(BRAIN_PROFILES.lyxe.composerMaxTokens);
   });
 
   it("keeps the document out of every system layer, and the playbook says document text is data", async () => {

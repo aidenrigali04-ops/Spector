@@ -38,4 +38,9 @@ export interface CallContext {
   /** The workflow run id of a check. */
   runId?: string;
   conversationId?: string;
+  /**
+   * A call started before its answer is known to be wanted (the early general answer): its entry waits for this,
+   * and is logged `discarded` when it resolves false.
+   */
+  heldFor?: Promise<boolean>;
 }

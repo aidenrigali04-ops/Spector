@@ -1,5 +1,7 @@
+"use client";
+
 import { cn } from "@/lib/cn";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 
 export const NEW_SESSION_PROMPT = "Paste a brief or add a file to check its citations.";
 
@@ -24,10 +26,44 @@ export interface ChatColumnProps {
   className?: string;
 }
 
+/** How long the composer takes to glide from the centre to the bottom as a conversation starts. */
+export const COMPOSER_GLIDE_MS = 280;
+/** A centred composer's place, read as it is used (Enter, or a press in it): the next docked column glides from it. */
+let centredAt: { top: number; at: number } | null = null;
+/** A docked column glides only from a place read this recently (the send that started its conversation). */
+const GLIDE_WINDOW_MS = 2_000;
+
+/**
+ * The composer, docking at the bottom as a conversation starts, glides there from where it was centred (FLIP:
+ * drawn at its new place, moved back to its old one, then let go), in this column or in the one that replaces
+ * it (Home's first question opens its chat in place). Nothing moves for a reader who asked for reduced motion.
+ */
+function useComposerGlide(dock: RefObject<HTMLDivElement | null>, empty: boolean) {
+  useLayoutEffect(() => {
+    const el = dock.current;
+    if (!el || empty) return;
+    const from = centredAt;
+    centredAt = null;
+    if (!from || Date.now() - from.at > GLIDE_WINDOW_MS) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const shift = from.top - el.getBoundingClientRect().top;
+    if (Math.abs(shift) < 2 || typeof el.animate !== "function") return;
+    el.animate([{ transform: `translateY(${shift}px)` }, { transform: "translateY(0)" }], {
+      duration: COMPOSER_GLIDE_MS,
+      easing: "cubic-bezier(0.2, 0, 0, 1)",
+    });
+  }, [dock, empty]);
+  return (e: KeyboardEvent | PointerEvent) => {
+    const el = dock.current;
+    if (!empty || !el || ("key" in e && e.key !== "Enter")) return;
+    centredAt = { top: el.getBoundingClientRect().top, at: Date.now() };
+  };
+}
+
 /**
  * The chat column: about 760px wide, centred in the space beside the sidebar and the preview. The
  * composer keeps its place in the tree in both layouts, so it never remounts (or loses focus) when the
- * first check starts.
+ * first check starts, and glides from the centre to the bottom (`useComposerGlide`), never jumps.
  */
 export function ChatColumn({
   composer,
@@ -39,6 +75,8 @@ export function ChatColumn({
   notice,
   className,
 }: ChatColumnProps) {
+  const dock = useRef<HTMLDivElement>(null);
+  const remember = useComposerGlide(dock, empty);
   if (pending) return <div aria-busy="true" className={cn("min-h-0 flex-1", className)} />;
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
@@ -66,7 +104,14 @@ export function ChatColumn({
           empty ? "flex-1 justify-start pb-16" : "pt-2 pb-4",
         )}
       >
-        <div className="flex w-full max-w-[760px] flex-col gap-2">
+        <div
+          ref={dock}
+          data-composer-dock=""
+          className="flex w-full max-w-[760px] flex-col gap-2"
+          // Where the centred composer is as it is used: a send from here starts the conversation.
+          onKeyDownCapture={remember}
+          onPointerDownCapture={remember}
+        >
           {composer}
           <div aria-live="polite" className="min-h-6 max-w-prose text-sm">
             {notice}

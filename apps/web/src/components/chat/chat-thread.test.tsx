@@ -549,3 +549,99 @@ describe("ChatThread, a summarized chat (C6 screens)", () => {
     ]);
   });
 });
+
+/** Home's first question, opened in place (owner, 2026-12-08: no frozen frame, no remount, no jump). */
+describe("ChatThread started from Home", () => {
+  const ASK = { text: "What does res judicata mean, in one sentence?", mode: "quick" as const, document: null, matterId: null };
+
+  function mountStart(onCreated: (id: string) => void, strict = false) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const Wrap = strict ? StrictMode : ({ children }: { children: ReactNode }) => <>{children}</>;
+    act(() =>
+      root!.render(
+        <Wrap>
+          <TooltipProvider>
+            <ChatThread chatId={null} start={{ ask: ASK, matter: null, onCreated }} title={null} messages={[]} matter={null} filedChecks={0} nav={{ checksOn: true, history: true, chatOn: true }} />
+          </TooltipProvider>
+        </Wrap>,
+      ),
+    );
+  }
+
+  /** `fetch` with the chat's creation held until `made` is called, and the turn's stream fed by `line`. */
+  function serve() {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    let made!: (r: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url === "/api/chats" && init?.method === "POST") return new Promise<Response>((r) => (made = r));
+        if (url.endsWith("/messages")) return new Response(body);
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    return { calls, made: (r: Response) => made(r), line: (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n")), close: () => feed.close() };
+  }
+
+  it("left before the chat exists (Back, New chat): the chat is still made, and the page isn't told", async () => {
+    const io = serve();
+    const created = vi.fn();
+    mountStart(created);
+    await flush();
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(1);
+    act(() => root!.unmount());
+    root = undefined;
+    await act(async () => io.made(Response.json({ id: "c-late" })));
+    await flush();
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it("shows the question and Spector answering in the first frame, before the chat exists", () => {
+    serve();
+    mountStart(() => {});
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain(ASK.text);
+    expect(turn.querySelector("[data-testid=answering]")!.textContent).toContain("Spector is answering…");
+    // The composer is docked under the thread, waiting: one send at a time.
+    expect(document.querySelectorAll("[data-testid=chat-turn]")).toHaveLength(1);
+  });
+
+  it("makes the chat once (StrictMode too), then asks the question in it and streams the answer, with no remount", async () => {
+    const io = serve();
+    const created = vi.fn();
+    mountStart(created, true);
+    await flush();
+    const sentLine = document.querySelector("[data-testid=chat-turn]")!;
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(1);
+    await act(async () => io.made(Response.json({ id: "c-new" })));
+    await flush();
+    expect(created).toHaveBeenCalledWith("c-new");
+    expect(io.calls).toContain("POST /api/chats/c-new/messages");
+    io.line({ type: "routed", intent: "general" });
+    io.line({ type: "text_delta", text: "Res judicata bars " });
+    await flush();
+    expect(document.querySelector("[data-testid=general-text]")!.textContent).toBe("Res judicata bars ");
+    // The same nodes throughout: the turn was never unmounted and drawn again.
+    expect(document.querySelector("[data-testid=chat-turn]")).toBe(sentLine);
+    io.close();
+  });
+
+  it("a chat that couldn't be made shows why on the turn, and Try again makes it again", async () => {
+    const io = serve();
+    mountStart(() => {});
+    await flush();
+    await act(async () => io.made(Response.json({ error: "Spector couldn't start a chat. Please try again." }, { status: 503 })));
+    await flush();
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("Spector couldn't start a chat. Please try again.");
+    const again = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Try again"))!;
+    act(() => again.click());
+    await flush();
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(2);
+  });
+});

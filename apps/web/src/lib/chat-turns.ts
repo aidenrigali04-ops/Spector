@@ -87,6 +87,22 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
         },
       };
     }
+    case "answer_draft": {
+      // A fixed-order answer's bottom line as it is written: shown at once, replaced by the whole answer on `answer`.
+      const soFar = reply.kind === "answer" && reply.messageId === "" && !isGeneralAnswer(reply.answer) && !e.reset ? reply.answer.bottomLine : "";
+      return {
+        ...turn,
+        reply: {
+          kind: "answer",
+          messageId: "",
+          answer: { bottomLine: soFar + e.text, why: [], missing: [], nextStep: "", notInRecord: false },
+          sources: {},
+          mentions: [],
+          textUnchecked: false,
+          final: false,
+        },
+      };
+    }
     case "answer":
       return {
         ...turn,
@@ -125,7 +141,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
       // still arriving, or its citations still being checked) is marked interrupted and unchecked: its text was
       // never fully checked (GENERAL_STOPPED_COPY).
       if (reply.kind !== "answer") return { ...turn, error: e.message };
-      if (isGeneralAnswer(reply.answer) && !reply.final) {
+      // A bottom line still being written (no `answer` yet) is cut off the same way: none of it was checked.
+      if ((isGeneralAnswer(reply.answer) || reply.messageId === "") && !reply.final) {
         return { ...turn, reply: { ...reply, final: true, interrupted: true, textUnchecked: true }, error: e.message };
       }
       return { ...turn, reply: { ...reply, final: true }, error: e.message };
