@@ -150,9 +150,14 @@ export class AnthropicModel implements StructuredModel, TextModel {
             output_config: { effort: binding.effort, format: betaZodOutputFormat(req.schema) },
             ...(useFallbacks ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}),
           };
-          if (maxTokens <= NONSTREAMED_MAX_TOKENS) return this.#parse(params, { signal: req.signal });
+          if (maxTokens <= NONSTREAMED_MAX_TOKENS && req.stream !== true) return this.#parse(params, { signal: req.signal });
           const stream = this.#stream(params, { signal: req.signal });
           if (req.onText) stream.on("text", (delta) => req.onText?.(delta));
+          if (req.onRestart) {
+            stream.on("streamEvent", (event) => {
+              if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
+            });
+          }
           return stream.finalMessage();
         },
         anthropicUsage,

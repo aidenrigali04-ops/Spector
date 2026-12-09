@@ -18,6 +18,7 @@ import { profileForMode } from "../profiles";
 import { BrainError, publicErrorMessage, type StructuredModel, type TextModel } from "../providers/types";
 import { checkAnswer, checkGeneralText, findTextCitations, type CheckEvent } from "./check-answer";
 import { composeAnswer } from "./compose";
+import { fieldReader } from "./draft";
 import type { ConversationContext } from "./contracts";
 import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
@@ -65,13 +66,16 @@ const outOfScopeAnswer = (): Answer => ({
 });
 
 /**
- * Yields what `start` pushes as it arrives, then returns what it resolved to, or rethrows what it threw.
- * Stops (without an error, returning undefined) as soon as `signal` is aborted.
+ * Work started now whose pushed items are read later: `drain` yields what `start` pushed (what arrived before it
+ * was called first, then the rest as it arrives), then returns what `start` resolved to, or rethrows what it threw.
+ * Draining stops (without an error, returning undefined) as soon as `signal` is aborted. Undrained, its items are
+ * held and its outcome kept, never an unhandled rejection.
  */
-async function* pushed<T, R>(
-  start: (push: (item: T) => void) => Promise<R>,
-  signal: AbortSignal,
-): AsyncGenerator<T, R | undefined> {
+interface Spool<T, R> {
+  drain(): AsyncGenerator<T, R | undefined>;
+}
+
+function spool<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: AbortSignal): Spool<T, R> {
   const queue: T[] = [];
   let wake: (() => void) | null = null;
   let outcome: { value: R } | { error: unknown } | null = null;
@@ -93,19 +97,28 @@ async function* pushed<T, R>(
       signalWake();
     },
   );
-  for (;;) {
-    if (signal.aborted) return undefined;
-    const next = queue.shift();
-    if (next !== undefined) {
-      yield next;
-      continue;
-    }
-    if (outcome) break;
-    await new Promise<void>((resolve) => (wake = resolve));
-  }
-  const done = outcome as { value: R } | { error: unknown };
-  if ("error" in done) throw done.error;
-  return done.value;
+  return {
+    async *drain() {
+      for (;;) {
+        if (signal.aborted) return undefined;
+        const next = queue.shift();
+        if (next !== undefined) {
+          yield next;
+          continue;
+        }
+        if (outcome) break;
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+      const done = outcome as { value: R } | { error: unknown };
+      if ("error" in done) throw done.error;
+      return done.value;
+    },
+  };
+}
+
+/** Yields what `start` pushes as it arrives, then returns what it resolved to (`spool`, drained at once). */
+function pushed<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: AbortSignal): AsyncGenerator<T, R | undefined> {
+  return spool(start, signal).drain();
 }
 
 /** The events `checkAnswer` emits as they arrive (see `pushed`); `checkAnswer` stops checking once `signal` is aborted. */
@@ -132,28 +145,25 @@ function scrubAnswer(a: Answer, self: SpectorModelId): Answer {
 }
 
 type TextDelta = Extract<ChatEvent, { type: "text_delta" }>;
+type DraftDelta = Extract<ChatEvent, { type: "answer_draft" }>;
 
 /**
- * A general answer: the text streamed as `text_delta` events (a `reset` one when the answer starts again),
- * identity leaks scrubbed as it streams (`holdIdentityLeaks` holds back only a tail that could still become
- * one, so a leak never streams), then, once complete, its quotations held to the member's own words (`holdQuotes`), its citations found, the
- * `answer` (labelled general in code, whatever the model wrote), one `mention` per citation with its status,
- * and `final`. No facts are proposed after it.
+ * Starts writing a general answer: its text as `text_delta` events (a `reset` one when the answer starts again),
+ * identity leaks scrubbed as it streams (`holdIdentityLeaks` holds back only a tail that could still become one, so
+ * a leak never streams). Nothing reaches the reader until the spool is drained: started before the route is known,
+ * an answer the route doesn't call for is never shown (`converse`).
  */
-async function* generalTurn(
+function startGeneral(
   text: string,
   ctx: ConversationContext,
   mode: RunMode,
-  messageId: string,
   model: ConversationModel,
-  check: CiteCheckDeps,
   signal: AbortSignal,
-  deadline: AbortSignal,
-): AsyncGenerator<ChatEvent> {
-  const generateText = model.generateText?.bind(model);
-  if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
+): Spool<TextDelta, string> {
   const self = profileForMode(mode);
-  const written = yield* pushed<TextDelta, string>(async (push) => {
+  return spool<TextDelta, string>(async (push) => {
+    const generateText = model.generateText?.bind(model);
+    if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
     let reset = false;
     let hold = holdIdentityLeaks(self);
     const show = (shown: string) => {
@@ -175,6 +185,25 @@ async function* generalTurn(
     show(hold.end());
     return result.text;
   }, signal);
+}
+
+/**
+ * A general answer (`startGeneral`, already started): its streamed text, then, once complete, its quotations held
+ * to the member's own words (`holdQuotes`), its citations found, the `answer` (labelled general in code, whatever
+ * the model wrote), one `mention` per citation with its status, and `final`. No facts are proposed after it.
+ */
+async function* generalTurn(
+  text: string,
+  ctx: ConversationContext,
+  mode: RunMode,
+  messageId: string,
+  writing: Spool<TextDelta, string>,
+  check: CiteCheckDeps,
+  signal: AbortSignal,
+  deadline: AbortSignal,
+): AsyncGenerator<ChatEvent> {
+  const self = profileForMode(mode);
+  const written = yield* writing.drain();
   if (signal.aborted || written === undefined) return;
   const held = holdQuotes(scrubIdentityLeaks(written.trim(), self), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
@@ -193,6 +222,62 @@ async function* generalTurn(
   );
   if (signal.aborted) return;
   yield { type: "final", messageId };
+}
+
+/**
+ * Whether a general answer is started alongside the router, before the route is known (`converse`): a Quick
+ * question with nothing attached, short, naming no case. Such a message is most often answered in general, so the
+ * answer's first words no longer wait for the router. The route still decides: the early answer is shown only
+ * when the route is general, and stopped at once when it is out of scope. Never with a document (a message with
+ * one is never general), never on Thorough (its composer is the costliest), never for a long or cited message
+ * (most likely a case-law question).
+ */
+export const EARLY_GENERAL_MAX_CHARS = 400;
+const NAMES_A_CASE = /\bv\.?\s|\d+\s+[A-Z][A-Za-z.\d]*\s+\d+|§/;
+export function startsGeneralEarly(text: string, ctx: ConversationContext, mode: RunMode, model: ConversationModel): boolean {
+  return (
+    mode === "quick" &&
+    model.generateText !== undefined &&
+    ctx.documents.length === 0 &&
+    text.trim().length > 0 &&
+    text.length <= EARLY_GENERAL_MAX_CHARS &&
+    !NAMES_A_CASE.test(text)
+  );
+}
+
+/**
+ * The fixed-order answer, written with its bottom line shown as it arrives (`answer_draft` events, identity leaks
+ * held back as for a general answer); returns the composed answer (not yet grounded).
+ */
+function composeLive(text: string, ctx: ConversationContext, mode: RunMode, model: ConversationModel, signal: AbortSignal) {
+  const self = profileForMode(mode);
+  return pushed<DraftDelta, Answer>(async (push) => {
+    let reader = fieldReader("bottomLine");
+    let hold = holdIdentityLeaks(self);
+    let reset = false;
+    let ended = false;
+    const show = (shown: string) => {
+      if (!shown) return;
+      push(reset ? { type: "answer_draft", text: shown, reset: true } : { type: "answer_draft", text: shown });
+      reset = false;
+    };
+    return composeAnswer(text, ctx, mode, model, {
+      onText: (delta) => {
+        if (ended) return;
+        show(hold.push(reader.push(delta)));
+        if (reader.done) {
+          ended = true;
+          show(hold.end());
+        }
+      },
+      onRestart: () => {
+        reader = fieldReader("bottomLine");
+        hold = holdIdentityLeaks(self);
+        reset = true;
+        ended = false;
+      },
+    });
+  }, signal);
 }
 
 /** `model` with `signal` added to every request, free text included (joined with a request's own signal, if it has one). */
@@ -234,8 +319,10 @@ async function newFacts(
  *   - something missing → `clarify` with the fixed copy, `final`;
  *   - a cite-check request → `start_check`;
  *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`;
- *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`;
- *   - else compose, `enforceGrounding` (quotes dropped because a stored document's text isn't held add a plain
+ *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`.
+ *     A plain Quick question's general answer is started alongside the router (`startsGeneralEarly`) and shown
+ *     only once the route says general;
+ *   - else compose (its bottom line streamed as `answer_draft`s as it is written), `enforceGrounding` (quotes dropped because a stored document's text isn't held add a plain
  *     notice as the first flag), `normalizeAnswer`, identity leaks scrubbed from its text, `answer`, one `source` per case and document
  *     quote as Verify finishes it, one `mention` per other citation in the answer's text, `final`; then, in a
  *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
@@ -294,7 +381,19 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
 
-    const route = await routeMessage(text, ctx, model);
+    // A plain Quick question's general answer starts with the router, not after it (`startsGeneralEarly`). It is
+    // held unread until the route says general; any other route stops it reaching the reader, and out of scope
+    // stops it outright. Every way out of this turn stops it too (`stop`, in `finally`).
+    const early = startsGeneralEarly(text, ctx, mode, model) ? new AbortController() : null;
+    const writing = early ? startGeneral(text, ctx, mode, model, AbortSignal.any([signal, early.signal])) : null;
+    let route: Awaited<ReturnType<typeof routeMessage>>;
+    try {
+      route = await routeMessage(text, ctx, model);
+    } catch (err) {
+      early?.abort();
+      throw err;
+    }
+    if (route.intent === "out_of_scope") early?.abort();
     yield { type: "routed", intent: route.intent };
 
     if (route.missing) {
@@ -316,11 +415,12 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
 
     if (route.intent === "general") {
-      yield* generalTurn(text, ctx, mode, messageId, model, deps.check, signal, deadline);
+      yield* generalTurn(text, ctx, mode, messageId, writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, signal, deadline);
       return;
     }
 
-    const composed = await composeAnswer(text, ctx, mode, model);
+    const composed = yield* composeLive(text, ctx, mode, model, signal);
+    if (signal.aborted || composed === undefined) return;
     const grounded = enforceGrounding(composed, ctx, { intent: route.intent });
     // Quotes dropped only because the document's text isn't held (a reload) are named plainly, first.
     const held: Answer =

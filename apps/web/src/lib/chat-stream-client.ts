@@ -37,6 +37,7 @@ export const ChatEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("clarify"), question: z.string() }),
   z.object({ type: z.literal("start_check") }),
   z.object({ type: z.literal("text_delta"), text: z.string(), reset: z.boolean().optional() }),
+  z.object({ type: z.literal("answer_draft"), text: z.string(), reset: z.boolean().optional() }),
   z.object({ type: z.literal("answer"), messageId: z.string(), answer: ChatAnswer }),
   z.object({
     type: z.literal("source"),

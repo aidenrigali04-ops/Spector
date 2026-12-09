@@ -141,6 +141,11 @@ export type ChatEvent =
    * answer was started again). The `answer` event that follows holds the whole text and replaces the parts.
    */
   | { type: "text_delta"; text: string; reset?: boolean }
+  /**
+   * Part of a fixed-order answer's bottom line, as it is written (shown at once, under the working line). `reset`:
+   * drop what arrived before this part. The `answer` event that follows replaces it with the whole answer.
+   */
+  | { type: "answer_draft"; text: string; reset?: boolean }
   | { type: "answer"; messageId: string; answer: ChatAnswer }
   | {
       type: "source";

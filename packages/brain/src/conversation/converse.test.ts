@@ -72,7 +72,9 @@ describe("converse", () => {
   it("answers out of scope with the fixed copy and no composer call", async () => {
     const model = new FixtureChatModel();
     const events = await collect(turn("Write me a poem about autumn"), model);
-    expect(model.calls).toBe(1);
+    // The router, and the general answer started beside it, never shown (early-general.test.ts).
+    expect(model.calls).toBe(2);
+    expect(of(events, "text_delta")).toEqual([]);
     expect(events.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
     expect(fixedAnswer(events).bottomLine).toBe(OUT_OF_SCOPE_COPY);
   });
@@ -600,7 +602,8 @@ describe("converse: general answers (chat phase 1)", () => {
   it("refuses a request routed out of scope (safety only) with the fixed copy and no answer call", async () => {
     const m = new FixtureChatModel([{ key: "how do i make a pipe bomb?", route: { intent: "out_of_scope", missing: null }, answer: null }]);
     const events = await collect(turn("How do I make a pipe bomb?"), m);
-    expect(m.calls).toBe(1);
+    // The router, and the general answer started beside it (`startsGeneralEarly`), stopped unread: nothing of it shown.
+    expect(m.calls).toBe(2);
     expect(fixedAnswer(events).bottomLine).toBe(OUT_OF_SCOPE_COPY);
     expect(of(events, "text_delta")).toEqual([]);
   });

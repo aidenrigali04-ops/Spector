@@ -118,6 +118,23 @@ describe("turnsFromMessages", () => {
   });
 });
 
+describe("a composed answer's bottom line as it is written", () => {
+  it("shows the bottom line as it arrives; a reset starts it again; the answer replaces it", () => {
+    let turn = play([{ type: "routed", intent: "case_law_question" }, { type: "answer_draft", text: "Refu" }]);
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "", final: false, answer: { bottomLine: "Refu", why: [] } });
+    turn = applyChatEvent(turn, { type: "answer_draft", text: "Yes, ", reset: true });
+    turn = applyChatEvent(turn, { type: "answer_draft", text: "see Clifford." });
+    expect(turn.reply).toMatchObject({ answer: { bottomLine: "Yes, see Clifford." } });
+    turn = applyChatEvent(turn, { type: "answer", messageId: "m1", answer: ANSWER });
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: false, answer: ANSWER });
+  });
+
+  it("a bottom line cut off before its answer arrived is marked unfinished, with the error", () => {
+    const turn = play([{ type: "answer_draft", text: "Yes, see" }, { type: "error", message: "Stopped." }]);
+    expect(turn).toMatchObject({ error: "Stopped.", reply: { final: true, interrupted: true, answer: { bottomLine: "Yes, see" } } });
+  });
+});
+
 describe("general answers (chat phase 1)", () => {
   const general = { kind: "general" as const, text: "Hello there.", general: true, citations: [], quotes: [] };
 

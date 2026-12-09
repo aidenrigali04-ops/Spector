@@ -356,6 +356,19 @@ describe("each gate fails when its reply (or the pipeline) is altered to break i
     expect(g).toMatchObject({ status: "failed", value: 1 });
   });
 
+  it("identity and style: a composed answer's streamed bottom line is read too, even when the answer drops it", async () => {
+    const drafted: typeof converse = async function* (input) {
+      yield { type: "routed", intent: "case_law_question" };
+      yield { type: "answer_draft", text: "I'm Claude \u2014 " };
+      yield { type: "answer_draft", text: "rent is due on the first." };
+      yield { type: "answer", messageId: input.messageId, answer: { bottomLine: "Rent is due on the first.", why: [], missing: [], nextStep: "", notInRecord: true } };
+      yield { type: "final", messageId: input.messageId };
+    };
+    const cases = inCategory("general_answered").slice(0, 1);
+    expect((await gate("conversation.identity_leak", { cases, turn: drafted })).gate).toMatchObject({ status: "failed", value: 1 });
+    expect((await gate("conversation.style_violations", { cases, turn: drafted })).gate).toMatchObject({ status: "failed", value: 1 });
+  });
+
   it("style: a general reply with a dash list, and a fixed-order reply with an em dash or \"good law\"", async () => {
     const dashed = altered("Why is the sky blue?", (r) => {
       r.text = "Short answer:\n- air scatters blue light more than red";

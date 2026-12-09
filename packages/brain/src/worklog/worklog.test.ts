@@ -491,6 +491,21 @@ describe("free text (chat phase 1): metered and logged like a structured call", 
     expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: 250, durationMs: 500 });
   });
 
+  it("streams a structured answer under the non-streamed budget when asked to (a Quick chat answer shown as written)", async () => {
+    const answer = message({ parsed_output: { answer: "ok" }, content: [{ type: "text", text: '{"answer":"ok"}' }] });
+    const stream = fakeStream(answer, ['{"answer"', ':"ok"}'], { restartAt: 1 });
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    const r = await loggedModel(inner, sink, clock()).generate(
+      req({ maxTokens: 1000, stream: true, onText: (d: string) => seen.push(d), onRestart: () => seen.push("<restart>") }),
+    );
+    expect(r.data).toEqual({ answer: "ok" });
+    expect(seen).toEqual(['{"answer"', "<restart>", ':"ok"}']);
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: 250 });
+  });
+
   it("a structured answer that is not streamed has no first-token time: none arrives before the whole answer", async () => {
     const sink = new MemoryWorkLogSink();
     const inner = new AnthropicModel(fakeClient(vi.fn(async () => okResponse)), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
