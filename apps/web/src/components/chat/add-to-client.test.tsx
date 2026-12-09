@@ -90,7 +90,7 @@ describe("Add to client", () => {
   });
 
   it("Save posts the selection and its source to the client, then says so", async () => {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ ok: true }, { status: 201 }));
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => Response.json({ ok: true }, { status: 201 }));
     vi.stubGlobal("fetch", fetch);
     mount(
       <AddToClient source={SOURCE} conversationId="c1" messageId="m1" client={BELLHAVEN}>

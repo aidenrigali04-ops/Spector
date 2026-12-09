@@ -17,6 +17,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type ComponentType,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -33,6 +34,12 @@ export interface SelectionSource {
   /** The opinion's link, or the check's or chat's page. */
   ref: string;
   title: string;
+}
+
+/** What a SelectionPopover's extra buttons are given: the selected text, and a way to close the surface. */
+export interface SelectionActionsProps {
+  text: string;
+  close: () => void;
 }
 
 const MatterContext = createContext<ClientContextMatter | null>(null);
@@ -82,7 +89,7 @@ export function SelectionPopover({
 }: {
   source: SelectionSource;
   /** More buttons for the selected text; `close` closes the surface. */
-  actions?: (picked: { text: string; close: () => void }) => ReactNode;
+  actions?: ComponentType<SelectionActionsProps>;
   children: ReactNode;
 }) {
   const matter = useContext(MatterContext);
@@ -102,9 +109,10 @@ function Selectable({
 }: {
   matter: ClientContextMatter | null;
   source: SelectionSource;
-  actions?: (picked: { text: string; close: () => void }) => ReactNode;
+  actions?: ComponentType<SelectionActionsProps>;
   children: ReactNode;
 }) {
+  const Actions = actions;
   const root = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [phase, setPhase] = useState<Phase>({ phase: "open" });
@@ -228,7 +236,7 @@ function Selectable({
                   <Kbd>{ADD_TO_CONTEXT_SHORTCUT}</Kbd>
                 </Button>
               )}
-              {actions ? actions({ text: picked.text, close }) : null}
+              {Actions ? <Actions text={picked.text} close={close} /> : null}
               {phase.phase === "failed" ? (
                 <p role="alert" className="max-w-[240px] px-1 text-xs text-danger">
                   {phase.error}

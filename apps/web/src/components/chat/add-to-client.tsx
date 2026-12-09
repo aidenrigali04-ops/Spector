@@ -1,10 +1,10 @@
 "use client";
 
 import { ClientCombobox, type PickedClient } from "@/components/docs/client-combobox";
-import { SelectionPopover, type SelectionSource } from "@/components/firm/selection-popover";
+import { SelectionPopover, type SelectionActionsProps, type SelectionSource } from "@/components/firm/selection-popover";
 import { ShellContext } from "@/components/shell/shell-context";
 import { Button, Dialog, DialogClose, Field, Input, Kbd, Textarea } from "@/components/ui";
-import { useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
 
 export const ADD_TO_CLIENT_COPY = "Add to client";
 export const ADD_TO_CLIENT_SHORTCUT = "Alt+Shift+N";
@@ -22,6 +22,9 @@ const isShortcut = (e: KeyboardEvent) => e.altKey && e.shiftKey && !e.metaKey &&
 interface Draft {
   text: string;
 }
+
+/** Opens the dialog for the selected text. The toolbar sits in a portal; context still reaches it. */
+const OpenDraft = createContext<(text: string) => void>(() => {});
 
 /**
  * Text selected inside one answer offers "Add to client" and Copy, beside "Add to client context" when the chat
@@ -49,21 +52,11 @@ export function AddToClient({
   if (!conversationId || !messageId) return <SelectionPopover source={source}>{children}</SelectionPopover>;
   return (
     <>
-      <SelectionPopover
-        source={source}
-        actions={({ text, close }) => (
-          <ToolbarActions
-            text={text}
-            onAdd={() => {
-              setDraft({ text });
-              close();
-            }}
-            onCopied={close}
-          />
-        )}
-      >
-        {children}
-      </SelectionPopover>
+      <OpenDraft.Provider value={(text) => setDraft({ text })}>
+        <SelectionPopover source={source} actions={ToolbarActions}>
+          {children}
+        </SelectionPopover>
+      </OpenDraft.Provider>
       {draft ? (
         <AddToClientDialog
           key={draft.text}
@@ -78,8 +71,13 @@ export function AddToClient({
   );
 }
 
-function ToolbarActions({ text, onAdd, onCopied }: { text: string; onAdd: () => void; onCopied: () => void }) {
+function ToolbarActions({ text, close }: SelectionActionsProps) {
+  const open = useContext(OpenDraft);
   const [copied, setCopied] = useState(false);
+  const onAdd = useCallback(() => {
+    open(text);
+    close();
+  }, [open, text, close]);
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (!isShortcut(e)) return;
@@ -91,9 +89,9 @@ function ToolbarActions({ text, onAdd, onCopied }: { text: string; onAdd: () => 
   }, [onAdd]);
   useEffect(() => {
     if (!copied) return;
-    const t = setTimeout(onCopied, 1200);
+    const t = setTimeout(close, 1200);
     return () => clearTimeout(t);
-  }, [copied, onCopied]);
+  }, [copied, close]);
 
   async function copy() {
     try {
