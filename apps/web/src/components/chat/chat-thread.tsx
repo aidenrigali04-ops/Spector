@@ -26,11 +26,11 @@ import {
   SHOW_SUMMARY_COPY,
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
-import { peekHandOff, removeChatDocument, takeHandOff, useChat } from "@/lib/use-chat";
+import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
 import { emptyRunView, type CitationView, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
@@ -38,8 +38,19 @@ export { ANSWERING_COPY };
 export const CHECK_NEEDS_DOCUMENT_COPY =
   "Add a file or paste a brief, then send it to check its citations.";
 
+/** A chat started from Home, in place: its first question, and what to do once the chat exists. */
+export interface ChatStart {
+  ask: ChatAsk;
+  /** The matter the chat is bound to (the question's), with its name for the chip. */
+  matter: { id: string; name: string } | null;
+  /** The chat was made: Home moves the address to it. */
+  onCreated: (id: string) => void;
+}
+
 export interface ChatThreadProps {
-  chatId: string;
+  /** Null for a chat started from Home (`start`): it is made while its first question is on its way. */
+  chatId: string | null;
+  start?: ChatStart;
   title: string | null;
   /** The stored messages, oldest first (`getConversation`). */
   messages: StoredMessage[];
@@ -74,7 +85,8 @@ function threadView(turns: Turn[]): RunView {
  * holds it (Choice 5: its text is never stored).
  */
 export function ChatThread({
-  chatId,
+  chatId: givenId,
+  start,
   title,
   messages,
   matter,
@@ -85,12 +97,30 @@ export function ChatThread({
   nav,
 }: ChatThreadProps) {
   const initial = useMemo(() => turnsFromMessages(messages), [messages]);
-  const chat = useChat(chatId, initial);
+  // A chat started from Home is made once, when its first question is sent (and again by Try again after a failure).
+  const [chatId, setChatId] = useState(givenId);
+  const making = useRef<Promise<string> | null>(null);
+  const onCreated = useRef(start?.onCreated);
+  const makeChat = useCallback(() => {
+    making.current ??= startChat(start?.matter?.id ?? null).then((made) => {
+      if (!made.ok) {
+        making.current = null;
+        throw new StartChatError(made.message);
+      }
+      setChatId(made.id);
+      onCreated.current?.(made.id);
+      return made.id;
+    });
+    return making.current;
+  }, [start?.matter?.id]);
+  const chat = useChat(givenId ?? makeChat, initial, start?.ask);
   const preview = usePreviewState("sources", null);
   const router = useRouter();
-  const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
+  const [document, setDocument] = useState<{ name: string; text: string } | null>(() =>
+    start?.ask.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
+  );
   // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
-  const [handed] = useState(() => peekHandOff(chatId));
+  const [handed] = useState(() => (givenId ? peekHandOff(givenId) : null));
   const [notice, setNotice] = useState<string | null>(null);
   const [passage, setPassage] = useState<string | null>(null);
   const lastTurn = useRef<HTMLDivElement>(null);
@@ -110,13 +140,14 @@ export function ChatThread({
   // mount settles: StrictMode's simulated unmount cancels the timer, never a request in flight, and the
   // hand-off is taken when it is sent, so a second mount can't send it twice.
   useEffect(() => {
+    if (!givenId) return;
     if (!handed?.ask) {
       // A handed-over document is a chip already (`handed`); use the hand-off up.
-      if (handed) takeHandOff(chatId);
+      if (handed) takeHandOff(givenId);
       return;
     }
     const timer = setTimeout(() => {
-      const first = takeHandOff(chatId)?.ask;
+      const first = takeHandOff(givenId)?.ask;
       if (first) void ask(first);
     }, 0);
     return () => clearTimeout(timer);
@@ -127,8 +158,10 @@ export function ChatThread({
   // A new question, and then its answer, scroll into view at the top of the thread (the composer sits
   // below the thread, never over it).
   const lastKind = chat.turns.at(-1)?.reply.kind;
+  // Smoothly, unless the reader asked for reduced motion: never a snap.
   useEffect(() => {
-    lastTurn.current?.scrollIntoView?.({ block: "start" });
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    lastTurn.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }, [chat.turns.length, lastKind]);
 
   async function startCheck(input: CheckInput): Promise<boolean> {
@@ -152,7 +185,7 @@ export function ChatThread({
   // Where a selection in this chat's answers or sources came from, when added to the matter's context.
   const chatSource: SelectionSource = {
     kind: "chat",
-    ref: `/chats/${chatId}`,
+    ref: chatId ? `/chats/${chatId}` : "/",
     // The fact sheet keeps at most 300 characters of a source's title; a long first question is cut.
     title: Array.from(title ?? last?.question ?? NEW_CHAT_TITLE)
       .slice(0, 300)
@@ -166,7 +199,7 @@ export function ChatThread({
         nav={nav}
         title={title ?? last?.question ?? NEW_CHAT_TITLE}
         titleIn="bar"
-        recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
+        recentKey={`${chatId ?? "new"}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
         // A panel only once there is something to show in it: a document, or a checked citation.
         previewContent={
           document || view.citations.length > 0
@@ -197,11 +230,14 @@ export function ChatThread({
                 matter: matter ? { ...matter, locked: true } : null,
                 initialDocument:
                   handed?.document ??
+                  (start?.ask.document && "text" in start.ask.document ? start.ask.document : null) ??
                   (handed?.ask?.document && "text" in handed.ask.document
                     ? handed.ask.document
                     : null),
                 storedDocument,
-                onDocumentRemoved: () => void removeChatDocument(chatId),
+                onDocumentRemoved: () => {
+                  if (chatId) void removeChatDocument(chatId);
+                },
                 filedChecks,
                 reads: true,
                 // Only a member reaches a chat.
@@ -276,8 +312,8 @@ function ChatTurn({
   source,
 }: {
   anchor?: Ref<HTMLDivElement>;
-  /** The chat, for feedback on its answers. */
-  chatId: string;
+  /** The chat, for feedback on its answers (null until a chat started from Home is made). */
+  chatId: string | null;
   /** The chat, as a selection in its answer is added to the matter's context. */
   source: SelectionSource;
   /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
@@ -326,13 +362,16 @@ function ChatTurn({
           )}
         </div>
       ) : busy && !turn.error ? (
-        <p data-testid="answering" className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
-          <WorkingMark size={16} />
+        // The same working line the answer shows under its text (mark, size and words), so when the answer
+        // arrives the line only moves below it: nothing changes size or flashes.
+        <p data-testid="answering" className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+          <WorkingMark size={14} />
           {ANSWERING_COPY}
         </p>
       ) : null}
       {/* Feedback is for an answer that finished; one cut off by an error offers Try again instead. */}
-      {reply.kind === "answer" &&
+      {chatId &&
+      reply.kind === "answer" &&
       reply.final &&
       reply.messageId &&
       !turn.error &&

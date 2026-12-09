@@ -111,9 +111,27 @@ export interface UseChat {
 
 let nextLocal = 0;
 
-export function useChat(chatId: string, initial: Turn[]): UseChat {
-  const [turns, setTurns] = useState<Turn[]>(initial);
-  const [busy, setBusy] = useState(false);
+/** A chat that couldn't be started (`startChat`): its reason is the turn's error, and Try again starts it again. */
+export class StartChatError extends Error {}
+
+/**
+ * The chat's id, or how to get it: a chat started from Home is shown at once and made while its first question is
+ * on its way, so its turns wait for the id here (`chatId()` makes the chat, once; after a failure, again).
+ */
+export type ChatIdSource = string | (() => Promise<string>);
+
+/**
+ * `first`: a question asked as the chat opens (Home's first question, in place). It is on screen, answering, from
+ * the first render (no empty frame), and sent once the mount settles.
+ */
+export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk): UseChat {
+  const [opening] = useState(() => (first ? { turnId: `turn-${++nextLocal}`, ask: first } : null));
+  const [turns, setTurns] = useState<Turn[]>(() =>
+    opening
+      ? [...initial, newTurn(opening.turnId, { text: opening.ask.text, mode: opening.ask.mode, document: opening.ask.document?.name ?? null })]
+      : initial,
+  );
+  const [busy, setBusy] = useState(opening !== null);
   const live = useRef<AbortController | null>(null);
   /** Streams past their answer's `final`, still open only to deliver the `facts` proposals. They no longer hold the chat. */
   const tails = useRef(new Set<AbortController>());
@@ -147,10 +165,12 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
         }
       };
       try {
-        const res = await postTurn(chatId, ask, controller.signal, undefined, { retry });
+        const id = typeof chatId === "string" ? chatId : await chatId();
+        if (controller.signal.aborted) return;
+        const res = await postTurn(id, ask, controller.signal, undefined, { retry });
         await readChatStream(res, update, controller.signal);
-      } catch {
-        if (!controller.signal.aborted) update({ type: "error", message: STREAM_ERROR_COPY });
+      } catch (err) {
+        if (!controller.signal.aborted) update({ type: "error", message: err instanceof StartChatError ? err.message : STREAM_ERROR_COPY });
       } finally {
         // Never a question left with no answer and no notice while the page is open.
         if (controller.signal.aborted && mounted.current) update({ type: "error", message: STOPPED_COPY });
@@ -180,6 +200,21 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
     },
     [stream],
   );
+
+  // The opening question, sent after the mount settles: StrictMode's simulated unmount cancels the timer, never a
+  // request in flight, so it is sent once.
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => {
+      asks.current.set(opening.turnId, opening.ask);
+      const controller = new AbortController();
+      live.current = controller;
+      void stream(opening.turnId, opening.ask, controller, false);
+    }, 0);
+    return () => clearTimeout(timer);
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const send = useCallback(async (ask: ChatAsk) => start(ask), [start]);
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,8 @@ import type { ShellApi } from "./shell-context";
  */
 
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/" }));
+let pathname = "/";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => pathname }));
 vi.mock("./app-frame", () => ({ AppFrame: ({ children }: { children: ReactNode }) => <>{children}</> }));
 vi.mock("./chat-column", () => ({
   ChatColumn: ({ composer }: { composer: ReactNode }) => <>{composer}</>,
@@ -22,6 +23,17 @@ let composerProps: { initialText?: string; chat?: ComposerChat } = {};
 vi.mock("@/components/composer/composer", () => ({
   Composer: (props: { initialText?: string; chat?: ComposerChat }) => {
     composerProps = props;
+    return null;
+  },
+}));
+let threadMounts = 0;
+let threadProps: { chatId: string | null; matter: unknown; start?: { ask: ChatAsk; matter: unknown; onCreated: (id: string) => void } } | null = null;
+vi.mock("@/components/chat/chat-thread", () => ({
+  ChatThread: (props: NonNullable<typeof threadProps>) => {
+    threadProps = props;
+    useEffect(() => {
+      threadMounts += 1;
+    }, []);
     return null;
   },
 }));
@@ -43,6 +55,9 @@ afterEach(() => {
   act(() => root?.unmount());
   root = undefined;
   composerProps = {};
+  threadProps = null;
+  threadMounts = 0;
+  pathname = "/";
   startChat.mockClear();
 });
 
@@ -62,10 +77,12 @@ function SeedHolder({ show }: { show: boolean }) {
   );
 }
 
-function mount(seed: ShellApi["seed"]) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
+function mount(seed: ShellApi["seed"], again = false) {
+  if (!again) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  }
   act(() =>
     root!.render(
       <ShellContext.Provider value={{ seed } as ShellApi}>
@@ -83,8 +100,14 @@ describe("Chat from a matter record", () => {
     expect(composerProps.chat?.matter).toEqual({ id: MATTER, name: "Bellhaven contract dispute", locked: false });
     const ask: ChatAsk = { text: "What is due next?", mode: "quick", document: null, matterId: MATTER };
     await act(async () => void (await composerProps.chat!.onAsk(ask)));
-    expect(startChat).toHaveBeenCalledWith(MATTER);
-    expect(push).toHaveBeenCalledWith("/chats/c9");
+    // The chat opens in place, bound to the matter; it is made by the thread as the question goes (chat-thread tests).
+    expect(threadProps).toMatchObject({ chatId: null, matter: { id: MATTER, name: "Bellhaven contract dispute" } });
+    expect(threadProps!.start).toMatchObject({ ask, matter: { id: MATTER, name: "Bellhaven contract dispute" } });
+    expect(push).not.toHaveBeenCalled();
+    const pushState = vi.spyOn(window.history, "pushState");
+    act(() => threadProps!.start!.onCreated("c9"));
+    expect(pushState).toHaveBeenCalledWith(null, "", "/chats/c9");
+    pushState.mockRestore();
   });
 
   it("a seed with no matter (New chat, a client) starts with no matter chip", () => {
@@ -107,5 +130,27 @@ describe("Chat from a matter record", () => {
     act(() => root!.render(<SeedHolder show />));
     expect(composerProps.chat?.matter ?? null).toBeNull();
     expect(composerProps.initialText ?? "").toBe("");
+  });
+
+  it("keeps the opened chat mounted as the address moves to it, and Back returns to the first screen", async () => {
+    mount({ text: "", refs: [], key: 4 });
+    const ask: ChatAsk = { text: "What does res judicata mean?", mode: "quick", document: null, matterId: null };
+    await act(async () => void (await composerProps.chat!.onAsk(ask)));
+    expect(threadMounts).toBe(1);
+    const pushState = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    act(() => threadProps!.start!.onCreated("c9"));
+    // Next keeps usePathname in step with pushState: the page draws again at the chat's address.
+    pathname = "/chats/c9";
+    threadProps = null;
+    mount({ text: "", refs: [], key: 4 }, true);
+    expect(threadProps).not.toBeNull();
+    expect(threadMounts).toBe(1);
+    // Back: the address is Home's again, and so is the screen.
+    pathname = "/";
+    threadProps = null;
+    mount({ text: "", refs: [], key: 4 }, true);
+    expect(threadProps).toBeNull();
+    expect(composerProps.chat).toBeDefined();
+    pushState.mockRestore();
   });
 });
