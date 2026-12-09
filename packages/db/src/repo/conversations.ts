@@ -382,8 +382,11 @@ export async function conversationShares(db: SpectorDb, m: Actor, id: string): P
       m.firmId,
     ]);
     if (own.rows.length === 0) return null;
+    // Someone since removed from the firm is no longer shared with: their row is left for the next save to clear.
     const r = await q.query<{ memberId: string | null }>(
-      `select member_id::text as "memberId" from public.conversation_shares where conversation_id = $1 and workspace_id = $2 order by created_at, id`,
+      `select member_id::text as "memberId" from public.conversation_shares
+       where conversation_id = $1 and workspace_id = $2 and (member_id is null or private.is_member_of(workspace_id, member_id))
+       order by created_at, id`,
       [id, m.firmId],
     );
     return {
@@ -408,11 +411,20 @@ export async function setConversationShares(db: SpectorDb, m: Actor, id: string,
         m.firmId,
       ]);
       if (own.rows.length === 0) return "not_found" as const;
+      // A member the chat was shared with who has since left the firm is dropped, not refused: their share is
+      // cleared with the rest. Anyone else outside the firm is still refused.
+      const current = await q.query<{ memberId: string; inFirm: boolean }>(
+        `select member_id::text as "memberId", private.is_member_of(workspace_id, member_id) as "inFirm"
+         from public.conversation_shares where conversation_id = $1 and workspace_id = $2 and member_id is not null`,
+        [id, m.firmId],
+      );
+      const departed = new Set(current.rows.filter((r) => !r.inFirm).map((r) => r.memberId));
+      const keep = members.filter((u) => !departed.has(u));
       await q.query("delete from public.conversation_shares where conversation_id = $1 and workspace_id = $2", [id, m.firmId]);
       if (next.firm) {
         await q.query("insert into public.conversation_shares (workspace_id, conversation_id, member_id) values ($1, $2, null)", [m.firmId, id]);
       }
-      for (const u of members) {
+      for (const u of keep) {
         await q.query("insert into public.conversation_shares (workspace_id, conversation_id, member_id) values ($1, $2, $3)", [m.firmId, id, u]);
       }
       return "ok" as const;

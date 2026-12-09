@@ -442,7 +442,9 @@ export function ShareDialog({ chatId, onClose }: { chatId: string; onClose: () =
         if (!res.ok) throw new Error();
         const body = (await res.json()) as { firm: boolean; members: string[]; people: Person[] };
         setFirm(body.firm);
-        setMembers(new Set(body.members));
+        // Only people still at the firm: a share to someone since removed is dropped on the next save.
+        const present = new Set(body.people.map((p) => p.id));
+        setMembers(new Set(body.members.filter((id) => present.has(id))));
         setLoaded({ people: body.people });
       })
       .catch(() => {

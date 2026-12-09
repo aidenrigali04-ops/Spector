@@ -181,4 +181,21 @@ describe("the chat's header menu", () => {
     await settle();
     expect(fetchMock).toHaveBeenLastCalledWith("/api/chats/c1/shares", expect.objectContaining({ method: "PUT", body: JSON.stringify({ firm: false, members: ["p1"] }) }));
   });
+
+  it("leaves out someone no longer at the firm, so saving still works", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/shares") && !init?.method)
+        return Response.json({ firm: false, members: ["gone", "p1"], people: [{ id: "p1", name: "Priya Natarajan", email: "priya@example.com" }] });
+      return new Response(null, { status: 204 });
+    });
+    await mount(OWN);
+    const share = [...document.querySelectorAll<HTMLButtonElement>(`#${TOP_BAR_ACTIONS} button`)].find((b) => b.textContent?.includes("Share"))!;
+    act(() => share.click());
+    await settle();
+    await settle();
+    const save = [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "Save")!;
+    act(() => save.click());
+    await settle();
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/chats/c1/shares", expect.objectContaining({ method: "PUT", body: JSON.stringify({ firm: false, members: ["p1"] }) }));
+  });
 });

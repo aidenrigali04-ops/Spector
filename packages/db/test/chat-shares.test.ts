@@ -141,6 +141,24 @@ describe("sharing a chat", () => {
     expect(notMine).toBe("42501");
   });
 
+  it("a member since removed from the firm drops out of the shares, and never blocks a later save", async () => {
+    const LEAVER = "0c7a0000-0000-4000-8000-0000000000bb";
+    await createUser(pg, LEAVER, "leaver@example.com");
+    await pg.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'staff')", [firmId, LEAVER]);
+    const chat = await chatWithQuestion(samM, null, "Shared before someone left");
+    expect(await setConversationShares(db, samM, chat, { firm: false, members: [LEAVER, priya] })).toBe("ok");
+    await pg.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firmId, LEAVER]);
+
+    // Read back without the leaver; a save that still names them (an old dialog) drops them and keeps the rest.
+    expect(await conversationShares(db, samM, chat)).toEqual({ firm: false, members: [priya] });
+    expect(await setConversationShares(db, samM, chat, { firm: true, members: [LEAVER, priya] })).toBe("ok");
+    expect(await conversationShares(db, samM, chat)).toEqual({ firm: true, members: [priya] });
+    const rows = await pg.query("select 1 from public.conversation_shares where conversation_id = $1 and member_id = $2", [chat, LEAVER]);
+    expect(rows.rows).toHaveLength(0);
+    // Someone who was never shared with and isn't at the firm is still refused.
+    expect(await setConversationShares(db, samM, chat, { firm: false, members: [OUTSIDER] })).toBe("not_allowed");
+  });
+
   it("anonymous callers read and write nothing", async () => {
     expect(await code(asAnon(pg, (tx) => tx.query("select 1 from public.conversation_shares")))).toBe("42501");
     expect(await code(asAnon(pg, (tx) => tx.query("select 1 from public.conversation_marks")))).toBe("42501");
