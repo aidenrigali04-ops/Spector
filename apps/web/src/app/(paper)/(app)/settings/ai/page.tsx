@@ -17,6 +17,7 @@ const PURPOSES: Record<string, string> = {
   chat_general: "Chat",
   summarize: "Summary",
   propose_facts: "Suggesting matter facts",
+  suggest_next: "Suggesting next prompts",
   support_audit: "Checking support",
   support_tiebreak: "Second look at support",
   treatment_classify: "Checking later treatment",

@@ -31,9 +31,10 @@ function turn(text: string, over: Partial<TurnInput> = {}, ctx: ConversationCont
   return { text, slash: null, mode: "quick", ctx, messageId: "m-1", ...over };
 }
 
+/** The turn's events, less the next prompts after `final` (suggest.test.ts covers those). */
 async function collect(input: TurnInput, model: StructuredModel | FixtureChatModel = new FixtureChatModel()) {
   const events: ChatEvent[] = [];
-  for await (const e of converse(input, { model, check: fixtureCheckDeps() })) events.push(e);
+  for await (const e of converse(input, { model, check: fixtureCheckDeps() })) if (e.type !== "suggestions") events.push(e);
   return events;
 }
 
@@ -286,7 +287,7 @@ describe("independent work overlaps (brain phase 2)", () => {
     const events: ChatEvent[] = [];
     for await (const e of converse(turn("When does the lease end?", {}, MATTER_CTX()), { model, check })) events.push(e);
     expect(factsStartedWhileChecking).toBe(true);
-    expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final", "facts"]);
+    expect(events.map((e) => e.type)).toEqual(["routed", "answer", "source", "final", "suggestions", "facts"]);
   });
 
   it("a reader who leaves during the checks ends the fact finder's call too", async () => {
@@ -329,9 +330,10 @@ describe("a reader who leaves stops paying", () => {
     for await (const _ of converse(turn("When does the lease end?", {}, ctx), { model, check: fixtureCheckDeps(), signal: new AbortController().signal })) {
       // drain
     }
-    // The router, the composer, then the fact finder (a matter chat with a document).
-    expect(seen).toHaveLength(3);
-    expect(seen[2]!.user).toMatch(/Propose the facts\.$/);
+    // The router, the composer, then the next prompts and the fact finder (a matter chat with a document).
+    expect(seen).toHaveLength(4);
+    expect(seen.some((s) => /Propose the facts\.$/.test(s.user))).toBe(true);
+    expect(seen.some((s) => /Write the next prompts\.$/.test(s.user))).toBe(true);
     expect(seen.every((s) => s.live)).toBe(true);
   });
 
@@ -644,7 +646,7 @@ describe("converse: a chat answer's checks always end (the 2026-12-08 stall)", (
       throw new BrainError("Model request failed", "provider");
     });
     const events: ChatEvent[] = [];
-    for await (const e of converse(turn("A case?"), { model: new FixtureChatModel([reply]), check })) events.push(e);
+    for await (const e of converse(turn("A case?"), { model: new FixtureChatModel([reply]), check })) if (e.type !== "suggestions") events.push(e);
     expect(events.at(-1)).toEqual({ type: "final", messageId: "m-1" });
     const [mention] = of(events, "mention");
     expect(mention!.citation.checks.proposition_support).toMatchObject({ outcome: "uncertain", reason: "The support review couldn't finish" });

@@ -5,7 +5,9 @@ import {
   DOCUMENT_QUOTES_UNCHECKED_COPY,
   normalizeAnswer,
   OUT_OF_SCOPE_COPY,
+  OUT_OF_SCOPE_SUGGESTIONS,
   type Answer,
+  type ChatAnswer,
   type ChatEvent,
   type FactProposal,
   type GeneralAnswer,
@@ -24,6 +26,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
+import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
 import { answerTreatmentQuestion, treatmentQuestion } from "./treatment-question";
 
 export interface TurnInput {
@@ -135,6 +138,31 @@ function streamChecks(
   return pushed<CheckEvent, void>((emit) => checkAnswer(answer, ctx, deps, emit, signal, deadline), signal);
 }
 
+/** Yields `checks`' events as they arrive, keeping each in `into` (for `offerSuggestions`). */
+async function* keeping(checks: AsyncGenerator<CheckEvent, unknown>, into: CheckEvent[]): AsyncGenerator<CheckEvent> {
+  for await (const e of checks) {
+    into.push(e);
+    yield e;
+  }
+}
+
+/**
+ * Starts the next-prompt suggestions for an answer as soon as it is complete, alongside its checks (`suggestNext`).
+ * A failure suggests nothing, never an error.
+ */
+function startSuggesting(question: string, answer: ChatAnswer, situation: SuggestSituation, ctx: ConversationContext, model: StructuredModel): Promise<string[]> {
+  return suggestNext({ question, answer, situation, documents: ctx.documents.map((d) => d.name) }, model).catch((): string[] => []);
+}
+
+/**
+ * The `suggestions` event after `final`: what the answer's checks call for first (`checkSuggestions`), then the
+ * model's, held by `guardSuggestions`. Nothing to suggest: null (no event).
+ */
+async function offerSuggestions(question: string, checks: readonly CheckEvent[], suggesting: Promise<string[]>): Promise<ChatEvent | null> {
+  const suggestions = guardSuggestions([...checkSuggestions(checks), ...(await suggesting)], question);
+  return suggestions.length > 0 ? { type: "suggestions", suggestions } : null;
+}
+
 /** The answer's text fields with identity leaks scrubbed (`scrubIdentityLeaks`). Sources, quotes included, are never altered. */
 function scrubAnswer(a: Answer, self: SpectorModelId): Answer {
   const scrub = (t: string) => scrubIdentityLeaks(t, self);
@@ -208,6 +236,7 @@ async function* generalTurn(
   messageId: string,
   writing: Spool<TextDelta, string>,
   check: CiteCheckDeps,
+  model: StructuredModel,
   signal: AbortSignal,
   deadline: AbortSignal,
   again: (() => Spool<TextDelta, string>) | null = null,
@@ -233,12 +262,16 @@ async function* generalTurn(
     quotes: held.quotes,
   };
   yield { type: "answer", messageId, answer };
-  yield* pushed<CheckEvent, void>(
-    (emit) => checkGeneralText(held.text, found, check, emit, signal, deadline),
-    signal,
+  const suggesting = startSuggesting(text, answer, "general", ctx, model);
+  const checks: CheckEvent[] = [];
+  yield* keeping(
+    pushed<CheckEvent, void>((emit) => checkGeneralText(held.text, found, check, emit, signal, deadline), signal),
+    checks,
   );
   if (signal.aborted) return;
   yield { type: "final", messageId };
+  const offered = await offerSuggestions(text, checks, suggesting);
+  if (offered && !signal.aborted) yield offered;
 }
 
 /**
@@ -341,7 +374,8 @@ async function newFacts(
  * - Otherwise `routed`, then:
  *   - something missing → `clarify` with the fixed copy, `final`;
  *   - a cite-check request → `start_check`;
- *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`;
+ *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`, `suggestions`
+ *     with OUT_OF_SCOPE_SUGGESTIONS;
  *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`.
  *     A plain Quick question's general answer is started alongside the router (`startsGeneralEarly`) and shown
  *     only once the route says general;
@@ -351,6 +385,9 @@ async function newFacts(
  *     matter chat with a document, `facts` with up to three proposals not already on the fact sheet (none: no
  *     event). The fact finder runs alongside the checks; its proposals are stored nowhere, and a failure is
  *     dropped, not an error.
+ * Every answer but a refusal is followed, after `final` and before `facts`, by a `suggestions` event when there
+ * are any: next prompts its checks call for (`checkSuggestions`), then one small call's (`suggestNext`, started
+ * alongside the checks so `final` never waits for it), held by `guardSuggestions`. A failure suggests nothing.
  * Any failure yields `error` with `publicErrorMessage` (never a model name or a raw provider message) and ends
  * the turn. `start_check` also ends it: the caller starts a cite check. When `deps.signal` is aborted, or the
  * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
@@ -400,9 +437,13 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       }
       const answer = normalizeAnswer(reply.answer);
       yield { type: "answer", messageId, answer };
-      yield* streamChecks(answer, ctx, deps.check, signal, deadline);
+      const suggesting = startSuggesting(text, answer, "treatment", ctx, model);
+      const checks: CheckEvent[] = [];
+      yield* keeping(streamChecks(answer, ctx, deps.check, signal, deadline), checks);
       if (signal.aborted) return;
       yield { type: "final", messageId };
+      const offered = await offerSuggestions(text, checks, suggesting);
+      if (offered && !signal.aborted) yield offered;
       return;
     }
 
@@ -443,12 +484,13 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     if (route.intent === "out_of_scope") {
       yield { type: "answer", messageId, answer: outOfScopeAnswer() };
       yield { type: "final", messageId };
+      yield { type: "suggestions", suggestions: [...OUT_OF_SCOPE_SUGGESTIONS] };
       return;
     }
 
     if (route.intent === "general") {
       const again = () => startGeneral(text, ctx, mode, model, signal, { again: true });
-      yield* generalTurn(text, ctx, mode, messageId, early?.writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, signal, deadline, early ? again : null);
+      yield* generalTurn(text, ctx, mode, messageId, early?.writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, early ? again : null);
       return;
     }
 
@@ -465,9 +507,14 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     // are shown after `final` as before. A failure is dropped, never an error.
     const facts = ctx.matterId && ctx.documents.length > 0 ? newFacts(text, ctx, model).catch((): FactProposal[] => []) : null;
     yield { type: "answer", messageId, answer };
-    yield* streamChecks(answer, ctx, deps.check, signal, deadline);
+    const suggesting = startSuggesting(text, answer, route.intent, ctx, model);
+    const checks: CheckEvent[] = [];
+    yield* keeping(streamChecks(answer, ctx, deps.check, signal, deadline), checks);
     if (signal.aborted) return;
     yield { type: "final", messageId };
+    const offered = await offerSuggestions(text, checks, suggesting);
+    if (signal.aborted) return;
+    if (offered) yield offered;
 
     if (!facts) return;
     const proposals = await facts;

@@ -9,6 +9,7 @@ export * from "./infer";
 export * from "./diff";
 export * from "./run-summary";
 export * from "./answer";
+export * from "./suggestions";
 export * from "./roles";
 export * from "./crm";
 export * from "./export";

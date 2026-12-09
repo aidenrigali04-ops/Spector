@@ -35,7 +35,8 @@ export interface UserMessageContent {
 }
 
 export type AssistantMessageContent =
-  | { kind: "answer"; answer: StoredAnswer | StoredGeneralAnswer; sources: unknown[]; final: boolean }
+  /** `suggestions`: the next prompts offered under it (`saveSuggestions`), absent when none were. */
+  | { kind: "answer"; answer: StoredAnswer | StoredGeneralAnswer; sources: unknown[]; final: boolean; suggestions?: string[] }
   /** A question asked back; `slash: "remember"` marks the reply to a `/remember`, which is not a turn. */
   | { kind: "clarify"; question: string; slash?: "remember" }
   | { kind: "error"; message: string };
@@ -233,6 +234,22 @@ export async function settleAnswer(db: SpectorDb, m: Actor, messageId: string, s
        set content = content || jsonb_build_object('sources', $2::jsonb, 'final', true)
        where id = $1 and role = 'assistant' and content->>'kind' = 'answer'`,
       [messageId, JSON.stringify(sources)],
+    ),
+  );
+}
+
+/**
+ * Stores the next prompts offered under an answer (core's `cleanSuggestions` holds them first), so a reload shows
+ * them. Does nothing to a message the member can't read, or to one that isn't an answer.
+ */
+export async function saveSuggestions(db: SpectorDb, m: Actor, messageId: string, suggestions: readonly string[]): Promise<void> {
+  if (!isUuid(messageId)) return;
+  await db.asMember(m.userId, (q) =>
+    q.query(
+      `update public.messages
+       set content = content || jsonb_build_object('suggestions', $2::jsonb)
+       where id = $1 and role = 'assistant' and content->>'kind' = 'answer'`,
+      [messageId, JSON.stringify(suggestions)],
     ),
   );
 }

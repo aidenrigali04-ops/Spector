@@ -55,6 +55,8 @@ export interface Turn {
   error: string | null;
   /** Facts Spector proposes under the answer, in a matter chat ("Add to the fact sheet?"). Never stored. */
   factProposals?: FactProposal[];
+  /** Next prompts offered under the answer, sent as the next message with one click. Stored with the answer. */
+  suggestions?: string[];
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
@@ -136,6 +138,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
       return { ...turn, reply: { kind: "start_check" } };
     case "facts":
       return { ...turn, factProposals: e.proposals };
+    case "suggestions":
+      return { ...turn, suggestions: e.suggestions };
     case "error":
       // What arrived stays; the answer's checks are over. A general answer stopped before `final` (its text
       // still arriving, or its citations still being checked) is marked interrupted and unchecked: its text was
@@ -157,7 +161,7 @@ export type StoredMessage =
       role: "assistant";
       content:
         /** `answer`: a fixed-order answer, or a general one (`kind: "general"`). */
-        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean }
+        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown }
         | { kind: "clarify"; question: string }
         | { kind: "error"; message: string };
     };
@@ -194,6 +198,9 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
         for (const e of storedEvents(c.sources)) turn = applyChatEvent(turn, e);
         turn = applyChatEvent(turn, { type: "final", messageId: m.id });
         if (!c.final && turn.reply.kind === "answer") turn = { ...turn, reply: { ...turn.reply, interrupted: true } };
+        // Stored next prompts, read back through the stream's own schema; anything else is dropped.
+        const offered = c.suggestions === undefined ? null : parseChatLine(JSON.stringify({ type: "suggestions", suggestions: c.suggestions }));
+        if (offered?.type === "suggestions" && offered.suggestions.length > 0) turn = applyChatEvent(turn, offered);
       }
     }
     turns[turns.length - 1] = turn;

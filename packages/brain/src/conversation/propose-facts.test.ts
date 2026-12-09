@@ -92,7 +92,8 @@ describe("converse proposes facts in a matter chat", () => {
 
   it("yields the recorded proposals after final, stored nowhere", async () => {
     const events = await collect(turn(context({ documents: DOCS, matterId: MATTER })));
-    expect(events.map((e) => e.type).slice(-2)).toEqual(["final", "facts"]);
+    // The recorded next prompts come between `final` and `facts` (the facts end the browser's read).
+    expect(events.map((e) => e.type).slice(-3)).toEqual(["final", "suggestions", "facts"]);
     expect(events.at(-1)).toEqual({
       type: "facts",
       proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }],
@@ -101,11 +102,11 @@ describe("converse proposes facts in a matter chat", () => {
 
   it("proposes nothing outside a matter, nor a fact the sheet already has", async () => {
     const outside = await collect(turn(context({ documents: DOCS })));
-    expect(outside.at(-1)!.type).toBe("final");
+    expect(outside.map((e) => e.type)).not.toContain("facts");
     const known = await collect(
       turn(context({ documents: DOCS, matterId: MATTER, facts: [{ id: "f1", label: "lease ends", value: "31 March 2027" }] })),
     );
-    expect(known.at(-1)!.type).toBe("final");
+    expect(known.map((e) => e.type)).not.toContain("facts");
   });
 
   it("an extractor failure after the answer is not an error", async () => {

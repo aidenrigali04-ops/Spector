@@ -156,7 +156,7 @@ async function ask(body: Record<string, unknown>, text: string): Promise<ChatEve
 describe("proposals in a matter chat", () => {
   it("arrive after final, and are in no table until a person adds one", async () => {
     const events = await ask({ matterId: dispute }, "When does the lease end?");
-    expect(events.map((e) => e.type).slice(-2)).toEqual(["final", "facts"]);
+    expect(events.map((e) => e.type).slice(-3)).toEqual(["final", "suggestions", "facts"]);
     expect(events.at(-1)).toEqual({ type: "facts", proposals: [PROPOSAL] });
     expect(await listFacts(db, dana, dispute)).toEqual([]);
 
@@ -176,10 +176,8 @@ describe("proposals in a matter chat", () => {
   }, 60_000);
 
   it("an unfiled chat proposes nothing, and a fact already on the sheet isn't proposed again", async () => {
-    expect((await ask({}, "When does the lease end?")).at(-1)!.type).toBe("final");
-    expect((await ask({ matterId: dispute }, "When does the lease end?")).at(-1)!.type).toBe(
-      "final",
-    );
+    expect((await ask({}, "When does the lease end?")).map((e) => e.type)).not.toContain("facts");
+    expect((await ask({ matterId: dispute }, "When does the lease end?")).map((e) => e.type)).not.toContain("facts");
   }, 60_000);
 });
 

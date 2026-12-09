@@ -10,6 +10,7 @@ import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
 import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
+import { NextPrompts } from "./next-prompts";
 import {
   ClientContextProvider,
   SelectionPopover,
@@ -140,6 +141,8 @@ export function ChatThread({
   const [notice, setNotice] = useState<string | null>(null);
   const [passage, setPassage] = useState<string | null>(null);
   const lastTurn = useRef<HTMLDivElement>(null);
+  // A next prompt picked under the latest answer: the composer sends it exactly as if it were typed (`ComposerChat.prompt`).
+  const [prompt, setPrompt] = useState<{ text: string; key: number } | null>(null);
 
   function openQuote(quote: string) {
     setPassage(quote);
@@ -274,6 +277,7 @@ export function ChatThread({
                 reads: true,
                 // Only a member reaches a chat.
                 remember: true,
+                prompt,
               }}
             />
             )
@@ -289,6 +293,8 @@ export function ChatThread({
               busy={chat.busy && turn === last}
               document={document}
               onRetry={() => chat.retry(turn.id)}
+              // Next prompts under the latest answer only, and never while a turn is on its way.
+              onPick={turn === last && !chat.busy ? (text) => setPrompt((p) => ({ text, key: (p?.key ?? 0) + 1 })) : undefined}
               onCheck={startCheck}
               onOpenQuote={document ? openQuote : undefined}
               matterId={matter?.id ?? null}
@@ -339,6 +345,7 @@ function ChatTurn({
   busy,
   document,
   onRetry,
+  onPick,
   onCheck,
   matterId,
   chatId,
@@ -356,6 +363,8 @@ function ChatTurn({
   busy: boolean;
   document: { name: string; text: string } | null;
   onRetry: () => void;
+  /** Sends a next prompt as the next message; left out on every turn but the latest, and while one is on its way. */
+  onPick?: (text: string) => void;
   onCheck: (input: CheckInput) => Promise<boolean>;
 }) {
   const { reply } = turn;
@@ -410,6 +419,9 @@ function ChatTurn({
       !turn.error &&
       !reply.interrupted ? (
         <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
+      ) : null}
+      {onPick && reply.kind === "answer" && reply.final && !turn.error && !reply.interrupted && turn.suggestions?.length ? (
+        <NextPrompts suggestions={turn.suggestions} onPick={onPick} />
       ) : null}
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
         <FactProposals matterId={matterId} proposals={turn.factProposals} />

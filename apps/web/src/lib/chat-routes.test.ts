@@ -156,11 +156,11 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     const types = got.map((e) => e.type);
     expect(types[0]).toBe("routed");
     expect(types[1]).toBe("answer");
-    expect(types.at(-1)).toBe("final");
+    expect(types.filter((t) => t !== "suggestions").at(-1)).toBe("final");
     // One source per case or document quote, in answer order, before any mention.
     expect(of(got, "source").map((s) => `${s.item}:${s.index}`)).toEqual(["why:0", "why:1", "why:2"]);
     const lastSource = types.lastIndexOf("source");
-    expect(types.slice(lastSource + 1).every((t) => t === "mention" || t === "text_unchecked" || t === "final")).toBe(true);
+    expect(types.slice(lastSource + 1).every((t) => t === "mention" || t === "text_unchecked" || t === "final" || t === "suggestions")).toBe(true);
 
     const [q1, q2, fabricated] = of(got, "source");
     expect(q1!.quote).toBe("exact");
@@ -215,7 +215,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   it("answers a question with no recording (out of scope on fixtures) with the engine's refusal copy", async () => {
     const id = await newChat();
     const { events: got } = await events(await send(id, { text: "Write me a poem about autumn", mode: "quick" }));
-    expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
+    expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final", "suggestions"]);
     expect(of(got, "answer")[0]!.answer).toMatchObject({ bottomLine: OUT_OF_SCOPE_COPY });
   });
 
@@ -225,17 +225,23 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     expect(got[0]).toEqual({ type: "routed", intent: "general" });
     const deltas = of(got, "text_delta");
     expect(deltas.map((d) => d.text).join("")).toBe("Canberra is the capital of Australia.");
-    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
+    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final", "suggestions"]);
+    // The recorded next prompts, held by the guards (filler and "good law" dropped), stored with the answer.
+    const suggestions = ["Why was Canberra chosen over Sydney?", "Which is the largest city in Australia?"];
+    expect(of(got, "suggestions")[0]!.suggestions).toEqual(suggestions);
     const stored = await getConversation(db, dana, id);
     expect(stored!.messages[1]!.content).toMatchObject({
       kind: "answer",
       final: true,
       answer: { kind: "general", text: "Canberra is the capital of Australia.", general: true },
+      suggestions,
     });
     const turns = turnsFromMessages(stored!.messages);
     expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, answer: { kind: "general", general: true } });
+    expect(turns[0]!.suggestions).toEqual(suggestions);
     const work = await listWork(db, dana, { limit: 20 });
     expect(work.some((w) => w.purpose === "chat_general" && w.conversationId === id && w.outcome === "ok")).toBe(true);
+    expect(work.some((w) => w.purpose === "suggest_next" && w.conversationId === id)).toBe(true);
   }, 60_000);
 
   it("records feedback on an answer for its member only, and refuses anything else alike", async () => {
@@ -450,7 +456,7 @@ describe("a chat's stored document (Files API, brain phase 2)", () => {
     const id = await newChat();
     const before = files.size;
     const first = await events(await send(id, withBrief()));
-    expect(first.events.at(-1)!.type).toBe("final");
+    expect(first.events.filter((e) => e.type !== "suggestions").at(-1)!.type).toBe("final");
     const kept = (await chatDocument(db, dana, id))!;
     expect(kept).toMatchObject({ name: "sample-brief.txt", chars: BRIEF.length });
     expect(files.size).toBe(before + 1);

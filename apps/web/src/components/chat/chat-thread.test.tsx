@@ -150,6 +150,40 @@ describe("ChatThread", () => {
     expect(turn.querySelector("[data-testid=answer-feedback]")).toBeNull();
   });
 
+  it("shows stored next prompts under the latest answer only; a click (or Enter) sends one as the next message", async () => {
+    const sent: { text?: string; mode?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        sent.push(JSON.parse(String(init.body)) as { text?: string });
+        return new Response(new ReadableStream());
+      }),
+    );
+    const answered = (id: string, suggestions: string[]): StoredMessage => ({
+      id,
+      role: "assistant",
+      content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions },
+    });
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      answered("a1", ["Old prompt"]),
+      { id: "u2", role: "user", content: { text: "And the spouse?", slash: null, mode: "quick", document: null } },
+      answered("a2", ["Draft the trust amendment", "What if the grantor dies?"]),
+    ]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns[0]!.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    const chips = [...turns[1]!.querySelectorAll<HTMLButtonElement>('ul[aria-label="Suggested next prompts"] button')];
+    expect(chips.map((b) => b.textContent)).toEqual(["Draft the trust amendment", "What if the grantor dies?"]);
+    expect(chips[0]!.type).toBe("button");
+    await act(async () => chips[0]!.click());
+    await flush();
+    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick" }]);
+    // The new question is on its way: no chips while it is answered.
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    expect([...document.querySelectorAll("[data-testid=chat-turn]")].at(-1)!.textContent).toContain("Draft the trust amendment");
+  });
+
   it("asks a question handed over from another page, and renders its events as they arrive", async () => {
     const enc = new TextEncoder();
     let feed!: ReadableStreamDefaultController<Uint8Array>;

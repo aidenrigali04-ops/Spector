@@ -101,6 +101,12 @@ export interface ComposerChat {
   reads?: boolean;
   /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
   remember?: boolean;
+  /**
+   * A next prompt picked under an answer: sent once per `key`, as if it were typed and sent now, with the
+   * attached document, the mode and the matter as they stand; what is typed stays in place. Nothing is sent
+   * while a turn is on its way, or when the text isn't a question.
+   */
+  prompt?: { text: string; key: number } | null;
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -192,6 +198,29 @@ export function Composer({
       sending.current = false;
     }
   }
+
+  async function sendText(text: string): Promise<boolean> {
+    if (!chat || starting || sending.current) return false;
+    const sub = submission({ ...state, input: text }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
+    if (sub.kind !== "ask") return false;
+    sending.current = true;
+    try {
+      return await chat.onAsk(sub.ask);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  // A next prompt picked under an answer is sent once, through the same path as a typed question.
+  const promptSent = useRef<number | null>(null);
+  const prompt = chat?.prompt ?? null;
+  useEffect(() => {
+    if (!prompt || promptSent.current === prompt.key) return;
+    promptSent.current = prompt.key;
+    void sendText(prompt.text);
+    // Once per picked prompt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt?.key]);
 
   function send() {
     if (!sendable) return;

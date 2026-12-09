@@ -20,7 +20,10 @@ import { isSummaryTurn, SUMMARY_MAX } from "./summarize";
 
 type Env = Record<string, string | undefined>;
 
-/** One recorded exchange: the router's decision, the composer's answer and the fact finder's proposals for one question. */
+/**
+ * One recorded exchange: the router's decision, the composer's answer, the fact finder's proposals and the
+ * suggested next prompts for one question.
+ */
 export const FixtureReply = z.object({
   /** The normalized question (`normalizeQuestion`). */
   key: z.string(),
@@ -31,6 +34,8 @@ export const FixtureReply = z.object({
   text: z.string().optional(),
   /** What the fact finder proposed from the turn's documents, in a matter chat. None when absent. */
   facts: z.array(FactProposal).optional(),
+  /** The next prompts suggested under the answer (`suggestNext`, before its guards). None when absent. */
+  suggestions: z.array(z.string()).optional(),
 });
 export type FixtureReply = z.infer<typeof FixtureReply>;
 
@@ -72,8 +77,9 @@ const OUT_OF_SCOPE_ANSWER: Answer = {
 
 /**
  * Stands in for every conversation model call in fixture mode and tests: never paid, never a judgment.
- * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder) or a
- * summary listing the member's questions (the summarizer), and any other request (the composer) the recorded answer.
+ * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder), the
+ * recorded next prompts (a `suggest_next` call) or a summary listing the member's questions (the summarizer), and
+ * any other request (the composer) the recorded answer.
  * A free-text request gets the recorded text, streamed a word at a time. A question with no recording is out of scope.
  */
 export class FixtureChatModel implements ChatModel {
@@ -92,7 +98,9 @@ export class FixtureChatModel implements ChatModel {
     const question = questionFromTurn(user);
     const reply = question === null ? undefined : this.#lookup(normalizeQuestion(question));
     const data =
-      req.binding === FIXED_ROLES.router
+      req.context?.purpose === "suggest_next"
+        ? { suggestions: reply?.suggestions ?? [] }
+        : req.binding === FIXED_ROLES.router
         ? (reply?.route ?? OUT_OF_SCOPE_ROUTE)
         : req.binding === FIXED_ROLES.extractor
           ? { facts: reply?.facts ?? [] }
