@@ -57,141 +57,114 @@ async function send(url: string, method: string, body?: unknown): Promise<{ ok: 
 export const changeChat = (id: string, change: Record<string, unknown>) =>
   send(`/api/chats/${encodeURIComponent(id)}`, "PATCH", change);
 
+
 type Pane = null | "matter" | "share" | "delete";
 
-/**
- * A chat's header (Claude-style): its title with a chevron that opens the chat's menu, and a Share button at the
- * right. The owner's menu: Pin, Rename (in place), Add to matter, Share, Archive, Delete (asks first). A chat shared
- * with the member is read-only: Pin and Archive only, which change their own list.
- */
-export function ChatBar({ chat }: { chat: ChatMenuChat }) {
-  const router = useRouter();
-  const shell = useContext(ShellContext);
-  const [renaming, setRenaming] = useState(false);
-  const [title, setTitle] = useState(chat.title);
-  const [pinned, setPinned] = useState(chat.pinned);
-  const [archived, setArchived] = useState(chat.archived);
-  const [pane, setPane] = useState<Pane>(null);
-  // A new title from the server (after a refresh) replaces the one shown.
-  const [given, setGiven] = useState(chat.title);
-  if (given !== chat.title) {
-    setGiven(chat.title);
-    setTitle(chat.title);
-  }
+/** A change the menu made, so its host can follow it (the header's title, the rail's list). */
+export type ChatMenuChange =
+  | { kind: "pinned"; value: boolean }
+  | { kind: "archived"; value: boolean }
+  | { kind: "matter" }
+  | { kind: "deleted" };
 
+/**
+ * The chat's menu, the same wherever it opens (the header's title, a rail row's ⋯): Pin, Rename, Add to matter,
+ * Share, Archive, Delete (asks first, red, last). A chat shared with the member: Pin and Archive only. In the rail's
+ * Archived list (`archivedList`): Unarchive and Delete only. Rename is the host's, in place
+ * (`onRename`). Every change refreshes the rail's list.
+ */
+export function ChatMenu({
+  chat,
+  trigger,
+  align = "start",
+  onRename,
+  onChange,
+  archivedList = false,
+}: {
+  chat: ChatMenuChat;
+  /** In the rail's Archived list: Unarchive and Delete only. */
+  archivedList?: boolean;
+  /** The button that opens it (rendered as the menu's trigger). */
+  trigger: React.ReactElement;
+  align?: "start" | "end";
+  onRename?: () => void;
+  onChange?: (change: ChatMenuChange) => void;
+}) {
+  const shell = useContext(ShellContext);
+  const [pane, setPane] = useState<Pane>(null);
   const refreshList = () => shell?.refreshRecent(`menu:${Date.now()}`);
   const fail = (message: string) => shell?.notify(message, { tone: "danger" });
+  const archivedOnly = archivedList;
 
-  async function mark(change: { pinned?: boolean; archived?: boolean }, done: string) {
+  async function mark(change: { pinned: boolean } | { archived: boolean }, done: string) {
     const r = await changeChat(chat.id, change);
     if (!r.ok) return fail(r.message);
-    if (change.pinned !== undefined) setPinned(change.pinned);
-    if (change.archived !== undefined) setArchived(change.archived);
+    onChange?.("pinned" in change ? { kind: "pinned", value: change.pinned } : { kind: "archived", value: change.archived });
     shell?.notify(done);
     refreshList();
   }
 
-  async function rename(next: string) {
-    setRenaming(false);
-    const clean = next.replace(/\s+/g, " ").trim();
-    if (!clean || clean === title) return;
-    const before = title;
-    setTitle(clean);
-    const r = await changeChat(chat.id, { title: clean });
-    if (!r.ok) {
-      setTitle(before);
-      return fail(r.message);
-    }
-    refreshList();
-    router.refresh();
-  }
+  const archiveItem = (
+    <DropdownMenu.Item
+      className={menuItem}
+      onSelect={() => void mark({ archived: !chat.archived }, chat.archived ? "Restored to your chats" : "Archived")}
+    >
+      {chat.archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+      {chat.archived ? "Unarchive" : "Archive"}
+    </DropdownMenu.Item>
+  );
 
   return (
     <>
-      <TopBarCrumbs>
-        <li aria-current="page" className="flex min-w-0 items-center">
-          {renaming ? (
-            <RenameField initial={title} onDone={rename} onCancel={() => setRenaming(false)} />
-          ) : (
-            <DropdownMenu.Root modal={false}>
-              <DropdownMenu.Trigger
-                aria-label={`${title}: chat options`}
-                className={clsx(
-                  "flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-sm font-medium text-ink transition-colors duration-[120ms] ease-out hover:bg-surface data-[state=open]:bg-surface motion-reduce:transition-none",
-                  FOCUS,
-                )}
+      <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Trigger asChild>{trigger}</DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content align={align} sideOffset={6} className={CHAT_MENU_SURFACE}>
+            {chat.owned ? null : (
+              <DropdownMenu.Label className={menuLabel}>
+                Shared by {chat.sharedBy ?? "a colleague"}. Read only.
+              </DropdownMenu.Label>
+            )}
+            {archivedOnly ? null : (
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => void mark({ pinned: !chat.pinned }, chat.pinned ? "Unpinned" : "Pinned")}
               >
-                <span className="min-w-0 truncate">{title}</span>
-                <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content align="start" sideOffset={6} className={CHAT_MENU_SURFACE}>
-                  {chat.owned ? null : (
-                    <DropdownMenu.Label className={menuLabel}>
-                      Shared by {chat.sharedBy ?? "a colleague"}. Read only.
-                    </DropdownMenu.Label>
-                  )}
-                  <DropdownMenu.Item
-                    className={menuItem}
-                    onSelect={() => void mark({ pinned: !pinned }, pinned ? "Unpinned" : "Pinned")}
-                  >
-                    {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-                    {pinned ? "Unpin" : "Pin"}
+                {chat.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+                {chat.pinned ? "Unpin" : "Pin"}
+              </DropdownMenu.Item>
+            )}
+            {chat.owned && !archivedOnly ? (
+              <>
+                {onRename ? (
+                  <DropdownMenu.Item className={menuItem} onSelect={onRename}>
+                    <Pencil aria-hidden />
+                    Rename
                   </DropdownMenu.Item>
-                  {chat.owned ? (
-                    <>
-                      <DropdownMenu.Item className={menuItem} onSelect={() => setRenaming(true)}>
-                        <Pencil aria-hidden />
-                        Rename
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        className={menuItem}
-                        disabled={chat.matter !== null}
-                        onSelect={() => setPane("matter")}
-                      >
-                        <Briefcase aria-hidden />
-                        <span className="min-w-0 flex-1 truncate">
-                          {chat.matter ? `On ${chat.matter.name}` : "Add to matter"}
-                        </span>
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item className={menuItem} onSelect={() => setPane("share")}>
-                        <Users aria-hidden />
-                        Share
-                      </DropdownMenu.Item>
-                    </>
-                  ) : null}
-                  <DropdownMenu.Item
-                    className={menuItem}
-                    onSelect={() =>
-                      void mark({ archived: !archived }, archived ? "Restored to your chats" : "Archived")
-                    }
-                  >
-                    {archived ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
-                    {archived ? "Unarchive" : "Archive"}
-                  </DropdownMenu.Item>
-                  {chat.owned ? (
-                    <>
-                      <DropdownMenu.Separator className={menuSeparator} />
-                      <DropdownMenu.Item className={menuItemDanger} onSelect={() => setPane("delete")}>
-                        <Trash2 aria-hidden />
-                        Delete
-                      </DropdownMenu.Item>
-                    </>
-                  ) : null}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          )}
-        </li>
-      </TopBarCrumbs>
-      {chat.owned ? (
-        <TopBarActions>
-          <Button variant="secondary" size="sm" className={clsx("order-first", FOCUS)} onClick={() => setPane("share")}>
-            <Users aria-hidden />
-            Share
-          </Button>
-        </TopBarActions>
-      ) : null}
+                ) : null}
+                <DropdownMenu.Item className={menuItem} disabled={chat.matter !== null} onSelect={() => setPane("matter")}>
+                  <Briefcase aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{chat.matter ? `On ${chat.matter.name}` : "Add to matter"}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Item className={menuItem} onSelect={() => setPane("share")}>
+                  <Users aria-hidden />
+                  Share
+                </DropdownMenu.Item>
+              </>
+            ) : null}
+            {archiveItem}
+            {chat.owned ? (
+              <>
+                <DropdownMenu.Separator className={menuSeparator} />
+                <DropdownMenu.Item className={menuItemDanger} onSelect={() => setPane("delete")}>
+                  <Trash2 aria-hidden />
+                  Delete
+                </DropdownMenu.Item>
+              </>
+            ) : null}
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>
 
       {pane === "matter" ? (
         <MatterDialog
@@ -201,7 +174,7 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
             setPane(null);
             shell?.notify(`Added to ${name}`);
             refreshList();
-            router.refresh();
+            onChange?.({ kind: "matter" });
           }}
         />
       ) : null}
@@ -225,7 +198,7 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
                   setPane(null);
                   shell?.notify("Chat deleted");
                   refreshList();
-                  router.push("/");
+                  onChange?.({ kind: "deleted" });
                 }}
               >
                 Delete
@@ -238,14 +211,104 @@ export function ChatBar({ chat }: { chat: ChatMenuChat }) {
   );
 }
 
-function RenameField({
+/** Renames a chat; false (and a notice) when it couldn't. A blank or unchanged name does nothing. */
+export async function renameChat(id: string, next: string, before: string, notify?: (text: string, o?: { tone: "danger" }) => void): Promise<string | null> {
+  const clean = next.replace(/\s+/g, " ").trim();
+  if (!clean || clean === before) return null;
+  const r = await changeChat(id, { title: clean });
+  if (!r.ok) {
+    notify?.(r.message, { tone: "danger" });
+    return null;
+  }
+  return clean;
+}
+
+/**
+ * A chat's header (Claude-style): its title with a chevron that opens the chat's menu (ChatMenu), and a Share
+ * button at the right for the owner. Rename edits the title in place.
+ */
+export function ChatBar({ chat }: { chat: ChatMenuChat }) {
+  const router = useRouter();
+  const shell = useContext(ShellContext);
+  const [renaming, setRenaming] = useState(false);
+  const [title, setTitle] = useState(chat.title);
+  const [pinned, setPinned] = useState(chat.pinned);
+  const [archived, setArchived] = useState(chat.archived);
+  const [sharing, setSharing] = useState(false);
+  // A new title from the server (after a refresh) replaces the one shown.
+  const [given, setGiven] = useState(chat.title);
+  if (given !== chat.title) {
+    setGiven(chat.title);
+    setTitle(chat.title);
+  }
+
+  async function rename(next: string) {
+    setRenaming(false);
+    const before = title;
+    setTitle(next.replace(/\s+/g, " ").trim() || before);
+    const saved = await renameChat(chat.id, next, before, shell?.notify);
+    if (saved === null) return setTitle(before);
+    shell?.refreshRecent(`menu:${Date.now()}`);
+    router.refresh();
+  }
+
+  return (
+    <>
+      <TopBarCrumbs>
+        <li aria-current="page" className="flex min-w-0 items-center">
+          {renaming ? (
+            <RenameField initial={title} onDone={rename} onCancel={() => setRenaming(false)} />
+          ) : (
+            <ChatMenu
+              chat={{ ...chat, title, pinned, archived }}
+              onRename={() => setRenaming(true)}
+              onChange={(c) => {
+                if (c.kind === "pinned") setPinned(c.value);
+                else if (c.kind === "archived") setArchived(c.value);
+                else if (c.kind === "matter") router.refresh();
+                else router.push("/");
+              }}
+              trigger={
+                <button
+                  type="button"
+                  aria-label={`${title}: chat options`}
+                  className={clsx(
+                    "flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-sm font-medium text-ink transition-colors duration-[120ms] ease-out hover:bg-surface data-[state=open]:bg-surface motion-reduce:transition-none",
+                    FOCUS,
+                  )}
+                >
+                  <span className="min-w-0 truncate">{title}</span>
+                  {archived ? <span className="shrink-0 text-xs font-normal text-muted">Archived</span> : null}
+                  <ChevronDown aria-hidden className="size-3.5 shrink-0 text-icon" />
+                </button>
+              }
+            />
+          )}
+        </li>
+      </TopBarCrumbs>
+      {chat.owned ? (
+        <TopBarActions>
+          <Button variant="secondary" size="sm" className={clsx("order-first", FOCUS)} onClick={() => setSharing(true)}>
+            <Users aria-hidden />
+            Share
+          </Button>
+        </TopBarActions>
+      ) : null}
+      {sharing ? <ShareDialog chatId={chat.id} onClose={() => setSharing(false)} /> : null}
+    </>
+  );
+}
+
+export function RenameField({
   initial,
   onDone,
   onCancel,
+  className,
 }: {
   initial: string;
   onDone: (title: string) => void;
   onCancel: () => void;
+  className?: string;
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -266,10 +329,14 @@ function RenameField({
         }
       }}
       onBlur={() => onDone(value)}
-      className="h-7 w-[min(28rem,60vw)] rounded-md border border-line-strong bg-paper px-2 text-sm font-medium text-ink outline-none focus:border-cta"
+      className={clsx(
+        "h-7 rounded-md border border-line-strong bg-paper px-2 text-sm font-medium text-ink outline-none focus:border-cta",
+        className ?? "w-[min(28rem,60vw)]",
+      )}
     />
   );
 }
+
 
 interface FoundMatter {
   id: string;

@@ -37,7 +37,7 @@ import {
 import { useViewerOrNull } from "../viewer";
 import { SETTINGS_HOME } from "./nav";
 import { NotificationsRow } from "./notifications";
-import { RailRecent } from "./rail-recent";
+import { ArchivedChats, RailRecent } from "./rail-recent";
 import { RAIL_ROW } from "./rail-row";
 import { useShell } from "./shell-context";
 
@@ -221,6 +221,7 @@ function RailChats({ pathname }: { pathname: string | null }) {
       <Suspense fallback={null}>
         <RailRecent pathname={pathname} />
       </Suspense>
+      <ArchivedChats pathname={pathname} />
     </>
   );
 }

@@ -32,8 +32,8 @@ export async function POST(request: Request) {
 
 /**
  * The member's chats for the rail, pinned first and then newest: their own and those shared with them (`?limit=N`,
- * at most 50; `?archived=1` for the archived ones instead). `{ chats: [{ id, title, updatedAt, pinned, owned,
- * sharedBy }] }`.
+ * at most 50; `?archived=1` for the archived ones instead). `{ chats: [{ id, title, updatedAt, pinned, archived,
+ * owned, sharedBy, matter }] }` (`matter`: `{ id, name }` or null, for the row's menu).
  */
 export async function GET(request: Request) {
   await connection();
@@ -48,7 +48,16 @@ export async function GET(request: Request) {
   try {
     const rows = await listChats(db, member, { limit, archived: params.get("archived") === "1" });
     return Response.json({
-      chats: rows.map(({ id, title, updatedAt, pinned, owned, sharedBy }) => ({ id, title, updatedAt, pinned, owned, sharedBy })),
+      chats: rows.map(({ id, title, updatedAt, pinned, archived, owned, sharedBy, matterId, matterName }) => ({
+        id,
+        title,
+        updatedAt,
+        pinned,
+        archived,
+        owned,
+        sharedBy,
+        matter: matterId && matterName ? { id: matterId, name: matterName } : null,
+      })),
     });
   } catch {
     return error(503, "Chats couldn't be read. Please try again.");
