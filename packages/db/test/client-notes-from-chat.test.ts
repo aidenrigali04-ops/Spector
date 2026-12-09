@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   addClientNoteFromChat,
   addMessage,
+  buildChatContext,
   CLIENT_CONTEXT_CHARS_MAX,
   CLIENT_CONTEXT_NOTES_MAX,
   clientContextFor,
@@ -170,5 +171,25 @@ describe("client context for a matter", () => {
     // Even read straight from the table.
     const seen = await asUser(pg, priya, (tx) => tx.query("select 1 from public.activities where client_id = $1", [ridgeway]));
     expect(seen.rows).toHaveLength(0);
+  });
+});
+
+describe("client context in a chat's context", () => {
+  it("a chat on one of the client's matters sees the notes; an unfiled chat sees none", async () => {
+    const source = await chatWithAnswer(danaM, contractDispute, "Notice goes to the registered office.");
+    const note = "Notice goes to the registered office.";
+    expect(await addClientNoteFromChat(db, danaM, { clientId: bellhaven, title: "Notices", body: note, ...source })).toBe("ok");
+
+    const onMatter = idOf(await createConversation(db, danaM, { matterId: leaseRenewal }));
+    expect((await buildChatContext(db, danaM, onMatter, []))!.clientContext).toContain(`Notices\n${note}`);
+
+    const unfiled = idOf(await createConversation(db, danaM, { matterId: null }));
+    expect((await buildChatContext(db, danaM, unfiled, []))!.clientContext).toEqual([]);
+  });
+
+  it("another client's matter never sees them", async () => {
+    const onRidgeway = idOf(await createConversation(db, danaM, { matterId: ridgewayAcquisition }));
+    const ctx = await buildChatContext(db, danaM, onRidgeway, []);
+    expect(ctx!.clientContext.join("\n")).not.toContain("registered office");
   });
 });

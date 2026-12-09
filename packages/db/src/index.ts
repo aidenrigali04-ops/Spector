@@ -82,6 +82,7 @@ export {
   CLIENT_NOTE_BODY_MAX,
   CLIENT_NOTE_TITLE_MAX,
   clientContextFor,
+  clientContextIn,
   type ClientNoteFromChat,
 } from "./repo/client-notes";
 export {

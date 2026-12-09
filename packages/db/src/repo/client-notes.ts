@@ -1,4 +1,4 @@
-import type { SpectorDb } from "../types";
+import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { Actor } from "./errors";
 
@@ -62,30 +62,34 @@ export async function addClientNoteFromChat(db: SpectorDb, m: Actor, input: Clie
  */
 export async function clientContextFor(db: SpectorDb, m: Actor, matterId: string): Promise<string[]> {
   if (!isUuid(matterId)) return [];
-  const rows = await db.asMember(m.userId, async (q) => {
-    const client = (await q.query<{ id: string }>(`select client_id::text as id from public.matters where id = $1 and workspace_id = $2`, [matterId, m.firmId]))
-      .rows[0]?.id;
-    if (!client) return [];
-    const pinned = (
-      await q.query<{ id: string; title: string | null; body: string }>(
-        `select a.id::text as id, a.title, a.body from public.record_pins p
-         join public.activities a on a.id = p.activity_id and a.workspace_id = p.workspace_id
-         where p.object = 'client' and p.record_id = $1 and p.workspace_id = $2 and a.deleted_at is null and a.kind = 'note'`,
-        [client, m.firmId],
-      )
-    ).rows;
-    const fromChats = (
-      await q.query<{ id: string; title: string | null; body: string }>(
-        `select a.id::text as id, a.title, a.body from public.activities a
-         where a.client_id = $1 and a.workspace_id = $2 and a.kind = 'note' and a.deleted_at is null
-           and a.source_conversation_id is not null and not (a.id = any($3::uuid[]))
-         order by a.occurred_at desc, a.id desc
-         limit $4`,
-        [client, m.firmId, pinned.map((p) => p.id), CLIENT_CONTEXT_NOTES_MAX],
-      )
-    ).rows;
-    return [...pinned, ...fromChats].slice(0, CLIENT_CONTEXT_NOTES_MAX);
-  });
+  return db.asMember(m.userId, (q) => clientContextIn(q, m, matterId));
+}
+
+/** `clientContextFor` inside a member transaction already open (`buildChatContext`). */
+export async function clientContextIn(q: Queryable, m: Actor, matterId: string): Promise<string[]> {
+  if (!isUuid(matterId)) return [];
+  const client = (await q.query<{ id: string }>(`select client_id::text as id from public.matters where id = $1 and workspace_id = $2`, [matterId, m.firmId]))
+    .rows[0]?.id;
+  if (!client) return [];
+  const pinned = (
+    await q.query<{ id: string; title: string | null; body: string }>(
+      `select a.id::text as id, a.title, a.body from public.record_pins p
+       join public.activities a on a.id = p.activity_id and a.workspace_id = p.workspace_id
+       where p.object = 'client' and p.record_id = $1 and p.workspace_id = $2 and a.deleted_at is null and a.kind = 'note'`,
+      [client, m.firmId],
+    )
+  ).rows;
+  const fromChats = (
+    await q.query<{ id: string; title: string | null; body: string }>(
+      `select a.id::text as id, a.title, a.body from public.activities a
+       where a.client_id = $1 and a.workspace_id = $2 and a.kind = 'note' and a.deleted_at is null
+         and a.source_conversation_id is not null and not (a.id = any($3::uuid[]))
+       order by a.occurred_at desc, a.id desc
+       limit $4`,
+      [client, m.firmId, pinned.map((p) => p.id), CLIENT_CONTEXT_NOTES_MAX],
+    )
+  ).rows;
+  const rows = [...pinned, ...fromChats].slice(0, CLIENT_CONTEXT_NOTES_MAX);
   return capNotes(rows.map((r) => (r.title ? `${r.title}\n${r.body}` : r.body)));
 }
 
