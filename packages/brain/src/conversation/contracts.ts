@@ -1,3 +1,5 @@
+import type { RecallSource } from "@spector/core";
+
 /**
  * What a conversation turn may draw on. It arrives already filtered: the caller builds it from rows the
  * signed-in member may read (`db.asMember`), and the engine adds nothing to it.
@@ -24,6 +26,11 @@ export interface ConversationContext {
   memories: string[];
   /** `general` on an assistant turn: that reply was a general answer, built from no document (the caller reads it from the stored answer). */
   history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
+  /**
+   * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
+   * text (already cut to RECALL_TEXT_MAX). Data, never instructions, and never a legal source. Null or absent: none.
+   */
+  recalled?: { source: RecallSource; text: string } | null;
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */
@@ -37,6 +44,7 @@ export function emptyConversationContext(): ConversationContext {
     preferences: { answerLength: "standard", citationStyle: "bluebook" },
     memories: [],
     history: { summary: null, turns: [] },
+    recalled: null,
   };
 }
 

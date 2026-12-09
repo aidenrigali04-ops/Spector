@@ -37,7 +37,8 @@ export const FixtureReply = z.object({
   /** The next prompts suggested under the answer (`suggestNext`, before its guards). None when absent. */
   suggestions: z.array(z.string()).optional(),
 });
-export type FixtureReply = z.infer<typeof FixtureReply>;
+/** Its input form: a recorded reply may leave out what the schema defaults (a route's `recall`). */
+export type FixtureReply = z.input<typeof FixtureReply>;
 
 /** Lower case, runs of whitespace as one space, trimmed. */
 export function normalizeQuestion(q: string): string {

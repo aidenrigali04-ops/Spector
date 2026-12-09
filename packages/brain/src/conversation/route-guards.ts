@@ -111,3 +111,53 @@ const DOCUMENT_WORD = new RegExp(
 export function refersToDocument(text: string): boolean {
   return DOCUMENT_WORD.test(text);
 }
+
+/**
+ * Chat recall: whether the message refers to earlier work, and where (owner, 2026-12-09). Deterministic, so a
+ * router that misses "the landlord agreement from last chat" never loses it. Only phrases that point back at
+ * Spector's own work count: "before the deadline" or "above market" never do.
+ */
+const CHAT = String.raw`(?:chat|conversation|thread|session)s?`;
+/** "last chat", "my previous conversation": the most recent other chat. */
+const LAST_CHAT = new RegExp(String.raw`\b(?:last|previous|prior|most\s+recent)\s+${CHAT}\b`, "i");
+/** "the other chat", "another conversation", "that thread", "an earlier chat". */
+const OTHER_CHAT = new RegExp(String.raw`\b(?:other|another|earlier|older|that|a\s+different|separate)\s+${CHAT}\b`, "i");
+/** A day or date ("Tuesday", "yesterday", "last week", "Dec 8", "12/8") with a drafting verb: another chat. */
+const DAY = /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\byesterday\b|\blast\s+week\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2}\b|\b\d{1,2}\/\d{1,2}\b/i;
+const DRAFTED = /\b(?:we|you|i)\s+(?:just\s+)?(?:drafted|wrote|prepared|made|created|worked\s+on|put\s+together|did)\b/i;
+/** Earlier work in this chat. */
+const THIS_CHAT = [
+  // "from earlier", "from above", "from before"
+  /\b(?:from|in)\s+(?:earlier|above|before)\b/i,
+  // "you wrote", "we drafted", "you just gave"
+  /\b(?:you|we)\s+(?:just\s+)?(?:wrote|drafted|prepared|gave|suggested|proposed|produced|made|did|put\s+together)\b/i,
+  // "wrote earlier", "said above", "mentioned before"
+  /\b(?:wrote|drafted|prepared|gave|suggested|said|mentioned|proposed)\s+(?:earlier|above|before|previously)\b/i,
+  // "the previous draft", "your last answer", "the earlier version"
+  /\b(?:the|your|that)\s+(?:earlier|above|previous|prior|last)\s+(?:draft|version|answer|response|reply|clause|text|summary|letter|one)\b/i,
+  // "the clause above", "as above"
+  /\b(?:clause|draft|text|answer|version|letter|summary|section|paragraph|list|one|as)\s+above\b/i,
+  /\bin\s+this\s+(?:chat|conversation|thread)\b/i,
+];
+
+export function refersBack(text: string): { scope: "this_chat" | "other_chats"; last: boolean } | null {
+  if (LAST_CHAT.test(text)) return { scope: "other_chats", last: true };
+  if (OTHER_CHAT.test(text)) return { scope: "other_chats", last: false };
+  if (DAY.test(text) && DRAFTED.test(text)) return { scope: "other_chats", last: false };
+  if (THIS_CHAT.some((p) => p.test(text))) return { scope: "this_chat", last: false };
+  return null;
+}
+
+/** What a message refers back to, for a search, when the router didn't say: the message less its pointers back. */
+export function recallAbout(text: string): string {
+  const pointers = [
+    new RegExp(String.raw`\b(?:from|in|of)\s+(?:the\s+|my\s+|our\s+|an?\s+)?(?:last|previous|prior|most\s+recent|other|another|earlier|older|that|different|separate)\s+${CHAT}\b`, "gi"),
+    new RegExp(String.raw`\b(?:last|previous|prior|most\s+recent|other|another|earlier|older|that|separate)\s+${CHAT}\b`, "gi"),
+    /\b(?:from|in)\s+(?:earlier|above|before)\b/gi,
+    /\b(?:you|we|i)\s+(?:just\s+)?(?:wrote|drafted|prepared|gave|suggested|proposed|produced|made|created|did|worked\s+on|put\s+together)\b/gi,
+    /\b(?:earlier|above|before|previously)\b/gi,
+    /@/g,
+  ];
+  const about = pointers.reduce((s, p) => s.replace(p, " "), text).replace(/\s+/g, " ").trim();
+  return about === "" ? text.trim() : about;
+}
