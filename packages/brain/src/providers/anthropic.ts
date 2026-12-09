@@ -2,7 +2,7 @@ import Anthropic, { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
-import { estimateInputTokens, FALLBACK_HOPS, meteredCall, meteredFetch, type AttemptUsage } from "../spend/meter";
+import { estimateInputTokens, FALLBACK_HOPS, meteredCall, meteredFetch, StreamUsage, type AttemptUsage } from "../spend/meter";
 import type { SpendLedger } from "../spend/ledger";
 import type { DocumentFileStore } from "./files";
 import {
@@ -125,6 +125,8 @@ export class AnthropicModel implements StructuredModel, TextModel {
     const useFallbacks = FALLBACK_MODELS.has(binding.model);
 
     const maxTokens = req.maxTokens ?? 16000;
+    const inputTokens = estimateInputTokens(req);
+    const used = new StreamUsage(inputTokens, writesCache(req), maxTokens);
     let response;
     try {
       response = await meteredCall(
@@ -132,13 +134,14 @@ export class AnthropicModel implements StructuredModel, TextModel {
         {
           model: binding.model,
           estimate: {
-            inputTokens: estimateInputTokens(req),
+            inputTokens,
             outputTokens: maxTokens,
             cacheWrite: writesCache(req),
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
           sendTracked: this.#sendTracked,
+          usedSoFar: () => used.soFar(),
         },
         () => {
           const params = {
@@ -152,12 +155,12 @@ export class AnthropicModel implements StructuredModel, TextModel {
           };
           if (maxTokens <= NONSTREAMED_MAX_TOKENS && req.stream !== true) return this.#parse(params, { signal: req.signal });
           const stream = this.#stream(params, { signal: req.signal });
+          used.streaming = true;
           if (req.onText) stream.on("text", (delta) => req.onText?.(delta));
-          if (req.onRestart) {
-            stream.on("streamEvent", (event) => {
-              if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
-            });
-          }
+          stream.on("streamEvent", (event) => {
+            used.see(event);
+            if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
+          });
           return stream.finalMessage();
         },
         anthropicUsage,
@@ -192,6 +195,9 @@ export class AnthropicModel implements StructuredModel, TextModel {
     if (binding.provider !== "anthropic") throw new BrainError("Wrong provider for AnthropicModel", "config");
     const useFallbacks = FALLBACK_MODELS.has(binding.model);
     const maxTokens = req.maxTokens ?? 16000;
+    const inputTokens = estimateInputTokens({ system: req.system, user: req.user, schema: z.string() });
+    const used = new StreamUsage(inputTokens, writesCache(req), maxTokens);
+    used.streaming = true;
     let message;
     try {
       message = await meteredCall(
@@ -199,13 +205,14 @@ export class AnthropicModel implements StructuredModel, TextModel {
         {
           model: binding.model,
           estimate: {
-            inputTokens: estimateInputTokens({ system: req.system, user: req.user, schema: z.string() }),
+            inputTokens,
             outputTokens: maxTokens,
             cacheWrite: writesCache(req),
             fallbackAttempts: useFallbacks ? FALLBACK_HOPS : 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
           sendTracked: this.#sendTracked,
+          usedSoFar: () => used.soFar(),
         },
         () => {
           const stream = this.#stream(
@@ -222,6 +229,7 @@ export class AnthropicModel implements StructuredModel, TextModel {
           );
           stream.on("text", (delta) => req.onText?.(delta));
           stream.on("streamEvent", (event) => {
+            used.see(event);
             if (event.type === "content_block_start" && event.content_block.type === "fallback") req.onRestart?.();
           });
           return stream.finalMessage();
