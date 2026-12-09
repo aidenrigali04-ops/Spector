@@ -1662,5 +1662,104 @@
     },
     "answer": null,
     "text": "Dear Ms. Lee,\n\nPlease sign and return the engagement letter by Friday.\n\nBest regards"
+  },
+  {
+    "key": "based on this witness statement, generate 15 targeted cross-examination questions that test the witness's timeline, perception and possible bias. \"i left the office at about 6:00 pm. it was already dark and raining hard. i walked down main street toward the parking garage and saw a blue sedan run the red light at the corner of main and 3rd. it hit the cyclist, who was in the crosswalk. i was about 50 feet away. i called 911 right away and stayed until the police arrived.\"",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Here are 15 cross-examination questions that test the timeline, the view of the crash and the witness's reliability.\n\nTimeline:\n1. You left the office at about 6:00 pm, correct?\n2. You did not check a clock when you left?\n3. How long did it take you to reach the corner of Main and 3rd?\n4. You called 911 right away, so the call log will show the time of the crash?\n5. You stayed until the police arrived, about how long was that?\n\nWhat the witness could see:\n6. It was already dark when you left?\n7. It was raining hard?\n8. You were about 50 feet away?\n9. Were you carrying an umbrella that blocked part of your view?\n10. Which way were you facing when you first saw the sedan?\n11. You were walking toward the parking garage, not watching the light?\n12. You saw the light only after you heard the impact?\n\nBias and memory:\n13. Do you know the cyclist or anyone in their family?\n14. Have you spoken with either party's lawyers before today?\n15. Did you write down what you saw that night, or are you relying on memory?\n\nThe weakest points in the statement are the darkness, the rain and the 50 foot distance, so questions 6 to 12 carry the most weight."
+  },
+  {
+    "key": "summarize the following deposition transcript in five bullet points for the trial team, and flag any admissions. q: where were you on the night of march 3? a: i was at the warehouse until about 9. q: did anyone else have keys to the loading dock? a: only me and the night manager, mr. ortiz. q: did you check the dock door before you left? a: i think so. i usually do, but i can't say for certain that night. q: was the alarm set when you left? a: i don't remember setting it.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "The witness places himself at the warehouse until about 9 and admits he cannot confirm he secured the dock.\n\nSummary for the trial team:\nWhereabouts: he was at the warehouse until about 9 on March 3.\nKeys: only he and the night manager, Mr. Ortiz, had keys to the loading dock.\nDock door: he usually checks it but cannot say he did that night.\nAlarm: he does not remember setting it.\nAccess: the keys answer narrows who could have opened the dock to two people.\n\nAdmissions to flag:\nHe cannot say he checked the dock door that night.\nHe does not remember setting the alarm.\n\nThe next step is to depose Mr. Ortiz on the same questions so the two accounts can be compared."
+  },
+  {
+    "key": "compare version a and version b of this lease clause and explain which one favors the tenant and why. version a: the tenant shall maintain the premises in good repair and shall be responsible for all repairs, including structural repairs, regardless of cause. version b: the tenant shall maintain the interior of the premises in good repair, ordinary wear and tear excepted. the landlord shall be responsible for structural repairs and repairs to building systems, except those caused by the tenant's negligence.",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Version B favors the tenant, because it limits the tenant's duty to the interior and puts structural repairs and building systems on the landlord.\n\nHow they differ:\nScope: Version A makes the tenant responsible for all repairs, structural ones included; Version B covers only the interior.\nWear and tear: Version B excuses ordinary wear and tear; Version A does not.\nCause: Version A applies regardless of cause; Version B shifts structural repairs back to the tenant only when the tenant's negligence caused them.\n\nFor a tenant, Version A can mean paying for a new roof or foundation work in a building it only rents, so Version B is the safer text to sign."
+  },
+  {
+    "key": "review this redacted fact pattern and identify the employment claims [employee a] may have under california law. \"[employee a] worked as a warehouse lead for [company b] for six years. after [employee a] reported unpaid overtime to hr in january, [employee a]'s shifts were cut by half and [employee a] was terminated in march for alleged tardiness that had never been raised before.\"",
+    "route": {
+      "intent": "document_question",
+      "missing": null
+    },
+    "answer": null,
+    "text": "[Employee A] has a strong retaliation claim and a wage claim under California law, and the timing of the termination is the best evidence.\n\nLikely claims:\nRetaliation: California Labor Code section 98.6 and section 1102.5 protect an employee who complains about unpaid wages; the cut in shifts and the firing followed the January report within weeks.\nUnpaid overtime: the underlying overtime claim under the Labor Code and the wage orders, with waiting time penalties if final wages were short.\nWrongful termination in violation of public policy: a tort claim built on the same protected complaint.\nPAGA: civil penalties for the Labor Code violations, after notice to the Labor and Workforce Development Agency.\n\nThe employer's stated reason, tardiness that was never raised before, looks like pretext, which helps the retaliation claim. The decision for you is whether to file with the Labor Commissioner first or go straight to court."
+  },
+  {
+    "key": "act as a senior commercial attorney in new york. review the following indemnification clause from the perspective of the buyer and suggest revisions that protect the buyer. \"vendor shall indemnify buyer only for third-party claims arising from vendor's gross negligence or willful misconduct, and vendor's total liability under this agreement shall not exceed the fees paid in the three months preceding the claim.\"",
+    "route": {
+      "intent": "case_law_question",
+      "missing": "jurisdiction"
+    },
+    "answer": null,
+    "text": "As drafted, the clause protects the Vendor far more than the Buyer, and under New York law the Buyer should widen the trigger and lift the cap.\n\nProblems for the Buyer:\nTrigger: indemnity only for gross negligence or willful misconduct leaves out ordinary negligence and breach of contract.\nScope: only third party claims are covered, so the Buyer's own losses are not.\nCap: three months of fees may be far below the Buyer's real exposure.\n\nSuggested revisions:\nTrigger: cover claims arising from the Vendor's negligence, breach of this Agreement, or violation of law.\nScope: cover the Buyer's direct losses as well as third party claims.\nCap: raise it to twelve months of fees, and carve out indemnity, confidentiality breaches and willful misconduct from the cap.\n\nNew York courts enforce limitation of liability clauses between sophisticated parties but will not enforce them against gross negligence, so the carve outs match what a court would apply anyway."
+  },
+  {
+    "key": "act as opposing counsel in a breach of contract dispute. based on these facts, what are the three strongest arguments the defendant can make? facts: the buyer ordered 500 custom valves for delivery by june 1. the seller delivered 300 valves on june 10 and the rest on june 28. the buyer accepted both deliveries without objection, used the valves in production, and then refused to pay the final invoice, claiming the delays cost it a major customer.",
+    "route": {
+      "intent": "case_law_question",
+      "missing": "jurisdiction"
+    },
+    "answer": null,
+    "text": "This assumes general US contract law under the UCC; the rules on waiver and notice can differ by state.\n\nThe defendant's three strongest arguments:\nAcceptance without objection: the buyer accepted both late deliveries and used the valves, so under UCC section 2-607 it must pay the contract price for goods accepted.\nNo timely notice: a buyer who accepts goods must notify the seller of a breach within a reasonable time or lose its remedy; the facts show no objection to the delay.\nConsequential damages not foreseeable or not proven: the lost customer is a consequential loss, recoverable only if the seller had reason to know of it at contracting and the buyer could not have prevented it.\n\nThe acceptance argument is the strongest because it is undisputed on these facts. Which state's law governs is the choice that could change the notice argument."
+  },
+  {
+    "key": "draft a mutual non-disclosure agreement between two technology companies exploring a joint venture. include definitions, the obligations of each party, exclusions, the term, the return of materials, remedies, and survival of obligations after termination.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Here is a mutual non-disclosure agreement you can adapt.\n\nMUTUAL NON-DISCLOSURE AGREEMENT\n\n1. Definitions. Confidential Information means any non-public information a party discloses to the other in connection with the proposed joint venture.\n2. Obligations. Each party will use the other's Confidential Information only to evaluate the joint venture and will protect it with at least reasonable care.\n3. Exclusions. These obligations do not apply to information that is public, already known, independently developed, or lawfully received from a third party.\n4. Term. This Agreement lasts two years from the Effective Date.\n5. Return of materials. On request, each party will return or destroy the other's Confidential Information.\n6. Remedies. A breach may cause irreparable harm, and the disclosing party may seek an injunction in addition to any other remedy.\n7. Survival. The obligations in sections 2, 3 and 5 survive termination for three years."
+  },
+  {
+    "key": "redline this clause so it is fair to both parties: \"either party may terminate this agreement at any time for any reason, and the customer shall pay all fees for the remainder of the term upon termination.\"",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "The fair version lets either side end the agreement on notice and limits what the customer owes to fees already earned.\n\nRevised clause: Either party may terminate this Agreement for convenience on 30 days written notice. On termination, the Customer shall pay only the fees for services performed through the effective date of termination.\n\nThings I changed: added a notice period, and replaced the payment for the rest of the term with payment for work actually done."
+  },
+  {
+    "key": "explain a standard force majeure clause in plain language for a client who is not a lawyer.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "A force majeure clause excuses a party from performing when something big and outside its control, such as a flood, a war or a pandemic, makes performance impossible.\n\nIt usually lists the kinds of events covered, requires the affected party to give notice quickly, and suspends the duty to perform while the event lasts. If the event goes on too long, either side can often end the contract.\n\nIt does not excuse a party just because performance became more expensive."
+  },
+  {
+    "key": "write a short email to a client explaining that their hearing has been moved from may 4 to may 18 and what they need to do before then.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Subject: Your hearing has moved to May 18\n\nDear client,\n\nThe court has moved your hearing from May 4 to May 18. Nothing else about the hearing has changed.\n\nBefore May 18, please send me any new documents you want the court to see by May 11, and let me know if you cannot attend on the new date.\n\nBest regards"
+  },
+  {
+    "key": "draft a demand letter to a tenant who is two months behind on rent, giving them 14 days to pay before we file for eviction.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Here is a demand letter you can send.\n\nDear Tenant,\n\nOur records show that you have not paid rent for the past two months. The total now due is two months of rent.\n\nPlease pay the full amount within 14 days of the date of this letter. If we do not receive payment by then, we will file for eviction without further notice.\n\nIf you have already paid, please send proof of payment so we can update our records.\n\nSincerely,\nThe Landlord"
   }
 ]
