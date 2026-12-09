@@ -51,7 +51,9 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   const { name, role, firmName } = member;
   return (
     <MemberProvider member={{ name, role, firmName }}>
+      {/* Keyed by chat: nothing held in the thread (an attached document, a draft) carries into another chat. */}
       <ChatThread
+        key={id}
         chatId={id}
         title={chat.title}
         messages={chat.messages.map((m) =>
