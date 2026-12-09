@@ -428,6 +428,14 @@
     color: var(--ink);
   }
 
+  /* The app shell is a fixed frame: the page under it never scrolls, only the panes inside it do. */
+  html:has([data-app-frame]),
+  html:has([data-app-frame]) body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   /* One focus ring everywhere: blue, outside the control, and only for the keyboard. */
   :focus-visible {
     outline: 2px solid var(--cta);

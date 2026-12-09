@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
 import { CornerDownLeft, FileText, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -267,7 +268,7 @@ function PaletteBody({ close }: { close: () => void }) {
   const move = (to: number) => {
     const next = (to + results.length) % Math.max(1, results.length);
     setActive(next);
-    listRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ block: "nearest" });
+    scrollWithin(listRef.current?.querySelector<HTMLElement>(`[data-index="${next}"]`), { block: "nearest" });
   };
 
   return (
