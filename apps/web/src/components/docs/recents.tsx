@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { docsHomeHref, RECENT_GROUP_LABEL, type DocsHomeQuery } from "@spector/core/docs";
 import { clsx } from "clsx";
 import { ArrowDownUp, Check, ChevronDown, LayoutGrid, List, Plus, Sparkles, X } from "lucide-react";
@@ -124,7 +125,7 @@ export function Recents({
     requestAnimationFrame(() => {
       const link = list.current?.querySelector<HTMLElement>(`[data-doc-link="${id}"]`);
       link?.focus({ preventScroll: true });
-      link?.closest("[data-doc]")?.scrollIntoView({ block: "nearest" });
+      scrollWithin(link?.closest<HTMLElement>("[data-doc]"), { block: "nearest" });
     });
   };
 

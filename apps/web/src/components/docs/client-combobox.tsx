@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -130,7 +131,7 @@ export function ClientCombobox({
   const activeId = expanded && options[active] ? optionId(active) : undefined;
 
   useEffect(() => {
-    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+    if (activeId) scrollWithin(document.getElementById(activeId), { block: "nearest" });
   }, [activeId]);
 
   const choose = (i: number) => {

@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH, toggleSort, type SortDir, type SortSpec } from "@spector/core";
 import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
@@ -111,7 +112,7 @@ export function IndexTable<R extends { id: string }>({
     const row = body.current?.querySelectorAll<HTMLTableRowElement>("tr[data-row]")[i];
     if (!row) return;
     row.querySelector<HTMLElement>("[data-row-focus]")?.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
+    scrollWithin(row, { block: "nearest" });
   }, []);
 
   const toggle = useCallback(
