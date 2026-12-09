@@ -77,12 +77,15 @@ function Frame({ size = 20, className, title, children }: LogoProps & { children
   );
 }
 
-/** Spector's own mark: the firm's hexagon logo (public/brand/spector-logo.png), the same file the chat screens use. */
+/**
+ * Spector's own mark: the white hexagon logo on a blue hexagon of the same shape
+ * (public/brand/spector-logo-badge.png), the same art as the browser-tab and home-screen icons.
+ */
 export function SpectorMark({ size = 24, className, title }: LogoProps) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed.
     <img
-      src="/brand/spector-logo.png"
+      src="/brand/spector-logo-badge.png"
       width={size}
       height={size}
       alt={title ?? ""}
