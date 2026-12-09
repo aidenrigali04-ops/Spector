@@ -50,7 +50,7 @@ type LoggedResult = Pick<StructuredResult<unknown>, "usage" | "servedByFallback"
 /**
  * `inner`, with one work-log entry per call: timed, its outcome, tokens and the cost the spend ledger settled
  * (`watchSettlements`; 0 when no live call was made, as in fixture mode). An aborted call is `stopped`. The
- * sink is never awaited, and nothing about logging (building the entry, the sink) can reach the caller: the
+ * sink is never awaited (an entry held for a decision, `CallContext.heldFor`, waits for it), and nothing about logging (building the entry, the sink) can reach the caller: the
  * result or error is exactly `inner`'s.
  */
 export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
@@ -100,14 +100,27 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
       // Logged without a start time: the entry is lost, the call goes on.
     }
     const settled: SettledSpend[] = [];
+    // Held for a decision (`CallContext.heldFor`): logged once it is made, `discarded` when the answer went unused.
+    // `flush` waits for it, so the entry is written with the rest.
+    const logNow = (outcome: WorkOutcome, result: LoggedResult | undefined) => {
+      const first = firstText();
+      const held = req.context?.heldFor;
+      if (!held) return log(req, started, settled, outcome, result, first);
+      const p = held.then(
+        (used) => log(req, started, settled, used ? outcome : "discarded", result, first),
+        () => log(req, started, settled, outcome, result, first),
+      );
+      pending.add(p);
+      void p.finally(() => pending.delete(p));
+    };
     let result: R;
     try {
       result = await watchSettlements((s) => settled.push(s), call);
     } catch (err) {
-      log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error", undefined, firstText());
+      logNow(req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error", undefined);
       throw err;
     }
-    log(req, started, settled, "ok", result, firstText());
+    logNow("ok", result);
     return result;
   };
 

@@ -376,7 +376,7 @@ describe("converse: general answers (chat phase 1)", () => {
     expect(deltas.map((d) => d.text).join("")).toBe("Dear Ms. Lee,\n\nThank you for your help.");
     expect(generalAnswer(events)).toEqual({ kind: "general", text: "Dear Ms. Lee,\n\nThank you for your help.", general: true, citations: [], quotes: [] });
     expect(events.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
-    expect(requests[0]!.context).toEqual({ purpose: "chat_general" });
+    expect(requests[0]!.context).toMatchObject({ purpose: "chat_general" });
   });
 
   it("sends every case the text names to the checks: a mention each, the fabricated one Not found", async () => {

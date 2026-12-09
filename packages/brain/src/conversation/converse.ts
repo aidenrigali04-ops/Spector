@@ -73,6 +73,8 @@ const outOfScopeAnswer = (): Answer => ({
  */
 interface Spool<T, R> {
   drain(): AsyncGenerator<T, R | undefined>;
+  /** Settles once `start` has, whichever way (never rejects). */
+  readonly settled: Promise<void>;
 }
 
 function spool<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: AbortSignal): Spool<T, R> {
@@ -84,7 +86,7 @@ function spool<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: Abo
     wake = null;
   };
   signal.addEventListener("abort", signalWake, { once: true });
-  void start((item) => {
+  const settled = start((item) => {
     queue.push(item);
     signalWake();
   }).then(
@@ -98,6 +100,7 @@ function spool<T, R>(start: (push: (item: T) => void) => Promise<R>, signal: Abo
     },
   );
   return {
+    settled,
     async *drain() {
       for (;;) {
         if (signal.aborted) return undefined;
@@ -159,12 +162,14 @@ function startGeneral(
   mode: RunMode,
   model: ConversationModel,
   signal: AbortSignal,
+  how: { early?: { used: Promise<boolean> }; again?: boolean } = {},
 ): Spool<TextDelta, string> {
   const self = profileForMode(mode);
   return spool<TextDelta, string>(async (push) => {
     const generateText = model.generateText?.bind(model);
     if (!generateText) throw new BrainError("This conversation has no free-text model", "config");
-    let reset = false;
+    const request = generalRequest(text, ctx, mode);
+    let reset = how.again === true;
     let hold = holdIdentityLeaks(self);
     const show = (shown: string) => {
       if (!shown) return;
@@ -172,7 +177,11 @@ function startGeneral(
       reset = false;
     };
     const result = await generateText({
-      ...generalRequest(text, ctx, mode),
+      ...request,
+      // Started before the route is known: a smaller budget, and logged as discarded if the route doesn't use it.
+      ...(how.early
+        ? { maxTokens: Math.min(EARLY_GENERAL_MAX_TOKENS, request.maxTokens ?? EARLY_GENERAL_MAX_TOKENS), context: { ...request.context, heldFor: how.early.used } }
+        : {}),
       signal,
       onText: (delta) => {
         if (delta) show(hold.push(delta));
@@ -201,9 +210,17 @@ async function* generalTurn(
   check: CiteCheckDeps,
   signal: AbortSignal,
   deadline: AbortSignal,
+  again: (() => Spool<TextDelta, string>) | null = null,
 ): AsyncGenerator<ChatEvent> {
   const self = profileForMode(mode);
-  const written = yield* writing.drain();
+  let written: string | undefined;
+  try {
+    written = yield* writing.drain();
+  } catch (err) {
+    // The early answer ran out of its smaller budget: written again with the full one, from the start.
+    if (!again || !(err instanceof BrainError && err.code === "truncated")) throw err;
+    written = yield* again().drain();
+  }
   if (signal.aborted || written === undefined) return;
   const held = holdQuotes(scrubIdentityLeaks(written.trim(), self), quoteSources(text, ctx));
   const found = await findTextCitations(held.text, check.verify, signal);
@@ -233,6 +250,12 @@ async function* generalTurn(
  * (most likely a case-law question).
  */
 export const EARLY_GENERAL_MAX_CHARS = 400;
+
+/**
+ * The early answer's output budget: room for any general answer, far under the composer's, so an answer the route
+ * stops never risks much. One that needs more is written again in full once the route says general.
+ */
+export const EARLY_GENERAL_MAX_TOKENS = 8_000;
 const NAMES_A_CASE = /\bv\.?\s|\d+\s+[A-Z][A-Za-z.\d]*\s+\d+|§/;
 export function startsGeneralEarly(text: string, ctx: ConversationContext, mode: RunMode, model: ConversationModel): boolean {
   return (
@@ -342,6 +365,8 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
   const budget = new AbortController();
   const budgetTimer = setTimeout(() => budget.abort(), deps.checkBudgetMs ?? CHECK_BUDGET_MS);
   const deadline = budget.signal;
+  // A general answer started with the router (`startsGeneralEarly`), and what the route decides about it.
+  let early: { writing: Spool<TextDelta, string>; discard: () => void; keep: () => void } | null = null;
   try {
     if (slash === "cite-check") {
       yield { type: "start_check" };
@@ -383,17 +408,24 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
 
     // A plain Quick question's general answer starts with the router, not after it (`startsGeneralEarly`). It is
     // held unread until the route says general; any other route stops it reaching the reader, and out of scope
-    // stops it outright. Every way out of this turn stops it too (`stop`, in `finally`).
-    const early = startsGeneralEarly(text, ctx, mode, model) ? new AbortController() : null;
-    const writing = early ? startGeneral(text, ctx, mode, model, AbortSignal.any([signal, early.signal])) : null;
+    // stops it outright. Every way out of this turn stops it too (`stop`, in `finally`). Its log entry waits for
+    // the route: one the turn doesn't use is logged as discarded, before the turn ends (`finally`).
+    if (startsGeneralEarly(text, ctx, mode, model)) {
+      const stopEarly = new AbortController();
+      let decide!: (used: boolean) => void;
+      const used = new Promise<boolean>((r) => (decide = r));
+      const writing = startGeneral(text, ctx, mode, model, AbortSignal.any([signal, stopEarly.signal]), { early: { used } });
+      early = { writing, discard: () => (decide(false), stopEarly.abort()), keep: () => decide(true) };
+    }
     let route: Awaited<ReturnType<typeof routeMessage>>;
     try {
       route = await routeMessage(text, ctx, model);
     } catch (err) {
-      early?.abort();
+      early?.discard();
       throw err;
     }
-    if (route.intent === "out_of_scope") early?.abort();
+    if (route.intent === "general" && !route.missing) early?.keep();
+    else early?.discard();
     yield { type: "routed", intent: route.intent };
 
     if (route.missing) {
@@ -415,7 +447,8 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     }
 
     if (route.intent === "general") {
-      yield* generalTurn(text, ctx, mode, messageId, writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, signal, deadline);
+      const again = () => startGeneral(text, ctx, mode, model, signal, { again: true });
+      yield* generalTurn(text, ctx, mode, messageId, early?.writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, signal, deadline, early ? again : null);
       return;
     }
 
@@ -446,5 +479,8 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
   } finally {
     clearTimeout(budgetTimer);
     stop.abort();
+    // A reader who stops the turn stops the early answer, logged as stopped, not discarded.
+    early?.keep();
+    await early?.writing.settled;
   }
 }

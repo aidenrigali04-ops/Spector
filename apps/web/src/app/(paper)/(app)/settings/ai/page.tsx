@@ -33,6 +33,7 @@ const OUTCOMES: Record<string, { label: string; tone: BadgeTone }> = {
   provider: { label: "AI unavailable", tone: "danger" },
   spend_cap: { label: "Spend cap reached", tone: "warn" },
   stopped: { label: "Stopped", tone: "neutral" },
+  discarded: { label: "Discarded", tone: "neutral" },
   error: { label: "Failed", tone: "danger" },
 };
 const outcome = (o: string) => OUTCOMES[o] ?? { label: "Other", tone: "neutral" as BadgeTone };

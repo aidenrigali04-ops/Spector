@@ -4,7 +4,10 @@ import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { findIdentityLeaks } from "../identity";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredRequest, type StructuredResult, type TextRequest, type TextResult } from "../providers/types";
-import { converse, EARLY_GENERAL_MAX_CHARS, startsGeneralEarly, type ConversationModel, type TurnInput } from "./converse";
+import { BRAIN_PROFILES } from "../profiles";
+import { MemoryWorkLogSink } from "../worklog/entry";
+import { loggedModel } from "../worklog/logged";
+import { converse, EARLY_GENERAL_MAX_CHARS, EARLY_GENERAL_MAX_TOKENS, startsGeneralEarly, type ConversationModel, type TurnInput } from "./converse";
 import { fieldReader } from "./draft";
 import { context } from "./test-support";
 
@@ -163,5 +166,58 @@ describe("fieldReader", () => {
     expect(out).toBe('café "ok"');
     expect(r.done).toBe(true);
     expect(r.push('"more"')).toBe("");
+  });
+});
+
+describe("converse: the early general answer's spend is capped", () => {
+  it("asks for at most EARLY_GENERAL_MAX_TOKENS, and a general route that needs more is answered again in full", async () => {
+    const seen: number[] = [];
+    let first = true;
+    const base = gatedModel("general");
+    const model: ConversationModel = {
+      generate: base.model.generate,
+      async generateText(req) {
+        seen.push(req.maxTokens!);
+        if (first) {
+          first = false;
+          req.onText?.("Part of a long draft ");
+          throw new BrainError("cut", "truncated");
+        }
+        req.onText?.("The whole draft.");
+        return { text: "The whole draft.", usage, servedByFallback: false };
+      },
+    };
+    setTimeout(base.release, 5);
+    const events: ChatEvent[] = [];
+    for await (const e of converse(ask("Draft me a long letter about res judicata."), { model, check: fixtureCheckDeps() })) events.push(e);
+    expect(seen).toEqual([EARLY_GENERAL_MAX_TOKENS, BRAIN_PROFILES.lyxe.composerMaxTokens]);
+    expect(events.filter((e) => e.type === "text_delta")).toEqual([
+      { type: "text_delta", text: "Part of a long draft " },
+      { type: "text_delta", text: "The whole draft.", reset: true },
+    ]);
+    expect(events.find((e) => e.type === "answer")).toMatchObject({ answer: { text: "The whole draft." } });
+  });
+});
+
+describe("converse: a discarded early answer is logged as discarded, before the turn ends", () => {
+  for (const intent of ["case_law_question", "out_of_scope"] as const) {
+    it(`on a ${intent} route`, async () => {
+      const sink = new MemoryWorkLogSink();
+      const gated = gatedModel(intent);
+      const logged = loggedModel(gated.model, sink);
+      setTimeout(gated.release, 5);
+      for await (const e of converse(ask("What does res judicata mean?"), { model: logged, check: fixtureCheckDeps() })) void e;
+      // Queued before converse returned: a flush right after the turn writes it.
+      const general = sink.entries.filter((e) => e.purpose === "chat_general");
+      expect(general.map((e) => e.outcome)).toEqual(["discarded"]);
+    });
+  }
+
+  it("a used early answer is logged ok", async () => {
+    const sink = new MemoryWorkLogSink();
+    const gated = gatedModel("general");
+    setTimeout(gated.release, 5);
+    for await (const e of converse(ask("What does res judicata mean?"), { model: loggedModel(gated.model, sink), check: fixtureCheckDeps() })) void e;
+    expect(sink.entries.filter((e) => e.purpose === "chat_general").map((e) => e.outcome)).toEqual(["ok"]);
   });
 });
