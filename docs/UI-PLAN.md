@@ -15,7 +15,7 @@ The firm screens (clients, people, matters, pipelines, board, tasks, notes, time
 Carried over from the old interface:
 - **The input bar's form:** one rounded container with a soft shadow and a focus halo, the controls inside it on a bottom row, a round send button.
 - **The dropdown form:** generous rows with a check mark, a name, a short use line and, where it helps, small bars. No long explanations inside a menu.
-- **The first-screen greeting:** the hexagon mark beside a time-of-day greeting in the display serif. The serif is for greetings and hero headlines only.
+- **The first-screen greeting:** the Spector mark (the white hexagon on a blue hexagon) beside a time-of-day greeting in the display serif. The serif is for greetings and hero headlines only.
 - **Quiet chips** for suggestions and for choices that sit inside a bar.
 - **Depth used sparingly:** a soft shadow on floating things only (the bar, menus, popovers, sheets); everything else is flat with hairlines; hover states are quiet tints.
 
@@ -33,7 +33,7 @@ These stay as built until the owner changes them in chat. A test or the design p
 
 - **The composer's form:** one rounded container (26px radius) with a soft shadow and a focus halo, chips above the text, the controls inside on a bottom row, a round send button, and a solid muted send button when there is nothing to send.
 - **The mode menu's form:** opens downward and flips up only when there is no room below; two rows only, Quick and Thorough; a check on the left, the name, a two-or-three-word use ("Fast checks", "Deepest review") and Speed and Depth bars. No longer explanations, no footer note, no model names.
-- **The first screen:** the hexagon beside a time-of-day greeting in the display serif.
+- **The first screen:** the Spector mark beside a time-of-day greeting in the display serif.
 - **Quiet chips,** a soft shadow on floating things only, flat surfaces and hairlines elsewhere.
 - **One spacing scale and one set of text sizes,** as tokens.
 - **The status words, colours and icons,** "Not finished" for an unfinished run, and "Verified" with "Overruled-or-questioned check not run" for a partly verified citation.

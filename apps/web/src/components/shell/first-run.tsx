@@ -13,7 +13,7 @@ export function partOfDay(hour: number): string {
 const subscribe = () => () => {};
 
 /**
- * The first-run screen's heading: the hexagon mark beside a greeting by the person's local time, in the
+ * The first-run screen's heading: the Spector mark beside a greeting by the person's local time, in the
  * display serif, and the one line under it. The server can't know the person's clock, so the greeting
  * renders after hydration (useSyncExternalStore's server snapshot is empty); its line box is reserved
  * so nothing shifts when it appears.
