@@ -6,11 +6,17 @@ import {
   normalizeAnswer,
   OUT_OF_SCOPE_COPY,
   OUT_OF_SCOPE_SUGGESTIONS,
+  recallAmbiguousCopy,
+  recallNoneCopy,
+  SUGGESTION_MAX_CHARS,
   type Answer,
   type ChatAnswer,
   type ChatEvent,
   type FactProposal,
   type GeneralAnswer,
+  type RecallRequest,
+  type RecallResult,
+  type RecallSource,
   type RunMode,
   type SpectorModelId,
 } from "@spector/core";
@@ -26,6 +32,7 @@ import { generalRequest, holdQuotes, quoteSources } from "./general";
 import { enforceGrounding } from "./grounding";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
+import { refersBack } from "./route-guards";
 import { checkSuggestions, guardSuggestions, suggestNext, type SuggestSituation } from "./suggest";
 import { answerTreatmentQuestion, treatmentQuestion } from "./treatment-question";
 
@@ -37,7 +44,12 @@ export interface TurnInput {
   messageId: string;
   /** The member kept the chat's stored document, but its file is gone: it is asked for again, no model call. */
   documentGone?: boolean;
+  /** Chats the member picked with @ (chat recall), at most RECALL_PICK_MAX: used as given, with no search. */
+  recallPick?: string[];
 }
+
+/** The most chats a turn may pick with @. */
+export const RECALL_PICK_MAX = 3;
 
 /** What a conversation runs on: structured calls, and free text for general answers (`chatModelFromEnv`). */
 export type ConversationModel = StructuredModel & Partial<TextModel>;
@@ -53,6 +65,27 @@ export interface ConverseDeps {
   checkBudgetMs?: number;
   /** Milliseconds after an answer is complete that its next prompts may take (SUGGEST_TIMEOUT_MS by default). */
   suggestTimeoutMs?: number;
+  /**
+   * Finds earlier work the member referred to (chat recall), through their own access (`findRecall` in
+   * `@spector/db`). Without it no turn recalls anything.
+   */
+  recall?: (req: RecallRequest) => Promise<RecallResult>;
+}
+
+/** The longest "about" the no-match copy repeats; a longer one (the whole message) is said as "that". */
+const RECALL_ABOUT_WORDS = 8;
+
+/** A next prompt that picks one of two tied chats: it names the chat, and "the other chat" sends it to recall again. */
+function pickPrompt(s: RecallSource): string {
+  const room = SUGGESTION_MAX_CHARS - 'Use "" from the other chat'.length;
+  const title = s.title.length > room ? `${s.title.slice(0, room - 1).trimEnd()}…` : s.title;
+  return `Use "${title}" from the other chat`;
+}
+
+/** What the no-match copy says was looked for: the few words referred to, else "that". */
+function lookedFor(about: string): string {
+  const words = about.trim().split(/\s+/).filter(Boolean);
+  return words.length === 0 || words.length > RECALL_ABOUT_WORDS ? "that" : words.join(" ");
 }
 
 /**
@@ -356,9 +389,18 @@ export const EARLY_GENERAL_MAX_CHARS = 400;
  */
 export const EARLY_GENERAL_MAX_TOKENS = 8_000;
 const NAMES_A_CASE = /\bv\.?\s|\d+\s+[A-Z][A-Za-z.\d]*\s+\d+|§/;
-export function startsGeneralEarly(text: string, ctx: ConversationContext, mode: RunMode, model: ConversationModel): boolean {
+export function startsGeneralEarly(
+  text: string,
+  ctx: ConversationContext,
+  mode: RunMode,
+  model: ConversationModel,
+  recallPick: readonly string[] = [],
+): boolean {
   return (
     mode === "quick" &&
+    // Earlier work referred to is read first (chat recall): an answer started without it would never use it.
+    recallPick.length === 0 &&
+    refersBack(text) === null &&
     model.generateText !== undefined &&
     ctx.documents.length === 0 &&
     text.trim().length > 0 &&
@@ -442,6 +484,10 @@ async function newFacts(
  *   - a cite-check request → `start_check`;
  *   - out of scope (a safety refusal) → `answer` with the fixed copy (no composer call), `final`, `suggestions`
  *     with OUT_OF_SCOPE_SUGGESTIONS;
+ *   - earlier work referred to (chat recall: `route.recall`, or chats picked with @), with `deps.recall` → found:
+ *     `recalled`, then the answer as routed, reading it as `<recalled>`; two chats that match about equally:
+ *     `clarify` naming both, `final`, `suggestions` picking each; nothing: `clarify` saying what was looked for,
+ *     `final` (a miss in this chat, whose earlier answers are in the history, is answered from the history);
  *   - general → the free-text answer (`generalTurn`): `text_delta`s, `answer`, a `mention` per citation, `final`.
  *     A plain Quick question's general answer is started alongside the router (`startsGeneralEarly`) and shown
  *     only once the route says general;
@@ -460,7 +506,9 @@ async function newFacts(
  * reader stops reading (the generator is returned), the checks stop and nothing more is yielded.
  */
 export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGenerator<ChatEvent> {
-  const { text, slash, mode, ctx, messageId } = input;
+  const { text, slash, mode, messageId } = input;
+  let ctx = input.ctx;
+  const picked = (input.recallPick ?? []).slice(0, RECALL_PICK_MAX);
   const stop = new AbortController();
   const signal = deps.signal ? AbortSignal.any([deps.signal, stop.signal]) : stop.signal;
   // The router, the composer and the fact finder are sent the turn's signal: a reader who leaves stops paying.
@@ -519,7 +567,7 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
     // held unread until the route says general; any other route stops it reaching the reader, and out of scope
     // stops it outright. Every way out of this turn stops it too (`stop`, in `finally`). Its log entry waits for
     // the route: one the turn doesn't use is logged as discarded, before the turn ends (`finally`).
-    if (startsGeneralEarly(text, ctx, mode, model)) {
+    if (startsGeneralEarly(text, ctx, mode, model, picked)) {
       const stopEarly = new AbortController();
       let decide!: (used: boolean) => void;
       const used = new Promise<boolean>((r) => (decide = r));
@@ -533,8 +581,12 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       early?.discard();
       throw err;
     }
-    if (route.intent === "general" && !route.missing) early?.keep();
+    // Earlier work to read (chat recall): the early answer, written without it, is never used.
+    const recalling = deps.recall !== undefined && (route.recall != null || picked.length > 0);
+    const keepEarly = route.intent === "general" && !route.missing && !recalling;
+    if (keepEarly) early?.keep();
     else early?.discard();
+    const earlyWriting = keepEarly ? early?.writing : undefined;
     yield { type: "routed", intent: route.intent };
 
     if (route.missing) {
@@ -556,9 +608,40 @@ export async function* converse(input: TurnInput, deps: ConverseDeps): AsyncGene
       return;
     }
 
+    // Chat recall: the earlier work found is read as `<recalled>` and named before the answer; two chats that match
+    // about equally are asked about, and a miss says what was looked for (never "Which document?"). A miss in this
+    // chat, whose earlier answers are in the history already, is answered from the history.
+    if (recalling && deps.recall) {
+      const req: RecallRequest = {
+        scope: picked.length > 0 ? "other_chats" : (route.recall?.scope ?? "other_chats"),
+        about: picked.length > 0 ? "" : (route.recall?.about ?? ""),
+        last: picked.length > 0 ? false : (route.recall?.last ?? false),
+        picked,
+      };
+      const result = await deps.recall(req);
+      if (signal.aborted) return;
+      if (result.kind === "found") {
+        ctx = { ...ctx, recalled: { source: result.source, text: result.text } };
+        yield { type: "recalled", source: result.source };
+      } else if (result.kind === "ambiguous") {
+        const [a, b] = result.options;
+        yield { type: "clarify", question: recallAmbiguousCopy(a, b) };
+        yield { type: "final", messageId };
+        yield { type: "suggestions", suggestions: [pickPrompt(a), pickPrompt(b)] };
+        return;
+      } else {
+        const fromHistory = req.scope === "this_chat" && picked.length === 0 && (ctx.history.summary !== null || ctx.history.turns.some((t) => t.role === "assistant"));
+        if (!fromHistory) {
+          yield { type: "clarify", question: recallNoneCopy(picked.length > 0 ? "that chat" : lookedFor(req.about)) };
+          yield { type: "final", messageId };
+          return;
+        }
+      }
+    }
+
     if (route.intent === "general") {
       const again = () => startGeneral(text, ctx, mode, model, signal, { again: true });
-      yield* generalTurn(text, ctx, mode, messageId, early?.writing ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, suggestTimeout, early ? again : null);
+      yield* generalTurn(text, ctx, mode, messageId, earlyWriting ?? startGeneral(text, ctx, mode, model, signal), deps.check, model, signal, deadline, suggestTimeout, earlyWriting ? again : null);
       return;
     }
 

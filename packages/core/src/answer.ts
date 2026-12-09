@@ -177,9 +177,33 @@ export function recalledExcerpt(text: string): string {
   return `${text.slice(0, head)}${line(text.length - head - RECALL_TAIL_CHARS)}${text.slice(-RECALL_TAIL_CHARS)}`;
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A recalled answer's date as "Dec 8" (its ISO time's date); the ISO date itself when it can't be read. */
+export function recallDate(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(at);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? `${month} ${Number(m[3])}` : at.slice(0, 10);
+}
+
+/** Two earlier chats match about equally: the member picks one. */
+export function recallAmbiguousCopy(a: RecallSource, b: RecallSource): string {
+  return `Which one: ${a.title} (${recallDate(a.at)}) or ${b.title} (${recallDate(b.at)})?`;
+}
+
+/** Nothing earlier matched what the member referred to. */
+export function recallNoneCopy(about: string): string {
+  return `I couldn't find ${about} in your earlier chats. Pick the chat with @ and I'll use it.`;
+}
+
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
   | { type: "routed"; intent: Intent }
+  /**
+   * Before the answer: it uses earlier work the member referred to (chat recall), shown as "Using: {title} · {date}".
+   * Only a chat the member can open is ever named.
+   */
+  | { type: "recalled"; source: RecallSource }
   | { type: "clarify"; question: string }
   | { type: "start_check" }
   /**
