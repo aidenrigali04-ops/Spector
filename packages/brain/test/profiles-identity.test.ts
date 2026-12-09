@@ -1,7 +1,7 @@
 import { DEFAULT_RUN_MODE, RunMode, SPECTOR_MODEL_IDS } from "@spector/core";
 import { describe, expect, it } from "vitest";
 import { findIdentityLeaks, holdIdentityLeaks, identityLayer, scrubIdentityLeaks } from "../src/identity";
-import { BRAIN_PROFILES, FIXED_ROLES, profileForMode, resolveProfile } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, listedPriceForModel, profileForMode, PROVIDER_MODELS, resolveProfile } from "../src/profiles";
 import { publicErrorMessage, BrainError } from "../src/providers/types";
 
 const PROVIDER_TERMS = /claude|anthropic|gemini|google|openai|gpt|opus|sonnet|haiku/i;
@@ -34,10 +34,16 @@ describe("Brain profiles", () => {
 });
 
 describe("profileForMode", () => {
-  it("runs quick on the profile the app has always run by default", () => {
-    // The app default was "auto"; the cite check resolves it with no complexity signal.
-    expect(profileForMode("quick")).toBe(resolveProfile("auto").id);
-    expect(profileForMode(DEFAULT_RUN_MODE)).toBe("fyse");
+  it("runs quick on the quick-depth profile: its answers on the mid model, not the top one (owner, 2026-12-08)", () => {
+    expect(profileForMode("quick")).toBe("lyxe");
+    expect(profileForMode(DEFAULT_RUN_MODE)).toBe("lyxe");
+    expect(BRAIN_PROFILES[profileForMode("quick")].depth).toBe("quick");
+    expect(BRAIN_PROFILES[profileForMode("quick")].composer).toEqual({ provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "low" });
+    // Priced and logged as the mid tier (the work log's `tier`, the spend ledger's key).
+    expect(listedPriceForModel(BRAIN_PROFILES[profileForMode("quick")].composer.model)?.ledgerKey).toBe("mid");
+    // The router stays on the small model; the auditor and tie-breaker are fixed roles, unchanged.
+    expect(FIXED_ROLES.router.model).toBe(PROVIDER_MODELS.haiku);
+    expect(FIXED_ROLES.tiebreaker.model).toBe(PROVIDER_MODELS.opus);
   });
 
   it("runs thorough on the profile that reviews every disputed claim", () => {

@@ -25,6 +25,7 @@ import {
   type TurnInput,
   userText,
   type VerifyClient,
+  profileForMode,
 } from "@spector/brain";
 import {
   citationStatusWord,
@@ -133,7 +134,7 @@ function checkDeps(verify: VerifyClient, fetcher: FixtureFetch): CiteCheckDeps {
     sources: { fetch: fetcher.fetch as typeof fetch, cache: new MemoryCache(), courtListenerToken: "fixture" },
     verify,
     model: new ConversationCheckModel(),
-    spectorModel: "fyse",
+    spectorModel: profileForMode("quick"),
     mode: "quick",
     maxCitations: 150,
     today: FIXTURE_TODAY,

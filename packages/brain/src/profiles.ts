@@ -245,12 +245,15 @@ export function resolveProfile(model: SpectorModelId, complexity: Complexity = "
 }
 
 /**
- * The profile each run mode runs. Quick is what the app ran by default before modes existed: "auto" with no
- * complexity signal, which is Fyse. Thorough is the profile that runs the tie-breaker on every disputed claim
- * (`tiebreakEveryDisputedClaim`), the second opinion on every citation: Anton 3. No binding changes here.
+ * The profile each run mode runs. Quick is the quick-depth profile, Lyxe: its answers (the composer and the general
+ * answer) are written on the mid model at low effort (owner, 2026-12-08). Until then Quick was wired to "auto" with
+ * no complexity signal, which resolves to Fyse, so Quick's answers ran on the top model, against PLAN.md §3.3's
+ * table. Thorough is the profile that runs the tie-breaker on every disputed claim (`tiebreakEveryDisputedClaim`),
+ * the second opinion on every citation: Anton 3. The router, the auditor and the tie-breaker are fixed roles
+ * (FIXED_ROLES), the same on every profile.
  */
 const MODE_PROFILES: Readonly<Record<RunMode, BrainProfile["id"]>> = {
-  quick: resolveProfile("auto").id,
+  quick: "lyxe",
   thorough: "anton-3",
 };
 
