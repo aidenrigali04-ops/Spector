@@ -72,6 +72,8 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
   const reply = turn.reply;
   switch (e.type) {
     case "routed":
+    // The "Using:" chip for recalled work comes with the composer's @ picker (chat recall, PR 2).
+    case "recalled":
       return turn;
     case "text_delta": {
       // A general answer as it is written: shown at once, labelled, replaced by the whole text on `answer`.

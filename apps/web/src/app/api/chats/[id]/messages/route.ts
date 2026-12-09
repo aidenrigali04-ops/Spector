@@ -37,7 +37,8 @@ export const maxDuration = 300;
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument? }` (or a form upload with a `file`),
+ * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument?, recall? }` (or a form upload with a
+ * `file`); `recall` is up to three chats picked with @, by id (anything else is a 400),
  * answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before

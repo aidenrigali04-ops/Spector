@@ -114,6 +114,22 @@ async function windowIds(q: Queryable, conversationId: string, text: string): Pr
 }
 
 /**
+ * Records the chats an answer drew recalled material from (`messages.recalled_from`), for audit. Does nothing to a
+ * message the member can't write, or to one that isn't an answer.
+ */
+export async function saveRecalledFrom(db: SpectorDb, m: Actor, messageId: string, conversationIds: readonly string[]): Promise<void> {
+  const ids = conversationIds.filter(isUuid);
+  if (!isUuid(messageId) || ids.length === 0) return;
+  await db.asMember(m.userId, (q) =>
+    q.query(
+      `update public.messages set recalled_from = $2::uuid[]
+       where id = $1 and workspace_id = $3 and role = 'assistant' and content->>'kind' = 'answer'`,
+      [messageId, ids, m.firmId],
+    ),
+  );
+}
+
+/**
  * Finds the earlier work a turn refers to (`req`), for the member, from the chat `conversationId`. `text` is the
  * member's message, read for a matter or client it names. A chat the member can't open is never found.
  */
