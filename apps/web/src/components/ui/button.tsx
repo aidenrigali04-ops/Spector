@@ -20,7 +20,7 @@ const VARIANT = {
     "border border-line-strong bg-card text-ink shadow-button hover:bg-surface active:bg-surface-strong",
   ghost: "text-ink-2 hover:bg-surface active:bg-surface-strong",
   danger:
-    "border border-line-strong bg-card text-danger shadow-button hover:bg-danger-soft active:bg-[#fbe0e5]",
+    "border border-line-strong bg-card text-danger shadow-button hover:bg-danger-soft active:bg-danger-soft active:brightness-95",
   destructive: "bg-danger text-white shadow-button hover:bg-[#ad1832] active:bg-[#99142c]",
   link: "h-auto! px-0! text-cta-ink underline-offset-[3px] hover:underline",
 } as const;
