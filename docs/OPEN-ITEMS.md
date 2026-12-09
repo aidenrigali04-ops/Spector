@@ -574,3 +574,10 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - A structured answer that has fully arrived but has no checkable sources shows "Spector is answering…" until its final event.
   - The per-citation pending badges, the history list icon and `run-panel.tsx:189` still use the old small spinner, so two spinner styles can show at once.
   - zod still adds about 25 kB gz to every page through `@spector/core`, and Home and chat show a blank area while they load (no `loading.tsx`).
+
+- **Smooth submit and faster answers (ui/chat-smooth-fast, 2026-12-08), minor notes:**
+  - A stopped call that has streamed is charged for what it used, estimated with an assumed ceiling of 400 output tokens a second. Nobody has checked that against billing.
+  - A stopped call that hasn't streamed yet still books its worst case, fallback hops included. Only the stopped early answer is charged for actual use.
+  - When the early answer reaches its 8,000-token cap on a general route, the reader sees the cut text until the full rewrite replaces it.
+  - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
+  - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
