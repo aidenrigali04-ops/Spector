@@ -121,8 +121,8 @@ export function PreviewPanel() {
           "fixed inset-0 z-[var(--z-drawer)] flex flex-col bg-paper animate-rise",
           // Tablets: a sheet of paper sliding over the page.
           "md:inset-y-[var(--gutter)] md:right-[var(--gutter)] md:left-auto md:w-[min(560px,92vw)] md:rounded-lg md:shadow-modal md:animate-sheet",
-          // Desktops: a second paper panel on the desk, beside the work.
-          "xl:relative xl:inset-auto xl:z-auto xl:my-[var(--gutter)] xl:mr-[var(--gutter)] xl:w-[var(--preview-w)] xl:max-w-[60vw] xl:min-w-[380px] xl:shrink-0 xl:border xl:border-line xl:shadow-xs xl:animate-none",
+          // Desktops: full height beside the work, a hairline between (full bleed, no gutter).
+          "xl:relative xl:inset-auto xl:z-auto xl:w-[var(--preview-w)] xl:max-w-[60vw] xl:min-w-[380px] xl:shrink-0 xl:rounded-none xl:border-l xl:border-line xl:shadow-none xl:animate-none",
         )}
       >
         <div

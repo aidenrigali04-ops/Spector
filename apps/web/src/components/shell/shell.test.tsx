@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckRecord } from "@/lib/check-record";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro, partOfDay } from "./first-run";
@@ -77,6 +78,7 @@ beforeEach(() => {
   pathname = "/";
   localStorage.clear();
   sessionStorage.clear();
+  forgetPersistentStateForTests();
 });
 
 let root: Root | undefined;
@@ -510,5 +512,51 @@ describe("a check's address", () => {
     };
     // The page prop never carries the owner.
     expect(JSON.stringify(el.props.children.props.initial)).not.toContain("ownerId");
+  });
+});
+
+describe("AppFrame panel toggle remembers the choice", () => {
+  it("stores open and closed, and a page with a panel opens it again when it was left open", () => {
+    mount();
+    click(button("Show preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("open");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    mount();
+    expect(document.querySelector("aside")).not.toBeNull();
+    click(button("Hide preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("closed");
+    expect(document.querySelector("aside")).toBeNull();
+  });
+
+  it("left closed, the panel doesn't open on its own, but a click on a citation still opens it", () => {
+    localStorage.setItem("spector:preview-open", "closed");
+    mount();
+    act(() => preview.show("sources"));
+    expect(document.querySelector("aside")).toBeNull();
+    expect(button("Show preview")!.getAttribute("aria-expanded")).toBe("false");
+    click(button("Open source")!);
+    expect(document.querySelector("aside")).not.toBeNull();
+  });
+
+  it("closing with the panel's own close button counts as the choice too", () => {
+    localStorage.setItem("spector:preview-open", "open");
+    mount();
+    click(button("Close preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("closed");
+  });
+
+  it("a page without a panel shows no toggle", () => {
+    function NoPanel() {
+      const state = usePreviewState();
+      return (
+        <AppFrame preview={state} title="Plain">
+          <p>Page</p>
+        </AppFrame>
+      );
+    }
+    mount(<NoPanel />);
+    expect(button("Show preview")).toBeUndefined();
+    expect(button("Hide preview")).toBeUndefined();
   });
 });

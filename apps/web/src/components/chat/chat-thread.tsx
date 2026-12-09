@@ -6,6 +6,7 @@ import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
 import { AppFrame } from "@/components/shell/app-frame";
+import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
 import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
@@ -65,6 +66,11 @@ export interface ChatThreadProps {
   /** The last summarized message's time (ISO). The summarized messages are the oldest, so the notice sits at the top. */
   summaryThrough?: string | null;
   nav: NavFeatures;
+  /**
+   * The chat's menu (pin, rename, matter, share, archive, delete) and whose it is. Left out (a chat starting on
+   * Home): the plain title. `owned` false: shared with the member, so read-only, with no composer.
+   */
+  menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
 }
 
 /** Every citation the thread's answers checked, for the Sources tab. */
@@ -95,6 +101,7 @@ export function ChatThread({
   summary = null,
   summaryThrough = null,
   nav,
+  menu,
 }: ChatThreadProps) {
   const initial = useMemo(() => turnsFromMessages(messages), [messages]);
   // A chat started from Home is made once, when its first question is sent (and again by Try again after a failure).
@@ -208,6 +215,7 @@ export function ChatThread({
         nav={nav}
         title={title ?? last?.question ?? NEW_CHAT_TITLE}
         titleIn="bar"
+        hideTitle={Boolean(menu && chatId)}
         recentKey={`${chatId ?? "new"}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
         // A panel only once there is something to show in it: a document, or a checked citation.
         previewContent={
@@ -225,10 +233,25 @@ export function ChatThread({
             : undefined
         }
       >
+        {menu && chatId ? (
+          <ChatBar
+            chat={{
+              id: chatId,
+              title: title ?? last?.question ?? NEW_CHAT_TITLE,
+              matter,
+              ...menu,
+            }}
+          />
+        ) : null}
         <ChatColumn
           empty={chat.turns.length === 0}
           prompt={CHAT_PROMPT}
           composer={
+            menu && !menu.owned ? (
+              <p className="py-3 text-center text-sm text-muted">
+                Shared with you by {menu.sharedBy ?? "a colleague"}. Read only.
+              </p>
+            ) : (
             <Composer
               onStart={startCheck}
               starting={chat.busy}
@@ -253,6 +276,7 @@ export function ChatThread({
                 remember: true,
               }}
             />
+            )
           }
           notice={notice}
         >

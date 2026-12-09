@@ -26,7 +26,8 @@ export default function ChatPage({ params }: PageProps<"/chats/[id]">) {
 
 /**
  * Request-time: chat must be on, then a member (a visitor gets the sign-in prompt), then the chat as this member may read it. An unknown id,
- * another member's chat and a chat on a matter behind a wall all read the same: not found.
+ * another member's unshared chat and a chat on a matter behind a wall all read the same: not found. A chat
+ * shared with the member opens read-only.
  */
 async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -43,10 +44,10 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   if (!chat) notFound();
   // The matter's context and the chat's stored document (by name only: its file reference never leaves the
   // server) don't depend on each other, so they load together.
-  const [context, stored] = await Promise.all([
-    chat.matterId ? buildChatContext(db, member, id, []) : null,
-    chatDocument(db, member, id),
-  ]);
+  // A chat shared with the member is read-only: no matter context or stored document is read for it.
+  const [context, stored] = chat.owned
+    ? await Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
+    : [null, null];
   const { name, role, firmName } = member;
   return (
     <MemberProvider member={{ name, role, firmName }}>
@@ -66,6 +67,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         summary={chat.summary}
         summaryThrough={chat.summaryThrough}
         nav={navFeatures(env)}
+        menu={{ owned: chat.owned, sharedBy: chat.sharedBy, pinned: chat.pinned, archived: chat.archived }}
       />
     </MemberProvider>
   );

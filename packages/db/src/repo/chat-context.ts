@@ -57,7 +57,7 @@ export async function buildChatContext(
     const conv = (
       await q.query<{ matterId: string | null; summary: string | null; timezone: string | null }>(
         `select matter_id::text as "matterId", summary, (select w.timezone from public.workspaces w where w.id = $2) as timezone
-         from public.conversations where id = $1 and workspace_id = $2`,
+         from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)`,
         [conversationId, m.firmId],
       )
     ).rows[0];
