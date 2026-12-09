@@ -131,6 +131,52 @@ export const FACT_KIND_LABELS: Record<FactKind, string> = {
 export const FactProposal = z.object({ kind: FactKind, label: z.string(), value: z.string(), quote: z.string() });
 export type FactProposal = z.infer<typeof FactProposal>;
 
+/**
+ * Earlier work a member referred to ("the landlord agreement from last chat", "the clause you wrote earlier", or a
+ * chat picked with @): where it came from, shown as "Using: {title} · {date}". `at` is the recalled answer's time.
+ */
+export const RecallSource = z.object({
+  conversationId: z.string(),
+  messageId: z.string(),
+  title: z.string(),
+  matterName: z.string().nullable(),
+  at: z.string(),
+});
+export type RecallSource = z.infer<typeof RecallSource>;
+
+/**
+ * What to look for. `scope`: this chat's older answers, or the member's other chats. `about`: the thing referred
+ * to, in a few words. `last`: "last chat", "previous chat". `picked`: chats picked with @, used as given.
+ */
+export interface RecallRequest {
+  scope: "this_chat" | "other_chats";
+  about: string;
+  last: boolean;
+  picked: string[];
+}
+
+/** What a recall found: one answer's text, two that match about equally (the member picks), or nothing. */
+export type RecallResult =
+  | { kind: "found"; source: RecallSource; text: string }
+  | { kind: "ambiguous"; options: [RecallSource, RecallSource] }
+  | { kind: "none" };
+
+/** The most of a recalled answer a turn reads. */
+export const RECALL_TEXT_MAX = 12_000;
+/** How much of a longer one's end is kept. */
+const RECALL_TAIL_CHARS = 3_000;
+
+/**
+ * A recalled answer as a turn reads it: whole up to RECALL_TEXT_MAX characters, else its start and its end with
+ * one line saying how much is not shown, so a long draft is never cut silently mid-clause.
+ */
+export function recalledExcerpt(text: string): string {
+  if (text.length <= RECALL_TEXT_MAX) return text;
+  const line = (n: number) => `\n[${n.toLocaleString("en-US")} characters of this earlier answer are not shown here.]\n`;
+  const head = RECALL_TEXT_MAX - RECALL_TAIL_CHARS - line(text.length).length;
+  return `${text.slice(0, head)}${line(text.length - head - RECALL_TAIL_CHARS)}${text.slice(-RECALL_TAIL_CHARS)}`;
+}
+
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
   | { type: "routed"; intent: Intent }
