@@ -112,3 +112,42 @@ describe("the detectors", () => {
     expect(asksForWork("How long do I have to sue for fraud?")).toBe(false);
   });
 });
+
+describe("a follow-up on an earlier answer in the same chat (owner, 2026-12-08)", () => {
+  const draftChat = () => {
+    const ctx = context();
+    ctx.history.turns.push(
+      { role: "user", text: "Draft a mutual NDA for two software companies." },
+      { role: "assistant", text: "MUTUAL NONDISCLOSURE AGREEMENT\n1. Definitions ...", general: true },
+    );
+    return ctx;
+  };
+
+  it("a next-prompt chip about \"the contract\" works on the draft in the chat: never \"Which document?\"", async () => {
+    const chip = "Add a late fee or interest term from the contract";
+    for (const decision of [ASKED_FOR_DOCUMENT, { intent: "document_question", missing: "document" } as RouteDecision]) {
+      const { model } = recordingModel(() => decision);
+      expect(await routeMessage(chip, draftChat(), model)).toEqual(GENERAL);
+    }
+  });
+
+  it("a chat with only a summary of earlier turns counts too", () => {
+    const ctx = context();
+    ctx.history.summary = "The member had Spector draft a lease.";
+    expect(guardRoute({ intent: "document_question", missing: "document" }, "Shorten the rent clause", ctx)).toEqual(GENERAL);
+  });
+
+  it("a brand-new chat with nothing pasted or attached still asks which document", () => {
+    expect(guardRoute({ intent: "document_question", missing: null }, "Summarize the contract", context())).toEqual({
+      intent: "document_question",
+      missing: "document",
+    });
+  });
+});
+
+it("a case-law question later in a chat stays on the sourced case-law path", () => {
+  const ctx = context();
+  ctx.history.turns.push({ role: "assistant", text: "Earlier answer.", general: true });
+  const caseLaw: RouteDecision = { intent: "case_law_question", missing: null };
+  expect(guardRoute(caseLaw, "Is a non-compete enforceable in California?", ctx)).toEqual(caseLaw);
+});
