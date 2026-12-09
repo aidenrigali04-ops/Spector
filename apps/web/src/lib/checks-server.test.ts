@@ -159,12 +159,12 @@ describe("parseCheckRequest", () => {
     });
   });
 
-  it("runs quick, on the profile the app has always defaulted to, when no mode is given", async () => {
+  it("runs quick, on the quick-depth profile, when no mode is given", async () => {
     const r = await parseCheckRequest(json({ text: "See 347 U.S. 483." }), {
       env: ON,
       extractText: noExtract,
     });
-    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
+    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "lyxe" });
   });
 
   it("accepts the old spectorModel for one release: anton-3 is thorough, everything else quick", async () => {
@@ -188,7 +188,7 @@ describe("parseCheckRequest", () => {
       env: ON,
       extractText: noExtract,
     });
-    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "fyse" });
+    expect(r).toMatchObject({ ok: true, mode: "quick", spectorModel: "lyxe" });
   });
 
   it("rejects an unknown mode or Spector model", async () => {
@@ -269,7 +269,7 @@ describe("parseCheckRequest", () => {
       text: "See 347 U.S. 483.",
       documentName: "Opening Brief.pdf",
       mode: "quick",
-      spectorModel: "fyse",
+      spectorModel: "lyxe",
     });
   });
 
