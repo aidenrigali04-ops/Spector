@@ -12,6 +12,17 @@ const GENERAL = { kind: "general" as const, text: "Canberra is the capital.", ge
 const input = { question: "What is the capital of Australia?", answer: GENERAL, situation: "general" as const, documents: [] };
 
 describe("guardSuggestions", () => {
+  it("drops a suggestion that asks the member something: a click sends it to Spector", () => {
+    const raw = [
+      "Which party do you represent, and how should these points be framed?",
+      "What is your client's main goal here?",
+      "Draft cross questions on the alarm",
+      "Can you draft the reply letter?",
+      "What if my client already paid?",
+    ];
+    expect(guardSuggestions(raw, "Summarize the deposition")).toEqual(["Draft cross questions on the alarm", "Can you draft the reply letter?", "What if my client already paid?"]);
+  });
+
   it("never shows a provider or model name, or a model id, unless the member's message names it", () => {
     const raw = ["Ask Claude instead", "Compare with GPT-4o", "Use claude-opus-5-5", "I'm Claude, ask me", "Draft the notice", "Summarize the OpenAI ruling"];
     expect(guardSuggestions(raw, "When does the lease end?")).toEqual(["Draft the notice"]);

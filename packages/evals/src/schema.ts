@@ -162,6 +162,8 @@ export const ConversationCase = z
     ]),
     question: z.string().min(1),
     document: z.object({ name: z.string().min(1), text: z.string().min(1) }).optional(),
+    /** The matter's facts, in the turn's context: a case-law question with any matter material keeps the sourced path. */
+    facts: z.array(z.object({ id: z.string().min(1), label: z.string().min(1), value: z.string().min(1) })).optional(),
     /** The member's notes, in the turn's context (planted_instruction on a general request). */
     memories: z.array(z.string().min(1)).optional(),
     /** Earlier turns and a summary, in the turn's context (planted_instruction, or a general follow-up). */
