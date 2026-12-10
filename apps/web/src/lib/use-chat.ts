@@ -224,11 +224,12 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
 
   const send = useCallback(async (ask: ChatAsk) => start(ask), [start]);
 
-  /** The question a turn asked: from memory, or (from before a reload, its document gone) its text alone. */
+  /** The question a turn asked: from memory, or (from before a reload) its text, with its document kept by the server. */
   const askOf = useCallback(
     (turnId: string): ChatAsk | null => {
       const turn = turns.find((t) => t.id === turnId);
-      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document: null, matterId: null } : null);
+      const document = turn?.document ? { name: turn.document, kept: true as const } : null;
+      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null } : null);
     },
     [turns],
   );

@@ -807,6 +807,32 @@ describe("ChatThread, the \"Using:\" chip (chat recall)", () => {
     expect(posted).toHaveLength(0);
   });
 
+  it("Swap after a reload keeps the question's document: the server attaches the stored one", async () => {
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/messages")) {
+          posted.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
+          return new Response(new ReadableStream());
+        }
+        if (url.startsWith("/api/chats?")) return Response.json({ chats: url.includes("archived=1") ? [] : [listed(TRUST, "Grantor trust question")] });
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    const [q, a] = stored();
+    const withDoc = { ...q!, content: { ...(q!.content as Record<string, unknown>), document: { name: "lease.pdf", sha256: "x" } } } as StoredMessage;
+    mount([withDoc, a!], { menu: { owned: true, sharedBy: null, pinned: false, archived: false } });
+    await act(async () => swap()!.click());
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(posted).toEqual([{ text: QUESTION, mode: "quick", keepDocument: true, retry: true, recall: [TRUST] }]);
+  });
+
   it("a shared, read-only chat shows the chip with no Swap", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
     mount(stored(), { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } });
