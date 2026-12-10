@@ -5,6 +5,7 @@ import { ANSWERING_COPY, ChatAnswerCard } from "@/components/results/chat-answer
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
+import { shortDate, SwapPicker } from "@/components/composer/chat-picker";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
@@ -20,7 +21,7 @@ import {
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
-import { Button } from "@/components/ui";
+import { Button, FOCUS_RING } from "@/components/ui";
 import { scrollWithin } from "@/lib/scroll-within";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
@@ -31,8 +32,9 @@ import {
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
 import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
-import { emptyRunView, type CitationView, type RunView } from "@spector/core";
+import { emptyRunView, type CitationView, type RecallSource, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
@@ -303,6 +305,8 @@ export function ChatThread({
               onRetry={() => chat.retry(turn.id)}
               // Next prompts under the latest answer only, and never while a turn is on its way.
               onPick={turn === last && !chat.busy && menu?.owned !== false ? (text) => setPrompt((p) => ({ text, key: (p?.key ?? 0) + 1 })) : undefined}
+              // Swap, like the next prompts: the latest answer only, never while a turn is on its way or on a shared chat.
+              onSwap={turn === last && !chat.busy && menu?.owned !== false ? (picked) => chat.swap(turn.id, picked) : undefined}
               onCheck={startCheck}
               onOpenQuote={document ? openQuote : undefined}
               matterId={matter?.id ?? null}
@@ -355,6 +359,7 @@ function ChatTurn({
   document,
   onRetry,
   onPick,
+  onSwap,
   onCheck,
   matterId,
   chatId,
@@ -377,6 +382,8 @@ function ChatTurn({
   onRetry: () => void;
   /** Sends a next prompt as the next message; left out on every turn but the latest, and while one is on its way. */
   onPick?: (text: string) => void;
+  /** Asks the question again using another chat; left out where Swap isn't offered. */
+  onSwap?: (chatId: string) => void;
   onCheck: (input: CheckInput) => Promise<boolean>;
 }) {
   const { reply } = turn;
@@ -386,6 +393,7 @@ function ChatTurn({
         question
         text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
       />
+      {turn.recalled ? <RecalledChip source={turn.recalled} chatId={chatId} onSwap={onSwap} /> : null}
       {reply.kind === "answer" ? (
         <AddToClient source={source} conversationId={chatId} messageId={reply.messageId || null} client={client}>
           <ChatAnswerCard
@@ -445,6 +453,63 @@ function ChatTurn({
             <RotateCcw aria-hidden />
             Try again
           </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Above an answer that uses earlier work: "Using: Landlord agreement · Dec 8", linking to that chat, with Swap
+ * (the member's own chat only), which opens the picker to use another chat instead.
+ */
+function RecalledChip({ source, chatId, onSwap }: { source: RecallSource; chatId: string | null; onSwap?: (chatId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const swapButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true });
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    swapButton.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div data-testid="recalled" className="flex flex-col items-start gap-2">
+      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+        <Link
+          href={`/chats/${encodeURIComponent(source.conversationId)}`}
+          className={`rounded-sm underline-offset-2 hover:text-ink hover:underline ${FOCUS_RING}`}
+        >
+          Using: {source.title} · {shortDate(source.at)}
+        </Link>
+        {onSwap ? (
+          <button
+            ref={swapButton}
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => setOpen((o) => !o)}
+            className={`cursor-pointer rounded-sm underline-offset-2 hover:text-ink hover:underline ${FOCUS_RING}`}
+          >
+            Swap
+          </button>
+        ) : null}
+      </p>
+      {open && onSwap ? (
+        <div id={id} className="w-full">
+          <SwapPicker
+            id={`${id}-picker`}
+            inputRef={input}
+            currentChatId={chatId}
+            exclude={[source.conversationId]}
+            onClose={close}
+            onPick={(c) => {
+              setOpen(false);
+              onSwap(c.id);
+            }}
+          />
         </div>
       ) : null}
     </div>

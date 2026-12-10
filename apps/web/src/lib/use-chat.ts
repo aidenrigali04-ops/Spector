@@ -109,6 +109,8 @@ export interface UseChat {
   send: (ask: ChatAsk) => Promise<boolean>;
   /** Asks a failed turn's question again, in its place. */
   retry: (turnId: string) => void;
+  /** Asks a turn's question again in its place, using the chat picked with Swap (`recall: [chatId]`). */
+  swap: (turnId: string, chatId: string) => void;
   /** Stops the answer being written (the composer's stop button). What arrived stays, marked as stopped. */
   stop: () => void;
 }
@@ -222,19 +224,35 @@ export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk):
 
   const send = useCallback(async (ask: ChatAsk) => start(ask), [start]);
 
+  /** The question a turn asked: from memory, or (from before a reload, its document gone) its text alone. */
+  const askOf = useCallback(
+    (turnId: string): ChatAsk | null => {
+      const turn = turns.find((t) => t.id === turnId);
+      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document: null, matterId: null } : null);
+    },
+    [turns],
+  );
+
   const retry = useCallback(
     (turnId: string) => {
-      // A turn from before a reload has no document left in memory: its question is asked again alone.
-      const turn = turns.find((t) => t.id === turnId);
-      const ask = asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document: null, matterId: null } : null);
+      const ask = askOf(turnId);
       if (ask) start(ask, turnId);
     },
-    [start, turns],
+    [start, askOf],
+  );
+
+  // Sent as a retry, so the server keeps the question once and the new answer replaces the old one in place.
+  const swap = useCallback(
+    (turnId: string, chatId: string) => {
+      const ask = askOf(turnId);
+      if (ask) start({ ...ask, recall: [chatId] }, turnId);
+    },
+    [start, askOf],
   );
 
   const stop = useCallback(() => {
     live.current?.abort();
   }, []);
 
-  return { turns, busy, send, retry, stop };
+  return { turns, busy, send, retry, swap, stop };
 }

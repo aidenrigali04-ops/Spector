@@ -707,3 +707,117 @@ describe("ChatThread started from Home", () => {
     expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(2);
   });
 });
+
+describe("ChatThread, the \"Using:\" chip (chat recall)", () => {
+  const LANDLORD = "11111111-1111-4111-8111-111111111111";
+  const TRUST = "22222222-2222-4222-8222-222222222222";
+  const SOURCE = { conversationId: LANDLORD, messageId: "m-old", title: "Landlord agreement", matterName: null, at: "2026-12-08T12:00:00.000Z" };
+  const QUESTION = "Use the landlord draft from last chat";
+  const stored = (over: Record<string, unknown> = {}): StoredMessage[] => [
+    { id: "u1", role: "user", content: { text: QUESTION, slash: null, mode: "quick", document: null } },
+    { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, recalled: SOURCE, ...over } },
+  ];
+  const chip = () => document.querySelector<HTMLElement>("[data-testid=recalled]");
+  const swap = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Swap");
+  const listed = (id: string, title: string) => ({ id, title, updatedAt: "2026-12-07T12:00:00.000Z", pinned: false, archived: false, owned: true, sharedBy: null, matter: null });
+
+  it("shows the chip from the recalled event, above the answer, linking to that chat", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }))),
+    );
+    handOff("c3", { ask: { text: QUESTION, mode: "quick", document: null, matterId: null } });
+    mount([], { chatId: "c3" });
+    await flush();
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "recalled", source: SOURCE });
+    await flush();
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(chip()!.querySelector("a")!.getAttribute("href")).toBe(`/chats/${LANDLORD}`);
+    line({ type: "answer", messageId: "a9", answer: ANSWER });
+    line({ type: "final", messageId: "a9" });
+    feed.close();
+    await flush();
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    // Above the answer.
+    expect(chip()!.compareDocumentPosition(turn.querySelector("[data-testid=bottom-line]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the chip after a reload, from the stored answer", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount(stored());
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(swap()).toBeDefined();
+  });
+
+  it("Swap opens the picker; a pick resends the same question with retry and the picked chat, and the question shows once", async () => {
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/messages")) {
+          posted.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
+          return new Response(new ReadableStream());
+        }
+        if (url.startsWith("/api/chats?")) return Response.json({ chats: url.includes("archived=1") ? [] : [listed(LANDLORD, "Landlord agreement"), listed(TRUST, "Grantor trust question")] });
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    mount(stored(), { menu: { owned: true, sharedBy: null, pinned: false, archived: false } });
+    await act(async () => swap()!.click());
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    expect(document.activeElement).toBe(input);
+    // The chat in use isn't offered again.
+    const options = [...document.querySelectorAll<HTMLElement>('[aria-label="Pick a chat"] [role=option]')];
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining("Grantor trust question")]);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(posted).toEqual([{ text: QUESTION, mode: "quick", retry: true, recall: [TRUST] }]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns).toHaveLength(1);
+    expect(document.body.textContent!.split(QUESTION)).toHaveLength(2);
+    // The old answer and its chip are replaced while the new one is on its way.
+    expect(chip()).toBeNull();
+    expect(document.querySelector('input[aria-label="Find a chat"]')).toBeNull();
+  });
+
+  it("Escape closes Swap's picker and sends nothing", async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/messages")) posted.push(url);
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    mount(stored());
+    await act(async () => swap()!.click());
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('input[aria-label="Find a chat"]')).toBeNull();
+    expect(document.activeElement).toBe(swap());
+    expect(posted).toHaveLength(0);
+  });
+
+  it("a shared, read-only chat shows the chip with no Swap", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
+    mount(stored(), { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } });
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(swap()).toBeUndefined();
+  });
+
+  it("a stored recalled source that doesn't read is dropped, and the answer still shows", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount(stored({ recalled: { title: 3 } }));
+    expect(chip()).toBeNull();
+    expect(document.querySelector("[data-testid=bottom-line]")!.textContent).toBe(ANSWER.bottomLine);
+  });
+});
