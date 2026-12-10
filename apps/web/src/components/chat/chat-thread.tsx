@@ -285,6 +285,7 @@ export function ChatThread({
                 prompt,
                 answering: chat.busy,
                 onStopAnswer: chat.stop,
+                recall: { chatId },
               }}
             />
             )

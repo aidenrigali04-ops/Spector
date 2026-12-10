@@ -109,6 +109,8 @@ export interface ChatAsk {
   mode: RunMode;
   document: ChatDocument | null;
   matterId: string | null;
+  /** Chats picked with @ (chat recall), by id, at most three; left out when none. */
+  recall?: string[];
 }
 
 const chipText = (name: string, detail: string, removeLabel: string): ChipText => ({
