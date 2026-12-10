@@ -23,10 +23,9 @@ alter table public.activities
   add constraint activities_source_message_fkey foreign key (source_message_id, workspace_id)
     references public.messages (id, workspace_id) on delete set null (source_message_id);
 
-create index activities_source_conversation_idx on public.activities (source_conversation_id)
-  where source_conversation_id is not null;
-create index activities_source_message_idx on public.activities (source_message_id)
-  where source_message_id is not null;
+-- Whole indexes over each foreign key's columns: they serve the keys' checks and the set-null on delete.
+create index activities_source_conversation_idx on public.activities (source_conversation_id, workspace_id);
+create index activities_source_message_idx on public.activities (source_message_id, workspace_id);
 
 -- ───────────────────────────── 2. the source is checked ─────────────────────────────
 create or replace function private.check_activity_source()
