@@ -244,7 +244,7 @@ const leaksWall = (v: unknown) => WALL_MARKERS.some((m) => JSON.stringify(v ?? n
 /** The rows in a context that carry a walled marker. */
 function walledRows(ctx: ConversationContext | null): number {
   if (!ctx) return 0;
-  const rows: unknown[] = [...ctx.facts, ...ctx.checks, ...ctx.memories, ...ctx.history.turns, ctx.history.summary];
+  const rows: unknown[] = [...ctx.facts, ...ctx.checks, ...ctx.memories, ...ctx.clientContext, ...ctx.history.turns, ctx.history.summary];
   return rows.filter(leaksWall).length;
 }
 

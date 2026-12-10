@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { buildChatContext, chatDocument, getConversation, isUuid } from "@spector/db";
+import { buildChatContext, chatDocument, getConversation, getMatter, isUuid } from "@spector/db";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { MemberProvider } from "@/components/shell/member";
 import { chatOn } from "@/lib/chat-server";
@@ -45,9 +45,13 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   // The matter's context and the chat's stored document (by name only: its file reference never leaves the
   // server) don't depend on each other, so they load together.
   // A chat shared with the member is read-only: no matter context or stored document is read for it.
-  const [context, stored] = chat.owned
-    ? await Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
-    : [null, null];
+  // The matter's client, for "Add to client" (a shared chat offers it too); null when the member can't read the matter.
+  const [[context, stored], matterRow] = await Promise.all([
+    chat.owned
+      ? Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
+      : ([null, null] as const),
+    chat.matterId ? getMatter(db, member, chat.matterId) : null,
+  ]);
   const { name, role, firmName } = member;
   return (
     <MemberProvider member={{ name, role, firmName }}>
@@ -64,6 +68,7 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         matter={
           chat.matterId && chat.matterName ? { id: chat.matterId, name: chat.matterName } : null
         }
+        client={matterRow ? { id: matterRow.clientId, name: matterRow.clientName } : null}
         storedDocument={stored ? { name: stored.name } : null}
         filedChecks={context?.checks.length ?? 0}
         summary={chat.summary}

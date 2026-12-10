@@ -76,6 +76,16 @@ export {
   type StoredChatDocument,
 } from "./repo/conversation-documents";
 export {
+  addClientNoteFromChat,
+  CLIENT_CONTEXT_CHARS_MAX,
+  CLIENT_CONTEXT_NOTES_MAX,
+  CLIENT_NOTE_BODY_MAX,
+  CLIENT_NOTE_TITLE_MAX,
+  clientContextFor,
+  clientContextIn,
+  type ClientNoteFromChat,
+} from "./repo/client-notes";
+export {
   assistantText,
   buildChatContext,
   CONTEXT_CHECKS_MAX,

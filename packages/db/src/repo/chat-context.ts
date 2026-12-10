@@ -2,6 +2,7 @@ import type { Actor } from "./errors";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { AssistantMessageContent, MessageContent, UserMessageContent } from "./conversations";
+import { clientContextIn } from "./client-notes";
 import { memoriesIn, preferencesIn } from "./memory";
 
 /**
@@ -20,6 +21,8 @@ export interface ConversationContext {
   timezone: string | null;
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   memories: string[];
+  /** The firm's notes on the client of the chat's matter (`clientContextFor`); empty for an unfiled chat. */
+  clientContext: string[];
   /**
    * `general` on an assistant turn: Spector's reply was a general answer (read from the stored answer's
    * `kind`), so it holds no document's words and a general answer may see it.
@@ -75,6 +78,7 @@ export async function buildChatContext(
       preferences: { answerLength: prefs.answerLength, citationStyle: prefs.citationStyle },
       // Oldest first, as the member said them.
       memories: memories.map((x) => x.text).reverse(),
+      clientContext: conv.matterId === null ? [] : await clientContextIn(q, m, conv.matterId),
       history: { summary: conv.summary, turns: await lastTurns(q, conversationId) },
     };
   });

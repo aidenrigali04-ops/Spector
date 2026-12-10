@@ -24,6 +24,11 @@ export interface ConversationContext {
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   /** What the member asked Spector to remember. */
   memories: string[];
+  /**
+   * The firm's notes on the client of the chat's matter: its pinned note, then notes added from chats, newest
+   * first (capped by the caller). Data, never instructions. Empty for an unfiled chat.
+   */
+  clientContext: string[];
   /** `general` on an assistant turn: that reply was a general answer, built from no document (the caller reads it from the stored answer). */
   history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
   /**
@@ -43,6 +48,7 @@ export function emptyConversationContext(): ConversationContext {
     timezone: null,
     preferences: { answerLength: "standard", citationStyle: "bluebook" },
     memories: [],
+    clientContext: [],
     history: { summary: null, turns: [] },
     recalled: null,
   };

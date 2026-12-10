@@ -50,7 +50,18 @@ interface Written {
 export type CallOutcome = "connected" | "left_voicemail" | "no_answer" | "busy" | "wrong_number";
 
 export type TimelineItem =
-  | (Happened & Written & { kind: "note"; pinned: boolean })
+  | (Happened &
+      Written & {
+        kind: "note";
+        pinned: boolean;
+        /** A note's own title; notes logged on a record have none, notes added from a chat may. */
+        title: string | null;
+        /**
+         * The chat a note was added from. `conversationId` and `title` are null when the reader can't open that
+         * chat (it isn't theirs or shared with them): the timeline says only that it came from a chat.
+         */
+        fromChat: { conversationId: string | null; title: string | null } | null;
+      })
   | (Happened &
       Written & {
         kind: "call";
@@ -149,7 +160,29 @@ export function decodeCursor(value: string): Cursor | null {
   }
 }
 
-function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMap<string, string>): TimelineItem {
+/** Where a note added from a chat came from, by note id. */
+type ChatSources = ReadonlyMap<string, { conversationId: string | null; title: string | null }>;
+
+/** The chat each note in the rows was added from, read as the viewer: a chat they can't open stays unnamed. */
+async function chatSources(q: Queryable, rows: Row[]): Promise<ChatSources> {
+  const ids = rows.flatMap((r) => (r.kind === "note" ? [r.id] : []));
+  if (!ids.length) return new Map();
+  const data = await allRows<{ id: string; conversation_id: string | null; title: string | null }>(
+    q,
+    `select a.id::text as id, c.id::text as conversation_id, c.title
+     from public.activities a left join public.conversations c on c.id = a.source_conversation_id
+     where a.id = any($1::uuid[]) and a.source_conversation_id is not null`,
+    [ids],
+  );
+  return new Map(
+    data.map((r) => [r.id, r.conversation_id ? { conversationId: r.conversation_id, title: r.title ?? UNTITLED_CHAT } : { conversationId: null, title: null }]),
+  );
+}
+
+/** What an untitled chat is called, as the chat list calls it. */
+const UNTITLED_CHAT = "New chat";
+
+function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMap<string, string>, chats: ChatSources = new Map()): TimelineItem {
   const data = (row.data ?? {}) as Record<string, unknown>;
   const base = {
     id: row.id,
@@ -170,7 +203,7 @@ function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMa
   });
   switch (row.kind) {
     case "note":
-      return { ...base, ...written(), kind: "note", pinned: row.pinned };
+      return { ...base, ...written(), kind: "note", pinned: row.pinned, title: row.title, fromChat: chats.get(row.id) ?? null };
     case "call":
       return {
         ...base,
@@ -247,12 +280,12 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
         size: TIMELINE_PAGE + 1,
       });
       const page = rows.slice(0, TIMELINE_PAGE);
-      return { rows, page, people: await personNames(q, page) };
+      return { rows, page, people: await personNames(q, page), chats: await chatSources(q, page) };
     }),
   ]);
   const last = read.page.at(-1);
   return {
-    items: read.page.map((row) => toItem(row, names, read.people)),
+    items: read.page.map((row) => toItem(row, names, read.people, read.chats)),
     next: read.rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null,
   };
 }
@@ -269,10 +302,10 @@ export async function getPinned(target: RecordRef): Promise<TimelineItem | null>
     memberNames(),
     asViewer(async (q) => {
       const row = (await timelineRows(q, target, { pinnedOnly: true, size: 1 }))[0];
-      return row ? { row, people: await personNames(q, [row]) } : null;
+      return row ? { row, people: await personNames(q, [row]), chats: await chatSources(q, [row]) } : null;
     }),
   ]);
-  return read ? toItem(read.row, names, read.people) : null;
+  return read ? toItem(read.row, names, read.people, read.chats) : null;
 }
 
 const TABLE = { client: "clients", person: "people", matter: "matters" } as const;

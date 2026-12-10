@@ -8,6 +8,7 @@ import { Composer } from "@/components/composer/composer";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { AddToClient } from "./add-to-client";
 import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
 import { NextPrompts } from "./next-prompts";
@@ -59,6 +60,8 @@ export interface ChatThreadProps {
   messages: StoredMessage[];
   /** The chat's matter, fixed. */
   matter: { id: string; name: string } | null;
+  /** The matter's client, when the member can read it: where "Add to client" adds a note by default. */
+  client?: { id: string; name: string } | null;
   /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
   storedDocument?: { name: string } | null;
   /** Filed checks on the matter this member may read. */
@@ -98,6 +101,7 @@ export function ChatThread({
   title,
   messages,
   matter,
+  client = null,
   storedDocument = null,
   filedChecks,
   summary = null,
@@ -303,6 +307,7 @@ export function ChatThread({
               matterId={matter?.id ?? null}
               chatId={chatId}
               source={chatSource}
+              client={client}
             />
           ))}
         </ChatColumn>
@@ -353,12 +358,15 @@ function ChatTurn({
   matterId,
   chatId,
   source,
+  client,
 }: {
   anchor?: Ref<HTMLDivElement>;
   /** The chat, for feedback on its answers (null until a chat started from Home is made). */
   chatId: string | null;
   /** The chat, as a selection in its answer is added to the matter's context. */
   source: SelectionSource;
+  /** The matter's client, the default for "Add to client". */
+  client: { id: string; name: string } | null;
   /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
@@ -378,7 +386,7 @@ function ChatTurn({
         text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
       />
       {reply.kind === "answer" ? (
-        <SelectionPopover source={source}>
+        <AddToClient source={source} conversationId={chatId} messageId={reply.messageId || null} client={client}>
           <ChatAnswerCard
             answer={reply.answer}
             sources={reply.sources}
@@ -388,7 +396,7 @@ function ChatTurn({
             interrupted={reply.interrupted === true}
             onOpenQuote={onOpenQuote}
           />
-        </SelectionPopover>
+        </AddToClient>
       ) : reply.kind === "clarify" ? (
         <p className="max-w-prose text-base">{reply.question}</p>
       ) : reply.kind === "start_check" ? (
