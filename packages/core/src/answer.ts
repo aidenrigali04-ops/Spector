@@ -131,9 +131,79 @@ export const FACT_KIND_LABELS: Record<FactKind, string> = {
 export const FactProposal = z.object({ kind: FactKind, label: z.string(), value: z.string(), quote: z.string() });
 export type FactProposal = z.infer<typeof FactProposal>;
 
+/**
+ * Earlier work a member referred to ("the landlord agreement from last chat", "the clause you wrote earlier", or a
+ * chat picked with @): where it came from, shown as "Using: {title} · {date}". `at` is the recalled answer's time.
+ */
+export const RecallSource = z.object({
+  conversationId: z.string(),
+  messageId: z.string(),
+  title: z.string(),
+  matterName: z.string().nullable(),
+  at: z.string(),
+});
+export type RecallSource = z.infer<typeof RecallSource>;
+
+/**
+ * What to look for. `scope`: this chat's older answers, or the member's other chats. `about`: the thing referred
+ * to, in a few words. `last`: "last chat", "previous chat". `picked`: chats picked with @, used as given.
+ */
+export interface RecallRequest {
+  scope: "this_chat" | "other_chats";
+  about: string;
+  last: boolean;
+  picked: string[];
+}
+
+/** What a recall found: one answer's text, two that match about equally (the member picks), or nothing. */
+export type RecallResult =
+  | { kind: "found"; source: RecallSource; text: string }
+  | { kind: "ambiguous"; options: [RecallSource, RecallSource] }
+  | { kind: "none" };
+
+/** The most of a recalled answer a turn reads. */
+export const RECALL_TEXT_MAX = 12_000;
+/** How much of a longer one's end is kept. */
+const RECALL_TAIL_CHARS = 3_000;
+
+/**
+ * A recalled answer as a turn reads it: whole up to RECALL_TEXT_MAX characters, else its start and its end with
+ * one line saying how much is not shown, so a long draft is never cut silently mid-clause.
+ */
+export function recalledExcerpt(text: string): string {
+  if (text.length <= RECALL_TEXT_MAX) return text;
+  const line = (n: number) => `\n[${n.toLocaleString("en-US")} characters of this earlier answer are not shown here.]\n`;
+  const head = RECALL_TEXT_MAX - RECALL_TAIL_CHARS - line(text.length).length;
+  return `${text.slice(0, head)}${line(text.length - head - RECALL_TAIL_CHARS)}${text.slice(-RECALL_TAIL_CHARS)}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A recalled answer's date as "Dec 8" (its ISO time's date); the ISO date itself when it can't be read. */
+export function recallDate(at: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(at);
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined;
+  return m && month ? `${month} ${Number(m[3])}` : at.slice(0, 10);
+}
+
+/** Two earlier chats match about equally: the member picks one. */
+export function recallAmbiguousCopy(a: RecallSource, b: RecallSource): string {
+  return `Which one: ${a.title} (${recallDate(a.at)}) or ${b.title} (${recallDate(b.at)})?`;
+}
+
+/** Nothing earlier matched what the member referred to. */
+export function recallNoneCopy(about: string): string {
+  return `I couldn't find ${about} in your earlier chats. Pick the chat with @ and I'll use it.`;
+}
+
 /** One line of the NDJSON stream a conversation turn sends to the browser. */
 export type ChatEvent =
   | { type: "routed"; intent: Intent }
+  /**
+   * Before the answer: it uses earlier work the member referred to (chat recall), shown as "Using: {title} · {date}".
+   * Only a chat the member can open is ever named.
+   */
+  | { type: "recalled"; source: RecallSource }
   | { type: "clarify"; question: string }
   | { type: "start_check" }
   /**

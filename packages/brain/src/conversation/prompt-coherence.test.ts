@@ -8,7 +8,7 @@ import { CHAT_CONSTITUTION, CONSTITUTION_VERSION, LEDGER_CONSTITUTION } from "..
 import type { SystemLayer } from "../prompt";
 import { answerSystemLayers, composeAnswer } from "./compose";
 import { generalRequest, generalSystemLayers } from "./general";
-import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK, todayIn } from "./prompt";
+import { ANSWER_PLAYBOOK, ANSWER_PROMPT_VERSION, answerUserTurn, ROUTE_PROMPT_VERSION, GENERAL_PLAYBOOK, generalUserTurn, ROUTE_PLAYBOOK, todayIn } from "./prompt";
 import { proposeFacts } from "./propose-facts";
 import { routeMessage } from "./route";
 import { summarizeTurns } from "./summarize";
@@ -163,7 +163,9 @@ describe("versions", () => {
     const versions = readFileSync(new URL("./VERSIONS.md", import.meta.url), "utf8");
     expect(versions).toContain(`\`${CONSTITUTION_VERSION}\``);
     expect(versions).toContain(`\`${ANSWER_PROMPT_VERSION}\``);
+    expect(versions).toContain(`\`${ROUTE_PROMPT_VERSION}\``);
+    expect(ROUTE_PROMPT_VERSION).toBe("2026-12-09.2");
     expect(CONSTITUTION_VERSION).toBe("2026-12-07.1");
-    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-09.1");
+    expect(ANSWER_PROMPT_VERSION).toBe("2026-12-09.2");
   });
 });

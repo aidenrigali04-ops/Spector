@@ -37,7 +37,7 @@ export const CONTEXT_MEMORIES_MAX = 20;
 export const SUMMARIZE_AFTER_CHARS = 24_000;
 
 /** Not a turn: an error reply, and a `/remember` with its reply (never sent to the model). */
-const TURN_FILTER = `role in ('user', 'assistant')
+export const TURN_FILTER = `role in ('user', 'assistant')
        and not (role = 'assistant' and content->>'kind' = 'error')
        and coalesce(content->>'slash', '') <> 'remember'`;
 

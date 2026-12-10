@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import {
   chatFileStoreFromEnv,
+  RECALL_PICK_MAX,
   chatModelFromEnv,
   converse,
   publicErrorMessage,
@@ -15,7 +16,7 @@ import {
   type DocumentFileStore,
   type StructuredModel,
 } from "@spector/brain";
-import { RunMode, type ChatEvent } from "@spector/core";
+import { RunMode, type ChatEvent, type RecallSource } from "@spector/core";
 import {
   addMemory,
   addMessage,
@@ -23,9 +24,11 @@ import {
   chatDocument,
   clearChatDocument,
   deleteConversationWithFiles,
+  findRecall,
   getConversation,
   MEMORY_TEXT_MAX,
   saveChatDocument,
+  saveRecalledFrom,
   saveSummary,
   settleAnswer,
   saveSuggestions,
@@ -151,6 +154,8 @@ const TurnBody = z
     keepDocument: z.boolean().optional(),
     /** The same question asked again after a failure: kept once (see `runTurn`). */
     retry: z.boolean().optional(),
+    /** Chats picked with @ (chat recall): their ids, used as given. */
+    recall: z.array(z.string().uuid()).max(RECALL_PICK_MAX).optional(),
   })
   .strict();
 
@@ -162,6 +167,8 @@ export interface Turn {
   /** The chat's stored document stays attached (no document sent: its chip after a reload). */
   keepDocument: boolean;
   retry: boolean;
+  /** Chats picked with @ (chat recall), at most RECALL_PICK_MAX; absent when none. */
+  recall?: string[];
 }
 
 export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
@@ -174,12 +181,20 @@ function turnFrom(body: unknown): ParsedTurn {
   if (!parsed.success) {
     return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
   }
-  const { text, mode, slash, document, keepDocument, retry } = parsed.data;
+  const { text, mode, slash, document, keepDocument, retry, recall } = parsed.data;
   // Up to 4 MB, as checks: the question and the document together.
   if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
   return {
     ok: true,
-    turn: { text, mode, slash: slash ?? null, document: document ?? null, keepDocument: !document && keepDocument === true, retry: retry === true },
+    turn: {
+      text,
+      mode,
+      slash: slash ?? null,
+      document: document ?? null,
+      keepDocument: !document && keepDocument === true,
+      retry: retry === true,
+      ...(recall && recall.length > 0 ? { recall: [...new Set(recall)] } : {}),
+    },
   };
 }
 
@@ -208,6 +223,7 @@ export async function parseTurnRequest(
       mode: form.get("mode"),
       ...(form.get("slash") ? { slash: form.get("slash") } : {}),
       ...(form.get("retry") === "true" ? { retry: true } : {}),
+      ...(form.getAll("recall").length > 0 ? { recall: form.getAll("recall") } : {}),
     };
     if (!(file instanceof Blob)) return turnFrom(fields);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
@@ -549,6 +565,8 @@ export async function* runTurn(opts: {
   let answerId: string | null = null;
   let replyId: string | null = null;
   const checked: CheckResult[] = [];
+  // Earlier work the answer uses (chat recall): stored with it, so a reload names it.
+  let recalled: RecallSource | null = null;
   // The question is stored while the answer starts (the router, an early general answer): it is in before any
   // event is passed on or anything else is stored, so the thread keeps its order, and a question that can't be
   // stored ends the turn in an error (its model calls stopped) as before.
@@ -564,8 +582,22 @@ export async function* runTurn(opts: {
   asked.catch(() => undefined);
   try {
     const events = converse(
-      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending", ...(opts.documentGone ? { documentGone: true } : {}) },
-      { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
+      {
+        text: turn.text,
+        slash: turn.slash,
+        mode: turn.mode,
+        ctx,
+        messageId: "pending",
+        ...(opts.documentGone ? { documentGone: true } : {}),
+        ...(turn.recall && turn.recall.length > 0 ? { recallPick: turn.recall } : {}),
+      },
+      {
+        model,
+        check,
+        // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
+        recall: (req) => findRecall(db, member, conversationId, req, turn.text),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      },
     );
     let stored = false;
     for await (const e of events) {
@@ -574,9 +606,20 @@ export async function* runTurn(opts: {
         stored = true;
       }
       switch (e.type) {
+        case "recalled":
+          recalled = e.source;
+          yield publicChatEvent(e);
+          break;
         case "answer": {
-          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", { kind: "answer", answer: e.answer, sources: [], final: false }));
+          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", {
+            kind: "answer",
+            answer: e.answer,
+            sources: [],
+            final: false,
+            ...(recalled ? { recalled } : {}),
+          }));
           replyId = answerId;
+          if (recalled) await saveRecalledFrom(db, member, answerId, [recalled.conversationId]);
           yield { ...e, messageId: answerId };
           break;
         }

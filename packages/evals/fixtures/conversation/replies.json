@@ -1761,5 +1761,37 @@
     },
     "answer": null,
     "text": "Here is a demand letter you can send.\n\nDear Tenant,\n\nOur records show that you have not paid rent for the past two months. The total now due is two months of rent.\n\nPlease pay the full amount within 14 days of the date of this letter. If we do not receive payment by then, we will file for eviction without further notice.\n\nIf you have already paid, please send proof of payment so we can update our records.\n\nSincerely,\nThe Landlord"
+  },
+  {
+    "key": "draft a landlord agreement for 12 harbor road.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "LANDLORD AGREEMENT\n\nThe Landlord lets the premises at 12 Harbor Road to the Tenant for twelve months, at a monthly rent of $2,400 due on the first of each month."
+  },
+  {
+    "key": "prepare an agreement for @ the landlord agreement from last chat",
+    "route": {
+      "intent": "general",
+      "missing": null,
+      "recall": {
+        "scope": "other_chats",
+        "about": "landlord agreement",
+        "last": true
+      }
+    },
+    "answer": null,
+    "text": "AGREEMENT\n\nThis agreement follows the landlord agreement for 12 Harbor Road: the Tenant takes the premises for twelve months at $2,400 a month."
+  },
+  {
+    "key": "draft a cover letter for it.",
+    "route": {
+      "intent": "general",
+      "missing": null
+    },
+    "answer": null,
+    "text": "Dear Tenant,\n\nPlease find enclosed the agreement for 12 Harbor Road for your signature."
   }
 ]
