@@ -1181,8 +1181,17 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 
 #### Task 31: Reading the file (core)
 
-- `packages/core/src/crm/import/`: `readCsv(text)`, `readXlsx(bytes)` (a zip read by hand and inflated with the platform's `DecompressionStream`, as the export writes one by hand; dates come back as days), `guessMapping(headers, fields, remembered)`, `readCell(field, raw, members)` → a value or why not, `matchKeys(object, values)` (folded name, domain, email, phone digits).
-- **Tests:** quoted fields, line breaks in a field, a BOM, semicolons; an `.xlsx` the export wrote and one Excel compressed; each type's good and bad cells; the mapping guesses; the keys.
+- `packages/core/src/crm/import/`:
+  - `read.ts`: `readCsv(text)`, `toImportFile(table)` (headers named and told apart, blank rows skipped, rows numbered as a spreadsheet numbers them), `readImportFile(name, bytes)` → the file or what to do about it, and `IMPORT_LIMITS`.
+  - `xlsx.ts`: `readXlsx(bytes)`, a zip read by hand and inflated with the platform's `DecompressionStream` (each part capped at 128 MB inflated). It reads the first sheet, shared and rich strings, and dates by their format, in the 1900 or 1904 system, as days.
+  - `fields.ts`: `importFields(object, defs)`, `guessMapping(headers, fields, remembered)`, `mappingProblem(object, mapping)`, `readCell(field, raw, members)` → a value or why not, `readDate(raw)`, and `buildRows(file, mapping, fields, members)` → the rows `import_records` takes.
+- **Calls:**
+  - **A people file's Full name** ("Lena Marsh", "Marsh, Lena") can be imported as First name and Last name. Exports from mail and calendar apps have only a name, and asking a firm to split a column before importing is the friction import exists to remove. Full name together with First or Last name is refused in Map columns.
+  - **Dates** read slashes month first (12/5/2026), as US firms write them. A two-digit year follows Excel's rule (00 to 29 is this century). A five-digit number is an Excel date serial, so a year alone ("2026") is refused rather than read as a day in 1905.
+  - **A CSV that isn't UTF-8** is read as Windows-1252, which is what Excel on Windows saves. UTF-16 with a byte-order mark is read too.
+  - **No `matchKeys` in core.** The dry run is the import, rolled back, so it already names in-file duplicates and matches with the database's own keys. A second copy in TypeScript could only drift from them.
+  - **For Task 32:** a run's rows go to the server with their cells, up to 10,000 rows from a 5 MB file. That's over the server action's 1 MB default body, so the import actions need a larger `bodySizeLimit` (or the rows sent in parts).
+- **Tests:** quoted fields, line breaks in a field, a BOM, semicolons, tabs, Windows-1252; an `.xlsx` the export wrote, one Excel compressed (its first sheet not `sheet1.xml`, shared and rich strings, date formats, gaps kept), the 1904 system, prefixed elements; each type's good and bad cells; the mapping guesses, the last import winning; Full name split.
 
 #### Task 32: Import and Import history in the app
 
