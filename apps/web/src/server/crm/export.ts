@@ -18,15 +18,23 @@ import {
   PERSON_PROPERTIES,
   PERSON_TABLE,
   PERSON_VIEW_NAMES,
+  customKey,
+  customName,
+  customValueText,
   shownColumns,
+  withCustomColumns,
   zonedParts,
+  type CustomProperty,
   type TableColumn,
+  type TableColumns,
   type XlsxCell,
 } from "@spector/core";
 import { getViewer } from "@/server/viewer";
 import { listClients, type ClientRow } from "./clients";
+import { firmProperties } from "./custom-properties";
 import { segmentGone, type IndexRead, type RecordObject } from "./filters";
 import { listMatters, type MatterRow } from "./matters";
+import { firmMembers } from "./members";
 import { listPeople, type PersonRow } from "./people";
 import { resolveView, viewsFor } from "./views";
 
@@ -160,6 +168,33 @@ async function readAll<R>(list: (page: number) => Promise<{ rows: R[]; total: nu
   }
 }
 
+/**
+ * A table with the firm's own properties as columns, and each one's value as the table shows it: a choice's label,
+ * a person's name, money and numbers as numbers, a date as a day. Only live properties are columns, so an archived
+ * one's values are never written.
+ */
+async function withCustom<R extends { custom: Record<string, unknown> }>(
+  object: RecordObject,
+  table: TableColumns,
+  values: Values<R>,
+  cols: readonly { key: string }[] | null,
+): Promise<{ table: TableColumns; values: Values<R> }> {
+  if (!cols?.some((c) => customKey(c.key) !== null)) return { table, values };
+  const defs: CustomProperty[] = await firmProperties(object);
+  const names = defs.some((d) => d.type === "person") ? new Map((await firmMembers()).map((m) => [m.id, m.name])) : new Map<string, string>();
+  const custom: Values<R> = {};
+  for (const d of defs) {
+    custom[customName(d.key)] = (r) => {
+      const value = r.custom[d.key];
+      if (value === null || value === undefined) return null;
+      if ((d.type === "money" || d.type === "number") && typeof value === "number") return value;
+      if (d.type === "date" && typeof value === "string") return { date: value };
+      return customValueText(d, value, { nameOf: (id) => names.get(id) });
+    };
+  }
+  return { table: withCustomColumns(table, defs), values: { ...values, ...custom } };
+}
+
 function sheetOf<R>(title: string, view: string, columns: readonly TableColumn[], values: Values<R>, rows: readonly R[], timeZone: string): ExportSheet {
   const shown = columns.filter((c) => values[c.key]);
   return {
@@ -190,8 +225,9 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
     if (await segmentGone(object, query)) return { ok: false, reason: "segment_missing" };
     const rows = await readAll((page) => listClients({ ...query, page }, read));
     if (!rows) return { ok: false, reason: "too_many" };
-    const columns = shownColumns(CLIENT_TABLE, query.cols, query.view);
-    return from(sheetOf(TITLE.client, savedName ?? CLIENT_VIEW_NAMES[query.view], columns, CLIENT_VALUES, rows, timeZone));
+    const { table, values } = await withCustom("client", CLIENT_TABLE, CLIENT_VALUES, query.cols);
+    const columns = shownColumns(table, query.cols, query.view);
+    return from(sheetOf(TITLE.client, savedName ?? CLIENT_VIEW_NAMES[query.view], columns, values, rows, timeZone));
   }
   if (object === "person") {
     const { query, missing } = await resolveView(object, address, parsePersonQuery);
@@ -199,16 +235,18 @@ export async function exportRecords(object: RecordObject, params: string, ids: r
     if (await segmentGone(object, query)) return { ok: false, reason: "segment_missing" };
     const rows = await readAll((page) => listPeople({ ...query, page }, read));
     if (!rows) return { ok: false, reason: "too_many" };
-    const columns = shownColumns(PERSON_TABLE, query.cols);
-    return from(sheetOf(TITLE.person, savedName ?? PERSON_VIEW_NAMES[query.view], columns, PERSON_VALUES, rows, timeZone));
+    const { table, values } = await withCustom("person", PERSON_TABLE, PERSON_VALUES, query.cols);
+    const columns = shownColumns(table, query.cols);
+    return from(sheetOf(TITLE.person, savedName ?? PERSON_VIEW_NAMES[query.view], columns, values, rows, timeZone));
   }
   const { query, missing } = await resolveView(object, address, parseMatterQuery);
   if (missing) return { ok: false, reason: "view_missing" };
   if (await segmentGone(object, query)) return { ok: false, reason: "segment_missing" };
   const rows = await readAll((page) => listMatters({ ...query, page }, read));
   if (!rows) return { ok: false, reason: "too_many" };
-  const columns = shownColumns(MATTER_TABLE, query.cols);
-  return from(sheetOf(TITLE.matter, savedName ?? MATTER_VIEW_NAMES[query.view], columns, MATTER_VALUES, rows, timeZone));
+  const { table, values } = await withCustom("matter", MATTER_TABLE, MATTER_VALUES, query.cols);
+  const columns = shownColumns(table, query.cols);
+  return from(sheetOf(TITLE.matter, savedName ?? MATTER_VIEW_NAMES[query.view], columns, values, rows, timeZone));
 }
 
 /** A cell in CSV's words: a day as "2026-12-05", a time as "2026-12-05 14:30", empty as "". */

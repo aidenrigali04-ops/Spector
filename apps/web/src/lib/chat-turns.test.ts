@@ -118,6 +118,23 @@ describe("turnsFromMessages", () => {
   });
 });
 
+describe("a composed answer's bottom line as it is written", () => {
+  it("shows the bottom line as it arrives; a reset starts it again; the answer replaces it", () => {
+    let turn = play([{ type: "routed", intent: "case_law_question" }, { type: "answer_draft", text: "Refu" }]);
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "", final: false, answer: { bottomLine: "Refu", why: [] } });
+    turn = applyChatEvent(turn, { type: "answer_draft", text: "Yes, ", reset: true });
+    turn = applyChatEvent(turn, { type: "answer_draft", text: "see Clifford." });
+    expect(turn.reply).toMatchObject({ answer: { bottomLine: "Yes, see Clifford." } });
+    turn = applyChatEvent(turn, { type: "answer", messageId: "m1", answer: ANSWER });
+    expect(turn.reply).toMatchObject({ kind: "answer", messageId: "m1", final: false, answer: ANSWER });
+  });
+
+  it("a bottom line cut off before its answer arrived is marked unfinished, with the error", () => {
+    const turn = play([{ type: "answer_draft", text: "Yes, see" }, { type: "error", message: "Stopped." }]);
+    expect(turn).toMatchObject({ error: "Stopped.", reply: { final: true, interrupted: true, answer: { bottomLine: "Yes, see" } } });
+  });
+});
+
 describe("general answers (chat phase 1)", () => {
   const general = { kind: "general" as const, text: "Hello there.", general: true, citations: [], quotes: [] };
 
@@ -179,5 +196,26 @@ describe("general answers (chat phase 1)", () => {
     ]);
     expect(done.reply).toMatchObject({ final: true, textUnchecked: false });
     expect(done.reply.kind === "answer" && done.reply.interrupted).toBeFalsy();
+  });
+});
+
+describe("turnsFromMessages, a reply that replaces one that used an earlier chat", () => {
+  const SOURCE = { conversationId: "11111111-1111-4111-8111-111111111111", messageId: "m-old", title: "Landlord agreement", matterName: null, at: "2026-12-08T12:00:00.000Z" };
+  const question: StoredMessage = { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } };
+  const answer = (id: string, over: Record<string, unknown> = {}): StoredMessage => ({
+    id,
+    role: "assistant",
+    content: { kind: "answer", answer: ANSWER, sources: [], final: true, ...over },
+  });
+
+  it("drops the earlier \"Using:\" chip when the later answer used nothing", () => {
+    const [turn] = turnsFromMessages([question, answer("a1", { recalled: SOURCE }), answer("a2")]);
+    expect(turn!.recalled).toBeUndefined();
+  });
+
+  it("keeps the later answer's own chip", () => {
+    const later = { ...SOURCE, title: "Grantor trust question" };
+    const [turn] = turnsFromMessages([question, answer("a1", { recalled: SOURCE }), answer("a2", { recalled: later })]);
+    expect(turn!.recalled?.title).toBe("Grantor trust question");
   });
 });

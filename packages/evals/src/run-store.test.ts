@@ -199,7 +199,7 @@ describe("outage notes", () => {
 
   it("notes a model or reader failure, but not a spend refusal (a cap stop is handled apart)", async () => {
     const { BrainError, SpendCapReached } = await import("@spector/brain");
-    const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
+    const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user: "x", schema: z.any() };
     const failing = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider"); } });
     const capped = meteredModel("c", { generate: async () => { throw new SpendCapReached("cap_reached", "x"); } });
     const overQuota = meteredModel("c", { generate: async () => { throw new BrainError("x", "provider", { cause: Object.assign(new Error("quota"), { status: 429 }) }); } });
@@ -247,7 +247,7 @@ describe("meteredModel and ObservedLedger", () => {
     });
     const inner = new AnthropicModel({ beta: { messages: { parse } } } as never, ledger);
     const m = meteredModel("case-1", inner);
-    const r = await m.generate({ binding: FIXED_ROLES.treatmentClassifier, system: [], user: "snippet", schema });
+    const r = await m.generate({ binding: FIXED_ROLES.treatmentPassage, system: [], user: "snippet", schema });
     expect(r.data).toEqual({ answer: "ok" });
 
     const spent = (await new SpendLedger({ file, capUsd: 100 }).status()).spentUsd;
@@ -262,7 +262,7 @@ describe("meteredModel and ObservedLedger", () => {
   it("names stages by role, never by model", () => {
     expect(stageOf(FIXED_ROLES.auditor)).toBe("support auditor");
     expect(stageOf(FIXED_ROLES.tiebreaker)).toBe("support tie-breaker");
-    expect(stageOf(FIXED_ROLES.treatmentClassifier)).toBe("treatment classifier");
+    expect(stageOf(FIXED_ROLES.treatmentPassage)).toBe("treatment classifier");
   });
 });
 
@@ -303,7 +303,7 @@ describe("a saved live run stopped at the cap, then resumed", () => {
     const run = RunFolder.create(root, { runId: "r", caseIds: sample.map((c) => c.id), selection: {}, today: "2026-12-06" });
     const verify = { extract: async () => [], documentText: async () => ({ text: "", kind: "", warnings: [] }), matchQuote: async () => { throw new Error(); } };
     const sources = { fetch, cache: { get: async () => undefined, set: async () => undefined } };
-    const req = { binding: FIXED_ROLES.treatmentClassifier, system: [], user: "x", schema: z.any() };
+    const req = { binding: FIXED_ROLES.treatmentPassage, system: [], user: "x", schema: z.any() };
     const ev = (e: Record<string, unknown>) => ({ runId: "r", seq: 0, at: "x", ...e }) as never;
 
     const go = async (cases: typeof sample) => {

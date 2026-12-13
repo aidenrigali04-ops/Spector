@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AUDITOR_ENV_KEYS } from "@spector/brain";
 import { hostedDatabaseUrl, hostedDbConfigured, missingProductionEnv, readServerEnv, siteUrl } from "./env";
 
 const PRODUCTION = {
@@ -19,6 +20,12 @@ const PRODUCTION = {
 describe("the server's settings", () => {
   it("production with every required value is missing nothing", () => {
     expect(missingProductionEnv(readServerEnv(PRODUCTION))).toEqual([]);
+  });
+
+  it("production requires the auditor's provider settings, whichever provider it is bound to", () => {
+    const env: Record<string, string | undefined> = { ...PRODUCTION };
+    for (const k of AUDITOR_ENV_KEYS) delete env[k];
+    expect(missingProductionEnv(readServerEnv(env))).toEqual([...AUDITOR_ENV_KEYS]);
   });
 
   it("an unusable database URL, session secret or site URL reads as missing (health 503), never throws", () => {

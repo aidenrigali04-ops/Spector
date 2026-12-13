@@ -2,6 +2,7 @@
 
 import {
   Button,
+  Chip,
   Dialog,
   DialogClose,
   Menu,
@@ -18,6 +19,7 @@ import {
   checkCitationsLabel,
   composerReducer,
   initComposer,
+  isDocumentChip,
   isLongPaste,
   NOTHING_TO_SEND_COPY,
   slashMatches,
@@ -38,7 +40,7 @@ import {
 import { contextLineText } from "@/components/chat/context-line";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
-import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
+import { ArrowUp, FileUp, MessageSquare, Plus, Square } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -48,6 +50,17 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import {
+  atQuery,
+  ChatPickerList,
+  filterChats,
+  PICK_LIMIT_COPY,
+  pickerOptionId,
+  RECALL_PICK_LIMIT,
+  shortDate,
+  useRecentChats,
+  type PickerChat,
+} from "./chat-picker";
 import { ContextChips } from "./context-chips";
 import { ModeSelect } from "./mode-select";
 import { optionId, SlashMenu } from "./slash-menu";
@@ -56,6 +69,17 @@ const ACCEPT = ".pdf,.docx,.doc,.txt,image/*";
 export const MODE_KEY = "spector:mode";
 export const FILE_KINDS_COPY = "PDF, Word, text or a photo, up to 4 MB";
 export const PLACEHOLDER = "Paste a brief, add a file, or type / for actions";
+export const MATTER_PLACEHOLDER = "Ask about this matter…";
+export const DOCUMENT_PLACEHOLDER = "Ask about this document…";
+export const STOP_ANSWER_LABEL = "Stop answering";
+
+/** The input's hint, from what the next question is about: a document first, then the chat's matter. */
+export function composerPlaceholder(state: ComposerState, chatOn: boolean): string {
+  if (!chatOn) return PLACEHOLDER;
+  if (state.chips.some((c) => c.kind !== "matter")) return DOCUMENT_PLACEHOLDER;
+  if (state.chips.some((c) => c.kind === "matter")) return MATTER_PLACEHOLDER;
+  return PLACEHOLDER;
+}
 
 export interface ComposerProps {
   /** Text to start with: the shell's New chat or a module's "start in chat" hands it over. */
@@ -87,6 +111,10 @@ export interface ComposerChat {
   matter?: { id: string; name: string; locked: boolean } | null;
   /** A document to start with (handed over from a check, or kept from the chat's last question). */
   initialDocument?: { name: string; text: string } | null;
+  /** The chat's stored document after a reload (its name only): a chip that keeps it attached until removed. */
+  storedDocument?: { name: string } | null;
+  /** A document chip was removed: the chat's stored document is cleared on the server. */
+  onDocumentRemoved?: () => void;
   /** Filed checks the matter's answers read. */
   filedChecks?: number;
   /**
@@ -96,6 +124,20 @@ export interface ComposerChat {
   reads?: boolean;
   /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
   remember?: boolean;
+  /**
+   * A next prompt picked under an answer: sent once per `key`, as if it were typed and sent now, with the
+   * attached document, the mode and the matter as they stand; what is typed stays in place. Nothing is sent
+   * while a turn is on its way, or when the text isn't a question.
+   */
+  prompt?: { text: string; key: number } | null;
+  /** An answer is being written: the send button becomes a stop button that calls `onStopAnswer`. */
+  answering?: boolean;
+  onStopAnswer?: () => void;
+  /**
+   * The @ picker (chat recall): an @ at a word start lists recent chats, and the picked ones go with the next
+   * question as `recall`. `chatId`: the chat in view, never offered (null before it exists).
+   */
+  recall?: { chatId: string | null };
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -113,6 +155,8 @@ function initWithChat(
       ...composerReducer(state, { type: "attachDocument", document: chat.initialDocument }),
       announcement: null,
     };
+  else if (chat?.storedDocument)
+    state = { ...composerReducer(state, { type: "keptDocument", document: chat.storedDocument }), announcement: null };
   return state;
 }
 
@@ -144,6 +188,7 @@ export function Composer({
   const sending = useRef(false);
   const id = useId();
   const listboxId = `${id}-actions`;
+  const pickerId = `${id}-chats`;
   const reasonId = `${id}-reason`;
   const statusId = `${id}-status`;
 
@@ -158,7 +203,49 @@ export function Composer({
   const active = matches[Math.min(state.menu.active, matches.length - 1)];
   const sendable = canSend(state) && !starting;
 
-  const focusInput = () => textarea.current?.focus();
+  // The @ picker: where the caret is, an @ whose list Esc closed, the picked chats and a refused pick's notice.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [picked, setPicked] = useState<PickerChat[]>([]);
+  const [pickNotice, setPickNotice] = useState<string | null>(null);
+  const [pickActive, setPickActive] = useState(0);
+  const placeCaret = useRef<number | null>(null);
+  const at = chat?.recall && caret !== null && !menuOpen ? atQuery(state.input, caret) : null;
+  const recentChats = useRecentChats(at !== null, chat?.recall?.chatId ?? null);
+  const pickOptions = at && at.at !== dismissed ? filterChats(recentChats, at.text, picked.map((c) => c.id)) : [];
+  const pickerOpen = pickOptions.length > 0;
+  const pickCurrent = Math.min(pickActive, pickOptions.length - 1);
+  // A new @query starts at the top of its list.
+  const typedAt = at ? `${at.at}:${at.text}` : "";
+  const [pickShownFor, setPickShownFor] = useState(typedAt);
+  if (pickShownFor !== typedAt) {
+    setPickShownFor(typedAt);
+    setPickActive(0);
+  }
+  useEffect(() => {
+    if (placeCaret.current === null || !textarea.current) return;
+    textarea.current.setSelectionRange(placeCaret.current, placeCaret.current);
+    setCaret(placeCaret.current);
+    placeCaret.current = null;
+  }, [state.input]);
+
+  const readCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null);
+
+  /** A pick takes the @query out of the text and adds the chat as a token; a fourth is refused. */
+  function pickChat(c: PickerChat) {
+    if (!at || caret === null) return;
+    if (picked.length >= RECALL_PICK_LIMIT) {
+      setPickNotice(PICK_LIMIT_COPY);
+      setDismissed(at.at);
+      return;
+    }
+    setPicked((p) => [...p, c]);
+    setPickNotice(null);
+    placeCaret.current = at.at;
+    dispatch({ type: "input", value: state.input.slice(0, at.at) + state.input.slice(caret) });
+  }
+
+  const focusInput = () => textarea.current?.focus({ preventScroll: true });
 
   async function run(sub: Submission) {
     if (sub.kind === "none") return;
@@ -170,8 +257,14 @@ export function Composer({
     if (sub.kind === "ask") {
       if (!chat) return;
       sending.current = true;
+      const ask = picked.length > 0 ? { ...sub.ask, recall: picked.map((c) => c.id) } : sub.ask;
       try {
-        if (await chat.onAsk(sub.ask)) dispatch({ type: "askSent" });
+        if (await chat.onAsk(ask)) {
+          dispatch({ type: "askSent" });
+          // The picked chats go with that question only.
+          setPicked([]);
+          setPickNotice(null);
+        }
       } finally {
         sending.current = false;
       }
@@ -185,6 +278,29 @@ export function Composer({
       sending.current = false;
     }
   }
+
+  async function sendText(text: string): Promise<boolean> {
+    if (!chat || starting || sending.current) return false;
+    const sub = submission({ ...state, input: text }, { chatOn: true, currentDocument: chat.currentDocument ?? null });
+    if (sub.kind !== "ask") return false;
+    sending.current = true;
+    try {
+      return await chat.onAsk(sub.ask);
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  // A next prompt picked under an answer is sent once, through the same path as a typed question.
+  const promptSent = useRef<number | null>(null);
+  const prompt = chat?.prompt ?? null;
+  useEffect(() => {
+    if (!prompt || promptSent.current === prompt.key) return;
+    promptSent.current = prompt.key;
+    void sendText(prompt.text);
+    // Once per picked prompt.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt?.key]);
 
   function send() {
     if (!sendable) return;
@@ -226,6 +342,23 @@ export function Composer({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+    if (pickerOpen && at) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setPickActive((pickCurrent + (e.key === "ArrowDown" ? 1 : pickOptions.length - 1)) % pickOptions.length);
+        return;
+      }
+      if (enter || (e.key === "Tab" && !e.shiftKey)) {
+        e.preventDefault();
+        pickChat(pickOptions[pickCurrent]!);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault(); // closes the list only, and keeps the text
+        setDismissed(at.at);
+        return;
+      }
+    }
     if (menuOpen) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -286,7 +419,7 @@ export function Composer({
       depth = 0;
       setDragging(false);
       dispatch({ type: "addFiles", files: Array.from(e.dataTransfer?.files ?? []) });
-      textarea.current?.focus();
+      textarea.current?.focus({ preventScroll: true });
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);
@@ -304,6 +437,19 @@ export function Composer({
     <>
       <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
         <div className="relative">
+          {pickerOpen ? (
+            <ChatPickerList
+              id={pickerId}
+              chats={pickOptions}
+              active={pickCurrent}
+              onPick={(c) => {
+                pickChat(c);
+                focusInput();
+              }}
+              onHover={setPickActive}
+              className="absolute bottom-full left-0 mb-2"
+            />
+          ) : null}
           <SlashMenu
             id={listboxId}
             open={menuOpen}
@@ -319,7 +465,7 @@ export function Composer({
             className={cn(
               // 12px inside on every side; chips, the input text and the control row all start on that edge.
               // One edge only: the shell's field border and corner, with a soft lift that has no ring of its own.
-              "flex flex-col gap-2 rounded-lg border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow]",
+              "flex flex-col gap-2 rounded-xl border border-line-strong bg-card p-3 shadow-raise transition-[border-color,box-shadow] duration-[var(--dur)] ease-out",
               // The soft halo outside a --ring edge (3:1) marks focus anywhere in the bar.
               "focus-within:border-ring focus-within:shadow-halo",
               // Forced colours drop the halo: a transparent outline, painted in the system colour, marks focus there.
@@ -328,9 +474,32 @@ export function Composer({
           >
             <ContextChips
               chips={state.chips}
-              onRemove={(chipId) => dispatch({ type: "remove", id: chipId })}
+              onRemove={(chipId) => {
+                const removed = state.chips.find((c) => c.id === chipId);
+                dispatch({ type: "remove", id: chipId });
+                if (removed && isDocumentChip(removed)) chat?.onDocumentRemoved?.();
+              }}
               focusInput={focusInput}
             />
+            {picked.length > 0 ? (
+              <ul aria-label="Chats to use" className="flex flex-wrap gap-2 px-1 pt-1">
+                {picked.map((c) => (
+                  <li key={c.id} className="max-w-full">
+                    <Chip
+                      label={c.title}
+                      detail={shortDate(c.updatedAt)}
+                      removeLabel={`Remove ${c.title}`}
+                      icon={<MessageSquare />}
+                      onRemove={() => {
+                        setPicked((p) => p.filter((x) => x.id !== c.id));
+                        setPickNotice(null);
+                        focusInput();
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
@@ -339,16 +508,29 @@ export function Composer({
               id={`${id}-input`}
               rows={1}
               value={state.input}
-              onChange={(e) => dispatch({ type: "input", value: e.target.value })}
+              onChange={(e) => {
+                dispatch({ type: "input", value: e.target.value });
+                readCaret(e.target);
+                // Another @ opens its list again.
+                if (dismissed !== null && atQuery(e.target.value, e.target.selectionStart)?.at !== dismissed) setDismissed(null);
+              }}
+              onSelect={(e) => readCaret(e.currentTarget)}
+              onBlur={() => setCaret(null)}
               onPaste={onPaste}
               onKeyDown={onKeyDown}
-              placeholder={PLACEHOLDER}
+              placeholder={composerPlaceholder(state, chat !== undefined)}
               role="combobox"
               aria-autocomplete="list"
               aria-haspopup="listbox"
-              aria-expanded={menuOpen}
-              aria-controls={listboxId}
-              aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
+              aria-expanded={menuOpen || pickerOpen}
+              aria-controls={pickerOpen ? pickerId : listboxId}
+              aria-activedescendant={
+                pickerOpen
+                  ? pickerOptionId(pickerId, pickCurrent)
+                  : menuOpen && active
+                    ? optionId(listboxId, active)
+                    : undefined
+              }
               aria-describedby={statusId}
               // A bare field inside the bar: no box of its own, the shell's field text.
               className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
@@ -410,11 +592,25 @@ export function Composer({
                   {stopping ? STOP_ONGOING_LABEL : STOP_LABEL}
                 </Button>
               ) : null}
+              {chat?.answering && chat.onStopAnswer ? (
+                <button
+                  type="button"
+                  data-testid="stop-answer"
+                  onClick={chat.onStopAnswer}
+                  aria-label={STOP_ANSWER_LABEL}
+                  className={cn(
+                    "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-ink text-paper transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-ink-2 motion-safe:active:scale-[0.98] [&_svg]:size-3.5 [&_svg]:fill-current",
+                    FOCUS_RING,
+                  )}
+                >
+                  <Square aria-hidden />
+                </button>
+              ) : (
               <button
                 type="submit"
                 className={cn(
                   // The round send button: 36px, an 18px arrow, a 44px touch target, flat brand fill.
-                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-colors select-none hover:bg-cta-hover",
+                  "tap-target inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-cta text-cta-fg transition-[background-color,transform] duration-[var(--dur-fast)] ease-out select-none hover:bg-cta-hover motion-safe:active:scale-[0.98]",
                   "disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:size-[18px] [&_svg]:shrink-0",
                   FOCUS_RING,
                   // Nothing to send: a solid muted fill, not a faded primary. The reason is in aria-describedby.
@@ -426,6 +622,7 @@ export function Composer({
               >
                 <ArrowUp aria-hidden />
               </button>
+              )}
               <span id={reasonId} hidden>
                 {NOTHING_TO_SEND_COPY}
               </span>
@@ -439,7 +636,7 @@ export function Composer({
 
         {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
         <div role="alert" className="max-w-prose px-3 text-sm text-danger empty:hidden">
-          {state.message?.tone === "error" ? state.message.text : null}
+          {state.message?.tone === "error" ? state.message.text : pickNotice}
         </div>
         <div
           aria-live="polite"
@@ -486,7 +683,7 @@ export function Composer({
                   focusInput();
                 }}
                 className={cn(
-                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-colors hover:bg-surface",
+                  "tap-target h-9 cursor-pointer rounded-full border border-line bg-card px-4 text-sm text-ink transition-[background-color,transform] duration-[var(--dur-fast)] ease-out hover:bg-surface motion-safe:active:scale-[0.98]",
                   FOCUS_RING,
                 )}
               >

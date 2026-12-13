@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { buildChatContext, getConversation, isUuid } from "@spector/db";
+import { buildChatContext, chatDocument, getConversation, getMatter, isUuid } from "@spector/db";
 import { ChatThread } from "@/components/chat/chat-thread";
 import { MemberProvider } from "@/components/shell/member";
 import { chatOn } from "@/lib/chat-server";
@@ -26,7 +26,8 @@ export default function ChatPage({ params }: PageProps<"/chats/[id]">) {
 
 /**
  * Request-time: chat must be on, then a member (a visitor gets the sign-in prompt), then the chat as this member may read it. An unknown id,
- * another member's chat and a chat on a matter behind a wall all read the same: not found.
+ * another member's unshared chat and a chat on a matter behind a wall all read the same: not found. A chat
+ * shared with the member opens read-only.
  */
 async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   await connection();
@@ -41,11 +42,22 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
   if (!db) notFound();
   const chat = await getConversation(db, member, id);
   if (!chat) notFound();
-  const context = chat.matterId ? await buildChatContext(db, member, id, []) : null;
+  // The matter's context and the chat's stored document (by name only: its file reference never leaves the
+  // server) don't depend on each other, so they load together.
+  // A chat shared with the member is read-only: no matter context or stored document is read for it.
+  // The matter's client, for "Add to client" (a shared chat offers it too); null when the member can't read the matter.
+  const [[context, stored], matterRow] = await Promise.all([
+    chat.owned
+      ? Promise.all([chat.matterId ? buildChatContext(db, member, id, []) : null, chatDocument(db, member, id)])
+      : ([null, null] as const),
+    chat.matterId ? getMatter(db, member, chat.matterId) : null,
+  ]);
   const { name, role, firmName } = member;
   return (
     <MemberProvider member={{ name, role, firmName }}>
+      {/* Keyed by chat: nothing held in the thread (an attached document, a draft) carries into another chat. */}
       <ChatThread
+        key={id}
         chatId={id}
         title={chat.title}
         messages={chat.messages.map((m) =>
@@ -56,10 +68,13 @@ async function ChatScreen({ params }: { params: Promise<{ id: string }> }) {
         matter={
           chat.matterId && chat.matterName ? { id: chat.matterId, name: chat.matterName } : null
         }
+        client={matterRow ? { id: matterRow.clientId, name: matterRow.clientName } : null}
+        storedDocument={stored ? { name: stored.name } : null}
         filedChecks={context?.checks.length ?? 0}
         summary={chat.summary}
         summaryThrough={chat.summaryThrough}
         nav={navFeatures(env)}
+        menu={{ owned: chat.owned, sharedBy: chat.sharedBy, pinned: chat.pinned, archived: chat.archived }}
       />
     </MemberProvider>
   );

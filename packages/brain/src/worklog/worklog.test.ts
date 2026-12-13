@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES, PROVIDER_MODELS } from "../profiles";
-import { AnthropicModel } from "../providers/anthropic";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR, PROVIDER_MODELS } from "../profiles";
+import { AnthropicModel, NONSTREAMED_MAX_TOKENS } from "../providers/anthropic";
 import { BrainError, type StructuredModel, type StructuredRequest, type StructuredResult } from "../providers/types";
 import { SpendLedger, watchSettlements, type SettledSpend } from "../spend";
 import { meteredCall } from "../spend/meter";
@@ -166,12 +166,27 @@ describe("2-3. loggedModel: one entry per call", () => {
         inputTokens: 10,
         outputTokens: 5,
         cacheReadTokens: 2,
+        cacheWriteTokens: 0,
         costUsd: 0,
         durationMs: 250,
+        firstTokenMs: null,
         servedByFallback: false,
         outcome: "ok",
       },
     ]);
+  });
+
+  it("records the cache writes the ledger settled, and no first-token time for a structured call", async () => {
+    const inner = new AnthropicModel(fakeClient(vi.fn().mockResolvedValue(okResponse)), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(inner, sink).generate(req());
+    expect(sink.entries[0]).toMatchObject({ cacheReadTokens: 2000, cacheWriteTokens: 400, firstTokenMs: null });
+  });
+
+  it("without a settled line (fixture mode), the cache writes come from the result's usage", async () => {
+    const sink = new MemoryWorkLogSink();
+    await loggedModel(fixed({ ...okResult, usage: { ...okResult.usage, cacheWriteTokens: 7 } }), sink).generate(req());
+    expect(sink.entries[0]!.cacheWriteTokens).toBe(7);
   });
 
   it("records a failure with its BrainError code and rethrows the same error", async () => {
@@ -189,10 +204,12 @@ describe("2-3. loggedModel: one entry per call", () => {
     expect(sink.entries[0]!.outcome).toBe("error");
   });
 
-  it("names the tier for the auditor role by its ledger name", async () => {
+  it("names the tier for the auditor role by its ledger name (its model's: mid while it runs on Sonnet)", async () => {
     const sink = new MemoryWorkLogSink();
     await loggedModel(fixed(), sink).generate(req({ binding: FIXED_ROLES.auditor, context: { purpose: "support_audit" } }));
-    expect(sink.entries[0]).toMatchObject({ tier: "auditor", purpose: "support_audit" });
+    expect(sink.entries[0]).toMatchObject({ tier: "mid", purpose: "support_audit" });
+    await loggedModel(fixed(), sink).generate(req({ binding: GEMINI_AUDITOR, context: { purpose: "support_audit" } }));
+    expect(sink.entries[1]).toMatchObject({ tier: "auditor", purpose: "support_audit" });
   });
 
   it("records the fallback flag", async () => {
@@ -450,6 +467,58 @@ describe("free text (chat phase 1): metered and logged like a structured call", 
     expect(sink.entries).toHaveLength(1);
     expect(sink.entries[0]).toMatchObject({ purpose: "chat_general", outcome: "ok", costUsd: calls[0]!.usd });
     expect(JSON.stringify(sink.entries[0])).not.toContain("Hello");
+  });
+
+  it("records the time to the first text, from the call's start", async () => {
+    const stream = fakeStream(message(), ["Hello ", "there."]);
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    // The clock moves 250 ms each time it is read: at the start, at the first delta, at the end.
+    await loggedModel(inner, sink, clock()).generateText!(textReq({ onText: (d: string) => seen.push(d) }));
+    expect(seen).toEqual(["Hello ", "there."]);
+    expect(sink.entries[0]).toMatchObject({ firstTokenMs: 250, durationMs: 500 });
+  });
+
+  it("records the time to the first text of a streamed structured answer (a compose over the non-streamed budget)", async () => {
+    const answer = message({ parsed_output: { answer: "ok" }, content: [{ type: "text", text: '{"answer":"ok"}' }] });
+    const stream = fakeStream(answer, ['{"answer"', ':"ok"}']);
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    // The clock moves 250 ms each time it is read: at the start, at the first delta, at the end.
+    const r = await loggedModel(inner, sink, clock()).generate(req({ maxTokens: NONSTREAMED_MAX_TOKENS + 1 }));
+    expect(r.data).toEqual({ answer: "ok" });
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: 250, durationMs: 500 });
+  });
+
+  it("streams a structured answer under the non-streamed budget when asked to (a Quick chat answer shown as written)", async () => {
+    const answer = message({ parsed_output: { answer: "ok" }, content: [{ type: "text", text: '{"answer":"ok"}' }] });
+    const stream = fakeStream(answer, ['{"answer"', ':"ok"}'], { restartAt: 1 });
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    const seen: string[] = [];
+    const r = await loggedModel(inner, sink, clock()).generate(
+      req({ maxTokens: 1000, stream: true, onText: (d: string) => seen.push(d), onRestart: () => seen.push("<restart>") }),
+    );
+    expect(r.data).toEqual({ answer: "ok" });
+    expect(seen).toEqual(['{"answer"', "<restart>", ':"ok"}']);
+    expect(stream).toHaveBeenCalledTimes(1);
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: 250 });
+  });
+
+  it("a structured answer that is not streamed has no first-token time: none arrives before the whole answer", async () => {
+    const sink = new MemoryWorkLogSink();
+    const inner = new AnthropicModel(fakeClient(vi.fn(async () => okResponse)), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    await loggedModel(inner, sink, clock()).generate(req());
+    expect(sink.entries[0]).toMatchObject({ purpose: "compose", firstTokenMs: null });
+  });
+
+  it("a stream that never wrote text has no first-token time", async () => {
+    const stream = fakeStream(message(), [], { fail: new Error("dropped") });
+    const inner = new AnthropicModel(textClient(stream), new SpendLedger({ file: ledgerFile(), capUsd: 100 }));
+    const sink = new MemoryWorkLogSink();
+    await expect(loggedModel(inner, sink, clock()).generateText!(textReq())).rejects.toThrow();
+    expect(sink.entries[0]!.firstTokenMs).toBeNull();
   });
 
   it("a fallback taking over mid-stream restarts the text; the result is the serving model's text only", async () => {

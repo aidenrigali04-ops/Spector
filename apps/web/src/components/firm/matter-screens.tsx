@@ -3,10 +3,8 @@ import {
   FIRM_ROLE_LABELS,
   getMatter,
   listActivity,
-  listClients,
   listFacts,
   listFirmPeople,
-  listMatters,
 } from "@spector/db";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -15,7 +13,6 @@ import { MessageScreen, PageFrame } from "@/components/shell/page-frame";
 import { Button } from "@/components/ui";
 import { navFeatures } from "@/lib/checks-server";
 import { firmContext, tryLoad } from "@/lib/firm";
-import { canCreateWork } from "@/lib/firm-rules";
 import { matterChecks } from "@/lib/matter-checks";
 import { CheckRows } from "@/components/history/history-list";
 import { AccessForm } from "./access-form";
@@ -23,56 +20,15 @@ import { AccessLabel } from "./access-label";
 import { ActivityList } from "./activity-list";
 import { FactSheet } from "./fact-sheet";
 import { FirmLoadError, FirmLoading, FrameFallback, SectionHeading } from "./firm-body";
-import { MatterForm } from "./matter-form";
-import { MatterList } from "./matter-list";
 import { personName } from "./person-name";
 import { TeamPanel, type TeamRow } from "./team-panel";
 
 /**
- * The Matters screens, for the pages under app/matters. Each reads as the signed-in member; a matter the
+ * The old matter file (/matters/[id]/file) until C2 moves it into the matter record. Each reads as the signed-in member; a matter the
  * member can't read (walled, team only, or another firm's) is not found, exactly like a missing one.
  */
 
 const nav = () => navFeatures(process.env);
-
-export async function MattersScreen() {
-  const { db, member } = await firmContext();
-  const matters = await tryLoad(() => listMatters(db, member));
-  return (
-    <PageFrame title="Matters" nav={nav()}>
-      {matters.ok ? (
-        <MatterList matters={matters.value} canCreate={canCreateWork(member.role)} />
-      ) : (
-        <FirmLoadError line="Couldn't load matters." />
-      )}
-    </PageFrame>
-  );
-}
-
-export function MattersLoading() {
-  return (
-    <FrameFallback>
-      <PageFrame title="Matters" nav={nav()}>
-        <FirmLoading line="Loading matters" />
-      </PageFrame>
-    </FrameFallback>
-  );
-}
-
-/** "New matter"; `clientId` (from `?client=`) preselects a client only when it is one the member can read. */
-export async function NewMatterScreen({ clientId }: { clientId: string | undefined }) {
-  const { db, member } = await firmContext();
-  if (!canCreateWork(member.role)) notFound();
-  const clients = (await listClients(db, member)).map((c) => ({ id: c.id, name: c.name }));
-  const preselect = clients.some((c) => c.id === clientId) ? clientId : undefined;
-  return (
-    <PageFrame title="New matter" nav={nav()}>
-      <PageBody>
-        <MatterForm clients={clients} clientId={preselect} />
-      </PageBody>
-    </PageFrame>
-  );
-}
 
 export async function MatterScreen({ id }: { id: string }) {
   const { db, member } = await firmContext();

@@ -2,6 +2,7 @@ import type { Actor } from "./errors";
 import type { Queryable, SpectorDb } from "../types";
 import { isUuid } from "./clients";
 import type { AssistantMessageContent, MessageContent, UserMessageContent } from "./conversations";
+import { clientContextIn } from "./client-notes";
 import { memoriesIn, preferencesIn } from "./memory";
 
 /**
@@ -16,8 +17,12 @@ export interface ConversationContext {
   facts: { id: string; label: string; value: string }[];
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
+  /** The firm's time zone (`workspaces.timezone`), for today's date; null when the member can't read it. */
+  timezone: string | null;
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   memories: string[];
+  /** The firm's notes on the client of the chat's matter (`clientContextFor`); empty for an unfiled chat. */
+  clientContext: string[];
   /**
    * `general` on an assistant turn: Spector's reply was a general answer (read from the stored answer's
    * `kind`), so it holds no document's words and a general answer may see it.
@@ -35,7 +40,7 @@ export const CONTEXT_MEMORIES_MAX = 20;
 export const SUMMARIZE_AFTER_CHARS = 24_000;
 
 /** Not a turn: an error reply, and a `/remember` with its reply (never sent to the model). */
-const TURN_FILTER = `role in ('user', 'assistant')
+export const TURN_FILTER = `role in ('user', 'assistant')
        and not (role = 'assistant' and content->>'kind' = 'error')
        and coalesce(content->>'slash', '') <> 'remember'`;
 
@@ -53,8 +58,9 @@ export async function buildChatContext(
   if (!isUuid(conversationId)) return null;
   return db.asMember(m.userId, async (q) => {
     const conv = (
-      await q.query<{ matterId: string | null; summary: string | null }>(
-        `select matter_id::text as "matterId", summary from public.conversations where id = $1 and workspace_id = $2`,
+      await q.query<{ matterId: string | null; summary: string | null; timezone: string | null }>(
+        `select matter_id::text as "matterId", summary, (select w.timezone from public.workspaces w where w.id = $2) as timezone
+         from public.conversations where id = $1 and workspace_id = $2 and private.can_read_conversation(id)`,
         [conversationId, m.firmId],
       )
     ).rows[0];
@@ -68,9 +74,11 @@ export async function buildChatContext(
       facts: facts.map(({ id, label, value }) => ({ id, label, value })),
       checks: await filedChecks(q, conv.matterId),
       jurisdiction: jurisdictionOf(facts) ?? prefs.defaultJurisdiction,
+      timezone: conv.timezone,
       preferences: { answerLength: prefs.answerLength, citationStyle: prefs.citationStyle },
       // Oldest first, as the member said them.
       memories: memories.map((x) => x.text).reverse(),
+      clientContext: conv.matterId === null ? [] : await clientContextIn(q, m, conv.matterId),
       history: { summary: conv.summary, turns: await lastTurns(q, conversationId) },
     };
   });

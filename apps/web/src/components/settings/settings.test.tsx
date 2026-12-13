@@ -60,7 +60,7 @@ describe("Settings: the intro", () => {
   it("says only the mode is kept in this browser (the shell is light only: no theme)", () => {
     const host = mount(<SettingsForm />);
     expect(host.querySelector("[data-page-intro] p")!.textContent).toBe(
-      "The mode is kept in this browser and takes effect as you choose it.",
+      "The theme and the mode are kept in this browser and take effect as you choose them.",
     );
   });
 });
@@ -111,6 +111,7 @@ describe("Settings: structure and keys", () => {
     const sets = [...host.querySelectorAll("fieldset")];
     expect(sets.map((s) => s.querySelector("legend")?.textContent)).toEqual([
       "Mode for new checks",
+      "Theme",
     ]);
     for (const set of sets) {
       expect(set.getAttribute("role")).toBe("radiogroup");
@@ -138,7 +139,7 @@ describe("Settings: structure and keys", () => {
   it("makes every option at least 44px tall", () => {
     const host = mount(<SettingsForm />);
     const options = host.querySelectorAll('[role="radio"]');
-    expect(options).toHaveLength(2);
+    expect(options).toHaveLength(5);
     for (const o of options) expect(o.className).toMatch(/\bmin-h-11\b/);
   });
 

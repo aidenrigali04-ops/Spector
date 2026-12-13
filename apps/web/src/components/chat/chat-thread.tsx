@@ -1,16 +1,28 @@
 "use client";
 
-import { ChatAnswerCard } from "@/components/results/chat-answer-card";
+import { WorkingMark } from "@/components/brand/logos";
+import { ANSWERING_COPY, ChatAnswerCard } from "@/components/results/chat-answer-card";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Composer } from "@/components/composer/composer";
+import { shortDate, SwapPicker } from "@/components/composer/chat-picker";
 import { AppFrame } from "@/components/shell/app-frame";
+import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { AddToClient } from "./add-to-client";
+import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
+import { NextPrompts } from "./next-prompts";
+import {
+  ClientContextProvider,
+  SelectionPopover,
+  type SelectionSource,
+} from "@/components/firm/selection-popover";
 import { QuoteDocument } from "./quote-document";
 import type { NavFeatures } from "@/components/shell/nav";
 import { usePreviewState } from "@/components/shell/preview-state";
-import { Button } from "@/components/ui";
+import { Button, FOCUS_RING } from "@/components/ui";
+import { scrollWithin } from "@/lib/scroll-within";
 import { noticeFor, postCheck, sourceFor, type CheckInput } from "@/lib/check-session";
 import { turnsFromMessages, type StoredMessage, type Turn } from "@/lib/chat-turns";
 import type { ChatAsk } from "@/lib/composer-state";
@@ -19,25 +31,41 @@ import {
   SHOW_SUMMARY_COPY,
   SUMMARIZED_NOTICE,
 } from "@/lib/answer-settings-copy";
-import { peekHandOff, takeHandOff, useChat } from "@/lib/use-chat";
-import { emptyRunView, type CitationView, type RunView } from "@spector/core";
+import { peekHandOff, removeChatDocument, startChat, StartChatError, takeHandOff, useChat } from "@/lib/use-chat";
+import { emptyRunView, type CitationView, type RecallSource, type RunView } from "@spector/core";
 import { RotateCcw } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
 
 export const NEW_CHAT_TITLE = "New chat";
 export const CHAT_PROMPT = "Ask about a document, a matter or case law.";
-export const ANSWERING_COPY = "Spector is answering…";
+export { ANSWERING_COPY };
 export const CHECK_NEEDS_DOCUMENT_COPY =
   "Add a file or paste a brief, then send it to check its citations.";
 
+/** A chat started from Home, in place: its first question, and what to do once the chat exists. */
+export interface ChatStart {
+  ask: ChatAsk;
+  /** The matter the chat is bound to (the question's), with its name for the chip. */
+  matter: { id: string; name: string } | null;
+  /** The chat was made: Home moves the address to it. */
+  onCreated: (id: string) => void;
+}
+
 export interface ChatThreadProps {
-  chatId: string;
+  /** Null for a chat started from Home (`start`): it is made while its first question is on its way. */
+  chatId: string | null;
+  start?: ChatStart;
   title: string | null;
   /** The stored messages, oldest first (`getConversation`). */
   messages: StoredMessage[];
   /** The chat's matter, fixed. */
   matter: { id: string; name: string } | null;
+  /** The matter's client, when the member can read it: where "Add to client" adds a note by default. */
+  client?: { id: string; name: string } | null;
+  /** The chat's stored document (its name only), still attached after a reload until its chip is removed. */
+  storedDocument?: { name: string } | null;
   /** Filed checks on the matter this member may read. */
   filedChecks: number;
   /** What Spector reads in place of the older messages (C6); null when the chat isn't summarized. */
@@ -45,6 +73,11 @@ export interface ChatThreadProps {
   /** The last summarized message's time (ISO). The summarized messages are the oldest, so the notice sits at the top. */
   summaryThrough?: string | null;
   nav: NavFeatures;
+  /**
+   * The chat's menu (pin, rename, matter, share, archive, delete) and whose it is. Left out (a chat starting on
+   * Home): the plain title. `owned` false: shared with the member, so read-only, with no composer.
+   */
+  menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
 }
 
 /** Every citation the thread's answers checked, for the Sources tab. */
@@ -65,25 +98,58 @@ function threadView(turns: Turn[]): RunView {
  * holds it (Choice 5: its text is never stored).
  */
 export function ChatThread({
-  chatId,
+  chatId: givenId,
+  start,
   title,
   messages,
   matter,
+  client = null,
+  storedDocument = null,
   filedChecks,
   summary = null,
   summaryThrough = null,
   nav,
+  menu,
 }: ChatThreadProps) {
   const initial = useMemo(() => turnsFromMessages(messages), [messages]);
-  const chat = useChat(chatId, initial);
+  // A chat started from Home is made once, when its first question is sent (and again by Try again after a failure).
+  const [chatId, setChatId] = useState(givenId);
+  const making = useRef<Promise<string> | null>(null);
+  const onCreated = useRef(start?.onCreated);
+  // Left before the chat exists (Back, New chat): it is still made, and its first question still goes, but the
+  // page that started it isn't told, so the address never moves to a chat no longer on screen.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const makeChat = useCallback(() => {
+    making.current ??= startChat(start?.matter?.id ?? null).then((made) => {
+      if (!made.ok) {
+        making.current = null;
+        throw new StartChatError(made.message);
+      }
+      setChatId(made.id);
+      if (shown.current) onCreated.current?.(made.id);
+      return made.id;
+    });
+    return making.current;
+  }, [start?.matter?.id]);
+  const chat = useChat(givenId ?? makeChat, initial, start?.ask);
   const preview = usePreviewState("sources", null);
   const router = useRouter();
-  const [document, setDocument] = useState<{ name: string; text: string } | null>(null);
+  const [document, setDocument] = useState<{ name: string; text: string } | null>(() =>
+    start?.ask.document && "text" in start.ask.document ? { name: start.ask.document.name, text: start.ask.document.text } : null,
+  );
   // Read without taking it: StrictMode calls this twice, and the effect below takes it once.
-  const [handed] = useState(() => peekHandOff(chatId));
+  const [handed] = useState(() => (givenId ? peekHandOff(givenId) : null));
   const [notice, setNotice] = useState<string | null>(null);
   const [passage, setPassage] = useState<string | null>(null);
   const lastTurn = useRef<HTMLDivElement>(null);
+  // A next prompt picked under the latest answer: the composer sends it exactly as if it were typed (`ComposerChat.prompt`).
+  const [prompt, setPrompt] = useState<{ text: string; key: number } | null>(null);
 
   function openQuote(quote: string) {
     setPassage(quote);
@@ -100,13 +166,14 @@ export function ChatThread({
   // mount settles: StrictMode's simulated unmount cancels the timer, never a request in flight, and the
   // hand-off is taken when it is sent, so a second mount can't send it twice.
   useEffect(() => {
+    if (!givenId) return;
     if (!handed?.ask) {
       // A handed-over document is a chip already (`handed`); use the hand-off up.
-      if (handed) takeHandOff(chatId);
+      if (handed) takeHandOff(givenId);
       return;
     }
     const timer = setTimeout(() => {
-      const first = takeHandOff(chatId)?.ask;
+      const first = takeHandOff(givenId)?.ask;
       if (first) void ask(first);
     }, 0);
     return () => clearTimeout(timer);
@@ -117,8 +184,10 @@ export function ChatThread({
   // A new question, and then its answer, scroll into view at the top of the thread (the composer sits
   // below the thread, never over it).
   const lastKind = chat.turns.at(-1)?.reply.kind;
+  // Smoothly, unless the reader asked for reduced motion: never a snap.
   useEffect(() => {
-    lastTurn.current?.scrollIntoView?.({ block: "start" });
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    scrollWithin(lastTurn.current, { block: "start", behavior: still ? "auto" : "smooth" });
   }, [chat.turns.length, lastKind]);
 
   async function startCheck(input: CheckInput): Promise<boolean> {
@@ -139,68 +208,116 @@ export function ChatThread({
   const view = threadView(chat.turns);
   const settled = chat.turns.every((t) => t.reply.kind !== "answer" || t.reply.final);
   const last = chat.turns.at(-1);
+  // Where a selection in this chat's answers or sources came from, when added to the matter's context.
+  const chatSource: SelectionSource = {
+    kind: "chat",
+    ref: chatId ? `/chats/${chatId}` : "/",
+    // The fact sheet keeps at most 300 characters of a source's title; a long first question is cut.
+    title: Array.from(title ?? last?.question ?? NEW_CHAT_TITLE)
+      .slice(0, 300)
+      .join(""),
+  };
 
   return (
-    <AppFrame
-      preview={preview}
-      nav={nav}
-      title={title ?? last?.question ?? NEW_CHAT_TITLE}
-      titleIn="bar"
-      recentKey={`${chatId}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
-      // A panel only once there is something to show in it: a document, or a checked citation.
-      previewContent={
-        document || view.citations.length > 0
-          ? {
-              sources: <SourceView view={view} settled={settled} live={!settled} />,
-              document: document ? (
-                <QuoteDocument name={document.name} text={document.text} passage={passage} />
-              ) : undefined,
-            }
-          : undefined
-      }
-    >
-      <ChatColumn
-        empty={chat.turns.length === 0}
-        prompt={CHAT_PROMPT}
-        composer={
-          <Composer
-            onStart={startCheck}
-            starting={chat.busy}
-            running={false}
-            onStop={() => undefined}
+    <ClientContextProvider matter={matter}>
+      <AppFrame
+        preview={preview}
+        nav={nav}
+        title={title ?? last?.question ?? NEW_CHAT_TITLE}
+        titleIn="bar"
+        hideTitle={Boolean(menu && chatId)}
+        recentKey={`${chatId ?? "new"}:${chat.turns.length}:${chat.busy ? "busy" : "idle"}`}
+        // A panel only once there is something to show in it: a document, or a checked citation.
+        previewContent={
+          document || view.citations.length > 0
+            ? {
+                sources: (
+                  <SelectionPopover source={chatSource}>
+                    <SourceView view={view} settled={settled} live={!settled} />
+                  </SelectionPopover>
+                ),
+                document: document ? (
+                  <QuoteDocument name={document.name} text={document.text} passage={passage} />
+                ) : undefined,
+              }
+            : undefined
+        }
+      >
+        {menu && chatId ? (
+          <ChatBar
             chat={{
-              onAsk: ask,
-              matter: matter ? { ...matter, locked: true } : null,
-              initialDocument:
-                handed?.document ??
-                (handed?.ask?.document && "text" in handed.ask.document
-                  ? handed.ask.document
-                  : null),
-              filedChecks,
-              reads: true,
-              // Only a member reaches a chat.
-              remember: true,
+              id: chatId,
+              title: title ?? last?.question ?? NEW_CHAT_TITLE,
+              matter,
+              ...menu,
             }}
           />
-        }
-        notice={notice}
-      >
-        {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
-        {chat.turns.map((turn) => (
-          <ChatTurn
-            key={turn.id}
-            anchor={turn === last ? lastTurn : undefined}
-            turn={turn}
-            busy={chat.busy && turn === last}
-            document={document}
-            onRetry={() => chat.retry(turn.id)}
-            onCheck={startCheck}
-            onOpenQuote={document ? openQuote : undefined}
-            matterId={matter?.id ?? null}
-          />
-        ))}
-      </ChatColumn>
-    </AppFrame>
+        ) : null}
+        <ChatColumn
+          empty={chat.turns.length === 0}
+          prompt={CHAT_PROMPT}
+          composer={
+            menu && !menu.owned ? (
+              <p className="py-3 text-center text-sm text-muted">
+                Shared with you by {menu.sharedBy ?? "a colleague"}. Read only.
+              </p>
+            ) : (
+            <Composer
+              onStart={startCheck}
+              starting={chat.busy}
+              running={false}
+              onStop={() => undefined}
+              chat={{
+                onAsk: ask,
+                matter: matter ? { ...matter, locked: true } : null,
+                initialDocument:
+                  handed?.document ??
+                  (start?.ask.document && "text" in start.ask.document ? start.ask.document : null) ??
+                  (handed?.ask?.document && "text" in handed.ask.document
+                    ? handed.ask.document
+                    : null),
+                storedDocument,
+                onDocumentRemoved: () => {
+                  if (chatId) void removeChatDocument(chatId);
+                },
+                filedChecks,
+                reads: true,
+                // Only a member reaches a chat.
+                remember: true,
+                prompt,
+                answering: chat.busy,
+                onStopAnswer: chat.stop,
+                recall: { chatId },
+              }}
+            />
+            )
+          }
+          notice={notice}
+        >
+          {summary ? <SummaryNotice summary={summary} through={summaryThrough} /> : null}
+          {chat.turns.map((turn) => (
+            <ChatTurn
+              key={turn.id}
+              anchor={turn === last ? lastTurn : undefined}
+              turn={turn}
+              busy={chat.busy && turn === last}
+              document={document}
+              onRetry={() => chat.retry(turn.id)}
+              // Next prompts under the latest answer only, and never while a turn is on its way.
+              onPick={turn === last && !chat.busy && menu?.owned !== false ? (text) => setPrompt((p) => ({ text, key: (p?.key ?? 0) + 1 })) : undefined}
+              // Swap, like the next prompts: the latest answer only, never while a turn is on its way or on a shared chat.
+              onSwap={turn === last && !chat.busy && menu?.owned !== false ? (picked) => chat.swap(turn.id, picked) : undefined}
+              onCheck={startCheck}
+              onOpenQuote={document ? openQuote : undefined}
+              matterId={matter?.id ?? null}
+              chatId={chatId}
+              source={chatSource}
+              client={client}
+            />
+          ))}
+        </ChatColumn>
+      </AppFrame>
+    </ClientContextProvider>
   );
 }
 
@@ -241,10 +358,21 @@ function ChatTurn({
   busy,
   document,
   onRetry,
+  onPick,
+  onSwap,
   onCheck,
   matterId,
+  chatId,
+  source,
+  client,
 }: {
   anchor?: Ref<HTMLDivElement>;
+  /** The chat, for feedback on its answers (null until a chat started from Home is made). */
+  chatId: string | null;
+  /** The chat, as a selection in its answer is added to the matter's context. */
+  source: SelectionSource;
+  /** The matter's client, the default for "Add to client". */
+  client: { id: string; name: string } | null;
   /** The chat's matter: its answers may propose facts for the matter's fact sheet. */
   matterId: string | null;
   onOpenQuote?: (quote: string) => void;
@@ -252,25 +380,32 @@ function ChatTurn({
   busy: boolean;
   document: { name: string; text: string } | null;
   onRetry: () => void;
+  /** Sends a next prompt as the next message; left out on every turn but the latest, and while one is on its way. */
+  onPick?: (text: string) => void;
+  /** Asks the question again using another chat; left out where Swap isn't offered. */
+  onSwap?: (chatId: string) => void;
   onCheck: (input: CheckInput) => Promise<boolean>;
 }) {
   const { reply } = turn;
   return (
-    <div ref={anchor} className="flex scroll-mt-6 flex-col gap-4" data-testid="chat-turn">
+    <div ref={anchor} className="mx-auto flex w-full max-w-[var(--thread-w)] scroll-mt-6 flex-col gap-4 text-md" data-testid="chat-turn">
       <SentLine
         question
         text={turn.document ? `${turn.question} · ${turn.document}` : turn.question}
       />
+      {turn.recalled ? <RecalledChip source={turn.recalled} chatId={chatId} onSwap={onSwap} /> : null}
       {reply.kind === "answer" ? (
-        <ChatAnswerCard
-          answer={reply.answer}
-          sources={reply.sources}
-          final={reply.final}
-          mentions={reply.mentions}
-          textUnchecked={reply.textUnchecked}
-          interrupted={reply.interrupted === true}
-          onOpenQuote={onOpenQuote}
-        />
+        <AddToClient source={source} conversationId={chatId} messageId={reply.messageId || null} client={client}>
+          <ChatAnswerCard
+            answer={reply.answer}
+            sources={reply.sources}
+            final={reply.final}
+            mentions={reply.mentions}
+            textUnchecked={reply.textUnchecked}
+            interrupted={reply.interrupted === true}
+            onOpenQuote={onOpenQuote}
+          />
+        </AddToClient>
       ) : reply.kind === "clarify" ? (
         <p className="max-w-prose text-base">{reply.question}</p>
       ) : reply.kind === "start_check" ? (
@@ -289,9 +424,24 @@ function ChatTurn({
           )}
         </div>
       ) : busy && !turn.error ? (
-        <p className="text-sm text-muted" aria-live="polite">
+        // The same working line the answer shows under its text (mark, size and words), so when the answer
+        // arrives the line only moves below it: nothing changes size or flashes.
+        <p data-testid="answering" className="flex items-center gap-1.5 text-xs text-muted" aria-live="polite">
+          <WorkingMark size={14} />
           {ANSWERING_COPY}
         </p>
+      ) : null}
+      {/* Feedback is for an answer that finished; one cut off by an error offers Try again instead. */}
+      {chatId &&
+      reply.kind === "answer" &&
+      reply.final &&
+      reply.messageId &&
+      !turn.error &&
+      !reply.interrupted ? (
+        <AnswerFeedback key={reply.messageId} chatId={chatId} messageId={reply.messageId} />
+      ) : null}
+      {onPick && reply.kind === "answer" && reply.final && !turn.error && !reply.interrupted && turn.suggestions?.length ? (
+        <NextPrompts suggestions={turn.suggestions} onPick={onPick} />
       ) : null}
       {matterId && reply.kind === "answer" && turn.factProposals?.length ? (
         <FactProposals matterId={matterId} proposals={turn.factProposals} />
@@ -303,6 +453,63 @@ function ChatTurn({
             <RotateCcw aria-hidden />
             Try again
           </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Above an answer that uses earlier work: "Using: Landlord agreement · Dec 8", linking to that chat, with Swap
+ * (the member's own chat only), which opens the picker to use another chat instead.
+ */
+function RecalledChip({ source, chatId, onSwap }: { source: RecallSource; chatId: string | null; onSwap?: (chatId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const swapButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (open) input.current?.focus({ preventScroll: true });
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    swapButton.current?.focus({ preventScroll: true });
+  };
+  return (
+    <div data-testid="recalled" className="flex flex-col items-start gap-2">
+      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted">
+        <Link
+          href={`/chats/${encodeURIComponent(source.conversationId)}`}
+          className={`rounded-sm underline-offset-2 hover:text-ink hover:underline ${FOCUS_RING}`}
+        >
+          Using: {source.title} · {shortDate(source.at)}
+        </Link>
+        {onSwap ? (
+          <button
+            ref={swapButton}
+            type="button"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => setOpen((o) => !o)}
+            className={`cursor-pointer rounded-sm underline-offset-2 hover:text-ink hover:underline ${FOCUS_RING}`}
+          >
+            Swap
+          </button>
+        ) : null}
+      </p>
+      {open && onSwap ? (
+        <div id={id} className="w-full">
+          <SwapPicker
+            id={`${id}-picker`}
+            inputRef={input}
+            currentChatId={chatId}
+            exclude={[source.conversationId]}
+            onClose={close}
+            onPick={(c) => {
+              setOpen(false);
+              onSwap(c.id);
+            }}
+          />
         </div>
       ) : null}
     </div>

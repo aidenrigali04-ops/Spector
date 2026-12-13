@@ -96,7 +96,7 @@ async function run(): Promise<void> {
     console.log("        on every unsupported proposition plus one case in five (a quick check: half the citations).");
     console.log(`  high: opinions ~4x longer (~${H.supportInput} tokens); auditor ~${H.auditorOutput} out at the highest listed price (an`);
     console.log(`        unlisted auditor id); tie-breaker ~${H.tiebreakOutput} out on every case that reaches the models.`);
-    console.log(`  both: treatment ${L.snippetsPerCase} snippets per case; fabricated cases stop before any model call.`);
+    console.log(`  both: treatment ${L.passagesPerCase} flagged passages per case; fabricated cases stop before any model call.`);
     const a = { low: estimateLiveCost(sample, "low"), high: estimateLiveCost(sample, "high") };
     const quick = { low: estimateCheckCost(k, "quick", "low"), high: estimateCheckCost(k, "quick", "high") };
     const thorough = { low: estimateCheckCost(k, "thorough", "low"), high: estimateCheckCost(k, "thorough", "high") };

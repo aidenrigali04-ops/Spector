@@ -1,10 +1,59 @@
 # Spector — Build Plan
 
-Status: Phase 0 built, awaiting approval · Last updated: 2026-12-06
+Status: Phase 0 built, awaiting approval · Last updated: 2026-12-13 (§0 added: output a lawyer can defend is the core)
 
 **The product plan is the [Spector Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL).** On 2026-12-06 it widened Spector from a cite-check-first launch into a ChatGPT for lawyers that is also the platform a firm runs its clients on, with each module modeled on a product lawyers already know. Its build phases are in §6. Each module's blueprint (layouts, jobs to be done, features, AI, acceptance list) is in that doc's "Module blueprints" tab: read it before starting the module. This file stays the engineering source of truth: architecture, phases and gates. Where an older section below disagrees with §6, §6 wins.
 
 This plan turns the product doc (thesis, solutions, GTM) into an engineering plan. It covers the decisions already made, the stack, the **Spector Brain** (the reasoning and quality system behind every feature), the trust engine, the data model, and the phased build with quality gates.
+
+---
+
+## 0. The core: output a lawyer can defend
+
+Owner decision, 2026-12-13, made after the lawyer research blueprint and its fact check ([research/lawyer-blueprint-fact-check.md](research/lawyer-blueprint-fact-check.md)). Every module and phase below stays. This section sets the standard each one meets, and it is the first test when work is weighed.
+
+**Why.**
+- Courts hold lawyers to read and verify every authority they file, "whether provided by generative AI or any other source" (*Whiting v. City of Athens*, 170 F.4th 439, 6th Cir. Mar. 13, 2026). They apply that to a major research vendor's own AI too (*United States v. Farris*, 6th Cir. Apr. 3, 2026).
+- ABA Formal Opinion 512 (July 29, 2024) expects an appropriate degree of independent verification of AI output.
+- By Dec. 12, 2026, one public database listed 2,419 court decisions involving AI-fabricated material.
+- Lawyers say unsourced output creates checking work, not savings.
+- Competitors sell AI drafting backed by human reviewers. None of them markets a trust layer a lawyer can check for themselves.
+- The Brain was built for exactly this (§3.1).
+
+**The Defense standard.** Every statement Spector writes, in any module:
+
+1. **Has a source:** a passage in the Evidence Ledger. A passage is a case, a statute, a rule, or a span of a matter record (file, page, character offsets). If there is no source, the statement says "cannot establish" instead.
+2. **Has one status, with the same words everywhere:**
+   - **Verified** (green): code checks and the auditor agree.
+   - **Needs review** (amber): checks disagree or support is weak.
+   - **Fails** (red): the source doesn't exist, the quote is wrong, or a record contradicts the statement.
+   - **Unverified** (grey): not checked yet, or outside verified coverage.
+
+   Facts also carry a type: verified, client-reported, attorney interpretation, or unresolved.
+3. **Opens in one click** at the exact passage, highlighted. Its link still works when pasted into a spreadsheet, a doc or an email, for anyone who can read the matter. Anyone else gets "not found".
+4. **Records who approved it and when.** The model and cost behind it are in the AI work log, which already exists.
+5. **Keeps its corrections.** An attorney's correction is a record, and it binds every later generation on the matter. New evidence challenges an approved fact and never overwrites it. The case record, not the chat, is the firm's memory.
+6. **Exports with its Defense Report:** each statement with its source, checks, status, approvals and the AI used. It is one page a lawyer can hand to a partner, a client or a court.
+
+**What it means in each module.** Features stay as planned. Each module also gains its defense:
+
+| Module | Its defense |
+|---|---|
+| Chat (Phase 2) | Claims cite case law **and** matter records. "Cannot establish" is a full answer. Any answer exports with its Defense Report |
+| Verify (Phase 2) | Citations, as built. Record cites ("R. at 14") are checked against the matter's records (§4) |
+| Clients and matters (M1) | The fact sheet is the case record: fact types, version history, corrections, "challenged by" links |
+| Calendar (M2) | A deadline from a scheduling order cites the order's passage. A calculated deadline is never shown as confirmed until an attorney verifies it |
+| Messages (M3) | @Spector summaries cite the messages they summarize |
+| Docs (M4) and templates (Phase 4) | Every factual sentence in a draft links to an approved fact or passage. Escalation language with nothing behind it ("severe and debilitating") is flagged. Exports carry the Defense Report |
+| Invoicing (M5) | A time entry Spector drafts cites the work it came from. AI use is billed per ABA 512: no time spent learning a tool |
+| Case Review (CR, new) | A source-linked chronology and findings marked missing, inconsistent or unverified ([phases/cr-case-review.md](phases/cr-case-review.md)) |
+| Agents and review tables (Phase 5) | Every cell cites its span. A memo finishes only when every citation is resolved |
+| Meetings (Phase 7) | Notes and tasks cite transcript timestamps |
+| Word and Outlook add-ins (Phase 8) | The Verify and Defense Report run inside Word |
+
+**Order of work.** Track **D, the defensible core**, runs next on the main build, alongside the module phases, which continue as planned. It covers the matter records store, spans, links that keep working when pasted, and the Defense Report: everything the table above relies on. Verify and Case Review use it first. Each module adds its row when it next opens a slice.
+
+**Pricing.** Firms already pay per case for record review today, about $275–$800+ per case. Spector's checks-per-month plan fits that ([plan-usage design](superpowers/specs/2026-12-07-plan-usage-design.md)).
 
 ---
 
@@ -33,7 +82,7 @@ This plan turns the product doc (thesis, solutions, GTM) into an engineering pla
 | App | Next.js (App Router, TypeScript strict) on Vercel, Tailwind + shadcn/ui restyled to the brand, PWA first |
 | Data | Supabase: Postgres, pgvector, row-level security, auth, storage |
 | Brain (Claude) | **Anthropic TypeScript SDK called directly**, not through a gateway, because the Brain depends on Claude-specific features: native citations, effort control, prompt caching, refusal fallbacks, structured outputs, and direct zero-data-retention terms |
-| Brain (second-family auditor) | Gemini's top Pro model, via Google's SDK or Vercel AI Gateway |
+| Brain (auditor) | Claude Sonnet at high effort since 2026-12-08 (owner: the Gemini account had no credit). The second-family binding (Gemini's top Pro model, via Google's SDK) is kept in `profiles.ts` (`GEMINI_AUDITOR`) to switch back |
 | UI streaming | Vercel AI SDK for streaming the chat to the browser |
 | Citation parsing / NLP | Python service on Vercel (eyecite, quote matching, PDF/DOCX parsing) |
 | Long jobs | Vercel Workflow (durable: survives deploys and crashes) |
@@ -115,7 +164,7 @@ Models are assigned **per role, decided by evals, not by preference**. Starting 
 |---|---|---|---|
 | Router, extraction, chunk labeling, flashcards | Claude Haiku 5.5 | low effort | Fast and very cheap; the task is narrow |
 | Planner, Composer, Opposing counsel, IRAC grader, Socratic tutor | **Claude Opus 5.5** | adaptive thinking, effort `high` (`xhigh` for Deep) | Best balance of reasoning quality and cost; zero-data-retention eligible |
-| Verifier / auditor | Gemini top Pro model | — | A different model family makes *different* mistakes, so agreement means something |
+| Verifier / auditor | Claude Sonnet, high effort (Gemini top Pro model until 2026-12-08, kept to switch back) | — | A different model from the tie-breaker (Opus) and from every composer but Quick's. A different family made *different* mistakes; the switch gives that up until the second family is back, and needs a live eval run (§3.7) |
 | Tie-breaker on auditor disagreement | Claude Opus 5.5 at `max` effort | — | Only for the small share of disputed claims |
 | Bulk treatment classification (offline, over citing opinions) | Claude Sonnet 5.5 via Batch API | — | Half price for non-urgent bulk work |
 | Ceiling experiments | Claude Fable 5.2 | — | Most capable, but requires 30-day retention (no ZDR). **Never for confidential matter or user documents.** Only considered for public-law-only paths if evals show a clear gain |
@@ -209,7 +258,7 @@ Proposed lineup (names fixed, mapping is a proposal to tune with evals):
 | **Anton 3** | Flagship, maximum rigor: filings, high-stakes questions | Deep+ | Claude Opus 5.5, max effort | Opposing counsel ×2, self-consistency (multiple drafts compared), tie-breaker on every disputed claim | Paid (top tier / metered) |
 
 Rules that never change across models:
-1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + second-family auditor. No model can show an unverified green badge. The auditor is not user-selectable.
+1. **The picker changes speed and depth, never safety.** Every Spector model runs the same verification: code checks + an independent auditor (second family until 2026-12-08; Claude Sonnet since). No model can show an unverified green badge. The auditor is not user-selectable.
 2. **Learn / Work is a separate switch**, not a model. Any model can run in Learn mode.
 3. **Provider names stay server-side.** The profile → provider mapping lives only in `packages/brain/models.ts` on the server. The browser receives only the Spector name. Provider names are stripped from responses, errors, logs shown to users, and response headers.
 4. **Identity.** Each model introduces itself as Spector's (e.g. "I'm Sylis, Spector's research model"). If a user asks which company's AI powers it, it declines to say, and it never claims Spector trained a foundation model from scratch.
@@ -274,12 +323,14 @@ Nine phases plus a parallel site track, in order (from the Product Development P
 | **6. Agreements, invoicing and calendar** | Bulk-send fee agreements with reminders; turn a week of logged work into an approved invoice and take a test payment (built in M5; this phase deepens it); see every matter deadline on the firm calendar | XL |
 | **7. Meetings and messages** | Record a test consultation after consent and get notes, tasks and a time entry on the matter; discuss it in the matter's channel and ask @Spector for a summary | L |
 | **8. Word and Outlook add-ins** | In Word, verify a brief's citations and apply an AI edit as a tracked change | M |
+| **D. Defensible core** (next on the main build, alongside the modules; §0) | Upload a matter's records and see every page Spector couldn't read. Open any statement Spector writes at its exact page and passage, even from a pasted link. Export any answer or draft with its Defense Report | L |
+| **CR. Case Review** (after D; personal injury first) | Get a source-linked chronology and provider list, and findings marked missing, inconsistent or unverified. An attorney's corrections hold on every re-run. Plan: [phases/cr-case-review.md](phases/cr-case-review.md) | XL |
 | **S. Site and SEO engine** (alongside 1 to 3) | Browse the site and all 188 page shells locally, with Lighthouse SEO at 100 | L |
 | **Go-live** (when the owner decides) | Spector runs on the internet for a pilot firm: hosted Supabase, Vercel, a production AI account with zero data retention, a security review, real connectors and payments | M |
 
 M1 to M5 come straight after groundwork: each builds a module the firm opens every day, with its AI, to the standard of the product it's modeled on. The numbered phases after them deepen those modules rather than start them. Until Verify ships in Phase 2, any citation Spector writes is marked unchecked.
 
-**Done, for every phase:** the acceptance list passes in a demo; unit, database, integration and end-to-end tests are green; AI evaluations meet their targets with results saved; no known security issue is open and walls are tested; the owner approves before the next phase starts.
+**Done, for every phase:** the acceptance list passes in a demo; unit, database, integration and end-to-end tests are green; AI evaluations meet their targets with results saved; no known security issue is open and walls are tested; every AI output the phase adds meets the Defense standard (§0); the owner approves before the next phase starts.
 
 ### Phase 0: Groundwork (built 2026-12-06, awaiting approval)
 Plan and acceptance list: [phases/phase-0-groundwork.md](phases/phase-0-groundwork.md). The local stack, design system, app shell, email-code and authenticator sign-in, the Hale & Ortiz LLP seed with a synthetic mailbox, the audit log, the AI gateway with its work log, and the test setup (database, unit and Playwright end-to-end with axe accessibility checks).

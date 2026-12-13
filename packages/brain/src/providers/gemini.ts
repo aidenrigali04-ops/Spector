@@ -1,9 +1,9 @@
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
-import { FIXED_ROLES } from "../profiles";
+import { GEMINI_AUDITOR } from "../profiles";
 import type { SpendLedger } from "../spend/ledger";
-import { estimateInputTokens, meteredCall } from "../spend/meter";
-import { BrainError, statusText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
+import { estimateInputTokens, meteredCall, meteredFetch } from "../spend/meter";
+import { BrainError, statusText, userText, type AccessCheck, type StructuredModel, type StructuredRequest, type StructuredResult } from "./types";
 
 type GenerateContent = GoogleGenAI["models"]["generateContent"];
 
@@ -11,9 +11,10 @@ type GenerateContent = GoogleGenAI["models"]["generateContent"];
  * The production client. `@google/genai` 3.7.0 retries only when `httpOptions.retryOptions` is given (its
  * apiCall makes one attempt otherwise), so none is given. Its automatic continuation is turned off per request
  * (`config.automaticContinuation: false`, honored for calls without tools). One metered call is one request.
+ * It sends with `meteredFetch`, so a failure before a request leaves is known to be unbilled.
  */
 export function createGeminiClient(opts: { apiKey?: string } = {}): GoogleGenAI {
-  return new GoogleGenAI({ apiKey: opts.apiKey ?? process.env.GEMINI_API_KEY });
+  return new GoogleGenAI({ apiKey: opts.apiKey ?? process.env.GEMINI_API_KEY, httpOptions: { fetch: meteredFetch } });
 }
 
 /**
@@ -29,10 +30,13 @@ const THINKING_ALLOWANCE_FACTOR = 1;
 export class GeminiModel implements StructuredModel {
   readonly #generate: GenerateContent;
   readonly #spend: SpendLedger | undefined;
+  /** The production client (`createGeminiClient`) tells the meter whether a request left; a test's doesn't. */
+  readonly #sendTracked: boolean;
 
   /** Every request goes through the spend ledger (`spend`, else the process ledger), as in AnthropicModel. */
   constructor(client?: Pick<GoogleGenAI, "models">, spend?: SpendLedger) {
     const c = client ?? createGeminiClient();
+    this.#sendTracked = client === undefined;
     this.#generate = c.models.generateContent.bind(c.models);
     this.#spend = spend;
   }
@@ -40,6 +44,10 @@ export class GeminiModel implements StructuredModel {
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     if (req.binding.provider !== "google") throw new BrainError("Wrong provider for GeminiModel", "config");
     const model = resolveModelId(req.binding.model);
+    // Text only: a document held by another provider can't be read here. Cache marks don't apply.
+    if (typeof req.user !== "string" && req.user.some((b) => b.type === "file")) {
+      throw new BrainError("This provider can't read a stored document", "config");
+    }
 
     const maxTokens = req.maxTokens ?? 16000;
     let response;
@@ -56,11 +64,12 @@ export class GeminiModel implements StructuredModel {
             fallbackAttempts: 0,
           },
           ...(req.signal ? { signal: req.signal } : {}),
+          sendTracked: this.#sendTracked,
         },
         () =>
           this.#generate({
             model,
-            contents: req.user,
+            contents: userText(req.user),
             config: {
               systemInstruction: req.system.map((l) => l.text).join("\n\n"),
               responseMimeType: "application/json",
@@ -133,7 +142,7 @@ export async function checkGeminiAccess(
   const env = opts.env ?? process.env;
   const key = env.GEMINI_API_KEY?.trim();
   if (!opts.client && !key) return { ok: false, detail: "the API key is not set" };
-  const ref = FIXED_ROLES.auditor.model;
+  const ref = GEMINI_AUDITOR.model;
   const model = ref.startsWith("env:") ? env[ref.slice(4)]?.trim() : ref;
   if (!model) return { ok: false, detail: "the auditor model id is not set" };
   const c = opts.client ?? createGeminiClient(key ? { apiKey: key } : {});

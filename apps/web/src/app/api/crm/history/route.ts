@@ -4,9 +4,7 @@ import { firmProperties } from "@/server/crm/custom-properties";
 import { firmMembers } from "@/server/crm/members";
 import { recordExists, UUID, type RecordObject } from "@/server/crm/timeline";
 import { asViewer, rows } from "@/server/sql";
-
-/** Private to the person who asked: no shared cache may keep it. */
-const PRIVATE = { "Cache-Control": "private, no-store" };
+import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
 
 export type ChangeSource = "app" | "import" | "merge" | "ai" | "system";
 
@@ -28,6 +26,8 @@ const LIMIT = 50;
  * Read as the signed-in person. A record they can't see is a plain 404 that names nothing.
  */
 export async function GET(request: Request) {
+  const refused = await refuseVisitor();
+  if (refused) return refused;
   const params = new URL(request.url).searchParams;
   const object = params.get("object") as RecordObject;
   const id = params.get("id") ?? "";

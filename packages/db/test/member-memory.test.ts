@@ -169,6 +169,8 @@ describe("the chat context", () => {
   it("gives the model at most CONTEXT_MEMORIES_MAX memories, the newest", async () => {
     for (let i = 0; i < CONTEXT_MEMORIES_MAX + 3; i++) {
       expect(await addMemory(db, samM, { text: `Note ${i}`, matterId: null })).toBe("ok");
+      // An item is stamped with now(); a fast machine can stamp two alike, and ties have no order.
+      await new Promise((resolve) => setTimeout(resolve, 2));
     }
     const ctx = (await buildChatContext(db, samM, await chatOn(samM, null), []))!;
     expect(ctx.memories).toHaveLength(CONTEXT_MEMORIES_MAX);

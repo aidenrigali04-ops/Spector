@@ -114,7 +114,8 @@ const dayLabel = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 function optionsOf(property: FilterProperty, choices: FilterChoices): { value: string; label: string }[] {
-  if (property.type === "member") return [{ value: "me", label: "Me" }, ...choices.members];
+  // A member property with its own people (a firm's own person property: anyone at the firm) offers them.
+  if (property.type === "member") return [{ value: "me", label: "Me" }, ...(property.options ?? choices.members)];
   if (property.options) return [...property.options];
   return choices.practices.map((p) => ({ value: p, label: p }));
 }

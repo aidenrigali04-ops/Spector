@@ -7,6 +7,7 @@ import {
   getConversation,
   listConversations,
   SEED,
+  saveSuggestions,
   settleAnswer,
   type SpectorDb,
 } from "../src";
@@ -165,6 +166,21 @@ describe("messages", () => {
     expect(last.content).toEqual({ kind: "answer", answer, sources: [source], final: true });
     const author = await pg.query<{ created_by: string }>("select created_by from public.messages where id = $1", [msg.id]);
     expect(author.rows[0]!.created_by).toBe(dana);
+  });
+
+  it("saveSuggestions stores next prompts with the member's own answer only, never on a clarify or someone else's", async () => {
+    const id = idOf(await createConversation(db, danaM, { matterId: null }));
+    const answer = { bottomLine: "x", why: [], missing: [], nextStep: "", notInRecord: false };
+    const msg = await addMessage(db, danaM, id, "assistant", { kind: "answer", answer, sources: [], final: true });
+    const ask = await addMessage(db, danaM, id, "assistant", { kind: "clarify", question: "Which court?" });
+    await saveSuggestions(db, samM, msg.id, ["Draft the notice"]);
+    await saveSuggestions(db, danaM, ask.id, ["Draft the notice"]);
+    let c = await getConversation(db, danaM, id);
+    expect(c!.messages[0]!.content).not.toHaveProperty("suggestions");
+    expect(c!.messages[1]!.content).not.toHaveProperty("suggestions");
+    await saveSuggestions(db, danaM, msg.id, ["Draft the notice", "When does it end?"]);
+    c = await getConversation(db, danaM, id);
+    expect(c!.messages[0]!.content).toEqual({ kind: "answer", answer, sources: [], final: true, suggestions: ["Draft the notice", "When does it end?"] });
   });
 
   it("settleAnswer on someone else's message changes nothing", async () => {

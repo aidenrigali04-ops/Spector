@@ -50,17 +50,17 @@ type LoggedResult = Pick<StructuredResult<unknown>, "usage" | "servedByFallback"
 /**
  * `inner`, with one work-log entry per call: timed, its outcome, tokens and the cost the spend ledger settled
  * (`watchSettlements`; 0 when no live call was made, as in fixture mode). An aborted call is `stopped`. The
- * sink is never awaited, and nothing about logging (building the entry, the sink) can reach the caller: the
+ * sink is never awaited (an entry held for a decision, `CallContext.heldFor`, waits for it), and nothing about logging (building the entry, the sink) can reach the caller: the
  * result or error is exactly `inner`'s.
  */
 export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: WorkLogSink, now: () => Date = () => new Date()): LoggedModel {
   const pending = new Set<Promise<void>>();
 
-  const log = (req: LoggedRequest, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result?: LoggedResult) => {
+  const log = (req: LoggedRequest, started: Date | null, settled: SettledSpend[], outcome: WorkOutcome, result: LoggedResult | undefined, firstText: Date | null) => {
     const c: CallContext = req.context ?? {};
     try {
       if (!started) throw new Error("no start time");
-      const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens") => settled.reduce((n, s) => n + s[k], 0);
+      const sum = (k: "usd" | "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens") => settled.reduce((n, s) => n + s[k], 0);
       const entry: WorkLogEntry = {
         at: started.toISOString(),
         purpose: c.purpose ?? "unspecified",
@@ -73,8 +73,10 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
         inputTokens: settled.length ? sum("inputTokens") : (result?.usage.inputTokens ?? 0),
         outputTokens: settled.length ? sum("outputTokens") : (result?.usage.outputTokens ?? 0),
         cacheReadTokens: settled.length ? sum("cacheReadTokens") : (result?.usage.cacheReadTokens ?? 0),
+        cacheWriteTokens: settled.length ? sum("cacheWriteTokens") : (result?.usage.cacheWriteTokens ?? 0),
         costUsd: sum("usd"),
         durationMs: Math.max(0, now().getTime() - started.getTime()),
+        firstTokenMs: firstText ? Math.max(0, firstText.getTime() - started.getTime()) : null,
         servedByFallback: result?.servedByFallback ?? false,
         outcome,
       };
@@ -86,8 +88,11 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
     }
   };
 
-  /** One call, timed and logged: its outcome is `stopped` when its signal was aborted. */
-  const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>): Promise<R> => {
+  /**
+   * One call, timed and logged: its outcome is `stopped` when its signal was aborted. `firstText` says when the
+   * first streamed text arrived (null for an answer that was not streamed).
+   */
+  const run = async <R extends LoggedResult>(req: LoggedRequest, call: () => Promise<R>, firstText: () => Date | null = () => null): Promise<R> => {
     let started: Date | null = null;
     try {
       started = now();
@@ -95,21 +100,55 @@ export function loggedModel(inner: StructuredModel & Partial<TextModel>, sink: W
       // Logged without a start time: the entry is lost, the call goes on.
     }
     const settled: SettledSpend[] = [];
+    // Held for a decision (`CallContext.heldFor`): logged once it is made, `discarded` when the answer went unused.
+    // `flush` waits for it, so the entry is written with the rest.
+    const logNow = (outcome: WorkOutcome, result: LoggedResult | undefined) => {
+      const first = firstText();
+      const held = req.context?.heldFor;
+      if (!held) return log(req, started, settled, outcome, result, first);
+      const p = held.then(
+        (used) => log(req, started, settled, used ? outcome : "discarded", result, first),
+        () => log(req, started, settled, outcome, result, first),
+      );
+      pending.add(p);
+      void p.finally(() => pending.delete(p));
+    };
     let result: R;
     try {
       result = await watchSettlements((s) => settled.push(s), call);
     } catch (err) {
-      log(req, started, settled, req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error");
+      logNow(req.signal?.aborted ? "stopped" : err instanceof BrainError ? err.code : "error", undefined);
       throw err;
     }
-    log(req, started, settled, "ok", result);
+    logNow("ok", result);
     return result;
   };
 
+  /**
+   * A call logged with when its first text arrived: free text always streams; a structured answer streams only
+   * when its output budget is too large to wait for (otherwise its time stays null: nothing arrives before the
+   * whole answer). Reading the clock never reaches the stream.
+   */
+  const timed = <Q extends { onText?: (delta: string) => void } & LoggedRequest, R extends LoggedResult>(req: Q, call: (r: Q) => Promise<R>): Promise<R> => {
+    let first: Date | null = null;
+    const onText = (delta: string) => {
+      if (first === null && delta) {
+        try {
+          first = now();
+        } catch {
+          // Logged without a first-token time.
+        }
+      }
+      req.onText?.(delta);
+    };
+    return run(req, () => call({ ...req, onText }), () => first);
+  };
+
+  const generate = inner.generate.bind(inner);
   const generateText = inner.generateText?.bind(inner);
   return {
-    generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => run(req, () => inner.generate(req)),
-    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => run(req, () => generateText(req)) } : {}),
+    generate: <T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> => timed(req, generate<T>),
+    ...(generateText ? { generateText: (req: TextRequest): Promise<TextResult> => timed(req, generateText) } : {}),
     async flush() {
       try {
         while (pending.size) await Promise.all([...pending]);

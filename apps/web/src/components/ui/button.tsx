@@ -17,11 +17,11 @@ import { Tip } from "./tip";
 const VARIANT = {
   primary: "bg-cta text-cta-fg shadow-button-primary hover:bg-cta-hover active:bg-cta-press",
   secondary:
-    "border border-line-strong bg-card text-ink shadow-button hover:border-[#c6ccd5] hover:bg-surface active:bg-surface-strong",
-  ghost: "text-ink-2 hover:bg-surface hover:text-ink active:bg-surface-strong",
+    "border border-line-strong bg-card text-ink shadow-button hover:bg-surface active:bg-surface-strong",
+  ghost: "text-ink-2 hover:bg-surface active:bg-surface-strong",
   danger:
-    "border border-line-strong bg-card text-danger shadow-button hover:border-[#f0c3cb] hover:bg-danger-soft active:bg-[#fbe0e5]",
-  destructive: "bg-danger text-white shadow-button hover:bg-[#ad1832] active:bg-[#99142c]",
+    "border border-line-strong bg-card text-danger shadow-button hover:bg-danger-soft active:bg-danger-soft active:brightness-95",
+  destructive: "bg-danger-fill text-white shadow-button hover:bg-danger-fill-hover active:bg-danger-fill-press",
   link: "h-auto! px-0! text-cta-ink underline-offset-[3px] hover:underline",
 } as const;
 
@@ -39,7 +39,7 @@ export type ButtonSize = keyof typeof SIZE;
 
 export function buttonClass(variant: ButtonVariant = "secondary", size: ButtonSize = "md") {
   return clsx(
-    "relative inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-[var(--dur-fast)] select-none disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none [&_svg]:shrink-0",
+    "relative inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-[var(--dur-fast)] ease-out select-none motion-safe:active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 aria-busy:pointer-events-none [&_svg]:shrink-0",
     VARIANT[variant],
     SIZE[size],
   );
@@ -138,7 +138,7 @@ export function IconButton({
         type={type}
         aria-label={label}
         className={clsx(
-          "inline-flex shrink-0 items-center justify-center rounded-md text-icon transition-colors duration-[var(--dur-fast)] hover:text-ink disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-surface-strong aria-pressed:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink [&_svg]:shrink-0",
+          "inline-flex shrink-0 items-center justify-center rounded-md text-icon transition-[background-color,color,transform] duration-[var(--dur-fast)] ease-out motion-safe:active:scale-[0.98] hover:text-ink disabled:pointer-events-none disabled:opacity-50 aria-pressed:bg-surface-strong aria-pressed:text-ink data-[state=open]:bg-surface data-[state=open]:text-ink [&_svg]:shrink-0",
           variant === "ghost"
             ? "hover:bg-surface active:bg-surface-strong"
             : "border border-line-strong bg-card shadow-button hover:bg-surface",

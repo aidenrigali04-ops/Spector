@@ -78,18 +78,21 @@ describe("readChatStream", () => {
     expect(await read([JSON.stringify({ type: "start_check" }) + "\n"])).toEqual([{ type: "start_check" }]);
   });
 
-  it("reads the fact proposals a matter chat sends after final, and nothing after them", async () => {
+  it("reads the fact proposals and next prompts sent after final, in either order, and nothing else after them", async () => {
     const proposals = [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }];
     const lines = [
       { type: "answer", messageId: "m1", answer: ANSWER },
       { type: "final", messageId: "m1" },
       { type: "facts", proposals },
+      { type: "suggestions", suggestions: ["Draft the notice"] },
       { type: "routed", intent: "case_law_question" },
+      { type: "suggestions", suggestions: ["Never read"] },
     ].map((e) => JSON.stringify(e) + "\n");
     expect(await read(lines)).toEqual([
       { type: "answer", messageId: "m1", answer: ANSWER },
       { type: "final", messageId: "m1" },
       { type: "facts", proposals },
+      { type: "suggestions", suggestions: ["Draft the notice"] },
     ]);
   });
 

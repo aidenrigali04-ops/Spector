@@ -1,8 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { getTimeline, recordExists, TIMELINE_KINDS, UUID, type RecordObject, type TimelineKind } from "@/server/crm/timeline";
-
-/** Private to the person who asked: no shared cache may keep it. */
-const PRIVATE = { "Cache-Control": "private, no-store" };
+import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
 
 const OBJECTS: readonly RecordObject[] = ["client", "person", "matter"];
 
@@ -12,6 +10,8 @@ const OBJECTS: readonly RecordObject[] = ["client", "person", "matter"];
  * record, is a plain 404 that names nothing.
  */
 export async function GET(request: Request) {
+  const refused = await refuseVisitor();
+  if (refused) return refused;
   const params = new URL(request.url).searchParams;
   const object = params.get("object") as RecordObject;
   const id = params.get("id") ?? "";

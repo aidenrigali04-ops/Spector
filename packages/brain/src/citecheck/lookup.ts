@@ -258,7 +258,8 @@ function fromCap(meta: CapCaseMeta, cluster: ClCluster | null, reporter?: string
  * A CourtListener case. `courtId` is empty when the court was not looked up (or the lookup failed); then
  * `federal` is what the reporter alone says (true for a federal-only reporter) or null, never false.
  */
-function fromCluster(cluster: ClCluster, reporter?: string): ResolvedCase {
+/** A CourtListener cluster as a resolved case (its court from the cluster, else its reporter). */
+export function fromCluster(cluster: ClCluster, reporter?: string): ResolvedCase {
   const info = cluster.courtId ? courtInfo(cluster.courtId) : null;
   return {
     sourceId: `cl:${cluster.id}`,

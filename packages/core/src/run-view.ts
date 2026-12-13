@@ -3,6 +3,7 @@ import { CHECK_KINDS, type CheckKind, type CheckOutcome } from "./checks";
 import type { PipelineStep, RunEvent } from "./events";
 import type { AuthorityKind } from "./legal";
 import type { RunMode } from "./modes";
+import type { TreatmentStatus } from "./treatment";
 
 /**
  * Folds a run's RunEvents into what the live panel shows (UI-PLAN.md §7).
@@ -40,6 +41,8 @@ export interface CheckView {
   evidenceText?: string;
   /** The text as the document quoted it (quote checks). */
   quotedText?: string;
+  /** Treatment checks: the structured status. */
+  treatment?: TreatmentStatus;
 }
 
 export interface CitationView {
@@ -164,6 +167,7 @@ export function reduceRun(events: readonly RunEvent[]): RunView {
             reason: e.reason,
             evidenceText: e.evidenceText,
             quotedText: e.quotedText,
+            ...(e.treatment ? { treatment: e.treatment } : {}),
           };
         }
         view.ticks.push({

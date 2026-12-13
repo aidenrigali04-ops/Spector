@@ -13,6 +13,8 @@ export const WORK_PURPOSES = [
   "summarize",
   /** Proposing facts for a matter's fact sheet. */
   "propose_facts",
+  /** Suggesting the next prompts under a chat answer. */
+  "suggest_next",
   /** The auditor's reading of whether a case supports a proposition. */
   "support_audit",
   /** The tie-breaker's reading of the same. */
@@ -38,4 +40,9 @@ export interface CallContext {
   /** The workflow run id of a check. */
   runId?: string;
   conversationId?: string;
+  /**
+   * A call started before its answer is known to be wanted (the early general answer): its entry waits for this,
+   * and is logged `discarded` when it resolves false.
+   */
+  heldFor?: Promise<boolean>;
 }

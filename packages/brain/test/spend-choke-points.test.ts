@@ -53,9 +53,8 @@ describe("spend choke points", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("each provider calls its SDK once, inside meteredCall", () => {
+  it("the Gemini provider calls its SDK once, inside meteredCall", () => {
     for (const [file, fn] of [
-      ["packages/brain/src/providers/anthropic.ts", "this.#parse("],
       ["packages/brain/src/providers/gemini.ts", "this.#generate("],
     ] as const) {
       const text = readFileSync(join(REPO, file), "utf8");
@@ -68,5 +67,23 @@ describe("spend choke points", () => {
       const direct = (text.match(/\b(c|client)\.(beta|models)\.[a-zA-Z.]+\(/g) ?? []).filter((m) => !m.endsWith(".bind("));
       expect(direct).toEqual([]);
     }
+  });
+
+  it("every SDK call in the Anthropic provider sits inside a meteredCall send callback", () => {
+    // A structured answer over the non-streamed output ceiling goes by stream, so the structured send
+    // callback picks `#stream` or `#parse`; the text send callback streams. Each call must be metered.
+    const text = readFileSync(join(REPO, "packages/brain/src/providers/anthropic.ts"), "utf8");
+    const calls = [...text.matchAll(/this\.#(parse|stream)\(/g)].map((m) => m.index);
+    expect(calls).toHaveLength(3);
+    for (const at of calls) {
+      const call = text.lastIndexOf("meteredCall(", at);
+      expect(call, `SDK call at ${at} follows a meteredCall`).toBeGreaterThan(0);
+      // The call is inside that meteredCall's send callback: its usage reader (the last argument) comes after it.
+      const between = text.slice(call, at);
+      expect(between, `SDK call at ${at} is in the send callback`).toContain("() => {");
+      expect(between).not.toContain("anthropicUsage,");
+    }
+    const direct = (text.match(/\b(c|client)\.(beta|models)\.[a-zA-Z.]+\(/g) ?? []).filter((m) => !m.endsWith(".bind("));
+    expect(direct).toEqual([]);
   });
 });

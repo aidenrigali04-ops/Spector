@@ -99,20 +99,37 @@ export function highestModelPrice(): ModelPrice {
   );
 }
 
+/**
+ * The second-family auditor binding (Gemini, its id from GEMINI_AUDITOR_MODEL): the auditor until 2026-12-08, kept
+ * so it can be switched back by binding `FIXED_ROLES.auditor` to it (and requiring its keys again, see
+ * `AUDITOR_ENV_KEYS`). Different training, different mistakes.
+ */
+export const GEMINI_AUDITOR = { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" } as const satisfies ModelBinding;
+
 /** Roles that are fixed for every Spector model. Users can never pick a weaker verifier. */
 export const FIXED_ROLES = {
   router: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
   extractor: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
-  /** Second model family on purpose: different training, different mistakes. */
-  auditor: { provider: "google", model: PROVIDER_MODELS.geminiAuditor, effort: "high" },
+  /**
+   * The support auditor: Sonnet at high effort (owner, 2026-12-08: the second family's account had no credit, so
+   * the auditor runs on the org's Claude account; GEMINI_AUDITOR is kept to switch back). A different model from
+   * the tie-breaker (Opus) always, and from the composer on every profile but the Quick one, whose composer is
+   * Sonnet at low effort. Priced and ledgered as Sonnet ("mid").
+   */
+  auditor: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "high" },
   tiebreaker: { provider: "anthropic", model: PROVIDER_MODELS.opus, effort: "max" },
-  /** Reads one search snippet at a time and labels it negative, neutral or unclear for the cited case. */
-  treatmentClassifier: { provider: "anthropic", model: PROVIDER_MODELS.haiku, effort: "low" },
+  /**
+   * Reads one passage code flagged in a later opinion and labels it negative, caution or neutral for the cited
+   * case, quoting the words it relied on (PLAN.md §3.3, treatment classification on Sonnet). Sonnet takes
+   * server-side refusal fallbacks; the small model has none.
+   */
+  treatmentPassage: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "medium" },
 } as const satisfies Record<string, ModelBinding>;
 
 /**
- * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of the
- * second model family, so a live test can run without the second family's key. It is a different model from the
+ * TEST RUNS ONLY. With SPECTOR_AUDITOR_STAND_IN=same-family the auditor role runs on this binding instead of its
+ * fixed binding (the second model family until 2026-12-08; now the same model, so the switch changes nothing),
+ * so a live test can run without the second family's key. It is a different model from the
  * tie-breaker, but the same family: it loses "different training, different mistakes", so results under it
  * describe a test configuration, never the product. Refused in production.
  */
@@ -128,7 +145,14 @@ export function auditorStandInEnabled(env: Record<string, string | undefined> = 
   return true;
 }
 
-/** The binding the auditor role's calls are sent on: the second family, or the test stand-in. */
+/**
+ * The settings the auditor's provider needs besides ANTHROPIC_API_KEY: none while it runs on Claude, the second
+ * family's key and model id when it is bound to GEMINI_AUDITOR.
+ */
+export const AUDITOR_ENV_KEYS: readonly string[] =
+  (FIXED_ROLES.auditor as ModelBinding).provider === "google" ? ["GEMINI_API_KEY", "GEMINI_AUDITOR_MODEL"] : [];
+
+/** The binding the auditor role's calls are sent on: its fixed binding, or the test stand-in. */
 export function auditorBinding(env: Record<string, string | undefined> = process.env): ModelBinding {
   return auditorStandInEnabled(env) ? AUDITOR_STAND_IN : FIXED_ROLES.auditor;
 }
@@ -140,6 +164,11 @@ export interface BrainProfile {
   depth: Depth;
   /** Writes the answer (and plans/critiques at deep depths). */
   composer: ModelBinding;
+  /**
+   * The composer's output budget per answer. Thinking counts against it, so it is far larger than an answer
+   * needs, and larger where the effort is higher. Not a model or effort change.
+   */
+  composerMaxTokens: number;
   planner: ModelBinding | null;
   opposingCounsel: ModelBinding | null;
   /** Adversarial passes after composing. */
@@ -159,6 +188,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "lyxe",
     depth: "quick",
     composer: { provider: "anthropic", model: PROVIDER_MODELS.sonnet, effort: "low" },
+    composerMaxTokens: 16_000,
     planner: null,
     opposingCounsel: null,
     opposingCounselPasses: 0,
@@ -170,6 +200,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "fyse",
     depth: "standard",
     composer: opus("medium"),
+    composerMaxTokens: 16_000,
     planner: opus("medium"),
     opposingCounsel: null,
     opposingCounselPasses: 0,
@@ -181,6 +212,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "sylis",
     depth: "deep",
     composer: opus("xhigh"),
+    composerMaxTokens: 32_000,
     planner: opus("high"),
     opposingCounsel: opus("high"),
     opposingCounselPasses: 1,
@@ -192,6 +224,7 @@ export const BRAIN_PROFILES: Readonly<Record<BrainProfile["id"], BrainProfile>> 
     id: "anton-3",
     depth: "deep_plus",
     composer: opus("max"),
+    composerMaxTokens: 32_000,
     planner: opus("xhigh"),
     opposingCounsel: opus("xhigh"),
     opposingCounselPasses: 2,
@@ -212,12 +245,15 @@ export function resolveProfile(model: SpectorModelId, complexity: Complexity = "
 }
 
 /**
- * The profile each run mode runs. Quick is what the app ran by default before modes existed: "auto" with no
- * complexity signal, which is Fyse. Thorough is the profile that runs the tie-breaker on every disputed claim
- * (`tiebreakEveryDisputedClaim`), the second opinion on every citation: Anton 3. No binding changes here.
+ * The profile each run mode runs. Quick is the quick-depth profile, Lyxe: its answers (the composer and the general
+ * answer) are written on the mid model at low effort (owner, 2026-12-08). Until then Quick was wired to "auto" with
+ * no complexity signal, which resolves to Fyse, so Quick's answers ran on the top model, against PLAN.md §3.3's
+ * table. Thorough is the profile that runs the tie-breaker on every disputed claim (`tiebreakEveryDisputedClaim`),
+ * the second opinion on every citation: Anton 3. The router, the auditor and the tie-breaker are fixed roles
+ * (FIXED_ROLES), the same on every profile.
  */
 const MODE_PROFILES: Readonly<Record<RunMode, BrainProfile["id"]>> = {
-  quick: resolveProfile("auto").id,
+  quick: "lyxe",
   thorough: "anton-3",
 };
 

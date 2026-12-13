@@ -311,7 +311,7 @@ export function renderLiveMarkdown(report: LiveReport): string {
   const counts = `${s.notScored} not scored, ${s.provisional} provisional, ${s.notRun} not run`;
   if (report.auditorStandIn) {
     lines.push(
-      "**Test configuration: auditor stand-in.** The support auditor ran on a model from the same family as the tie-breaker, not on the second model family the product uses. These results show whether the pipeline works end to end and what a case costs. They are not the product's accuracy and must not be published or compared with a run on the product's configuration.",
+      "**Test configuration: auditor stand-in.** The support auditor ran on the test stand-in binding, not on the product's auditor binding. These results show whether the pipeline works end to end and what a case costs. They are not the product's accuracy and must not be published or compared with a run on the product's configuration.",
       "",
     );
   }

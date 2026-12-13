@@ -317,7 +317,7 @@ function Identity({
           <QuickAction Icon={Phone} label="Call" onClick={(el) => log?.("call", el)} />
           <QuickAction Icon={ListTodo} label="Task" onClick={(el) => tasks?.create(taskContext, el)} />
           <QuickAction Icon={CalendarDays} label="Meeting" onClick={(el) => log?.("meeting", el)} />
-          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat("", [{ kind: "client", id: client.id, label: client.name }])} />
+          <QuickAction Icon={MessageSquarePlus} label="Chat" onClick={() => startChat(`About ${client.name}: `, [{ kind: "client", id: client.id, label: client.name }])} />
         </div>
       )}
     </header>

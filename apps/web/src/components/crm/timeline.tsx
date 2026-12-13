@@ -3,6 +3,7 @@
 import { exactTime, findMentions, monthHeading } from "@spector/core";
 import { clsx } from "clsx";
 import { CalendarDays, CircleCheck, Mail, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { createContext, useContext, useId, useState } from "react";
 import type { Mentioned, RecordObject, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
@@ -51,7 +52,7 @@ function byWhom(item: TimelineItem & { by: string | null }, subject: RecordRef |
 function describe(item: TimelineItem, subject: RecordRef | null): Described {
   switch (item.kind) {
     case "note":
-      return { Icon: NotebookPen, what: "Note", who: item.by && `by ${item.by}`, title: null, body: item.body, detail: null };
+      return { Icon: NotebookPen, what: "Note", who: item.by && `by ${item.by}`, title: item.title, body: item.body, detail: null };
     case "call": {
       const facts = [item.direction === "inbound" ? "Inbound" : item.direction === "outbound" ? "Outbound" : null, item.outcome ? OUTCOME[item.outcome] : null, item.durationMinutes ? minutes(item.durationMinutes) : null].filter(Boolean);
       return {
@@ -153,6 +154,7 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
             <WithMentions text={d.body} mentions={mentions} />
           </p>
         ) : null}
+        {item.kind === "note" && item.fromChat ? <FromChat source={item.fromChat} /> : null}
         {long ? (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className="mt-1 rounded-sm text-xs font-medium text-cta-ink hover:underline">
             {unfolded ? "Show less" : "Show more"}
@@ -160,6 +162,18 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
         ) : null}
       </div>
     </article>
+  );
+}
+
+/** "From chat: Lease review", linking back; a chat the reader can't open is not named. */
+function FromChat({ source }: { source: { conversationId: string | null; title: string | null } }) {
+  if (!source.conversationId) return <p className="mt-1 text-xs text-muted">From a chat</p>;
+  return (
+    <p className="mt-1 text-xs">
+      <Link href={`/chats/${source.conversationId}`} className="rounded-sm text-cta-ink hover:underline">
+        {`From chat: ${source.title ?? ""}`}
+      </Link>
+    </p>
   );
 }
 

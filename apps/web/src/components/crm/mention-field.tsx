@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
 import { useEffect, useId, useRef, useState } from "react";
 import { Avatar, Textarea } from "../ui";
@@ -106,7 +107,7 @@ export function MentionField({
 
   useEffect(() => onListOpen?.(open), [open, onListOpen]);
   useEffect(() => {
-    if (open) list.current?.scrollIntoView({ block: "nearest" });
+    if (open) scrollWithin(list.current, { block: "nearest" });
   }, [open]);
   useEffect(() => {
     if (placeCaret.current === null || !field.current) return;

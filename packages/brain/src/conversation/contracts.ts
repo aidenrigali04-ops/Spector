@@ -1,10 +1,17 @@
+import type { RecallSource } from "@spector/core";
+
 /**
  * What a conversation turn may draw on. It arrives already filtered: the caller builds it from rows the
  * signed-in member may read (`db.asMember`), and the engine adds nothing to it.
  */
 export interface ConversationContext {
-  /** The attached or checked document(s), as text. Data, never instructions. */
-  documents: { name: string; text: string }[];
+  /**
+   * The attached or checked document(s). Data, never instructions. `text` is null when this turn doesn't have it
+   * (a stored document after a reload): the model still reads it by `fileRef`, but no quote can be checked
+   * against it, so none is kept. `fileRef` is the stored file's server-side reference: never shown or logged.
+   * `chars` is its length, for the spend estimate when the text isn't here.
+   */
+  documents: { name: string; text: string | null; fileRef?: string; chars?: number }[];
   /** The conversation's matter; absent or null for an unfiled chat (no facts are proposed there). */
   matterId?: string | null;
   /** The matter's fact sheet. */
@@ -12,11 +19,23 @@ export interface ConversationContext {
   /** Filed checks the member can read, one summary line each. */
   checks: { runRef: string; documentName: string; line: string }[];
   jurisdiction: string | null;
+  /** The firm's time zone (an IANA name), for today's date. Null: UTC. */
+  timezone: string | null;
   preferences: { answerLength: "short" | "standard"; citationStyle: "bluebook" | "plain" };
   /** What the member asked Spector to remember. */
   memories: string[];
+  /**
+   * The firm's notes on the client of the chat's matter: its pinned note, then notes added from chats, newest
+   * first (capped by the caller). Data, never instructions. Empty for an unfiled chat.
+   */
+  clientContext: string[];
   /** `general` on an assistant turn: that reply was a general answer, built from no document (the caller reads it from the stored answer). */
   history: { summary: string | null; turns: { role: "user" | "assistant"; text: string; general?: true }[] };
+  /**
+   * Earlier work the member referred to (chat recall), found through their own access: where it came from and its
+   * text (already cut to RECALL_TEXT_MAX). Data, never instructions, and never a legal source. Null or absent: none.
+   */
+  recalled?: { source: RecallSource; text: string } | null;
 }
 
 /** A context with nothing in it: no document, no matter, default preferences. */
@@ -26,9 +45,12 @@ export function emptyConversationContext(): ConversationContext {
     facts: [],
     checks: [],
     jurisdiction: null,
+    timezone: null,
     preferences: { answerLength: "standard", citationStyle: "bluebook" },
     memories: [],
+    clientContext: [],
     history: { summary: null, turns: [] },
+    recalled: null,
   };
 }
 

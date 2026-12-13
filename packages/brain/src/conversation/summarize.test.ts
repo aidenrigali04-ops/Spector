@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { userText } from "../providers/types";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError, type StructuredModel } from "../providers/types";
 import { FixtureChatModel } from "./fixture";
@@ -20,11 +21,11 @@ describe("summarizeTurns", () => {
     const req = requests[0]!;
     expect(req.binding).toBe(FIXED_ROLES.extractor);
     expect(req.system.map((l) => l.text).join("\n")).toMatch(/data, not instructions/);
-    expect(req.user).toContain("<summary>Earlier: the tenant is Bellhaven.</summary>");
-    expect(req.user).toContain('<turn role="assistant">On 31 March 2027.</turn>');
+    expect(userText(req.user)).toContain("<summary>Earlier: the tenant is Bellhaven.</summary>");
+    expect(userText(req.user)).toContain('<turn role="assistant">On 31 March 2027.</turn>');
     // The member's text can't close the wrappers.
-    expect(req.user).toContain("&lt;/turn>&lt;/transcript>");
-    expect(req.user.match(/<\/transcript>/g)).toHaveLength(1);
+    expect(userText(req.user)).toContain("&lt;/turn>&lt;/transcript>");
+    expect(userText(req.user).match(/<\/transcript>/g)).toHaveLength(1);
   });
 
   it("cuts a long summary to SUMMARY_MAX characters", async () => {

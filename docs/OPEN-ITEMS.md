@@ -42,6 +42,39 @@ Left over from the review of the Vercel Services change; none blocks the rollout
 - The install directory (`cd ../..` from `apps/web`) is assumed from the docs; the first preview's build log and the clean-install marker confirm it.
 - Forkserver behaviour across a Fluid instance freeze and thaw is untested.
 
+## Case status, part 1: treatment (2026-12-07)
+
+Built on feat/case-treatment; review fix rounds 1 and 2 done. Spec: `docs/superpowers/specs/2026-12-07-case-treatment-design.md`.
+
+- **Eval fixtures (resolved 2026-12-07):** 33 later-opinion texts were recorded with the free CourtListener-only recorder (`pnpm --filter @spector/evals record:cl`, no model calls, 13 s apart, at most 40 requests a run). `pnpm evals` passes: positive control 8 of 10 real green, `treatment.no_treatment_flagged` 0 of 8. 24 texts stay unrecorded (2 positive-control cases and some conversation cases still read "couldn't be checked"); no gate needs them. One request timed out and was skipped; the recorder now skips a slow text instead of stopping.
+- The passage reader (`treatmentPassage`, Sonnet at medium effort) has never run against the live model. Its recall and precision gates read "awaiting live run".
+- Budget (fix rounds 1 and 2): treatment reads later opinions for the first 3 cases per run that need CourtListener, by position (SPECTOR_TREATMENT_MAX_CASES). A case whose verdict needs no request (a state or unknown court, no CourtListener record) takes no place. Past the cap a case says it wasn't checked and why ("Unchecked", as for a state case), except that a Supreme Court case on the overruled table still shows "Overruled" from the table, without the overruling passage. Treatment may make 2 CourtListener requests per clock minute (SPECTOR_TREATMENT_MINUTE_REQUESTS; past that it waits for the next minute, within the run's wait cap) and 20 per clock hour (SPECTOR_TREATMENT_HOURLY_REQUESTS; past that it stops for the run, without waiting). Its 429 is remembered apart from the other checks' (`cl:blocked-until:treatment`), so it never blocks them. Parked minor: both shares are counted in the source cache by read-then-write, so two runs at once (or two instances, each with its own memory layer in front of the database cache) can go a request or two over. CourtListener's own per-minute limit may be per token, so the other checks' traffic plus treatment's 2 can still reach it.
+- Per case: 6 later opinions read (history first, then the most recent and the most cited), 2 flagged passages per opinion, 8 per case, 5 findings shown; up to about 10 CourtListener requests.
+- A CourtListener 429 while reading throws away the partial read; the run waits (up to the wait cap) and reads the case again.
+- In the eval fixtures, the "most cited" and "history" searches are derived from the recorded "recent" search, not recorded on their own. The `source_record` negatives are labelled from that same recorded search (older query terms), so `no_treatment_flagged` is partly circular.
+- Subsequent history (a reversal on appeal) is found only when the appellate opinion cites the case in CourtListener.
+- The Library of Congress table covers the Supreme Court through 2022-06-24. Its overruling passage is found in code; when that opinion's text can't be read, the line links to the overruling case with no passage.
+- `findNegativeTreatment` stays in `@spector/sources` for `build-datasets.ts`; the check no longer uses it.
+- Chat takes the treatment shortcut only for a short question about a named or cited case's status (it starts like a question or ends with "?", and asks for no work such as a draft, summary or explanation). Everything else goes to the router. The case is resolved only from a full citation or a full name that matches one case (and the year, when given); two or more matches ask which one.
+- Parked minor: the model's quote is checked case-insensitively with no minimum length, so a one-word quote passes, and the shown quote is the model's string rather than the source's own text. Fix: require a clause and show the source's text at the match.
+- Parked minor: the positive control passes at exactly 8 of 10 real cases green, the gate's minimum. 24 later-opinion texts stay unrecorded; one more unrecorded text, or a CourtListener change on re-recording, fails it. Recording the rest (`record:cl`, about 2 runs an hour apart) would add margin.
+- Parked minor: a short question about the client's own case ("Was Johnson v. Acme reversed?") still goes to a CourtListener name search, and a name that matches one case among the top results is taken even if a better-known case was not returned. The answer names the case and citation it resolved.
+- Parked minor: fix round 1's diff mixes formatting-only rewraps (courtlistener.ts, stages.ts, pipeline.ts, tests) with the real changes.
+- Migration: `20261223001300_fact_sources.sql` (renamed from 20261211000000 and edited after its first commit). It must never have been applied to a hosted or shared database under the old name; if it was, `add column` fails. Confirm before merge.
+
+### Add to client context
+
+- With no matter open (a chat outside a matter, a check not filed to one), selecting text offers nothing (decided 2026-12-07). A client-level record without a matter is parked: chat context reads matter facts only.
+- The source link is checked by kind (CourtListener https for a case; `/checks/<run id>` or `/chats/<uuid>`), and the text is checked on the server against that source. Not found word for word, or a source that can't be read (including the overruled-decisions table's link, which names no opinion), it is kept as the member's note ("Note on …", no quote).
+- A selection that runs across parts of a chat answer with headings between them isn't found word for word, so it is kept as a note.
+- Parked minor: the fact sheet shows a fact's source only through its "From …" or "Note on …" label; the link itself isn't shown.
+- The treatment passages in the shared report page (`/checks/<id>/report`) offer nothing: that page has no matter in hand.
+- A selection is limited to the fact sheet's 1,000 characters; a longer one is refused with "Select 1,000 characters or fewer."
+- Parked minor: provenance on insert is still self-asserted through the Data API. A member session can insert `source_*` and `source_quote` directly (RLS checks only `approved_by` and the wall), so the server's text check binds only the server action. Who, when and the wall stay server-set. A stricter fix needs a server-only insert path (not a new callable function, because of the PG17 rule).
+- Parked minor: `textInSource` has no minimum length, so a selection of a character or two is "found" in any opinion and kept as a quote; and the title isn't checked against the link ("From X" can sit on a link to case Y). Suggested: about 20 characters or 4 words for a quote.
+- Parked minor: no per-user limit. Add to client context fetches the opinion text from CourtListener (uncached, in the `api` group) for any cluster id in a valid CourtListener link. A member can spend the shared allowance, and its 429 sets the block the existence checks read. Fix: read only the cache, or use the treatment group, or cap requests per user.
+- Not seen in a browser (owner, 2026-12-07: tests and the gate are enough). Shift and the arrow keys select text only where the browser allows a caret (after a click, or with caret browsing on).
+
 ## Sign-in with password and code (2026-12-07)
 
 Left over from the review of the sign-in change (lane I).
@@ -77,6 +110,20 @@ Settings, Team (`/settings/members`): owners and admins invite people, change ro
 - Deleting an unused invite account holds a database transaction open across Supabase's delete call (fine at this volume).
 - Local development can't send invites at all (no Supabase Auth). The migration adds `last_sign_in_at` to the local stand-in for `auth.users`; "Sign in as" doesn't set it.
 - The migration replaces `private.audit_membership` (20261209000100) and rewrites `audit_select` (20261206100200), `mailboxes_select_own`, `private.owns_mailbox` and `private.owns_thread` (20261209000100). It turns every foreign key to `workspace_members` that refused a delete, and the mailboxes' cascading one, into a check on write plus a key to the account, found in the catalog. If the 20261209 migrations change again, re-run the db tests.
+
+## Wired what already existed (C1, 2026-12-07)
+
+A matter record's Chat starts the home composer with the matter as a chip, so the question opens a chat bound to it (`/api/chats` with `matterId`) and its fact proposals show. A finished answer has Good answer and Bad answer buttons (`/api/chats/<id>/feedback`). ⌘K finds chats (by title), clients and matters (`/api/crm/clients/search`, new `/api/crm/matters/search`). `/api/crm/*` answers a visitor 401 JSON. `/settings` redirects from the config. `/internal/design` is for owners and admins in production. The rail's Calendar logo shows today's date. The unreachable sample preview tabs, sample Share popover, `PLACEMENTS`, `MattersTable`, `lib/sample-data.ts`, the old client screens and `createMatterAction` are gone. Left open:
+
+- **A client's Chat isn't bound to the client.** It starts the composer with "About <client>: "; a chat can be bound to a matter only (`conversations` has no client column). Binding a chat to a client needs a migration.
+- Feedback is a thumbs up or down only. The route also takes a reason and a sentence index; there's no control for them, and a rating can't be changed or withdrawn from the screen (pressing the other one adds a second row).
+- ⌘K searches the titles of the member's latest 50 chats, in the browser; older chats and chat text aren't searched (no chat search route).
+- `/internal/design` in production: a visitor or non-admin gets the not-found page from inside a Suspense boundary, so the status may be 200 with not-found content rather than a 404.
+- The rail's Calendar logo is blank until the page hydrates (the server doesn't know the reader's time zone). Other Calendar logos (⌘K, the Calendar page header) still show the default 7.
+- Chat on the client and person previews (`client-preview.tsx`, `person-preview.tsx`) still starts an empty composer, while the client record's Chat starts "About <client>: ".
+- Each CRM route checks the session twice (`refuseVisitor`, then `getViewer`): two Supabase round-trips per request with real sign-in, and ⌘K sends two searches per pause. `findMatters` also counts rows it then cuts to 8. Latency only.
+- ⌘K's found records arrive about 150 ms after typing stops and go above the commands while the highlight stays on the first row, so Enter pressed just then can open a chat instead of the command that was highlighted.
+- A blank or wildcard-only ⌘K search asks for nothing and `findMatters` answers it with nothing; `*` inside a longer term matches literally. The clients picker route itself still reads `*` as "everything".
 
 ## Parked: did not pass review within the limit
 
@@ -409,6 +456,7 @@ These work on recorded data only. Each needs a real run before anyone relies on 
 - First scored live sample (run 2026-12-07T03-55-02Z-53d93d, auditor stand-in): 18 of 18 scored cases right, 2 provisional cases flagged as labelled, $0.74 in all. A sample this size is not an accuracy figure.
 - CourtListener's free API limits were cut in May 2026 (reported as 5 requests a minute, 50 an hour, 125 a day; the official page was not read). The run was limited after about four look-ups, which fits. At those limits the live API cannot sit behind users. Recommended: the Caselaw Access Project first, CourtListener's bulk files in our own database, and the live API only for cases newer than the last download.
 - The product's real configuration (second-family auditor) has still never run live.
+- **The auditor runs on Claude Sonnet (high effort) since 2026-12-08** (owner: the Gemini account has no credit; every production auditor call failed as `provider`, so every support check was uncertain). It is the stand-in's binding, so run 2026-12-07T03-55-02Z-53d93d (20 cases, $0.74) is the only live evidence for it. CLAUDE.md asks for an eval run on a model change: a balanced live sample of 20 (`pnpm evals:live --sample 20 --balanced`, estimated $4 low, $19 high; the stand-in run of the same size cost $0.74) needs the owner's yes. Production no longer requires `GEMINI_API_KEY` or `GEMINI_AUDITOR_MODEL`; switching back is binding `FIXED_ROLES.auditor` to `GEMINI_AUDITOR` in `profiles.ts` (the keys are then required again through `AUDITOR_ENV_KEYS`).
 
 ### From merging the shell into the backend (2026-12-07)
 
@@ -452,6 +500,27 @@ The shell's screens (Clients, Matters, the pipeline board, settings, the record 
   - Constants live in two places: the party roles (`matters/actions.ts` and `record-parts.tsx`), the searched roles (`record-parts.tsx` and `private.searched_role`), the requirable properties (`stage-actions.ts` and core), and `party-sheet.tsx` has its own `fold`.
   - `matter-record.tsx` is reflowed, and the record pages moved to container queries in the same PR. The layout change belongs in its own PR.
 
+### From the brain phase 1 review (prompt coherence and output guards; 2026-12-08)
+
+- The identity scrub covers only what an answer says about itself in the first person ("I'm Claude", "I was trained by Anthropic", "I'm built on Claude", "as an AI model made by Anthropic"). A self-reference in the third person ("This model was trained by Anthropic") is no longer rewritten. That keeps true statements about AI companies intact (Bartz, NYT v. OpenAI, Mata), but the owner may want a narrower third-person rule.
+- Fact proposals and the stored conversation summary are model-written and reach the browser unscrubbed. Fact proposals quote the member's document, so scrubbing them is risky.
+- The style gate (`packages/evals/src/style.ts`) checks line-start markers, em and en dashes, headings, "good law", bold and emoji. Known gaps:
+  - It misses a spaced hyphen used as a dash (" - "), italics, and "good-law", "good  law" or "good law" across a line break.
+  - It flags an en dash inside a verbatim member quote, which a general answer may keep, and a line that starts with "# of shares".
+- The chat Constitution's evidence rules also reach the router, the summarizer and the fact finder, where they mostly do not apply. A third variant for the general role (general knowledge, labelled) needs a live run to judge.
+- While streaming, the leak hold can keep a letter after an apostrophe (the "t" of "can't") until the next delta.
+- On fixtures the new wording proves nothing about the model. A live run of the conversation set waits for the owner's yes.
+
+### From the brain phase 2 review (cost, latency and chat documents by file; 2026-12-08)
+
+- **No route deletes a chat.** `deleteChat` (apps/web/src/lib/chat-server.ts) deletes a chat and removes its stored document's file, race-safe, but nothing calls it yet. Until a delete route exists, a stored file stays with the provider until its chip is removed or a new document replaces it. A firm or member removal cascades the rows away without removing their files; that needs a sweep (an outbox of references to delete) before live documents go to the provider.
+- **After a reload the document's text isn't held**, so its quotes can't be checked: none are shown, and the answer says so. Checked quotes after a reload need the text kept (owner Q1) or native citations (B5).
+- **Each turn that reuses a stored file first asks the provider whether it still exists** (one extra request, free), so a file gone elsewhere is dropped rather than breaking the chat.
+- **The fact finder's spend reservation now overlaps the checks'.** Near the ledger cap, it could make a check's model call fail with the cap reached where the old order would have passed.
+- **A new document is uploaded before the first event is sent**, so the first turn with a large document waits for the upload. It could overlap the routing call.
+- **`maxDuration` is 300 s**, the ceiling on every plan. Since the 2026-12-08 stall (a general answer citing two Supreme Court cases waited on treatment's CourtListener minute share, up to the 600 s wait cap, until the function was cut off with no `final`), a chat answer's check never waits on a rate-limited treatment check (treatment says the case database asked us to slow down; a full cite check still waits) and ends at `CHECK_BUDGET_MS` (240 s from the turn's start) with what it finished, the rest Unchecked. Raising the limit needs a plan that allows more.
+- The Files API is not eligible for zero data retention, and a stored file works on Anthropic models only. Chat documents go only to Anthropic profiles today.
+
 ## Not started
 
 Left from the plans in progress:
@@ -494,3 +563,22 @@ Then, in the order the roadmap gives (`docs/superpowers/plans/2026-12-06-spector
   - Saved views store the address as sent, up to 4,000 characters: text that's never applied (a `q=`) is readable by the whole firm on a firm view. Parse and re-serialize before saving, as segments from filters do (M10).
   - `undoSegmentChange` and `setSegmentDeleted` don't check their booleans with zod, and a bulk refusal for lack of rights (42501) says "Try again" (M11).
   - The Clients index can't filter by a role on another matter (an organization client that is an adverse party elsewhere). The spec's "PostgREST filters" line should say parameterized SQL, which is what the app sends (M12).
+
+- **Chat answer marks (fix/chat-marks-speed, parked 2026-12-08 at the fix-round cap):**
+  - Reviews start together only while 4 or fewer citations are reviewed (`pipeline.ts` batches of 4, in text order). An answer that reviews 5 or more, such as one where mentions make their own claims, can push a source card's review into a second batch, which runs after the first. Fix: order source citations before mentions reviewed for their own claim, and add a test with 5 or more reviewed citations.
+  - A next-step line that names a case ("Pull X before relying on it") is reviewed for its own claim and may read Mismatch.
+  - Words after a citation such as "(en banc)" count as a claim, so that mention is reviewed instead of showing "No claim to check".
+
+- **Logo, speed and spinner (ui/logo-speed-spinner, 2026-12-08), minor review notes:**
+  - `next/dynamic` caches a failed chunk import. After a deploy, a stale tab opening a preview whose chunk is gone (404) lands on the whole-page error screen. Retry the import once, or fall back to a reload prompt. The lazy previews have no test.
+  - A structured answer that has fully arrived but has no checkable sources shows "Spector is answering…" until its final event.
+  - The per-citation pending badges, the history list icon and `run-panel.tsx:189` still use the old small spinner, so two spinner styles can show at once.
+  - zod still adds about 25 kB gz to every page through `@spector/core`, and Home and chat show a blank area while they load (no `loading.tsx`).
+
+- **Smooth submit and faster answers (ui/chat-smooth-fast, 2026-12-08), minor notes:**
+  - A stopped call that has streamed is charged for what it used, estimated with an assumed ceiling of 400 output tokens a second. Nobody has checked that against billing.
+  - A stopped call that hasn't streamed yet still books its worst case, fallback hops included. Only the stopped early answer is charged for actual use.
+  - When the early answer reaches its 8,000-token cap on a general route, the reader sees the cut text until the full rewrite replaces it.
+  - `POST /api/chats` still adds about 1 s before the first word of a new chat's answer.
+  - Quick's quality on the mid model has no live conversation eval (the conversation gates run on fixtures only). Check it in production: ai_work_log time and cost, and a few answers read by a person.
+

@@ -77,18 +77,52 @@ function Frame({ size = 20, className, title, children }: LogoProps & { children
   );
 }
 
-/** Spector's own mark: the firm's hexagon logo (public/brand/spector-logo.png), the same file the chat screens use. */
+/**
+ * Spector's own mark: the white hexagon logo on a blue hexagon of the same shape
+ * (public/brand/spector-logo-badge.png), the same art as the browser-tab and home-screen icons.
+ */
 export function SpectorMark({ size = 24, className, title }: LogoProps) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- a fixed-size brand mark; no optimisation needed.
     <img
-      src="/brand/spector-logo.png"
+      src="/brand/spector-logo-badge.png"
       width={size}
       height={size}
       alt={title ?? ""}
       aria-hidden={title ? undefined : true}
       className={clsx("shrink-0", className)}
     />
+  );
+}
+
+/**
+ * The mark while Spector works (an answer streaming, its citations being checked, a document being read): it
+ * turns, calm and steady (`spector-working` in globals.css; with reduced motion it breathes instead). It is
+ * decorative: the status text beside it says what is happening. `moving={false}` holds it still and quiet
+ * (reconnecting). The same box as the loader it replaced, so nothing moves when it comes or goes.
+ */
+export function WorkingMark({
+  size = 16,
+  moving = true,
+  className,
+}: {
+  size?: number;
+  moving?: boolean;
+  className?: string;
+}) {
+  return (
+    <span
+      aria-hidden
+      data-working-mark={moving ? "moving" : "still"}
+      className={clsx(
+        "inline-flex shrink-0",
+        moving ? "spector-working" : "opacity-50",
+        className,
+      )}
+      style={{ width: size, height: size }}
+    >
+      <SpectorMark size={size} />
+    </span>
   );
 }
 
@@ -102,7 +136,8 @@ export function SpectorWordmark({ size = 22, className }: { size?: number; class
   );
 }
 
-export function ProductLogo({ product, day = 7, ...props }: LogoProps & { product: Product; day?: number }) {
+/** `day` is the Calendar logo's date; null leaves the page blank (the date isn't known yet). */
+export function ProductLogo({ product, day = 7, ...props }: LogoProps & { product: Product; day?: number | null }) {
   const Art = ART[product];
   return (
     <Frame {...props}>
@@ -111,7 +146,7 @@ export function ProductLogo({ product, day = 7, ...props }: LogoProps & { produc
   );
 }
 
-const ART: Record<Product, (p: { day: number }) => React.ReactNode> = {
+const ART: Record<Product, (p: { day: number | null }) => React.ReactNode> = {
   clients: () => (
     <>
       <rect x="2" y="4.5" width="20" height="15" rx="2" fill={BASE} />
@@ -186,7 +221,7 @@ const ART: Record<Product, (p: { day: number }) => React.ReactNode> = {
         x="12"
         y="18.5"
         textAnchor="middle"
-        fontSize={day > 9 ? 8.5 : 9.5}
+        fontSize={(day ?? 0) > 9 ? 8.5 : 9.5}
         fontWeight="700"
         letterSpacing="-0.3"
         fill={DEEP}

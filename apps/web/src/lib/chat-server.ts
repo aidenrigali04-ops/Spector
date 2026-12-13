@@ -1,6 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import {
+  chatFileStoreFromEnv,
+  RECALL_PICK_MAX,
   chatModelFromEnv,
   converse,
   publicErrorMessage,
@@ -8,18 +10,28 @@ import {
   VerifyRejectedError,
   type ChatModel,
   type CiteCheckDeps,
+  storeChatDocument,
+  type ConversationContext as TurnContext,
   type ConversationModel,
+  type DocumentFileStore,
   type StructuredModel,
 } from "@spector/brain";
-import { RunMode, type ChatEvent } from "@spector/core";
+import { RunMode, type ChatEvent, type RecallSource } from "@spector/core";
 import {
   addMemory,
   addMessage,
   buildChatContext,
+  chatDocument,
+  clearChatDocument,
+  deleteConversationWithFiles,
+  findRecall,
   getConversation,
   MEMORY_TEXT_MAX,
+  saveChatDocument,
+  saveRecalledFrom,
   saveSummary,
   settleAnswer,
+  saveSuggestions,
   summaryDue,
   type Actor,
   type ConversationContext,
@@ -70,6 +82,16 @@ export function chatModel(env: Env): ChatModel | null {
 /** Chat is on: the local firm database with the recorded replies, or the hosted one with live answers configured. */
 export function chatOn(env: Env): boolean {
   return chatModel(env) !== null;
+}
+
+/**
+ * Where this deployment stores chat documents, decided as `chatModel` decides: the in-memory store with the
+ * recorded replies locally, the Files API when chat answers live; null when chat is off.
+ */
+export function chatFileStore(env: Env): DocumentFileStore | null {
+  if (localDbOn(env)) return chatFileStoreFromEnv({ ...env, SPECTOR_CHAT_LIVE: undefined });
+  if (!chatLiveConfigured(env)) return null;
+  return chatFileStoreFromEnv({ ...env, SPECTOR_FIXTURE_MODE: undefined });
 }
 
 /** Chat answers live (paid) here: the hosted path of `chatModel`. */
@@ -128,8 +150,12 @@ const TurnBody = z
     mode: RunMode,
     slash: z.enum(["cite-check", "remember"]).nullable().optional(),
     document: DocumentBody.optional(),
+    /** No document sent, but the chat's stored one is still attached (its chip, after a reload). */
+    keepDocument: z.boolean().optional(),
     /** The same question asked again after a failure: kept once (see `runTurn`). */
     retry: z.boolean().optional(),
+    /** Chats picked with @ (chat recall): their ids, used as given. */
+    recall: z.array(z.string().uuid()).max(RECALL_PICK_MAX).optional(),
   })
   .strict();
 
@@ -138,7 +164,11 @@ export interface Turn {
   mode: RunMode;
   slash: "cite-check" | "remember" | null;
   document: { name: string; text: string } | null;
+  /** The chat's stored document stays attached (no document sent: its chip after a reload). */
+  keepDocument: boolean;
   retry: boolean;
+  /** Chats picked with @ (chat recall), at most RECALL_PICK_MAX; absent when none. */
+  recall?: string[];
 }
 
 export type ParsedTurn = { ok: true; turn: Turn } | { ok: false; status: number; message: string };
@@ -151,10 +181,21 @@ function turnFrom(body: unknown): ParsedTurn {
   if (!parsed.success) {
     return fail(400, parsed.error.issues.some((i) => i.message === EMPTY_QUESTION_COPY) ? EMPTY_QUESTION_COPY : BAD_REQUEST_COPY);
   }
-  const { text, mode, slash, document, retry } = parsed.data;
+  const { text, mode, slash, document, keepDocument, retry, recall } = parsed.data;
   // Up to 4 MB, as checks: the question and the document together.
   if (bytes(text) + (document ? bytes(document.text) : 0) > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
-  return { ok: true, turn: { text, mode, slash: slash ?? null, document: document ?? null, retry: retry === true } };
+  return {
+    ok: true,
+    turn: {
+      text,
+      mode,
+      slash: slash ?? null,
+      document: document ?? null,
+      keepDocument: !document && keepDocument === true,
+      retry: retry === true,
+      ...(recall && recall.length > 0 ? { recall: [...new Set(recall)] } : {}),
+    },
+  };
 }
 
 /**
@@ -182,6 +223,7 @@ export async function parseTurnRequest(
       mode: form.get("mode"),
       ...(form.get("slash") ? { slash: form.get("slash") } : {}),
       ...(form.get("retry") === "true" ? { retry: true } : {}),
+      ...(form.getAll("recall").length > 0 ? { recall: form.getAll("recall") } : {}),
     };
     if (!(file instanceof Blob)) return turnFrom(fields);
     if (file.size > UPLOAD_LIMIT_BYTES) return fail(413, TOO_LARGE_COPY);
@@ -264,15 +306,130 @@ export function ndjsonResponse(events: AsyncGenerator<ChatEvent>, signal?: Abort
 /**
  * The context a chat's next turn may read, or null when the member can't read the chat (the route answers
  * 404). Called before the request body is read, so a file is never sent to be read for a chat the member
- * can't use; the turn's document is added with `withDocument`.
+ * can't use; the turn's document is added with `withDocuments`.
  */
 export function turnContext(db: SpectorDb, m: Actor, conversationId: string): Promise<ConversationContext | null> {
   return buildChatContext(db, m, conversationId, []);
 }
 
-/** The context with the turn's document (Choice 5: sent with each turn, never stored). */
-export function withDocument(ctx: ConversationContext, turn: Turn): ConversationContext {
-  return { ...ctx, documents: turn.document ? [turn.document] : [] };
+/** The context with the turn's documents (`turnDocuments`). */
+export function withDocuments(ctx: ConversationContext, documents: TurnContext["documents"]): TurnContext {
+  return { ...ctx, documents };
+}
+
+/** What a turn reads of the chat's document, and whether a kept one turned out to be gone (it is asked for again). */
+export interface TurnDocuments {
+  documents: TurnContext["documents"];
+  documentGone: boolean;
+}
+
+/** Removes stored files; one that can't be removed is logged without detail (never its reference). */
+async function removeFiles(store: DocumentFileStore, refs: string[]): Promise<void> {
+  for (const ref of refs) await store.remove(ref).catch((err: unknown) => console.error("Removing a stored chat document failed", errorSummary(err)));
+}
+
+/** Whether a stored file is still there. A check that fails (not a missing file) counts as there: the turn tries it. */
+async function fileThere(store: DocumentFileStore, ref: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    return await store.exists(ref, signal);
+  } catch (err) {
+    console.error("Checking a stored chat document failed", errorSummary(err));
+    return true;
+  }
+}
+
+/**
+ * Clears the chat's stored document (its chip removed) and removes its file. Nothing for a chat the member
+ * can't read.
+ */
+export async function removeChatDocument(db: SpectorDb, member: Actor, conversationId: string, store: DocumentFileStore | null): Promise<void> {
+  const refs = await clearChatDocument(db, member, conversationId);
+  if (store) await removeFiles(store, refs);
+}
+
+/**
+ * The turn's documents (brain phase 2, Files API; the text itself is still never stored here, Choice 5). A chat
+ * holds one stored document, attached only when the turn carries it or keeps it:
+ * - sent with the turn: stored with the chat once (by its hash), then it goes by its file with its text here.
+ *   A new document replaces the chat's old one (its file removed). A stored file found gone is dropped and the
+ *   text stored again. A store or save that fails sends it inline (an upload left unsaved is removed);
+ * - kept (its chip after a reload): the stored document goes by its file, its text not here, so the model reads
+ *   it but no quote is kept against it (the answer says so). One found gone is dropped and `documentGone` set:
+ *   it is asked for again. One bad file never breaks the chat's later turns;
+ * - neither (the chip removed): nothing is attached, and the stored document is cleared with its file (a
+ *   retry, which may come from before a reload, clears nothing).
+ * The file reference stays on the server: it is never in an event, a stored message or a response.
+ */
+export async function turnDocuments(
+  db: SpectorDb,
+  member: Actor,
+  conversationId: string,
+  turn: Turn,
+  store: DocumentFileStore | null,
+  signal?: AbortSignal,
+): Promise<TurnDocuments> {
+  const none: TurnDocuments = { documents: [], documentGone: false };
+  if (!turn.document) {
+    if (!store) return none;
+    if (!turn.keepDocument) {
+      if (!turn.retry) {
+        await removeChatDocument(db, member, conversationId, store).catch((err: unknown) =>
+          console.error("Clearing a chat's document failed", errorSummary(err)),
+        );
+      }
+      return none;
+    }
+    const stored = await chatDocument(db, member, conversationId);
+    if (stored && (await fileThere(store, stored.fileRef, signal))) {
+      return { documents: [{ name: stored.name, text: null, fileRef: stored.fileRef, chars: stored.chars }], documentGone: false };
+    }
+    if (stored) await clearChatDocument(db, member, conversationId, stored.fileRef);
+    return { documents: [], documentGone: true };
+  }
+
+  const { name, text } = turn.document;
+  const inline: TurnDocuments = { documents: [{ name, text }], documentGone: false };
+  if (!store) return inline;
+  const hash = sha256(text);
+  try {
+    const stored = await chatDocument(db, member, conversationId);
+    if (stored?.sha256 === hash) {
+      if (await fileThere(store, stored.fileRef, signal)) return { documents: [{ name, text, fileRef: stored.fileRef }], documentGone: false };
+      // Gone: its row is dropped and the text stored again below.
+      await clearChatDocument(db, member, conversationId, stored.fileRef);
+    }
+    const ref = await storeChatDocument(store, text, signal);
+    let saved: Awaited<ReturnType<typeof saveChatDocument>>;
+    try {
+      saved = await saveChatDocument(db, member, { conversationId, name, sha256: hash, chars: text.length, fileRef: ref });
+    } catch (err) {
+      await removeFiles(store, [ref]);
+      throw err;
+    }
+    // The chat can't be read now (deleted mid-turn): the upload is removed and the document goes inline.
+    if (!saved) {
+      await removeFiles(store, [ref]);
+      return inline;
+    }
+    // Another turn stored the same document first: its file is kept, this one removed. A replaced document's
+    // file is removed.
+    await removeFiles(store, [...(saved.fileRef === ref ? [] : [ref]), ...saved.replaced]);
+    return { documents: [{ name, text, fileRef: saved.fileRef }], documentGone: false };
+  } catch (err) {
+    console.error("Storing a chat document failed; it is sent inline", errorSummary(err));
+    return inline;
+  }
+}
+
+/**
+ * Deletes one of the member's chats and then its stored document's file (the read and the delete are one locked
+ * transaction, so a turn can't store one in between). A file that can't be removed is logged without detail and
+ * the chat stays deleted. "not_found" for a chat the member can't delete.
+ */
+export async function deleteChat(db: SpectorDb, member: Actor, conversationId: string, store: DocumentFileStore | null): Promise<"ok" | "not_found"> {
+  const { status, fileRefs } = await deleteConversationWithFiles(db, member, conversationId);
+  if (store) await removeFiles(store, fileRefs);
+  return status;
 }
 
 /** A retry whose question is already the chat's last question is not stored again. */
@@ -368,9 +525,10 @@ export function scheduleSummary(
  * One turn, as the events the browser receives. Stores the question, then runs `converse` on `ctx`
  * (built before the question was stored, so it isn't in its own history). The answer is stored when it
  * arrives and settled with its check results on `final`; a clarifying question and an error are stored as
- * replies. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
+ * replies. `suggestions` may follow `final`: passed on and stored with the answer. In a matter chat `facts` may follow `final`; its proposals are passed on and stored nowhere. Event message ids are the stored answer's. Nothing is yielded after the reader leaves.
  * A `/remember` is handled here and never reaches the model. When the turn ends (finished, failed or
- * stopped) `onDone` is called with whether it finished (see `scheduleSummary`); without `onDone`, a finished
+ * stopped) `onDone` is called with whether it finished (see `scheduleSummary`; a finished turn calls it at `final`,
+ * so the next prompts and facts never hold it); without `onDone`, a finished
  * turn's summarizing runs unawaited. Either way it never delays or breaks the answer.
  */
 export async function* runTurn(opts: {
@@ -378,7 +536,9 @@ export async function* runTurn(opts: {
   member: Actor;
   conversationId: string;
   turn: Turn;
-  ctx: ConversationContext;
+  ctx: TurnContext;
+  /** A kept stored document turned out to be gone (`turnDocuments`): the turn asks for it again. */
+  documentGone?: boolean;
   model: ConversationModel;
   check: CiteCheckDeps;
   signal?: AbortSignal;
@@ -393,7 +553,7 @@ export async function* runTurn(opts: {
   const remember = rememberText(turn);
   if (remember !== null) {
     try {
-      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId);
+      yield* rememberTurn(db, member, conversationId, turn, remember, ctx.matterId ?? null);
     } catch (err) {
       if (!opts.signal?.aborted) yield { type: "error", message: publicErrorMessage(err) };
     } finally {
@@ -405,22 +565,61 @@ export async function* runTurn(opts: {
   let answerId: string | null = null;
   let replyId: string | null = null;
   const checked: CheckResult[] = [];
-  try {
+  // Earlier work the answer uses (chat recall): stored with it, so a reload names it.
+  let recalled: RecallSource | null = null;
+  // The question is stored while the answer starts (the router, an early general answer): it is in before any
+  // event is passed on or anything else is stored, so the thread keeps its order, and a question that can't be
+  // stored ends the turn in an error (its model calls stopped) as before.
+  const asked = (async () => {
     if (!(turn.retry && (await alreadyAsked(db, member, conversationId, turn.text)))) await addMessage(db, member, conversationId, "user", {
       text: turn.text,
       slash: turn.slash,
       mode: turn.mode,
       document: turn.document ? { name: turn.document.name, sha256: sha256(turn.document.text) } : null,
     });
+  })();
+  // Read below; never an unhandled rejection meanwhile.
+  asked.catch(() => undefined);
+  try {
     const events = converse(
-      { text: turn.text, slash: turn.slash, mode: turn.mode, ctx, messageId: "pending" },
-      { model, check, ...(opts.signal ? { signal: opts.signal } : {}) },
+      {
+        text: turn.text,
+        slash: turn.slash,
+        mode: turn.mode,
+        ctx,
+        messageId: "pending",
+        ...(opts.documentGone ? { documentGone: true } : {}),
+        ...(turn.recall && turn.recall.length > 0 ? { recallPick: turn.recall } : {}),
+      },
+      {
+        model,
+        check,
+        // Earlier work is found as the member, so their walls and shares decide (`findRecall`).
+        recall: (req) => findRecall(db, member, conversationId, req, turn.text),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      },
     );
+    let stored = false;
     for await (const e of events) {
+      if (!stored) {
+        await asked;
+        stored = true;
+      }
       switch (e.type) {
+        case "recalled":
+          recalled = e.source;
+          yield publicChatEvent(e);
+          break;
         case "answer": {
-          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", { kind: "answer", answer: e.answer, sources: [], final: false }));
+          ({ id: answerId } = await addMessage(db, member, conversationId, "assistant", {
+            kind: "answer",
+            answer: e.answer,
+            sources: [],
+            final: false,
+            ...(recalled ? { recalled } : {}),
+          }));
           replyId = answerId;
+          if (recalled) await saveRecalledFrom(db, member, answerId, [recalled.conversationId]);
           yield { ...e, messageId: answerId };
           break;
         }
@@ -441,16 +640,32 @@ export async function* runTurn(opts: {
         case "final":
           if (answerId) await settleAnswer(db, member, answerId, checked);
           finished = true;
+          // The answer is complete: its summary is scheduled now, never held by the next prompts or the facts.
+          opts.onDone?.(true);
           yield { type: "final", messageId: replyId ?? "none" };
           break;
+        case "suggestions": {
+          // Next prompts after the answer: passed on, and stored with it so a reload shows them.
+          const shown = publicChatEvent(e);
+          if (shown.type !== "suggestions") break;
+          if (answerId) {
+            await saveSuggestions(db, member, answerId, shown.suggestions).catch((err: unknown) =>
+              console.error("Storing next prompts failed", errorSummary(err)),
+            );
+          }
+          yield shown;
+          break;
+        }
         case "facts":
-          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one.
+          // Proposals after the answer, in a matter chat: shown, never stored until a person adds one. The next
+          // prompts may still follow (whichever is ready first comes first).
           yield publicChatEvent(e);
-          return;
+          break;
         default:
           yield e;
       }
     }
+    if (!stored) await asked;
   } catch (err) {
     if (opts.signal?.aborted) return;
     yield { type: "error", message: publicErrorMessage(err) };

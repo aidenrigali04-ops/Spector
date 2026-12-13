@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { BRAIN_PROFILES, FIXED_ROLES } from "../src/profiles";
+import { BRAIN_PROFILES, FIXED_ROLES, GEMINI_AUDITOR } from "../src/profiles";
 import type { SystemLayer } from "../src/prompt";
 import { AnthropicModel } from "../src/providers/anthropic";
 import { GeminiModel } from "../src/providers/gemini";
@@ -24,7 +24,7 @@ describe("1. one auditor call is exactly one billed request", () => {
     process.env.GEMINI_AUDITOR_MODEL = "gemini-test-model";
     const generateContent = vi.fn().mockResolvedValue({ text: '{"answer":"ok"}', usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 1 } });
     const client = { models: { generateContent } } as unknown as ConstructorParameters<typeof GeminiModel>[0];
-    await new GeminiModel(client, new SpendLedger({ file: seeded(), capUsd: 5 })).generate({ binding: FIXED_ROLES.auditor, system, user: "q", schema });
+    await new GeminiModel(client, new SpendLedger({ file: seeded(), capUsd: 5 })).generate({ binding: GEMINI_AUDITOR, system, user: "q", schema });
     expect(generateContent).toHaveBeenCalledTimes(1);
     expect(generateContent.mock.calls[0]?.[0].config.automaticContinuation).toBe(false);
   });

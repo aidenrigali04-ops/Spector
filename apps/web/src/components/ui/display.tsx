@@ -90,8 +90,8 @@ function tintFor(name: string) {
 }
 
 const AVATAR_SIZE = {
-  xs: "size-[18px] text-[8px]",
-  sm: "size-[22px] text-[9px]",
+  xs: "size-5 text-2xs tracking-tight",
+  sm: "size-[22px] text-2xs tracking-tight",
   md: "size-7 text-[11px]",
   lg: "size-9 text-[13px]",
   xl: "size-14 text-[19px]",

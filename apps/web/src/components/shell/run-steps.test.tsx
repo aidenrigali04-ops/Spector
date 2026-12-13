@@ -47,18 +47,18 @@ describe("RunSteps", () => {
   it("turns the running stage's icon while the stream is open", () => {
     mount({ connection: "open", ended: null });
     expect(document.body.textContent).toContain("Running");
-    expect(document.querySelectorAll(".animate-spin").length).toBe(1);
+    expect(document.querySelectorAll(".spector-working").length).toBe(1);
   });
 
   it("holds still while reconnecting, as the badges do, and says so", () => {
     mount({ connection: "error", ended: null });
     expect(document.body.textContent).toContain("Reconnecting…");
-    expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(0);
   });
 
   it("holds still once the run has stopped, and calls the unfinished stage 'Not finished'", () => {
     mount({ connection: "closed", ended: "unreachable" });
-    expect(document.querySelectorAll(".animate-spin")).toHaveLength(0);
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(0);
     expect(document.body.textContent).toContain("Not finished");
   });
 });

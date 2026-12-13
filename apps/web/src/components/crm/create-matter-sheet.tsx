@@ -460,7 +460,7 @@ function ClientPicker({
                 onClick={() => choose(c)}
                 className={clsx("flex min-h-10 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5", i === active && "bg-surface")}
               >
-                {c.kind === "person" ? <Avatar name={c.name} size="xs" className="size-5! text-[8px]!" /> : <Monogram name={c.name} />}
+                {c.kind === "person" ? <Avatar name={c.name} size="xs" className="size-5! text-2xs! tracking-tight" /> : <Monogram name={c.name} />}
                 <span className="min-w-0">
                   <span className="block truncate text-sm text-ink">{c.name}</span>
                   <span className="block text-xs text-muted">{describe(c.kind, c.status)}</span>
@@ -487,5 +487,5 @@ function ClientPicker({
 const describe = (kind: PickableClient["kind"], status: ClientStatus) => `${kind === "person" ? "Person" : "Organization"} · ${STATUS_WORD[status]}`;
 
 function PickedMark({ client }: { client: PickableClient }) {
-  return client.kind === "person" ? <Avatar name={client.name} size="xs" className="size-4! text-[7px]!" /> : <Monogram name={client.name} className="size-4! text-[8px]!" />;
+  return client.kind === "person" ? <Avatar name={client.name} size="xs" className="size-5! text-2xs! tracking-tight" /> : <Monogram name={client.name} className="size-4! text-2xs! tracking-tight" />;
 }

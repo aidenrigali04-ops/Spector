@@ -52,7 +52,7 @@ function inPart(entry: TableEntry): boolean {
  */
 export function overruledBy(
   usCite: string,
-): { overruledBy: string; year: number; inPart: boolean } | null {
+): { overruledBy: string; name: string; cite: string; year: number; inPart: boolean } | null {
   const key = normalizeUsCite(usCite);
   const matches = key ? byCite.get(key) : undefined;
   if (!matches?.length) return null;
@@ -62,6 +62,8 @@ export function overruledBy(
   const { name, cite, year } = best.overruledBy;
   return {
     overruledBy: cite.startsWith("No.") ? `${name}, ${cite}` : `${name}, ${cite} (${year})`,
+    name,
+    cite,
     year,
     inPart: inPart(best),
   };

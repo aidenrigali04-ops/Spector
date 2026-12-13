@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { ResultBadge } from "./result-badge";
+import { TreatmentDetail } from "./treatment-detail";
 import {
   caseName,
   comparedPassage,
@@ -215,6 +216,7 @@ export function SourceView({
                     <span className="text-muted">{word}</span>
                   </p>
                   {check ? <p className="text-sm text-muted">{check.reason}</p> : null}
+                  {kind === "treatment" && check?.treatment ? <TreatmentDetail treatment={check.treatment} /> : null}
                   {provenance ? (
                     <p className="text-xs text-muted">
                       As of {provenance.date} · Source: {provenance.source}
@@ -265,12 +267,12 @@ export function QuoteDiff({ parts }: { parts: DiffPart[] }) {
             {p.op === "same" ? (
               p.text
             ) : p.op === "removed" ? (
-              <del className="rounded-[4px] bg-status-problem-bg px-1 text-status-problem-fg decoration-2">
+              <del className="rounded-xs bg-status-problem-bg px-1 text-status-problem-fg decoration-2">
                 <span className="sr-only">the opinion says: </span>
                 {p.text}
               </del>
             ) : (
-              <ins className="rounded-[4px] bg-status-review-bg px-1 text-status-review-fg underline decoration-2 underline-offset-2">
+              <ins className="rounded-xs bg-status-review-bg px-1 text-status-review-fg underline decoration-2 underline-offset-2">
                 <span aria-hidden>+</span>
                 <span className="sr-only">the quote says: </span>
                 {p.text}

@@ -3,27 +3,19 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-// The four older firm forms, over stand-in actions: a thrown action answers inline, and a fast double press
+// The older matter file's forms, over stand-in actions: a thrown action answers inline, and a fast double press
 // submits once (final review C3).
 const actions = {
-  createClientAction: vi.fn(),
-  createMatterAction: vi.fn(),
   setAccessAction: vi.fn(),
   addToTeamAction: vi.fn(),
   removeFromTeamAction: vi.fn(),
 };
-vi.mock("@/app/(paper)/(app)/clients/firm-actions", () => ({
-  createClientAction: (...a: unknown[]) => actions.createClientAction(...a),
-}));
 vi.mock("@/app/(paper)/(app)/matters/firm-actions", () => ({
-  createMatterAction: (...a: unknown[]) => actions.createMatterAction(...a),
   setAccessAction: (...a: unknown[]) => actions.setAccessAction(...a),
   addToTeamAction: (...a: unknown[]) => actions.addToTeamAction(...a),
   removeFromTeamAction: (...a: unknown[]) => actions.removeFromTeamAction(...a),
 }));
 
-const { ClientForm, CLIENT_FAILED_COPY } = await import("./client-form");
-const { MatterForm, MATTER_FAILED_COPY } = await import("./matter-form");
 const { AccessForm, ACCESS_FAILED_COPY } = await import("./access-form");
 const { TeamPanel, TEAM_ADD_FAILED_COPY, TEAM_REMOVE_FAILED_COPY } = await import("./team-panel");
 
@@ -61,20 +53,6 @@ const cases: Array<{
   button: string;
   failed: string;
 }> = [
-  {
-    name: "New client",
-    ui: () => <ClientForm />,
-    action: "createClientAction",
-    button: "Create client",
-    failed: CLIENT_FAILED_COPY,
-  },
-  {
-    name: "New matter",
-    ui: () => <MatterForm clients={[{ id: "c1", name: "Ridgeway Holdings" }]} />,
-    action: "createMatterAction",
-    button: "Create matter",
-    failed: MATTER_FAILED_COPY,
-  },
   {
     name: "Access",
     ui: () => <AccessForm matterId="m1" access="team" />,

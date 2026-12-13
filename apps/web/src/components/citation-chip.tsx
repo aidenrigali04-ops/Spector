@@ -66,7 +66,7 @@ export function CitationChip({
           collisionPadding={16}
           onPointerEnter={hoverOpen}
           onPointerLeave={hoverClose}
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-xl border border-line bg-surface p-4 text-text shadow-lg data-[state=open]:animate-[fade-in_150ms_ease-out]"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[min(380px,calc(100vw-32px))] overflow-y-auto rounded-lg border border-line bg-surface p-4 text-text shadow-lg data-[state=open]:animate-[fade-in_150ms_ease-out]"
         >
           <div className="mb-3 flex items-start justify-between gap-3">
             <p className="font-serif text-[15px] leading-snug">{citation.rawText}</p>

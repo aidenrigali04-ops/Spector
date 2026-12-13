@@ -1,14 +1,12 @@
 "use client";
 
-import { MODULE_SCREENS } from "@/components/modules";
 import { Button } from "@/components/ui";
 import { SquarePen } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppFrame } from "./app-frame";
-import { ModulePlaceholder } from "./module-placeholder";
 import { PageBody } from "./page-body";
-import { navItems, NO_FEATURES, type NavFeatures } from "./nav";
+import { historyOn, NO_FEATURES, type NavFeatures } from "./nav";
 import { usePreviewState } from "./preview-state";
 
 /** The frame for a page without a preview: the sidebar, the header with `title`, and the page. */
@@ -26,26 +24,6 @@ export function PageFrame({
     <AppFrame preview={preview} title={title} nav={nav}>
       {children}
     </AppFrame>
-  );
-}
-
-/** A placement's page: its shown screen when one exists, else the "Not built yet." placeholder. */
-export function ModuleFrame({
-  slug,
-  title,
-  line,
-  nav,
-}: {
-  slug: string;
-  title: string;
-  line: string;
-  nav: NavFeatures;
-}) {
-  const Screen = MODULE_SCREENS[slug];
-  return (
-    <PageFrame title={title} nav={nav}>
-      {Screen ? <Screen /> : <ModulePlaceholder line={line} />}
-    </PageFrame>
   );
 }
 
@@ -81,7 +59,7 @@ export function MessageScreen({
   reference?: string;
   actions?: ReactNode;
 }) {
-  const showHistory = history && navItems(nav).some((i) => i.href === "/checks" && i.built);
+  const showHistory = history && historyOn(nav);
   return (
     <PageFrame title={title} nav={nav}>
       <PageBody className="items-start">

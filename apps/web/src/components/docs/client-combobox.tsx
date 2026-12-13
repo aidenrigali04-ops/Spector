@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -130,7 +131,7 @@ export function ClientCombobox({
   const activeId = expanded && options[active] ? optionId(active) : undefined;
 
   useEffect(() => {
-    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: "nearest" });
+    if (activeId) scrollWithin(document.getElementById(activeId), { block: "nearest" });
   }, [activeId]);
 
   const choose = (i: number) => {
@@ -231,7 +232,7 @@ export function ClientCombobox({
             ) : (
               <>
                 {option.client.kind === "person" ? (
-                  <Avatar name={option.client.name} size="xs" className="size-5! text-[8px]!" />
+                  <Avatar name={option.client.name} size="xs" className="size-5! text-2xs! tracking-tight" />
                 ) : (
                   <Monogram name={option.client.name} />
                 )}
@@ -266,5 +267,5 @@ export function ClientCombobox({
 }
 
 function PickedMark({ name }: { name: string }) {
-  return <Monogram name={name} className="size-4! text-[8px]!" />;
+  return <Monogram name={name} className="size-4! text-2xs! tracking-tight" />;
 }

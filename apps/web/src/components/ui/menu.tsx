@@ -18,7 +18,7 @@ export const MenuRadioGroup = MenuPrimitive.RadioGroup;
  * The floating surface shared by menus and the composer's slash listbox, so they read as one family:
  * 12px outer radius, a hairline, the float shadow.
  */
-export const MENU_SURFACE = "rounded-lg border border-line bg-card p-1.5 text-ink shadow-float";
+export const MENU_SURFACE = "surface-menu p-1.5";
 
 /**
  * A rich row (title over a one-line description): 10px vertical and 12px horizontal padding, 10px radius,
@@ -40,7 +40,7 @@ export function MenuContent({
         align={align}
         className={cn(
           MENU_SURFACE,
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto animate-[fade-in_120ms_ease-out]",
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto animate-menu",
           className,
         )}
         {...props}
@@ -55,7 +55,7 @@ export function MenuContent({
  * transparent outline, which that mode paints in the system highlight colour.
  */
 const ITEM = cn(
-  "relative flex min-h-11 cursor-pointer items-center gap-2 rounded-[7px] px-2.5 text-sm outline-hidden select-none sm:min-h-9",
+  "relative flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 text-sm outline-hidden select-none sm:min-h-9",
   "data-highlighted:bg-surface data-highlighted:text-ink focus-visible:shadow-[inset_0_0_0_2px_var(--cta)]",
   "data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-solid data-highlighted:outline-transparent",
   "forced-colors:data-highlighted:outline-[Highlight]",
@@ -109,7 +109,7 @@ export function MenuSeparator({
   // Full bleed across the surface: the inset matches MenuContent's 6px padding (p-1.5).
   return (
     <MenuPrimitive.Separator
-      className={cn("-mx-1.5 my-1.5 h-px bg-line-strong", className)}
+      className={cn("divider -mx-1.5 my-1.5", className)}
       {...props}
     />
   );

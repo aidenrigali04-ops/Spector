@@ -14,11 +14,13 @@ import {
   MatterToolbar,
   MatterViewTabs,
 } from "@/components/crm/matters-index";
+import { FirmPropertiesProvider } from "@/components/crm/custom-index";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
 import { SavedViews } from "@/components/crm/view-tabs";
 import { toSearchParams } from "@/lib/search-params";
 import { getBoard } from "@/server/crm/board";
 import type { Option } from "@/server/crm/clients";
+import { indexProperties } from "@/server/crm/custom-properties";
 import { firmSegments } from "@/server/crm/filters";
 import { createMatterOptions, listMatters, matterFacets, mattersCount } from "@/server/crm/matters";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
@@ -60,7 +62,7 @@ async function MatterTotal() {
 
 async function MattersIndex({ searchParams }: { searchParams: PageProps<"/matters">["searchParams"] }) {
   const address = toSearchParams(await searchParams);
-  const [{ query, missing }, views, tabs, counts, facets, viewer, segments] = await Promise.all([
+  const [{ query, missing }, views, tabs, counts, facets, viewer, segments, own] = await Promise.all([
     resolveView("matter", address, parseMatterQuery),
     viewsFor("matter"),
     tabsFor("matter"),
@@ -68,31 +70,34 @@ async function MattersIndex({ searchParams }: { searchParams: PageProps<"/matter
     matterFacets(),
     getViewer(),
     firmSegments("matter"),
+    indexProperties("matter"),
   ]);
   return (
-    <IndexStateProvider query={query} noun={["matter", "matters"]}>
-      <SavedViews object="matter" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
-      <MatterViewTabs stalled={counts.stalled} />
-      <MatterToolbar
-        leads={facets.leads}
-        practices={facets.practices}
-        pipelines={facets.pipelines}
-        canEditStages={administers(viewer.role)}
-        timeZone={viewer.firm.timezone}
-        segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
-      />
-      {/* Keyed apart, so switching layouts shows the other's shape at once rather than holding the old one. */}
-      {query.layout === "board" ? (
-        <Suspense key="board" fallback={<MatterBoardSkeleton />}>
-          <BoardResults query={query} choices={{ attorneys: facets.leads, practices: facets.practices }} />
-        </Suspense>
-      ) : (
-        <Suspense key="table" fallback={<MatterResultsSkeleton cols={query.cols} />}>
-          <MatterResults query={query} firmIsEmpty={counts.total === 0} choices={{ attorneys: facets.leads, practices: facets.practices }} />
-        </Suspense>
-      )}
-      </SavedViews>
-    </IndexStateProvider>
+    <FirmPropertiesProvider defs={own.defs} members={own.members}>
+      <IndexStateProvider query={query} noun={["matter", "matters"]}>
+        <SavedViews object="matter" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
+        <MatterViewTabs stalled={counts.stalled} />
+        <MatterToolbar
+          leads={facets.leads}
+          practices={facets.practices}
+          pipelines={facets.pipelines}
+          canEditStages={administers(viewer.role)}
+          timeZone={viewer.firm.timezone}
+          segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
+        />
+        {/* Keyed apart, so switching layouts shows the other's shape at once rather than holding the old one. */}
+        {query.layout === "board" ? (
+          <Suspense key="board" fallback={<MatterBoardSkeleton />}>
+            <BoardResults query={query} choices={{ attorneys: facets.leads, practices: facets.practices }} />
+          </Suspense>
+        ) : (
+          <Suspense key="table" fallback={<MatterResultsSkeleton cols={query.cols} />}>
+            <MatterResults query={query} firmIsEmpty={counts.total === 0} choices={{ attorneys: facets.leads, practices: facets.practices }} />
+          </Suspense>
+        )}
+        </SavedViews>
+      </IndexStateProvider>
+    </FirmPropertiesProvider>
   );
 }
 

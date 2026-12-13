@@ -51,7 +51,8 @@ export function estimateInputTokens(req: Pick<StructuredRequest<unknown>, "syste
   } catch {
     schemaChars = 4_000;
   }
-  const chars = req.system.reduce((n, l) => n + l.text.length, 0) + req.user.length + schemaChars;
+  const userChars = typeof req.user === "string" ? req.user.length : req.user.reduce((n, b) => n + (b.type === "text" ? b.text.length : b.chars), 0);
+  const chars = req.system.reduce((n, l) => n + l.text.length, 0) + userChars + schemaChars;
   return Math.ceil(chars / CHARS_PER_TOKEN) + INPUT_OVERHEAD_TOKENS;
 }
 
@@ -68,11 +69,11 @@ function worstCase(price: ModelPrice, e: CallEstimate): number {
 }
 
 /**
- * Error answers the provider gives before any generation (bad request, auth, not found, too large, rate
- * limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
+ * Error answers the provider gives before any generation (bad request, auth, payment required, not found, too
+ * large, rate limited): certainly not billed. Everything else (timeouts, aborts, dropped connections, 5xx, 408, 409, 529)
  * may follow billed work, so it keeps the worst-case charge.
  */
-export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 429]);
+export const UNBILLED_STATUSES: ReadonlySet<number> = new Set([400, 401, 402, 403, 404, 413, 429]);
 const certainlyNotBilled = (err: unknown) => {
   const status = typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
   return typeof status === "number" && UNBILLED_STATUSES.has(status);
@@ -87,6 +88,19 @@ export function worstCaseUsd(price: ModelPrice, e: CallEstimate): number {
 export type SettledSpend = SpendTokens & { key: ModelPrice["ledgerKey"]; usd: number };
 
 const settlementWatch = new AsyncLocalStorage<(s: SettledSpend) => void>();
+
+/** The metered call a request is being sent for: set once its request leaves (`meteredFetch`). */
+const sendWatch = new AsyncLocalStorage<{ sent: boolean }>();
+
+/**
+ * The fetch the production provider clients send with: it marks the metered call it runs under as sent before the
+ * request leaves, so a failure before that (building the request, its credentials) is known to be unbilled.
+ */
+export const meteredFetch: typeof fetch = (input, init) => {
+  const attempt = sendWatch.getStore();
+  if (attempt) attempt.sent = true;
+  return globalThis.fetch(input, init);
+};
 
 /**
  * Runs `fn` with `onSettled` told what each `meteredCall` inside it settled (the work log's cost), so the cost
@@ -111,11 +125,24 @@ function reportSettled(s: SettledSpend): void {
  * `model` is the binding's model (a PROVIDER_MODELS value); `resolvedModel` the id an env reference resolved to.
  * Throws UnpricedModelError or SpendCapReached before `send` is called. `send` must make exactly one attempt
  * (SDK retries off): a retry is another meteredCall with its own reservation. After `send`: its usage replaces
- * the reservation; an answer in UNBILLED_STATUSES releases it; any other failure is charged at the worst case.
+ * the reservation; an answer in UNBILLED_STATUSES releases it, as does any failure before the request left when
+ * `sendTracked` (the client sends with `meteredFetch`, so it is known whether it did); any other failure is
+ * charged at the worst case.
  */
 export async function meteredCall<R>(
   ledger: SpendStore | undefined,
-  call: { model: string; resolvedModel?: string; estimate: CallEstimate; signal?: AbortSignal },
+  call: {
+    model: string;
+    resolvedModel?: string;
+    estimate: CallEstimate;
+    signal?: AbortSignal;
+    sendTracked?: boolean;
+    /**
+     * What a call stopped by its own signal used so far (a stream's usage, else a count of what it streamed), or
+     * null when that can't be known (a fallback took over): then the worst case is kept, as for any other failure.
+     */
+    usedSoFar?: () => AttemptUsage[] | null;
+  },
   send: () => Promise<R>,
   usageOf: (response: R) => AttemptUsage[],
 ): Promise<R> {
@@ -128,11 +155,17 @@ export async function meteredCall<R>(
   const reservation = await l.reserve(price.ledgerKey, worst);
 
   let response: R;
+  const attempt = { sent: false };
   try {
-    response = await send();
+    response = await sendWatch.run(attempt, send);
   } catch (err) {
-    const unbilled = certainlyNotBilled(err);
-    const charged = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    // Never sent: nothing reached the provider, so nothing was billed.
+    const unbilled = certainlyNotBilled(err) || (call.sendTracked === true && !attempt.sent);
+    // Stopped by its own signal (Spector stopped it): charged what it used so far, never the worst case.
+    const used = !unbilled && call.signal?.aborted && call.usedSoFar ? safely(call.usedSoFar) : null;
+    const charged = used
+      ? priced(used, price)
+      : { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     // A ledger that can't be written keeps the reservation counted: the worst case is what it holds.
     const released = await (unbilled ? l.release(reservation) : l.settle(reservation, charged)).then(
       () => unbilled,
@@ -144,15 +177,7 @@ export async function meteredCall<R>(
 
   let actual;
   try {
-    const parts = usageOf(response);
-    actual = {
-      key: price.ledgerKey,
-      usd: parts.reduce((n, p) => n + usageCost(attemptPrice(p, price), p), 0),
-      inputTokens: parts.reduce((n, p) => n + p.inputTokens, 0),
-      outputTokens: parts.reduce((n, p) => n + p.outputTokens, 0),
-      cacheReadTokens: parts.reduce((n, p) => n + p.cacheReadTokens, 0),
-      cacheWriteTokens: parts.reduce((n, p) => n + p.cacheWriteTokens, 0),
-    };
+    actual = priced(usageOf(response), price);
   } catch {
     actual = { key: price.ledgerKey, usd: worst, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
   }
@@ -164,4 +189,86 @@ export async function meteredCall<R>(
   // Reported: what the ledger holds for this call (the worst-case reservation when the settle write failed).
   reportSettled(settled ? actual : { ...actual, usd: worst });
   return response;
+}
+
+/** One call's usage, attempt by attempt, priced: what the ledger settles. */
+function priced(parts: AttemptUsage[], price: ModelPrice) {
+  return {
+    key: price.ledgerKey,
+    usd: parts.reduce((n, p) => n + usageCost(attemptPrice(p, price), p), 0),
+    inputTokens: parts.reduce((n, p) => n + p.inputTokens, 0),
+    outputTokens: parts.reduce((n, p) => n + p.outputTokens, 0),
+    cacheReadTokens: parts.reduce((n, p) => n + p.cacheReadTokens, 0),
+    cacheWriteTokens: parts.reduce((n, p) => n + p.cacheWriteTokens, 0),
+  };
+}
+
+/** `read()`, or null when it throws: the worst case is kept then. */
+function safely(read: () => AttemptUsage[] | null): AttemptUsage[] | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
+/** Faster than any model writes, so the output a stopped call is charged for, from the time it ran, is never under. */
+export const MAX_OUTPUT_TOKENS_PER_SECOND = 400;
+
+/**
+ * What a streamed call has used so far, read from its stream events: the input from `message_start` (exact), the
+ * output from `message_delta` when it came, else counted from the text and thinking streamed (CHARS_PER_TOKEN, an
+ * over-count), and never less than the time since `message_start` allows at MAX_OUTPUT_TOKENS_PER_SECOND (thinking
+ * that isn't streamed is billed too), capped at max_tokens. Before `message_start`, the request's estimated input. Null once a fallback took over (its hop's
+ * model and usage aren't known until the end): the worst case is kept.
+ */
+export class StreamUsage {
+  #input: { inputTokens: number; cacheReadTokens: number; cacheWriteTokens: number } | null = null;
+  #startedAt: number | null = null;
+  #outputReported: number | null = null;
+  #chars = 0;
+  #fallback = false;
+  /** Whether the call streams: a call that doesn't has no events to read, so it keeps the worst case. */
+  streaming = false;
+
+  constructor(
+    private readonly estimatedInput: number,
+    private readonly cacheWrite: boolean,
+    private readonly maxTokens: number,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** Reads one raw stream event (`streamEvent`). Never throws. */
+  see(event: unknown): void {
+    const e = event as {
+      type?: string;
+      message?: { usage?: { input_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } };
+      delta?: { type?: string; text?: string; thinking?: string };
+      usage?: { output_tokens?: number };
+      content_block?: { type?: string };
+    };
+    if (e.type === "message_start" && e.message?.usage) {
+      const u = e.message.usage;
+      this.#input = { inputTokens: u.input_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
+      this.#startedAt = this.now();
+    } else if (e.type === "content_block_delta") {
+      this.#chars += (e.delta?.text ?? "").length + (e.delta?.thinking ?? "").length;
+    } else if (e.type === "message_delta" && typeof e.usage?.output_tokens === "number") {
+      this.#outputReported = e.usage.output_tokens;
+    } else if (e.type === "content_block_start" && e.content_block?.type === "fallback") {
+      this.#fallback = true;
+    }
+  }
+
+  /** The usage so far, for `meteredCall`'s `usedSoFar`. */
+  soFar(): AttemptUsage[] | null {
+    if (this.#fallback || !this.streaming) return null;
+    const input = this.#input ?? (this.cacheWrite
+      ? { inputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: this.estimatedInput }
+      : { inputTokens: this.estimatedInput, cacheReadTokens: 0, cacheWriteTokens: 0 });
+    const counted = Math.ceil(this.#chars / CHARS_PER_TOKEN);
+    // Thinking that isn't streamed is billed too: what the time since the answer began allows at the fastest rate.
+    const timed = this.#startedAt === null ? 0 : Math.ceil(((this.now() - this.#startedAt) / 1000) * MAX_OUTPUT_TOKENS_PER_SECOND);
+    return [{ ...input, outputTokens: Math.min(this.maxTokens, Math.max(this.#outputReported ?? 0, counted, timed)) }];
+  }
 }

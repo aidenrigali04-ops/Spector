@@ -77,6 +77,15 @@ import {
   runConversationEvals,
 } from "./conversation";
 import type { ConversationGateResult, ConversationOutcome } from "./metrics";
+import {
+  renderTreatmentMarkdown,
+  runTreatmentEvals,
+  TREATMENT_FIXTURE_NOTE,
+  treatmentGateLine,
+  treatmentRunFails,
+  type TreatmentGateResult,
+  type TreatmentOutcome,
+} from "./treatment";
 import type { CiteCheckCase } from "./schema";
 import { startVerifyServer } from "./verify-server";
 
@@ -388,8 +397,13 @@ const conversationOutcomes: ConversationOutcome[] = [];
 /** Conversation source requests with no recording: kept apart from the cite-check report's. */
 const conversationMisses: string[] = [];
 let conversation: ConversationGateResult[] | null = null;
+/** Treatment gates: a full fixture run only, reported apart (PLAN.md §3.7). */
+const treatmentOutcomes: TreatmentOutcome[] = [];
+const treatmentMisses: string[] = [];
+let treatment: TreatmentGateResult[] | null = null;
 if (mode === "fixtures" && !filtered) {
   try {
+    treatment = await runTreatmentEvals({ outcomes: treatmentOutcomes, misses: treatmentMisses });
     conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses: conversationMisses });
   } catch (err) {
     await verifyServer.stop();
@@ -472,6 +486,19 @@ if (report.stoppedEarly) {
   console.error(`\nThe run ${report.stoppedEarly}.\nPartial report written to ${dir}stopped/latest.md`);
   process.exit(2);
 }
+/** The treatment report, beside the cite-check one; a failing measured treatment gate fails the run. */
+let treatmentFailed = false;
+if (treatment) {
+  console.log(`\nTreatment gates (${treatmentOutcomes.length} cases), reported separately. ${TREATMENT_FIXTURE_NOTE}`);
+  for (const g of treatment) console.log(`  ${treatmentGateLine(g)}`);
+  treatmentFailed = treatmentRunFails(treatment);
+  const treatmentDir = `${REPORTS_DIR}treatment/${treatmentFailed ? "failed/" : ""}`;
+  mkdirSync(treatmentDir, { recursive: true });
+  writeFileSync(`${treatmentDir}latest.json`, JSON.stringify({ mode, note: TREATMENT_FIXTURE_NOTE, gates: treatment, outcomes: treatmentOutcomes }, null, 2) + "\n");
+  writeFileSync(`${treatmentDir}latest.md`, renderTreatmentMarkdown(treatment, treatmentOutcomes, new Set(treatmentMisses).size));
+  if (treatmentFailed) console.error(`Treatment gates failed: report written to ${treatmentDir}latest.md`);
+}
+
 /** The conversation report, beside the cite-check one; a failing conversation gate fails the run. */
 let conversationFailed = false;
 if (conversation) {
@@ -499,4 +526,4 @@ if (decision.code === 0) {
   writeReport(report, markdown, `${dir}failed/`);
   console.error(`\nEvals failed:\n- ${decision.reasons.join("\n- ")}\nReport written to ${dir}failed/latest.md`);
 }
-process.exit(decision.code !== 0 ? decision.code : conversationFailed ? 1 : 0);
+process.exit(decision.code !== 0 ? decision.code : conversationFailed || treatmentFailed ? 1 : 0);
