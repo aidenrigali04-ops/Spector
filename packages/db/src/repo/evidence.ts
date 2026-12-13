@@ -453,3 +453,61 @@ export async function knownRecordPages(db: SpectorDb, matterId: string, hashes: 
   );
   return r.rows;
 }
+
+// ───────────────────────────── member: search (slice 2) ─────────────────────────────
+
+/** A record page that matches a search, with its whole text, so a quote can be placed at exact offsets. */
+export interface RecordPageHit {
+  pageId: string;
+  fileId: string;
+  fileName: string;
+  pageNo: number;
+  quality: "ok" | "low_confidence";
+  text: string;
+  score: number;
+}
+
+/** `about` as an OR of its English lexemes, so a few right words match without every word; null when none. */
+const PAGE_QUERY = `nullif(replace(plainto_tsquery('english', $3)::text, ' & ', ' | '), '')::tsquery`;
+
+/**
+ * The matter's record pages that best match `about`, best first. Only pages a person could rely on are found:
+ * read (or flagged for review), on a ready record that isn't removed; never a blank, unreadable or repeated page.
+ * Empty when the member can't read the matter, or nothing matches.
+ */
+export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: string, about: string, limit = 8): Promise<RecordPageHit[]> {
+  if (!isUuid(matterId) || !about.trim()) return [];
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<RecordPageHit>(
+      `select p.id::text as "pageId", f.id::text as "fileId", f.name as "fileName", p.page_no as "pageNo", p.quality, p.text,
+              ts_rank(p.search, ${PAGE_QUERY})::float8 as score
+       from public.evidence_pages p
+       join public.evidence_files f on f.id = p.file_id
+       where p.matter_id = $1 and p.workspace_id = $2 and f.removed_at is null and f.status = 'ready'
+         and p.quality in ('ok', 'low_confidence') and p.search @@ ${PAGE_QUERY}
+       order by score desc, f.created_at, p.page_no
+       limit $4`,
+      [matterId, m.firmId, about, Math.max(1, Math.min(limit, 20))],
+    ),
+  );
+  return r.rows;
+}
+
+/** One record page by number, for a link to it. Null when the member can't read it. */
+export async function getRecordPage(
+  db: SpectorDb,
+  m: Actor,
+  fileId: string,
+  pageNo: number,
+): Promise<{ pageId: string; fileId: string; matterId: string; fileName: string; pageNo: number; text: string } | null> {
+  if (!isUuid(fileId) || !Number.isInteger(pageNo) || pageNo < 1) return null;
+  const r = await db.asMember(m.userId, (q) =>
+    q.query<{ pageId: string; fileId: string; matterId: string; fileName: string; pageNo: number; text: string }>(
+      `select p.id::text as "pageId", f.id::text as "fileId", f.matter_id::text as "matterId", f.name as "fileName", p.page_no as "pageNo", p.text
+       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
+       where p.file_id = $1 and p.page_no = $2 and p.workspace_id = $3`,
+      [fileId, pageNo, m.firmId],
+    ),
+  );
+  return r.rows[0] ?? null;
+}
