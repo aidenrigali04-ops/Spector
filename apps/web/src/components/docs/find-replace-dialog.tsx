@@ -9,10 +9,11 @@ import {
   findStateOf,
   revealCurrentMatch,
   setFind,
+  startingQuery,
   stepFind,
   type FindState,
 } from "./extensions/find-highlight";
-import { FindField, startingQuery, useFindState } from "./find-box";
+import { FindField, useFindState } from "./find-box";
 import { replaceAll, replaceCurrent } from "./find-replace";
 import { detectPlatform } from "./platform";
 
@@ -21,7 +22,8 @@ import { detectPlatform } from "./platform";
  * Use regular expressions, then Replace and Replace all, Previous and Next. The matches are
  * highlighted in the text behind it as they're typed; Enter in either field goes to the next. In a
  * document that can't be edited it still finds, and Replace and Replace all say why they're off.
- * Closing it ends find, leaving the current match selected.
+ * Closing it ends find, leaving the current match selected; Match case and Use regular expressions
+ * end with it, so each opening starts from plain text, as the find box searches.
  */
 
 export interface FindReplaceDialogProps {
@@ -85,10 +87,12 @@ export function FindReplaceDialog({
   };
   const replaceEvery = () => {
     if (!live || blocked) return;
-    const replaced = replaceAll(live, replacement);
+    const { replaced, more } = replaceAll(live, replacement);
     if (replaced)
       notify(
-        `Replaced ${replaced.toLocaleString("en-US")} ${replaced === 1 ? "match" : "matches"}`,
+        `Replaced ${replaced.toLocaleString("en-US")} ${replaced === 1 ? "match" : "matches"}${
+          more ? ". More remain: Replace all again." : ""
+        }`,
       );
   };
 

@@ -25,7 +25,7 @@ export interface TextIndex {
 }
 
 /** An inline node that isn't text (a chip): one place in the document, one character here. */
-const STAND_IN = "￼";
+const STAND_IN = "\uFFFC";
 
 const made = new WeakMap<ProseMirrorNode, TextIndex>();
 

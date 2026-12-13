@@ -1,4 +1,4 @@
-import { getSchema } from "@tiptap/core";
+import { getSchema, Node } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { describe, expect, it } from "vitest";
 import { textIndex, toDocRange, toTextOffset } from "./text-index";
@@ -102,5 +102,52 @@ describe("textIndex", () => {
 
   it("is made once per document", () => {
     expect(textIndex(doc)).toBe(index);
+  });
+});
+
+/** A chip as Task 12 will have it: an inline atom, one place in the document. */
+const Chip = Node.create({
+  name: "chip",
+  group: "inline",
+  inline: true,
+  atom: true,
+  addAttributes: () => ({ label: { default: "" } }),
+  parseHTML: () => [{ tag: "span[data-chip]" }],
+  renderHTML: ({ HTMLAttributes }) => ["span", { ...HTMLAttributes, "data-chip": "" }],
+});
+
+describe("textIndex with a chip and a code block", () => {
+  const withChip = getSchema([StarterKit, Chip]).nodeFromJSON({
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: [text("Pay "), { type: "chip", attrs: { label: "Acme" } }, text(" now")],
+      },
+      { type: "codeBlock", content: [text("let a;\nlet b;")] },
+    ],
+  });
+  const index = textIndex(withChip);
+  const back = (word: string) => {
+    const at = index.text.indexOf(word);
+    return toDocRange(index, at, at + word.length)!;
+  };
+
+  it("is one stand-in character for an inline node that isn't text, and keeps a code block's line breaks", () => {
+    expect(index.text).toBe("Pay ￼ now\nlet a;\nlet b;");
+  });
+
+  it("maps the text after a chip back past it, and the stand-in to the chip itself", () => {
+    const now = back("now");
+    expect(withChip.textBetween(now.from, now.to)).toBe("now");
+    const chip = back("￼");
+    expect(chip.to - chip.from).toBe(1);
+    expect(withChip.nodeAt(chip.from)?.type.name).toBe("chip");
+  });
+
+  it("maps a line inside a code block, after its own line break", () => {
+    const line = back("let b;");
+    expect(withChip.textBetween(line.from, line.to)).toBe("let b;");
+    expect(toTextOffset(index, line.from)).toBe(index.text.indexOf("let b;"));
   });
 });

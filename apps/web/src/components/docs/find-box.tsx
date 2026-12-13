@@ -1,15 +1,17 @@
 "use client";
 
-import { MAX_MATCHES, keysFor, matchShortcut } from "@spector/core/docs";
+import { keysFor, matchShortcut } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { clsx } from "clsx";
 import { ChevronDown, ChevronUp, Replace, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { IconButton } from "../ui";
 import {
+  PLAIN_FIND,
   findStateOf,
   revealCurrentMatch,
   setFind,
+  startingQuery,
   stepFind,
   type FindState,
 } from "./extensions/find-highlight";
@@ -19,8 +21,9 @@ import { detectPlatform } from "./platform";
  * Google Docs' find box (⌘F), at the top right of the page: the query, "3 of 12", the previous and
  * next match, Find and replace, and Close. Every match is highlighted as it's typed; Enter goes to
  * the next (Shift+Enter the one before), going round; Escape closes it and leaves the current match
- * selected in the text. It searches with the options Find and replace last set. ⌘F in it selects
- * the query again, and ⌘⇧H opens Find and replace with it.
+ * selected in the text. It searches plain text, ignoring case, as Google Docs' box does: Match case
+ * and regular expressions are Find and replace's. ⌘F in it selects the query again, and ⌘⇧H opens
+ * Find and replace with it.
  */
 
 /** Find's state in the editor, as it changes; null without an editor. */
@@ -37,27 +40,13 @@ export function useFindState(editor: Editor | null): FindState | null {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/**
- * What find starts from: the selected words (on one line, as Google Docs takes them), or else the
- * last query.
- */
-export function startingQuery(editor: Editor): string {
-  const { selection, doc } = editor.state;
-  if (!selection.empty && selection.$from.sameParent(selection.$to)) {
-    const text = doc.textBetween(selection.from, selection.to);
-    if (text.trim() && text.length <= 200) return text;
-  }
-  return findStateOf(editor.state).query;
-}
-
 const count = (n: number) => n.toLocaleString("en-US");
 
-/** "3 of 12", "0 of 0", "1 of 10,000+", or why there are none. */
-function statusOf(find: FindState | null): string {
+/** "3 of 12", "0 of 0", "1 of 10,000+" (+ when the search stopped short), or why there are none. */
+export function statusOf(find: FindState | null): string {
   if (!find?.active || !find.query) return "";
   if (find.invalid) return "Invalid expression";
-  const total = `${count(find.matches.length)}${find.matches.length >= MAX_MATCHES ? "+" : ""}`;
-  return `${count(find.current + 1)} of ${total}`;
+  return `${count(find.current + 1)} of ${count(find.matches.length)}${find.cut ? "+" : ""}`;
 }
 
 /** The query field, with how many matches there are inside it at the right, as Google Docs has it. */
@@ -135,9 +124,9 @@ export function FindBox({ editor, onClose, onOpenReplace }: FindBoxProps) {
   const [query, setQuery] = useState(() => startingQuery(editor));
   const matches = find?.matches.length ?? 0;
 
-  // What's typed is searched for at once, with the options last set.
+  // What's typed is searched for at once, as plain text.
   useEffect(() => {
-    setFind(editor, query, findStateOf(editor.state).options);
+    setFind(editor, query, PLAIN_FIND);
     revealCurrentMatch(editor);
   }, [editor, query]);
 

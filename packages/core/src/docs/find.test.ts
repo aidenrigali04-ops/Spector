@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
-import { FIND_BUDGET_MS, MAX_MATCHES, findMatches, findPattern, type TextRange } from "./find";
+import { describe, expect, it, vi } from "vitest";
+import {
+  FIND_BUDGET_MS,
+  MAX_MATCHES,
+  findMatches,
+  findPattern,
+  lineAround,
+  searchText,
+  type FindOutcome,
+  type TextRange,
+} from "./find";
 
 /*
  * Find, as Google Docs' Find and replace: plain text or a regular expression, Match case or not.
@@ -15,6 +24,10 @@ const still = () => 0;
 
 const ranges = (result: ReturnType<typeof findMatches>): TextRange[] => {
   if (!Array.isArray(result)) throw new Error(`Expected matches, got ${JSON.stringify(result)}`);
+  return result;
+};
+const outcome = (result: ReturnType<typeof searchText>): FindOutcome => {
+  if ("error" in result) throw new Error("Expected an outcome, got invalid");
   return result;
 };
 
@@ -140,6 +153,81 @@ describe("findMatches", () => {
     // The budget runs out long before the last line.
     let now = 0;
     expect(findMatches(text, "cure", plain, () => (now += 10))).toEqual([]);
+  });
+});
+
+describe("searchText", () => {
+  it("says a search that reached the end wasn't cut short", () => {
+    expect(searchText("cure the breach; cure it", "cure", plain, still)).toEqual({
+      matches: [
+        { from: 0, to: 4 },
+        { from: 17, to: 21 },
+      ],
+      cut: false,
+    });
+    expect(searchText("anything", "", plain)).toEqual({ matches: [], cut: false });
+    expect(searchText("a (b) c", "(", regex)).toEqual({ error: "invalid" });
+  });
+
+  it("says it was cut short at 10,000 matches, and not at exactly 10,000", () => {
+    const over = outcome(searchText("x ".repeat(10_001), "x", plain, still));
+    expect(over.matches).toHaveLength(10_000);
+    expect(over.cut).toBe(true);
+    const exactly = outcome(searchText("x ".repeat(10_000), "x", plain, still));
+    expect(exactly.matches).toHaveLength(10_000);
+    expect(exactly.cut).toBe(false);
+  });
+
+  it("says it was cut short when the time ran out", () => {
+    let now = 0;
+    const found = outcome(searchText("cure ".repeat(100), "cure", plain, () => (now += 10)));
+    expect(found.cut).toBe(true);
+    expect(found.matches.length).toBeLessThan(100);
+  });
+
+  it("returns what it found, cut short, when the expression engine throws mid-search, and never throws", () => {
+    const exec = RegExp.prototype.exec;
+    let calls = 0;
+    const spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
+      this: RegExp,
+      line: string,
+    ) {
+      // The third look for "a" overflows, as a runaway expression's backtracking can.
+      if (this.source === "a" && ++calls === 3)
+        throw new RangeError("Maximum call stack size exceeded");
+      return exec.call(this, line);
+    });
+    try {
+      expect(searchText("a a a a", "a", regex, still)).toEqual({
+        matches: [
+          { from: 0, to: 1 },
+          { from: 2, to: 3 },
+        ],
+        cut: true,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(3);
+  });
+
+  it("never takes in an object's stand-in (a chip, U+FFFC): it ends a line, so no Replace removes one", () => {
+    const text = "Pay \uFFFC by Friday";
+    expect(findMatches(text, ".", regex)).not.toContainEqual({ from: 4, to: 5 });
+    expect(findMatches(text, ".*", regex)).toEqual([
+      { from: 0, to: 4 },
+      { from: 5, to: 15 },
+    ]);
+    expect(findMatches(text, "\\s\\S\\s", regex)).toEqual([]);
+    expect(findMatches(text, "\uFFFC", plain)).toEqual([]);
+  });
+});
+
+describe("lineAround", () => {
+  it("is the line a range is in, ended by a line break or an object's stand-in", () => {
+    expect(lineAround("one\ntwo three", 8, 13)).toEqual({ start: 4, end: 13 });
+    expect(lineAround("Pay \uFFFC by Friday", 9, 15)).toEqual({ start: 5, end: 15 });
+    expect(lineAround("Pay \uFFFC by Friday", 0, 3)).toEqual({ start: 0, end: 4 });
   });
 });
 

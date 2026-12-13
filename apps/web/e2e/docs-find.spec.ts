@@ -8,6 +8,7 @@ import {
   documentRow,
   expectAccessible,
   expectHydrated,
+  tabTo,
   type TestDocContent,
 } from "./docs-support";
 
@@ -59,7 +60,9 @@ async function openDocument(page: Page, id: string) {
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
   // The cursor at the start of the text, where find starts from.
-  await paragraphs(page).first().click({ position: { x: 1, y: 4 } });
+  await paragraphs(page)
+    .first()
+    .click({ position: { x: 1, y: 4 } });
   await expect(body(page)).toBeFocused();
 }
 
@@ -303,6 +306,8 @@ test.describe("find and replace, as Dana Okafor", () => {
     await expect(countIn(dialog(page))).toHaveText("0 of 0");
     await field(page, "Find").fill("^A \\w+");
     await expect(highlights(page)).toHaveText(["A breach"]);
+    await dialog(page).getByRole("checkbox", { name: "Match case" }).click();
+    await expect(highlights(page)).toHaveText(["A breach"]);
 
     await page.keyboard.press("Escape");
     await expect(dialog(page)).toHaveCount(0);
@@ -310,6 +315,26 @@ test.describe("find and replace, as Dana Okafor", () => {
     await expect
       .poll(async () => (await documentRow(id)).body_text)
       .toContain("Jones v. Smith was decided first.");
+
+    // The options ended with the dialog: ⌘F searches plain text, ignoring case, and doesn't start
+    // from the expression.
+    await paragraphs(page)
+      .first()
+      .click({ position: { x: 1, y: 4 } });
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(findInput(page)).toHaveValue("");
+    await page.keyboard.type("breach");
+    await expect(countIn(findBox(page))).toHaveText("1 of 4");
+    await findInput(page).fill("v.");
+    await expect(highlights(page)).toHaveText(["v.", "v."]);
+    await page.keyboard.press("Escape");
+    // And Find and replace opens on plain text again.
+    await page.keyboard.press(REPLACE_KEY);
+    await expect(dialog(page).getByRole("checkbox", { name: "Match case" })).not.toBeChecked();
+    await expect(
+      dialog(page).getByRole("checkbox", { name: "Use regular expressions" }),
+    ).not.toBeChecked();
+    await expect(field(page, "Find")).toHaveValue("v.");
   });
 
   test("a document in the trash can be searched but not changed: Replace says why", async ({
@@ -351,12 +376,3 @@ test.describe("find and replace, as Dana Okafor", () => {
     expect((await documentRow(id)).revision).toBe(0);
   });
 });
-
-/** Presses Tab until the locator has the keyboard, as a person would, at most `max` times. */
-async function tabTo(page: Page, target: Locator, max = 8) {
-  for (let i = 0; i < max; i++) {
-    await page.keyboard.press("Tab");
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-  }
-  throw new Error(`Tab never reached ${target}`);
-}

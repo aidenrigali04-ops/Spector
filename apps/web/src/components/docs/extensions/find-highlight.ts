@@ -1,4 +1,4 @@
-import { findMatches, type FindOptions } from "@spector/core/docs";
+import { searchText, type FindOptions } from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
@@ -16,8 +16,13 @@ import { textIndex, toDocRange } from "../text-index";
  * highlights are decorations drawn over the text, never marks in it, and every change find makes is a
  * transaction with no steps: finding never changes the document, so it never saves and never
  * enters the undo history. While find is on (the find box or the dialog is open), the matches follow
- * the text as it changes. The query and its options outlast closing find, for the next ⌘F.
+ * the text as it changes. The find box searches plain text, ignoring case, as Google Docs' does;
+ * Match case and Use regular expressions are the Find and replace dialog's, and end with it. Ending
+ * find goes back to plain text, keeping a plain query for the next ⌘F but never an expression.
  */
+
+/** How the find box searches, and what ending find goes back to: plain text, ignoring case. */
+export const PLAIN_FIND: FindOptions = { matchCase: false, regex: false };
 
 export interface FindState {
   /** The find box or the Find and replace dialog is open, and its matches are highlighted. */
@@ -30,6 +35,8 @@ export interface FindState {
   current: number;
   /** Use regular expressions is on and the query isn't one. */
   invalid: boolean;
+  /** The search stopped before the end (at 10,000 matches, or out of time): there may be more. */
+  cut: boolean;
   decorations: DecorationSet;
 }
 
@@ -46,25 +53,26 @@ export const findKey = new PluginKey<FindState>("findHighlight");
 const IDLE: FindState = {
   active: false,
   query: "",
-  options: { matchCase: false, regex: false },
+  options: PLAIN_FIND,
   matches: [],
   current: -1,
   invalid: false,
+  cut: false,
   decorations: DecorationSet.empty,
 };
 
-/** The query's matches in the document, as positions. */
+/** The query's matches in the document, as positions, and whether the search was cut short. */
 function search(doc: ProseMirrorNode, query: string, options: FindOptions) {
-  if (!query) return { matches: [], invalid: false };
+  if (!query) return { matches: [], invalid: false, cut: false };
   const index = textIndex(doc);
-  const found = findMatches(index.text, query, options);
-  if (!Array.isArray(found)) return { matches: [], invalid: true };
+  const found = searchText(index.text, query, options);
+  if ("error" in found) return { matches: [], invalid: true, cut: false };
   const matches: { from: number; to: number }[] = [];
-  for (const { from, to } of found) {
+  for (const { from, to } of found.matches) {
     const range = toDocRange(index, from, to);
     if (range) matches.push(range);
   }
-  return { matches, invalid: false };
+  return { matches, invalid: false, cut: found.cut };
 }
 
 /** The first match at or after `pos`, going round to the first; -1 with none. */
@@ -108,7 +116,8 @@ function apply(tr: Transaction, prev: FindState, state: EditorState): FindState 
       current: same ? prev.current : firstFrom(found.matches, state.selection.from),
     });
   }
-  if (action && "end" in action) return { ...IDLE, query: prev.query, options: prev.options };
+  // Back to plain text: the dialog's options end with it, and so does an expression it searched for.
+  if (action && "end" in action) return { ...IDLE, query: prev.options.regex ? "" : prev.query };
   if (!prev.active) return prev;
   if (tr.docChanged) {
     const found = search(state.doc, prev.query, prev.options);
@@ -145,6 +154,21 @@ export function findStateOf(state: EditorState): FindState {
 export function currentMatch(state: EditorState): { from: number; to: number } | null {
   const find = findStateOf(state);
   return find.matches[find.current] ?? null;
+}
+
+/**
+ * What find starts from: the selected words (within one paragraph, as Google Docs takes them), or
+ * else the last query, unless that was a regular expression, which isn't plain text to search for.
+ */
+export function startingQuery(editor: Editor): string {
+  const { selection, doc } = editor.state;
+  const { $from, $to } = selection;
+  if (!selection.empty && $from.parent.isTextblock && $from.sameParent($to)) {
+    const text = doc.textBetween(selection.from, selection.to);
+    if (text.trim() && text.length <= 200) return text;
+  }
+  const find = findStateOf(editor.state);
+  return find.options.regex ? "" : find.query;
 }
 
 function send(editor: Editor, action: FindAction) {

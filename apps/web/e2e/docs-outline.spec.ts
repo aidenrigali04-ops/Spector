@@ -8,6 +8,7 @@ import {
   expectAccessible,
   expectHydrated,
   memberId,
+  tabTo,
   type TestDocContent,
 } from "./docs-support";
 
@@ -106,15 +107,6 @@ const countRows = (page: Page) =>
         row.querySelector("dd")?.textContent ?? "",
       ]),
     );
-
-/** Presses Tab until the locator has the keyboard, as a person would, at most `max` times. */
-async function tabTo(page: Page, target: Locator, max = 8) {
-  for (let i = 0; i < max; i++) {
-    await page.keyboard.press("Tab");
-    if (await target.evaluate((el) => el === document.activeElement)) return;
-  }
-  throw new Error(`Tab never reached ${target}`);
-}
 
 type EditorDom = HTMLElement & {
   editor?: { state: { selection: { $from: { parent: { textContent: string } } } } };
@@ -220,6 +212,9 @@ test.describe("the outline and word count, as Dana Okafor", () => {
     for (let i = 0; i < "Fees and payment".length; i++) await page.keyboard.press("Backspace");
     await expect(entries(outline(page))).toHaveText(HEADINGS);
     await expect(status(page)).toHaveText("Saved");
+    // Back in the outline, Tab lands on the heading the cursor is under now, not the one last used.
+    await expect(entry(outline(page), "Definitions")).toHaveAttribute("aria-current", "location");
+    await tabTo(page, entry(outline(page), "Definitions"));
 
     await expectAccessible(page);
   });

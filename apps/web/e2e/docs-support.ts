@@ -128,6 +128,15 @@ export async function expectAccessible(page: Page): Promise<void> {
   expect(found).toEqual([]);
 }
 
+/** Presses Tab until the locator has the keyboard, as a person would, at most `max` times. */
+export async function tabTo(page: Page, target: Locator, max = 8): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+  }
+  throw new Error(`Tab never reached ${target}`);
+}
+
 /* ───────────────────────────── documents ───────────────────────────── */
 
 /** A document's content: ProseMirror JSON, as the editor saves it. */

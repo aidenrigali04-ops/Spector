@@ -1,4 +1,4 @@
-import { findMatches, findPattern } from "@spector/core/docs";
+import { findPattern, lineAround, searchText } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
@@ -11,7 +11,12 @@ import { textIndex, toDocRange, toTextOffset } from "./text-index";
  * $99, $<name>, $& and $$ in the replacement are filled from the match as JavaScript's replace fills
  * them (the match read again in its own line, as find read it); otherwise the replacement is the text
  * as typed. Each is one undo step of its own. A document that can't be edited replaces nothing.
+ * Replace all is asked for once, so its search has no time budget; it stops only at 10,000 matches,
+ * and says when more remain.
  */
+
+/** A clock that stands still: Replace all's search runs to the end, however long it takes. */
+const NO_BUDGET = () => 0;
 
 /** The replacement with the match's groups filled in, as String.prototype.replace reads "$1". */
 export function expandReplacement(template: string, match: RegExpExecArray, line: string): string {
@@ -45,9 +50,8 @@ function regexReplacement(
   pattern: RegExp,
   template: string,
 ): string | null {
-  const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
-  const lineEnd = text.indexOf("\n", end);
-  const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+  const { start: lineStart, end: lineEnd } = lineAround(text, start, end);
+  const line = text.slice(lineStart, lineEnd);
   const sticky = new RegExp(pattern.source, pattern.flags.replace("g", "") + "y");
   sticky.lastIndex = start - lineStart;
   const match = sticky.exec(line);
@@ -104,21 +108,23 @@ export function replaceCurrent(editor: Editor, template: string): boolean {
   return true;
 }
 
-/** Replaces every match, as one undo step. How many were replaced. */
-export function replaceAll(editor: Editor, template: string): number {
-  if (editor.isDestroyed || !editor.isEditable) return 0;
+/** Replaces every match, as one undo step: how many were replaced, and whether more remain past the 10,000. */
+export function replaceAll(editor: Editor, template: string): { replaced: number; more: boolean } {
+  const none = { replaced: 0, more: false };
+  if (editor.isDestroyed || !editor.isEditable) return none;
   const { state } = editor;
   const { query, options } = findStateOf(state);
   const pattern = patternFor(editor);
-  if (!query || pattern === false) return 0;
+  if (!query || pattern === false) return none;
   const index = textIndex(state.doc);
-  const found = findMatches(index.text, query, options);
-  if (!Array.isArray(found)) return 0;
+  const found = searchText(index.text, query, options, NO_BUDGET);
+  if ("error" in found) return none;
+  const { matches } = found;
   const tr = state.tr;
   let replaced = 0;
   // From the last match back, so each replacement leaves the places of those before it alone.
-  for (let i = found.length - 1; i >= 0; i--) {
-    const { from, to } = found[i]!;
+  for (let i = matches.length - 1; i >= 0; i--) {
+    const { from, to } = matches[i]!;
     const range = toDocRange(index, from, to);
     const text = pattern ? regexReplacement(index.text, from, to, pattern, template) : template;
     if (!range || text === null) continue;
@@ -126,5 +132,5 @@ export function replaceAll(editor: Editor, template: string): number {
     replaced++;
   }
   if (replaced) dispatchAlone(editor, tr);
-  return replaced;
+  return { replaced, more: found.cut };
 }

@@ -257,6 +257,10 @@ function OutlineList({
   return (
     <ul
       className="flex flex-col gap-px"
+      // Leaving the list, its tab stop goes back to the heading the cursor is under.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null);
+      }}
       onKeyDown={(event) => {
         const at = buttons.current.indexOf(document.activeElement as HTMLButtonElement);
         if (at < 0) return;
