@@ -248,8 +248,10 @@ declare
                              'practice_area', 'client_since', 'responsible_id', 'originating_id']
     when 'person' then array['first_name', 'last_name', 'email', 'phone', 'title', 'company', 'client']
   end;
-  -- What a row is matched by stays as it is when the row updates its record.
-  names text[] := case target_object when 'client' then array['name'] else array['first_name', 'last_name'] end;
+  -- What an update leaves as it is: what the row is matched by, and what no one-at-a-time edit changes (a client's
+  -- type, a person's client; update_property allows neither).
+  held text[] := case target_object when 'client' then array['name', 'kind'] else array['first_name', 'last_name', 'client_id'] end;
+  record_keys text[];
   prior_source text := coalesce(current_setting('spector.change_source', true), '');
   bad text;
   headers jsonb;
@@ -428,7 +430,11 @@ begin
             exit when outcome is not null;
           end loop;
 
-          -- A person's client is named in the file, and found among the clients the importer can see.
+          -- A new person's client is named in the file, and found among the clients the importer can see. An update
+          -- leaves a person's client as it is, so its row's client isn't looked up.
+          if cardinality(ids) = 1 then
+            plain := plain - 'client';
+          end if;
           if outcome is null and plain ? 'client' then
             select coalesce(array_agg(x.id::uuid), '{}') into linked
             from jsonb_array_elements_text(client_names -> private.import_folded(plain ->> 'client')) as x (id);
@@ -478,8 +484,22 @@ begin
                 execute format('select to_jsonb(t) from public.%I t where t.id = $1', tbl) into now_row using rec;
                 execute format('select to_jsonb(x) from jsonb_populate_record(null::public.%I, $1) x', tbl) into wanted using plain;
                 changed := '{}'::jsonb;
+                -- A person matched by name alone, whose row gives another email or phone than theirs, may be someone
+                -- else of that name: skipped rather than overwritten. (A client's name is the firm's only one.)
+                if tbl = 'people' then
+                  record_keys := private.import_keys(null, null, now_row ->> 'email', now_row ->> 'phone');
+                  if not exists (select 1 from unnest(row_keys) k where k = any(record_keys))
+                    and ((vals ? 'email' and coalesce(now_row ->> 'email', '') <> ''
+                          and lower(btrim(now_row ->> 'email')) <> lower(btrim(vals ->> 'email')))
+                      or (vals ? 'phone' and private.import_phone(now_row ->> 'phone') is not null
+                          and private.import_phone(now_row ->> 'phone') is distinct from private.import_phone(vals ->> 'phone'))) then
+                    outcome := 'skipped';
+                    why := 'ambiguous';
+                    said := 'Matches a person by name, but not their email or phone';
+                  end if;
+                end if;
                 for prop_key in select x from jsonb_object_keys(plain) x order by x loop
-                  continue when prop_key = any(names);
+                  continue when outcome is not null or prop_key = any(held);
                   if (now_row -> prop_key) is distinct from (wanted -> prop_key) then
                     changed := changed || jsonb_build_object(prop_key,
                       jsonb_build_object('before', now_row -> prop_key, 'after', wanted -> prop_key));
@@ -492,7 +512,9 @@ begin
                   end if;
                 end loop;
 
-                if changed = '{}'::jsonb then
+                if outcome is not null then
+                  changed := null;
+                elsif changed = '{}'::jsonb then
                   outcome := 'skipped';
                   why := 'unchanged';
                   changed := null;

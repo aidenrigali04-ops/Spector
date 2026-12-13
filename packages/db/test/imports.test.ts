@@ -301,6 +301,57 @@ describe("import runs", () => {
     expect(got.kept).toEqual({ industry: { before: null, after: "Manufacturing" }, "properties.tier": { before: null, after: "silver" } });
   });
 
+  it("Update the matching record keeps a client's type and a person's client, which no one-at-a-time edit changes", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      await tx.query("insert into public.clients (workspace_id, kind, name, status, created_by) values ($1, 'organization', 'Harbor Freight Lines', 'client', $2)", [firm, SAM]);
+      await tx.query("insert into public.people (workspace_id, first_name, last_name, email, created_by) values ($1, 'Omar', 'Reyes', 'omar@reyes.example', $2)", [firm, SAM]);
+      const clients = await importRows(tx, [{ n: 2, values: { name: "Acme Supply Co", kind: "person", industry: "Retail" } }], { onMatch: "update" });
+      const people = await importRows(
+        tx,
+        [
+          { n: 2, values: { first_name: "Lena", last_name: "Marsh", client: "Harbor Freight Lines", title: "General Counsel" } },
+          // An update row's client isn't looked up, so one that names no client still updates the rest.
+          { n: 3, values: { first_name: "Omar", last_name: "Reyes", client: "No Such Client", title: "CFO" } },
+        ],
+        { object: "person", file: "people.csv", onMatch: "update" },
+      );
+      const acmeNow = await one<{ kind: string; industry: string }>("select kind::text, industry from public.clients where id = $1", [acme], tx);
+      const lenaNow = await one<{ client_id: string; title: string }>("select client_id, title from public.people where id = $1", [lena], tx);
+      const omarNow = await one<{ client_id: string | null; title: string }>("select client_id, title from public.people where first_name = 'Omar'", [], tx);
+      const changed = (await tx.query<{ property: string }>("select property from public.property_changes where record_id = any($1) order by property", [[acme, lena]])).rows;
+      return { clients, people, acmeNow, lenaNow, omarNow, changed: changed.map((c) => c.property) };
+    });
+    expect(outcomes(got.clients)).toEqual([[2, "updated", null]]);
+    expect(outcomes(got.people)).toEqual([
+      [2, "updated", null],
+      [3, "updated", null],
+    ]);
+    expect(got.acmeNow).toEqual({ kind: "organization", industry: "Retail" });
+    expect(got.lenaNow).toEqual({ client_id: acme, title: "General Counsel" });
+    expect(got.omarNow).toEqual({ client_id: null, title: "CFO" });
+    expect(got.changed).toEqual(["industry", "title"]);
+  });
+
+  it("a person matched by name alone isn't updated when the row's email or phone is someone else's", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const run = (values: Record<string, unknown>) =>
+        importRows(tx, [{ n: 2, values: { first_name: "Lena", last_name: "Marsh", ...values } }], { object: "person", file: "people.csv", onMatch: "update" });
+      const otherEmail = await run({ email: "lena.marsh@harbor.example", title: "Partner" });
+      const otherPhone = await run({ phone: "555-0199", title: "Partner" });
+      const sameEmail = await run({ email: "lena@acme.example", phone: "555-0103" });
+      const nameOnly = await run({ title: "Head of Legal" });
+      const lenaNow = await one<{ email: string; phone: string; title: string }>("select email, phone, title from public.people where id = $1", [lena], tx);
+      return { otherEmail, otherPhone, sameEmail, nameOnly, lenaNow };
+    });
+    expect(got.otherEmail.rows.map((r) => [r.outcome, r.reason, r.record_id, r.detail])).toEqual([
+      ["skipped", "ambiguous", lena, "Matches a person by name, but not their email or phone"],
+    ]);
+    expect(outcomes(got.otherPhone)).toEqual([[2, "skipped", "ambiguous"]]);
+    expect(outcomes(got.sameEmail)).toEqual([[2, "updated", null]]);
+    expect(outcomes(got.nameOnly)).toEqual([[2, "updated", null]]);
+    expect(got.lenaNow).toEqual({ email: "lena@acme.example", phone: "555-0103", title: "Head of Legal" });
+  });
+
   it("every new client is conflict-checked as Create client checks it", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       await importRows(tx, [{ n: 2, values: { name: "Jones Bakery" } }]);
