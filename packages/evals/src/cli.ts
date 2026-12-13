@@ -86,6 +86,15 @@ import {
   type TreatmentGateResult,
   type TreatmentOutcome,
 } from "./treatment";
+import {
+  RECORD_PAGES_FIXTURE_NOTE,
+  recordPagesGateLine,
+  recordPagesRunFails,
+  renderRecordPagesMarkdown,
+  runRecordPagesEvals,
+  type PageOutcome,
+  type RecordPagesGateResult,
+} from "./records";
 import type { CiteCheckCase } from "./schema";
 import { startVerifyServer } from "./verify-server";
 
@@ -401,9 +410,13 @@ let conversation: ConversationGateResult[] | null = null;
 const treatmentOutcomes: TreatmentOutcome[] = [];
 const treatmentMisses: string[] = [];
 let treatment: TreatmentGateResult[] | null = null;
+/** Record page-quality gates (track D, slice 1): a full fixture run only, reported apart. */
+const recordPageOutcomes: PageOutcome[] = [];
+let recordPages: RecordPagesGateResult[] | null = null;
 if (mode === "fixtures" && !filtered) {
   try {
     treatment = await runTreatmentEvals({ outcomes: treatmentOutcomes, misses: treatmentMisses });
+    recordPages = await runRecordPagesEvals({ verifyUrl: verifyServer.url, outcomes: recordPageOutcomes });
     conversation = await runConversationEvals({ verify: evalVerifyClient(verifyServer.url), outcomes: conversationOutcomes, misses: conversationMisses });
   } catch (err) {
     await verifyServer.stop();
@@ -499,6 +512,19 @@ if (treatment) {
   if (treatmentFailed) console.error(`Treatment gates failed: report written to ${treatmentDir}latest.md`);
 }
 
+/** The record page-quality report, beside the cite-check one; a failing measured gate fails the run. */
+let recordPagesFailed = false;
+if (recordPages) {
+  console.log(`\nRecord page-quality gates (${recordPageOutcomes.length} pages), reported separately. ${RECORD_PAGES_FIXTURE_NOTE}`);
+  for (const g of recordPages) console.log(`  ${recordPagesGateLine(g)}`);
+  recordPagesFailed = recordPagesRunFails(recordPages);
+  const recordsDir = `${REPORTS_DIR}records/${recordPagesFailed ? "failed/" : ""}`;
+  mkdirSync(recordsDir, { recursive: true });
+  writeFileSync(`${recordsDir}latest.json`, JSON.stringify({ mode, note: RECORD_PAGES_FIXTURE_NOTE, gates: recordPages, outcomes: recordPageOutcomes }, null, 2) + "\n");
+  writeFileSync(`${recordsDir}latest.md`, renderRecordPagesMarkdown(recordPages, recordPageOutcomes));
+  if (recordPagesFailed) console.error(`Record page-quality gates failed: report written to ${recordsDir}latest.md`);
+}
+
 /** The conversation report, beside the cite-check one; a failing conversation gate fails the run. */
 let conversationFailed = false;
 if (conversation) {
@@ -526,4 +552,4 @@ if (decision.code === 0) {
   writeReport(report, markdown, `${dir}failed/`);
   console.error(`\nEvals failed:\n- ${decision.reasons.join("\n- ")}\nReport written to ${dir}failed/latest.md`);
 }
-process.exit(decision.code !== 0 ? decision.code : conversationFailed || treatmentFailed ? 1 : 0);
+process.exit(decision.code !== 0 ? decision.code : conversationFailed || treatmentFailed || recordPagesFailed ? 1 : 0);
