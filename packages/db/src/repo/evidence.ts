@@ -397,3 +397,58 @@ export async function deleteRecordForClosure(db: SpectorDb, id: string): Promise
     return [r.rows[0].path, ...images.rows.map((x) => x.path)];
   });
 }
+
+/**
+ * Claims a queued record for processing, or resumes one already processing (a crashed or retried run).
+ * Null when it is missing, removed, ready or failed.
+ */
+export async function claimRecordProcessing(db: SpectorDb, id: string): Promise<RecordToProcess | null> {
+  if (!isUuid(id)) return null;
+  const r = await db.asServer((q) =>
+    q.query<Omit<RecordToProcess, "bytes"> & { bytes: number | string }>(
+      `update public.evidence_files set status = 'processing', failure = null
+       where id = $1 and status in ('queued', 'processing') and removed_at is null
+       returning id::text as id, workspace_id::text as "workspaceId", matter_id::text as "matterId", sha256,
+                 bytes::bigint as bytes, storage_path as "storagePath"`,
+      [id],
+    ),
+  );
+  const row = r.rows[0];
+  return row ? { ...row, bytes: Number(row.bytes) } : null;
+}
+
+/** The highest page number written for a record: where a resumed run starts again. 0 when none. */
+export async function highestRecordPage(db: SpectorDb, fileId: string): Promise<number> {
+  if (!isUuid(fileId)) return 0;
+  const r = await db.asServer((q) =>
+    q.query<{ n: number | null }>(`select max(page_no)::int as n from public.evidence_pages where file_id = $1`, [fileId]),
+  );
+  return r.rows[0]?.n ?? 0;
+}
+
+export interface KnownRecordPage {
+  pageId: string;
+  fileId: string;
+  fileName: string;
+  pageNo: number;
+  imageHash: string;
+  text: string;
+}
+
+/** Pages already stored on a matter's live records with any of these image hashes (duplicate candidates). */
+export async function knownRecordPages(db: SpectorDb, matterId: string, hashes: string[]): Promise<KnownRecordPage[]> {
+  const wanted = hashes.filter((h) => /^[0-9a-f]{16}$/.test(h));
+  if (!isUuid(matterId) || wanted.length === 0) return [];
+  const r = await db.asServer((q) =>
+    q.query<KnownRecordPage>(
+      `select p.id::text as "pageId", p.file_id::text as "fileId", f.name as "fileName", p.page_no as "pageNo",
+              p.image_hash as "imageHash", p.text
+       from public.evidence_pages p
+       join public.evidence_files f on f.id = p.file_id and f.removed_at is null
+       where p.matter_id = $1 and p.image_hash = any($2::text[]) and p.quality <> 'duplicate'
+       order by f.created_at, p.page_no`,
+      [matterId, wanted],
+    ),
+  );
+  return r.rows;
+}

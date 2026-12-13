@@ -161,7 +161,11 @@ export {
 export { listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
 export * from "./stores";
 export {
+  claimRecordProcessing,
   deleteRecordForClosure,
+  highestRecordPage,
+  knownRecordPages,
+  type KnownRecordPage,
   failRecordProcessing,
   fileRecord,
   finishRecordProcessing,
