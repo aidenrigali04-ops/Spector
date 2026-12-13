@@ -15,6 +15,7 @@ import { useBulkProperties } from "./custom-index";
 import { NO_VALUE, propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
 import { PersonValue } from "./record-parts";
 import { IndexToolbar, useIndexSelection } from "./record-index";
+import { partlyUndone } from "./undo-message";
 
 /*
  * The bar that takes the filters' place while rows are selected, as HubSpot's: how many, the rest of
@@ -117,7 +118,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
                   const undone = await bulkRevert({ object, property, value, undo });
                   router.refresh();
                   if (!undone.ok) return false;
-                  return undone.skipped ? `${done}, except ${number(undone.skipped)} ${word(undone.skipped)} changed since` : true;
+                  return partlyUndone(done, undone, word);
                 },
                 done,
               },

@@ -117,6 +117,7 @@ describe("bulk work", () => {
       ok: true,
       count: 2,
       skipped: 0,
+      kept: 0,
     });
     expect((await listClients(parseClientQuery(new URLSearchParams()))).rows.map((r) => r.responsibleId)).toEqual([null, null]);
   });
@@ -177,7 +178,7 @@ describe("Undo puts back only values the record could hold", () => {
     await q("update public.clients set industry = 'Shipping' where id = any($1)", [[bellhaven, ridgeway]]);
     await expect(
       bulk.bulkRevert({ object: "client", property: "industry", value: "Shipping", undo: [{ before: null, ids: [bellhaven] }, { before: "  Marine  ", ids: [ridgeway] }] }),
-    ).resolves.toEqual({ ok: true, count: 2, skipped: 0 });
+    ).resolves.toEqual({ ok: true, count: 2, skipped: 0, kept: 0 });
     expect(await q("select industry from public.clients where id = any($1) order by name", [[bellhaven, ridgeway]])).toEqual([{ industry: null }, { industry: "Marine" }]);
   });
 });
