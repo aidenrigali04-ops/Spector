@@ -298,11 +298,12 @@ function RolesCell({ row }: { row: PersonRow }) {
   );
 }
 
-function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; query: PersonQuery; onClear: () => void }) {
+export function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; query: PersonQuery; onClear: () => void }) {
   if (firmHasNoOne) {
     return (
-      <EmptyState art={<ProductLogo product="clients" size={40} />} title="No people yet">
-        The people at your clients join this list as you add them to a client, under People on its record.
+      <EmptyState art={<ProductLogo product="clients" size={40} />} title="No people yet" action={<ImportButton object="person" />}>
+        The people at your clients join this list as you add them to a client, under People on its record, or bring
+        them in from a spreadsheet.
       </EmptyState>
     );
   }
