@@ -179,5 +179,5 @@ Decided 2026-12-13: defensible output is the core (PLAN.md §0). Every module an
 
 1. **OCR.** Claude vision only (recommended to start), or a dedicated OCR engine from day one?
 2. **Choice 5.** Store evidence text per page behind the wall (required for track D)?
-3. **Anthropic setup.** A separate Anthropic organization for health-record work, so chat keeps the Files API (recommended)?
-4. **Validation.** Who recruits the 3 to 5 PI firms, who books the competitor demos, and is there a budget for paralegal or attorney labelers?
+3. **Anthropic setup.** Decided 2026-12-13: a separate Anthropic organization for health-record work, so chat keeps the Files API.
+4. **Validation.** Decided 2026-12-13: the firm's admin recruits the 3 to 5 PI firms and books the competitor demos. Still open: a budget for paralegal or attorney labelers.
