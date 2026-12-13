@@ -80,20 +80,28 @@ export function FindReplaceDialog({
   };
 
   const matches = find?.active ? find.matches.length : 0;
-  const blocked = readOnlyReason ?? (matches ? null : "There's nothing to replace");
+  // A live search cut short before its first match ("0 of 0+") may still have matches further on.
+  const cutShort = Boolean(find?.active && find.cut);
+  const nothing = "There's nothing to replace";
+  const blockedOne = readOnlyReason ?? (matches ? null : nothing);
+  const blockedAll = readOnlyReason ?? (matches || cutShort ? null : nothing);
   const replaceOne = () => {
-    if (!live || blocked) return;
+    if (!live || blockedOne) return;
     if (replaceCurrent(live, replacement)) revealCurrentMatch(live);
   };
   const replaceEvery = () => {
-    if (!live || blocked) return;
+    if (!live || blockedAll) return;
     const { replaced, more } = replaceAll(live, replacement);
-    if (replaced)
-      notify(
-        `Replaced ${replaced.toLocaleString("en-US")} ${replaced === 1 ? "match" : "matches"}${
-          more ? ". More remain: Replace all again." : ""
-        }`,
-      );
+    if (!replaced) {
+      if (more)
+        notify("Nothing replaced: this search is too slow on this document. Try a simpler one.");
+      return;
+    }
+    notify(
+      `Replaced ${replaced.toLocaleString("en-US")} ${replaced === 1 ? "match" : "matches"}${
+        more ? ". Stopped before the end: Replace all again to go on." : ""
+      }`,
+    );
   };
 
   /** Enter in a field goes to the next match, Shift+Enter the one before; ⌘F is the Find field. */
@@ -132,10 +140,10 @@ export function FindReplaceDialog({
       footer={
         <>
           <div className="mr-auto flex gap-2">
-            <Guarded reason={blocked} hint="Replace this match" onPress={replaceOne}>
+            <Guarded reason={blockedOne} hint="Replace this match" onPress={replaceOne}>
               Replace
             </Guarded>
-            <Guarded reason={blocked} hint="Replace every match" onPress={replaceEvery}>
+            <Guarded reason={blockedAll} hint="Replace every match" onPress={replaceEvery}>
               Replace all
             </Guarded>
           </div>

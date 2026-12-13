@@ -36,11 +36,22 @@ export interface FindOutcome {
 export const MAX_MATCHES = 10_000;
 /** How long a search may take, in milliseconds. */
 export const FIND_BUDGET_MS = 50;
+/**
+ * How long Replace all's search may take. It's asked for once, so it gets far longer than find's
+ * live search, but not forever: a slow expression on a long document stops and says so.
+ */
+export const REPLACE_ALL_BUDGET_MS = 2_000;
+
+/**
+ * The one character a document's text holds for an object in it (a chip): the text index writes it,
+ * and find treats it as a line's end, so no match takes one in.
+ */
+export const STAND_IN = "\uFFFC";
 
 /** What a regular expression would read as syntax, escaped for plain text (the Unicode flag allows no other escapes). */
 const SYNTAX = /[\\^$.*+?()[\]{}|/]/g;
 /** Where find's lines end: a line break, and an object in the text (a chip's stand-in). */
-const LINE_ENDS = /[\n\uFFFC]/;
+const LINE_ENDS = new RegExp(`[\\n${STAND_IN}]`);
 
 /**
  * The query as a regular expression: global and Unicode-aware, case-blind unless Match case. Null for
@@ -67,30 +78,33 @@ function stepOver(line: string, at: number): number {
 
 /** The line of the text that [from, to) is in, as find reads lines: where it starts and ends. */
 export function lineAround(text: string, from: number, to: number): { start: number; end: number } {
-  let start = from;
-  while (start > 0 && !LINE_ENDS.test(text[start - 1]!)) start--;
-  let end = to;
-  while (end < text.length && !LINE_ENDS.test(text[end]!)) end++;
-  return { start, end };
+  // The engine's own searches: a JavaScript loop per character made regex Replace all slow on long lines.
+  const start =
+    from > 0
+      ? Math.max(text.lastIndexOf("\n", from - 1), text.lastIndexOf(STAND_IN, from - 1)) + 1
+      : 0;
+  const breaks = [text.indexOf("\n", to), text.indexOf(STAND_IN, to)].filter((at) => at >= 0);
+  return { start, end: breaks.length ? Math.min(...breaks) : text.length };
 }
 
 /**
  * Where the query is in the text, in order and not overlapping, as offsets into the text, and whether
- * the search was cut short. `now`, in milliseconds, is there for tests, and for a search that mustn't
- * stop for time (Replace all, which passes a clock that stands still).
+ * the search was cut short. `now`, in milliseconds, is there for tests; `budgetMs` is how long it may
+ * run (find's live search: FIND_BUDGET_MS; Replace all: REPLACE_ALL_BUDGET_MS).
  */
 export function searchText(
   text: string,
   query: string,
   options: FindOptions,
   now: () => number = () => performance.now(),
+  budgetMs: number = FIND_BUDGET_MS,
 ): FindOutcome | { error: "invalid" } {
   const pattern = findPattern(query, options);
   if (pattern === null) return { matches: [], cut: false };
   if (!(pattern instanceof RegExp)) return pattern;
 
   const started = now();
-  const over = () => now() - started > FIND_BUDGET_MS;
+  const over = () => now() - started > budgetMs;
   const matches: TextRange[] = [];
   const cut: FindOutcome = { matches, cut: true };
   const lines = text.split(LINE_ENDS);

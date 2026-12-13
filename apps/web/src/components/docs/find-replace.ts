@@ -1,4 +1,4 @@
-import { findPattern, lineAround, searchText } from "@spector/core/docs";
+import { REPLACE_ALL_BUDGET_MS, findPattern, lineAround, searchText } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
@@ -11,12 +11,10 @@ import { textIndex, toDocRange, toTextOffset } from "./text-index";
  * $99, $<name>, $& and $$ in the replacement are filled from the match as JavaScript's replace fills
  * them (the match read again in its own line, as find read it); otherwise the replacement is the text
  * as typed. Each is one undo step of its own. A document that can't be edited replaces nothing.
- * Replace all is asked for once, so its search has no time budget; it stops only at 10,000 matches,
- * and says when more remain.
+ * Replace all is asked for once, so its search gets far longer than find's live one
+ * (REPLACE_ALL_BUDGET_MS), but not forever: at 10,000 matches, or when a slow expression runs out
+ * of time, it replaces what it found and says more remain.
  */
-
-/** A clock that stands still: Replace all's search runs to the end, however long it takes. */
-const NO_BUDGET = () => 0;
 
 /** The replacement with the match's groups filled in, as String.prototype.replace reads "$1". */
 export function expandReplacement(template: string, match: RegExpExecArray, line: string): string {
@@ -108,7 +106,7 @@ export function replaceCurrent(editor: Editor, template: string): boolean {
   return true;
 }
 
-/** Replaces every match, as one undo step: how many were replaced, and whether more remain past the 10,000. */
+/** Replaces every match, as one undo step: how many were replaced, and whether more remain (the cap, or time ran out). */
 export function replaceAll(editor: Editor, template: string): { replaced: number; more: boolean } {
   const none = { replaced: 0, more: false };
   if (editor.isDestroyed || !editor.isEditable) return none;
@@ -117,7 +115,7 @@ export function replaceAll(editor: Editor, template: string): { replaced: number
   const pattern = patternFor(editor);
   if (!query || pattern === false) return none;
   const index = textIndex(state.doc);
-  const found = searchText(index.text, query, options, NO_BUDGET);
+  const found = searchText(index.text, query, options, undefined, REPLACE_ALL_BUDGET_MS);
   if ("error" in found) return none;
   const { matches } = found;
   const tr = state.tr;

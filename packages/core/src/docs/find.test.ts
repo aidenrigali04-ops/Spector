@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   FIND_BUDGET_MS,
   MAX_MATCHES,
+  REPLACE_ALL_BUDGET_MS,
+  STAND_IN,
   findMatches,
   findPattern,
   lineAround,
@@ -185,6 +187,23 @@ describe("searchText", () => {
     expect(found.matches.length).toBeLessThan(100);
   });
 
+  it("runs as long as the budget it's given: Replace all's is far longer than find's, but not endless", () => {
+    expect(REPLACE_ALL_BUDGET_MS).toBe(2_000);
+    let now = 0;
+    const tick = () => (now += 10);
+    const replaceAll = outcome(
+      searchText("cure ".repeat(100), "cure", plain, tick, REPLACE_ALL_BUDGET_MS),
+    );
+    expect(replaceAll).toEqual(expect.objectContaining({ cut: false }));
+    expect(replaceAll.matches).toHaveLength(100);
+    now = 0;
+    const slow = outcome(
+      searchText("cure ".repeat(500), "cure", plain, tick, REPLACE_ALL_BUDGET_MS),
+    );
+    expect(slow.cut).toBe(true);
+    expect(slow.matches.length).toBeLessThan(500);
+  });
+
   it("returns what it found, cut short, when the expression engine throws mid-search, and never throws", () => {
     const exec = RegExp.prototype.exec;
     let calls = 0;
@@ -228,6 +247,17 @@ describe("lineAround", () => {
     expect(lineAround("one\ntwo three", 8, 13)).toEqual({ start: 4, end: 13 });
     expect(lineAround("Pay \uFFFC by Friday", 9, 15)).toEqual({ start: 5, end: 15 });
     expect(lineAround("Pay \uFFFC by Friday", 0, 3)).toEqual({ start: 0, end: 4 });
+  });
+
+  it("keeps to the text's own edges and to a break right beside the range", () => {
+    expect(lineAround("\nterm", 1, 5)).toEqual({ start: 1, end: 5 });
+    expect(lineAround("term\n", 0, 4)).toEqual({ start: 0, end: 4 });
+    expect(lineAround("a\uFFFCb\nc", 2, 3)).toEqual({ start: 2, end: 3 });
+    expect(lineAround("only line", 5, 9)).toEqual({ start: 0, end: 9 });
+  });
+
+  it("uses the one stand-in the text index writes", () => {
+    expect(STAND_IN).toBe("\uFFFC");
   });
 });
 

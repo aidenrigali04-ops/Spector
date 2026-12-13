@@ -1,4 +1,4 @@
-import { TEXT_BLOCK_TYPES } from "@spector/core/docs";
+import { STAND_IN, TEXT_BLOCK_TYPES } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 
 /*
@@ -6,8 +6,8 @@ import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
  * paragraph, a heading, a list item's paragraph) is one line, in document order, the lines joined by
  * "\n"; a hard break is "\n" too, and any other inline node (a chip) one stand-in character. So every
  * character of a line is one position in its block, and a place in a line is a place in the document
- * by addition. findMatches searches line by line, so a match never crosses from one block into the
- * next, as in Google Docs. The outline points at its headings by the same blocks.
+ * by addition. searchText searches line by line, a chip ending a line too, so a match never crosses
+ * from one block into the next, as in Google Docs, and never takes in a chip. The outline points at its headings by the same blocks.
  */
 
 export interface IndexedBlock {
@@ -23,9 +23,6 @@ export interface TextIndex {
   /** Every text block, in order. */
   blocks: readonly IndexedBlock[];
 }
-
-/** An inline node that isn't text (a chip): one place in the document, one character here. */
-const STAND_IN = "\uFFFC";
 
 const made = new WeakMap<ProseMirrorNode, TextIndex>();
 
