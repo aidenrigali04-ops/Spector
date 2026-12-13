@@ -7,7 +7,8 @@ import type { Viewer } from "@/server/viewer";
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: () => {} }),
 }));
-vi.mock("./shell-context", () => ({ useShell: () => ({ startChat: () => {} }) }));
+const openShortcuts = vi.hoisted(() => vi.fn());
+vi.mock("./shell-context", () => ({ useShell: () => ({ startChat: () => {}, openShortcuts }) }));
 
 const { CommandPalette } = await import("./command-palette");
 const { ViewerProvider } = await import("../viewer");
@@ -82,5 +83,15 @@ describe("the command palette's Documents search", () => {
   it("is not sent for a visitor", async () => {
     await typeInto(null, "lease");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("the command palette's actions", () => {
+  it("offers Keyboard shortcuts, which opens the sheet", async () => {
+    await typeInto(MEMBER, "shortcuts");
+    const option = [...document.querySelectorAll("[role=option]")].find((o) => o.textContent?.includes("Keyboard shortcuts")) as HTMLElement | undefined;
+    expect(option).toBeDefined();
+    act(() => option!.click());
+    expect(openShortcuts).toHaveBeenCalledTimes(1);
   });
 });
