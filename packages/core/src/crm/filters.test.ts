@@ -371,6 +371,17 @@ describe("a condition being built", () => {
       value: ["me"],
     });
   });
+
+  it("keeps one on a firm's own property the list doesn't offer, as the address keeps it", () => {
+    expect(normalizeCondition({ property: "properties.fax", op: "known" }, CLIENT_PROPERTIES)).toEqual({ property: "properties.fax", op: "known" });
+    expect(normalizeCondition({ property: "properties.court", op: "is", value: "SDNY" }, CLIENT_PROPERTIES)).toEqual({
+      property: "properties.court",
+      op: "is",
+      value: "SDNY",
+    });
+    expect(normalizeCondition({ property: "nonsense", op: "known" }, CLIENT_PROPERTIES)).toBeNull();
+    expect(normalizeCondition({ property: "properties.court", op: "between", value: 1 } as unknown as Condition, CLIENT_PROPERTIES)).toBeNull();
+  });
 });
 
 describe("properties that stand for a built-in view", () => {
