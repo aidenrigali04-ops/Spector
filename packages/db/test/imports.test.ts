@@ -64,12 +64,19 @@ interface Answer {
 const importRows = async (
   tx: TestTx,
   rows: Row[],
-  { object = "client", onMatch = "skip", dry = false, file = "clients.csv", ws = firm }: { object?: string; onMatch?: string; dry?: boolean; file?: string; ws?: string } = {},
+  {
+    object = "client",
+    onMatch = "skip",
+    dry = false,
+    file = "clients.csv",
+    ws = firm,
+    headers = ["Name", "Domain"],
+  }: { object?: string; onMatch?: string; dry?: boolean; file?: string; ws?: string; headers?: unknown } = {},
 ) =>
   (
     await one<{ answer: Answer }>(
-      "select public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7) as answer",
-      [object, ws, file, onMatch, JSON.stringify({ Name: "name" }), JSON.stringify(rows), dry],
+      "select public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb) as answer",
+      [object, ws, file, onMatch, JSON.stringify({ Name: "name" }), JSON.stringify(rows), dry, JSON.stringify(headers)],
       tx,
     )
   ).answer;
@@ -132,7 +139,7 @@ describe("import runs", () => {
       const answer = await importRows(tx, MIXED);
       const made = (await clientNamed(tx, "Brightwater Mills")).rows;
       const run = await one<Record<string, unknown>>(
-        "select object, file_name, on_match, row_count, created_count, updated_count, skipped_count, refused_count, created_by from public.import_runs where id = $1",
+        "select object, file_name, on_match, headers, row_count, created_count, updated_count, skipped_count, refused_count, created_by from public.import_runs where id = $1",
         [answer.run],
         tx,
       );
@@ -161,6 +168,8 @@ describe("import runs", () => {
       object: "client",
       file_name: "clients.csv",
       on_match: "skip",
+      // The file's columns in their order, to hand back the rows not imported as the file had them.
+      headers: ["Name", "Domain"],
       row_count: 6,
       created_count: 1,
       updated_count: 0,
@@ -415,15 +424,17 @@ describe("import runs", () => {
     expect(got).toEqual({ pat: "42501", olu: "42501" });
   });
 
-  it("refuses a column that isn't importable, a kind of record that isn't, and more than 10,000 rows", async () => {
+  it("refuses a column that isn't importable, a kind of record that isn't, more than 10,000 rows, and headers that aren't a list of names", async () => {
     const got = await asUser(db, SAM, async (tx) => ({
       column: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen Co", created_by: RACHEL } }])),
       deleted: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen Co", deleted_at: "2026-01-01" } }])),
       matter: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen matter" } }], { object: "matter" })),
       mode: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen Co" } }], { onMatch: "merge" })),
       many: await refused(tx, () => importRows(tx, Array.from({ length: 10_001 }, (_, i) => ({ n: i + 2, values: { name: `Lumen ${i}` } })), { dry: true })),
+      headers: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen Co" } }], { headers: { Name: 1 } })),
+      header: await refused(tx, () => importRows(tx, [{ n: 2, values: { name: "Lumen Co" } }], { headers: ["Name", 7] })),
     }));
-    expect(got).toEqual({ column: "22023", deleted: "22023", matter: "22023", mode: "22023", many: "22023" });
+    expect(got).toEqual({ column: "22023", deleted: "22023", matter: "22023", mode: "22023", many: "22023", headers: "22023", header: "22023" });
   });
 
   it("a run is read by its maker and the firm's owners and admins; a row only while its record can be seen; and is written only as yourself", async () => {

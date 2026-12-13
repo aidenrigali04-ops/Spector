@@ -113,7 +113,7 @@ export async function importFile(input: unknown, member: { userId: string; firmI
     const known = new Set(fields.map((f) => f.key));
     const kept = Object.fromEntries(Object.entries(mapping).filter((e): e is [string, string] => e[1] !== null && known.has(e[1])));
     const fileRows = buildRows({ headers: req.headers, rows: req.rows }, kept, fields, members);
-    return call<ImportResult>(q, "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)", [
+    return call<ImportResult>(q, "public.import_records($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb)", [
       req.object,
       member.firmId,
       req.fileName,
@@ -121,6 +121,7 @@ export async function importFile(input: unknown, member: { userId: string; firmI
       JSON.stringify(kept),
       JSON.stringify(fileRows),
       req.dry,
+      JSON.stringify(req.headers),
     ]);
   });
   return done.error ? refusal(done.error) : { ok: true, result: done.data };
@@ -149,6 +150,8 @@ export interface ImportRun {
   object: ImportObject;
   fileName: string;
   onMatch: "skip" | "update";
+  /** The file's columns in their order, which a row's cells follow. */
+  headers: string[];
   rowCount: number;
   counts: ImportCounts;
   createdAt: string;
@@ -159,7 +162,7 @@ export interface ImportRun {
   undo: { deleted: number; kept: { id: string; reason: string }[]; reverted: number; unchanged: number } | null;
 }
 
-const RUN = `r.id, r.object, r.file_name as "fileName", r.on_match as "onMatch", r.row_count as "rowCount",
+const RUN = `r.id, r.object, r.file_name as "fileName", r.on_match as "onMatch", r.headers, r.row_count as "rowCount",
   json_build_object('created', r.created_count, 'updated', r.updated_count, 'skipped', r.skipped_count, 'refused', r.refused_count) as counts,
   r.created_at as "createdAt", coalesce(nullif(a.display_name, ''), a.email, 'Former member') as "createdBy", r.created_by as "createdById",
   r.undone_at as "undoneAt", coalesce(nullif(b.display_name, ''), b.email) as "undoneBy", r.undo_result as undo`;

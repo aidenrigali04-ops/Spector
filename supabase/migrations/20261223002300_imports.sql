@@ -21,6 +21,8 @@ create table public.import_runs (
   on_match text not null check (on_match in ('skip', 'update')),
   -- The file's columns, each to the property it was imported as: the next import's first guess.
   mapping jsonb not null default '{}'::jsonb check (jsonb_typeof(mapping) = 'object'),
+  -- The file's columns in their order, so the rows not imported go back out as the file had them.
+  headers jsonb not null default '[]'::jsonb check (jsonb_typeof(headers) = 'array' and jsonb_array_length(headers) <= 200),
   row_count integer not null default 0 check (row_count between 0 and 10000),
   created_count integer not null default 0 check (created_count >= 0),
   updated_count integer not null default 0 check (updated_count >= 0),
@@ -174,7 +176,7 @@ grant execute on function private.import_refusal(text, text, text, text, text, j
 -- ───────────────────────────── 3. keeping a run ─────────────────────────────
 -- Writes a run and its rows in the name of the person importing. Definer, so no one writes the tables
 -- directly; the API reaches it only through import_records. Returns the run.
-create or replace function private.keep_import_run(ws uuid, p_object text, p_file text, p_on_match text, p_mapping jsonb, p_rows jsonb)
+create or replace function private.keep_import_run(ws uuid, p_object text, p_file text, p_on_match text, p_mapping jsonb, p_headers jsonb, p_rows jsonb)
 returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   run uuid;
@@ -182,9 +184,9 @@ begin
   if (select auth.uid()) is null or not private.can_create_in_firm(ws) then
     raise exception 'Only the firm''s owners, admins and attorneys import clients and people' using errcode = '42501';
   end if;
-  insert into public.import_runs (workspace_id, object, file_name, on_match, mapping, row_count,
+  insert into public.import_runs (workspace_id, object, file_name, on_match, mapping, headers, row_count,
     created_count, updated_count, skipped_count, refused_count, created_by)
-  select ws, p_object, p_file, p_on_match, p_mapping, count(*),
+  select ws, p_object, p_file, p_on_match, p_mapping, p_headers, count(*),
     count(*) filter (where x.outcome = 'created'), count(*) filter (where x.outcome = 'updated'),
     count(*) filter (where x.outcome = 'skipped'), count(*) filter (where x.outcome = 'refused'),
     (select auth.uid())
@@ -200,8 +202,8 @@ begin
   return run;
 end;
 $$;
-revoke all on function private.keep_import_run(uuid, text, text, text, jsonb, jsonb) from public, anon;
-grant execute on function private.keep_import_run(uuid, text, text, text, jsonb, jsonb) to authenticated, service_role;
+revoke all on function private.keep_import_run(uuid, text, text, text, jsonb, jsonb, jsonb) from public, anon;
+grant execute on function private.keep_import_run(uuid, text, text, text, jsonb, jsonb, jsonb) to authenticated, service_role;
 
 -- Marks a run undone, once, by its maker or an owner or admin. Definer, as above.
 create or replace function private.close_import_run(run uuid, result jsonb)
@@ -222,7 +224,8 @@ grant execute on function private.close_import_run(uuid, jsonb) to authenticated
 
 -- ───────────────────────────── 4. import_records ─────────────────────────────
 -- rows: [{n, values: {property: value}, cells}] or, for a row the app couldn't read, [{n, refused: {column,
--- detail}, cells}]. A property is one of Spector's below or 'properties.<key>'. Returns {run, counts, rows:
+-- detail}, cells}]. A property is one of Spector's below or 'properties.<key>'. file_headers: the file's columns in
+-- their order, which each row's cells follow. Returns {run, counts, rows:
 -- [{n, outcome, record_id, reason, column, detail, changes}]}; a dry run returns no run, and no id for what it
 -- would create.
 create or replace function public.import_records(
@@ -232,7 +235,8 @@ create or replace function public.import_records(
   on_match text,
   mapping jsonb,
   file_rows jsonb,
-  dry boolean default false
+  dry boolean default false,
+  file_headers jsonb default '[]'::jsonb
 )
 returns jsonb
 language plpgsql security invoker set search_path = '' as $$
@@ -292,6 +296,10 @@ begin
   if file_name is null or length(btrim(file_name)) not between 1 and 255 or jsonb_typeof(mapping) is distinct from 'object'
      or jsonb_typeof(file_rows) is distinct from 'array' then
     raise exception 'An import needs its file''s name, its columns and its rows' using errcode = '22023';
+  end if;
+  if jsonb_typeof(file_headers) is distinct from 'array' or jsonb_array_length(file_headers) > 200
+     or exists (select 1 from jsonb_array_elements(file_headers) h where jsonb_typeof(h) <> 'string' or length(h #>> '{}') not between 1 and 200) then
+    raise exception 'A file''s columns are a list of their names' using errcode = '22023';
   end if;
   if jsonb_array_length(file_rows) > 10000 then
     raise exception 'At most 10,000 rows are imported at once' using errcode = '22023';
@@ -533,7 +541,7 @@ begin
   end;
 
   return jsonb_build_object(
-    'run', case when not dry then private.keep_import_run(firm, target_object, btrim(file_name), on_match, mapping, outcomes) end,
+    'run', case when not dry then private.keep_import_run(firm, target_object, btrim(file_name), on_match, mapping, file_headers, outcomes) end,
     'counts', (
       select jsonb_build_object(
         'created', count(*) filter (where o ->> 'outcome' = 'created'),
@@ -548,8 +556,8 @@ begin
       from jsonb_array_elements(outcomes) with ordinality as x (o, i)));
 end;
 $$;
-revoke all on function public.import_records(text, uuid, text, text, jsonb, jsonb, boolean) from public, anon;
-grant execute on function public.import_records(text, uuid, text, text, jsonb, jsonb, boolean) to authenticated, service_role;
+revoke all on function public.import_records(text, uuid, text, text, jsonb, jsonb, boolean, jsonb) from public, anon;
+grant execute on function public.import_records(text, uuid, text, text, jsonb, jsonb, boolean, jsonb) to authenticated, service_role;
 
 -- ───────────────────────────── 5. undo_import ─────────────────────────────
 -- Once, by the run's maker or an owner or admin. Returns {deleted, kept: [{id, reason}], reverted, unchanged}.

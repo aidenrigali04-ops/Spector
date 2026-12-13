@@ -1197,7 +1197,12 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 
 - **Import** opens from the index's Import button and from an empty table: four steps in one sheet. Upload (drop or choose a file), Map columns (each column with its first values, its guess and Don't import), Review (the dry run: how many will be created, updated, skipped and refused, with the rows and their reasons; Skip duplicates or Update the matching record), and Done (the counts, with View in Import history).
 - **Import history** (`/clients/imports`, from the index's Actions menu): each run with who, when, the file and its counts; a run's rows by outcome, each naming its record or reason; Download rows not imported (CSV); Undo import.
-- Server: `previewImport` and `runImport` (both call `import_records`), `undoImport`, `importHistory`, `importRun`. Each action uses `tryAsViewer`.
+- Server: `POST /api/crm/imports` (Review's dry run and Import's run, both through `import_records`), and the actions `loadImportSetup` and `undoImport`; `importHistory` and `importRun` read as the viewer.
+- **Calls:**
+  - **The file goes through a route, not a server action.** A server action's body is capped at 1 MB, and 10,000 rows of a 5 MB file are several times that. Raising the cap would raise it for every action. The route takes up to 32 MB, from the app's own pages only, as the document save does.
+  - **The server reads the cells.** The browser sends the header and cells; the server reads each against the firm's live properties and people (`buildRows`), so what's checked is what's saved. The browser reads the file only to map it.
+  - **A run keeps its file's headers** (`import_runs.headers`, `import_records(…, file_headers)`), so Download rows not imported gives back the file's own columns, in order, to fix and import again.
+  - **People get Import too**, beside Actions on People, with the same sheet.
 - **Tests:** on PGlite, the blueprint's done-when: a 200-row CSV with 2 duplicates of the seeded firm's clients creates 198, skips the 2, and shows the run in history; then Undo. Update mode fills the mapped values with history. jsdom: the four steps, a refused cell named in Review, and Undo in history.
 
 ### Task 33: Duplicates, merge and the data quality list (the pull request after Import; detailed when it starts)

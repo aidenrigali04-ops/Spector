@@ -103,7 +103,7 @@ describe("a 200-row CSV with two of the firm's clients", () => {
     expect(await clientCount()).toBe(before + 198);
 
     const [first] = await importHistory();
-    expect(first).toMatchObject({ id: run, object: "client", fileName: "clients.csv", rowCount: 200, createdBy: "Dana Okafor", undoneAt: null });
+    expect(first).toMatchObject({ id: run, object: "client", fileName: "clients.csv", headers: ["Company", "Email", "Phone"], rowCount: 200, createdBy: "Dana Okafor", undoneAt: null });
     expect(first!.counts).toEqual({ created: 198, updated: 0, skipped: 2, refused: 0 });
 
     const opened = await importRun(run);
