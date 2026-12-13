@@ -82,6 +82,8 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   const [preview, setPreview] = useState<ImportResult | null>(null);
   const [done, setDone] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState<"reading" | "checking" | "importing" | null>(null);
+  // One request at a time: a second press of Enter on Import, before the first is answered, sends nothing.
+  const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -122,10 +124,12 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   };
 
   const check = async (match: "skip" | "update") => {
-    if (!loaded) return;
+    if (!loaded || sending.current) return;
+    sending.current = true;
     setBusy("checking");
     setError(null);
     const answer = await sendImport({ object, fileName: loaded.name, onMatch: match, mapping, headers: loaded.file.headers, rows: loaded.file.rows, dry: true });
+    sending.current = false;
     setBusy(null);
     if (!answer.ok) return setError(answer.message);
     setPreview(answer.result);
@@ -133,10 +137,12 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
   };
 
   const run = async () => {
-    if (!loaded) return;
+    if (!loaded || sending.current) return;
+    sending.current = true;
     setBusy("importing");
     setError(null);
     const answer = await sendImport({ object, fileName: loaded.name, onMatch, mapping, headers: loaded.file.headers, rows: loaded.file.rows, dry: false });
+    sending.current = false;
     setBusy(null);
     if (!answer.ok) return setError(answer.message);
     setDone(answer.result);
@@ -316,7 +322,7 @@ export function ImportButton({ object, variant = "secondary", label = "Import" }
                   {
                     value: "update",
                     label: `Update the matching ${noun[0]}`,
-                    hint: "Fills the mapped columns that have a value. Names stay as they are.",
+                    hint: `Fills the mapped columns that have a value. ${object === "client" ? "Its name and type" : "Their name and client"} stay as they are.`,
                     disabled: busy !== null,
                   },
                 ]}

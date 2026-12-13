@@ -130,6 +130,31 @@ describe("the Import sheet", () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it("sends one run however often Import is pressed while it runs", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root.render(<ImportButton object="client" />));
+    await act(async () => button("Import")!.click());
+    await settle();
+    await choose("Company\nAcme Supply\n");
+    await act(async () => button("Review")!.click());
+    await settle();
+
+    // The route holds the run open, as a large file does.
+    const reply = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (await held, reply(url, init))));
+    const importButton = button("Import 1 client")!;
+    await act(async () => importButton.click());
+    await act(async () => importButton.click());
+    release();
+    await settle();
+    expect(sent.filter((body) => !body.dry)).toHaveLength(1);
+    expect(text()).toContain("Imported 1 client from clients.csv");
+  });
+
   it("says what to do with a file it can't read, and stays on Upload", async () => {
     container = document.createElement("div");
     document.body.append(container);
