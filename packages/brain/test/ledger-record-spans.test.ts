@@ -38,3 +38,21 @@ describe("record passages in the ledger", () => {
     expect(() => new EvidenceLedger([{ ...good, span: { ...good.span!, start: 0 } }])).toThrow();
   });
 });
+
+describe("grounding with a malformed excerpt", () => {
+  it("drops that excerpt's quotes instead of failing the answer", async () => {
+    const { enforceGrounding } = await import("../src/conversation/grounding");
+    const { emptyConversationContext } = await import("../src/conversation/contracts");
+    const bad = { ref: "r1", matterId: "", fileId: "f1", fileName: "x.pdf", page: 4, quality: "ok" as const, text: PAGE, offset: 0 };
+    const answer = {
+      bottomLine: "b",
+      why: [{ point: "p", source: { kind: "record" as const, recordRef: "r1", quote: "lumbar strain after a rear-end collision", span: null } }],
+      missing: [],
+      nextStep: "n",
+      notInRecord: false,
+    };
+    const out = enforceGrounding(answer, { ...emptyConversationContext(), records: [bad] });
+    expect(out.answer.why[0]!.source).toEqual({ kind: "none" });
+    expect(out.outside).toBe(1);
+  });
+});

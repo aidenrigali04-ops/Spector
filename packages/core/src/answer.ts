@@ -12,7 +12,8 @@ import type { CitationView } from "./run-view";
  * Where a quote sits in a matter's records: a page of a record, and the quote's character offsets in that page's
  * stored text (`start` inclusive, `end` exclusive). Set in code from the page text, never taken from a model.
  */
-export const RecordSpan = RecordPageSpan.extend({ fileName: z.string() });
+// Ids stay as lenient as when answers were first stored with spans; code only ever sets them non-empty.
+export const RecordSpan = RecordPageSpan.extend({ matterId: z.string(), fileId: z.string(), fileName: z.string() });
 export type RecordSpan = z.infer<typeof RecordSpan>;
 
 /** The link to a span: the record's page viewer, opened at the page with the passage highlighted. */

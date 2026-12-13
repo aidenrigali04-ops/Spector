@@ -1,4 +1,4 @@
-import type { Answer, Intent, SourceRef } from "@spector/core";
+import { Passage, type Answer, type Intent, type SourceRef } from "@spector/core";
 import type { ConversationContext } from "./contracts";
 import { EvidenceLedger, quoteSpan } from "../ledger";
 import { recordPassage } from "./records";
@@ -40,7 +40,11 @@ export function enforceGrounding(
   // Each record excerpt is a ledger passage with its page span, named by the excerpt's ref.
   const ledger = new EvidenceLedger();
   const records = new Map(
-    (ctx.records ?? []).flatMap((r) => (r.text.length > 0 ? [[r.ref, { excerpt: r, passage: ledger.add(recordPassage(r)) }] as const] : [])),
+    (ctx.records ?? []).flatMap((r) => {
+      // An excerpt that can't be a passage (no text, a bad page or span) grounds nothing: its quotes are dropped.
+      const passage = Passage.safeParse(recordPassage(r));
+      return passage.success ? [[r.ref, { excerpt: r, passage: ledger.add(passage.data) }] as const] : [];
+    }),
   );
   const wordsIn = (q: string) => (squash(q) ? squash(q).split(" ").length : 0);
 

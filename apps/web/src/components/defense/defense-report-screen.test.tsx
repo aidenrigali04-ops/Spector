@@ -15,7 +15,6 @@ vi.mock("next/navigation", () => ({
 }));
 const { firmId } = SEED;
 const SAM = { userId: SEED.people.sam, firmId, firmName: "Marrow & Lisle LLP", name: "Sam Reyes", email: "s@x", role: "attorney" };
-const DANA = { userId: SEED.people.dana, firmId, firmName: "Marrow & Lisle LLP", name: "Dana Okafor", email: "d@x", role: "owner" };
 const PRIYA = { userId: SEED.people.priya, firmId, firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
 let member: { userId: string; firmId: string; firmName: string; name: string; email: string; role: string } | null = SAM;
 vi.mock("@/lib/member", () => ({ currentMember: async () => member }));
@@ -76,12 +75,26 @@ describe("the Defense Report page", () => {
     expect(html).toContain("Ridgeway");
   });
 
-  it("shows the AI used to a member the chat is shared with, and is not found for them before it is", async () => {
-    member = DANA;
-    await expect(render(chatId, answerId)).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(await setConversationShares(db, SAM, chatId, { firm: false, members: [SEED.people.dana] })).toBe("ok");
-    const html = await render(chatId, answerId);
-    expect(html).toContain("Writing an answer: 1 call");
+  it("shows the AI used to a member (not an admin) the chat is shared with, and is not found for them before it is", async () => {
+    // On an open matter Priya can read; she is a paralegal, so she reads none of Sam's work-log rows herself.
+    const { id: open } = (await createConversation(db, SAM, { matterId: SEED.matters.contractDispute })) as { id: string };
+    await addMessage(db, SAM, open, "user", { text: "What is the notice period?", slash: null, mode: "quick", document: null });
+    const { id: reply } = await addMessage(db, SAM, open, "assistant", {
+      kind: "answer",
+      final: true,
+      sources: [],
+      answer: { bottomLine: "Thirty days.", why: [], missing: [], nextStep: "", notInRecord: true },
+    });
+    await recordWork(db, {
+      at: new Date().toISOString(), purpose: "route", firmId, memberId: SAM.userId, matterId: SEED.matters.contractDispute, runId: null,
+      conversationId: open, tier: "small", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0,
+      durationMs: 1, firstTokenMs: null, servedByFallback: false, outcome: "ok",
+    });
+    member = PRIYA;
+    await expect(render(open, reply)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await setConversationShares(db, SAM, open, { firm: false, members: [SEED.people.priya] })).toBe("ok");
+    const html = await render(open, reply);
+    expect(html).toContain("Reading the question: 1 call");
     expect(html).not.toContain("No AI calls");
   });
 
