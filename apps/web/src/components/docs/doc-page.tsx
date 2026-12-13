@@ -25,6 +25,8 @@ import { RulerTrack } from "./ruler-track";
 export const LETTER_BOX = pageBox(DEFAULT_PAGE_SETUP);
 /** The desk's padding either side of the page on a wide screen: what Fit leaves. */
 export const DESK_PADDING = 64;
+/** The desk's width from which the page is drawn whole (the `@min-[880px]/doc` below). */
+export const WHOLE_PAGE_WIDTH = 880;
 
 /** The desk around the page. It scrolls; the title bar and toolbar above it stay. Pageless, it's the page's white. */
 export function DocCanvas({
@@ -39,8 +41,9 @@ export function DocCanvas({
   return (
     <div
       ref={ref}
+      data-doc-desk=""
       className={clsx(
-        "scroll-quiet @container/doc min-h-0 flex-1 overflow-auto",
+        "scroll-quiet @container/doc min-h-0 min-w-0 flex-1 overflow-auto",
         pageless ? "bg-paper" : "bg-desk",
       )}
     >
