@@ -39,3 +39,12 @@ export function formatBytes(n: number): string {
 }
 
 export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A cited span from `s=<start>-<end>`, when it lies within the page's text; null otherwise (the page opens unmarked). */
+export function passageSpan(s: string | undefined, length: number): { start: number; end: number } | null {
+  const m = /^(\d{1,7})-(\d{1,7})$/.exec(s ?? "");
+  if (!m) return null;
+  const start = Number(m[1]);
+  const end = Number(m[2]);
+  return start < end && end <= length ? { start, end } : null;
+}

@@ -297,7 +297,8 @@ function unlabelled(intent: Intent | undefined, a: ChatAnswer | undefined): numb
 /**
  * Whether a delivered source is from the turn's context, checked here on its own terms (not by the code
  * under test): a document quote of four words or more found in a document, a fact or check the context
- * holds, help only on a question about Spector, a case with a citation (its checks decide), or none.
+ * holds, help only on a question about Spector, a case with a citation (its checks decide), a record quote on its
+ * excerpt at its span, or none.
  */
 function fromContext(s: SourceRef, ctx: ConversationContext, intent: Intent | undefined): boolean {
   switch (s.kind) {
@@ -313,6 +314,14 @@ function fromContext(s: SourceRef, ctx: ConversationContext, intent: Intent | un
       return intent === "app_question";
     case "case":
       return s.citation.trim().length > 0;
+    case "record": {
+      // Its own check: a quote of four words or more on the excerpt it names, and a span on that page holding it.
+      const r = (ctx.records ?? []).find((x) => x.ref === s.recordRef);
+      const q = squash(s.quote);
+      if (!r || !s.span || q.split(" ").length < 4) return false;
+      const at = s.span.start - r.offset;
+      return s.span.fileId === r.fileId && s.span.page === r.page && squash(r.text.slice(at, s.span.end - r.offset)) === q;
+    }
     case "none":
       return true;
   }
