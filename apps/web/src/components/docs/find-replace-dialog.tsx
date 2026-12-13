@@ -93,8 +93,11 @@ export function FindReplaceDialog({
     if (!live || blockedAll) return;
     const { replaced, more } = replaceAll(live, replacement);
     if (!replaced) {
-      if (more)
-        notify("Nothing replaced: this search is too slow on this document. Try a simpler one.");
+      notify(
+        more
+          ? "Nothing replaced: this search is too slow on this document. Try a simpler one."
+          : "No matches to replace",
+      );
       return;
     }
     notify(

@@ -254,6 +254,8 @@ describe("lineAround", () => {
     expect(lineAround("term\n", 0, 4)).toEqual({ start: 0, end: 4 });
     expect(lineAround("a\uFFFCb\nc", 2, 3)).toEqual({ start: 2, end: 3 });
     expect(lineAround("only line", 5, 9)).toEqual({ start: 0, end: 9 });
+    // A chip in another paragraph doesn't touch this one's edges.
+    expect(lineAround("a￼\nterm\nb￼", 3, 7)).toEqual({ start: 3, end: 7 });
   });
 
   it("uses the one stand-in the text index writes", () => {

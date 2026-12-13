@@ -78,13 +78,18 @@ function stepOver(line: string, at: number): number {
 
 /** The line of the text that [from, to) is in, as find reads lines: where it starts and ends. */
 export function lineAround(text: string, from: number, to: number): { start: number; end: number } {
-  // The engine's own searches: a JavaScript loop per character made regex Replace all slow on long lines.
-  const start =
-    from > 0
-      ? Math.max(text.lastIndexOf("\n", from - 1), text.lastIndexOf(STAND_IN, from - 1)) + 1
-      : 0;
-  const breaks = [text.indexOf("\n", to), text.indexOf(STAND_IN, to)].filter((at) => at >= 0);
-  return { start, end: breaks.length ? Math.min(...breaks) : text.length };
+  // The engine's own searches, kept to the paragraph: the line breaks first, then a stand-in only
+  // between them. A loop per character was slow on long paragraphs; an unbounded search for a
+  // stand-in read the whole document per match, since most documents have none.
+  const breakBefore = from > 0 ? text.lastIndexOf("\n", from - 1) + 1 : 0;
+  const breakAfter = text.indexOf("\n", to);
+  const paragraphEnd = breakAfter < 0 ? text.length : breakAfter;
+  const objectBefore = text.slice(breakBefore, from).lastIndexOf(STAND_IN);
+  const objectAfter = text.slice(to, paragraphEnd).indexOf(STAND_IN);
+  return {
+    start: objectBefore < 0 ? breakBefore : breakBefore + objectBefore + 1,
+    end: objectAfter < 0 ? paragraphEnd : to + objectAfter,
+  };
 }
 
 /**
