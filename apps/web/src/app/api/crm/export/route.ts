@@ -2,10 +2,9 @@ import { toCsv, toXlsx } from "@spector/core";
 import { unstable_rethrow } from "next/navigation";
 import { z } from "zod";
 import { csvText, EXPORT_LIMIT, exportFileName, exportRecords } from "@/server/crm/export";
+import { PRIVATE, refuseVisitor } from "@/server/crm/route-guard";
 import { asViewer } from "@/server/sql";
 
-/** Private to the person who asked: no shared cache may keep it. */
-const PRIVATE = { "Cache-Control": "private, no-store" };
 const MANY = { client: "clients", person: "people", matter: "matters" } as const;
 const TYPE = { csv: "text/csv; charset=utf-8", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" } as const;
 
@@ -32,6 +31,8 @@ function disposition(name: string): string {
  * Excel, with the table's columns. The audit log has it before the file is handed over.
  */
 export async function POST(request: Request) {
+  const refused = await refuseVisitor();
+  if (refused) return refused;
   // A form on another site can't send JSON without asking first: only the app's own fetch gets here.
   if (!request.headers.get("content-type")?.startsWith("application/json")) {
     return Response.json({ message: "That export can't be made." }, { status: 415, headers: PRIVATE });

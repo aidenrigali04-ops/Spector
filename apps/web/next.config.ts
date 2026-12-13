@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { withWorkflow } from "workflow/next";
+import { REDIRECTS } from "./src/deploy/redirects";
 import { localWorldEnv } from "./src/lib/local-world";
 
 // Run data lives in .spector-data/workflow, not withWorkflow's default .next/workflow-data, which
@@ -14,17 +15,8 @@ const nextConfig: NextConfig = {
   // side sheet. Compile errors, runtime errors and issues still show theirs.
   devIndicators: false,
   partialPrefetching: true,
-  // One interface (owner, 2026-12-07): the chat screens' duplicate modules and the old settings address
-  // lead to the shell's own pages.
   async redirects() {
-    return [
-      { source: "/documents", destination: "/docs", permanent: false },
-      { source: "/invoicing", destination: "/invoices", permanent: false },
-      { source: "/email", destination: "/messages", permanent: false },
-      { source: "/preferences", destination: "/settings/answers", permanent: false },
-      // The old New matter page: matters are made from the list's Create matter.
-      { source: "/matters/new", destination: "/matters", permanent: false },
-    ];
+    return REDIRECTS;
   },
   turbopack: {
     rules: {

@@ -1,4 +1,5 @@
 import type { ChatEvent } from "@spector/core";
+import { userText, type UserBlock } from "../providers/types";
 import { describe, expect, it } from "vitest";
 import { fixtureCheckDeps } from "../../test/conversation-sources";
 import { FIXED_ROLES } from "../profiles";
@@ -25,8 +26,32 @@ describe("proposeFacts", () => {
     const proposals = await proposeFacts("When does the lease end?", DOCS, model);
     expect(requests).toHaveLength(1);
     expect(requests[0]!.binding).toBe(FIXED_ROLES.extractor);
-    expect(requests[0]!.user).toContain(LEASE.split("\n")[1]);
+    expect(userText(requests[0]!.user)).toContain(LEASE.split("\n")[1]);
     expect(proposals.map((p) => p.label)).toEqual(["Lease ends", "Landlord"]);
+  });
+
+  it("sends the documents first with a cache mark after them, then the question", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    await proposeFacts("When does the lease end?", DOCS, model);
+    const blocks = requests[0]!.user as UserBlock[];
+    const cached = blocks.filter((b) => b.cache);
+    expect(cached).toHaveLength(1);
+    const cut = blocks.indexOf(cached[0]!);
+    expect(userText(blocks.slice(0, cut + 1))).toContain("</document>");
+    expect(userText(blocks.slice(cut + 1))).toMatch(/^<question>[\s\S]*Propose the facts\.$/);
+  });
+
+  it("sends a stored document by its file", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    await proposeFacts("When does the lease end?", [{ name: "Lease.pdf", text: LEASE, fileRef: "file_9" }], model);
+    expect(requests[0]!.user as UserBlock[]).toContainEqual({ type: "file", ref: "file_9", chars: LEASE.length });
+    expect(userText(requests[0]!.user)).not.toContain("31 March 2027");
+  });
+
+  it("asks nothing when no document's text is here to check a quote against (a reload)", async () => {
+    const { model, requests } = recordingModel(() => ({ facts: [] }));
+    expect(await proposeFacts("When does the lease end?", [{ name: "Lease.pdf", text: null, fileRef: "file_9" }], model)).toEqual([]);
+    expect(requests).toHaveLength(0);
   });
 
   it("keeps at most three, and drops empty or overlong labels and values", async () => {
@@ -67,8 +92,9 @@ describe("converse proposes facts in a matter chat", () => {
 
   it("yields the recorded proposals after final, stored nowhere", async () => {
     const events = await collect(turn(context({ documents: DOCS, matterId: MATTER })));
-    expect(events.map((e) => e.type).slice(-2)).toEqual(["final", "facts"]);
-    expect(events.at(-1)).toEqual({
+    // The recorded next prompts and the facts follow `final`, each as soon as it is ready.
+    expect(events.map((e) => e.type).slice(-3).sort()).toEqual(["facts", "final", "suggestions"]);
+    expect(events.find((e) => e.type === "facts")).toEqual({
       type: "facts",
       proposals: [{ kind: "key_date", label: "Lease ends", value: "31 March 2027", quote: "The term of this lease ends on 31 March 2027." }],
     });
@@ -76,11 +102,11 @@ describe("converse proposes facts in a matter chat", () => {
 
   it("proposes nothing outside a matter, nor a fact the sheet already has", async () => {
     const outside = await collect(turn(context({ documents: DOCS })));
-    expect(outside.at(-1)!.type).toBe("final");
+    expect(outside.map((e) => e.type)).not.toContain("facts");
     const known = await collect(
       turn(context({ documents: DOCS, matterId: MATTER, facts: [{ id: "f1", label: "lease ends", value: "31 March 2027" }] })),
     );
-    expect(known.at(-1)!.type).toBe("final");
+    expect(known.map((e) => e.type)).not.toContain("facts");
   });
 
   it("an extractor failure after the answer is not an error", async () => {

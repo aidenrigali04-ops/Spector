@@ -14,6 +14,8 @@ import { MODE_USES } from "@/components/composer/mode-select";
 import { PageBody, PageIntro } from "@/components/shell/page-body";
 import { cn } from "@/lib/cn";
 import { usePersistentState } from "@/lib/use-persistent-state";
+import { THEME_LABELS, useTheme } from "@/lib/use-theme";
+import type { ThemeChoice } from "@/lib/theme";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
 import { Check } from "lucide-react";
 import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
@@ -146,12 +148,28 @@ function ModeSection() {
   );
 }
 
+const THEMES: readonly Option<ThemeChoice>[] = [
+  { value: "system", label: THEME_LABELS.system, use: "Follows this device" },
+  { value: "light", label: THEME_LABELS.light },
+  { value: "dark", label: THEME_LABELS.dark },
+];
+
+function ThemeSection() {
+  const { choice, choose } = useTheme();
+  return (
+    <Section title="Theme" description="Light, dark, or the same as this device.">
+      <RadioOptions legend="Theme" options={THEMES} value={choice} onChange={choose} />
+    </Section>
+  );
+}
+
 /**
  * The settings page's sections, top to bottom. A section is a component that keeps its own setting
  * (these save on change, in this browser); add one here and it joins the page.
  */
 const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
   { id: "mode", Section: ModeSection },
+  { id: "theme", Section: ThemeSection },
 ];
 
 /**
@@ -161,7 +179,7 @@ const SECTIONS: readonly { id: string; Section: () => ReactNode }[] = [
 export function SettingsForm({ children }: { children?: ReactNode }) {
   return (
     <PageBody>
-      <PageIntro description="The mode is kept in this browser and takes effect as you choose it." />
+      <PageIntro description="The theme and the mode are kept in this browser and take effect as you choose them." />
       {SECTIONS.map(({ id, Section }) => (
         <Section key={id} />
       ))}

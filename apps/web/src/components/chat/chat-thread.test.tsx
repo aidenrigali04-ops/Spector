@@ -58,6 +58,7 @@ function mount(
     strict?: boolean;
     summary?: string | null;
     summaryThrough?: string | null;
+    menu?: { owned: boolean; sharedBy: string | null; pinned: boolean; archived: boolean };
   } = {},
 ) {
   const host = document.createElement("div");
@@ -79,6 +80,7 @@ function mount(
             summary={over.summary ?? null}
             summaryThrough={over.summaryThrough ?? null}
             nav={{ checksOn: true, history: true, chatOn: true }}
+            {...(over.menu ? { menu: over.menu } : {})}
           />
         </TooltipProvider>
       </Wrap>,
@@ -125,6 +127,77 @@ describe("ChatThread", () => {
     expect(turn.textContent).toContain("1 source checked");
   });
 
+  it("offers feedback on a finished stored answer, and not on a question still being answered", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true } },
+      { id: "u2", role: "user", content: { text: "And the spouse?", slash: null, mode: "quick", document: null } },
+    ]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns[0]!.querySelector("[data-testid=answer-feedback]")).not.toBeNull();
+    expect(turns[0]!.querySelector('button[aria-label="Good answer"]')).not.toBeNull();
+    expect(turns[1]!.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
+  it("offers no feedback on an answer whose checks were cut off by an error", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: false } },
+      { id: "e1", role: "assistant", content: { kind: "error", message: "Spector couldn't finish checking this answer." } },
+    ]);
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain("Spector couldn't finish checking this answer.");
+    expect(turn.querySelector("[data-testid=answer-feedback]")).toBeNull();
+  });
+
+  it("offers no next prompts on a chat shared with the member (read only)", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
+    mount(
+      [
+        { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+        { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions: ["Draft the trust amendment"] } },
+      ],
+      { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } },
+    );
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+  });
+
+  it("shows stored next prompts under the latest answer only; a click (or Enter) sends one as the next message", async () => {
+    const sent: { text?: string; mode?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!url.endsWith("/messages")) return Response.json({ chats: [], checks: [] });
+        sent.push(JSON.parse(String(init.body)) as { text?: string });
+        return new Response(new ReadableStream());
+      }),
+    );
+    const answered = (id: string, suggestions: string[]): StoredMessage => ({
+      id,
+      role: "assistant",
+      content: { kind: "answer", answer: ANSWER, sources: [], final: true, suggestions },
+    });
+    mount([
+      { id: "u1", role: "user", content: { text: "Is a grantor taxed?", slash: null, mode: "quick", document: null } },
+      answered("a1", ["Old prompt"]),
+      { id: "u2", role: "user", content: { text: "And the spouse?", slash: null, mode: "quick", document: null } },
+      answered("a2", ["Draft the trust amendment", "What if the grantor dies?"]),
+    ]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns[0]!.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    const chips = [...turns[1]!.querySelectorAll<HTMLButtonElement>('ul[aria-label="Suggested next prompts"] button')];
+    expect(chips.map((b) => b.textContent)).toEqual(["Draft the trust amendment", "What if the grantor dies?"]);
+    expect(chips[0]!.type).toBe("button");
+    await act(async () => chips[0]!.click());
+    await flush();
+    expect(sent).toEqual([{ text: "Draft the trust amendment", mode: "quick" }]);
+    // The new question is on its way: no chips while it is answered.
+    expect(document.querySelector('ul[aria-label="Suggested next prompts"]')).toBeNull();
+    expect([...document.querySelectorAll("[data-testid=chat-turn]")].at(-1)!.textContent).toContain("Draft the trust amendment");
+  });
+
   it("asks a question handed over from another page, and renders its events as they arrive", async () => {
     const enc = new TextEncoder();
     let feed!: ReadableStreamDefaultController<Uint8Array>;
@@ -145,10 +218,15 @@ describe("ChatThread", () => {
     await flush();
     expect(sent).toHaveLength(1);
     expect(document.body.textContent).toContain("Spector is answering…");
+    // The working mark turns beside the words while the answer is on its way.
+    expect(document.querySelectorAll("[data-testid=answering] .spector-working")).toHaveLength(1);
     const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
     line({ type: "routed", intent: "case_law_question" });
     line({ type: "answer", messageId: "a9", answer: ANSWER });
     await flush();
+    // Streaming: one mark, now on the answer's working line.
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    expect(document.querySelector("[data-testid=answer-working] .spector-working")).not.toBeNull();
     expect(document.querySelector("[data-testid=source-status]")!.textContent).toBe("Checking");
     line({
       type: "source",
@@ -166,6 +244,36 @@ describe("ChatThread", () => {
     expect(document.body.textContent).toContain(
       "Citations in this answer's text were not checked.",
     );
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
+  });
+
+  it("stops the working mark the moment the answer fails", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }),
+      ),
+    );
+    handOff("c-fail", {
+      ask: { text: "Is a grantor taxed?", mode: "quick", document: null, matterId: null },
+    });
+    mount([], { chatId: "c-fail" });
+    await flush();
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "answer", messageId: "a1", answer: ANSWER });
+    await flush();
+    expect(document.querySelectorAll(".spector-working")).toHaveLength(1);
+    line({ type: "error", message: "Spector couldn't finish this answer." });
+    feed.close();
+    await flush();
+    expect(document.querySelector("[role=alert]")!.textContent).toContain(
+      "Spector couldn't finish this answer.",
+    );
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
   });
 
   it("under StrictMode (next dev) a handed-over question is posted exactly once and its answer arrives", async () => {
@@ -296,10 +404,21 @@ describe("Recent with chats", () => {
 
 describe("fix round 1: layout, scrolling and the quoted passage", () => {
   it("the composer sits below the thread's scroll area, never inside or over it, and a new answer scrolls into view", async () => {
-    const scrolled: Element[] = [];
-    Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this);
-    };
+    // Only the thread's own scroller moves: scrollIntoView would also slide the clipped shell frame up.
+    const intoView = vi.fn();
+    Element.prototype.scrollIntoView = intoView;
+    const moved: Element[] = [];
+    HTMLElement.prototype.scrollTo = function (this: HTMLElement) {
+      moved.push(this);
+    } as typeof HTMLElement.prototype.scrollTo;
+    const style = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el: Element) =>
+      typeof el.className === "string" && el.className.includes("overflow-y-auto")
+        ? new Proxy(style(el), { get: (t, k) => (k === "overflowY" ? "auto" : Reflect.get(t, k)) })
+        : style(el),
+    );
+    const height = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 1000 });
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => Response.json({ chats: [] })),
@@ -323,7 +442,10 @@ describe("fix round 1: layout, scrolling and the quoted passage", () => {
       scroller = scroller.parentElement;
     expect(scroller).not.toBeNull();
     expect(scroller!.contains(form)).toBe(false);
-    expect(scrolled).toContain(turn);
+    expect(intoView).not.toHaveBeenCalled();
+    expect(moved).toEqual([scroller]);
+    if (height) Object.defineProperty(HTMLElement.prototype, "scrollHeight", height);
+    vi.mocked(window.getComputedStyle).mockRestore();
   });
 
   it("a quote row opens the Document tab with the quoted passage marked", async () => {
@@ -487,5 +609,241 @@ describe("ChatThread, a summarized chat (C6 screens)", () => {
     expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([
       "/rememberRemember this for later answers",
     ]);
+  });
+});
+
+/** Home's first question, opened in place (owner, 2026-12-08: no frozen frame, no remount, no jump). */
+describe("ChatThread started from Home", () => {
+  const ASK = { text: "What does res judicata mean, in one sentence?", mode: "quick" as const, document: null, matterId: null };
+
+  function mountStart(onCreated: (id: string) => void, strict = false) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const Wrap = strict ? StrictMode : ({ children }: { children: ReactNode }) => <>{children}</>;
+    act(() =>
+      root!.render(
+        <Wrap>
+          <TooltipProvider>
+            <ChatThread chatId={null} start={{ ask: ASK, matter: null, onCreated }} title={null} messages={[]} matter={null} filedChecks={0} nav={{ checksOn: true, history: true, chatOn: true }} />
+          </TooltipProvider>
+        </Wrap>,
+      ),
+    );
+  }
+
+  /** `fetch` with the chat's creation held until `made` is called, and the turn's stream fed by `line`. */
+  function serve() {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    let made!: (r: Response) => void;
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? "GET"} ${url}`);
+        if (url === "/api/chats" && init?.method === "POST") return new Promise<Response>((r) => (made = r));
+        if (url.endsWith("/messages")) return new Response(body);
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    return { calls, made: (r: Response) => made(r), line: (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n")), close: () => feed.close() };
+  }
+
+  it("left before the chat exists (Back, New chat): the chat is still made, and the page isn't told", async () => {
+    const io = serve();
+    const created = vi.fn();
+    mountStart(created);
+    await flush();
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(1);
+    act(() => root!.unmount());
+    root = undefined;
+    await act(async () => io.made(Response.json({ id: "c-late" })));
+    await flush();
+    expect(created).not.toHaveBeenCalled();
+  });
+
+  it("shows the question and Spector answering in the first frame, before the chat exists", () => {
+    serve();
+    mountStart(() => {});
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    expect(turn.textContent).toContain(ASK.text);
+    expect(turn.querySelector("[data-testid=answering]")!.textContent).toContain("Spector is answering…");
+    // The composer is docked under the thread, waiting: one send at a time.
+    expect(document.querySelectorAll("[data-testid=chat-turn]")).toHaveLength(1);
+  });
+
+  it("makes the chat once (StrictMode too), then asks the question in it and streams the answer, with no remount", async () => {
+    const io = serve();
+    const created = vi.fn();
+    mountStart(created, true);
+    await flush();
+    const sentLine = document.querySelector("[data-testid=chat-turn]")!;
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(1);
+    await act(async () => io.made(Response.json({ id: "c-new" })));
+    await flush();
+    expect(created).toHaveBeenCalledWith("c-new");
+    expect(io.calls).toContain("POST /api/chats/c-new/messages");
+    io.line({ type: "routed", intent: "general" });
+    io.line({ type: "text_delta", text: "Res judicata bars " });
+    await flush();
+    expect(document.querySelector("[data-testid=general-text]")!.textContent).toBe("Res judicata bars ");
+    // The same nodes throughout: the turn was never unmounted and drawn again.
+    expect(document.querySelector("[data-testid=chat-turn]")).toBe(sentLine);
+    io.close();
+  });
+
+  it("a chat that couldn't be made shows why on the turn, and Try again makes it again", async () => {
+    const io = serve();
+    mountStart(() => {});
+    await flush();
+    await act(async () => io.made(Response.json({ error: "Spector couldn't start a chat. Please try again." }, { status: 503 })));
+    await flush();
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("Spector couldn't start a chat. Please try again.");
+    const again = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("Try again"))!;
+    act(() => again.click());
+    await flush();
+    expect(io.calls.filter((c) => c === "POST /api/chats")).toHaveLength(2);
+  });
+});
+
+describe("ChatThread, the \"Using:\" chip (chat recall)", () => {
+  const LANDLORD = "11111111-1111-4111-8111-111111111111";
+  const TRUST = "22222222-2222-4222-8222-222222222222";
+  const SOURCE = { conversationId: LANDLORD, messageId: "m-old", title: "Landlord agreement", matterName: null, at: "2026-12-08T12:00:00.000Z" };
+  const QUESTION = "Use the landlord draft from last chat";
+  const stored = (over: Record<string, unknown> = {}): StoredMessage[] => [
+    { id: "u1", role: "user", content: { text: QUESTION, slash: null, mode: "quick", document: null } },
+    { id: "a1", role: "assistant", content: { kind: "answer", answer: ANSWER, sources: [], final: true, recalled: SOURCE, ...over } },
+  ];
+  const chip = () => document.querySelector<HTMLElement>("[data-testid=recalled]");
+  const swap = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Swap");
+  const listed = (id: string, title: string) => ({ id, title, updatedAt: "2026-12-07T12:00:00.000Z", pinned: false, archived: false, owned: true, sharedBy: null, matter: null });
+
+  it("shows the chip from the recalled event, above the answer, linking to that chat", async () => {
+    const enc = new TextEncoder();
+    let feed!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({ start: (c) => void (feed = c) });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => (url.endsWith("/messages") ? new Response(body) : Response.json({ chats: [], checks: [] }))),
+    );
+    handOff("c3", { ask: { text: QUESTION, mode: "quick", document: null, matterId: null } });
+    mount([], { chatId: "c3" });
+    await flush();
+    const line = (e: unknown) => feed.enqueue(enc.encode(JSON.stringify(e) + "\n"));
+    line({ type: "recalled", source: SOURCE });
+    await flush();
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(chip()!.querySelector("a")!.getAttribute("href")).toBe(`/chats/${LANDLORD}`);
+    line({ type: "answer", messageId: "a9", answer: ANSWER });
+    line({ type: "final", messageId: "a9" });
+    feed.close();
+    await flush();
+    const turn = document.querySelector("[data-testid=chat-turn]")!;
+    // Above the answer.
+    expect(chip()!.compareDocumentPosition(turn.querySelector("[data-testid=bottom-line]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("shows the chip after a reload, from the stored answer", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount(stored());
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(swap()).toBeDefined();
+  });
+
+  it("Swap opens the picker; a pick resends the same question with retry and the picked chat, and the question shows once", async () => {
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/messages")) {
+          posted.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
+          return new Response(new ReadableStream());
+        }
+        if (url.startsWith("/api/chats?")) return Response.json({ chats: url.includes("archived=1") ? [] : [listed(LANDLORD, "Landlord agreement"), listed(TRUST, "Grantor trust question")] });
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    mount(stored(), { menu: { owned: true, sharedBy: null, pinned: false, archived: false } });
+    await act(async () => swap()!.click());
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    expect(document.activeElement).toBe(input);
+    // The chat in use isn't offered again.
+    const options = [...document.querySelectorAll<HTMLElement>('[aria-label="Pick a chat"] [role=option]')];
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining("Grantor trust question")]);
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(posted).toEqual([{ text: QUESTION, mode: "quick", retry: true, recall: [TRUST] }]);
+    const turns = document.querySelectorAll("[data-testid=chat-turn]");
+    expect(turns).toHaveLength(1);
+    expect(document.body.textContent!.split(QUESTION)).toHaveLength(2);
+    // The old answer and its chip are replaced while the new one is on its way.
+    expect(chip()).toBeNull();
+    expect(document.querySelector('input[aria-label="Find a chat"]')).toBeNull();
+  });
+
+  it("Escape closes Swap's picker and sends nothing", async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.endsWith("/messages")) posted.push(url);
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    mount(stored());
+    await act(async () => swap()!.click());
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector('input[aria-label="Find a chat"]')).toBeNull();
+    expect(document.activeElement).toBe(swap());
+    expect(posted).toHaveLength(0);
+  });
+
+  it("Swap after a reload keeps the question's document: the server attaches the stored one", async () => {
+    const posted: Record<string, unknown>[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith("/messages")) {
+          posted.push(JSON.parse(String(init!.body)) as Record<string, unknown>);
+          return new Response(new ReadableStream());
+        }
+        if (url.startsWith("/api/chats?")) return Response.json({ chats: url.includes("archived=1") ? [] : [listed(TRUST, "Grantor trust question")] });
+        return Response.json({ chats: [], checks: [] });
+      }),
+    );
+    const [q, a] = stored();
+    const withDoc = { ...q!, content: { ...(q!.content as Record<string, unknown>), document: { name: "lease.pdf", sha256: "x" } } } as StoredMessage;
+    mount([withDoc, a!], { menu: { owned: true, sharedBy: null, pinned: false, archived: false } });
+    await act(async () => swap()!.click());
+    await flush();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a chat"]')!;
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(posted).toEqual([{ text: QUESTION, mode: "quick", keepDocument: true, retry: true, recall: [TRUST] }]);
+  });
+
+  it("a shared, read-only chat shows the chip with no Swap", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [], checks: [] })));
+    mount(stored(), { menu: { owned: false, sharedBy: "Dana", pinned: false, archived: false } });
+    expect(chip()!.textContent).toContain("Using: Landlord agreement · Dec 8");
+    expect(swap()).toBeUndefined();
+  });
+
+  it("a stored recalled source that doesn't read is dropped, and the answer still shows", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chats: [] })));
+    mount(stored({ recalled: { title: 3 } }));
+    expect(chip()).toBeNull();
+    expect(document.querySelector("[data-testid=bottom-line]")!.textContent).toBe(ANSWER.bottomLine);
   });
 });

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { userText } from "../providers/types";
 import { FIXED_ROLES } from "../profiles";
 import { BrainError } from "../providers/types";
 import { routeMessage } from "./route";
-import { context, recordingModel } from "./test-support";
+import { context, matterContext, recordingModel } from "./test-support";
 
 const LEASE = { name: "lease.pdf", text: "The term ends on 31 March 2027." };
 
@@ -13,9 +14,9 @@ describe("routeMessage", () => {
     expect(out).toEqual({ intent: "document_question", missing: null });
     expect(requests).toHaveLength(1);
     expect(requests[0]!.binding).toBe(FIXED_ROLES.router);
-    expect(requests[0]!.user).toContain("When does the lease end?");
-    expect(requests[0]!.user).toContain("lease.pdf");
-    expect(requests[0]!.user).not.toContain("31 March 2027");
+    expect(userText(requests[0]!.user)).toContain("When does the lease end?");
+    expect(userText(requests[0]!.user)).toContain("lease.pdf");
+    expect(userText(requests[0]!.user)).not.toContain("31 March 2027");
   });
 
   it("falls back to a document question on a refusal when a document is attached", async () => {
@@ -32,7 +33,7 @@ describe("routeMessage", () => {
     const { model } = recordingModel(() => {
       throw new BrainError("declined", "refusal");
     });
-    expect(await routeMessage("What is the rule?", context(), model)).toEqual({
+    expect(await routeMessage("What is the rule?", matterContext(), model)).toEqual({
       intent: "case_law_question",
       missing: null,
     });

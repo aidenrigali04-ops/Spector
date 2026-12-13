@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AUDITOR_ENV_KEYS } from "@spector/brain";
 import { estimateLiveCost } from "./cost";
 import { formatPreflight, preflight, type PreflightDeps } from "./preflight";
 import type { CiteCheckCase } from "./schema";
@@ -129,14 +130,22 @@ describe("preflight", () => {
     let asked = 0;
     const d = deps({ gemini: async () => { asked += 1; return { ok: false, detail: "refused" }; } });
     const r = await preflight(cases, { ...d, env: { ...d.env, SPECTOR_AUDITOR_STAND_IN: "same-family" } });
-    expect(r.lines.find((l) => l.name === "Gemini credentials")).toMatchObject({ ok: true, detail: expect.stringContaining("test configuration") });
+    expect(r.lines.find((l) => l.name === "Gemini credentials")).toMatchObject({ ok: true, detail: expect.stringContaining("not used") });
+    expect(asked).toBe(0);
+  });
+
+  it("does not ask the second family's key anything while the auditor runs on the first family (2026-12-08)", async () => {
+    expect(AUDITOR_ENV_KEYS).toEqual([]);
+    let asked = 0;
+    const r = await preflight(cases, deps({ gemini: async () => { asked += 1; return { ok: false, detail: "refused" }; } }));
+    expect(r.lines.find((l) => l.name === "Gemini credentials")).toMatchObject({ ok: true, detail: "not used: the auditor runs on the first family" });
     expect(asked).toBe(0);
   });
 
   it("fails a check that throws instead of crashing, and reports the reader and credentials as given", async () => {
-    const r = await preflight(cases, deps({ verifyHealthy: async () => false, gemini: async () => { throw new Error("boom"); } }));
+    const r = await preflight(cases, deps({ verifyHealthy: async () => false, anthropic: async () => { throw new Error("boom"); } }));
     expect(r.lines.find((l) => l.name === "Reader service")!.ok).toBe(false);
-    expect(r.lines.find((l) => l.name === "Gemini credentials")).toMatchObject({ ok: false, detail: "the check failed (Error)" });
+    expect(r.lines.find((l) => l.name === "Anthropic credentials")).toMatchObject({ ok: false, detail: "the check failed (Error)" });
     expect(formatPreflight(r.lines)).toMatch(/^FAIL {2}Reader service: /m);
   });
 });

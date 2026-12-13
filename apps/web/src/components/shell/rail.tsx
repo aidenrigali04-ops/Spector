@@ -1,5 +1,6 @@
 "use client";
 
+import { ThemeMenuItem } from "@/components/settings/theme-menu-item";
 import { clsx } from "clsx";
 import {
   Check,
@@ -19,9 +20,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { Suspense, useLayoutEffect, useRef, useState } from "react";
+import { useDayOfMonth } from "@/lib/use-day-of-month";
 import { ProductLogo, SpectorMark, type Product } from "@/components/brand/logos";
 import { MODULES } from "@/lib/modules";
-import { SAMPLE_TODAY } from "@/lib/sample-data";
 import {
   Avatar,
   IconButton,
@@ -35,17 +36,19 @@ import {
   menuSeparator,
 } from "../ui";
 import { useViewerOrNull } from "../viewer";
-import { RailRecent } from "./rail-recent";
+import { SETTINGS_HOME } from "./nav";
+import { NotificationsRow } from "./notifications";
+import { ArchivedChats, RailRecent } from "./rail-recent";
+import { RAIL_ROW } from "./rail-row";
 import { useShell } from "./shell-context";
 
-const row =
-  "group/row relative z-[1] flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm text-ink-2 transition-colors duration-[var(--dur-fast)] hover:bg-nav-hover hover:text-ink [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-icon";
+const row = RAIL_ROW;
 
 /**
  * The rail sits on the desk, beside the paper. 244px open, 52px collapsed (remembered), a drawer
  * on phones. Each product is listed by its logo, so the collapsed rail reads like a dock.
  *
- * The current page is a small sheet of paper under its row that glides from row to row. The glide
+ * The current page is a soft filled pill under its row that glides from row to row. The glide
  * is one transform, so it stays smooth, and reduced motion turns it off.
  */
 export function Rail({
@@ -122,6 +125,7 @@ export function Rail({
             shortcut="⌘K"
             onClick={openPalette}
           />
+          <NotificationsRow narrow={narrow} />
         </div>
 
         <div className="scroll-quiet mt-4 min-h-0 flex-1 overflow-y-auto pb-3">
@@ -172,9 +176,9 @@ function RailList({ narrow, pathname }: { narrow: boolean; pathname: string | nu
         <span
           aria-hidden
           className={clsx(
-            "pointer-events-none absolute top-0 rounded-md bg-paper shadow-[0_0_0_1px_var(--line),0_1px_2px_rgb(14_20_34/0.06)]",
+            "pointer-events-none absolute top-0 rounded-[8px] bg-nav-hover",
             narrow ? "left-[calc(50%-16px)] w-8" : "inset-x-2",
-            key.ready && "transition-[transform,height] duration-[var(--dur-slow)] ease-out",
+            key.ready && "transition-[transform,height] duration-200 ease-out motion-reduce:transition-none",
           )}
           style={{ transform: `translateY(${key.top}px)`, height: key.height }}
         />
@@ -218,6 +222,7 @@ function RailChats({ pathname }: { pathname: string | null }) {
       <Suspense fallback={null}>
         <RailRecent pathname={pathname} />
       </Suspense>
+      <ArchivedChats pathname={pathname} />
     </>
   );
 }
@@ -239,6 +244,8 @@ function RailLink({
   active: boolean;
   dot?: boolean;
 }) {
+  // The Calendar logo shows today's date (the reader's own), never a sample one.
+  const today = useDayOfMonth();
   const link = (
     <Link
       href={href}
@@ -251,7 +258,7 @@ function RailLink({
       )}
     >
       {product ? (
-        <ProductLogo product={product} size={18} day={SAMPLE_TODAY.getDate()} />
+        <ProductLogo product={product} size={18} day={today} />
       ) : Icon ? (
         <Icon aria-hidden />
       ) : null}
@@ -388,7 +395,7 @@ function FirmSwitcher({ narrow }: { narrow: boolean }) {
             </Link>
           </DropdownMenu.Item>
           <DropdownMenu.Item className={menuItem} asChild>
-            <Link href="/settings/firm">
+            <Link href={SETTINGS_HOME}>
               <Settings aria-hidden />
               Firm settings
             </Link>
@@ -453,7 +460,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
           </DropdownMenu.Label>
           <DropdownMenu.Separator className={menuSeparator} />
           <DropdownMenu.Item className={menuItem} asChild>
-            <Link href="/settings">
+            <Link href={SETTINGS_HOME}>
               <Settings aria-hidden />
               Settings
             </Link>
@@ -463,6 +470,7 @@ function UserMenu({ narrow }: { narrow: boolean }) {
             <span className="flex-1">Commands and shortcuts</span>
             <Kbd>⌘K</Kbd>
           </DropdownMenu.Item>
+          <ThemeMenuItem />
           <DropdownMenu.Separator className={menuSeparator} />
           <DropdownMenu.Item className={menuItem} onSelect={signOut}>
             <LogOut aria-hidden />

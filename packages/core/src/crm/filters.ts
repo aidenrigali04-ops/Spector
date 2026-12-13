@@ -1,3 +1,4 @@
+import { customKey } from "./custom-properties";
 import { CONFLICTS_STATUSES, ENGAGEMENT_STATUSES, FEE_TERMS } from "./pipeline";
 import { fold } from "./search";
 import { startOfDayBefore, zonedTime } from "./time";
@@ -304,8 +305,40 @@ function clean(property: FilterProperty, op: Op, value: unknown): Cleaned {
 
 const byKey = (properties: readonly FilterProperty[]) => new Map(properties.map((p) => [p.key, p]));
 
-/** A condition as it's kept, or null when it can't be used. */
-function normalize(condition: unknown, properties: ReadonlyMap<string, FilterProperty>): Condition | null {
+/** What a firm's own property can be filtered with, whatever its type (see custom-properties' FILTER_TYPE). */
+const CUSTOM_OPS: ReadonlySet<string> = new Set((["text", "choice", "member", "decimal", "date"] as const).flatMap((t) => OPS_BY_TYPE[t]));
+
+/** A value as plain as a firm's own property's filter holds: some text, a number, or a short list of text. */
+function plainValue(value: unknown): Cleaned {
+  if (typeof value === "string") {
+    const s = value.trim();
+    return s && s.length <= MAX_TEXT ? s : INVALID;
+  }
+  if (typeof value === "number") return Number.isFinite(value) && Math.abs(value) <= MAX_DECIMAL ? value : INVALID;
+  if (!Array.isArray(value) || !value.length || value.length > MAX_CHOICE) return INVALID;
+  const out: string[] = [];
+  for (const v of value) {
+    const s = typeof v === "string" ? v.trim() : "";
+    if (!s || s.length > MAX_TEXT) return INVALID;
+    if (!out.includes(s)) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * A condition on one of the firm's own properties that the list doesn't name, kept by its shape. The address is
+ * read without the firm's properties; the live property checks it before it narrows anything (render), so one
+ * that's archived, or never was, narrows nothing and works again once the property is restored.
+ */
+function customShape(key: string, op: string, value: unknown): Condition | null {
+  if (customKey(key) === null || !CUSTOM_OPS.has(op)) return null;
+  if (op === "known" || op === "unknown") return { property: key, op: op as Op };
+  const kept = plainValue(value);
+  return kept === INVALID ? null : { property: key, op: op as Op, value: kept };
+}
+
+/** A condition as it's kept, or null when it can't be used. `keepCustom`: a firm's own property not in the list is kept by its shape. */
+function normalize(condition: unknown, properties: ReadonlyMap<string, FilterProperty>, keepCustom = false): Condition | null {
   let key: unknown;
   let op: unknown;
   let value: unknown;
@@ -317,7 +350,8 @@ function normalize(condition: unknown, properties: ReadonlyMap<string, FilterPro
   } else return null;
   if (typeof key !== "string" || typeof op !== "string") return null;
   const property = properties.get(key);
-  if (!property || !(OPS_BY_TYPE[property.type] as readonly string[]).includes(op)) return null;
+  if (!property) return keepCustom ? customShape(key, op, value) : null;
+  if (!(OPS_BY_TYPE[property.type] as readonly string[]).includes(op)) return null;
   const kept = clean(property, op as Op, value);
   if (kept === INVALID) return null;
   return kept === undefined ? { property: key, op: op as Op } : { property: key, op: op as Op, value: kept };
@@ -341,7 +375,7 @@ function conditionList(raw: unknown, properties: ReadonlyMap<string, FilterPrope
   if (!Array.isArray(raw)) return [];
   const out: Condition[] = [];
   for (const item of raw) {
-    const condition = normalize(item, properties);
+    const condition = normalize(item, properties, true);
     if (condition) out.push(condition);
     if (out.length === MAX_CONDITIONS) break;
   }

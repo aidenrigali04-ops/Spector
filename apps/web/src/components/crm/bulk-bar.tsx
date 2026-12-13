@@ -11,7 +11,8 @@ import { addToSegment, removeFromSegment, undoSegmentChange } from "@/app/(paper
 import { useShell } from "../shell/shell-context";
 import { Button, Checkbox, Dialog, DialogClose, Field, floating, Input, menuItem, menuLabel, menuSeparator, Select, Spinner } from "../ui";
 import { ExportDialog } from "./export-dialog";
-import { propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
+import { useBulkProperties } from "./custom-index";
+import { NO_VALUE, propertyDef, valueText, type PropertyChoices, type PropertyDef } from "./properties";
 import { PersonValue } from "./record-parts";
 import { IndexToolbar, useIndexSelection } from "./record-index";
 
@@ -64,6 +65,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
   const [asking, setAsking] = useState(false);
   const [naming, setNaming] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const firmOwn = useBulkProperties();
   const { count, all, total, rows, clear } = selection;
   const word = (n: number) => (n === 1 ? noun[0] : noun[1]);
   const number = (n: number) => n.toLocaleString("en-US");
@@ -342,7 +344,7 @@ export function BulkBar({ object, noun, params, choices, assign, segments, inSeg
               def.key,
               value,
               (n, skipped) => {
-                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${valueText(def, value, choices)} on`;
+                const set = value === null ? `Cleared ${def.label} on` : `Set ${def.label} to ${valueText(def, value, firmOwn.choicesFor(def, choices))} on`;
                 const kept = skipped ? `. ${number(skipped)} ${skipped === 1 ? "is a client: edit it" : "are clients: edit them"} in Clients` : "";
                 return `${set} ${number(n)} ${word(n)}${kept}`;
               },
@@ -536,7 +538,9 @@ function EditDialog({
   /** Resolves with what went wrong, or null once done. */
   onApply: (def: PropertyDef, value: PropertyValue) => Promise<string | null>;
 }) {
-  const properties = BULK_PROPERTIES[object].map((key) => propertyDef(object, key));
+  // Spector's own, then the firm's own (`properties.<key>`), as HubSpot lists custom properties after the default ones.
+  const firmOwn = useBulkProperties();
+  const properties = [...BULK_PROPERTIES[object].map((key) => propertyDef(object, key)), ...firmOwn.defs];
   const [def, setDef] = useState<PropertyDef | null>(null);
   const [value, setValue] = useState<PropertyValue>(null);
   const [error, setError] = useState<string | null>(null);
@@ -581,7 +585,8 @@ function EditDialog({
               placeholder="Choose a property"
               options={properties.map((p) => ({ value: p.key, label: p.label }))}
               onValueChange={(key) => {
-                const next = propertyDef(object, key);
+                const next = properties.find((p) => p.key === key);
+                if (!next) return;
                 setDef(next);
                 setValue(next.input === "roles" ? [] : null);
                 setError(null);
@@ -598,16 +603,24 @@ function EditDialog({
                 case "member": {
                   const options =
                     def.input === "member"
-                      ? [{ value: NONE, label: def.empty ?? "No one" }, ...choices.attorneys.map((a) => ({ value: a.value, label: a.label }))]
+                      ? [{ value: NONE, label: def.empty ?? "No one" }, ...firmOwn.choicesFor(def, choices).attorneys.map((a) => ({ value: a.value, label: a.label }))]
                       : (def.options ?? []);
                   return (
                     <Select
                       {...ids}
                       aria-describedby={ids.describedBy}
-                      value={value === null || value === undefined ? (def.input === "choice" && !options.some((o) => o.value === NONE) ? "" : NONE) : String(value)}
+                      value={
+                        value === null || value === undefined
+                          ? options.some((o) => o.value === NO_VALUE)
+                            ? NO_VALUE
+                            : def.input === "choice" && !options.some((o) => o.value === NONE)
+                              ? ""
+                              : NONE
+                          : String(value)
+                      }
                       placeholder="Choose a value"
                       options={options}
-                      onValueChange={(v) => setValue(v === NONE ? null : def.input === "consent" ? v === "true" : v)}
+                      onValueChange={(v) => setValue(v === NONE || v === NO_VALUE ? null : def.input === "consent" ? v === "true" : v)}
                     />
                   );
                 }

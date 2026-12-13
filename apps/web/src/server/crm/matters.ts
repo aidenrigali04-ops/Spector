@@ -2,6 +2,8 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import {
   MATTER_PROPERTIES,
+  parseMatterQuery,
+  searchPatterns,
   type ConflictsStatus,
   type EngagementStatus,
   type FeeTerms,
@@ -13,6 +15,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
+import { shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 import type { LogChoices, TaskItem } from "./client-record";
@@ -61,6 +64,8 @@ export interface MatterRow {
   /** The firm's day it closed. */
   closedOn: string | null;
   createdAt: string;
+  /** Its values of the firm's own properties the table shows, by key; none for the rest. */
+  custom: Record<string, unknown>;
 }
 
 const MATTER_COLUMNS =
@@ -103,6 +108,7 @@ type IndexRow = {
   next_task_due: string | null;
   closed_on: string | null;
   created_at: string | null;
+  custom?: Record<string, unknown> | null;
 };
 
 function toMatterRow(r: IndexRow): MatterRow {
@@ -133,6 +139,7 @@ function toMatterRow(r: IndexRow): MatterRow {
     nextTask: r.next_task_title ? { title: r.next_task_title, dueAt: r.next_task_due } : null,
     closedOn: r.closed_on,
     createdAt: r.created_at!,
+    custom: r.custom ?? {},
   };
 }
 
@@ -169,7 +176,7 @@ export async function listMatters(query: MatterQuery, read: IndexRead = {}): Pro
     if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
     const got = await pageOf<IndexRow>(q, {
       from: "public.matter_index",
-      columns: MATTER_COLUMNS,
+      columns: `${MATTER_COLUMNS}, ${await shownCustomSql(q, viewer, "matter", query.cols)}`,
       where,
       order: matterOrder(query),
       page: query.page,
@@ -177,6 +184,23 @@ export async function listMatters(query: MatterQuery, read: IndexRead = {}): Pro
     });
     return { rows: got.rows.map(toMatterRow), total: got.total, page: got.page };
   });
+}
+
+/** A matter the command palette found. */
+export interface FoundMatter {
+  id: string;
+  number: string;
+  name: string;
+  clientName: string;
+}
+
+/** The command palette's matter search (⌘K): up to 8 matters the person can read, matched as the index's search box matches. */
+export async function findMatters(search: string): Promise<FoundMatter[]> {
+  const query = parseMatterQuery(new URLSearchParams({ q: search.slice(0, 200) }));
+  // The index reads "*" as "everything"; here a wildcard-only search finds nothing ("*" in a longer term is literal).
+  if (!searchPatterns(query.q, { matterNumbers: false })) return [];
+  const { rows: found } = await listMatters(query);
+  return found.slice(0, 8).map((m) => ({ id: m.id, number: m.number, name: m.name, clientName: m.clientName }));
 }
 
 /** How many live matters the firm has, and how many have stalled: the header and the tab show them. */

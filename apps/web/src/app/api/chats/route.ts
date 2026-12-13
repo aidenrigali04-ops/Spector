@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { createConversation, listConversations } from "@spector/db";
+import { createConversation, listChats } from "@spector/db";
 import { CHAT_NOT_FOUND_COPY, chatOn, CreateChatBody, SIGN_IN_TO_ASK_COPY } from "@/lib/chat-server";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
 import { firmDbFromEnv } from "@/lib/db";
@@ -30,7 +30,11 @@ export async function POST(request: Request) {
   return Response.json({ id: made.id });
 }
 
-/** The member's own chats, newest first, for Recent: `{ chats: [{ id, title, updatedAt }] }` (`?limit=N`, at most 50). */
+/**
+ * The member's chats for the rail, pinned first and then newest: their own and those shared with them (`?limit=N`,
+ * at most 50; `?archived=1` for the archived ones instead). `{ chats: [{ id, title, updatedAt, pinned, archived,
+ * owned, sharedBy, matter }] }` (`matter`: `{ id, name }` or null, for the row's menu).
+ */
 export async function GET(request: Request) {
   await connection();
   if (!chatOn(process.env)) return error(404, NOT_FOUND_COPY);
@@ -38,11 +42,23 @@ export async function GET(request: Request) {
   if (!member) return error(401, SIGN_IN_TO_ASK_COPY);
   const db = await firmDbFromEnv(process.env);
   if (!db) return error(404, NOT_FOUND_COPY);
-  const raw = Number(new URL(request.url).searchParams.get("limit"));
+  const params = new URL(request.url).searchParams;
+  const raw = Number(params.get("limit"));
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 50) : 8;
   try {
-    const rows = await listConversations(db, member, { limit });
-    return Response.json({ chats: rows.map(({ id, title, updatedAt }) => ({ id, title, updatedAt })) });
+    const rows = await listChats(db, member, { limit, archived: params.get("archived") === "1" });
+    return Response.json({
+      chats: rows.map(({ id, title, updatedAt, pinned, archived, owned, sharedBy, matterId, matterName }) => ({
+        id,
+        title,
+        updatedAt,
+        pinned,
+        archived,
+        owned,
+        sharedBy,
+        matter: matterId && matterName ? { id: matterId, name: matterName } : null,
+      })),
+    });
   } catch {
     return error(503, "Chats couldn't be read. Please try again.");
   }

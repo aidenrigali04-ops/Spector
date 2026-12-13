@@ -1,8 +1,9 @@
 "use server";
 
-import { checkProperty, isBulkEditable, type EditableObject, type PropertyValue } from "@spector/core";
+import { checkCustomValue, checkProperty, customKey, isBulkEditable, type Checked, type EditableObject, type PropertyValue } from "@spector/core";
 import { z } from "zod";
 import { BULK_LIMIT, matchingRecords, peopleByKind } from "@/server/crm/bulk";
+import { firmProperties } from "@/server/crm/custom-properties";
 import { call, tryAsViewer } from "@/server/sql";
 
 /*
@@ -82,14 +83,27 @@ async function resolve(object: EditableObject, target: z.infer<typeof Target>): 
   };
 }
 
+const GONE = "That property isn't in use anymore. Reload to see the firm's properties.";
+
+/**
+ * Whether a property can be set in bulk, and how a value of it is saved: one of Spector's own by its rules, one of
+ * the firm's own (`properties.<key>`) by its live property, as the record checks it. Null: it can't be set in bulk.
+ */
+async function bulkCheck(object: EditableObject, property: string): Promise<((value: unknown) => Checked) | string> {
+  const key = customKey(property);
+  if (key === null) return isBulkEditable(object, property) ? (value) => checkProperty(object, property, value) : "That can't be changed in bulk.";
+  const def = (await firmProperties(object)).find((d) => d.key === key && !d.archived);
+  return def ? (value) => checkCustomValue(def, value) : GONE;
+}
+
 /** Sets one property on every record of the target the person can change. */
 export async function bulkUpdate(input: { object: EditableObject; target: BulkTarget; property: string; value: PropertyValue }): Promise<BulkUpdateResult> {
   const object = Kind.safeParse(input.object);
   const target = Target.safeParse(input.target);
-  if (!object.success || !target.success || !isBulkEditable(input.object, input.property)) {
-    return { ok: false, message: "That can't be changed in bulk." };
-  }
-  const checked = checkProperty(object.data, input.property, input.value);
+  if (!object.success || !target.success || typeof input.property !== "string") return { ok: false, message: "That can't be changed in bulk." };
+  const check = await bulkCheck(object.data, input.property);
+  if (typeof check === "string") return { ok: false, message: check };
+  const checked = check(input.value);
   if (!checked.ok) return { ok: false, message: checked.message };
 
   try {
@@ -133,15 +147,21 @@ export async function bulkUpdate(input: { object: EditableObject; target: BulkTa
 export async function bulkRevert(input: { object: EditableObject; property: string; value: PropertyValue; undo: BulkUndo }): Promise<BulkUndone> {
   const object = Kind.safeParse(input.object);
   const undo = z.array(z.object({ before: z.json(), ids: Ids })).safeParse(input.undo);
-  if (!object.success || !undo.success || !isBulkEditable(input.object, input.property)) return { ok: false, message: "That can't be undone." };
-  const saved = checkProperty(object.data, input.property, input.value);
+  if (!object.success || !undo.success || typeof input.property !== "string") return { ok: false, message: "That can't be undone." };
+  const custom = customKey(input.property) !== null;
+  const check = await bulkCheck(object.data, input.property);
+  if (typeof check === "string") return { ok: false, message: custom ? GONE : "That can't be undone." };
+  const saved = check(input.value);
   if (!saved.ok) return { ok: false, message: "That can't be undone." };
-  // What each record held goes back as a change would save it; a value no change could save doesn't go back.
+  // What each record held goes back as a change would save it; a value no change could save doesn't go back. One of
+  // the firm's own options archived since can't be chosen again, so its records stay as they are, not put back.
   const groups: { before: PropertyValue; ids: string[] }[] = [];
+  let kept = 0;
   for (const { before, ids } of undo.data) {
-    const held = before === null ? { ok: true as const, value: null } : checkProperty(object.data, input.property, before as PropertyValue);
-    if (!held.ok) return { ok: false, message: "That can't be undone." };
-    groups.push({ before: held.value ?? null, ids });
+    const held = before === null ? { ok: true as const, value: null } : check(before);
+    if (!held.ok && custom) kept += ids.length;
+    else if (!held.ok) return { ok: false, message: "That can't be undone." };
+    else groups.push({ before: (held.value ?? null) as PropertyValue, ids });
   }
   const changes = groups.flatMap(({ before, ids }) => ids.map((id) => ({ id, before })));
   if (changes.length > BULK_LIMIT) return { ok: false, message: "That can't be undone." };
@@ -158,7 +178,7 @@ export async function bulkRevert(input: { object: EditableObject; property: stri
     console.error("[spector] Could not undo a bulk change", error);
     return { ok: false, message: "Couldn't undo. Try again." };
   }
-  return { ok: true, count: answer.reverted, skipped: answer.skipped };
+  return { ok: true, count: answer.reverted, skipped: answer.skipped + kept };
 }
 
 /**

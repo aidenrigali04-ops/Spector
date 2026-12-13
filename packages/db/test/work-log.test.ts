@@ -51,8 +51,10 @@ const entry = (over: Partial<WorkRecord> = {}): WorkRecord => ({
   inputTokens: 100,
   outputTokens: 50,
   cacheReadTokens: 10,
+  cacheWriteTokens: 4,
   costUsd: 0.0123,
   durationMs: 900,
+  firstTokenMs: null,
   servedByFallback: false,
   outcome: "ok",
   ...over,
@@ -89,6 +91,19 @@ describe("recording", () => {
     expect(rows.find((r) => r.runId === "wrun_rec")).toEqual({ ...e, id: expect.any(String) });
   });
 
+  it("records cache writes and the time to the first streamed text, in the member's and the firm's view", async () => {
+    const e = entry({ purpose: "chat_general", runId: "wrun_ttft", cacheWriteTokens: 1200, firstTokenMs: 850 });
+    await recordWork(db, e);
+    expect((await listWork(db, samM, { limit: 50 })).find((r) => r.runId === "wrun_ttft")).toEqual({ ...e, id: expect.any(String) });
+    const firm = await listWork(db, danaM, { scope: "firm", limit: 500 });
+    expect(firm.find((r) => r.durationMs === e.durationMs && r.firstTokenMs === 850)).toMatchObject({ cacheWriteTokens: 1200 });
+  });
+
+  it("refuses a negative cache write or first-token time", async () => {
+    expect(await refused(recordWork(db, entry({ cacheWriteTokens: -1 })))).toBe("23514");
+    expect(await refused(recordWork(db, entry({ firstTokenMs: -5 })))).toBe("23514");
+  });
+
   it("has no column for prompts, answers or text", async () => {
     const { rows } = await pg.query<{ c: string }>(
       "select column_name as c from information_schema.columns where table_schema = 'public' and table_name = 'ai_work_log' order by 1",
@@ -97,9 +112,11 @@ describe("recording", () => {
       [
         "at",
         "cache_read_tokens",
+        "cache_write_tokens",
         "conversation_id",
         "cost_usd",
         "duration_ms",
+        "first_token_ms",
         "id",
         "input_tokens",
         "matter_id",
@@ -120,6 +137,15 @@ describe("recording", () => {
     expect(await refused(recordWork(db, entry({ tier: "claude-opus-5-5" as never })))).toBe("23514");
     expect(await refused(recordWork(db, entry({ purpose: "gemini" as never })))).toBe("23514");
     expect(await refused(recordWork(db, entry({ outcome: "anthropic" as never })))).toBe("23514");
+  });
+
+  it("records a next-prompt suggestion call under its own purpose", async () => {
+    await expect(recordWork(db, entry({ purpose: "suggest_next", tier: "small" }))).resolves.toBeUndefined();
+  });
+
+  it("records a discarded call (an early answer the route didn't use), and still refuses an unknown outcome", async () => {
+    await recordWork(db, entry({ outcome: "discarded" }));
+    expect(await refused(recordWork(db, entry({ outcome: "thrown_away" as never })))).toBe("23514");
   });
 
   it("refuses an entry without a firm or member", async () => {

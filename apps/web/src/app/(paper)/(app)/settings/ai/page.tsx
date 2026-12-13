@@ -17,6 +17,7 @@ const PURPOSES: Record<string, string> = {
   chat_general: "Chat",
   summarize: "Summary",
   propose_facts: "Suggesting matter facts",
+  suggest_next: "Suggesting next prompts",
   support_audit: "Checking support",
   support_tiebreak: "Second look at support",
   treatment_classify: "Checking later treatment",
@@ -33,6 +34,7 @@ const OUTCOMES: Record<string, { label: string; tone: BadgeTone }> = {
   provider: { label: "AI unavailable", tone: "danger" },
   spend_cap: { label: "Spend cap reached", tone: "warn" },
   stopped: { label: "Stopped", tone: "neutral" },
+  discarded: { label: "Discarded", tone: "neutral" },
   error: { label: "Failed", tone: "danger" },
 };
 const outcome = (o: string) => OUTCOMES[o] ?? { label: "Other", tone: "neutral" as BadgeTone };
@@ -119,7 +121,7 @@ async function WorkLog() {
                     <Badge tone={outcome(r.outcome).tone}>{outcome(r.outcome).label}</Badge>
                   </TD>
                   <TD numeric className="text-ink-2">
-                    {(r.inputTokens + r.cacheReadTokens + r.outputTokens).toLocaleString("en-US")}
+                    {(r.inputTokens + r.cacheReadTokens + r.cacheWriteTokens + r.outputTokens).toLocaleString("en-US")}
                   </TD>
                   <TD numeric className="text-ink-2">
                     {r.durationMs < 1000 ? `${r.durationMs} ms` : `${(r.durationMs / 1000).toFixed(1)} s`}

@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import type { ContextRef } from "@/lib/sample-data";
 import { CreateClientButton } from "../crm/create-client-dialog";
-import { ShellContext, useShell } from "../shell/shell-context";
+import { ShellContext, useShell, type ContextRef } from "../shell/shell-context";
 import type { PickedClient } from "./client-combobox";
 
 /**

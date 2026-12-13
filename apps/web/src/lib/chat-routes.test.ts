@@ -1,9 +1,12 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { PROVIDER_MODELS } from "@spector/brain";
-import { citationStatusWord, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
+import { chatFileStoreFromEnv, PROVIDER_MODELS, type MemoryFileStore } from "@spector/brain";
+import { citationStatusWord, DOCUMENT_GONE_COPY, DOCUMENT_QUOTES_UNCHECKED_COPY, OUT_OF_SCOPE_COPY, type ChatEvent } from "@spector/core";
 import {
+  addFact,
+  chatDocument,
   createConversation,
   getConversation,
   listAnswerFeedback,
@@ -21,8 +24,9 @@ import { fixtureCheckDeps } from "../../../../packages/brain/test/conversation-s
 
 vi.mock("next/server", () => ({ connection: async () => undefined, after: (task: () => unknown) => void task() }));
 
-// `createConversation` can be made to throw, as it does when the database fails.
+// `createConversation` and `saveChatDocument` can be made to throw, as they do when the database fails.
 let createFails = false;
+let saveFails = false;
 vi.mock("@spector/db", async (importActual) => {
   const actual = await importActual<typeof import("@spector/db")>();
   return {
@@ -30,6 +34,10 @@ vi.mock("@spector/db", async (importActual) => {
     createConversation: async (...args: Parameters<typeof actual.createConversation>) => {
       if (createFails) throw new Error("insert failed: Ridgeway matter");
       return actual.createConversation(...args);
+    },
+    saveChatDocument: async (...args: Parameters<typeof actual.saveChatDocument>) => {
+      if (saveFails) throw new Error("insert failed: conversation_documents");
+      return actual.saveChatDocument(...args);
     },
   };
 });
@@ -60,10 +68,12 @@ vi.mock("@/lib/checks-deps", async (importActual) => {
 });
 
 const { POST: CREATE, GET: LIST } = await import("@/app/api/chats/route");
-const { POST: SEND } = await import("@/app/api/chats/[id]/messages/route");
+const { POST: SEND, maxDuration: SEND_MAX_DURATION } = await import("@/app/api/chats/[id]/messages/route");
 const { POST: FEEDBACK } = await import("@/app/api/chats/[id]/feedback/route");
 const { STREAM_ERROR_COPY, readChatStream } = await import("./chat-stream-client");
 const { turnsFromMessages } = await import("./chat-turns");
+const { DELETE: CLEAR_DOCUMENT } = await import("@/app/api/chats/[id]/document/route");
+const { deleteChat, turnDocuments } = await import("./chat-server");
 
 const BRIEF = (await import("node:fs")).readFileSync(
   resolve(process.cwd(), "..", "..", "packages", "evals", "fixtures", "conversation", "sample-brief.txt"),
@@ -83,6 +93,9 @@ beforeAll(async () => {
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
   priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
+  // A matter with one fact: a case-law question in a chat with nothing to read gets the general answer
+  // (2026-12-09); the tests of the composed, sourced answer ask theirs in this matter (`matterChat`).
+  expect(await addFact(db, dana, SEED.matters.contractDispute, { kind: "party", label: "Client", value: "Bellhaven Ltd." })).toBe("ok");
 }, 120_000);
 
 afterAll(async () => {
@@ -121,6 +134,13 @@ async function newChat(): Promise<string> {
   return ((await res.json()) as { id: string }).id;
 }
 
+/** A chat on a matter with a fact: a case-law question in it keeps the composed, sourced answer. */
+async function matterChat(): Promise<string> {
+  const res = await create({ matterId: SEED.matters.contractDispute });
+  expect(res.status).toBe(200);
+  return ((await res.json()) as { id: string }).id;
+}
+
 async function events(res: Response): Promise<{ events: ChatEvent[]; raw: string }> {
   const raw = await res.clone().text();
   const out: ChatEvent[] = [];
@@ -130,6 +150,12 @@ async function events(res: Response): Promise<{ events: ChatEvent[]; raw: string
 
 const of = <K extends ChatEvent["type"]>(events: ChatEvent[], type: K) =>
   events.filter((e): e is Extract<ChatEvent, { type: K }> => e.type === type);
+
+describe("a turn's time limit", () => {
+  it("is set on the route, long enough for a Thorough turn that waits out the treatment cap (600 s by default)", () => {
+    expect(SEND_MAX_DURATION).toBe(300);
+  });
+});
 
 describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () => {
   it("streams routed, answer, a source per case and quote, then final, and stores the settled answer", async () => {
@@ -141,11 +167,11 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     const types = got.map((e) => e.type);
     expect(types[0]).toBe("routed");
     expect(types[1]).toBe("answer");
-    expect(types.at(-1)).toBe("final");
+    expect(types.filter((t) => t !== "suggestions").at(-1)).toBe("final");
     // One source per case or document quote, in answer order, before any mention.
     expect(of(got, "source").map((s) => `${s.item}:${s.index}`)).toEqual(["why:0", "why:1", "why:2"]);
     const lastSource = types.lastIndexOf("source");
-    expect(types.slice(lastSource + 1).every((t) => t === "mention" || t === "text_unchecked" || t === "final")).toBe(true);
+    expect(types.slice(lastSource + 1).every((t) => t === "mention" || t === "text_unchecked" || t === "final" || t === "suggestions")).toBe(true);
 
     const [q1, q2, fabricated] = of(got, "source");
     expect(q1!.quote).toBe("exact");
@@ -166,7 +192,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   }, 60_000);
 
   it("shows a fabricated case as Not found, never Verified", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const { events: got } = await events(await send(id, { text: TRUST, mode: "quick" }));
     const words = of(got, "source").map((s) => citationStatusWord(s.citation!));
     expect(words).toEqual(["Verified", "Not found"]);
@@ -175,7 +201,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   it("checks every citation, however many status reads a chat makes, and every later turn the same", async () => {
     // A chat is not a workflow run, so nothing may read a run status for it: more than three citations in one
     // chat (each read before every citation and model call) once made the rest come back Unchecked for good.
-    const id = await newChat();
+    const id = await matterChat();
     const words = async (text: string) =>
       [...of((await events(await send(id, { text, mode: "quick" }))).events, "source")].map((s) => citationStatusWord(s.citation!));
     expect(await words(TRUST)).toEqual(["Verified", "Not found"]);
@@ -200,7 +226,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   it("answers a question with no recording (out of scope on fixtures) with the engine's refusal copy", async () => {
     const id = await newChat();
     const { events: got } = await events(await send(id, { text: "Write me a poem about autumn", mode: "quick" }));
-    expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final"]);
+    expect(got.map((e) => e.type)).toEqual(["routed", "answer", "final", "suggestions"]);
     expect(of(got, "answer")[0]!.answer).toMatchObject({ bottomLine: OUT_OF_SCOPE_COPY });
   });
 
@@ -210,17 +236,23 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
     expect(got[0]).toEqual({ type: "routed", intent: "general" });
     const deltas = of(got, "text_delta");
     expect(deltas.map((d) => d.text).join("")).toBe("Canberra is the capital of Australia.");
-    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final"]);
+    expect(got.map((e) => e.type).filter((t) => t !== "text_delta")).toEqual(["routed", "answer", "final", "suggestions"]);
+    // The recorded next prompts, held by the guards (filler and "good law" dropped), stored with the answer.
+    const suggestions = ["Why was Canberra chosen over Sydney?", "Which is the largest city in Australia?"];
+    expect(of(got, "suggestions")[0]!.suggestions).toEqual(suggestions);
     const stored = await getConversation(db, dana, id);
     expect(stored!.messages[1]!.content).toMatchObject({
       kind: "answer",
       final: true,
       answer: { kind: "general", text: "Canberra is the capital of Australia.", general: true },
+      suggestions,
     });
     const turns = turnsFromMessages(stored!.messages);
     expect(turns[0]!.reply).toMatchObject({ kind: "answer", final: true, answer: { kind: "general", general: true } });
+    expect(turns[0]!.suggestions).toEqual(suggestions);
     const work = await listWork(db, dana, { limit: 20 });
     expect(work.some((w) => w.purpose === "chat_general" && w.conversationId === id && w.outcome === "ok")).toBe(true);
+    expect(work.some((w) => w.purpose === "suggest_next" && w.conversationId === id)).toBe(true);
   }, 60_000);
 
   it("records feedback on an answer for its member only, and refuses anything else alike", async () => {
@@ -246,7 +278,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   }, 60_000);
 
   it("stores a clarifying question as the reply", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const { events: got } = await events(await send(id, { text: "How long do I have to sue for fraud?", mode: "quick" }));
     expect(got.map((e) => e.type)).toEqual(["routed", "clarify", "final"]);
     const stored = await getConversation(db, dana, id);
@@ -255,7 +287,7 @@ describe("POST /api/chats/<id>/messages (recorded replies, Dana signed in)", () 
   });
 
   it("stops when the reader leaves: nothing more is sent and the answer stays unsettled", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     const leave = new AbortController();
     const res = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
     const reader = res.body!.getReader();
@@ -389,7 +421,7 @@ describe("fix round 1", () => {
   });
 
   it("a retry after a failed attempt keeps the question once; a reload shows it once, with its answer", async () => {
-    const id = await newChat();
+    const id = await matterChat();
     // The first attempt: the question is stored, then the reader leaves before the answer.
     const leave = new AbortController();
     const first = await send(id, { text: TRUST, mode: "quick" }, leave.signal);
@@ -412,5 +444,166 @@ describe("fix round 1", () => {
     await events(await send(id, { text: "Write me a poem about autumn", mode: "quick", retry: true }));
     const stored = await getConversation(db, dana, id);
     expect(stored!.messages.filter((m) => m.role === "user")).toHaveLength(2);
+  }, 60_000);
+});
+
+describe("a chat's stored document (Files API, brain phase 2)", () => {
+  const store = () => chatFileStoreFromEnv({ SPECTOR_FIXTURE_MODE: "true" }) as MemoryFileStore;
+  const withBrief = (text = BRIEF, name = "sample-brief.txt") => ({ text: LIMITATIONS, mode: "quick", document: { name, text } });
+  const clear = (id: string) => CLEAR_DOCUMENT(new Request(`http://localhost/api/chats/${id}/document`, { method: "DELETE" }), { params: Promise.resolve({ id }) } as never);
+  const turnOf = (over: Record<string, unknown> = {}) => ({ text: LIMITATIONS, mode: "quick" as const, slash: null, document: null, keepDocument: false, retry: false, ...over });
+  /** No stored reference may reach a response, a stored message or an event: checked with the provider's real shape. */
+  const noRef = (ref: string, ...outputs: unknown[]) => {
+    expect(ref).toMatch(/^file_[0-9a-f]{24}$/);
+    for (const o of outputs) expect(typeof o === "string" ? o : JSON.stringify(o)).not.toContain(ref);
+  };
+
+  afterEach(() => {
+    saveFails = false;
+  });
+
+  it("is stored once and sent by its file while its chip stays; no file reference reaches the browser", async () => {
+    const files = store();
+    const id = await newChat();
+    const before = files.size;
+    const first = await events(await send(id, withBrief()));
+    expect(first.events.filter((e) => e.type !== "suggestions").at(-1)!.type).toBe("final");
+    const kept = (await chatDocument(db, dana, id))!;
+    expect(kept).toMatchObject({ name: "sample-brief.txt", chars: BRIEF.length });
+    expect(files.size).toBe(before + 1);
+    expect(files.get(kept.fileRef)).toContain("time-barred");
+    const again = await events(await send(id, withBrief()));
+    expect(files.size).toBe(before + 1);
+    noRef(kept.fileRef, first.raw, again.raw, await getConversation(db, dana, id));
+  }, 60_000);
+
+  it("after a reload, a kept chip attaches it by its file: no quote from it is shown, and the answer says why", async () => {
+    const id = await newChat();
+    await events(await send(id, withBrief()));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    const reload = await events(await send(id, { text: LIMITATIONS, mode: "quick", keepDocument: true }));
+    expect(of(reload.events, "routed")[0]!.intent).toBe("document_question");
+    expect(of(reload.events, "clarify")).toEqual([]);
+    const answer = of(reload.events, "answer")[0]!.answer as { why: { source: { kind: string } }[]; missing: { flag: string }[] };
+    expect(answer.why.every((w) => w.source.kind !== "document")).toBe(true);
+    expect(answer.missing[0]!.flag).toBe(DOCUMENT_QUOTES_UNCHECKED_COPY);
+    expect(of(reload.events, "source").every((e) => e.quote === null)).toBe(true);
+    noRef(fileRef, reload.raw, await getConversation(db, dana, id));
+  }, 60_000);
+
+  it("removing its chip clears it on the server with its file; later turns, a general request too, get no document", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nRemoved.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    member = sam;
+    expect((await clear(id)).status).toBe(204);
+    expect(files.get(fileRef)).toBeDefined();
+    member = dana;
+    expect((await clear(id)).status).toBe(204);
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    expect(files.get(fileRef)).toBeUndefined();
+    // Even a client that still says "kept" gets nothing: the document is gone, so it is asked for again.
+    const stale = await events(await send(id, { text: "Draft a polite email to the client.", mode: "quick", keepDocument: true }));
+    expect(of(stale.events, "clarify")).toEqual([{ type: "clarify", question: DOCUMENT_GONE_COPY }]);
+    const general = await events(await send(id, { text: "Draft a polite email to the client.", mode: "quick" }));
+    expect(of(general.events, "routed")[0]!.intent).not.toBe("document_question");
+  }, 60_000);
+
+  it("a turn sent with no document and no kept chip clears it too (a retry clears nothing)", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nCleared by a turn.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    await turnDocuments(db, dana, id, turnOf({ retry: true }), files);
+    expect(await chatDocument(db, dana, id)).toMatchObject({ fileRef });
+    expect(await turnDocuments(db, dana, id, turnOf(), files)).toEqual({ documents: [], documentGone: false });
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    expect(files.get(fileRef)).toBeUndefined();
+  }, 60_000);
+
+  it("a new document replaces the chat's old one, whose file is removed", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nFirst.`)));
+    const first = (await chatDocument(db, dana, id))!.fileRef;
+    await events(await send(id, withBrief(`${BRIEF}\nSecond.`, "second.txt")));
+    const second = (await chatDocument(db, dana, id))!;
+    expect(second).toMatchObject({ name: "second.txt" });
+    expect(files.get(first)).toBeUndefined();
+    expect(files.get(second.fileRef)).toContain("Second.");
+  }, 60_000);
+
+  it("a stored file found gone is dropped: sent again, the text is stored anew; kept, it is asked for again; the chat goes on", async () => {
+    const files = store();
+    const id = await matterChat();
+    const text = `${BRIEF}\nGone once.`;
+    await events(await send(id, withBrief(text)));
+    const lost = (await chatDocument(db, dana, id))!.fileRef;
+    await files.remove(lost);
+    const resent = await events(await send(id, withBrief(text)));
+    expect(of(resent.events, "error")).toEqual([]);
+    const fresh = (await chatDocument(db, dana, id))!.fileRef;
+    expect(fresh).not.toBe(lost);
+    expect(files.get(fresh)).toContain("Gone once.");
+
+    await files.remove(fresh);
+    const kept = await events(await send(id, { text: LIMITATIONS, mode: "quick", keepDocument: true }));
+    expect(of(kept.events, "clarify")).toEqual([{ type: "clarify", question: DOCUMENT_GONE_COPY }]);
+    expect(of(kept.events, "error")).toEqual([]);
+    expect(await chatDocument(db, dana, id)).toBeNull();
+    const next = await events(await send(id, { text: TRUST, mode: "quick" }));
+    expect(of(next.events, "answer")).toHaveLength(1);
+  }, 60_000);
+
+  it("a store that fails sends the document inline, and nothing is saved", async () => {
+    const id = await newChat();
+    const failing = { put: vi.fn(async () => Promise.reject(new Error("down"))), remove: vi.fn(async () => undefined), exists: vi.fn(async () => true) };
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text: "Inline text." } }), failing);
+    expect(got).toEqual({ documents: [{ name: "a.txt", text: "Inline text." }], documentGone: false });
+    expect(await chatDocument(db, dana, id)).toBeNull();
+  }, 60_000);
+
+  it("an upload whose record can't be saved is removed, and the document goes inline", async () => {
+    const files = store();
+    const id = await newChat();
+    const before = files.size;
+    saveFails = true;
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text: "Orphan text." } }), files);
+    expect(got).toEqual({ documents: [{ name: "a.txt", text: "Orphan text." }], documentGone: false });
+    expect(files.size).toBe(before);
+  }, 60_000);
+
+  it("a turn that loses the race to store the same document keeps the other's file and removes its own", async () => {
+    const files = store();
+    const id = await newChat();
+    const text = "Raced text.";
+    const { saveChatDocument } = await import("@spector/db");
+    const racing = {
+      put: async (content: string) => {
+        const other = await files.put(content);
+        await saveChatDocument(db, dana, { conversationId: id, name: "a.txt", sha256: createHash("sha256").update(text).digest("hex"), chars: text.length, fileRef: other });
+        return files.put(content);
+      },
+      remove: (ref: string) => files.remove(ref),
+      exists: (ref: string) => files.exists(ref),
+    };
+    const before = files.size;
+    const got = await turnDocuments(db, dana, id, turnOf({ document: { name: "a.txt", text } }), racing);
+    const kept = (await chatDocument(db, dana, id))!.fileRef;
+    expect(got.documents).toEqual([{ name: "a.txt", text, fileRef: kept }]);
+    expect(files.size).toBe(before + 1);
+  }, 60_000);
+
+  it("deleting a chat removes its stored document's file; another member's delete removes nothing", async () => {
+    const files = store();
+    const id = await newChat();
+    await events(await send(id, withBrief(`${BRIEF}\nA copy.`)));
+    const { fileRef } = (await chatDocument(db, dana, id))!;
+    expect(await deleteChat(db, sam, id, files)).toBe("not_found");
+    expect(files.get(fileRef)).toBeDefined();
+    expect(await deleteChat(db, dana, id, files)).toBe("ok");
+    expect(files.get(fileRef)).toBeUndefined();
+    expect(await getConversation(db, dana, id)).toBeNull();
   }, 60_000);
 });

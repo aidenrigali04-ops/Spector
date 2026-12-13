@@ -4,6 +4,7 @@ export { applyMigrations, supabaseShimPath } from "./migrate";
 export { openLocalDb, spectorDbOver, type LocalDb } from "./local";
 export { databaseTarget, DatabaseUrlError, sameDatabase, type DatabaseTarget, type SslMode } from "./connection-url";
 export { hostedSql, openHostedDb, spectorDbOverSql, type HostedDbOptions } from "./hosted";
+export { findRecall, RECALL_TIE, saveRecalledFrom } from "./repo/recall";
 export { isSeedPerson, SEED, SEED_PEOPLE, seedLocalFirm, type SeedPerson } from "./seed";
 export { firmsOf, listFirmPeople, listSeedMembers, memberOf, recordSession, type FirmPerson, type MemberRow } from "./repo/members";
 export {
@@ -42,12 +43,21 @@ export { LAST_LEAD_COPY, type Actor } from "./repo/errors";
 export {
   addMessage,
   ConversationNotFound,
+  conversationShares,
   conversationTitle,
   createConversation,
   deleteConversation,
+  fileConversation,
   getConversation,
+  listChats,
   listConversations,
+  markConversation,
+  renameConversation,
+  setConversationShares,
+  type ChatListRow,
+  type ChatShares,
   settleAnswer,
+  saveSuggestions,
   TITLE_MAX,
   type AssistantMessageContent,
   type ConversationListRow,
@@ -58,6 +68,23 @@ export {
   type StoredGeneralAnswer,
   type UserMessageContent,
 } from "./repo/conversations";
+export {
+  chatDocument,
+  clearChatDocument,
+  deleteConversationWithFiles,
+  saveChatDocument,
+  type StoredChatDocument,
+} from "./repo/conversation-documents";
+export {
+  addClientNoteFromChat,
+  CLIENT_CONTEXT_CHARS_MAX,
+  CLIENT_CONTEXT_NOTES_MAX,
+  CLIENT_NOTE_BODY_MAX,
+  CLIENT_NOTE_TITLE_MAX,
+  clientContextFor,
+  clientContextIn,
+  type ClientNoteFromChat,
+} from "./repo/client-notes";
 export {
   assistantText,
   buildChatContext,
@@ -90,10 +117,15 @@ export {
   deleteFact,
   FACT_KINDS,
   FACT_LABEL_MAX,
+  FACT_SOURCE_KINDS,
+  FACT_SOURCE_REF_MAX,
+  FACT_SOURCE_TITLE_MAX,
   FACT_VALUE_MAX,
   listFacts,
   updateFact,
   type FactChange,
+  type FactSource,
+  type FactSourceKind,
   type FactInput,
   type FactKind,
   type FactRow,

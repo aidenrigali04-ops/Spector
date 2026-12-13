@@ -7,6 +7,12 @@ import { VerificationStrip } from "@/components/verification-strip";
 import { sampleRunEvents } from "@/lib/sample-run";
 import { Badge, reduceRun } from "@spector/core";
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { Suspense } from "react";
+import { isProductionDeployment } from "@/lib/checks-server";
+import { designGalleryOpen } from "@/lib/internal-pages";
+import { currentMember } from "@/lib/member";
 import { ComponentGallery } from "./demo";
 
 export const metadata: Metadata = { title: "Design system", robots: { index: false } };
@@ -104,8 +110,25 @@ const SHADOWS = [
   { name: "modal", use: "Dialogs, sheets, the palette", className: "shadow-modal" },
 ];
 
-/** The team's reference: every token, logo and component, in every state. Spector is light mode only. */
+/** The team's gallery: open outside production; in production, for a firm's owner or admin only (`designGalleryOpen`). */
 export default function DesignPage() {
+  if (!isProductionDeployment(process.env)) return <DesignGallery />;
+  return (
+    <Suspense fallback={null}>
+      <AdminsOnly />
+    </Suspense>
+  );
+}
+
+/** Who is signed in is known at request time only. */
+async function AdminsOnly() {
+  await connection();
+  if (!designGalleryOpen(process.env, await currentMember())) notFound();
+  return <DesignGallery />;
+}
+
+/** The team's reference: every token, logo and component, in every state. Spector is light mode only. */
+function DesignGallery() {
   const events = sampleRunEvents();
   const run = reduceRun(events);
   const cite = (id: string) => run.citations.find((c) => c.id === id)!;

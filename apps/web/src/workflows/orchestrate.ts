@@ -22,6 +22,8 @@ export interface RunContext {
   spectorModel: SpectorModelId;
   maxCitations: number;
   treatmentWaitCapSeconds: number;
+  /** SPECTOR_TREATMENT_MAX_CASES. Optional so a run started by an older deploy replays (then the default, 3). */
+  treatmentMaxCases?: number;
   /** The date treatment results are stated "as of" (YYYY-MM-DD), fixed when the run starts. */
   today: string;
 }
@@ -36,6 +38,8 @@ export interface CiteCheckInput {
   maxCitations: number;
   /** SPECTOR_TREATMENT_WAIT_CAP_SECONDS, read when the run starts. */
   treatmentWaitCapSeconds: number;
+  /** SPECTOR_TREATMENT_MAX_CASES, read when the run starts. */
+  treatmentMaxCases?: number;
   /** YYYY-MM-DD: treatment is stated as of this day. */
   today: string;
 }
@@ -47,8 +51,7 @@ export type CiteCheckOutcome = { status: "completed" | "failed" };
  * its public message only. A failed attempt's events are never kept.
  */
 export type StepResult<T> =
-  | { ok: true; nextSeq: number; events: RunEvent[]; value: T }
-  | { ok: false; error: string };
+  { ok: true; nextSeq: number; events: RunEvent[]; value: T } | { ok: false; error: string };
 
 export interface BatchResult {
   pendingTreatment: PendingTreatment[];
@@ -57,10 +60,24 @@ export interface BatchResult {
 }
 
 export interface CiteCheckSteps {
-  start(ctx: RunContext, seq: number, documentName: string): Promise<StepResult<{ startedAt: number }>>;
+  start(
+    ctx: RunContext,
+    seq: number,
+    documentName: string,
+  ): Promise<StepResult<{ startedAt: number }>>;
   find(ctx: RunContext, seq: number, text: string): Promise<StepResult<FoundCitation[]>>;
-  lookUp(ctx: RunContext, seq: number, text: string, citations: FoundCitation[]): Promise<StepResult<CitationWork[][]>>;
-  checkBatch(ctx: RunContext, seq: number, work: CitationWork[], carried: CarriedTreatment): Promise<StepResult<BatchResult>>;
+  lookUp(
+    ctx: RunContext,
+    seq: number,
+    text: string,
+    citations: FoundCitation[],
+  ): Promise<StepResult<CitationWork[][]>>;
+  checkBatch(
+    ctx: RunContext,
+    seq: number,
+    work: CitationWork[],
+    carried: CarriedTreatment,
+  ): Promise<StepResult<BatchResult>>;
   treatment(
     ctx: RunContext,
     seq: number,
@@ -98,6 +115,9 @@ export async function runCiteCheckSteps(
     spectorModel: input.spectorModel,
     maxCitations: input.maxCitations,
     treatmentWaitCapSeconds: input.treatmentWaitCapSeconds,
+    ...(input.treatmentMaxCases !== undefined
+      ? { treatmentMaxCases: input.treatmentMaxCases }
+      : {}),
     today: input.today,
   };
   let seq = 0;
@@ -156,7 +176,13 @@ export async function runCiteCheckSteps(
       }
       const due = new Set(plan.due);
       const retried = await take(
-        await treatment(ctx, seq, pending.filter((p) => due.has(p.id)), plan.finalAttempt, carried),
+        await treatment(
+          ctx,
+          seq,
+          pending.filter((p) => due.has(p.id)),
+          plan.finalAttempt,
+          carried,
+        ),
       );
       carried = mergeCarried(carried, retried.settled);
       pending = [...pending.filter((p) => !due.has(p.id)), ...retried.pendingTreatment].sort(

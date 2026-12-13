@@ -42,6 +42,7 @@ import { rememberList } from "./list-memory";
 import { StageEditor } from "./stage-editor";
 import { IndexFooter } from "./pagination";
 import { EditableCell, propertyDef, type PropertyChoices } from "./properties";
+import { useCustomCells, useCustomTable, useFilterProperties } from "./custom-index";
 import { AdvancedFilters, MoreFilters } from "./filter-builder";
 import { FilterMenu, pill, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
@@ -76,6 +77,8 @@ const MATTER_INDEX: ViewIndex<MatterQuery> = {
 };
 
 const CLEARED = { q: "", lead: [], practice: [], status: [], more: [], adv: [] } satisfies Partial<MatterQuery>;
+
+const matterName = (r: MatterRow) => r.name;
 
 const isFiltered = (q: MatterQuery) => Boolean(q.q || q.lead.length || q.practice.length || q.status.length || q.more.length || q.adv.length);
 
@@ -129,6 +132,7 @@ export function MatterToolbar({
   const { query, navigate } = useIndexState<MatterQuery>();
   const selection = useIndexSelection();
   const choices = { members: leads, practices, segments };
+  const properties = useFilterProperties(MATTER_PROPERTIES);
   const keep = useSaveAsSegment("matter", matterSegmentParams(query), { conditions: [...query.more, ...query.adv.flat()], segments, search: query.q });
   const update = (patch: Partial<MatterQuery>) => {
     const next: MatterQuery = { ...query, ...patch, page: 1 };
@@ -169,8 +173,8 @@ export function MatterToolbar({
           emptyText="No practice areas yet"
         />
         <FilterMenu label="Status" options={STATUS_OPTIONS} selected={query.status} onChange={(status) => update({ status: status as MatterStatus[] })} />
-        <MoreFilters properties={MATTER_PROPERTIES} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={MATTER_PROPERTIES} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
         {isFiltered(query) ? (
           <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
             Clear filters
@@ -302,7 +306,7 @@ function ClientCell({ row }: { row: MatterRow }) {
       tabIndex={active ? 0 : -1}
       className="flex min-w-0 items-center gap-2 rounded-sm text-ink-2 outline-offset-[-2px] hover:text-cta-ink hover:underline hover:decoration-cta-line hover:underline-offset-2"
     >
-      {row.clientKind === "person" ? <Avatar name={row.clientName} size="xs" className="size-5! text-[8px]!" /> : <Monogram name={row.clientName} />}
+      {row.clientKind === "person" ? <Avatar name={row.clientName} size="xs" className="size-5! text-2xs! tracking-tight" /> : <Monogram name={row.clientName} />}
       <span className="truncate" title={row.clientName}>
         {row.clientName}
       </span>
@@ -393,7 +397,9 @@ export function MattersTable({
     navigate(next, matterQueryToParams(next), history);
   };
 
-  const { columns, widthOf, resize, editor } = useTableColumns<MatterRow>({ table: MATTER_TABLE, cols: query.cols, cells, onChange: (cols) => go({ cols }) });
+  const table = useCustomTable(MATTER_TABLE);
+  const custom = useCustomCells<MatterRow>("matter", matterName, timeZone);
+  const { columns, widthOf, resize, editor } = useTableColumns<MatterRow>({ table, cols: query.cols, cells: { ...cells, ...custom }, onChange: (cols) => go({ cols }) });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -498,7 +504,7 @@ export function MattersIndexFallback() {
 
 /** The rows' shape while they load: the columns the address asks for, at their widths. */
 export function MatterResultsSkeleton({ cols = null }: { cols?: ColumnSpec[] | null }) {
-  const [number, name, ...rest] = shownColumns(MATTER_TABLE, cols);
+  const [number, name, ...rest] = shownColumns(useCustomTable(MATTER_TABLE), cols);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <IndexTableSkeleton

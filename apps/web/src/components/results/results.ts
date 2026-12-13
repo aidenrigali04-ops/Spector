@@ -234,10 +234,13 @@ function formatDay(iso: string): string | null {
 export function treatmentProvenance(c: CitationView): { date: string; source: string } | null {
   const t = c.checks.treatment;
   if (!t || (t.outcome !== "pass" && t.outcome !== "warn" && t.outcome !== "fail")) return null;
-  const asOf = /as of (\d{4}-\d{2}-\d{2})/.exec(t.reason)?.[1];
+  // The structured status, when the run carries one; older runs are read from the reason's wording.
+  const asOf = t.treatment?.asOf ?? /as of (\d{4}-\d{2}-\d{2})/.exec(t.reason)?.[1];
   const date = asOf ? formatDay(asOf) : null;
   if (!date) return null;
-  const loc = /list of overruled decisions|Library of Congress/i.test(t.reason);
+  const loc = t.treatment
+    ? t.treatment.sources.includes("loc_table")
+    : /list of overruled decisions|Library of Congress/i.test(t.reason);
   return {
     date,
     source: loc

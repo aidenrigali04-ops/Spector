@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkingMark } from "@/components/brand/logos";
 import { Button, FOCUS_RING } from "@/components/ui";
 import { usePreview } from "@/components/shell/preview-state";
 import { cn } from "@/lib/cn";
@@ -33,6 +34,19 @@ import {
 
 /** The most "What you might be missing" rows shown before "More (n)". */
 export const MISSING_SHOWN = 3;
+
+/** While an answer is on its way and none of its checks has started yet. */
+export const ANSWERING_COPY = "Spector is answering…";
+
+/** The answer's working line: the turning mark, then the words that say what is happening (its accessible name). */
+function WorkingLine({ children }: { children: ReactNode }) {
+  return (
+    <p data-testid="answer-working" className="flex items-center gap-1.5">
+      <WorkingMark size={14} />
+      {children}
+    </p>
+  );
+}
 
 const QUOTE_LINE: Record<QuoteResult, string> = {
   exact: "Quote matches",
@@ -123,6 +137,8 @@ export function ChatAnswerCard({
   const results = items.filter((x) => sources[sourceKey(x.item, x.index)]).length;
   const caseChecked =
     mentions.length > 0 || Object.values(sources).some((s) => s.citation !== null);
+  // Streaming or being checked: the mark turns until `final` (an error sets it too) or the answer is cut off.
+  const working = !final && !interrupted;
   const mark = (field: AnswerField, index: number | null, text: string) =>
     marked(
       text,
@@ -132,7 +148,7 @@ export function ChatAnswerCard({
 
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
-      <p data-testid="bottom-line" className="text-lg font-medium tracking-headline">
+      <p data-testid="bottom-line" className="text-lg font-semibold tracking-headline">
         {mark("bottomLine", null, answer.bottomLine)}
       </p>
 
@@ -141,7 +157,7 @@ export function ChatAnswerCard({
           <ul data-testid="why" className="flex flex-col gap-4">
             {why.map((w, i) => (
               <li key={i} className="flex flex-col gap-2">
-                <p className="text-base">{mark("why", i, w.point)}</p>
+                <p className="text-md">{mark("why", i, w.point)}</p>
                 <SourceLine
                   source={w.source}
                   state={sources[sourceKey("why", i)]}
@@ -158,7 +174,7 @@ export function ChatAnswerCard({
         <Missing
           flags={answer.missing.map((m, i) => (
             <li key={i} className="flex flex-col gap-2">
-              <p className="text-base">{mark("missing", i, m.flag)}</p>
+              <p className="text-md">{mark("missing", i, m.flag)}</p>
               {m.source.kind !== "none" ? (
                 <SourceLine
                   source={m.source}
@@ -174,7 +190,7 @@ export function ChatAnswerCard({
 
       {answer.nextStep ? (
         <Section title="Next step">
-          <p className="text-base">{mark("nextStep", null, answer.nextStep)}</p>
+          <p className="text-md">{mark("nextStep", null, answer.nextStep)}</p>
         </Section>
       ) : null}
 
@@ -188,10 +204,12 @@ export function ChatAnswerCard({
         </div>
       ) : null}
 
-      {items.length > 0 || textUnchecked || caseChecked ? (
+      {working || items.length > 0 || textUnchecked || caseChecked ? (
         <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
-          {!final && items.length > 0 ? (
-            <p>Checking {plural(items.length, "source", "sources")}</p>
+          {working ? (
+            <WorkingLine>
+              {items.length > 0 ? `Checking ${plural(items.length, "source", "sources")}` : ANSWERING_COPY}
+            </WorkingLine>
           ) : null}
           {final && results > 0 ? <p>{plural(results, "source", "sources")} checked</p> : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
@@ -220,18 +238,21 @@ function GeneralAnswerText({
   interrupted: boolean;
 }) {
   const citations = answer.citations.length;
+  const working = !final && !interrupted;
   return (
     <div aria-label="Answer" role="region" data-testid="answer" className="flex flex-col">
       {/* Every general answer carries the label, whatever its flag says. */}
       <p data-testid="general-label" className="text-xs font-medium text-muted">
         {GENERAL_ANSWER_LABEL}
       </p>
-      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-base">
+      <div data-testid="general-text" className="whitespace-pre-wrap pt-2 text-md">
         {marked(
           answer.text,
           mentions.filter((m) => m.field === "text"),
           final,
         )}
+        {/* While the text is still being written: a caret at its end (still under reduced motion). */}
+        {working && answer.text ? <span aria-hidden data-testid="stream-caret" className="stream-caret" /> : null}
       </div>
       {interrupted ? (
         // Stopped before it finished (while written, or while checked): none of it counts as checked.
@@ -243,10 +264,12 @@ function GeneralAnswerText({
           <span>{GENERAL_STOPPED_COPY}</span>
         </div>
       ) : null}
-      {!interrupted && (citations > 0 || textUnchecked) ? (
+      {!interrupted && (working || citations > 0 || textUnchecked) ? (
         <div data-testid="answer-foot" className="flex flex-col gap-1 pt-6 text-xs text-muted">
-          {!final && citations > 0 ? (
-            <p>Checking {plural(citations, "citation", "citations")}</p>
+          {working ? (
+            <WorkingLine>
+              {citations > 0 ? `Checking ${plural(citations, "citation", "citations")}` : ANSWERING_COPY}
+            </WorkingLine>
           ) : null}
           {textUnchecked ? <p>{TEXT_NOT_CHECKED_COPY}</p> : null}
           {final && mentions.length > 0 ? <p className="max-w-prose">{NOT_A_CITATOR}</p> : null}
@@ -259,7 +282,7 @@ function GeneralAnswerText({
 function Section({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-2 pt-6">
+    <section aria-labelledby={id} className="flex flex-col gap-3 pt-7">
       <h3 id={id} className="text-xs font-medium text-muted">
         {title}
       </h3>

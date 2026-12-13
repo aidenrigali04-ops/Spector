@@ -1,6 +1,6 @@
 import type { Mode, SpectorModelId } from "@spector/core";
 import { escapeText } from "./citecheck/prompts/escape";
-import { CONSTITUTION } from "./constitution";
+import { constitutionFor, type EvidenceRules } from "./constitution";
 import { identityLayer } from "./identity";
 
 /** One block of the system prompt. `cache` marks a stable prefix boundary for prompt caching. */
@@ -53,16 +53,19 @@ function jurisdictionLayer(value: string | null): string {
 /**
  * Builds the layered system prompt (PLAN.md §3.6), most stable first so the cached prefix is as
  * long as possible: Constitution → role playbook → identity → mode → jurisdiction.
- * Volatile content (the ledger, the question) goes in the user turn, never here.
+ * Volatile content (the ledger, the question, today's date) goes in the user turn, never here.
+ * `evidence` picks the Constitution's variant: "ledger" for a role given an evidence ledger (the cite check's
+ * reviewers), "chat" for the conversation's roles, which have none.
  */
 export function buildSystemLayers(params: {
   rolePlaybook: string;
+  evidence: EvidenceRules;
   spectorModel: SpectorModelId;
   mode: Mode;
   jurisdiction: string | null;
 }): SystemLayer[] {
   return [
-    { name: "constitution", text: CONSTITUTION, cache: false },
+    { name: "constitution", text: constitutionFor(params.evidence), cache: false },
     { name: "role", text: params.rolePlaybook, cache: true },
     { name: "identity", text: identityLayer(params.spectorModel), cache: false },
     { name: "mode", text: MODE_LAYERS[params.mode], cache: false },

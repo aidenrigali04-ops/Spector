@@ -9,13 +9,15 @@ import {
   type ChatAnswer,
   type CitationView,
 } from "@spector/core";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { PreviewContext, usePreviewState } from "@/components/shell/preview-state";
 import { TooltipProvider } from "@/components/ui";
 import { sourceKey, type Mention, type SourceState } from "@/lib/chat-turns";
-import { ChatAnswerCard } from "./chat-answer-card";
+import { ANSWERING_COPY, ChatAnswerCard } from "./chat-answer-card";
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -355,5 +357,74 @@ describe("ChatAnswerCard: a general answer (chat phase 1)", () => {
     expect(document.querySelector('[data-testid="general-label"]')!.textContent).toBe(
       GENERAL_ANSWER_LABEL,
     );
+  });
+});
+
+describe("the working mark", () => {
+  const turning = () => document.querySelectorAll('[data-working-mark="moving"].spector-working');
+  const general = {
+    kind: "general" as const,
+    text: "Streaming so far",
+    general: true,
+    citations: [],
+    quotes: [],
+  };
+
+  it("turns while the answer streams, beside the words that say so", () => {
+    render({ answer: general, final: false });
+    expect(turning()).toHaveLength(1);
+    const line = document.querySelector('[data-testid="answer-working"]')!;
+    expect(line.textContent).toBe(ANSWERING_COPY);
+    // Decorative: the words are the accessible name.
+    expect(line.querySelector("[data-working-mark]")!.getAttribute("aria-hidden")).toBe("true");
+    expect(line.querySelector("img")!.getAttribute("alt")).toBe("");
+  });
+
+  it("turns while the sources are checked, and names the check", () => {
+    render({ final: false });
+    expect(turning()).toHaveLength(1);
+    expect(document.querySelector('[data-testid="answer-working"]')!.textContent).toBe(
+      "Checking 3 sources",
+    );
+  });
+
+  it("stops the moment the answer is final", () => {
+    render({ answer: general, final: false });
+    expect(turning()).toHaveLength(1);
+    render({ answer: general, final: true });
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
+    expect(document.querySelector('[data-testid="answer-working"]')).toBeNull();
+  });
+
+  it("stops when the answer fails or is cut off", () => {
+    render({ answer: general, final: false });
+    expect(turning()).toHaveLength(1);
+    // An error mid-stream marks the answer final and interrupted (chat-turns).
+    render({ answer: general, final: true, interrupted: true, textUnchecked: true });
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
+    render({ final: false, interrupted: true });
+    expect(document.querySelector("[data-working-mark]")).toBeNull();
+  });
+});
+
+describe("the working mark's motion (globals.css)", () => {
+  const css = readFileSync(resolve(process.cwd(), "src/app/(paper)/globals.css"), "utf8");
+
+  it("turns with a transform: one calm, linear turn every 1.2 to 1.6 seconds", () => {
+    const rule = css.match(/\.spector-working\s*\{([^}]*)\}/)![1];
+    const [, seconds] = rule.match(/animation:\s*spector-turn\s+([\d.]+)s\s+linear\s+infinite/)!;
+    expect(Number(seconds)).toBeGreaterThanOrEqual(1.2);
+    expect(Number(seconds)).toBeLessThanOrEqual(1.6);
+    expect(css).toMatch(/@keyframes spector-turn\s*\{\s*to\s*\{\s*transform:\s*rotate\(360deg\)/);
+  });
+
+  it("with reduced motion, doesn't turn: it breathes (opacity only)", () => {
+    const reduced = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
+    const rule = reduced.match(/\.spector-working\s*\{([^}]*)\}/)![1];
+    expect(rule).toMatch(/animation-name:\s*breathe\s*!important/);
+    expect(rule).not.toMatch(/spector-turn|rotate/);
+    const breathe = css.match(/@keyframes breathe\s*\{([\s\S]*?)\n\}/)![1];
+    expect(breathe).toMatch(/opacity/);
+    expect(breathe).not.toMatch(/transform/);
   });
 });

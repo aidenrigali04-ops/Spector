@@ -4,6 +4,7 @@ import { renderToString } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CheckRecord } from "@/lib/check-record";
+import { forgetPersistentStateForTests } from "@/lib/use-persistent-state";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro, partOfDay } from "./first-run";
@@ -77,6 +78,7 @@ beforeEach(() => {
   pathname = "/";
   localStorage.clear();
   sessionStorage.clear();
+  forgetPersistentStateForTests();
 });
 
 let root: Root | undefined;
@@ -393,6 +395,15 @@ describe("announcements", () => {
 describe("a check's address", () => {
   const V1 = "visitor:11111111-1111-4111-8111-111111111111";
   const V2 = "visitor:22222222-2222-4222-8222-222222222222";
+  // The check page and the store pull in the server side (workflow, checks, the store) on first import. That
+  // cold load is setup, not the test: done once here, it no longer counts against the first test's 5 s on a
+  // busy machine (it took over 5 s in a full parallel run, about 1 s alone; the tests themselves take ~10 ms).
+  let checkStoreFromEnv: typeof import("@/lib/check-store").checkStoreFromEnv;
+  let CheckScreen: typeof import("./check-screen").CheckScreen;
+  beforeAll(async () => {
+    ({ checkStoreFromEnv } = await import("@/lib/check-store"));
+    ({ CheckScreen } = await import("./check-screen"));
+  }, 60_000);
   async function storeWith() {
     const { mkdtempSync } = await import("node:fs");
     const { tmpdir } = await import("node:os");
@@ -402,7 +413,6 @@ describe("a check's address", () => {
       SPECTOR_DATA_DIR: mkdtempSync(join(tmpdir(), "spector-n5-")),
       SPECTOR_CHECKS_ENABLED: "true",
     };
-    const { checkStoreFromEnv } = await import("@/lib/check-store");
     const base = {
       documentName: "a.pdf",
       pasted: false,
@@ -416,10 +426,8 @@ describe("a check's address", () => {
     await store.add({ ...base, id: "wrun_old", ownerId: null });
     return env;
   }
-  const screen = async (id: string, env: Record<string, string | undefined>) => {
-    const { CheckScreen } = await import("./check-screen");
-    return CheckScreen({ params: Promise.resolve({ id }), env });
-  };
+  const screen = async (id: string, env: Record<string, string | undefined>) =>
+    CheckScreen({ params: Promise.resolve({ id }), env });
 
   afterEach(() => {
     foundation = false;
@@ -504,5 +512,51 @@ describe("a check's address", () => {
     };
     // The page prop never carries the owner.
     expect(JSON.stringify(el.props.children.props.initial)).not.toContain("ownerId");
+  });
+});
+
+describe("AppFrame panel toggle remembers the choice", () => {
+  it("stores open and closed, and a page with a panel opens it again when it was left open", () => {
+    mount();
+    click(button("Show preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("open");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    mount();
+    expect(document.querySelector("aside")).not.toBeNull();
+    click(button("Hide preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("closed");
+    expect(document.querySelector("aside")).toBeNull();
+  });
+
+  it("left closed, the panel doesn't open on its own, but a click on a citation still opens it", () => {
+    localStorage.setItem("spector:preview-open", "closed");
+    mount();
+    act(() => preview.show("sources"));
+    expect(document.querySelector("aside")).toBeNull();
+    expect(button("Show preview")!.getAttribute("aria-expanded")).toBe("false");
+    click(button("Open source")!);
+    expect(document.querySelector("aside")).not.toBeNull();
+  });
+
+  it("closing with the panel's own close button counts as the choice too", () => {
+    localStorage.setItem("spector:preview-open", "open");
+    mount();
+    click(button("Close preview")!);
+    expect(localStorage.getItem("spector:preview-open")).toBe("closed");
+  });
+
+  it("a page without a panel shows no toggle", () => {
+    function NoPanel() {
+      const state = usePreviewState();
+      return (
+        <AppFrame preview={state} title="Plain">
+          <p>Page</p>
+        </AppFrame>
+      );
+    }
+    mount(<NoPanel />);
+    expect(button("Show preview")).toBeUndefined();
+    expect(button("Hide preview")).toBeUndefined();
   });
 });

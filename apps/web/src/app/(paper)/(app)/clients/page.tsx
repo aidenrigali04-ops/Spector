@@ -13,9 +13,11 @@ import {
   ClientViewTabs,
 } from "@/components/crm/clients-index";
 import { CreateClientProvider } from "@/components/crm/create-client-dialog";
+import { FirmPropertiesProvider } from "@/components/crm/custom-index";
 import { IndexStateProvider, RecordCount, RecordIndex } from "@/components/crm/record-index";
 import { SavedViews } from "@/components/crm/view-tabs";
 import { clientCounts, clientFacets, createClientOptions, listClients, type Option } from "@/server/crm/clients";
+import { indexProperties } from "@/server/crm/custom-properties";
 import { firmSegments } from "@/server/crm/filters";
 import { resolveView, tabsFor, viewsFor } from "@/server/crm/views";
 import { getViewer } from "@/server/viewer";
@@ -61,7 +63,7 @@ async function ClientsIndex({
   searchParams: PageProps<"/clients">["searchParams"];
 }) {
   const address = toSearchParams(await searchParams);
-  const [{ query, missing }, views, tabs, viewer, counts, facets, segments] = await Promise.all([
+  const [{ query, missing }, views, tabs, viewer, counts, facets, segments, own] = await Promise.all([
     resolveView("client", address, parseClientQuery),
     viewsFor("client"),
     tabsFor("client"),
@@ -69,17 +71,20 @@ async function ClientsIndex({
     clientCounts(),
     clientFacets(),
     firmSegments("client"),
+    indexProperties("client"),
   ]);
   return (
-    <IndexStateProvider query={query} noun={["client", "clients"]}>
-      <SavedViews object="client" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
-        <ClientViewTabs attention={counts.attention} />
-        <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
-        <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} />}>
-          <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
-        </Suspense>
-      </SavedViews>
-    </IndexStateProvider>
+    <FirmPropertiesProvider defs={own.defs} members={own.members}>
+      <IndexStateProvider query={query} noun={["client", "clients"]}>
+        <SavedViews object="client" firm={viewer.firm.name} views={views} tabs={tabs} missing={missing}>
+          <ClientViewTabs attention={counts.attention} />
+          <ClientToolbar attorneys={facets.attorneys} practices={facets.practices} segments={segments.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))} />
+          <Suspense fallback={<ClientResultsSkeleton cols={query.cols} view={query.view} />}>
+            <ClientResults query={query} firmIsEmpty={counts.total === 0} choices={facets} />
+          </Suspense>
+        </SavedViews>
+      </IndexStateProvider>
+    </FirmPropertiesProvider>
   );
 }
 

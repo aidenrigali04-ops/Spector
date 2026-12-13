@@ -8,8 +8,9 @@ import type { RecentChat } from "@/components/shell/rail-recent";
 export async function fetchChats(
   limit: number,
   signal?: AbortSignal,
+  { archived = false }: { archived?: boolean } = {},
 ): Promise<RecentChat[] | null> {
-  const res = await fetch(`/api/chats?limit=${limit}`, { signal, cache: "no-store" });
+  const res = await fetch(`/api/chats?limit=${limit}${archived ? "&archived=1" : ""}`, { signal, cache: "no-store" });
   if (!res.ok) return null;
   const body = (await res.json().catch(() => null)) as { chats?: unknown } | null;
   if (!body || !Array.isArray(body.chats)) return null;
@@ -28,19 +29,19 @@ export async function fetchChats(
  */
 export function useRecentChats(
   limit: number,
-  { enabled, refresh }: { enabled: boolean; refresh?: string },
+  { enabled, refresh, archived = false }: { enabled: boolean; refresh?: string; archived?: boolean },
 ): RecentChat[] {
   const pathname = usePathname();
   const [chats, setChats] = useState<RecentChat[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    fetchChats(limit, controller.signal)
+    fetchChats(limit, controller.signal, { archived })
       .then((list) => {
         if (list) setChats(list);
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [enabled, limit, pathname, refresh]);
+  }, [enabled, limit, pathname, refresh, archived]);
   return enabled ? chats : [];
 }

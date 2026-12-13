@@ -6,9 +6,11 @@ import {
   FixtureChatModel,
   type StructuredModel,
   type StructuredRequest,
+  userText,
 } from "@spector/brain";
 import type { ChatEvent } from "@spector/core";
 import {
+  addFact,
   addMessage,
   createConversation,
   getConversation,
@@ -97,6 +99,9 @@ beforeAll(async () => {
   dana = (await memberOf(db, SEED.people.dana, SEED.firmId))!;
   sam = (await memberOf(db, SEED.people.sam, SEED.firmId))!;
   priya = (await memberOf(db, SEED.people.priya, SEED.firmId))!;
+  // A matter with a fact: a case-law question in a chat with nothing to read gets the general answer (2026-12-09),
+  // and these tests read the composed answer's recorded replies.
+  expect(await addFact(db, dana, SEED.matters.contractDispute, { kind: "party", label: "Client", value: "Bellhaven Ltd." })).toBe("ok");
 }, 120_000);
 
 afterAll(async () => {
@@ -124,14 +129,14 @@ function recorder(opts: { failSummary?: boolean } = {}) {
   const model: StructuredModel = {
     async generate(req) {
       requests.push(req as StructuredRequest<unknown>);
-      if (opts.failSummary && req.user.endsWith("Summarize the conversation."))
+      if (opts.failSummary && userText(req.user).endsWith("Summarize the conversation."))
         throw new Error("upstream 529 from the provider");
       return inner.generate(req);
     },
   };
   const summaries = () =>
     requests.filter(
-      (r) => r.binding === FIXED_ROLES.extractor && r.user.endsWith("Summarize the conversation."),
+      (r) => r.binding === FIXED_ROLES.extractor && userText(r.user).endsWith("Summarize the conversation."),
     );
   return { model, requests, summaries };
 }
@@ -157,7 +162,7 @@ async function turn(
     db,
     member: m,
     conversationId: id,
-    turn: { text, mode: "quick", slash, document: null, retry: false },
+    turn: { text, mode: "quick", slash, document: null, keepDocument: false, retry: false },
     ctx,
     model,
     check: fixtureCheckDeps(),
@@ -230,6 +235,7 @@ describe("/remember in a chat", () => {
         mode: "quick",
         slash: null,
         document: null,
+        keepDocument: false,
         retry: false,
       },
       // A matter that doesn't exist: the database refuses the item.
@@ -309,7 +315,7 @@ describe("Settings actions", () => {
     expect((await getPreferencesAction()).answerLength).toBe("standard");
 
     const { model, requests } = recorder();
-    const id = await chat(dana, null);
+    const id = await chat(dana, SEED.matters.contractDispute);
     await turn(dana, id, TRUST, model);
     const composer = requests.find(
       (r) => r.binding !== FIXED_ROLES.router && r.binding !== FIXED_ROLES.extractor,
@@ -318,7 +324,7 @@ describe("Settings actions", () => {
     expect(prefs).toMatch(/Answer length: Short/);
     expect(prefs).toMatch(/Citation style: Plain/);
     const router = requests.find((r) => r.binding === FIXED_ROLES.router)!;
-    expect(router.user).toContain("<jurisdiction>New York</jurisdiction>");
+    expect(userText(router.user)).toContain("<jurisdiction>New York</jurisdiction>");
   });
 
   it("refuse a bad choice or an overlong jurisdiction", async () => {
@@ -374,7 +380,7 @@ describe("Settings actions", () => {
 
 describe("summarized history", () => {
   async function longChat(m: MemberRow): Promise<string> {
-    const id = await chat(m, null);
+    const id = await chat(m, SEED.matters.contractDispute);
     // 30,000 characters of stored turns.
     for (let i = 0; i < 10; i++) {
       await addMessage(db, m, id, "user", {
@@ -453,7 +459,7 @@ describe("summarized history", () => {
 
   it("a failure to schedule after() is logged, and the answer still streams", async () => {
     member = sam;
-    const id = await chat(sam, null);
+    const id = await chat(sam, SEED.matters.contractDispute);
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     afterImpl = () => {
       throw new Error("after() was called outside a request scope");

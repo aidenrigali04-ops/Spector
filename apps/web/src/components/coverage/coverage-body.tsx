@@ -44,7 +44,7 @@ const NOT_CHECKED = [
   "Statutes, regulations, court rules and record cites. They are listed and marked Unchecked.",
   "Star-page, paragraph and footnote pin cites.",
   "Quotes of fewer than four words.",
-  "Whether a case is still good law in every respect.",
+  "Every way a later court may have limited or questioned a case.",
 ];
 
 const UNFINISHED: ResultStatus = { kind: "unfinished", word: UNFINISHED_WORD };

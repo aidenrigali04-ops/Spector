@@ -5,6 +5,28 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    // The image optimizer (/_next/image) isn't served on production under Vercel Services: it 404s, and a
+    // next/image picture shows broken (the first-run mark, 2026-12-08). Plain <img> from public/ until it is.
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "next/image",
+              message:
+                "The image optimizer 404s on production (Vercel Services). Use a plain <img> of a file in public/, as SpectorMark does.",
+            },
+            {
+              name: "next/legacy/image",
+              message: "The image optimizer 404s on production (Vercel Services). Use a plain <img>.",
+            },
+          ],
+        },
+      ],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

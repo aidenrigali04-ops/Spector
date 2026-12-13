@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { scrollWithin } from "@/lib/scroll-within";
 
 /**
  * The Document tab in a chat: the document sent with the questions, with the passage an answer quoted
@@ -29,7 +30,7 @@ export function QuoteDocument({
   const mark = useRef<HTMLElement>(null);
   const span = passage ? findPassage(text, passage) : null;
   useEffect(() => {
-    mark.current?.scrollIntoView?.({ block: "center" });
+    scrollWithin(mark.current, { block: "center" });
   }, [passage]);
   return (
     <div className="flex flex-col gap-3">
@@ -38,7 +39,7 @@ export function QuoteDocument({
         {span ? (
           <>
             {text.slice(0, span.start)}
-            <mark ref={mark} className="rounded-[4px] bg-surface px-0.5 text-ink">
+            <mark ref={mark} className="rounded-xs bg-surface px-0.5 text-ink">
               {text.slice(span.start, span.end)}
             </mark>
             {text.slice(span.end)}

@@ -5,6 +5,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
+import { shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
 import { countOf, orderBy, pageOf, Where } from "./query";
 
@@ -37,6 +38,8 @@ export interface ClientRow {
   clientSince: string | null;
   /** Whether the client agreed to Spector reading their files; null when no one has asked. */
   aiConsent: boolean | null;
+  /** Its values of the firm's own properties the table shows, by key; none for the rest. */
+  custom: Record<string, unknown>;
 }
 
 export interface Option {
@@ -85,6 +88,7 @@ export type IndexRow = {
   address: string | null;
   client_since: string | null;
   ai_consent: boolean | null;
+  custom?: Record<string, unknown> | null;
 };
 
 export function toClientRow(r: IndexRow): ClientRow {
@@ -113,6 +117,7 @@ export function toClientRow(r: IndexRow): ClientRow {
     address: r.address,
     clientSince: r.client_since,
     aiConsent: r.ai_consent,
+    custom: r.custom ?? {},
   };
 }
 
@@ -155,7 +160,7 @@ export async function listClients(query: ClientQuery, read: IndexRead = {}): Pro
     if (read.ids) where.and(`id = any(${where.p([...read.ids])}::uuid[])`);
     const got = await pageOf<IndexRow>(q, {
       from: "public.client_index",
-      columns: CLIENT_COLUMNS,
+      columns: `${CLIENT_COLUMNS}, ${await shownCustomSql(q, viewer, "client", query.cols)}`,
       where,
       order: clientOrder(query),
       page: query.page,

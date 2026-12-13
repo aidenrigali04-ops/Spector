@@ -1,8 +1,14 @@
 import { after, connection } from "next/server";
-import { profileForMode, publicErrorMessage, validateCiteCheckDeps, type CiteCheckDeps } from "@spector/brain";
+import {
+  profileForMode,
+  publicErrorMessage,
+  validateCiteCheckDeps,
+  type CiteCheckDeps,
+} from "@spector/brain";
 import { isUuid } from "@spector/db";
 import {
   CHAT_NOT_FOUND_COPY,
+  chatFileStore,
   chatModel,
   ndjsonResponse,
   parseTurnRequest,
@@ -11,8 +17,9 @@ import {
   scheduleSummary,
   SIGN_IN_TO_ASK_COPY,
   turnContext,
+  turnDocuments,
   turnRefusal,
-  withDocument,
+  withDocuments,
 } from "@/lib/chat-server";
 import { citeCheckDeps, verifyClientFromEnv } from "@/lib/checks-deps";
 import { NOT_FOUND_COPY } from "@/lib/checks-server";
@@ -20,10 +27,18 @@ import { firmDbFromEnv } from "@/lib/db";
 import { ChecksEnv } from "@/lib/env";
 import { currentMember } from "@/lib/member";
 
+/**
+ * Seconds a turn may run (brain phase 2): 300, the ceiling on every Vercel plan, set here so it is explicit. A
+ * turn's checks never wait on a rate-limited treatment check and end at CHECK_BUDGET_MS (240 s) with what they
+ * finished, so a turn ends before this limit (docs/OPEN-ITEMS.md).
+ */
+export const maxDuration = 300;
+
 const error = (status: number, message: string) => Response.json({ error: message }, { status });
 
 /**
- * One turn of a chat: `{ text, mode, slash?, document?: { name, text } }` (or a form upload with a `file`),
+ * One turn of a chat: `{ text, mode, slash?, document?: { name, text }, keepDocument?, recall? }` (or a form upload with a
+ * `file`); `recall` is up to three chats picked with @, by id (anything else is a 400),
  * answered with `application/x-ndjson`, one `ChatEvent` per line. 404 while chat is off; 401 signed out;
  * an unknown chat and another member's (or a walled matter's) answer the same 404. Runs on `chatModel`: the
  * recorded replies locally, live answers on the hosted database when configured. Each question is refused before
@@ -45,37 +60,71 @@ export async function POST(request: Request, ctx: RouteContext<"/api/chats/[id]/
   const readable = await turnContext(db, member, id);
   if (!readable) return error(404, CHAT_NOT_FOUND_COPY);
 
-  const parsed = await parseTurnRequest(request, (file, name) => verifyClientFromEnv(process.env).documentText(file, name));
+  const parsed = await parseTurnRequest(request, (file, name) =>
+    verifyClientFromEnv(process.env).documentText(file, name),
+  );
   if (!parsed.ok) return error(parsed.status, parsed.message);
   const { turn } = parsed;
-  const context = withDocument(readable, turn);
+
+  // The cite check's dependencies are built while the turn's gate is read: both read the live ledger, and
+  // neither waits on the other. Nothing here calls a model.
+  const checking = buildCheck(turn.mode, id).then(
+    (check) => ({ ok: true as const, check }),
+    (err: unknown) => ({ ok: false as const, message: publicErrorMessage(err) }),
+  );
 
   // Before any model call: a live chat's ledger, then the member's daily question count. A `/remember` never
-  // reaches the model, so it is neither refused nor counted.
-  if (rememberText(turn) === null) {
+  // reaches the model, so it is neither refused nor counted, and needs no document.
+  const remember = rememberText(turn) !== null;
+  if (!remember) {
     const refused = await turnRefusal(process.env, member);
     if (refused) return error(refused.status, refused.message);
   }
 
-  let check: CiteCheckDeps;
-  try {
-    const settings = ChecksEnv.parse(process.env);
-    const limits = { maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN, treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS };
-    validateCiteCheckDeps(limits);
-    check = await citeCheckDeps({
-      runId: `chat-${id}`,
-      mode: turn.mode,
-      spectorModel: profileForMode(turn.mode),
-      ...limits,
-      today: new Date().toISOString().slice(0, 10),
-    });
-  } catch (err) {
-    return error(503, publicErrorMessage(err));
-  }
+  // The turn's document, stored with the chat once and sent by its file; after a reload, the chat's kept one.
+  // Read (or cleared) while the check's dependencies finish.
+  const [built, { documents, documentGone }] = await Promise.all([
+    checking,
+    remember
+      ? { documents: [], documentGone: false }
+      : turnDocuments(db, member, id, turn, chatFileStore(process.env), request.signal),
+  ]);
+  if (!built.ok) return error(503, built.message);
+  const { check } = built;
+  const context = withDocuments(readable, documents);
 
   // A long chat's summarizing is scheduled now, inside the request, and runs once the turn has ended:
   // never delaying the answer.
   const onDone = scheduleSummary(after, db, member, id, model);
-  const events = runTurn({ db, member, conversationId: id, turn, ctx: context, model, check, signal: request.signal, onDone });
+  const events = runTurn({
+    db,
+    member,
+    conversationId: id,
+    turn,
+    ctx: context,
+    documentGone,
+    model,
+    check,
+    signal: request.signal,
+    onDone,
+  });
   return ndjsonResponse(events, request.signal, () => onDone(false));
+}
+
+/** The cite check's dependencies for a chat turn (`citeCheckDeps`), with the checks' limits from the environment. */
+async function buildCheck(mode: Parameters<typeof profileForMode>[0], id: string): Promise<CiteCheckDeps> {
+  const settings = ChecksEnv.parse(process.env);
+  const limits = {
+    maxCitations: settings.SPECTOR_MAX_CITATIONS_PER_RUN,
+    treatmentWaitCapSeconds: settings.SPECTOR_TREATMENT_WAIT_CAP_SECONDS,
+    treatmentMaxCases: settings.SPECTOR_TREATMENT_MAX_CASES,
+  };
+  validateCiteCheckDeps(limits);
+  return citeCheckDeps({
+    runId: `chat-${id}`,
+    mode,
+    spectorModel: profileForMode(mode),
+    ...limits,
+    today: new Date().toISOString().slice(0, 10),
+  });
 }

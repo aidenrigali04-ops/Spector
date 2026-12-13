@@ -33,11 +33,27 @@ export function postTurn(
     form.set("text", ask.text);
     form.set("mode", ask.mode);
     if (retry) form.set("retry", "true");
+    for (const id of ask.recall ?? []) form.append("recall", id);
     form.set("file", doc.file, doc.name);
     return fetchImpl(url, { method: "POST", body: form, signal });
   }
-  const body = { text: ask.text, mode: ask.mode, ...(doc ? { document: { name: doc.name, text: doc.text } } : {}), ...(retry ? { retry: true } : {}) };
+  // A kept document (the chat's stored one, after a reload) goes as a flag: the server attaches it by its file.
+  const document = doc && "kept" in doc ? { keepDocument: true } : doc ? { document: { name: doc.name, text: doc.text } } : {};
+  const recall = ask.recall && ask.recall.length > 0 ? { recall: ask.recall } : {};
+  const body = { text: ask.text, mode: ask.mode, ...document, ...(retry ? { retry: true } : {}), ...recall };
   return fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
+}
+
+/**
+ * `DELETE /api/chats/<id>/document`: the document chip was removed, so the server clears the chat's stored
+ * document and its file. True once cleared; a failure is not shown (the next turn clears it too).
+ */
+export async function removeChatDocument(chatId: string, fetchImpl: FetchLike = (u, i) => fetch(u, i)): Promise<boolean> {
+  try {
+    return (await fetchImpl(`/api/chats/${encodeURIComponent(chatId)}/document`, { method: "DELETE" })).ok;
+  } catch {
+    return false;
+  }
 }
 
 /** A turn stopped while the page is still open (a dropped or cancelled request). */
@@ -93,15 +109,37 @@ export interface UseChat {
   send: (ask: ChatAsk) => Promise<boolean>;
   /** Asks a failed turn's question again, in its place. */
   retry: (turnId: string) => void;
+  /** Asks a turn's question again in its place, using the chat picked with Swap (`recall: [chatId]`). */
+  swap: (turnId: string, chatId: string) => void;
+  /** Stops the answer being written (the composer's stop button). What arrived stays, marked as stopped. */
+  stop: () => void;
 }
 
 let nextLocal = 0;
 
-export function useChat(chatId: string, initial: Turn[]): UseChat {
-  const [turns, setTurns] = useState<Turn[]>(initial);
-  const [busy, setBusy] = useState(false);
+/** A chat that couldn't be started (`startChat`): its reason is the turn's error, and Try again starts it again. */
+export class StartChatError extends Error {}
+
+/**
+ * The chat's id, or how to get it: a chat started from Home is shown at once and made while its first question is
+ * on its way, so its turns wait for the id here (`chatId()` makes the chat, once; after a failure, again).
+ */
+export type ChatIdSource = string | (() => Promise<string>);
+
+/**
+ * `first`: a question asked as the chat opens (Home's first question, in place). It is on screen, answering, from
+ * the first render (no empty frame), and sent once the mount settles.
+ */
+export function useChat(chatId: ChatIdSource, initial: Turn[], first?: ChatAsk): UseChat {
+  const [opening] = useState(() => (first ? { turnId: `turn-${++nextLocal}`, ask: first } : null));
+  const [turns, setTurns] = useState<Turn[]>(() =>
+    opening
+      ? [...initial, newTurn(opening.turnId, { text: opening.ask.text, mode: opening.ask.mode, document: opening.ask.document?.name ?? null })]
+      : initial,
+  );
+  const [busy, setBusy] = useState(opening !== null);
   const live = useRef<AbortController | null>(null);
-  /** Streams past their answer's `final`, still open only to deliver the `facts` proposals. They no longer hold the chat. */
+  /** Streams past their answer's `final`, still open only to deliver the next prompts and `facts` proposals. They no longer hold the chat. */
   const tails = useRef(new Set<AbortController>());
   const asks = useRef(new Map<string, ChatAsk>());
 
@@ -133,10 +171,12 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
         }
       };
       try {
-        const res = await postTurn(chatId, ask, controller.signal, undefined, { retry });
+        const id = typeof chatId === "string" ? chatId : await chatId();
+        if (controller.signal.aborted) return;
+        const res = await postTurn(id, ask, controller.signal, undefined, { retry });
         await readChatStream(res, update, controller.signal);
-      } catch {
-        if (!controller.signal.aborted) update({ type: "error", message: STREAM_ERROR_COPY });
+      } catch (err) {
+        if (!controller.signal.aborted) update({ type: "error", message: err instanceof StartChatError ? err.message : STREAM_ERROR_COPY });
       } finally {
         // Never a question left with no answer and no notice while the page is open.
         if (controller.signal.aborted && mounted.current) update({ type: "error", message: STOPPED_COPY });
@@ -167,17 +207,53 @@ export function useChat(chatId: string, initial: Turn[]): UseChat {
     [stream],
   );
 
+  // The opening question, sent after the mount settles: StrictMode's simulated unmount cancels the timer, never a
+  // request in flight, so it is sent once.
+  useEffect(() => {
+    if (!opening) return;
+    const timer = setTimeout(() => {
+      asks.current.set(opening.turnId, opening.ask);
+      const controller = new AbortController();
+      live.current = controller;
+      void stream(opening.turnId, opening.ask, controller, false);
+    }, 0);
+    return () => clearTimeout(timer);
+    // Once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const send = useCallback(async (ask: ChatAsk) => start(ask), [start]);
+
+  /** The question a turn asked: from memory, or (from before a reload) its text, with its document kept by the server. */
+  const askOf = useCallback(
+    (turnId: string): ChatAsk | null => {
+      const turn = turns.find((t) => t.id === turnId);
+      const document = turn?.document ? { name: turn.document, kept: true as const } : null;
+      return asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document, matterId: null } : null);
+    },
+    [turns],
+  );
 
   const retry = useCallback(
     (turnId: string) => {
-      // A turn from before a reload has no document left in memory: its question is asked again alone.
-      const turn = turns.find((t) => t.id === turnId);
-      const ask = asks.current.get(turnId) ?? (turn ? { text: turn.question, mode: turn.mode, document: null, matterId: null } : null);
+      const ask = askOf(turnId);
       if (ask) start(ask, turnId);
     },
-    [start, turns],
+    [start, askOf],
   );
 
-  return { turns, busy, send, retry };
+  // Sent as a retry, so the server keeps the question once and the new answer replaces the old one in place.
+  const swap = useCallback(
+    (turnId: string, chatId: string) => {
+      const ask = askOf(turnId);
+      if (ask) start({ ...ask, recall: [chatId] }, turnId);
+    },
+    [start, askOf],
+  );
+
+  const stop = useCallback(() => {
+    live.current?.abort();
+  }, []);
+
+  return { turns, busy, send, retry, swap, stop };
 }

@@ -1,16 +1,19 @@
 import {
   CHECK_KINDS,
   reduceRun,
+  type CheckResult,
   type Answer,
   type AnswerField,
   type ChatEvent,
   type CheckView,
   type CitationView,
   type QuoteResult,
+  type RunEvent,
   type SourceRef,
 } from "@spector/core";
 import { runCiteCheck, type CiteCheckDeps } from "../citecheck/pipeline";
-import type { FoundCitationRaw, VerifyClient } from "../citecheck/types";
+import { MemorySink } from "../events";
+import type { FoundCitation, FoundCitationRaw, VerifyClient } from "../citecheck/types";
 import type { StructuredModel } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 
@@ -99,15 +102,36 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
  * One document quotation against the conversation's documents: "exact" as soon as one document holds it
  * word for word, "exact_with_alterations" when one holds it allowing for the quote's own brackets or
  * ellipses, else "mismatch" when one holds something close, else "not_found". Null when the verify service
- * couldn't be asked: never reported as checked.
+ * couldn't be asked, or the check was stopped: never reported as checked. Never throws.
  */
-async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient): Promise<QuoteResult | null> {
-  if (ctx.documents.length === 0) return "not_found";
+/** The most document quotations sent to Verify at once: each request carries the whole document. */
+export const QUOTE_CHECKS_AT_ONCE = 4;
+
+/** Runs tasks with at most `n` in flight; each answer comes back on its own promise, in any order. */
+function limiter(n: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (active >= n) await new Promise<void>((r) => waiting.push(r));
+    active += 1;
+    try {
+      return await task();
+    } finally {
+      active -= 1;
+      waiting.shift()?.();
+    }
+  };
+}
+
+async function checkQuote(quote: string, ctx: ConversationContext, verify: VerifyClient, signal?: AbortSignal): Promise<QuoteResult | null> {
+  const texts = ctx.documents.flatMap((d) => (d.text === null ? [] : [{ text: d.text }]));
+  if (texts.length === 0) return "not_found";
   const q = squash(quote);
-  const docs = [...ctx.documents].sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
+  const docs = texts.sort((a, b) => Number(squash(b.text).includes(q)) - Number(squash(a.text).includes(q)));
   let best: QuoteResult = "not_found";
   try {
     for (const d of docs) {
+      if (signal?.aborted) return null;
       const r = await verify.matchQuote(quote, null, d.text);
       if (r.status === "exact") return "exact";
       if (r.status === "exact_with_alterations") best = "exact_with_alterations";
@@ -122,9 +146,47 @@ async function checkQuote(quote: string, ctx: ConversationContext, verify: Verif
 const abortError = () => new DOMException("The answer check was stopped.", "AbortError");
 
 /**
- * The cite check's dependencies, made to fail fast once `signal` is aborted: every verify call, model call and
- * source request after that throws (and source requests in flight are cancelled), so the run ends at once.
- * The pipeline itself is unchanged. Extracted citations are kept in `raws`.
+ * How long an answer's check waits on a rate-limited treatment check: not at all. A chat turn runs inside one
+ * time-limited request, and treatment's CourtListener share is paced by the minute (a Supreme Court case can need
+ * nine requests at two a minute), so waiting it out outlasts the turn. Treatment then says it couldn't be checked
+ * because the case database asked us to slow down; a full cite check, which waits durably, still reads it.
+ */
+export const ANSWER_TREATMENT_WAIT_CAP_SECONDS = 0;
+
+/** The signals that stop an answer's check: the reader leaving, the turn's check budget running out. */
+const anyOf = (...signals: (AbortSignal | undefined)[]): AbortSignal | undefined => {
+  const set = signals.filter((s): s is AbortSignal => s !== undefined);
+  return set.length > 1 ? AbortSignal.any(set) : set[0];
+};
+
+/**
+ * The run's events, or, if `deadline` is reached first, the events it had emitted by then: its unfinished
+ * citations then have no badge and are shown Unchecked. The run is left to end on its own (every dependency
+ * fails fast once the deadline is reached, `guardedDeps`); nothing it emits later is read.
+ */
+async function runWithin(input: Parameters<typeof runCiteCheck>[0], deps: CiteCheckDeps, deadline: AbortSignal | undefined): Promise<RunEvent[]> {
+  const sink = new MemorySink();
+  const run = runCiteCheck(input, deps, [sink]);
+  if (!deadline) return run;
+  run.catch(() => undefined);
+  let onAbort = () => {};
+  const reached = new Promise<null>((resolve) => {
+    onAbort = () => resolve(null);
+    if (deadline.aborted) resolve(null);
+    else deadline.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    return (await Promise.race([run, reached])) ?? [...sink.events];
+  } finally {
+    deadline.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
+ * The cite check's dependencies, made to fail fast once `signal` (the reader leaving or the check budget running
+ * out) is aborted: every verify call, model call and source request after that throws (and model calls and source
+ * requests in flight are cancelled), so the run ends at once. A rate-limited treatment check is never waited on
+ * (ANSWER_TREATMENT_WAIT_CAP_SECONDS). The pipeline itself is unchanged. Extracted citations are kept in `raws`.
  */
 function guardedDeps(
   deps: CiteCheckDeps,
@@ -165,7 +227,131 @@ function guardedDeps(
     const s = signal && init?.signal ? AbortSignal.any([signal, init.signal]) : (signal ?? init?.signal ?? undefined);
     return deps.sources.fetch(input, { ...init, ...(s ? { signal: s } : {}) });
   }) as typeof globalThis.fetch;
-  return { ...deps, verify, model, sources: { ...deps.sources, fetch } };
+  return { ...deps, verify, model, sources: { ...deps.sources, fetch }, treatmentWaitCapSeconds: ANSWER_TREATMENT_WAIT_CAP_SECONDS };
+}
+
+/** Each case source's own citation, by "item:index": the citation found from its own citation's position on. */
+function ownCitations(found: readonly FoundCitationRaw[], spans: readonly BriefSpan[]): Map<string, FoundCitationRaw> {
+  const own = new Map<string, FoundCitationRaw>();
+  for (const s of spans) {
+    const inside = found.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
+    const raw = inside.find((r) => r.type === "case") ?? inside[0];
+    if (raw) own.set(`${s.item}:${s.index}`, raw);
+  }
+  return own;
+}
+
+/** The words a bare lead-in to a list of cases is made of ("The two cases are", "The leading case is", "See"). */
+const LEAD_IN_WORDS = new Set([
+  "the", "a", "an", "these", "those", "this", "two", "three", "four", "both", "key", "leading", "main", "relevant",
+  "controlling", "governing", "cases", "case", "decisions", "decision", "authorities", "authority", "opinions",
+  "opinion", "are", "is", "were", "was", "include", "includes", "including", "see", "also", "e", "g", "and", "here",
+  "on", "point", "issue", "question",
+]);
+
+const words = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+/** Whether `part` appears in `whole` in order (other words may come between: citations are blanked out). */
+function inOrder(part: string[], whole: string[]): boolean {
+  let i = 0;
+  for (const w of whole) if (i < part.length && w === part[i]) i++;
+  return part.length > 0 && i === part.length;
+}
+
+/** Whether text is only a lead-in naming no point (or nothing at all): every word is one of `LEAD_IN_WORDS`. */
+const isLeadIn = (text: string): boolean => words(text).every((w) => LEAD_IN_WORDS.has(w));
+
+/** Why a mention that only names its case has no support result: neutral (Unchecked), never green or Mismatch. */
+export const NO_CLAIM_COPY = "No claim to check: this mention only names the case";
+
+const NO_CLAIM: CheckResult = { kind: "proposition_support", outcome: "out_of_coverage", performedBy: "code", reason: NO_CLAIM_COPY };
+
+/** A full stop that ends no sentence: an abbreviation in a case name or a signal ("v.", "Corp.", "e.g."). */
+const ABBREVIATION = /(?:^|[^A-Za-z])(?:v|vs|U\.S|e\.g|i\.e|cf|No|Nos|Inc|Corp|Co|Ltd|Jr|Sr|St|Mr|Ms|Mrs|Dr|Id|al|Cir|App|Ct|Supp|Fed|Ed|Dist)$/;
+
+/**
+ * How one mention's support is settled (round 3 of the review: no sharing; when unsure, review). Its own words,
+ * inside its own field and sentence, with every other citation left out:
+ * - words after it (up to the next citation or the sentence's end): reviewed for "<lead-in> <case> <those
+ *   words>" ("The two cases are Twombly, which held that ..."; "Twombly eliminated ...").
+ * - none after it, a claim before it: reviewed for the claim the finder read, as a cite check does (or for
+ *   "<words before> <case>" when the finder's claim came from another field).
+ * - none after it and only a lead-in (or nothing) before it: the finder's claim, if it is this field's own
+ *   (a citation sentence after its claim); otherwise no claim to check (`NO_CLAIM`).
+ */
+function mentionPlan(
+  c: FoundCitation,
+  text: string,
+  field: { start: number; end: number },
+  others: readonly { start: number; end: number }[],
+): { proposition: string } | { result: CheckResult } | undefined {
+  // Every other citation in the field (the finder may have widened this one's span to take in its name).
+  const inField = others.filter(
+    (o) => o.start >= field.start && o.start < field.end && !(o.start < c.fullSpan.end && o.end > c.fullSpan.start),
+  );
+  // The field with every other citation blanked out, so a period inside one never ends a sentence.
+  let blanked = text.slice(field.start, field.end);
+  for (const o of inField) {
+    const from = o.start - field.start;
+    const to = Math.min(o.end, field.end) - field.start;
+    blanked = blanked.slice(0, from) + " ".repeat(Math.max(0, to - from)) + blanked.slice(to);
+  }
+  const start = c.fullSpan.start - field.start;
+  const end = Math.min(c.fullSpan.end, field.end) - field.start;
+  const endsSentence = (i: number) => /[.!?]/.test(blanked[i] ?? "") && /^(?:\s|$)/.test(blanked.slice(i + 1, i + 2)) && !ABBREVIATION.test(blanked.slice(0, i));
+
+  let sentenceStart = 0;
+  for (let i = 0; i < start; i++) if (endsSentence(i)) sentenceStart = i + 1;
+  const firstCite = Math.min(start, ...inField.map((o) => o.start - field.start).filter((o) => o >= sentenceStart && o < start));
+  const lead = blanked.slice(sentenceStart, firstCite).trim();
+
+  let afterEnd = blanked.length;
+  for (const o of inField) if (o.start - field.start >= end) afterEnd = Math.min(afterEnd, o.start - field.start);
+  for (let i = end; i < afterEnd; i++) {
+    if (endsSentence(i)) {
+      afterEnd = i;
+      break;
+    }
+  }
+  const after = blanked.slice(end, afterEnd).replace(/[\s,;:]*(?:\b(?:and|or|but)\b)?[\s,;:]*$/i, "");
+  const name = c.caseName ?? c.fullText;
+
+  if (/[a-z]{2,}/i.test(after)) return { proposition: `${lead ? `${lead} ` : ""}${name}${after}`.trim() };
+  const read = c.proposition?.trim();
+  const readHere = read !== undefined && read !== "" && inOrder(words(read), words(blanked.slice(0, start)));
+  if (!isLeadIn(lead)) return readHere ? undefined : { proposition: `${lead} ${name}` };
+  return readHere && !isLeadIn(read!) ? undefined : { result: NO_CLAIM };
+}
+
+/**
+ * The answer's `supportPlan`: each case source's own citation is reviewed for the claim the finder read (its
+ * point); every other citation by `mentionPlan`. Kept per citation (asked more than once), with the claim a
+ * mention was reviewed for in `claims`, or null when it had none.
+ */
+function answerSupportPlan(
+  text: string,
+  fields: readonly { start: number; end: number }[],
+  ownIds: () => ReadonlySet<string>,
+  spans: () => readonly { start: number; end: number }[],
+  claims: Map<string, string | null>,
+): NonNullable<CiteCheckDeps["supportPlan"]> {
+  const plans = new Map<string, ReturnType<typeof mentionPlan>>();
+  return (c) => {
+    if (plans.has(c.id)) return plans.get(c.id);
+    const field = fields.find((f) => c.span.start >= f.start && c.span.start < f.end);
+    const plan = ownIds().has(c.id) || !field ? undefined : mentionPlan(c, text, field, spans());
+    plans.set(c.id, plan);
+    if (plan && "proposition" in plan) claims.set(c.id, plan.proposition);
+    else if (plan) claims.set(c.id, null);
+    return plan;
+  };
+}
+
+/** A mention's view, saying the claim it was reviewed for (or none, when it had none). */
+function withClaim(view: CitationView, claim: string | null | undefined): CitationView {
+  if (claim === undefined) return view;
+  const { proposition: _read, ...rest } = view;
+  return claim === null ? rest : { ...rest, proposition: claim };
 }
 
 /**
@@ -174,9 +360,13 @@ function guardedDeps(
  *   citation is the one found at its own citation's position, never one named in its point. One that
  *   couldn't be read (the finder found nothing there, or the finder failed) is Unchecked.
  * - one `mention` per other citation found anywhere in the answer's text (bottom line, next step, a point's
- *   or flag's wording, a second citation inside a source's citation), in text order, each with its result.
+ *   or flag's wording, a second citation inside a source's citation), in text order, each with its own result:
+ *   its support reviewed for the claim its own words make, or, when it only names the case, no claim to check
+ *   (`mentionPlan`). No citation ever shows another's result.
  * Facts, checks, help and no source emit nothing. Nothing is removed: a case that fails keeps its row with its
- * failing status. Once `signal` is aborted, nothing more is checked or emitted.
+ * failing status. Once `signal` is aborted, nothing more is checked or emitted. Once `deadline` is reached (the
+ * turn's check budget), checking stops and everything is emitted with what was finished: an unfinished
+ * citation is Unchecked, an unfinished quotation couldn't be checked (null).
  *
  * The whole answer goes through `runCiteCheck` in process, the same pipeline as a cite check; its events are
  * reduced with core's run view.
@@ -187,18 +377,38 @@ export async function checkAnswer(
   deps: CiteCheckDeps,
   emit: (e: CheckEvent) => void,
   signal?: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
+  const stop = anyOf(signal, deadline);
+  // Document quotations are checked alongside the cases (each its own verify request), up to
+  // QUOTE_CHECKS_AT_ONCE at a time; each is still emitted in answer order below.
+  const quoteChecks = new Map<string, Promise<QuoteResult | null>>();
+  const limit = limiter(QUOTE_CHECKS_AT_ONCE);
+  for (const { item, index, source } of items(a)) {
+    if (source.kind === "document") quoteChecks.set(`${item}:${index}`, limit(() => checkQuote(source.quote, ctx, deps.verify, stop)));
+  }
   const brief = answerAsBrief(a);
   const raws: FoundCitationRaw[] = [];
   let byId = new Map<string, CitationView>();
   const extracted = { ok: false };
+  /** The claim each mention was reviewed for, or null when it had none (`mentionPlan`). */
+  const claims = new Map<string, string | null>();
+  // Read once the finder has run (the run asks only after it): `raws` is then the finder's result.
+  let ownRead: Set<string> | undefined;
+  const supportPlan = answerSupportPlan(
+    brief.text,
+    brief.fields,
+    () => (ownRead ??= new Set([...ownCitations(raws, brief.spans).values()].map((r) => r.id))),
+    () => raws.map((r) => r.fullSpan),
+    claims,
+  );
 
   if (brief.text) {
-    const events = await runCiteCheck(
+    const events = await runWithin(
       { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text: brief.text },
-      guardedDeps(deps, raws, signal, extracted),
-      [],
+      { ...guardedDeps(deps, raws, stop, extracted), supportPlan },
+      deadline,
     );
     byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
   }
@@ -208,14 +418,9 @@ export async function checkAnswer(
   const viewOf = (raw: FoundCitationRaw): CitationView => {
     const view = byId.get(raw.id);
     if (!view) return uncheckedView(raw.id, raw.fullText || raw.rawText);
-    return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+    return view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : withClaim(view, claims.get(raw.id));
   };
-  const own = new Map<string, FoundCitationRaw>();
-  for (const s of brief.spans) {
-    const inside = raws.filter((r) => r.span.start >= s.citationStart && r.span.start < s.end);
-    const raw = inside.find((r) => r.type === "case") ?? inside[0];
-    if (raw) own.set(`${s.item}:${s.index}`, raw);
-  }
+  const own = ownCitations(raws, brief.spans);
   const ownIds = new Set([...own.values()].map((r) => r.id));
 
   for (const { item, index, source } of items(a)) {
@@ -225,7 +430,7 @@ export async function checkAnswer(
       const citation = raw ? viewOf(raw) : uncheckedView(`unread-${item}-${index}`, source.citation);
       emit({ type: "source", item, index, citation, quote: null });
     } else if (source.kind === "document") {
-      const quote = await checkQuote(source.quote, ctx, deps.verify);
+      const quote = await quoteChecks.get(`${item}:${index}`)!;
       if (signal?.aborted) return;
       emit({ type: "source", item, index, citation: null, quote });
     }
@@ -268,7 +473,8 @@ export async function findTextCitations(text: string, verify: VerifyClient, sign
  * and emits one `mention` (field `text`, index null) per citation, in text order, each with its status (a
  * citation the run never reached, or whose check ended early, is Unchecked). `found` is what
  * `findTextCitations` read; null (the finder failed) emits `text_unchecked`. Nothing is removed. Once `signal`
- * is aborted, nothing more is checked or emitted.
+ * is aborted, nothing more is checked or emitted; once `deadline` is reached, what was finished is emitted and
+ * the rest is Unchecked.
  */
 export async function checkGeneralText(
   text: string,
@@ -276,6 +482,7 @@ export async function checkGeneralText(
   deps: CiteCheckDeps,
   emit: (e: CheckEvent) => void,
   signal?: AbortSignal,
+  deadline?: AbortSignal,
 ): Promise<void> {
   if (signal?.aborted) return;
   if (found === null) {
@@ -285,17 +492,23 @@ export async function checkGeneralText(
   if (found.length === 0) return;
   // The finder already read this text: the run is handed its result instead of reading it again.
   const verify: VerifyClient = { ...deps.verify, extract: async (t) => (t === text ? found : deps.verify.extract(t)) };
-  const events = await runCiteCheck(
+  const claims = new Map<string, string | null>();
+  const supportPlan = answerSupportPlan(text, [{ start: 0, end: text.length }], () => new Set(), () => found.map((r) => r.fullSpan), claims);
+  const events = await runWithin(
     { runId: ANSWER_RUN_ID, documentName: ANSWER_DOCUMENT_NAME, text },
-    guardedDeps({ ...deps, verify }, [], signal, { ok: true }),
-    [],
+    { ...guardedDeps({ ...deps, verify }, [], anyOf(signal, deadline), { ok: true }), supportPlan },
+    deadline,
   );
   if (signal?.aborted) return;
   const byId = new Map(reduceRun(events).citations.map((c) => [c.id, c]));
   for (const raw of found) {
     const view = byId.get(raw.id);
     const shown = raw.fullText || raw.rawText;
-    const citation = !view ? uncheckedView(raw.id, shown) : view.badge === undefined ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY) : view;
+    const citation = !view
+      ? uncheckedView(raw.id, shown)
+      : view.badge === undefined
+        ? uncheckedView(view.id, view.rawText, UNFINISHED_CITATION_COPY)
+        : withClaim(view, claims.get(raw.id));
     emit({ type: "mention", field: "text", index: null, text: shown, citation });
   }
 }

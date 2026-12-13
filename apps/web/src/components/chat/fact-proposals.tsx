@@ -80,7 +80,7 @@ export function FactProposals({
       {shown.length > 0 ? (
         <section
           aria-labelledby={headingId}
-          className="flex max-w-prose flex-col gap-2 rounded-[14px] border border-line p-4"
+          className="flex max-w-prose flex-col gap-2 rounded-lg border border-line p-4"
         >
           <h3 id={headingId} className="text-sm font-medium">
             {PROPOSALS_HEADING}

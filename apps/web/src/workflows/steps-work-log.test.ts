@@ -33,7 +33,7 @@ vi.mock("@spector/brain", async (importActual) => {
     ...actual,
     stageFind: async (_emitter: unknown, _text: string, deps: CiteCheckDeps) => {
       await deps.model.generate({
-        binding: FIXED_ROLES.treatmentClassifier,
+        binding: FIXED_ROLES.treatmentPassage,
         system: [],
         user: "x",
         schema: z.any(),

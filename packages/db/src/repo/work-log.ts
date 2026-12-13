@@ -20,8 +20,12 @@ export interface WorkRecord {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /** Input written to the prompt cache. */
+  cacheWriteTokens: number;
   costUsd: number;
   durationMs: number;
+  /** Milliseconds to the first streamed text; null when nothing streamed. */
+  firstTokenMs: number | null;
   servedByFallback: boolean;
   outcome: string;
 }
@@ -39,7 +43,7 @@ export async function recordWork(db: SpectorDb, e: WorkRecord): Promise<void> {
   await db.asServer(async (q) => {
     await q.query("select set_config('request.jwt.claim.sub', $1, true), set_config('spector.firm_id', $2, true)", [memberId, firmId]);
     await q.query(
-      `select private.record_work($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      `select private.record_work($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [
         e.matterId,
         e.conversationId,
@@ -54,6 +58,8 @@ export async function recordWork(db: SpectorDb, e: WorkRecord): Promise<void> {
         e.servedByFallback,
         e.outcome,
         e.at,
+        Math.round(e.cacheWriteTokens),
+        e.firstTokenMs === null ? null : Math.round(e.firstTokenMs),
       ],
     );
   });
@@ -72,8 +78,10 @@ interface RawRow {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  cacheWriteTokens: number;
   costUsd: string | number;
   durationMs: number;
+  firstTokenMs: number | null;
   servedByFallback: boolean;
   outcome: string;
 }
@@ -81,7 +89,8 @@ interface RawRow {
 const COLUMNS = `id::text as id, at, purpose, workspace_id::text as "firmId", member_id::text as "memberId",
   matter_id::text as "matterId", run_ref as "runId", conversation_id::text as "conversationId", tier,
   input_tokens as "inputTokens", output_tokens as "outputTokens", cache_read_tokens as "cacheReadTokens",
-  cost_usd as "costUsd", duration_ms as "durationMs", served_by_fallback as "servedByFallback", outcome`;
+  cache_write_tokens as "cacheWriteTokens", cost_usd as "costUsd", duration_ms as "durationMs",
+  first_token_ms as "firstTokenMs", served_by_fallback as "servedByFallback", outcome`;
 
 /**
  * Newest first, of one matter when `matterId` is given, from `since` on. `scope` "mine" (the default): the

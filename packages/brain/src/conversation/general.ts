@@ -4,30 +4,29 @@ import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { TextRequest } from "../providers/types";
 import type { ConversationContext } from "./contracts";
 import { MIN_QUOTE_WORDS } from "./grounding";
-import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn } from "./prompt";
-
-/** Output budget per general answer. Thinking counts against it, so it is far larger than the answer needs. */
-export const GENERAL_MAX_TOKENS = 16_000;
+import { GENERAL_PLAYBOOK, generalPreferencesLayer, generalUserTurn, todayIn } from "./prompt";
 
 /** The general answer's system prompt: the shared layers (jurisdiction included), then the member's preferences. */
 export function generalSystemLayers(ctx: ConversationContext, mode: RunMode): SystemLayer[] {
   return [
-    ...buildSystemLayers({ rolePlaybook: GENERAL_PLAYBOOK, spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
+    ...buildSystemLayers({ rolePlaybook: GENERAL_PLAYBOOK, evidence: "chat", spectorModel: profileForMode(mode), mode: "work", jurisdiction: ctx.jurisdiction }),
     generalPreferencesLayer(ctx.preferences),
   ];
 }
 
 /**
  * The free-text request for a general answer, with the mode's composer. The caller adds the stream callbacks.
- * No document goes with it, whatever the context holds.
+ * No document goes with it, whatever the context holds. With `partial` (the answer so far, stopped at the output
+ * budget), the request continues it from where it stops.
  */
-export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode): TextRequest {
+export function generalRequest(question: string, ctx: ConversationContext, mode: RunMode, partial?: string): TextRequest {
   const own: ConversationContext = { ...ctx, documents: [] };
+  const profile = BRAIN_PROFILES[profileForMode(mode)];
   return {
-    binding: BRAIN_PROFILES[profileForMode(mode)].composer,
+    binding: profile.composer,
     system: generalSystemLayers(own, mode),
-    user: generalUserTurn(question, own),
-    maxTokens: GENERAL_MAX_TOKENS,
+    user: generalUserTurn(question, own, todayIn(ctx.timezone), partial),
+    maxTokens: profile.composerMaxTokens,
     context: { purpose: "chat_general" },
   };
 }

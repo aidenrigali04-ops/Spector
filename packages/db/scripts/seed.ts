@@ -12,6 +12,7 @@ import { createClient } from "@supabase/supabase-js";
 import { databaseTarget } from "../src/connection-url";
 import { openHostedDb } from "../src/hosted";
 import { emailOf, PEOPLE, SECOND_FIRM, seedFirms, type AccountMaker } from "../seed/seed";
+import { seedDocs } from "../seed/seed-docs";
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
@@ -68,6 +69,9 @@ try {
   const result = await seedFirms(db, authAccounts(authUrl, key));
   if (result.added.length === 0) console.log("Nothing to add: both firms are already seeded.");
   else for (const line of result.added) console.log(`  added ${line}`);
+  const docs = await seedDocs(db, result.firmId, result.people);
+  if (docs.documents > 0) console.log(`  added ${docs.documents} documents to Hale & Ortiz`);
+  for (const line of docs.skipped) console.log(`  skipped ${line}`);
   console.log(`
 You can sign in as any of:
 ${(Object.keys(PEOPLE) as (keyof typeof PEOPLE)[]).map((k) => `  ${emailOf(k).padEnd(34)} ${PEOPLE[k].title}, ${PEOPLE[k].role}`).join("\n")}

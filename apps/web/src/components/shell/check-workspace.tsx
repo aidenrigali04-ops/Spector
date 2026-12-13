@@ -6,9 +6,11 @@ import { sentLine } from "@/components/results/results";
 import { SentLine } from "@/components/results/sent-line";
 import { SourceView } from "@/components/results/source-view";
 import { Button } from "@/components/ui";
+import { ChatThread } from "@/components/chat/chat-thread";
 import { Composer } from "@/components/composer/composer";
 import { DeleteCheck } from "@/components/history/delete-check";
 import { FileToMatter } from "@/components/firm/file-to-matter";
+import { ClientContextProvider, SelectionPopover } from "@/components/firm/selection-popover";
 import { ReportRow } from "@/components/report/copy-summary";
 import type { CheckRecord } from "@/lib/check-record";
 import { CHECKS_OFF_COPY, type CheckInput } from "@/lib/check-session";
@@ -19,9 +21,9 @@ import { useCheckSession } from "@/lib/use-check-session";
 import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useContext, useEffect, useRef, useState } from "react";
-import { ShellContext } from "./shell-context";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { ShellContext, type ContextRef, type Seed } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
 import { FirstRunIntro } from "./first-run";
@@ -48,9 +50,21 @@ export function CheckWorkspace({
   const [composerKey, setComposerKey] = useState(0);
   const router = useRouter();
   // The shell's New chat (rail, ⌘⇧O, a module's start): a fresh first screen, with its text in the composer.
-  const seed = useContext(ShellContext)?.seed;
+  // A record's Chat (a matter's quick action) seeds its matter too: the chat it opens is bound to it.
+  const shell = useContext(ShellContext);
+  const seed = shell?.seed;
   const seedKey = seed?.key ?? 0;
   const seenSeed = useRef(seedKey);
+  // The seed is used once: kept here for this visit (New check reuses it), then emptied in the shell, so
+  // Home visited again later (the rail's logo, a home link) never brings back an old matter or text.
+  const [seedStart, setSeedStart] = useState(() => startFrom(seed));
+  if (seed && seed.key !== seedStart.key && (seed.text || seed.refs.length > 0))
+    setSeedStart(startFrom(seed));
+  const clearSeed = shell?.clearSeed;
+  useEffect(() => {
+    if (runId === null && seed && (seed.text || seed.refs.length > 0)) clearSeed?.(seed.key);
+  }, [seed, runId, clearSeed]);
+  const seedMatter = seedStart.matter;
   const [chatNotice, setChatNotice] = useState<string | null>(null);
   // Asking a question is for a signed-in member; a visitor runs checks only (owner, 2026-12-06).
   const member = useMember();
@@ -58,15 +72,57 @@ export function CheckWorkspace({
   // The check on screen's document, while this page holds its text (Choice 5: never stored).
   // The record the page opened with, while it is the check on screen; a check started in this tab has none.
   const record = initial && run && initial.id === run.id ? initial : null;
+  // The matter the check on screen is filed to, as it opened or as filed here: where a selection is added.
+  const [filed, setFiled] = useState<{
+    runId: string;
+    matter: { id: string; name: string } | null;
+  } | null>(null);
+  const filedTo = run && filed?.runId === run.id ? filed.matter : (record?.matter ?? null);
   // Only the person who ran a check may stop, delete or file it; a colleague's check is for reading (F6).
   // Fails closed: a check counts as the viewer's only when the server said so or it was started in this tab.
   const mine = session.startedHere || record?.mine === true;
   const currentDocument =
     run && session.documentText ? { name: run.name, text: session.documentText } : null;
 
+  // A question asked here opens its chat in place, at once: the question and Spector answering are on screen in the
+  // same frame, the chat is made while the question is on its way, and the address moves to it with pushState (no
+  // remount, no navigation). Back (or Home, or New chat) returns to the first screen.
+  const [chatStart, setChatStart] = useState<{ key: number; ask: ChatAsk; matter: { id: string; name: string } | null; path: string | null } | null>(null);
+  const pathname = usePathname();
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (chatStart && pathname !== chatStart.path) setChatStart(null);
+  }
+  // The in-place chat on screen: a chat made after the reader left it (Back, New chat, another question) never
+  // moves the address.
+  const shownChat = useRef<number | null>(null);
+  useEffect(() => {
+    shownChat.current = chatStart?.key ?? null;
+  }, [chatStart?.key]);
+  const chatStarted = useCallback((key: number, id: string) => {
+    if (shownChat.current !== key) return;
+    const path = `/chats/${encodeURIComponent(id)}`;
+    setChatStart((c) => (c?.key === key ? { ...c, path } : c));
+    if (window.location.pathname !== path) window.history.pushState(null, "", path);
+  }, []);
+  // Forward (or Back) to a chat's address this page no longer holds: the history entry keeps Home's page, so the
+  // chat's page is fetched for its address, as a check's run follows its address (`useCheckSession`).
+  const chatPath = pathname !== null && /^\/chats\/[^/]+\/?$/.test(pathname);
+  const heldPath = chatStart?.path ?? null;
+  useEffect(() => {
+    if (chatPath && heldPath !== pathname) router.refresh();
+  }, [chatPath, heldPath, pathname, router]);
+
   /** Opens a new chat and hands it the first question or the document; false (with a notice) when it can't start. */
   async function openChat(h: HandOff): Promise<boolean> {
     setChatNotice(null);
+    // A question opens its chat here, in place. Its matter is the seeded one, the only one Home's composer offers.
+    const matter = h.ask?.matterId && seedMatter?.id === h.ask.matterId ? { id: seedMatter.id, name: seedMatter.label } : null;
+    if (h.ask && !h.document && (h.ask.matterId === null || matter)) {
+      setChatStart({ key: Date.now(), ask: h.ask, matter, path: null });
+      return true;
+    }
     const made = await startChat(h.ask?.matterId ?? null);
     if (!made.ok) {
       setChatNotice(made.message);
@@ -107,11 +163,12 @@ export function CheckWorkspace({
   }
 
   function newCheck() {
+    setChatStart(null);
     session.reset();
     setComposerKey((k) => k + 1);
     if (window.matchMedia?.(WIDE_QUERY).matches) {
       requestAnimationFrame(() =>
-        document.querySelector<HTMLElement>("#content textarea")?.focus(),
+        document.querySelector<HTMLElement>("#content textarea")?.focus({ preventScroll: true }),
       );
     }
   }
@@ -159,6 +216,21 @@ export function CheckWorkspace({
     checksOff
   ) : null;
 
+  if (chatStart && nav) {
+    return (
+      <ChatThread
+        key={chatStart.key}
+        chatId={null}
+        start={{ ask: chatStart.ask, matter: chatStart.matter, onCreated: (id) => chatStarted(chatStart.key, id) }}
+        title={null}
+        messages={[]}
+        matter={chatStart.matter}
+        filedChecks={0}
+        nav={nav}
+      />
+    );
+  }
+
   return (
     <AppFrame
       preview={preview}
@@ -182,7 +254,15 @@ export function CheckWorkspace({
                   live={live}
                 />
               ),
-              sources: <SourceView view={session.view} settled={settled} live={live} />,
+              sources: (
+                <ClientContextProvider matter={member !== null ? filedTo : null}>
+                  <SelectionPopover
+                    source={{ kind: "check", ref: `/checks/${run.id}`, title: run.name }}
+                  >
+                    <SourceView view={session.view} settled={settled} live={live} />
+                  </SelectionPopover>
+                </ClientContextProvider>
+              ),
             }
           : undefined
       }
@@ -194,7 +274,7 @@ export function CheckWorkspace({
         composer={
           <Composer
             key={`${composerKey}:${seedKey}`}
-            initialText={run === null ? seed?.text : undefined}
+            initialText={run === null ? seedStart.text : undefined}
             onStart={start}
             starting={session.starting}
             running={session.phase === "checking" || session.phase === "reconnecting"}
@@ -204,7 +284,18 @@ export function CheckWorkspace({
             onStop={session.stop}
             firstRun={run === null}
             chat={
-              chatOn ? { onAsk: (ask: ChatAsk) => openChat({ ask }), currentDocument } : undefined
+              chatOn
+                ? {
+                    onAsk: (ask: ChatAsk) => openChat({ ask }),
+                    currentDocument,
+                    // The @ picker: a new chat may use earlier ones.
+                    recall: { chatId: null },
+                    matter:
+                      run === null && seedMatter
+                        ? { id: seedMatter.id, name: seedMatter.label, locked: false }
+                        : null,
+                  }
+                : undefined
             }
           />
         }
@@ -273,6 +364,7 @@ export function CheckWorkspace({
                     checkId={run.id}
                     matter={record?.matter ?? null}
                     canFile={mine}
+                    onFiled={(matter) => setFiled({ runId: run.id, matter })}
                   />
                 ) : null}
               </ReportRow>
@@ -295,4 +387,13 @@ export function CheckWorkspace({
       </ChatColumn>
     </AppFrame>
   );
+}
+
+/** What a seed starts Home with: its text, and the matter it names (a matter record's Chat). */
+function startFrom(seed: Seed | undefined): { key: number; text: string; matter: ContextRef | null } {
+  return {
+    key: seed?.key ?? 0,
+    text: seed?.text ?? "",
+    matter: seed?.refs.find((r) => r.kind === "matter") ?? null,
+  };
 }

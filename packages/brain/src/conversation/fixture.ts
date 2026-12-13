@@ -12,6 +12,7 @@ import {
   type StructuredResult,
   type TextRequest,
   type TextResult,
+  userText,
 } from "../providers/types";
 import { questionFromTurn } from "./prompt";
 import { RouteDecision } from "./route";
@@ -19,7 +20,10 @@ import { isSummaryTurn, SUMMARY_MAX } from "./summarize";
 
 type Env = Record<string, string | undefined>;
 
-/** One recorded exchange: the router's decision, the composer's answer and the fact finder's proposals for one question. */
+/**
+ * One recorded exchange: the router's decision, the composer's answer, the fact finder's proposals and the
+ * suggested next prompts for one question.
+ */
 export const FixtureReply = z.object({
   /** The normalized question (`normalizeQuestion`). */
   key: z.string(),
@@ -30,8 +34,11 @@ export const FixtureReply = z.object({
   text: z.string().optional(),
   /** What the fact finder proposed from the turn's documents, in a matter chat. None when absent. */
   facts: z.array(FactProposal).optional(),
+  /** The next prompts suggested under the answer (`suggestNext`, before its guards). None when absent. */
+  suggestions: z.array(z.string()).optional(),
 });
-export type FixtureReply = z.infer<typeof FixtureReply>;
+/** Its input form: a recorded reply may leave out what the schema defaults (a route's `recall`). */
+export type FixtureReply = z.input<typeof FixtureReply>;
 
 /** Lower case, runs of whitespace as one space, trimmed. */
 export function normalizeQuestion(q: string): string {
@@ -71,8 +78,9 @@ const OUT_OF_SCOPE_ANSWER: Answer = {
 
 /**
  * Stands in for every conversation model call in fixture mode and tests: never paid, never a judgment.
- * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder) or a
- * summary listing the member's questions (the summarizer), and any other request (the composer) the recorded answer.
+ * The router binding gets the recorded route, the extractor binding the recorded facts (the fact finder), the
+ * recorded next prompts (a `suggest_next` call) or a summary listing the member's questions (the summarizer), and
+ * any other request (the composer) the recorded answer.
  * A free-text request gets the recorded text, streamed a word at a time. A question with no recording is out of scope.
  */
 export class FixtureChatModel implements ChatModel {
@@ -84,13 +92,16 @@ export class FixtureChatModel implements ChatModel {
 
   async generate<T>(req: StructuredRequest<T>): Promise<StructuredResult<T>> {
     this.calls += 1;
-    if (req.binding === FIXED_ROLES.extractor && isSummaryTurn(req.user)) {
-      return { data: req.schema.parse({ summary: fixtureSummary(req.user) }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
+    const user = userText(req.user);
+    if (req.binding === FIXED_ROLES.extractor && isSummaryTurn(user)) {
+      return { data: req.schema.parse({ summary: fixtureSummary(user) }), usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 }, servedByFallback: false };
     }
-    const question = questionFromTurn(req.user);
+    const question = questionFromTurn(user);
     const reply = question === null ? undefined : this.#lookup(normalizeQuestion(question));
     const data =
-      req.binding === FIXED_ROLES.router
+      req.context?.purpose === "suggest_next"
+        ? { suggestions: reply?.suggestions ?? [] }
+        : req.binding === FIXED_ROLES.router
         ? (reply?.route ?? OUT_OF_SCOPE_ROUTE)
         : req.binding === FIXED_ROLES.extractor
           ? { facts: reply?.facts ?? [] }
@@ -105,7 +116,7 @@ export class FixtureChatModel implements ChatModel {
   /** The recorded general answer, a word (and its trailing space) per delta. Stops when `req.signal` is aborted. */
   async generateText(req: TextRequest): Promise<TextResult> {
     this.calls += 1;
-    const question = questionFromTurn(req.user);
+    const question = questionFromTurn(userText(req.user));
     const text = question === null ? undefined : this.#lookup(normalizeQuestion(question))?.text;
     if (text === undefined) throw new BrainError("No recorded general answer for this question", "provider");
     for (const word of text.match(/\s*\S+\s*/g) ?? []) {
@@ -132,7 +143,7 @@ function fixtureSummary(user: string): string {
  * Fixture mode (SPECTOR_FIXTURE_MODE=true, any case): the same rule as the web app's checks. Refused in
  * production: a production server asked to use fixtures throws.
  */
-function fixtureModeEnabled(env: Env): boolean {
+export function fixtureModeEnabled(env: Env): boolean {
   const on = typeof env.SPECTOR_FIXTURE_MODE === "string" && env.SPECTOR_FIXTURE_MODE.trim().toLowerCase() === "true";
   if (!on) return false;
   if (env.NODE_ENV === "production") {

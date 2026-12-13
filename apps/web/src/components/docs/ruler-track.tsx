@@ -36,7 +36,7 @@ export function RulerTrack({
     if (k % 8 === 0) {
       if (k !== 0) {
         ticks.push(
-          <text key={k} x={x} y={16} textAnchor="middle" className="fill-ink-2 text-[10px]">
+          <text key={k} x={x} y={16} textAnchor="middle" className="fill-ink-2 text-2xs">
             {Math.abs(k / 8)}
           </text>,
         );
