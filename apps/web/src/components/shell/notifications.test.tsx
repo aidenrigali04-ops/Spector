@@ -15,7 +15,9 @@ const actions = vi.hoisted(() => ({ markRead: vi.fn(), markUnread: vi.fn(), mark
 const notify = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/notification-actions", () => actions);
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify }) }));
-vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => ({ id: "me", firm: { timezone: "America/New_York" } }) }));
+const MEMBER = { id: "me", firm: { timezone: "America/New_York" } };
+let viewer: typeof MEMBER | null = MEMBER;
+vi.mock("@/components/viewer", () => ({ useViewerOrNull: () => viewer }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/clients" }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
@@ -115,6 +117,7 @@ afterEach(() => {
   act(() => root?.unmount());
   document.body.innerHTML = "";
   root = undefined;
+  viewer = MEMBER;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
@@ -246,5 +249,18 @@ describe("Notifications in the rail", () => {
       items()[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
     });
     expect(document.activeElement).toBe(items()[0]);
+  });
+});
+
+describe("Notifications for a visitor", () => {
+  it("asks for no count when no one is signed in, not as the rail mounts nor when the window comes back", async () => {
+    viewer = null;
+    await render();
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await settle();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(row()).toBeNull();
   });
 });

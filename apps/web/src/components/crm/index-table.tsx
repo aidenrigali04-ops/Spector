@@ -6,6 +6,7 @@ import { clsx } from "clsx";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "lucide-react";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useKeptScroll } from "./kept-scroll";
 import { Checkbox, Skeleton } from "../ui";
 
 export interface IndexColumn<R> {
@@ -98,6 +99,8 @@ export function IndexTable<R extends { id: string }>({
   const [active, setActive] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  // Back returns to where the table was scrolled (Task 45).
+  useKeptScroll(scroller);
   const body = useRef<HTMLTableSectionElement>(null);
   const [scrolled, setScrolled] = useState(false);
 

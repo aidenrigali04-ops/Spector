@@ -63,4 +63,21 @@ describe("Advanced filters with a condition the list doesn't offer", () => {
     expect(group?.textContent).toContain("Court");
     expect([...group!.querySelectorAll("p")].map((p) => p.textContent)).not.toContain("and");
   });
+
+  it("draws no card for a group whose only conditions are hidden, and numbers the others as shown", () => {
+    show([[HIDDEN], [SDNY]]);
+    act(() => button(/^Advanced filters/)!.click());
+    const titles = [...document.querySelectorAll('[role="dialog"] section h3')].map((h) => h.textContent);
+    expect(titles).toEqual(["Group 1"]);
+    // No "or" between a drawn group and one that isn't.
+    expect([...document.querySelectorAll('[role="dialog"] span')].some((s) => s.textContent === "or")).toBe(false);
+  });
+
+  it("says when hidden conditions take room in a group, so the 10-condition cap is plain", () => {
+    show([[...Array.from({ length: 9 }, () => SDNY), HIDDEN]]);
+    act(() => button(/^Advanced filters/)!.click());
+    const group = document.querySelector('[role="dialog"] section')!;
+    expect(group.textContent).toContain("1 more condition is on an archived property and filters nothing.");
+    expect(button(/^Add condition$/)).toBeUndefined();
+  });
 });

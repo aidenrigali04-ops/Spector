@@ -1225,7 +1225,7 @@ What a lawyer moving fast through the lists needs: every shortcut in one place, 
 - **The board keeps its place too**, across its columns, by the same rule.
 - **Review leftovers:**
   - The rail's unread count isn't asked for when no one is signed in (#26's re-review, N1).
-  - Advanced filters: a group whose only conditions are hidden (on archived properties) isn't shown as an empty card, and the 10-condition cap counts only the conditions shown (#52's review).
+  - Advanced filters (#52's review): a group whose only conditions are hidden (on archived properties) isn't drawn as an empty card. They filter nothing, and the address keeps them. The 10-condition cap still counts hidden conditions, because the address keeps at most 10 a group, hidden ones too. An 11th shown condition would be dropped without a word. Instead, the group says what takes the room: "1 more condition is on an archived property and filters nothing."
 
 ### Task 44: Keyboard shortcuts
 
@@ -1235,4 +1235,4 @@ What a lawyer moving fast through the lists needs: every shortcut in one place, 
 ### Task 45: The return path
 
 - `components/crm/kept-scroll.ts`: `useKeptScroll(ref)` keeps a scroller's place across a hide and show of the same visit. The index table and the board use it. `IndexStateProvider` lets go of the selection when `bfcacheId` changes.
-- **Tests (jsdom, with React's `<Activity>`):** the table hidden and shown again returns to where it was scrolled; a new visit starts at the top. The selection stays across a hide and show and is gone after a new visit. The board keeps its place across its columns. The unread count isn't asked for without a member. A hidden-only group isn't drawn, and the cap counts shown conditions.
+- **Tests (jsdom, with React's `<Activity>`):** the table hidden and shown again returns to where it was scrolled; a new visit starts at the top. The selection stays across a hide and show and is gone after a new visit. The board keeps its place across its columns. The unread count isn't asked for without a member. A hidden-only group isn't drawn, and a group says when hidden conditions take room.

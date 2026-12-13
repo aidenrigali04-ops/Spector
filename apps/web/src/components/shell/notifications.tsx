@@ -113,18 +113,21 @@ export function NotificationsRow({ narrow }: { narrow: boolean }) {
     });
   }, []);
 
-  // As the rail mounts and on each page, when the window comes back, and every minute.
+  // As the rail mounts and on each page, when the window comes back, and every minute: for a member only. A visitor
+  // has no notices, and the route would only refuse them.
+  const member = viewer !== null;
   useEffect(() => {
-    fetchCount();
-  }, [pathname, fetchCount]);
+    if (member) fetchCount();
+  }, [member, pathname, fetchCount]);
   useEffect(() => {
+    if (!member) return;
     window.addEventListener("focus", fetchCount);
     const timer = window.setInterval(fetchCount, MINUTE);
     return () => {
       window.removeEventListener("focus", fetchCount);
       window.clearInterval(timer);
     };
-  }, [fetchCount]);
+  }, [member, fetchCount]);
 
   const load = useCallback(async (which: Tab) => {
     const mine = ++asked.current;

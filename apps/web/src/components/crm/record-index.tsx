@@ -168,6 +168,13 @@ export function IndexStateProvider<Q>({
   const value = useMemo(() => ({ query: optimistic, served: query, pending, navigate }), [optimistic, query, pending, navigate]);
 
   const [chosen, setChosen] = useState<Chosen>(NONE);
+  // Next keeps the list in <Activity>, so Back finds the rows as they were chosen. A fresh visit (the rail, a link:
+  // a new bfcacheId) starts with none, so a selection from before never sits behind Delete.
+  const [visit, setVisit] = useState(router.bfcacheId);
+  if (visit !== router.bfcacheId) {
+    setVisit(router.bfcacheId);
+    setChosen(NONE);
+  }
   const [shown, setShown] = useState<{ rows: readonly string[]; total: number }>({ rows: [], total: 0 });
   const pageScope = scopeOf(optimistic, LOOKS);
   const allScope = scopeOf(optimistic, [...LOOKS, ...PAGING]);
