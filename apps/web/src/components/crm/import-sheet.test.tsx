@@ -141,4 +141,15 @@ describe("the Import sheet", () => {
     expect(document.querySelector("[role=alert]")?.textContent).toContain("Choose a CSV or an Excel (.xlsx) file.");
     expect(document.querySelector("[aria-current=step]")?.textContent).toContain("Upload");
   });
+
+  it("lists its steps outside a paragraph, which can't hold a list", async () => {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+    act(() => root.render(<ImportButton object="client" />));
+    await act(async () => button("Import")!.click());
+    await settle();
+    expect(document.querySelector("[aria-current=step]")?.closest("ol")).not.toBeNull();
+    expect(document.querySelector("p ol")).toBeNull();
+  });
 });
