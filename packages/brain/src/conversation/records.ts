@@ -1,8 +1,13 @@
 /**
  * The matter's records in a chat turn (track D, slice 2). The caller finds the pages that match the question
  * (`searchRecordPages`, as the member, so the matter wall decides), and each becomes an excerpt the answer may
- * quote. A quote is kept only where code finds it on that excerpt, and its place on the page is then exact.
+ * quote. Each excerpt is an Evidence Ledger passage (`recordPassage`); a quote is kept only where code finds it in
+ * that passage (`quoteSpan`), and its place on the page is then exact.
  */
+
+import { recordSpanLabel, type Passage } from "@spector/core";
+
+export { locateQuote } from "../ledger";
 
 /** A page (or the part of a long page around the question's words) the answer may quote. */
 export interface RecordExcerpt {
@@ -80,15 +85,15 @@ export function recordExcerpts(
   });
 }
 
-const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Where `quote` is in `text`, with any run of whitespace in either matching any other: its start (inclusive) and
- * end (exclusive) in `text`. Every other character must be the same. Null when it isn't there.
- */
-export function locateQuote(text: string, quote: string): { start: number; end: number } | null {
-  const parts = quote.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return null;
-  const m = new RegExp(parts.map(escapeRegExp).join("\\s+"), "u").exec(text);
-  return m ? { start: m.index, end: m.index + m[0].length } : null;
+/** A record excerpt as an Evidence Ledger passage: its text, with where it sits on its page. */
+export function recordPassage(r: RecordExcerpt): Passage {
+  return {
+    id: `record:${r.fileId}:${r.page}:${r.offset}-${r.offset + r.text.length}`,
+    sourceId: r.fileId,
+    sourceKind: "record",
+    sourceLabel: recordSpanLabel({ fileName: r.fileName, page: r.page }),
+    text: r.text,
+    page: r.page,
+    span: { matterId: r.matterId, fileId: r.fileId, page: r.page, start: r.offset, end: r.offset + r.text.length },
+  };
 }

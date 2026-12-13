@@ -1,4 +1,4 @@
-import { Passage } from "@spector/core";
+import { Passage, type RecordPageSpan } from "@spector/core";
 
 /**
  * The Evidence Ledger (PLAN.md §3.2 step ④): every passage the researcher retrieved in a run.
@@ -68,4 +68,31 @@ function escapeAttr(s: string): string {
 function escapeText(s: string): string {
   // Prevent a passage from closing the ledger tags and injecting text outside them.
   return s.replace(/<\/?(passage|evidence_ledger)\b/gi, (m) => m.replace("<", "&lt;"));
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Where `quote` is in `text`, with any run of whitespace in either matching any other: its start (inclusive) and
+ * end (exclusive) in `text`. Every other character must be the same. Null when it isn't there.
+ */
+export function locateQuote(text: string, quote: string): { start: number; end: number } | null {
+  const parts = quote.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  const m = new RegExp(parts.map(escapeRegExp).join("\\s+"), "u").exec(text);
+  return m ? { start: m.index, end: m.index + m[0].length } : null;
+}
+
+/**
+ * A quote from a record passage, found in code: the passage's exact words for it, and where they sit on the record's
+ * page. Null when the passage has no span or the quote isn't in it (whitespace aside).
+ */
+export function quoteSpan(p: Passage, quote: string): { text: string; span: RecordPageSpan } | null {
+  if (!p.span) return null;
+  const at = locateQuote(p.text, quote);
+  if (!at) return null;
+  return {
+    text: p.text.slice(at.start, at.end),
+    span: { ...p.span, start: p.span.start + at.start, end: p.span.start + at.end },
+  };
 }

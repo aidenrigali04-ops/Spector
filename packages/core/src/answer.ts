@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RecordPageSpan, type Passage } from "./legal";
 import type { CitationView } from "./run-view";
 
 /**
@@ -11,19 +12,17 @@ import type { CitationView } from "./run-view";
  * Where a quote sits in a matter's records: a page of a record, and the quote's character offsets in that page's
  * stored text (`start` inclusive, `end` exclusive). Set in code from the page text, never taken from a model.
  */
-export const RecordSpan = z.object({
-  matterId: z.string(),
-  fileId: z.string(),
-  fileName: z.string(),
-  page: z.number().int().positive(),
-  start: z.number().int().nonnegative(),
-  end: z.number().int().positive(),
-});
+export const RecordSpan = RecordPageSpan.extend({ fileName: z.string() });
 export type RecordSpan = z.infer<typeof RecordSpan>;
 
 /** The link to a span: the record's page viewer, opened at the page with the passage highlighted. */
-export function recordSpanHref(s: RecordSpan): string {
+export function recordSpanHref(s: RecordPageSpan): string {
   return `/matters/${s.matterId}/records/${s.fileId}?p=${s.page}&s=${s.start}-${s.end}#passage`;
+}
+
+/** Where a passage opens: a record passage at its page with its text highlighted, else its source's address. */
+export function passageHref(p: Pick<Passage, "span" | "url">): string | null {
+  return p.span ? recordSpanHref(p.span) : (p.url ?? null);
 }
 
 /** A span as a lawyer cites it in text: the file and the page. */
