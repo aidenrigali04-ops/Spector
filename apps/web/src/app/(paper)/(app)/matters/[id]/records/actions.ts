@@ -1,6 +1,15 @@
 "use server";
 
-import { fileRecord, getRecord, listRecords, removeRecord, restoreRecord, type RecordRow } from "@spector/db";
+import {
+  failRecordProcessing,
+  fileRecord,
+  getRecord,
+  listRecords,
+  removeRecord,
+  restoreRecord,
+  startRecordProcessing,
+  type RecordRow,
+} from "@spector/db";
 import { start } from "workflow/api";
 import { z } from "zod";
 import { errorSummary } from "@/lib/error-summary";
@@ -77,7 +86,17 @@ export async function fileMatterRecord(matterId: string, input: { name: string; 
   if (!store) return { ok: false, message: NOT_SET_UP };
   try {
     const filed = await fileRecord(db, member, matterId, parsed.data);
-    if (filed.outcome === "duplicate") return { ok: false, message: "This file is already on the matter.", existingId: filed.existingId };
+    if (filed.outcome === "duplicate") {
+      // An upload that never finished (still waiting, never started): sign it again, so adding the file again retries it.
+      const existing = await getRecord(db, member, filed.existingId);
+      if (existing && existing.status === "queued" && !existing.removedAt)
+        return { ok: true, id: existing.id, uploadUrl: await store.signUpload(existing.storagePath) };
+      const message =
+        existing?.status === "failed"
+          ? "This file is already on the matter, and Spector couldn't read it. Remove it and add it again."
+          : "This file is already on the matter.";
+      return { ok: false, message, existingId: filed.existingId };
+    }
     if (filed.outcome === "invalid") return { ok: false, message: "Only a PDF up to 200 MB with a name can be added." };
     if (filed.outcome === "not_allowed") return { ok: false, message: NOT_AVAILABLE };
     return { ok: true, id: filed.id, uploadUrl: await store.signUpload(filed.storagePath) };
@@ -87,15 +106,23 @@ export async function fileMatterRecord(matterId: string, input: { name: string; 
   }
 }
 
-/** After the upload: starts reading the record's pages. Only a queued record the member can read is started. */
+/**
+ * After the upload: starts reading the record's pages. Only a queued record the member can read is started, and
+ * only once: it is claimed (queued → processing) before the workflow starts, so a second call starts nothing.
+ */
 export async function startMatterRecord(id: string): Promise<Done> {
   const { db, member } = await firmContext();
   if (!Id.safeParse(id).success) return { ok: false, message: RECORD_GONE };
   try {
     const record = await getRecord(db, member, id);
     if (!record || record.removedAt) return { ok: false, message: RECORD_GONE };
-    if (record.status !== "queued") return { ok: true };
-    await start(ingestRecordWorkflow, [{ fileId: id, firmId: member.firmId, memberId: member.userId }]);
+    if (record.status !== "queued" || !(await startRecordProcessing(db, id))) return { ok: true };
+    try {
+      await start(ingestRecordWorkflow, [{ fileId: id, firmId: member.firmId, memberId: member.userId }]);
+    } catch (err) {
+      await failRecordProcessing(db, id, "Spector couldn't start reading this record. Remove it and add it again.");
+      throw err;
+    }
     return { ok: true };
   } catch (err) {
     console.error("Couldn't start reading a record", errorSummary(err));

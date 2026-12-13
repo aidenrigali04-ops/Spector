@@ -3,6 +3,7 @@ import {
   BrainError,
   createRecordsClient,
   ModelRouter,
+  PageUnreadableError,
   readPageImage,
   type IngestDeps,
   type RecordsClient,
@@ -78,7 +79,7 @@ export async function ingestDeps(actor: IngestActor, env: Env = process.env, par
     readPages: (req) => records.readPages(req),
     pageImage: (path) => store.readBase64(path),
     async readImage(png, claim) {
-      if (!model) throw new Error("No live AI key: the page image isn't read.");
+      if (!model) throw new PageUnreadableError("No live AI key: the page image isn't read.");
       return readPageImage(model, png, { firmId: actor.firmId, memberId: actor.memberId, matterId: claim.matterId });
     },
     knownPages: (matterId, hashes) => knownRecordPages(db, matterId, hashes),

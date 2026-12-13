@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { localDbOn } from "@/lib/local-db";
 import { isEvidencePath, localFile, localLinkValid, type LocalOp } from "@/lib/evidence-storage";
@@ -42,6 +42,8 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/records/stor
   const bytes = new Uint8Array(await request.arrayBuffer());
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_BYTES) return new Response("Bad size", { status: 413 });
   const file = localFile(process.env, path);
+  // An original is written once, as in hosted storage; a page image may be written again.
+  if (path.endsWith(".pdf") && (await access(file).then(() => true, () => false))) return new Response("Already exists", { status: 409 });
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, bytes);
   return new Response(null, { status: 200 });

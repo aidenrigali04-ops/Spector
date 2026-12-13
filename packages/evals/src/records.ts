@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import {
   createRecordsClient,
   ingestRecord,
+  PageUnreadableError,
   type IngestDeps,
   type KnownPage,
   type PageImageReading,
@@ -220,7 +221,7 @@ export async function runRecordPagesEvals(opts: { verifyUrl: string; outcomes?: 
         readImage: async (_png, _claim, pageNo): Promise<PageImageReading> => {
           const spec: PageSpec | undefined = c.pages[pageNo - 1];
           const reading = spec?.kind === "scan" ? spec.reading : null;
-          if (!reading || reading === "fail") throw new Error("The stand-in page reader has no reading for this page.");
+          if (!reading || reading === "fail") throw new PageUnreadableError("The stand-in page reader has no reading for this page.");
           return { text: reading.text, legibility: reading.legibility, reason: reading.reason ?? null };
         },
         knownPages: async (_matter, hashes): Promise<KnownPage[]> =>

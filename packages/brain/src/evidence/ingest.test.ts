@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { StructuredModel, StructuredRequest } from "../providers/types";
+import { BrainError, type StructuredModel, type StructuredRequest } from "../providers/types";
 import {
+  PageUnreadableError,
   classifyPage,
   ingestRecord,
   readPageImage,
@@ -178,14 +179,37 @@ describe("ingestRecord", () => {
     expect(calls.at(-1)).toBe("fail The uploaded file doesn't match the record that was filed.");
   });
 
-  it("a page whose OCR call fails is unreadable, not a failed record", async () => {
+  it("a page the reader declines or can't read is unreadable, not a failed record", async () => {
+    for (const err of [new BrainError("Model declined the request", "refusal"), new PageUnreadableError("No live AI key")]) {
+      const { deps, written } = fakeDeps({
+        readImage: async () => {
+          throw err;
+        },
+      });
+      expect((await ingestRecord(deps, "r1")).outcome).toBe("ready");
+      expect(written.find((p) => p.pageNo === 2)).toMatchObject({ quality: "unreadable", textSource: "none" });
+    }
+  });
+
+  it("a passing reader fault (rate limit, outage) retries the batch rather than storing an unreadable page", async () => {
     const { deps, written } = fakeDeps({
       readImage: async () => {
-        throw new Error("model unavailable");
+        throw new Error("429 rate limited");
       },
     });
-    expect((await ingestRecord(deps, "r1")).outcome).toBe("ready");
-    expect(written.find((p) => p.pageNo === 2)).toMatchObject({ quality: "unreadable", textSource: "none" });
+    await expect(ingestRecord(deps, "r1")).rejects.toThrow("429 rate limited");
+    expect(written.find((p) => p.pageNo === 2)).toBeUndefined();
+  });
+
+  it("keeps what the database can store: no NUL, text cut with a flag, a repeat's reason within its limit", () => {
+    const page = { page_no: 1, text: "a\u0000b".repeat(30), chars: 90, rotation: 0, image_hash: "0".repeat(16), blank: false, needs_ocr: false, image_uploaded: true };
+    expect(classifyPage(page, null, null).text).toBe("ab".repeat(30));
+    const long = classifyPage({ ...page, text: "x".repeat(200_001) }, null, null);
+    expect(long).toMatchObject({ quality: "low_confidence", qualityReason: "The page's text was too long to keep in full" });
+    expect(long.text).toHaveLength(200_000);
+    const dup = classifyPage(page, null, { pageId: "p", pageNo: 3, fileName: "n".repeat(300) });
+    expect(dup.quality).toBe("duplicate");
+    expect(dup.qualityReason!.length).toBeLessThanOrEqual(300);
   });
 
   it("does nothing for a record that isn't queued or processing", async () => {

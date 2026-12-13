@@ -47,6 +47,6 @@ describe("readBatchStep", () => {
     ingestBatch.mockRejectedValue(new Error("socket hang up"));
     await expect(readBatchStep(input, claim)).rejects.toThrow("socket hang up");
     meta.attempt = 3;
-    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector couldn't read this record. Upload it again, or try later." });
+    expect(await readBatchStep(input, claim)).toEqual({ ok: false, reason: "Spector couldn't read this record. Remove it and add it again." });
   });
 });

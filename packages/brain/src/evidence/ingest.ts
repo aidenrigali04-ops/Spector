@@ -2,7 +2,7 @@ import { z } from "zod";
 import { VerifyRejectedError } from "../citecheck/verify-client";
 import { FIXED_ROLES } from "../profiles";
 import type { SystemLayer } from "../prompt";
-import type { StructuredModel } from "../providers/types";
+import { BrainError, type StructuredModel } from "../providers/types";
 
 /**
  * Reading a matter's record into pages (track D, slice 1; docs/phases/cr-case-review.md).
@@ -108,6 +108,38 @@ export interface PageToStore {
 /** The earlier page a page repeats: on the same record (`pageNo`), or on another record of the matter. */
 export type DuplicateOf = { pageNo: number } | { pageId: string; pageNo: number; fileName?: string };
 
+/** The database's limit on a page's text. */
+const MAX_PAGE_TEXT = 200_000;
+/** NUL can't be stored in Postgres text; nothing else is changed. */
+const clean = (t: string) => t.replace(/\u0000/g, "");
+const shorten = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+/**
+ * The page reader couldn't read this page: it declined, its answer was cut off or unusable, or there is no live
+ * reader. The page is stored as unreadable. Any other failure (rate limit, outage, spend cap) is rethrown so the
+ * batch is retried, never stored as a page no one could read.
+ */
+export class PageUnreadableError extends Error {
+  constructor(message = "The page couldn't be read.") {
+    super(message);
+    this.name = "PageUnreadableError";
+  }
+}
+
+const PAGE_LEVEL_CODES = new Set(["refusal", "truncated", "unparseable"]);
+const pageLevel = (err: unknown) => err instanceof PageUnreadableError || (err instanceof BrainError && PAGE_LEVEL_CODES.has(err.code));
+
+/** Page images read at once in a batch: enough to keep a batch quick, few enough not to trip rate limits. */
+export const OCR_CONCURRENCY = 4;
+
+async function eachLimited<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]!);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
 /** Fewer transcribed characters than this on an inked page is not a reading. */
 const MIN_OCR_CHARS = 20;
 const ILLEGIBLE = /\[illegible\]/i;
@@ -115,7 +147,9 @@ const ILLEGIBLE = /\[illegible\]/i;
 const rotationOf = (r: number): 0 | 90 | 180 | 270 => (r === 90 || r === 180 || r === 270 ? r : 0);
 
 /** Decides a page's quality from its reading. Code decides; the model's own "clear" is not trusted alone. */
-export function classifyPage(p: VerifyRecordPage, ocr: PageImageReading | null, duplicate: DuplicateOf | null): PageToStore {
+export function classifyPage(page: VerifyRecordPage, reading: PageImageReading | null, duplicate: DuplicateOf | null): PageToStore {
+  const p = { ...page, text: clean(page.text) };
+  const ocr = reading ? { ...reading, text: clean(reading.text) } : null;
   const base = { pageNo: p.page_no, rotation: rotationOf(p.rotation), imageHash: p.image_hash };
   let stored: PageToStore;
   if (p.blank) {
@@ -144,13 +178,13 @@ export function classifyPage(p: VerifyRecordPage, ocr: PageImageReading | null, 
     stored = { ...base, text: ocr.text, textSource: "ocr", quality: "ok" };
   }
 
+  if (stored.text.length > MAX_PAGE_TEXT) {
+    // Never silently shortened: the page is flagged so someone reads the rest from the image.
+    stored = { ...stored, text: stored.text.slice(0, MAX_PAGE_TEXT), quality: "low_confidence", qualityReason: "The page's text was too long to keep in full" };
+  }
   if (duplicate && (stored.quality === "ok" || stored.quality === "low_confidence")) {
-    const reason =
-      "pageId" in duplicate
-        ? duplicate.fileName
-          ? `Same as page ${duplicate.pageNo} of ${duplicate.fileName}`
-          : `Same as page ${duplicate.pageNo}`
-        : `Same as page ${duplicate.pageNo}`;
+    const of = "pageId" in duplicate && duplicate.fileName ? ` of ${shorten(duplicate.fileName, 200)}` : "";
+    const reason = `Same as page ${duplicate.pageNo}${of}`;
     return {
       ...stored,
       quality: "duplicate",
@@ -194,6 +228,7 @@ export interface IngestDeps {
   readPages(req: VerifyRecordPagesRequest): Promise<VerifyRecordPagesResponse>;
   /** A stored page image, base64. */
   pageImage(path: string): Promise<string>;
+  /** Throws PageUnreadableError (or a model refusal) for a page that can't be read; any other throw retries the batch. */
   readImage(pngBase64: string, claim: RecordClaim, pageNo: number): Promise<PageImageReading>;
   /** Pages already stored on the matter with any of these image hashes. */
   knownPages(matterId: string, hashes: string[]): Promise<KnownPage[]>;
@@ -231,17 +266,18 @@ export async function ingestBatch(deps: IngestDeps, claim: RecordClaim, first: n
   });
 
   const ocr = new Map<number, PageImageReading | null>();
-  await Promise.all(
-    reading.pages
-      .filter((p) => p.needs_ocr && !p.blank)
-      .map(async (p) => {
-        try {
-          const png = p.image_uploaded ? await deps.pageImage(pageImagePath(claim, p.page_no)) : null;
-          ocr.set(p.page_no, png ? await deps.readImage(png, claim, p.page_no) : null);
-        } catch {
-          ocr.set(p.page_no, null); // an unread page is unreadable, never a guess
-        }
-      }),
+  await eachLimited(
+    reading.pages.filter((p) => p.needs_ocr && !p.blank),
+    OCR_CONCURRENCY,
+    async (p) => {
+      const png = p.image_uploaded ? await deps.pageImage(pageImagePath(claim, p.page_no)) : null;
+      try {
+        ocr.set(p.page_no, png ? await deps.readImage(png, claim, p.page_no) : null);
+      } catch (err) {
+        if (!pageLevel(err)) throw err; // a passing fault: the batch is retried
+        ocr.set(p.page_no, null); // an unread page is unreadable, never a guess
+      }
+    },
   );
 
   const known = await deps.knownPages(

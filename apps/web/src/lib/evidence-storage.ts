@@ -18,7 +18,10 @@ type Env = Record<string, string | undefined>;
  * `<SPECTOR_DATA_DIR>/evidence`, served by /api/records/storage with an HMAC-signed link.
  */
 export interface EvidenceStore {
-  /** A URL to PUT the bytes of `path` to, valid for a few minutes. */
+  /**
+   * A URL to PUT the bytes of `path` to. An original is written once (a second PUT is refused), so it can't be
+   * replaced after its hash was checked; a page image may be written again, for a retried batch.
+   */
   signUpload(path: string): Promise<string>;
   /** A URL to read `path`, valid for `seconds`. */
   signRead(path: string, seconds: number): Promise<string>;
@@ -50,7 +53,7 @@ export function evidenceStore(env: Env = process.env): EvidenceStore | null {
   const bucket = () => admin.storage.from(EVIDENCE_BUCKET);
   return {
     async signUpload(path) {
-      const { data, error } = await bucket().createSignedUploadUrl(checked(path), { upsert: true });
+      const { data, error } = await bucket().createSignedUploadUrl(checked(path), { upsert: path.endsWith(".png") });
       if (error || !data) throw new Error("Couldn't sign a record upload.", { cause: error });
       return data.signedUrl;
     },

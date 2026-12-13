@@ -23,7 +23,7 @@ export interface IngestRecordInput extends IngestActor {
 /** A batch's result: the record's page count and the next page to read, or why the record can't be read. */
 export type BatchResult = { ok: true; pageCount: number; next: number } | { ok: false; reason: string };
 
-const COULD_NOT_READ = "Spector couldn't read this record. Upload it again, or try later.";
+const COULD_NOT_READ = "Spector couldn't read this record. Remove it and add it again.";
 
 function lastAttempt(): boolean {
   try {

@@ -192,7 +192,7 @@ async def fetch_record(url: str, max_bytes: int) -> bytes:
             res.raise_for_status()  # storage is down: the caller retries, the record isn't failed
         if res.status_code != 200:
             raise UnreadableRecord(
-                "The record wasn't found in storage. Upload it again."
+                "The record wasn't found in storage. Remove it and add it again."
             )
         chunks: list[bytes] = []
         size = 0
@@ -265,7 +265,10 @@ async def records_pages(req: RecordPagesRequest) -> RecordPagesResponse:
     except UnreadableRecord as e:
         raise HTTPException(422, str(e)) from e
     except IsolatedTimeout as e:
-        raise HTTPException(422, "These pages took too long to read.") from e
+        # Busy or slow, not a bad file: 503 so the caller retries the batch.
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "These pages took too long to read."
+        ) from e
     except ServiceBusy as e:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,

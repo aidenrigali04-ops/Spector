@@ -371,7 +371,8 @@ export async function finishRecordProcessing(db: SpectorDb, id: string): Promise
 /** Marks a record failed with a reason a person can read. */
 export async function failRecordProcessing(db: SpectorDb, id: string, reason: string): Promise<void> {
   await db.asServer((q) =>
-    q.query(`update public.evidence_files set status = 'failed', failure = left($2, 500), processed_at = now() where id = $1`, [
+    q.query(`update public.evidence_files set status = 'failed', failure = left($2, 500), processed_at = now()
+             where id = $1 and status in ('queued', 'processing')`, [
       id,
       reason.trim() || "Processing failed",
     ]),

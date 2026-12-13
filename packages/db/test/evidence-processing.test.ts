@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   claimRecordProcessing,
+  failRecordProcessing,
   fileRecord,
+  finishRecordProcessing,
+  getRecord,
   highestRecordPage,
   knownRecordPages,
   SEED,
@@ -70,5 +73,15 @@ describe("resuming and finding duplicates", () => {
       expect.objectContaining({ fileId: first, fileName: "ER records.pdf", pageNo: 1, imageHash: "aaaaaaaaaaaaaaaa" }),
     ]);
     expect(await knownRecordPages(db, ridgeway, [])).toEqual([]);
+  });
+});
+
+describe("finishing and failing", () => {
+  it("a late failure never turns a ready record into a failed one", async () => {
+    const done = await file(ridgeway, "4", "Pharmacy records.pdf");
+    await claimRecordProcessing(db, done);
+    await finishRecordProcessing(db, done);
+    await failRecordProcessing(db, done, "A second run lost a race.");
+    expect(await getRecord(db, danaM, done)).toMatchObject({ status: "ready", failure: null });
   });
 });

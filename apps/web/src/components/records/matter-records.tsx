@@ -17,6 +17,8 @@ import { formatBytes, plural, RECORD_STATUS } from "./record-copy";
 
 const MAX_BYTES = 200 * 1024 * 1024;
 const POLL_MS = 3_000;
+/** A record still waiting this long after it was added never had its upload finish: stop watching it. */
+const WAITING_MS = 10 * 60_000;
 
 type Upload = { key: string; name: string; state: "hashing" | "uploading" | "starting" | "failed"; message?: string };
 
@@ -51,12 +53,17 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
     };
   }, [matterId]);
 
-  const working = Array.isArray(records) && records.some((r) => !r.removedAt && (r.status === "queued" || r.status === "processing"));
+  // Watched while a record is being read, or was added in the last few minutes and still waits for its upload.
   useEffect(() => {
-    if (!working) return;
+    if (!Array.isArray(records)) return;
+    const now = Date.now();
+    const watching = records.some(
+      (r) => !r.removedAt && (r.status === "processing" || (r.status === "queued" && now - Date.parse(r.createdAt) < WAITING_MS)),
+    );
+    if (!watching) return;
     const timer = setInterval(() => void refresh(), POLL_MS);
     return () => clearInterval(timer);
-  }, [working, refresh]);
+  }, [records, refresh]);
 
   const setUpload = (key: string, patch: Partial<Upload>) =>
     setUploads((all) => all.map((u) => (u.key === key ? { ...u, ...patch } : u)));
@@ -73,7 +80,9 @@ export function MatterRecords({ matterId, readOnly, timeZone }: { matterId: stri
       if (!filed.ok) return fail(filed.message);
       setUpload(key, { state: "uploading" });
       const put = await fetch(filed.uploadUrl, { method: "PUT", body: file, headers: { "content-type": "application/pdf", "x-upsert": "true" } });
-      if (!put.ok) return fail("The upload didn't finish. Remove the record and add it again.");
+      // Refused as already there: an earlier try stored this original (it is written once). Reading checks its hash.
+      const stored = put.ok || put.status === 409 || (put.status === 400 && /exists/i.test(await put.text().catch(() => "")));
+      if (!stored) return fail("The upload didn't finish. Add the file again to retry.");
       setUpload(key, { state: "starting" });
       const started = await startMatterRecord(filed.id);
       if (!started.ok) return fail(started.message);
