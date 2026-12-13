@@ -96,21 +96,21 @@ const COLUMNS = `id::text as id, at, purpose, workspace_id::text as "firmId", me
  * Newest first, of one matter when `matterId` is given, from `since` on. `scope` "mine" (the default): the
  * actor's own rows. "firm": every row of the firm that passes the wall, for an owner or admin only (anyone
  * else is refused, 42501), with a chat's or check's id blank wherever the actor couldn't open it. `conversationId`
- * (scope "mine" only): one chat's rows.
+ * and `until` (scope "mine" only): one chat's rows, and those before a time.
  */
 export async function listWork(
   db: SpectorDb,
   a: Actor,
-  opts: { scope?: "mine" | "firm"; matterId?: string; conversationId?: string; since?: string; limit: number },
+  opts: { scope?: "mine" | "firm"; matterId?: string; conversationId?: string; since?: string; until?: string; limit: number },
 ): Promise<WorkRow[]> {
   const params: unknown[] = [a.firmId, opts.matterId ?? null, opts.since ?? null, Math.max(1, Math.min(500, Math.floor(opts.limit)))];
-  if (opts.scope !== "firm") params.push(opts.conversationId ?? null);
+  if (opts.scope !== "firm") params.push(opts.conversationId ?? null, opts.until ?? null);
   const sql =
     opts.scope === "firm"
       ? `select ${COLUMNS} from private.firm_work_log($1::uuid, $2::uuid, $3::timestamptz, $4::integer)`
       : `select ${COLUMNS} from public.ai_work_log
          where workspace_id = $1 and ($2::uuid is null or matter_id = $2::uuid) and ($3::timestamptz is null or at >= $3::timestamptz)
-           and ($5::uuid is null or conversation_id = $5::uuid)
+           and ($5::uuid is null or conversation_id = $5::uuid) and ($6::timestamptz is null or at < $6::timestamptz)
          order by at desc, id desc limit $4`;
   const r = await db.asMember(a.userId, (q) => q.query<RawRow>(sql, params));
   return r.rows.map((x) => ({

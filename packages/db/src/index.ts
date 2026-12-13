@@ -180,7 +180,6 @@ export {
   restoreRecord,
   startRecordProcessing,
   searchRecordPages,
-  getRecordPage,
   type RecordPageHit,
   updateRecordDetails,
   writeRecordPages,

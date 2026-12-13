@@ -492,22 +492,3 @@ export async function searchRecordPages(db: SpectorDb, m: Actor, matterId: strin
   );
   return r.rows;
 }
-
-/** One record page by number, for a link to it. Null when the member can't read it. */
-export async function getRecordPage(
-  db: SpectorDb,
-  m: Actor,
-  fileId: string,
-  pageNo: number,
-): Promise<{ pageId: string; fileId: string; matterId: string; fileName: string; pageNo: number; text: string } | null> {
-  if (!isUuid(fileId) || !Number.isInteger(pageNo) || pageNo < 1) return null;
-  const r = await db.asMember(m.userId, (q) =>
-    q.query<{ pageId: string; fileId: string; matterId: string; fileName: string; pageNo: number; text: string }>(
-      `select p.id::text as "pageId", f.id::text as "fileId", f.matter_id::text as "matterId", f.name as "fileName", p.page_no as "pageNo", p.text
-       from public.evidence_pages p join public.evidence_files f on f.id = p.file_id
-       where p.file_id = $1 and p.page_no = $2 and p.workspace_id = $3`,
-      [fileId, pageNo, m.firmId],
-    ),
-  );
-  return r.rows[0] ?? null;
-}

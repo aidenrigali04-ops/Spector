@@ -3,7 +3,6 @@ import {
   claimRecordProcessing,
   fileRecord,
   finishRecordProcessing,
-  getRecordPage,
   removeRecord,
   searchRecordPages,
   SEED,
@@ -65,9 +64,6 @@ describe("searching a matter's record pages", () => {
   it("never finds a walled matter's pages for someone outside the wall", async () => {
     expect(await searchRecordPages(db, danaM, ridgeway, "lumbar")).toHaveLength(1);
     expect(await searchRecordPages(db, priyaM, ridgeway, "lumbar")).toEqual([]);
-    const page = (await searchRecordPages(db, danaM, ridgeway, "lumbar"))[0]!;
-    expect(await getRecordPage(db, priyaM, page.fileId, 1)).toBeNull();
-    expect(await getRecordPage(db, danaM, page.fileId, 1)).toMatchObject({ matterId: ridgeway, pageNo: 1 });
   });
 
   it("stops finding a record once it is removed", async () => {

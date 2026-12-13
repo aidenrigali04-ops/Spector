@@ -82,6 +82,32 @@ const UNFINISHED_NOTE = "Some checks had not finished when this answer was saved
 const GENERAL_NOTE = "This answer is from general knowledge, not from the matter's record.";
 const TEXT_UNCHECKED_NOTE = "The citations written in this answer's text couldn't be found to check.";
 
+/** Calls that open a turn: they can start just before its question is saved. Any other call belongs to the turn it follows. */
+const OPENING = new Set(["route", "chat_general"]);
+/** How long before its question is saved a turn's opening call can start. */
+export const START_GRACE_MS = 30_000;
+
+/**
+ * The work-log rows that made one answer, from the chat's rows around it (already bounded to the window from a little
+ * before its question to the next question). Before the question, only this turn's opening calls count, not the
+ * last turn's trailing ones; just before the next question, that turn's opening calls are its own.
+ */
+export function answerWork<R extends { at: string; purpose: string }>(
+  rows: readonly R[],
+  askedAt: string | null,
+  nextAt: string | null,
+): R[] {
+  const asked = askedAt ? Date.parse(askedAt) : null;
+  const next = nextAt ? Date.parse(nextAt) : null;
+  return rows.filter((r) => {
+    const t = Date.parse(r.at);
+    if (next !== null && t >= next) return false;
+    if (asked !== null && t < asked) return OPENING.has(r.purpose);
+    if (next !== null && t >= next - START_GRACE_MS && OPENING.has(r.purpose)) return false;
+    return true;
+  });
+}
+
 /** The parts of a stored answer message, or null when it isn't one. */
 export function storedAnswer(content: unknown): { answer: ChatAnswer; checks: CheckEvent[]; final: boolean } | null {
   if (typeof content !== "object" || content === null) return null;

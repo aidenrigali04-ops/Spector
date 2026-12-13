@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CitationView } from "@spector/core";
-import { buildDefenseReport, defenseReportText, storedAnswer } from "./defense-report";
+import { answerWork, buildDefenseReport, defenseReportText, storedAnswer } from "./defense-report";
 
 const SPAN = { matterId: "m1", fileId: "f1", fileName: "ER notes.pdf", page: 4, start: 10, end: 52 };
 const citation = (badge: CitationView["badge"]): CitationView => ({ id: "c1", rawText: "Smith v. Jones, 1 F.4th 1", checks: {}, badge });
@@ -82,5 +82,29 @@ describe("the Defense Report", () => {
     expect(text).toContain('Source: ER notes.pdf, p. 4: "patient seen in the emergency department" https://spector.example/matters/m1/records/f1?p=4&s=10-52#passage');
     expect(text).toContain("Status: Needs review.");
     expect(text).not.toMatch(/claude|anthropic|opus|sonnet|haiku|fable/i);
+  });
+});
+
+describe("the AI used for one answer", () => {
+  const at = (s: number) => new Date(Date.parse("2026-12-13T10:00:00.000Z") + s * 1000).toISOString();
+  const asked = "2026-12-13T10:00:00.000500Z";
+  const next = "2026-12-13T10:05:00.000Z";
+  it("keeps this turn's calls, not the last turn's trailing ones or the next turn's opening one", () => {
+    const rows = [
+      { at: at(-5), purpose: "suggest_next" },
+      { at: at(-1), purpose: "route" },
+      { at: at(0), purpose: "chat_general" },
+      { at: at(2), purpose: "compose" },
+      { at: at(20), purpose: "suggest_next" },
+      { at: at(299), purpose: "route" },
+      { at: at(300), purpose: "compose" },
+    ];
+    expect(answerWork(rows, asked, next).map((r) => `${r.purpose}@${Date.parse(r.at) / 1000 - Date.parse("2026-12-13T10:00:00.000Z") / 1000}`)).toEqual([
+      "route@-1",
+      "chat_general@0",
+      "compose@2",
+      "suggest_next@20",
+    ]);
+    expect(answerWork(rows, asked, null)).toHaveLength(6);
   });
 });

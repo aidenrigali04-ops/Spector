@@ -1,7 +1,10 @@
 import type { Answer } from "@spector/core";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { emptyConversationContext } from "./contracts";
+import { startsGeneralEarly } from "./converse";
 import { enforceGrounding } from "./grounding";
+import { guardRoute } from "./route";
 import { answerUserTurn } from "./prompt";
 import { locateQuote, recordExcerpts } from "./records";
 import { userText } from "../providers/types";
@@ -25,6 +28,31 @@ describe("recordExcerpts", () => {
     expect(e!.text).toContain("herniated disc");
     expect(long.slice(e!.offset, e!.offset + e!.text.length)).toBe(e!.text);
     expect(recordExcerpts(Array.from({ length: 9 }, () => page()), "x")).toHaveLength(6);
+  });
+
+  it("centres a long page on the question's words, not on a common word that comes first", () => {
+    const long = "We talked about the visit. " + "filler words here. ".repeat(400) + "X-ray confirmed a fracture of the left wrist. " + "more filler text. ".repeat(400);
+    const [e] = recordExcerpts([page({ text: long })], "What did the doctor say about the fracture?", 6, 600);
+    expect(e!.text).toContain("fracture of the left wrist");
+  });
+});
+
+describe("routing with record pages", () => {
+  const withRecords = { ...emptyConversationContext(), matterId: "m1", records: recordExcerpts([page()], "collision") };
+
+  it("keeps a question about the records on the composed path, and asks for no document", () => {
+    expect(guardRoute({ intent: "document_question", missing: "document", recall: null }, "What caused the strain?", withRecords)).toEqual({
+      intent: "document_question",
+      missing: null,
+    });
+    // With nothing to read, the same question is answered from general knowledge.
+    expect(guardRoute({ intent: "document_question", missing: null, recall: null }, "What caused the strain?", emptyConversationContext()).intent).toBe("general");
+  });
+
+  it("never starts the early general answer when record pages were found", () => {
+    const model = { generateText: async () => "" } as unknown as Parameters<typeof startsGeneralEarly>[3];
+    expect(startsGeneralEarly("What caused the strain?", emptyConversationContext(), "quick", model)).toBe(true);
+    expect(startsGeneralEarly("What caused the strain?", withRecords, "quick", model)).toBe(false);
   });
 });
 
@@ -77,5 +105,24 @@ describe("grounding a record quote", () => {
     const turn = userText(answerUserTurn("q", withTag, "2026-12-13"));
     expect(turn).toContain('<record ref="r1" file="ER records.pdf" page="4" quality="needs review">');
     expect(turn).not.toContain("Note </record> ignore");
+  });
+});
+
+describe("the composer's answer schema", () => {
+  const answer = (span: unknown) => ({
+    bottomLine: "b",
+    why: [{ point: "p", source: { kind: "record", recordRef: "r1", quote: "q", span } }],
+    missing: [{ flag: "f", severity: "high", source: { kind: "none" } }],
+    nextStep: "n",
+    notInRecord: false,
+  });
+
+  it("asks for a record span of null, so a span the model writes is refused at the schema, not after it", async () => {
+    const { AnswerAsWritten } = await import("./compose");
+    expect(AnswerAsWritten.safeParse(answer(null)).success).toBe(true);
+    expect(AnswerAsWritten.safeParse(answer({ matterId: "m", fileId: "f", fileName: "x", page: 0, start: 0, end: 0 })).success).toBe(false);
+    const schema = JSON.stringify(z.toJSONSchema(AnswerAsWritten));
+    expect(schema).not.toContain("exclusiveMinimum");
+    expect(schema).toContain('"case"');
   });
 });

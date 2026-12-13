@@ -369,6 +369,9 @@ describe("one chat's rows", () => {
     const rows = await listWork(db, samM, { conversationId: chat.id, limit: 50 });
     expect(rows.map((r) => r.purpose).sort()).toEqual(["compose", "route"]);
     expect(await listWork(db, danaM, { conversationId: chat.id, limit: 50 })).toEqual([]);
+    const [newest] = await listWork(db, samM, { conversationId: chat.id, limit: 1 });
+    const before = await listWork(db, samM, { conversationId: chat.id, until: newest!.at, limit: 50 });
+    expect(before.map((r) => r.purpose)).toEqual(["route"]);
   });
 });
 

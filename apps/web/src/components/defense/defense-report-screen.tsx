@@ -3,21 +3,20 @@ import { notFound } from "next/navigation";
 import { getConversation, isUuid, listFacts, listWork } from "@spector/db";
 import { chatOn } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
-import { buildDefenseReport } from "@/lib/defense-report";
+import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
 import { siteUrl } from "@/lib/env";
 import { currentMember } from "@/lib/member";
 import { DefenseReportView } from "./defense-report-view";
 
 type Env = Record<string, string | undefined>;
 
-const START_GRACE_MS = 30_000;
 const latest = (a: string, b: string | undefined) => (b !== undefined && Date.parse(b) > Date.parse(a) ? b : a);
 
 /**
  * `/chats/<id>/report/<messageId>` (server, request-time): a member, then the chat as they may read it, then the
  * answer in it. A visitor, an unknown id, a chat they can't read (another member's, or behind a matter's wall) and
  * a message that isn't an answer all read the same: not found. The AI used is the work log's rows for this chat
- * from the question until the next one, as the member may see them.
+ * from the question until the next one (`answerWork`), as the member may see them.
  */
 export async function DefenseReportScreen({ params, env = process.env }: { params: Promise<{ id: string; messageId: string }>; env?: Env }) {
   await connection();
@@ -42,7 +41,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
 
   const [facts, work] = await Promise.all([
     chat.matterId ? listFacts(db, member, chat.matterId).catch(() => []) : [],
-    listWork(db, member, { conversationId: id, ...(since ? { since } : {}), limit: 200 }).catch(() => []),
+    listWork(db, member, { conversationId: id, ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}), limit: 200 }).catch(() => []),
   ]);
   const report = buildDefenseReport({
     question: typeof question === "string" ? question : "",
@@ -50,7 +49,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
     askedAt: asked?.createdAt ?? null,
     content: chat.messages[at]!.content,
     facts,
-    work: next ? work.filter((w) => w.at < next.createdAt) : work,
+    work: answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
     origin: siteUrl(env) ?? "",
   });
   if (!report) notFound();
