@@ -77,7 +77,7 @@ export interface DefenseInput {
 type CheckEvent = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
 
 export const DEFENSE_TITLE = "Defense Report";
-const NO_AI_COPY = "No AI calls are recorded for this answer under your name.";
+const NO_AI_COPY = "No AI calls are recorded for this answer.";
 const UNFINISHED_NOTE = "Some checks had not finished when this answer was saved; those statements are Unverified.";
 const GENERAL_NOTE = "This answer is from general knowledge, not from the matter's record.";
 const TEXT_UNCHECKED_NOTE = "The citations written in this answer's text couldn't be found to check.";

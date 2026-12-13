@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { getConversation, isUuid, listFacts, listWork } from "@spector/db";
+import { chatWorkPurposes, getConversation, isUuid, listFacts } from "@spector/db";
 import { chatOn } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
@@ -16,7 +16,8 @@ const latest = (a: string, b: string | undefined) => (b !== undefined && Date.pa
  * `/chats/<id>/report/<messageId>` (server, request-time): a member, then the chat as they may read it, then the
  * answer in it. A visitor, an unknown id, a chat they can't read (another member's, or behind a matter's wall) and
  * a message that isn't an answer all read the same: not found. The AI used is the work log's rows for this chat
- * from the question until the next one (`answerWork`), as the member may see them.
+ * from the question until the next one (`answerWork`): for a chat shared with the member too, as times and
+ * purposes only (`chatWorkPurposes`).
  */
 export async function DefenseReportScreen({ params, env = process.env }: { params: Promise<{ id: string; messageId: string }>; env?: Env }) {
   await connection();
@@ -41,7 +42,10 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
 
   const [facts, work] = await Promise.all([
     chat.matterId ? listFacts(db, member, chat.matterId).catch(() => []) : [],
-    listWork(db, member, { conversationId: id, ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}), limit: 200 }).catch(() => []),
+    chatWorkPurposes(db, member, id, { ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}) }).then(
+      (rows) => rows ?? [],
+      () => [],
+    ),
   ]);
   const report = buildDefenseReport({
     question: typeof question === "string" ? question : "",

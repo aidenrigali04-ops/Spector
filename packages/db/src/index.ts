@@ -158,7 +158,8 @@ export {
   type FeedbackRating,
   type FeedbackRow,
 } from "./repo/feedback";
-export { listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
+export { chatWorkPurposes,
+  listWork, recordWork, workLogActorForRun, workLogSink, type WorkRecord, type WorkRow } from "./repo/work-log";
 export * from "./stores";
 export {
   claimRecordProcessing,

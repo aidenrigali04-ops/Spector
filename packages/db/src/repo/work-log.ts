@@ -1,5 +1,6 @@
 import type { SpectorDb } from "../types";
-import type { Actor } from "./errors";
+import { isUuid } from "./clients";
+import { isRlsRefusal, type Actor } from "./errors";
 
 /**
  * The AI work log (`ai_work_log`): one row per model call. The same shape as `@spector/brain`'s
@@ -118,6 +119,31 @@ export async function listWork(
     at: (x.at instanceof Date ? x.at : new Date(x.at)).toISOString(),
     costUsd: Number(x.costUsd),
   }));
+}
+
+/**
+ * One chat's AI calls, when each started and what it was for, for anyone who can open the chat (its owner, or a member
+ * it is shared with): its Defense Report's "AI used". Nothing else of a row. Null when the member can't open the chat.
+ */
+export async function chatWorkPurposes(
+  db: SpectorDb,
+  a: Actor,
+  conversationId: string,
+  opts: { since?: string; until?: string } = {},
+): Promise<{ at: string; purpose: string }[] | null> {
+  if (!isUuid(conversationId)) return null;
+  try {
+    const r = await db.asMember(a.userId, (q) =>
+      q.query<{ at: Date | string; purpose: string }>(
+        "select at, purpose from private.chat_work_purposes($1::uuid, $2::timestamptz, $3::timestamptz)",
+        [conversationId, opts.since ?? null, opts.until ?? null],
+      ),
+    );
+    return r.rows.map((x) => ({ at: (x.at instanceof Date ? x.at : new Date(x.at)).toISOString(), purpose: x.purpose }));
+  } catch (err) {
+    if (isRlsRefusal(err)) return null;
+    throw err;
+  }
 }
 
 /** A work log sink over the firm database (structurally `@spector/brain`'s `WorkLogSink`). */

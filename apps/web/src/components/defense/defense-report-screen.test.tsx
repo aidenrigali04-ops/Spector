@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addMessage, createConversation, openLocalDb, recordWork, SEED, seedLocalFirm, settleAnswer, type LocalDb } from "@spector/db";
+import { addMessage, createConversation, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, type LocalDb } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
 }));
 const { firmId } = SEED;
 const SAM = { userId: SEED.people.sam, firmId, firmName: "Marrow & Lisle LLP", name: "Sam Reyes", email: "s@x", role: "attorney" };
+const DANA = { userId: SEED.people.dana, firmId, firmName: "Marrow & Lisle LLP", name: "Dana Okafor", email: "d@x", role: "owner" };
 const PRIYA = { userId: SEED.people.priya, firmId, firmName: "Marrow & Lisle LLP", name: "Priya Natarajan", email: "p@x", role: "paralegal" };
 let member: { userId: string; firmId: string; firmName: string; name: string; email: string; role: string } | null = SAM;
 vi.mock("@/lib/member", () => ({ currentMember: async () => member }));
@@ -73,6 +74,15 @@ describe("the Defense Report page", () => {
     expect(html).toContain("Confirm the officers&#x27; authority.");
     expect(html).toContain("Writing an answer: 1 call");
     expect(html).toContain("Ridgeway");
+  });
+
+  it("shows the AI used to a member the chat is shared with, and is not found for them before it is", async () => {
+    member = DANA;
+    await expect(render(chatId, answerId)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await setConversationShares(db, SAM, chatId, { firm: false, members: [SEED.people.dana] })).toBe("ok");
+    const html = await render(chatId, answerId);
+    expect(html).toContain("Writing an answer: 1 call");
+    expect(html).not.toContain("No AI calls");
   });
 
   it("is not found behind the wall, for a visitor, for a message that isn't an answer, and for an unknown id", async () => {
