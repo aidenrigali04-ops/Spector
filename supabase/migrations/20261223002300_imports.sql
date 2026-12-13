@@ -42,7 +42,7 @@ create index import_runs_undone_by_idx on public.import_runs (undone_by) where u
 
 create table public.import_rows (
   run_id uuid not null references public.import_runs (id) on delete cascade,
-  workspace_id uuid not null,
+  workspace_id uuid not null references public.workspaces (id) on delete cascade,
   object text not null check (object in ('client', 'person')),
   -- The row's line in the file: the header is row 1.
   row_number integer not null check (row_number >= 1),
@@ -61,6 +61,7 @@ create table public.import_rows (
   primary key (run_id, row_number)
 );
 create index import_rows_record_idx on public.import_rows (record_id) where record_id is not null;
+create index import_rows_firm_idx on public.import_rows (workspace_id);
 
 -- A run: its maker, and the firm's owners and admins.
 create or replace function private.can_read_import_run(run uuid)
