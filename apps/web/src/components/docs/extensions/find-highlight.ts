@@ -1,3 +1,4 @@
+import { scrollWithin } from "@/lib/scroll-within";
 import { searchText, type FindOptions } from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
@@ -191,8 +192,14 @@ export function endFind(editor: Editor, { select }: { select: boolean }): void {
   if (editor.isDestroyed) return;
   const match = select ? currentMatch(editor.state) : null;
   const tr = editor.state.tr.setMeta(findKey, { end: true } satisfies FindAction);
-  if (match) tr.setSelection(TextSelection.create(tr.doc, match.from, match.to)).scrollIntoView();
+  if (match) tr.setSelection(TextSelection.create(tr.doc, match.from, match.to));
   editor.view.dispatch(tr);
+  // Into view inside the document's own scroller only: ProseMirror's scrollIntoView moves every
+  // scrolling ancestor, the shell's frame included.
+  if (match) {
+    const { node } = editor.view.domAtPos(match.from);
+    scrollWithin(node instanceof HTMLElement ? node : node.parentElement, { block: "nearest" });
+  }
 }
 
 /** Scrolls the current match into the middle of the page when it isn't well in view. */
@@ -212,8 +219,13 @@ export function revealCurrentMatch(editor: Editor): void {
       at.left >= view.left &&
       at.right <= view.right;
     if (visible) return;
+    // The desk alone moves: the match to the middle, and sideways only as far as it must (zoomed in).
+    desk.scrollTop += at.top - view.top - (desk.clientHeight - at.height) / 2;
+    if (at.left < view.left) desk.scrollLeft -= view.left - at.left + margin;
+    else if (at.right > view.right) desk.scrollLeft += at.right - view.right + margin;
+    return;
   }
-  match.scrollIntoView({ block: "center", inline: "nearest" });
+  scrollWithin(match, { block: "center" });
 }
 
 export const FindHighlight = Extension.create({

@@ -3,6 +3,7 @@
 import { outlineOf, type DocJSON, type OutlineItem } from "@spector/core/docs";
 import type { Editor } from "@tiptap/core";
 import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
 import { ArrowLeft, ListTree } from "lucide-react";
 import { Popover } from "radix-ui";
@@ -103,7 +104,7 @@ function jumpTo(editor: Editor, entry: OutlineEntry) {
   const desk = heading.closest<HTMLElement>("[data-doc-desk]");
   if (desk)
     desk.scrollTop += heading.getBoundingClientRect().top - desk.getBoundingClientRect().top - 16;
-  else heading.scrollIntoView({ block: "start" });
+  else scrollWithin(heading, { block: "start" });
 }
 
 export interface DocOutlineProps {
