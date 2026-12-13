@@ -1162,7 +1162,7 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 
 #### Task 30: Import runs in the database
 
-- Create `supabase/migrations/20261223001300_imports.sql` and `packages/db/test/imports.test.ts`. The version sorts after #26's `001100` and 29b's `001200`.
+- Create `supabase/migrations/20261223002300_imports.sql` and `packages/db/test/imports.test.ts`. The version sorts after main's newest (`002100`) and the #27 fix round's `002200`.
 - **Produces:**
   - `public.import_runs`: id, workspace_id, object (`client` or `person`), file_name, on_match (`skip` or `update`), mapping (column header → property), row_count and the created, updated, skipped and refused counts, created_by, created_at, undone_at, undone_by.
   - `public.import_rows`: run, row number, outcome (`created`, `updated`, `skipped`, `refused`), record_id, reason (a code: `duplicate`, `duplicate_in_file`, `ambiguous`, `unchanged`, `invalid`, `name_taken`, `client_not_found`, `client_ambiguous`, `not_allowed`), the file's column it's about and why, what an update changed (`{key: {before, after}}`), and the cells of a row that wasn't imported.
