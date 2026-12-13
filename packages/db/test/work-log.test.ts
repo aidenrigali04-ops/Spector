@@ -359,6 +359,19 @@ describe("reading, behind the wall", () => {
   });
 });
 
+describe("one chat's rows", () => {
+  it("lists only that chat's calls, of the member's own", async () => {
+    const chat = (await createConversation(db, samM, { matterId: null })) as { id: string };
+    const other = (await createConversation(db, samM, { matterId: null })) as { id: string };
+    await recordWork(db, entry({ conversationId: chat.id, purpose: "route", tier: "small" }));
+    await recordWork(db, entry({ conversationId: chat.id, purpose: "compose" }));
+    await recordWork(db, entry({ conversationId: other.id }));
+    const rows = await listWork(db, samM, { conversationId: chat.id, limit: 50 });
+    expect(rows.map((r) => r.purpose).sort()).toEqual(["compose", "route"]);
+    expect(await listWork(db, danaM, { conversationId: chat.id, limit: 50 })).toEqual([]);
+  });
+});
+
 describe("the check's author, for workflow runs", () => {
   it("is the member who ran it, or null for an unknown run", async () => {
     await addCheckRun(db, samM, { runRef: "wrun_author", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
