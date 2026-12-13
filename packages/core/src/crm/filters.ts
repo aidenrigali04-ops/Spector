@@ -357,9 +357,12 @@ function normalize(condition: unknown, properties: ReadonlyMap<string, FilterPro
   return kept === undefined ? { property: key, op: op as Op } : { property: key, op: op as Op, value: kept };
 }
 
-/** The condition as the address would keep it, or null when it can't be used yet: an editor applies only what's whole. */
+/**
+ * The condition as the address would keep it, or null when it can't be used yet: an editor applies only what's whole.
+ * One on a firm's own property the list doesn't offer (an archived one) is kept as the address keeps it.
+ */
 export function normalizeCondition(condition: Condition, properties: readonly FilterProperty[]): Condition | null {
-  return normalize(condition, byKey(properties));
+  return normalize(condition, byKey(properties), true);
 }
 
 function parseJson(raw: string | null): unknown {

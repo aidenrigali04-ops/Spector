@@ -661,8 +661,9 @@ export function AdvancedFilters({
     setSent(incoming);
     setLocal(groups);
   }
-  const count = groups.reduce((n, g) => n + g.length, 0);
   const byKey = new Map(properties.map((p) => [p.key, p]));
+  // A condition on a property the list doesn't offer (an archived one) stays in the address, unshown and uncounted.
+  const count = groups.reduce((n, g) => n + g.filter((c) => byKey.has(c.property)).length, 0);
   const headingId = useId();
 
   const update = (next: Condition[][]) => {
@@ -759,9 +760,10 @@ export function AdvancedFilters({
                 {group.map((condition, c) => {
                   const property = byKey.get(condition.property);
                   if (!property) return null;
+                  const first = group.findIndex((x) => byKey.has(x.property)) === c;
                   return (
                     <div key={c} className="flex flex-col gap-2">
-                      {c > 0 ? <p className="text-xs font-medium text-muted">and</p> : null}
+                      {first ? null : <p className="text-xs font-medium text-muted">and</p>}
                       <div className="rounded-md bg-surface/60 p-2.5">
                         <div className="mb-2 flex items-center justify-between gap-2">
                           <p className="text-sm font-medium text-ink">{property.label}</p>
