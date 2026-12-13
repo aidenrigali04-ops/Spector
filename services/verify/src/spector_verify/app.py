@@ -188,8 +188,10 @@ async def fetch_record(url: str, max_bytes: int) -> bytes:
         httpx.AsyncClient(timeout=60.0, follow_redirects=False) as client,
         client.stream("GET", url) as res,
     ):
+        if res.status_code >= 500:
+            res.raise_for_status()  # storage is down: the caller retries, the record isn't failed
         if res.status_code != 200:
-            raise UnreadableRecord("The record could not be fetched from storage.")
+            raise UnreadableRecord("The record wasn't found in storage. Upload it again.")
         chunks: list[bytes] = []
         size = 0
         async for chunk in res.aiter_bytes():
