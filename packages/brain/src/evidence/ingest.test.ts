@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+import type { StructuredModel, StructuredRequest } from "../providers/types";
+import {
+  classifyPage,
+  ingestRecord,
+  readPageImage,
+  type IngestDeps,
+  type PageImageReading,
+  type VerifyRecordPage,
+} from ".";
+
+const page = (over: Partial<VerifyRecordPage> = {}): VerifyRecordPage => ({
+  page_no: 1,
+  text: "VALLEY ORTHOPEDICS visit note 03/12/2025, lumbar strain, follow up two weeks.",
+  chars: 78,
+  rotation: 0,
+  image_hash: "00ff00ff00ff00ff",
+  blank: false,
+  needs_ocr: false,
+  image_uploaded: true,
+  ...over,
+});
+const ocr = (over: Partial<PageImageReading> = {}): PageImageReading => ({
+  text: "Patient seen for follow up. Lumbar strain improving. Return in two weeks.",
+  legibility: "clear",
+  reason: null,
+  ...over,
+});
+
+describe("classifyPage: what a page is, never guessed", () => {
+  it("a page with a text layer is ok, from the layer", () => {
+    expect(classifyPage(page(), null, null)).toMatchObject({ quality: "ok", textSource: "layer", text: page().text });
+  });
+
+  it("a blank page is blank, with no text", () => {
+    expect(classifyPage(page({ blank: true, text: "", chars: 0 }), null, null)).toMatchObject({
+      quality: "blank",
+      textSource: "none",
+      text: "",
+      qualityReason: "Blank page",
+    });
+  });
+
+  it("an image-only page read clearly is ok, from OCR", () => {
+    expect(classifyPage(page({ needs_ocr: true, text: "", chars: 0 }), ocr(), null)).toMatchObject({
+      quality: "ok",
+      textSource: "ocr",
+    });
+  });
+
+  it("a page the model calls clear but marks words illegible is low confidence: code overrides the model", () => {
+    const r = classifyPage(page({ needs_ocr: true, text: "", chars: 0 }), ocr({ text: "Patient [illegible] lumbar strain improving over the period." }), null);
+    expect(r).toMatchObject({ quality: "low_confidence", textSource: "ocr" });
+    expect(r.qualityReason).toMatch(/illegible/i);
+  });
+
+  it("a partly legible page keeps its text and says why it's low confidence", () => {
+    expect(
+      classifyPage(page({ needs_ocr: true, text: "", chars: 0 }), ocr({ legibility: "partial", reason: "Handwriting in the margin" }), null),
+    ).toMatchObject({ quality: "low_confidence", qualityReason: "Handwriting in the margin" });
+  });
+
+  it("an illegible page, a failed read or a near-empty read is unreadable, and its text is never kept", () => {
+    const img = page({ needs_ocr: true, text: "", chars: 0 });
+    for (const r of [
+      classifyPage(img, ocr({ legibility: "illegible", reason: "Fax too faint", text: "some guess" }), null),
+      classifyPage(img, null, null),
+      classifyPage(img, ocr({ text: "Pt." }), null),
+    ]) {
+      expect(r).toMatchObject({ quality: "unreadable", text: "", textSource: "none" });
+      expect(r.qualityReason).toBeTruthy();
+    }
+  });
+
+  it("a page whose text repeats an earlier page is a duplicate, keeps its text, and names the page it repeats", () => {
+    expect(classifyPage(page({ page_no: 4 }), null, { pageNo: 1 })).toMatchObject({
+      quality: "duplicate",
+      textSource: "layer",
+      text: page().text,
+      duplicateOfPage: 1,
+      qualityReason: "Same as page 1",
+    });
+    expect(
+      classifyPage(page({ page_no: 4 }), null, { pageId: "p-1", pageNo: 7, fileName: "ER records.pdf" }),
+    ).toMatchObject({ quality: "duplicate", duplicateOfPageId: "p-1", qualityReason: "Same as page 7 of ER records.pdf" });
+  });
+});
+
+describe("readPageImage", () => {
+  it("sends the page image to the page reader with the OCR purpose and returns its reading", async () => {
+    let seen: StructuredRequest<unknown> | null = null;
+    const model: StructuredModel = {
+      async generate<T>(req: StructuredRequest<T>) {
+        seen = req as StructuredRequest<unknown>;
+        return { data: ocr() as T, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0 }, servedByFallback: false };
+      },
+    };
+    const r = await readPageImage(model, "iVBORw0KGgo=", { firmId: "f", matterId: "m" });
+    expect(r.legibility).toBe("clear");
+    const req = seen as unknown as StructuredRequest<unknown>;
+    expect(req.context).toMatchObject({ purpose: "read_record_page", firmId: "f", matterId: "m" });
+    expect(Array.isArray(req.user) && req.user[0]).toMatchObject({ type: "image", mediaType: "image/png", data: "iVBORw0KGgo=" });
+    expect(req.system.map((l) => l.text).join("\n")).toMatch(/never guess/i);
+  });
+});
+
+describe("ingestRecord", () => {
+  const VISIT = page().text;
+  function fakeDeps(over: Partial<IngestDeps> = {}) {
+    const written: Parameters<IngestDeps["writePages"]>[1] = [];
+    const calls: string[] = [];
+    let state: "queued" | "processing" | "ready" | "failed" = "queued";
+    const deps: IngestDeps = {
+      claim: async () => (state === "queued" || state === "processing" ? ((state = "processing"), { id: "r1", workspaceId: "f", matterId: "m", sha256: "a".repeat(64), bytes: 10, storagePath: "f/m/r1.pdf" }) : null),
+      pagesWritten: async () => written.reduce((n, p) => Math.max(n, p.pageNo), 0),
+      sourceUrl: async (path) => `https://storage/${path}`,
+      uploadUrls: async (paths) => Object.fromEntries(paths.map((p) => [p, `https://storage/up/${p}`])),
+      readPages: async (req) => {
+        calls.push(`read ${req.first_page}-${req.last_page}`);
+        const all = [
+          page({ page_no: 1, text: VISIT }),
+          page({ page_no: 2, text: "", chars: 0, needs_ocr: true, image_hash: "1111111111111111" }),
+          page({ page_no: 3, text: "", chars: 0, blank: true, image_hash: "ffffffffffffffff" }),
+          page({ page_no: 4, text: VISIT }),
+        ];
+        return { page_count: all.length, pages: all.filter((p) => p.page_no >= req.first_page && p.page_no <= req.last_page) };
+      },
+      pageImage: async () => "iVBORw0KGgo=",
+      readImage: async () => ocr(),
+      knownPages: async (_m, hashes) =>
+        written
+          .filter((p) => p.imageHash && hashes.includes(p.imageHash))
+          .map((p) => ({ pageId: `id-${p.pageNo}`, fileId: "r1", fileName: "r.pdf", pageNo: p.pageNo, imageHash: p.imageHash!, text: p.text })),
+      writePages: async (_id, pages) => {
+        written.push(...pages);
+      },
+      finish: async () => {
+        state = "ready";
+        calls.push("finish");
+      },
+      fail: async (_id, reason) => {
+        state = "failed";
+        calls.push(`fail ${reason}`);
+      },
+      ...over,
+    };
+    return { deps, written, calls };
+  }
+
+  it("reads every batch, OCRs image pages, flags blanks and duplicates, writes pages and finishes", async () => {
+    const { deps, written, calls } = fakeDeps();
+    expect(await ingestRecord(deps, "r1", { batchSize: 2 })).toEqual({ outcome: "ready", pages: 4 });
+    expect(calls).toEqual(["read 1-2", "read 3-4", "finish"]);
+    expect(written.map((p) => [p.pageNo, p.quality, p.textSource])).toEqual([
+      [1, "ok", "layer"],
+      [2, "ok", "ocr"],
+      [3, "blank", "none"],
+      [4, "duplicate", "layer"],
+    ]);
+    expect(written[3]!.duplicateOfPageId ?? written[3]!.duplicateOfPage).toBeTruthy();
+    expect(written.every((p) => p.imagePath === `f/m/r1/p${p.pageNo}.png`)).toBe(true);
+  });
+
+  it("resumes after the pages already written", async () => {
+    const { deps, written, calls } = fakeDeps();
+    written.push({ pageNo: 1, text: VISIT, textSource: "layer", quality: "ok" }, { pageNo: 2, text: "x".repeat(50), textSource: "ocr", quality: "ok" });
+    await ingestRecord(deps, "r1", { batchSize: 2 });
+    expect(calls[0]).toBe("read 3-4");
+  });
+
+  it("fails the record with a reason a person can read when the file can't be read", async () => {
+    const { deps, calls } = fakeDeps({
+      readPages: async () => {
+        throw Object.assign(new Error("The uploaded file doesn't match the record that was filed."), { rejected: true });
+      },
+    });
+    expect(await ingestRecord(deps, "r1")).toEqual({ outcome: "failed", reason: "The uploaded file doesn't match the record that was filed." });
+    expect(calls.at(-1)).toBe("fail The uploaded file doesn't match the record that was filed.");
+  });
+
+  it("a page whose OCR call fails is unreadable, not a failed record", async () => {
+    const { deps, written } = fakeDeps({
+      readImage: async () => {
+        throw new Error("model unavailable");
+      },
+    });
+    expect((await ingestRecord(deps, "r1")).outcome).toBe("ready");
+    expect(written.find((p) => p.pageNo === 2)).toMatchObject({ quality: "unreadable", textSource: "none" });
+  });
+
+  it("does nothing for a record that isn't queued or processing", async () => {
+    const { deps, calls } = fakeDeps({ claim: async () => null });
+    expect(await ingestRecord(deps, "r1")).toEqual({ outcome: "skipped" });
+    expect(calls).toEqual([]);
+  });
+});

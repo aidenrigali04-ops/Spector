@@ -281,3 +281,11 @@ begin
   end if;
 end;
 $$;
+
+-- ───────────────────────────── AI work log ─────────────────────────────
+-- Transcribing a scanned page of a record (OCR) is logged like every other model call.
+alter table public.ai_work_log drop constraint ai_work_log_purpose_check;
+alter table public.ai_work_log add constraint ai_work_log_purpose_check check (purpose in (
+  'route', 'compose', 'chat_general', 'summarize', 'propose_facts', 'suggest_next', 'support_audit',
+  'support_tiebreak', 'treatment_classify', 'read_record_page', 'unspecified'
+));

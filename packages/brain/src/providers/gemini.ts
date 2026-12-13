@@ -45,7 +45,7 @@ export class GeminiModel implements StructuredModel {
     if (req.binding.provider !== "google") throw new BrainError("Wrong provider for GeminiModel", "config");
     const model = resolveModelId(req.binding.model);
     // Text only: a document held by another provider can't be read here. Cache marks don't apply.
-    if (typeof req.user !== "string" && req.user.some((b) => b.type === "file")) {
+    if (typeof req.user !== "string" && req.user.some((b) => b.type === "file" || b.type === "image")) {
       throw new BrainError("This provider can't read a stored document", "config");
     }
 
