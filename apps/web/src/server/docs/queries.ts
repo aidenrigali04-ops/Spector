@@ -152,15 +152,16 @@ const PREVIEW_LINES = 12;
 const PREVIEW_CHARS = 240;
 
 /** The first blocks of a row's content (`alias.content`), as b0, b1…: read without reading the whole of it. */
-const previewColumns = (alias: string) =>
+export const previewColumns = (alias: string) =>
   Array.from(
     { length: PREVIEW_BLOCKS },
     (_, i) => `${alias}.content -> 'content' -> ${i} as b${i}`,
   ).join(", ");
 
-type PreviewBlocks = Partial<Record<`b${number}`, DocJSON | null>>;
+export type PreviewBlocks = Partial<Record<`b${number}`, DocJSON | null>>;
 
-function previewOf(row: PreviewBlocks): PreviewLine[] {
+/** The top of a document's first page, from its first blocks: a thumbnail's lines, and a chip's preview's. */
+export function previewOf(row: PreviewBlocks): PreviewLine[] {
   const lines: PreviewLine[] = [];
   for (let i = 0; i < PREVIEW_BLOCKS && lines.length < PREVIEW_LINES; i++) {
     const block = row[`b${i}`];
