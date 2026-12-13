@@ -26,6 +26,7 @@ import type { PersonRow } from "@/server/crm/people";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { Avatar, Button, EmptyState, Monogram } from "../ui";
+import { ImportButton } from "./import-sheet";
 import { CopyCellButton, DateCell, EmptyCell, StatusCell, TextCell, TimeCell } from "./cells";
 import { useTableColumns } from "./edit-columns";
 import { IndexMenu } from "./clients-index";
@@ -297,11 +298,12 @@ function RolesCell({ row }: { row: PersonRow }) {
   );
 }
 
-function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; query: PersonQuery; onClear: () => void }) {
+export function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; query: PersonQuery; onClear: () => void }) {
   if (firmHasNoOne) {
     return (
-      <EmptyState art={<ProductLogo product="clients" size={40} />} title="No people yet">
-        The people at your clients join this list as you add them to a client, under People on its record.
+      <EmptyState art={<ProductLogo product="clients" size={40} />} title="No people yet" action={<ImportButton object="person" />}>
+        The people at your clients join this list as you add them to a client, under People on its record, or bring
+        them in from a spreadsheet.
       </EmptyState>
     );
   }
@@ -324,9 +326,14 @@ function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: boolean; 
   return <EmptyState title="No people" />;
 }
 
-/** The index's Actions: Recently deleted, as on Clients. People join from a client's record or a matter. */
+/** The index's Actions, as on Clients, and Import. People also join from a client's record or a matter. */
 export function PeopleActions() {
-  return <IndexMenu />;
+  return (
+    <>
+      <IndexMenu />
+      <ImportButton object="person" />
+    </>
+  );
 }
 
 /** The views and filters before the address is read: the same controls, not yet live. */

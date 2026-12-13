@@ -189,8 +189,9 @@ export function Sheet({
             <div className="min-w-0">
               <RadixDialog.Title className="text-lg font-semibold">{title}</RadixDialog.Title>
               {description ? (
-                <RadixDialog.Description className="mt-0.5 text-sm text-muted">
-                  {description}
+                // A div, not Radix's <p>, so a description may hold a list (Import's steps).
+                <RadixDialog.Description asChild>
+                  <div className="mt-0.5 text-sm text-muted">{description}</div>
                 </RadixDialog.Description>
               ) : null}
             </div>
