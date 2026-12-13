@@ -288,6 +288,8 @@ export function CheckWorkspace({
                 ? {
                     onAsk: (ask: ChatAsk) => openChat({ ask }),
                     currentDocument,
+                    // The @ picker: a new chat may use earlier ones.
+                    recall: { chatId: null },
                     matter:
                       run === null && seedMatter
                         ? { id: seedMatter.id, name: seedMatter.label, locked: false }

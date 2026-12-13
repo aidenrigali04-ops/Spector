@@ -198,3 +198,24 @@ describe("general answers (chat phase 1)", () => {
     expect(done.reply.kind === "answer" && done.reply.interrupted).toBeFalsy();
   });
 });
+
+describe("turnsFromMessages, a reply that replaces one that used an earlier chat", () => {
+  const SOURCE = { conversationId: "11111111-1111-4111-8111-111111111111", messageId: "m-old", title: "Landlord agreement", matterName: null, at: "2026-12-08T12:00:00.000Z" };
+  const question: StoredMessage = { id: "u1", role: "user", content: { text: "Q?", slash: null, mode: "quick", document: null } };
+  const answer = (id: string, over: Record<string, unknown> = {}): StoredMessage => ({
+    id,
+    role: "assistant",
+    content: { kind: "answer", answer: ANSWER, sources: [], final: true, ...over },
+  });
+
+  it("drops the earlier \"Using:\" chip when the later answer used nothing", () => {
+    const [turn] = turnsFromMessages([question, answer("a1", { recalled: SOURCE }), answer("a2")]);
+    expect(turn!.recalled).toBeUndefined();
+  });
+
+  it("keeps the later answer's own chip", () => {
+    const later = { ...SOURCE, title: "Grantor trust question" };
+    const [turn] = turnsFromMessages([question, answer("a1", { recalled: SOURCE }), answer("a2", { recalled: later })]);
+    expect(turn!.recalled?.title).toBe("Grantor trust question");
+  });
+});

@@ -1,4 +1,4 @@
-import { ChatAnswer, isGeneralAnswer, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
+import { ChatAnswer, isGeneralAnswer, RecallSource, RunMode, type AnswerField, type ChatEvent, type CitationView, type FactProposal, type QuoteResult } from "@spector/core";
 import { parseChatLine, STREAM_ERROR_COPY } from "./chat-stream-client";
 
 /**
@@ -57,6 +57,8 @@ export interface Turn {
   factProposals?: FactProposal[];
   /** Next prompts offered under the answer, sent as the next message with one click. Stored with the answer. */
   suggestions?: string[];
+  /** Earlier work the answer uses (chat recall): the "Using:" chip above it. Stored with the answer. */
+  recalled?: RecallSource;
 }
 
 export const sourceKey = (item: "why" | "missing", index: number) => `${item}:${index}`;
@@ -72,9 +74,9 @@ export function applyChatEvent(turn: Turn, e: ChatEvent): Turn {
   const reply = turn.reply;
   switch (e.type) {
     case "routed":
-    // The "Using:" chip for recalled work comes with the composer's @ picker (chat recall, PR 2).
-    case "recalled":
       return turn;
+    case "recalled":
+      return { ...turn, recalled: e.source };
     case "text_delta": {
       // A general answer as it is written: shown at once, labelled, replaced by the whole text on `answer`.
       const soFar = reply.kind === "answer" && reply.messageId === "" && isGeneralAnswer(reply.answer) && !e.reset ? reply.answer.text : "";
@@ -163,7 +165,7 @@ export type StoredMessage =
       role: "assistant";
       content:
         /** `answer`: a fixed-order answer, or a general one (`kind: "general"`). */
-        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown }
+        | { kind: "answer"; answer: unknown; sources: unknown[]; final: boolean; suggestions?: unknown; recalled?: unknown }
         | { kind: "clarify"; question: string }
         | { kind: "error"; message: string };
     };
@@ -188,7 +190,8 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
     if (!last) continue;
     const c = m.content;
     // A reply stored after an error on the same question is its retry: the error is over.
-    let turn: Turn = c.kind === "error" ? last : { ...last, error: null };
+    // A later reply replaces the earlier one, so the earlier one's "Using:" chip goes with it.
+    let turn: Turn = c.kind === "error" ? last : { ...last, error: null, recalled: undefined };
     if (c.kind === "clarify") turn = applyChatEvent(turn, { type: "clarify", question: c.question });
     else if (c.kind === "error") turn = applyChatEvent(turn, { type: "error", message: c.message });
     else {
@@ -196,6 +199,9 @@ export function turnsFromMessages(messages: readonly StoredMessage[]): Turn[] {
       if (!answer.success) {
         turn = { ...turn, error: STREAM_ERROR_COPY };
       } else {
+        // The earlier work it used, read back through its schema; anything else is dropped.
+        const recalled = c.recalled === undefined ? null : RecallSource.safeParse(c.recalled);
+        if (recalled?.success) turn = applyChatEvent(turn, { type: "recalled", source: recalled.data });
         turn = applyChatEvent(turn, { type: "answer", messageId: m.id, answer: answer.data });
         for (const e of storedEvents(c.sources)) turn = applyChatEvent(turn, e);
         turn = applyChatEvent(turn, { type: "final", messageId: m.id });

@@ -2,6 +2,7 @@
 
 import {
   Button,
+  Chip,
   Dialog,
   DialogClose,
   Menu,
@@ -39,7 +40,7 @@ import {
 import { contextLineText } from "@/components/chat/context-line";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { DEFAULT_RUN_MODE, MODE_LABELS, RunMode } from "@spector/core";
-import { ArrowUp, FileUp, Plus, Square } from "lucide-react";
+import { ArrowUp, FileUp, MessageSquare, Plus, Square } from "lucide-react";
 import {
   useEffect,
   useId,
@@ -49,6 +50,17 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
+import {
+  atQuery,
+  ChatPickerList,
+  filterChats,
+  PICK_LIMIT_COPY,
+  pickerOptionId,
+  RECALL_PICK_LIMIT,
+  shortDate,
+  useRecentChats,
+  type PickerChat,
+} from "./chat-picker";
 import { ContextChips } from "./context-chips";
 import { ModeSelect } from "./mode-select";
 import { optionId, SlashMenu } from "./slash-menu";
@@ -121,6 +133,11 @@ export interface ComposerChat {
   /** An answer is being written: the send button becomes a stop button that calls `onStopAnswer`. */
   answering?: boolean;
   onStopAnswer?: () => void;
+  /**
+   * The @ picker (chat recall): an @ at a word start lists recent chats, and the picked ones go with the next
+   * question as `recall`. `chatId`: the chat in view, never offered (null before it exists).
+   */
+  recall?: { chatId: string | null };
 }
 
 /** The first state with the chat's matter and starting document as chips. */
@@ -171,6 +188,7 @@ export function Composer({
   const sending = useRef(false);
   const id = useId();
   const listboxId = `${id}-actions`;
+  const pickerId = `${id}-chats`;
   const reasonId = `${id}-reason`;
   const statusId = `${id}-status`;
 
@@ -185,6 +203,48 @@ export function Composer({
   const active = matches[Math.min(state.menu.active, matches.length - 1)];
   const sendable = canSend(state) && !starting;
 
+  // The @ picker: where the caret is, an @ whose list Esc closed, the picked chats and a refused pick's notice.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [dismissed, setDismissed] = useState<number | null>(null);
+  const [picked, setPicked] = useState<PickerChat[]>([]);
+  const [pickNotice, setPickNotice] = useState<string | null>(null);
+  const [pickActive, setPickActive] = useState(0);
+  const placeCaret = useRef<number | null>(null);
+  const at = chat?.recall && caret !== null && !menuOpen ? atQuery(state.input, caret) : null;
+  const recentChats = useRecentChats(at !== null, chat?.recall?.chatId ?? null);
+  const pickOptions = at && at.at !== dismissed ? filterChats(recentChats, at.text, picked.map((c) => c.id)) : [];
+  const pickerOpen = pickOptions.length > 0;
+  const pickCurrent = Math.min(pickActive, pickOptions.length - 1);
+  // A new @query starts at the top of its list.
+  const typedAt = at ? `${at.at}:${at.text}` : "";
+  const [pickShownFor, setPickShownFor] = useState(typedAt);
+  if (pickShownFor !== typedAt) {
+    setPickShownFor(typedAt);
+    setPickActive(0);
+  }
+  useEffect(() => {
+    if (placeCaret.current === null || !textarea.current) return;
+    textarea.current.setSelectionRange(placeCaret.current, placeCaret.current);
+    setCaret(placeCaret.current);
+    placeCaret.current = null;
+  }, [state.input]);
+
+  const readCaret = (el: HTMLTextAreaElement) => setCaret(el.selectionStart === el.selectionEnd ? el.selectionStart : null);
+
+  /** A pick takes the @query out of the text and adds the chat as a token; a fourth is refused. */
+  function pickChat(c: PickerChat) {
+    if (!at || caret === null) return;
+    if (picked.length >= RECALL_PICK_LIMIT) {
+      setPickNotice(PICK_LIMIT_COPY);
+      setDismissed(at.at);
+      return;
+    }
+    setPicked((p) => [...p, c]);
+    setPickNotice(null);
+    placeCaret.current = at.at;
+    dispatch({ type: "input", value: state.input.slice(0, at.at) + state.input.slice(caret) });
+  }
+
   const focusInput = () => textarea.current?.focus({ preventScroll: true });
 
   async function run(sub: Submission) {
@@ -197,8 +257,14 @@ export function Composer({
     if (sub.kind === "ask") {
       if (!chat) return;
       sending.current = true;
+      const ask = picked.length > 0 ? { ...sub.ask, recall: picked.map((c) => c.id) } : sub.ask;
       try {
-        if (await chat.onAsk(sub.ask)) dispatch({ type: "askSent" });
+        if (await chat.onAsk(ask)) {
+          dispatch({ type: "askSent" });
+          // The picked chats go with that question only.
+          setPicked([]);
+          setPickNotice(null);
+        }
       } finally {
         sending.current = false;
       }
@@ -276,6 +342,23 @@ export function Composer({
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     const enter = e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing;
+    if (pickerOpen && at) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setPickActive((pickCurrent + (e.key === "ArrowDown" ? 1 : pickOptions.length - 1)) % pickOptions.length);
+        return;
+      }
+      if (enter || (e.key === "Tab" && !e.shiftKey)) {
+        e.preventDefault();
+        pickChat(pickOptions[pickCurrent]!);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault(); // closes the list only, and keeps the text
+        setDismissed(at.at);
+        return;
+      }
+    }
     if (menuOpen) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
@@ -354,6 +437,19 @@ export function Composer({
     <>
       <div className="flex flex-col gap-2" onKeyDown={onComposerKeyDown}>
         <div className="relative">
+          {pickerOpen ? (
+            <ChatPickerList
+              id={pickerId}
+              chats={pickOptions}
+              active={pickCurrent}
+              onPick={(c) => {
+                pickChat(c);
+                focusInput();
+              }}
+              onHover={setPickActive}
+              className="absolute bottom-full left-0 mb-2"
+            />
+          ) : null}
           <SlashMenu
             id={listboxId}
             open={menuOpen}
@@ -385,6 +481,25 @@ export function Composer({
               }}
               focusInput={focusInput}
             />
+            {picked.length > 0 ? (
+              <ul aria-label="Chats to use" className="flex flex-wrap gap-2 px-1 pt-1">
+                {picked.map((c) => (
+                  <li key={c.id} className="max-w-full">
+                    <Chip
+                      label={c.title}
+                      detail={shortDate(c.updatedAt)}
+                      removeLabel={`Remove ${c.title}`}
+                      icon={<MessageSquare />}
+                      onRemove={() => {
+                        setPicked((p) => p.filter((x) => x.id !== c.id));
+                        setPickNotice(null);
+                        focusInput();
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <label htmlFor={`${id}-input`} className="sr-only">
               Message Spector
             </label>
@@ -393,16 +508,29 @@ export function Composer({
               id={`${id}-input`}
               rows={1}
               value={state.input}
-              onChange={(e) => dispatch({ type: "input", value: e.target.value })}
+              onChange={(e) => {
+                dispatch({ type: "input", value: e.target.value });
+                readCaret(e.target);
+                // Another @ opens its list again.
+                if (dismissed !== null && atQuery(e.target.value, e.target.selectionStart)?.at !== dismissed) setDismissed(null);
+              }}
+              onSelect={(e) => readCaret(e.currentTarget)}
+              onBlur={() => setCaret(null)}
               onPaste={onPaste}
               onKeyDown={onKeyDown}
               placeholder={composerPlaceholder(state, chat !== undefined)}
               role="combobox"
               aria-autocomplete="list"
               aria-haspopup="listbox"
-              aria-expanded={menuOpen}
-              aria-controls={listboxId}
-              aria-activedescendant={menuOpen && active ? optionId(listboxId, active) : undefined}
+              aria-expanded={menuOpen || pickerOpen}
+              aria-controls={pickerOpen ? pickerId : listboxId}
+              aria-activedescendant={
+                pickerOpen
+                  ? pickerOptionId(pickerId, pickCurrent)
+                  : menuOpen && active
+                    ? optionId(listboxId, active)
+                    : undefined
+              }
               aria-describedby={statusId}
               // A bare field inside the bar: no box of its own, the shell's field text.
               className="max-h-[40dvh] min-h-12 w-full resize-none border-0 bg-transparent px-0 py-1 font-sans text-base text-ink outline-none placeholder:text-faint [field-sizing:content]"
@@ -508,7 +636,7 @@ export function Composer({
 
         {/* Refusals: the alert region alone announces them (assertive), so they are never said twice. */}
         <div role="alert" className="max-w-prose px-3 text-sm text-danger empty:hidden">
-          {state.message?.tone === "error" ? state.message.text : null}
+          {state.message?.tone === "error" ? state.message.text : pickNotice}
         </div>
         <div
           aria-live="polite"
