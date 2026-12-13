@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import type { Condition, FilterProperty } from "@spector/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+import { AdvancedFilters } from "./filter-builder";
+
+/*
+ * Advanced filters with a condition on a property the list no longer offers (an archived one): the address
+ * keeps it, so it works again once the property is restored, and the sheet neither shows it nor counts it.
+ */
+
+const COURT: FilterProperty = { key: "properties.court", label: "Court", type: "text" };
+const HIDDEN: Condition = { property: "properties.fax", op: "known" };
+const SDNY: Condition = { property: "properties.court", op: "is", value: "SDNY" };
+const CHOICES = { members: [], practices: [], segments: [] };
+
+let container: HTMLDivElement;
+let root: Root;
+beforeAll(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+function show(groups: Condition[][], onChange = vi.fn()) {
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <AdvancedFilters properties={[COURT]} groups={groups} onChange={onChange} choices={CHOICES} />
+      </TooltipProvider>,
+    ),
+  );
+  return onChange;
+}
+
+const button = (name: RegExp) =>
+  [...document.querySelectorAll("button")].find((b) => name.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));
+
+describe("Advanced filters with a condition the list doesn't offer", () => {
+  it("counts only the conditions it shows", () => {
+    show([[SDNY, HIDDEN]]);
+    expect(button(/^Advanced filters/)?.textContent).toBe("Advanced filters (1)");
+  });
+
+  it("keeps the hidden condition when another one changes", () => {
+    const onChange = show([[SDNY, HIDDEN]]);
+    act(() => button(/^Advanced filters/)!.click());
+    act(() => button(/^Remove Court condition$/)!.click());
+    expect(onChange).toHaveBeenLastCalledWith([[HIDDEN]]);
+  });
+
+  it("doesn't start a group with 'and' when the hidden condition comes first", () => {
+    show([[HIDDEN, SDNY]]);
+    act(() => button(/^Advanced filters/)!.click());
+    const group = document.querySelector('[role="dialog"] section');
+    expect(group?.textContent).toContain("Court");
+    expect([...group!.querySelectorAll("p")].map((p) => p.textContent)).not.toContain("and");
+  });
+});

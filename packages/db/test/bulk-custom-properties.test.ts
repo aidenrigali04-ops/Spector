@@ -82,6 +82,7 @@ beforeAll(async () => {
   await define(firm, "client", "tier", "Tier", "choice", tiers);
   await define(firm, "client", "seats", "Seats", "number");
   await define(firm, "client", "legacy_code", "Legacy code", "text");
+  await define(firm, "client", "partner", "Partner", "person");
   await define(firm, "matter", "deal_value", "Deal value", "money");
   await define(otherFirm, "client", "tier", "Tier", "choice", tiers);
   await db.query("update public.clients set properties = $2::jsonb where id = $1", [acme, JSON.stringify({ seats: 3 })]);
@@ -156,10 +157,30 @@ describe("bulk Edit on a firm's own property", () => {
         "select public.bulk_revert('client', 'properties.tier', '\"gold\"'::jsonb, $1::jsonb) as r",
         [JSON.stringify(got.changed)],
       );
-      expect(undone.r).toEqual({ reverted: 1, skipped: 1 });
+      expect(undone.r).toEqual({ reverted: 1, skipped: 1, kept: 0 });
       // Acme held nothing: Undo takes the key away again.
       expect(await valuesOf(tx, "clients", acme)).toEqual({ seats: 3 });
       expect((await valuesOf(tx, "clients", birch)).tier).toBe("silver");
+    });
+  });
+
+  it("Undo keeps a record whose earlier person has left the firm, and puts back the others", async () => {
+    await asUser(db, OWNER, async (tx) => {
+      await tx.query("update public.clients set properties = properties || $2::jsonb where id = $1", [acme, JSON.stringify({ partner: OTHER })]);
+      await tx.query("update public.clients set properties = properties || $2::jsonb where id = $1", [birch, JSON.stringify({ partner: ATTY })]);
+      const got = await bulk(tx, "client", [acme, birch], "properties.partner", OWNER);
+      // Other leaves the firm. Acme still names them; nothing scans records when someone leaves.
+      await tx.query("reset role");
+      await tx.query("delete from public.workspace_members where workspace_id = $1 and user_id = $2", [firm, OTHER]);
+      await tx.query("set local role authenticated");
+      const undone = await oneIn<{ r: { reverted: number; skipped: number; kept: number } }>(
+        tx,
+        "select public.bulk_revert('client', 'properties.partner', $1::jsonb, $2::jsonb) as r",
+        [JSON.stringify(OWNER), JSON.stringify(got.changed)],
+      );
+      expect(undone.r).toEqual({ reverted: 1, skipped: 0, kept: 1 });
+      expect((await valuesOf(tx, "clients", acme)).partner).toBe(OWNER);
+      expect((await valuesOf(tx, "clients", birch)).partner).toBe(ATTY);
     });
   });
 

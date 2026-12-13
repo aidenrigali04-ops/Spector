@@ -158,6 +158,8 @@ function parseSort<K extends string>(params: URLSearchParams, keys: readonly K[]
 }
 
 const COLUMN_KEY = /^[a-z][a-z_]{0,39}$/;
+/** At most 40 columns. A view's custom columns are read with one jsonb_build_object, two arguments a key, and
+ *  Postgres takes at most 100 arguments a function: past 50, customValuesSql must build the object in parts. */
 const MAX_COLUMNS = 40;
 export const MIN_COLUMN_WIDTH = 96;
 export const MAX_COLUMN_WIDTH = 480;
