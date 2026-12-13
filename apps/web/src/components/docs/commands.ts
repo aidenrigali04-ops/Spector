@@ -24,6 +24,12 @@ export interface DocUi {
   openLink: () => void;
   /** Opens File > Page setup. */
   openPageSetup: () => void;
+  /** Opens the find box at the top right of the page (Find, ⌘F); again, it takes the keyboard back. */
+  openFind: () => void;
+  /** Opens Edit > Find and replace (⌘⇧H). */
+  openReplace: () => void;
+  /** Opens Tools > Word count (⌘⇧C). */
+  openWordCount: () => void;
 }
 
 /**
@@ -300,6 +306,29 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   page_setup: {
     run: (_editor, ui) => {
       ui.openPageSetup();
+      return true;
+    },
+  },
+  // Finding and counting don't change the text: they work in a document that can't be edited. Find
+  // and replace opens there too, its Replace buttons off with the reason.
+  find: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openFind();
+      return true;
+    },
+  },
+  replace: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openReplace();
+      return true;
+    },
+  },
+  word_count: {
+    edits: false,
+    run: (_editor, ui) => {
+      ui.openWordCount();
       return true;
     },
   },

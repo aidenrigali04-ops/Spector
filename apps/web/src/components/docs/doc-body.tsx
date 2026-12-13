@@ -14,6 +14,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
 import { memo, useEffect, useRef, useState } from "react";
 import { runCommand, type DocUi } from "./commands";
+import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
 import { LineSpacingExtension } from "./extensions/line-spacing";
 import { NamedStyle } from "./extensions/named-style";
@@ -25,9 +26,9 @@ import { detectPlatform } from "./platform";
  * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline, links,
  * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
  * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
- * line spacing, Title and Subtitle) and paint format. Keys come from the one shortcut table. This is
- * the only module that makes an editor, and the editor loads it on its route alone (see
- * doc-editor.tsx), so no other page carries Tiptap.
+ * line spacing, Title and Subtitle), paint format and find's highlights. Keys come from the one
+ * shortcut table. This is the only module that makes an editor, and the editor loads it on its route
+ * alone (see doc-editor.tsx), so no other page carries Tiptap.
  */
 
 const BLOCKS = ["paragraph", "heading"];
@@ -57,6 +58,7 @@ const EXTENSIONS = [
   LineSpacingExtension.configure({ types: BLOCKS }),
   NamedStyle,
   PaintFormat,
+  FindHighlight,
 ];
 
 /**
@@ -89,6 +91,8 @@ const TEXT = clsx(
   "[&_code]:rounded-xs [&_code]:bg-surface [&_code]:px-1 [&_code]:font-mono [&_code]:text-[0.875em]",
   "[&_pre]:mb-3 [&_pre]:rounded-md [&_pre]:bg-surface [&_pre]:p-3 [&_pre]:text-sm [&_pre_code]:bg-transparent [&_pre_code]:p-0",
   "[&_a]:text-cta-ink [&_a]:underline [&_hr]:my-6 [&_hr]:border-line-strong",
+  // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
+  "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
 );
 
 export interface DocBodyProps {

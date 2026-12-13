@@ -34,6 +34,7 @@ import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, buttonClass } from "../ui";
 import { useViewer } from "../viewer";
 import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
+import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
 import {
   DESK_PADDING,
   DocBodySkeleton,
@@ -41,13 +42,19 @@ import {
   DocColumn,
   DocSheet,
   DocToolbarSkeleton,
+  WHOLE_PAGE_WIDTH,
 } from "./doc-page";
 import { DocRuler } from "./doc-ruler";
 import { savesFor, type Newer, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling } from "./doc-title-bar";
+import { endFind } from "./extensions/find-highlight";
+import { FindBox } from "./find-box";
+import { FindReplaceDialog } from "./find-replace-dialog";
 import { PageSetupDialog } from "./page-setup-dialog";
+import { usePersonSetting } from "./person-setting";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
+import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
 /** A document as the editor opens it: the read that makes it is the server's (server/docs/queries.ts). */
@@ -163,8 +170,28 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   }, []);
   // File > Page setup.
   const [setupOpen, setSetupOpen] = useState(false);
+  // Find (⌘F): each opening is a new box, from the selection then. Find and replace (⌘⇧H) takes its place.
+  const [findOpen, setFindOpen] = useState(false);
+  const [findRequest, setFindRequest] = useState(0);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  // Word count (⌘⇧C), and its count on the page while typing, which the person keeps.
+  const [countOpen, setCountOpen] = useState(false);
+  const [countSetting, setCountSetting] = usePersonSetting("word-count", viewer.id);
+  const showCount = countSetting === "on";
   const ui = useMemo<DocUi>(
-    () => ({ openLink: () => openLink(true), openPageSetup: () => setSetupOpen(true) }),
+    () => ({
+      openLink: () => openLink(true),
+      openPageSetup: () => setSetupOpen(true),
+      openFind: () => {
+        setFindOpen(true);
+        setFindRequest((n) => n + 1);
+      },
+      openReplace: () => {
+        setFindOpen(false);
+        setReplaceOpen(true);
+      },
+      openWordCount: () => setCountOpen(true),
+    }),
     [openLink],
   );
 
@@ -206,6 +233,28 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     return () => observer.disconnect();
   }, [liveEditor, scale, pageless]);
   const pages = pageless ? 1 : pageCount(textHeight, box);
+
+  // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
+  // window too narrow for the whole page it's hidden, as the ruler is.
+  const area = useRef<HTMLDivElement>(null);
+  const [areaWidth, setAreaWidth] = useState(0);
+  useEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setAreaWidth(el.clientWidth));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const pageSpan =
+    zoom === "fit" || pageless
+      ? WHOLE_PAGE_WIDTH
+      : Math.max(WHOLE_PAGE_WIDTH, box.widthPx * scale + DESK_PADDING);
+  const outlineRoom: OutlineRoom =
+    areaWidth < WHOLE_PAGE_WIDTH
+      ? "none"
+      : areaWidth >= pageSpan + OUTLINE_WIDTH
+        ? "beside"
+        : "icon";
 
   // Page setup saves on its own: shown at once, and put back if the database says no.
   const changePageSetup = useCallback(
@@ -286,6 +335,27 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const focusText = useCallback(() => {
     requestAnimationFrame(() => editor.current?.commands.focus());
   }, []);
+
+  // Closing find (the box or the dialog) leaves the current match selected, as Google Docs does.
+  const endFinding = useCallback(() => {
+    if (editor.current) endFind(editor.current, { select: true });
+  }, []);
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    endFinding();
+    focusText();
+  }, [endFinding, focusText]);
+  const closeReplace = useCallback(() => {
+    setReplaceOpen(false);
+    endFinding();
+  }, [endFinding]);
+  const returnToText = useCallback(
+    (event: Event) => {
+      event.preventDefault();
+      focusText();
+    },
+    [focusText],
+  );
 
   const rename = useCallback(
     async (next: string) => {
@@ -379,6 +449,11 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   );
 
   const readOnly = removed || lost;
+  const readOnlyReason = readOnly
+    ? "This document is in the trash. Restore it to make changes."
+    : stale
+      ? "This document changed in another tab or by someone else. Reload it to make changes."
+      : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -426,39 +501,72 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       {stale ? (
         <StaleNotice newer={saves.newer} timeZone={firm.timezone} onReload={reload} />
       ) : null}
-      <DocCanvas ref={canvas} pageless={pageless}>
-        <DocColumn pageless={pageless}>
-          <DocSheet ref={sheet} zoom={scale} box={box} pageless={pageless} pages={pages}>
-            <DocBody
-              content={currentContent}
-              editable={!readOnly && !stale}
-              onReady={onReady}
-              onChange={onChange}
-              ui={ui}
-              textWidth={textWidth}
-            />
-          </DocSheet>
-          {/* Drawn above the page, reached after the text. */}
-          {pageless ? null : (
-            <DocRuler
-              editor={liveEditor}
-              box={box}
-              scale={scale}
-              textWidth={textWidth}
-              editable={!readOnly && !stale}
-            />
-          )}
-        </DocColumn>
-      </DocCanvas>
+      <div ref={area} className="relative flex min-h-0 flex-1">
+        <DocCanvas ref={canvas} pageless={pageless}>
+          <DocColumn pageless={pageless}>
+            <DocSheet ref={sheet} zoom={scale} box={box} pageless={pageless} pages={pages}>
+              <DocBody
+                content={currentContent}
+                editable={!readOnly && !stale}
+                onReady={onReady}
+                onChange={onChange}
+                ui={ui}
+                textWidth={textWidth}
+              />
+            </DocSheet>
+            {/* Drawn above the page, reached after the text. */}
+            {pageless ? null : (
+              <DocRuler
+                editor={liveEditor}
+                box={box}
+                scale={scale}
+                textWidth={textWidth}
+                editable={!readOnly && !stale}
+              />
+            )}
+          </DocColumn>
+        </DocCanvas>
+        {/* Drawn at the left of the page, reached after the text, as the ruler is. */}
+        <DocOutline
+          editor={liveEditor}
+          personId={viewer.id}
+          room={outlineRoom}
+          pageless={pageless}
+        />
+        {findOpen && liveEditor ? (
+          <FindBox
+            key={findRequest}
+            editor={liveEditor}
+            onClose={closeFind}
+            onOpenReplace={ui.openReplace}
+          />
+        ) : null}
+        {showCount && liveEditor ? (
+          <WordCountChip editor={liveEditor} onOpen={ui.openWordCount} />
+        ) : null}
+      </div>
       <PageSetupDialog
         open={setupOpen}
         onOpenChange={setSetupOpen}
         setup={pageSetup}
         onApply={(next) => void changePageSetup(next)}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          focusText();
-        }}
+        onCloseAutoFocus={returnToText}
+      />
+      <FindReplaceDialog
+        open={replaceOpen}
+        editor={liveEditor}
+        readOnlyReason={readOnlyReason}
+        onClose={closeReplace}
+        onCloseAutoFocus={returnToText}
+      />
+      <WordCountDialog
+        open={countOpen}
+        onOpenChange={setCountOpen}
+        editor={liveEditor}
+        pages={pageless ? null : pages}
+        showWhileTyping={showCount}
+        onShowWhileTyping={(on) => setCountSetting(on ? "on" : "off")}
+        onCloseAutoFocus={returnToText}
       />
     </div>
   );
