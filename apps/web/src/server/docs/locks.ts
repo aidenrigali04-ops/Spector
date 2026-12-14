@@ -1,5 +1,5 @@
 import "server-only";
-import type { DocJSON } from "@spector/core/docs";
+import { LOCK_LEASE_MS, type DocJSON } from "@spector/core/docs";
 import type { Queryable } from "@spector/db";
 import { z } from "zod";
 import { call, row, rows, tryAsMember, type DbError } from "@/server/sql";
@@ -42,7 +42,7 @@ export const LockOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("renew") }),
   /** The holder's poll between heartbeats: who asks to edit. No longer theirs: as acquire. */
   z.object({ op: z.literal("check") }),
-  /** The editor closing: let it go. */
+  /** The editor closing: the holder lets it go; anyone who asked to edit withdraws. */
   z.object({ op: z.literal("release") }),
   /** Ask the holder to hand over. */
   z.object({ op: z.literal("ask") }),
@@ -53,15 +53,19 @@ export type LockOp = z.infer<typeof LockOp>;
 
 const UUID = z.uuid();
 
-/** Who asks to edit, oldest first. */
+/**
+ * Who asks to edit, oldest first: only people still there. A request their reader hasn't polled for in a lease's
+ * time (its tab went without withdrawing it) has lapsed, and Hand over would refuse it.
+ */
 const asksOf = (q: Queryable, doc: string) =>
   rows<EditAsk>(
     q,
     `select r.id, p.display_name as name
      from public.document_edit_requests r left join public.profiles p on p.id = r.requester_id
      where r.document_id = $1 and r.answered_at is null
+       and r.asked_at > now() - make_interval(secs => $2)
      order by r.created_at, r.id`,
-    [doc],
+    [doc, LOCK_LEASE_MS / 1000],
   );
 
 async function acquire(q: Queryable, doc: string, withText: boolean): Promise<LockView> {

@@ -168,6 +168,44 @@ describe("the lease route", () => {
     expect((await lock(id, { op: "release" })).body).toEqual({ released: false });
   });
 
+  it("the holder hears only from people still asking: a reader leaving withdraws theirs, and one quiet for a minute isn't shown", async () => {
+    const id = await newDoc();
+    as("dana");
+    await lock(id, { op: "acquire" });
+    as("sam");
+    await lock(id, { op: "ask" });
+    as("priya");
+    await lock(id, { op: "ask" });
+    as("dana");
+    const asks = async () =>
+      ((await lock(id, { op: "check" })).body.lock as { asks: { name: string }[] }).asks.map(
+        (a) => a.name,
+      );
+    expect(await asks()).toEqual(["Sam Reyes", "Priya Natarajan"]);
+
+    // Priya's reader closes: its release withdraws her request.
+    as("priya");
+    expect((await lock(id, { op: "release" })).body).toEqual({ released: false });
+    // Sam's tab went without a word (it crashed): his request goes quiet.
+    await db.asServer((q) =>
+      q.query(
+        "update public.document_edit_requests set asked_at = now() - interval '61 seconds' where document_id = $1 and requester_id = $2",
+        [id, sam],
+      ),
+    );
+    as("dana");
+    expect(await asks()).toEqual([]);
+
+    // Sam back, polling and asking again: Dana hears him.
+    as("sam");
+    expect((await lock(id, { op: "acquire", text: true })).body).toMatchObject({
+      lock: { kind: "other", asking: false },
+    });
+    await lock(id, { op: "ask" });
+    as("dana");
+    expect(await asks()).toEqual(["Sam Reyes"]);
+  });
+
   it("a walled document, a missing one and a request of another document are all not_found", async () => {
     const walled = await newDoc(SEED.matters.ridgewayAcquisition, SEED.clients.ridgeway);
     as("dana");
