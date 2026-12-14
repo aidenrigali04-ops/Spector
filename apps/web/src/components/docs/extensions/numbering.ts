@@ -21,9 +21,9 @@ import { setDocAttribute } from "./document";
 
 /*
  * Legal numbering in the editor. The labels are computed by `numberTree` in @spector/core/docs from
- * the document's structure, and drawn beside the text by a decoration: `data-label` on a list item,
- * which doc-body.tsx makes its marker's text, and on an empty span at a numbered heading's start. So
- * a number is never in the text. What's stored is only each ordered list's `scheme`, `start` and
+ * the document's structure, and drawn beside the text by a decoration: `data-label` on a list item's
+ * first paragraph, and on an empty span at a numbered heading's start, which doc-body.tsx draws in
+ * front of their text (the list's own markers hidden). So a number is never in the text. What's stored is only each ordered list's `scheme`, `start` and
  * `continues`, and the document's `headingNumbering` (extensions/document.ts).
  *
  * Typing doesn't renumber: the labels are worked out again only when a change touches a list's or a
@@ -74,20 +74,23 @@ export function labelsOf(doc: ProseMirrorNode): BlockLabel[] {
   }));
 }
 
-/** Where a label's decoration starts: on an item, or just inside a heading. */
-const decorationAt = ({ pos, kind }: BlockLabel) => (kind === "heading" ? pos + 1 : pos);
-
 /**
- * A label's decoration. An item's is on the item, and its marker shows it. A heading's is an empty
- * span at its start, inside it: a decoration on a heading itself would sit on the document's top
- * level, which ProseMirror walks in full for every keystroke.
+ * Where a label's decoration goes: on an item's first paragraph, whose first line it then leads, or
+ * as an empty span just inside a heading. A decoration on a heading itself would sit on the
+ * document's top level, which ProseMirror walks in full for every keystroke.
  */
+function labelRange({ pos, node, kind }: BlockLabel): { from: number; to: number } {
+  if (kind === "heading") return { from: pos + 1, to: pos + 1 };
+  return { from: pos + 1, to: pos + 1 + node.firstChild!.nodeSize };
+}
+
+/** A label's decoration: `data-label` on an item's first paragraph, or a heading's empty span. */
 function labelDecoration(block: BlockLabel): Decoration {
-  const { pos, node, kind, label } = block;
-  if (kind === "item")
-    return Decoration.node(pos, pos + node.nodeSize, { "data-label": label }, { label });
+  const { kind, label } = block;
+  const { from, to } = labelRange(block);
+  if (kind === "item") return Decoration.node(from, to, { "data-label": label }, { label });
   return Decoration.widget(
-    pos + 1,
+    from,
     () => {
       const span = document.createElement("span");
       span.dataset.label = label;
@@ -103,10 +106,9 @@ function relabel(doc: ProseMirrorNode, before: DecorationSet): DecorationSet {
   const old = new Map(before.find().map((d) => [d.from, d]));
   const add: Decoration[] = [];
   for (const block of labelsOf(doc)) {
-    const from = decorationAt(block);
+    const { from, to } = labelRange(block);
     const kept = old.get(from);
-    const fits = block.kind === "heading" || kept?.to === from + block.node.nodeSize;
-    if (kept && fits && kept.spec.label === block.label) old.delete(from);
+    if (kept && kept.to === to && kept.spec.label === block.label) old.delete(from);
     else add.push(labelDecoration(block));
   }
   if (!add.length && !old.size) return before;

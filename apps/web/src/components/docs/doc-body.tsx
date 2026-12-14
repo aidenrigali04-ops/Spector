@@ -92,11 +92,13 @@ const TEXT = clsx(
   "[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:text-[20pt] [&_h1]:leading-tight [&_h1]:font-semibold",
   "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:leading-snug [&_h2]:font-semibold",
   "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-[14pt] [&_h3]:leading-snug [&_h3]:font-semibold",
-  "[&_ol]:mb-3 [&_ol]:list-decimal [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
-  // A numbered item's label (extensions/numbering.ts) is its list marker's text; a numbered heading's
-  // leads it. Plain declarations, not before: utilities: those add `content: var(--tw-content)` to
-  // every rule, which made each restyle and layout of a 300-page document a third to a half slower.
-  "[&_ol>li[data-label]::marker]:[content:attr(data-label)_'_']",
+  "[&_ol]:mb-3 [&_ol]:list-none [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
+  // A numbered item's label (extensions/numbering.ts) stands where its list's hidden marker would, on
+  // its first line's baseline: a box of no width in front of the text, the label overflowing it to the
+  // left, 0.25rem clear of the item as a marker is. A numbered heading's label leads it. Plain
+  // declarations, not before: utilities: those add `content: var(--tw-content)` to every rule, which
+  // made each restyle and layout of a 300-page document a third to a half slower.
+  "[&_li>p[data-label]::before]:[content:attr(data-label)_'_'] [&_li>p[data-label]::before]:inline-flex [&_li>p[data-label]::before]:w-0 [&_li>p[data-label]::before]:justify-end [&_li>p[data-label]::before]:whitespace-pre [&_li>p[data-label]::before]:[font-variant-numeric:tabular-nums] [&_li>p[data-label]::before]:[translate:-0.25rem]",
   "[&_:is(h1,h2,h3)>[data-label]]:mr-[0.5em] [&_:is(h1,h2,h3)>[data-label]::before]:[content:attr(data-label)]",
   "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0",
   "[&_li[data-type=taskItem]]:flex [&_li[data-type=taskItem]]:items-start [&_li[data-type=taskItem]]:gap-1 [&_li[data-type=taskItem]]:pl-0",

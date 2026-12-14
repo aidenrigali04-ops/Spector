@@ -71,8 +71,6 @@ const labels = (page: Page) =>
     .evaluateAll((all) => all.map((el) => el.getAttribute("data-label")));
 /** Each list item's paragraph, in order: its text has no number in it. */
 const items = (page: Page) => body(page).locator("li > p");
-/** The list item whose paragraph has this text. */
-const itemOf = (page: Page, text: string) => block(page, text).locator("xpath=..");
 
 async function openDocument(page: Page, id: string) {
   await page.goto(`/docs/${id}`);
@@ -174,10 +172,12 @@ test.describe("legal numbering, as Dana Okafor", () => {
     await expect.poll(() => labels(page)).toEqual(["1.", "2.", "3."]);
     // Drawn beside the text, not in it.
     await expect(items(page)).toHaveText(["Fees", "Late fees", "Costs"]);
-    const drawn = await itemOf(page, "Late fees").evaluate(
-      (li) => getComputedStyle(li, "::marker").content,
-    );
-    expect(drawn).toContain("2.");
+    const drawn = await block(page, "Late fees").evaluate((p) => ({
+      label: getComputedStyle(p, "::before").content,
+      marker: getComputedStyle(p.parentElement!).listStyleType,
+    }));
+    expect(drawn.label).toContain("2.");
+    expect(drawn.marker).toBe("none");
 
     // Tab takes an item a level in, to the scheme's next level; Shift+Tab brings it back.
     await caretAfter(page, "Late fees");
@@ -217,12 +217,12 @@ test.describe("legal numbering, as Dana Okafor", () => {
     await page.keyboard.press("Backspace");
     await expect(items(page)).toHaveText(["One", "Three", "Four", "Five"]);
     await expect.poll(() => labels(page)).toEqual(["1.", "2.", "3.", "4."]);
-    await expect(itemOf(page, "Three")).toHaveAttribute("data-label", "2.");
+    await expect(block(page, "Three")).toHaveAttribute("data-label", "2.");
 
     await page.keyboard.press("ControlOrMeta+z");
     await expect(items(page)).toHaveText(["One", "Two", "Three", "Four", "Five"]);
     await expect.poll(() => labels(page)).toEqual(["1.", "2.", "3.", "4.", "5."]);
-    await expect(itemOf(page, "Three")).toHaveAttribute("data-label", "3.");
+    await expect(block(page, "Three")).toHaveAttribute("data-label", "3.");
   });
 
   test("Restart numbering splits the list at an item, Continue previous numbering joins its numbers up, and each is one undo", async ({
