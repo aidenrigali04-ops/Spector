@@ -137,13 +137,16 @@ const TEXT = clsx(
   "[&_[data-page-break][data-fill]]:my-0 [&_[data-page-break][data-fill]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
   "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
-  // Tables: the width of the text, scrolled sideways only if its columns are dragged wider; each cell
-  // a box with a thin border, a header row's cells shaded and set in bold.
-  "[&_.tableWrapper]:mb-3 [&_.tableWrapper]:overflow-x-auto",
-  "[&_table]:w-full! [&_table]:table-fixed [&_table]:border-collapse",
-  "[&_:is(td,th)]:relative [&_:is(td,th)]:border [&_:is(td,th)]:border-line-ink [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_:is(td,th)]:align-top",
-  "[&_:is(td,th)>*:last-child]:mb-0 [&_th]:bg-surface [&_th]:text-left [&_th]:font-semibold",
-  // A cell selection, and the border being dragged.
+  // Tables: the width of the text (columns dragged wider than it run into the margin); each cell a
+  // box with a thin border, a header row's cells shaded and set in bold.
+  "[&_table]:mb-3 [&_table]:w-full! [&_table]:table-fixed [&_table]:border-collapse",
+  // td and th apart, not :is(td,th), which the browser checks against every element of the text.
+  "[&_td]:border [&_td]:border-line-ink [&_td]:px-2 [&_td]:py-1 [&_td]:align-top [&_td>*:last-child]:mb-0",
+  "[&_th]:border [&_th]:border-line-ink [&_th]:px-2 [&_th]:py-1 [&_th]:align-top [&_th>*:last-child]:mb-0",
+  "[&_th]:bg-surface [&_th]:text-left [&_th]:font-semibold",
+  // A cell selection, and the border being dragged. Only those cells are positioned: a positioned
+  // cell is a layer of its own for the browser, and a long agreement has hundreds of cells.
+  "[&_.selectedCell]:relative [&_td:has(>.column-resize-handle)]:relative [&_th:has(>.column-resize-handle)]:relative",
   "[&_.selectedCell]:after:pointer-events-none [&_.selectedCell]:after:absolute [&_.selectedCell]:after:inset-0 [&_.selectedCell]:after:bg-cta/15 [&_.selectedCell]:after:content-['']",
   "[&_.column-resize-handle]:pointer-events-none [&_.column-resize-handle]:absolute [&_.column-resize-handle]:top-0 [&_.column-resize-handle]:-right-px [&_.column-resize-handle]:-bottom-px [&_.column-resize-handle]:w-0.5 [&_.column-resize-handle]:bg-cta",
   "[&.resize-cursor]:cursor-col-resize",

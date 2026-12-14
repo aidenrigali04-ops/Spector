@@ -20,6 +20,10 @@ import {
  * Tiptap's table adds column resizing only to an editor that's editable when it's made, and the
  * document's editor is made read-only until the lease answers (doc-body.tsx). So resizing is always
  * there; prosemirror-tables itself ignores the mouse while the text can't be edited.
+ *
+ * A table is drawn from its schema (a table, its column widths, its rows), not by Tiptap's node view,
+ * which wraps each table in a box that scrolls sideways: a long agreement's sixty schedules were sixty
+ * scrolling boxes, and every key typed anywhere in it paid for them.
  */
 
 const DocTable = Table.extend({
@@ -43,7 +47,7 @@ const DocTable = Table.extend({
 /** The table nodes: Tiptap's table kit, its table resizable from the start. */
 export const Tables = [
   TableKit.configure({ table: false }),
-  DocTable.configure({ resizable: true }),
+  DocTable.configure({ resizable: true, View: null }),
 ];
 
 /** Whether the selection is in a table. */
