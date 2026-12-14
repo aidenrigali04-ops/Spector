@@ -396,7 +396,7 @@ describe("the commands", () => {
     expect(currentHeadingNumbering(e)).toBeNull();
     expect(drawn(e)).toEqual(["1."]);
     expect(setHeadingNumbering(e, "legal")).toBe(true);
-    expect(e.getJSON().attrs).toEqual({ headingNumbering: "legal" });
+    expect(e.getJSON().attrs).toEqual({ headingNumbering: "legal", styles: null });
     expect(drawn(e)).toEqual(["1.", "1.1", "1.2"]);
     expect(setHeadingNumbering(e, "legal")).toBe(false);
     e.commands.undo();

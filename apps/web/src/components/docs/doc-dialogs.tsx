@@ -10,15 +10,16 @@ import { FileUnderDialog } from "./file-under-dialog";
 import { MenuSearch } from "./menu-search";
 import { OpenDialog } from "./open-dialog";
 import { ShortcutList } from "./shortcut-list";
+import { TablePicker } from "./table-picker";
 
 /*
- * The dialogs File and Help open from inside a document (New document and Move, which are the
- * file-under dialog; Open; Keyboard shortcuts; Search the menus) and the Edit menu's clipboard
- * help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
+ * The dialogs File, Insert and Help open from inside a document (New document and Move, which are
+ * the file-under dialog; Open; Insert > Table's grid picker; Keyboard shortcuts; Search the menus)
+ * and the Edit menu's clipboard help. Each keeps its own open state here; the editor's `ui` opens them through the handle.
  * Closing one gives the keyboard back to the text.
  */
 
-export type DocDialog = "new" | "move" | "open" | "shortcuts" | "menuSearch";
+export type DocDialog = "new" | "move" | "open" | "table" | "shortcuts" | "menuSearch";
 
 export interface DocDialogsHandle {
   open: (dialog: DocDialog) => void;
@@ -56,6 +57,7 @@ export function DocDialogs({
     new: false,
     move: false,
     open: false,
+    table: false,
     shortcuts: false,
     menuSearch: false,
   });
@@ -114,6 +116,16 @@ export function DocDialogs({
         onCloseAutoFocus={onReturn}
       />
       <OpenDialog open={opened.open} onOpenChange={setOpen("open")} onCloseAutoFocus={onReturn} />
+      <TablePicker
+        open={opened.table}
+        onOpenChange={setOpen("table")}
+        onPick={({ cols, rows }) => {
+          setOpened((s) => ({ ...s, table: false }));
+          if (editor?.isEditable)
+            editor.chain().insertTable({ rows, cols, withHeaderRow: false }).run();
+        }}
+        onCloseAutoFocus={onReturn}
+      />
       <ShortcutList
         open={opened.shortcuts}
         onOpenChange={setOpen("shortcuts")}

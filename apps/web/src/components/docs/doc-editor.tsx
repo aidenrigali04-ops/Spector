@@ -7,6 +7,7 @@ import {
   textWidthInches,
   upgradeLegacyIndents,
   type DocJSON,
+  type DocStyles,
   type PageSetup,
   type ShortcutId,
 } from "@spector/core/docs";
@@ -22,6 +23,7 @@ import {
   markDocumentOpened,
   renameDocument,
   restoreDocument,
+  saveFirmStyles,
   setDocumentPageSetup,
   starDocument,
 } from "@/app/(paper)/(app)/docs/actions";
@@ -264,6 +266,31 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     now.current = { inTrash: removed || lost, shown: viewShown };
   });
   const { makeCopy, trash } = files;
+  // The firm's default styles as last heard: from the page, then from a save here.
+  const firmStyles = useRef<DocStyles | null>(doc.firmStyles.styles);
+  const mayEditFirmStyles = doc.firmStyles.editable;
+  const saveStyles = useCallback(
+    async (styles: DocStyles) => {
+      let result: Awaited<ReturnType<typeof saveFirmStyles>>;
+      try {
+        result = await saveFirmStyles(styles);
+      } catch {
+        result = { error: "failed" };
+      }
+      if ("styles" in result) {
+        firmStyles.current = result.styles;
+        notify("Styles saved as the firm's defaults");
+        return;
+      }
+      notify(
+        result.error === "forbidden"
+          ? "Only owners and admins can save the firm's default styles."
+          : "Couldn't save the firm's default styles. Try again.",
+        { tone: "danger" },
+      );
+    },
+    [notify],
+  );
   const ui = useMemo<DocUi>(
     () => ({
       // The link box hangs from the toolbar: full screen gives way to it.
@@ -303,8 +330,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       openMenuSearch: () => dialogs.current?.open("menuSearch"),
       clipboardRefused: (id, from = "menu") =>
         dialogs.current?.clipboardRefused({ command: id, from }),
+      openTable: () => dialogs.current?.open("table"),
+      firmStyles: () => firmStyles.current,
+      mayEditFirmStyles: () => mayEditFirmStyles,
+      saveFirmStyles: (styles) => void saveStyles(styles),
+      notify: (message) => notify(message),
     }),
-    [openLink, openRecord, makeCopy, trash, show],
+    [openLink, openRecord, makeCopy, trash, show, mayEditFirmStyles, saveStyles, notify],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.

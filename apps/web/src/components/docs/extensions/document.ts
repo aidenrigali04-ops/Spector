@@ -2,15 +2,19 @@ import type { DocJSON } from "@spector/core/docs";
 import { Extension, type Editor } from "@tiptap/core";
 
 /*
- * The document's own settings, kept on its top node (`doc.attrs`) and saved with its content: for now
- * how its headings are numbered (`headingNumbering`, a scheme or null). Later settings join them here
- * (DOC_ATTRIBUTES). Each one changes by a doc-attribute step, so it's one undo step like any other
+ * The document's own settings, kept on its top node (`doc.attrs`) and saved with its content: how its
+ * headings are numbered (`headingNumbering`, a scheme or null) and its paragraph styles (`styles`,
+ * extensions/styles.ts; null draws Spector's). Later settings join them here (DOC_ATTRIBUTES). Each
+ * one changes by a doc-attribute step, so it's one undo step like any other
  * change. Tiptap's setContent replaces the content and keeps the old settings, so text opened or
  * shown again goes in with replaceDocument, which brings its settings with it.
  */
 
 /** Each setting of the document, with its value when the content has none. */
-export const DOC_ATTRIBUTES = { headingNumbering: null } as const satisfies Record<string, unknown>;
+export const DOC_ATTRIBUTES = { headingNumbering: null, styles: null } as const satisfies Record<
+  string,
+  unknown
+>;
 
 export type DocAttribute = keyof typeof DOC_ATTRIBUTES;
 

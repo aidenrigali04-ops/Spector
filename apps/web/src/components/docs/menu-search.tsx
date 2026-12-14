@@ -4,7 +4,7 @@ import { keysFor, searchMenus, type ShortcutId } from "@spector/core/docs";
 import type { Editor } from "@tiptap/react";
 import { useState } from "react";
 import { Dialog } from "../ui";
-import { isEnabled, type DocUi } from "./commands";
+import { isEnabled, isShown, type DocUi } from "./commands";
 import { usePlatform } from "./platform";
 import { SearchList } from "./search-list";
 
@@ -12,7 +12,7 @@ import { SearchList } from "./search-list";
  * Help > Search the menus (⌥/ on a Mac, Alt+/ elsewhere), Google Docs' way to find a command
  * without knowing its menu: every menu command, by its label, with the menus it's under and its
  * keys; Enter runs the current one, as its menu item would. One that can't run now is listed,
- * dimmed.
+ * dimmed; one the menus don't offer this person isn't.
  */
 
 export function MenuSearch({
@@ -56,13 +56,15 @@ function Results({
 }) {
   const platform = usePlatform();
   const [query, setQuery] = useState("");
-  const options = searchMenus(query).map((r) => ({
-    key: r.id,
-    label: r.label,
-    detail: r.path.join(" › "),
-    aside: keysFor(r.id, platform) ?? undefined,
-    disabled: !isEnabled(r.id, editor, ui),
-  }));
+  const options = searchMenus(query)
+    .filter((r) => isShown(r.id, ui))
+    .map((r) => ({
+      key: r.id,
+      label: r.label,
+      detail: r.path.join(" › "),
+      aside: keysFor(r.id, platform) ?? undefined,
+      disabled: !isEnabled(r.id, editor, ui),
+    }));
   return (
     <SearchList
       label="Menu commands"

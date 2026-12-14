@@ -28,6 +28,8 @@ import { PageBreak } from "./extensions/page-break";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
 import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
+import { styleVariables, stylesOf } from "./extensions/styles";
+import { Tables } from "./extensions/table";
 import { detectPlatform } from "./platform";
 
 /*
@@ -35,9 +37,10 @@ import { detectPlatform } from "./platform";
  * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
  * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
  * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
- * its menu and a date chip's picker), page breaks, paste without formatting, and legal numbering
+ * its menu and a date chip's picker), page breaks, paste without formatting, legal numbering
  * (numbered lists by scheme and numbered headings, their labels computed, with the document's own
- * settings on its top node). Keys come from the one shortcut table. This is the only module that
+ * settings on its top node), paragraph styles drawn from CSS variables, and tables. Keys come from
+ * the one shortcut table. This is the only module that
  * makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no other
  * page carries Tiptap.
  */
@@ -76,22 +79,32 @@ const EXTENSIONS = [
   PaintFormat,
   FindHighlight,
   PageBreak,
+  ...Tables,
 ];
 
 /**
- * The page's type: serif at 12pt (16px), as a legal document is set, with Google Docs' sizes for its
- * styles (Title 26, Subtitle 15, Heading 1 to 3 at 20, 16 and 14), lists indented from the margin,
- * and checklists with their boxes.
+ * The page's type: each paragraph style drawn from the document's styles (extensions/styles.ts;
+ * Spector's are serif at 12pt, as a legal document is set, with Google Docs' sizes: Title 26,
+ * Subtitle 15, Heading 1 to 3 at 20, 16 and 14), lists indented from the margin, checklists with
+ * their boxes, and tables the width of the text.
  */
 const TEXT = clsx(
-  "min-h-[16rem] font-serif text-doc leading-[1.5] text-ink outline-none @min-[880px]/doc:min-h-[var(--page-text-h,864px)] focus-visible:outline-none",
+  "min-h-[16rem] leading-[1.5] outline-none @min-[880px]/doc:min-h-[var(--page-text-h,864px)] focus-visible:outline-none",
+  // Each style's font, size, weight, slant and colour come from the variables the page sets from the
+  // document's styles (styleVariables): plain declarations, written out so Tailwind finds them.
+  "[font-family:var(--doc-style-normal-font)] [font-size:var(--doc-style-normal-size)] [font-weight:var(--doc-style-normal-weight)] [font-style:var(--doc-style-normal-style)] [color:var(--doc-style-normal-color)]",
   "data-[painting=true]:cursor-copy",
   "[&>*:first-child]:mt-0 [&_p]:mb-3",
-  "[&_p[data-named-style=title]]:mb-2 [&_p[data-named-style=title]]:text-[26pt] [&_p[data-named-style=title]]:leading-[1.15]",
-  "[&_p[data-named-style=subtitle]]:mb-4 [&_p[data-named-style=subtitle]]:text-[15pt] [&_p[data-named-style=subtitle]]:leading-snug [&_p[data-named-style=subtitle]]:text-muted",
-  "[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:text-[20pt] [&_h1]:leading-tight [&_h1]:font-semibold",
-  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:text-[16pt] [&_h2]:leading-snug [&_h2]:font-semibold",
-  "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:text-[14pt] [&_h3]:leading-snug [&_h3]:font-semibold",
+  "[&_p[data-named-style=title]]:mb-2 [&_p[data-named-style=title]]:leading-[1.15]",
+  "[&_p[data-named-style=title]]:[font-family:var(--doc-style-title-font)] [&_p[data-named-style=title]]:[font-size:var(--doc-style-title-size)] [&_p[data-named-style=title]]:[font-weight:var(--doc-style-title-weight)] [&_p[data-named-style=title]]:[font-style:var(--doc-style-title-style)] [&_p[data-named-style=title]]:[color:var(--doc-style-title-color)]",
+  "[&_p[data-named-style=subtitle]]:mb-4 [&_p[data-named-style=subtitle]]:leading-snug",
+  "[&_p[data-named-style=subtitle]]:[font-family:var(--doc-style-subtitle-font)] [&_p[data-named-style=subtitle]]:[font-size:var(--doc-style-subtitle-size)] [&_p[data-named-style=subtitle]]:[font-weight:var(--doc-style-subtitle-weight)] [&_p[data-named-style=subtitle]]:[font-style:var(--doc-style-subtitle-style)] [&_p[data-named-style=subtitle]]:[color:var(--doc-style-subtitle-color)]",
+  "[&_h1]:mt-6 [&_h1]:mb-3 [&_h1]:leading-tight",
+  "[&_h1]:[font-family:var(--doc-style-h1-font)] [&_h1]:[font-size:var(--doc-style-h1-size)] [&_h1]:[font-weight:var(--doc-style-h1-weight)] [&_h1]:[font-style:var(--doc-style-h1-style)] [&_h1]:[color:var(--doc-style-h1-color)]",
+  "[&_h2]:mt-5 [&_h2]:mb-2 [&_h2]:leading-snug",
+  "[&_h2]:[font-family:var(--doc-style-h2-font)] [&_h2]:[font-size:var(--doc-style-h2-size)] [&_h2]:[font-weight:var(--doc-style-h2-weight)] [&_h2]:[font-style:var(--doc-style-h2-style)] [&_h2]:[color:var(--doc-style-h2-color)]",
+  "[&_h3]:mt-4 [&_h3]:mb-2 [&_h3]:leading-snug",
+  "[&_h3]:[font-family:var(--doc-style-h3-font)] [&_h3]:[font-size:var(--doc-style-h3-size)] [&_h3]:[font-weight:var(--doc-style-h3-weight)] [&_h3]:[font-style:var(--doc-style-h3-style)] [&_h3]:[color:var(--doc-style-h3-color)]",
   "[&_ol]:mb-3 [&_ol]:list-none [&_ol]:pl-8 [&_ul]:mb-3 [&_ul]:list-disc [&_ul]:pl-8 [&_ul_ul]:list-[circle] [&_li:not([data-type=taskItem])]:pl-1 [&_li>p]:mb-1",
   // A numbered item's label (extensions/numbering.ts) stands where its list's hidden marker would, on
   // its first line's baseline: a box of no width in front of the text, the label overflowing it to the
@@ -124,6 +137,16 @@ const TEXT = clsx(
   "[&_[data-page-break][data-fill]]:my-0 [&_[data-page-break][data-fill]]:border-0 [&_[data-page-break]+*]:mt-0",
   "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
   "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
+  // Tables: the width of the text, scrolled sideways only if its columns are dragged wider; each cell
+  // a box with a thin border, a header row's cells shaded and set in bold.
+  "[&_.tableWrapper]:mb-3 [&_.tableWrapper]:overflow-x-auto",
+  "[&_table]:w-full! [&_table]:table-fixed [&_table]:border-collapse",
+  "[&_:is(td,th)]:relative [&_:is(td,th)]:border [&_:is(td,th)]:border-line-ink [&_:is(td,th)]:px-2 [&_:is(td,th)]:py-1 [&_:is(td,th)]:align-top",
+  "[&_:is(td,th)>*:last-child]:mb-0 [&_th]:bg-surface [&_th]:text-left [&_th]:font-semibold",
+  // A cell selection, and the border being dragged.
+  "[&_.selectedCell]:after:pointer-events-none [&_.selectedCell]:after:absolute [&_.selectedCell]:after:inset-0 [&_.selectedCell]:after:bg-cta/15 [&_.selectedCell]:after:content-['']",
+  "[&_.column-resize-handle]:pointer-events-none [&_.column-resize-handle]:absolute [&_.column-resize-handle]:top-0 [&_.column-resize-handle]:-right-px [&_.column-resize-handle]:-bottom-px [&_.column-resize-handle]:w-0.5 [&_.column-resize-handle]:bg-cta",
+  "[&.resize-cursor]:cursor-col-resize",
 );
 
 export interface DocBodyProps {
@@ -201,6 +224,8 @@ function DocBody({
       // Read-only text still takes the keyboard, to select and copy it and to scroll the page.
       tabindex: "0",
       class: TEXT,
+      // The document's paragraph styles, as the variables TEXT draws them from.
+      style: styleVariables(stylesOf(state.doc)),
       "data-painting": String(isPainting(state)),
     }),
   }));
