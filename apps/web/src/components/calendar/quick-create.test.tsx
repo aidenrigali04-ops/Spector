@@ -141,11 +141,11 @@ describe("quick create", () => {
     expect(createEvent).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "meeting", title: "Call with Bellhaven", allDay: false, timeZone: NY, ...timedAt(DAY, 14 * 60, 15 * 60, NY) }),
     );
-    expect(props.onSaved).toHaveBeenCalledWith("new-1");
+    expect(props.onSaved).toHaveBeenCalledWith("new-1", "meeting");
   });
 
   it("saves a deadline when Deadline is picked, and saves on Enter", async () => {
-    quick();
+    const props = quick();
     act(() => {
       const choice = [...document.querySelectorAll<HTMLElement>("[aria-label='What to create'] button")].find((t) => t.textContent === "Deadline")!;
       choice.click();
@@ -155,6 +155,8 @@ describe("quick create", () => {
       title().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(createEvent).toHaveBeenCalledWith(expect.objectContaining({ kind: "deadline", title: "Opposition due" }));
+    // The page's toast says what was made.
+    expect(props.onSaved).toHaveBeenCalledWith("new-1", "deadline");
   });
 
   it("makes an all-day draft an all-day event", async () => {

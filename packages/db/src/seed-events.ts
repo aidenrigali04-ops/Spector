@@ -5,10 +5,11 @@ import { SEED } from "./seed-ids";
  * after, densest in the current week, so the week view opens full whenever the demo is run. Dates are counted from
  * the Monday of today's week, which starts on Sunday as the week on screen does. Times are the firm's wall clock,
  * turned into instants by Postgres in the firm's time zone. Sam has one private event; the Ridgeway acquisition is
- * walled, so Priya sees its events as Busy. Places are invented; video links are on meet.example.
+ * walled, so Priya sees its events as Busy. Six deadlines sit in the all-day row. Places are invented; video links are
+ * on meet.example.
  */
 
-export type SeedEventKind = "meeting" | "hearing" | "deposition" | "consultation" | "out_of_office";
+export type SeedEventKind = "meeting" | "hearing" | "deposition" | "consultation" | "out_of_office" | "deadline";
 
 interface SeedEventBase {
   id: string;
@@ -26,6 +27,17 @@ interface SeedEventBase {
   courtroom: string | null;
   deponent: string | null;
   courtReporter: string | null;
+  /** A deadline's (Slice 3); null for every other kind. */
+  deadline: {
+    responsibleId: string;
+    backupId: string | null;
+    rule: string | null;
+    triggerEvent: string | null;
+    triggerDate: string | null;
+    countDays: number | null;
+    /** Marked done by its responsible attorney at noon that day. */
+    done: boolean;
+  } | null;
 }
 
 export type SeedEvent = SeedEventBase &
@@ -50,7 +62,7 @@ interface Plan {
   weekday: Weekday;
   start: string;
   minutes: number;
-  kind: Exclude<SeedEventKind, "out_of_office">;
+  kind: Exclude<SeedEventKind, "out_of_office" | "deadline">;
   title: string;
   organizer: string;
   client: string;
@@ -107,6 +119,34 @@ const PLANS: Plan[] = [
   { week: 3, weekday: 4, start: "13:00", minutes: 60, kind: "meeting", title: "Ridgeway: post-closing review", organizer: sam, client: ridgeway, matter: acquisition, location: "Conference room A" },
 ];
 
+interface DeadlinePlan {
+  week: number;
+  weekday: Weekday;
+  title: string;
+  client: string;
+  matter: string;
+  responsible: string;
+  backup?: string;
+  rule?: string;
+  /** What it counts from, and when: weeks and weekday as above. Counted deadlines keep the count. */
+  trigger?: { name: string; week: number; weekday: Weekday; counted: boolean };
+  done?: true;
+}
+
+/**
+ * The deadlines: the dispute's two from the preliminary conference order count from one trigger, so moving it moves
+ * both; one is done; the lease's renewal notice is Priya's; Ridgeway's filing is behind the wall Priya is outside.
+ */
+const PC_ORDER = { name: "Preliminary conference order", week: -1, weekday: 2 as Weekday, counted: true };
+const DEADLINES: DeadlinePlan[] = [
+  { week: -2, weekday: 5, title: "Initial disclosures served", client: bellhaven, matter: dispute, responsible: dana, backup: sam, rule: "CPLR 3101(a)", done: true },
+  { week: 0, weekday: 1, title: "Reply papers due: motion to compel", client: bellhaven, matter: dispute, responsible: sam, backup: dana, rule: "CPLR 2214(b)", trigger: { name: "Opposition served", week: -1, weekday: 4, counted: true } },
+  { week: 1, weekday: 4, title: "Expert disclosure due", client: bellhaven, matter: dispute, responsible: dana, backup: sam, rule: "Preliminary conference order, paragraph 6", trigger: PC_ORDER },
+  { week: 3, weekday: 3, title: "Note of issue due", client: bellhaven, matter: dispute, responsible: dana, backup: sam, rule: "Preliminary conference order, paragraph 9", trigger: PC_ORDER },
+  { week: 2, weekday: 5, title: "Renewal notice to Harbor Point due", client: bellhaven, matter: lease, responsible: priya, backup: dana, rule: "Lease section 3.2: notice 90 days before expiry" },
+  { week: 1, weekday: 1, title: "Ridgeway: HSR filing due", client: ridgeway, matter: acquisition, responsible: sam, backup: dana, rule: "Purchase agreement section 6.4" },
+];
+
 /** Every Monday: the dispute's check-in. */
 const CHECK_INS: Plan[] = [-3, -2, -1, 0, 1, 2, 3].map((week) => ({
   week,
@@ -146,6 +186,7 @@ export function localEvents(today: string): SeedEvent[] {
     courtroom: p.kind === "hearing" ? COURTROOM : null,
     deponent: p.deponent ?? null,
     courtReporter: p.kind === "deposition" ? REPORTER : null,
+    deadline: null,
     allDay: false,
     day: addDays(monday, p.week * 7 + p.weekday - 1),
     start: p.start,
@@ -168,9 +209,44 @@ export function localEvents(today: string): SeedEvent[] {
     courtroom: null,
     deponent: null,
     courtReporter: null,
+    deadline: null,
     allDay: true,
     startDate: addDays(monday, 4),
     endDate: addDays(monday, 8),
   };
-  return [...timed, away];
+  const on = (week: number, weekday: Weekday) => addDays(monday, week * 7 + weekday - 1);
+  const deadlines: SeedEvent[] = DEADLINES.map((d, i) => {
+    const date = on(d.week, d.weekday);
+    const trigger = d.trigger ? on(d.trigger.week, d.trigger.weekday) : null;
+    return {
+      id: eventId(timed.length + 2 + i),
+      kind: "deadline",
+      title: d.title,
+      description: null,
+      location: null,
+      videoUrl: null,
+      clientId: d.client,
+      matterId: d.matter,
+      organizerId: d.responsible,
+      visibility: "default",
+      court: null,
+      judge: null,
+      courtroom: null,
+      deponent: null,
+      courtReporter: null,
+      deadline: {
+        responsibleId: d.responsible,
+        backupId: d.backup ?? null,
+        rule: d.rule ?? null,
+        triggerEvent: d.trigger?.name ?? null,
+        triggerDate: trigger,
+        countDays: trigger && d.trigger?.counted ? Math.round((Date.parse(date) - Date.parse(trigger)) / DAY) : null,
+        done: d.done ?? false,
+      },
+      allDay: true,
+      startDate: date,
+      endDate: addDays(date, 1),
+    };
+  });
+  return [...timed, away, ...deadlines];
 }

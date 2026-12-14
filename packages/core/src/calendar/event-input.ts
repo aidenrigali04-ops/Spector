@@ -33,6 +33,14 @@ export interface EventInput {
   /** A deposition's. */
   deponent: string | null;
   courtReporter: string | null;
+  /** A deadline's (Slice 3). No responsible attorney means the person saving it. */
+  responsibleId: string | null;
+  backupId: string | null;
+  rule: string | null;
+  triggerEvent: string | null;
+  triggerDate: string | null;
+  /** Calendar days from the trigger: negative counts back. */
+  countDays: number | null;
 }
 
 export type EventInputField = keyof EventInput | "when";
@@ -52,6 +60,8 @@ const LIMITS = {
   courtroom: 100,
   deponent: 200,
   courtReporter: 200,
+  rule: 500,
+  triggerEvent: 200,
 } as const;
 
 const LABELS: Record<keyof typeof LIMITS, string> = {
@@ -64,6 +74,8 @@ const LABELS: Record<keyof typeof LIMITS, string> = {
   courtroom: "the courtroom",
   deponent: "the deponent",
   courtReporter: "the court reporter",
+  rule: "the rule",
+  triggerEvent: "what it counts from",
 };
 
 class Refused extends Error {
@@ -85,11 +97,41 @@ function text(raw: Record<string, unknown>, field: keyof typeof LIMITS): string 
   return trimmed;
 }
 
-function id(raw: Record<string, unknown>, field: "clientId" | "matterId"): string | null {
+const ID_REFUSALS = {
+  clientId: "Choose a client",
+  matterId: "Choose a matter",
+  responsibleId: "Choose who's responsible",
+  backupId: "Choose a backup",
+} as const;
+
+function id(raw: Record<string, unknown>, field: keyof typeof ID_REFUSALS): string | null {
   const value = raw[field];
   if (value === undefined || value === null || value === "") return null;
-  if (typeof value !== "string" || !UUID.test(value)) throw new Refused(field, field === "clientId" ? "Choose a client" : "Choose a matter");
+  if (typeof value !== "string" || !UUID.test(value)) throw new Refused(field, ID_REFUSALS[field]);
   return value;
+}
+
+/** A deadline's people, rule and trigger, checked the way the table checks them; null for every other kind. */
+/** Why a deadline that names someone besides its organizer can't be private. */
+export const PRIVATE_DEADLINE = "A deadline that names someone else can't be private";
+
+function deadlineFields(r: Record<string, unknown>, kind: EventKind) {
+  if (kind !== "deadline") return { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null };
+  const responsibleId = id(r, "responsibleId");
+  const backupId = id(r, "backupId");
+  if (backupId && backupId === responsibleId) throw new Refused("backupId", "Choose a different backup");
+  const rule = text(r, "rule");
+  const triggerEvent = text(r, "triggerEvent");
+  const rawDate = r.triggerDate === "" ? null : (r.triggerDate ?? null);
+  const triggerDate = rawDate === null ? null : day(rawDate);
+  if (rawDate !== null && triggerDate === null) throw new Refused("triggerDate", "Choose the trigger date");
+  const rawCount = r.countDays === "" ? null : (r.countDays ?? null);
+  if (rawCount !== null && (typeof rawCount !== "number" || !Number.isInteger(rawCount) || rawCount === 0 || Math.abs(rawCount) > 999)) {
+    throw new Refused("countDays", "Count whole days, up to 999");
+  }
+  if (triggerDate && !triggerEvent) throw new Refused("triggerEvent", "Name what it counts from");
+  if ((triggerEvent || rawCount !== null) && !triggerDate) throw new Refused("triggerDate", "Choose the trigger date");
+  return { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays: rawCount as number | null };
 }
 
 function realZone(zone: unknown): zone is string {
@@ -145,6 +187,9 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
     const courtReporter = text(r, "courtReporter");
     const hearing = kind === "hearing";
     const deposition = kind === "deposition";
+    const deadline = deadlineFields(r, kind);
+    // A private event is its organizer's alone; the database also refuses a responsible attorney who isn't them.
+    if (visibility === "private" && deadline.backupId) throw new Refused("visibility", PRIVATE_DEADLINE);
 
     return {
       ok: true,
@@ -165,6 +210,7 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
         courtroom: hearing ? courtroom : null,
         deponent: deposition ? deponent : null,
         courtReporter: deposition ? courtReporter : null,
+        ...deadline,
       },
     };
   } catch (err) {

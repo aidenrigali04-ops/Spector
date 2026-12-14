@@ -1,4 +1,5 @@
 export * from "./calendars";
+export * from "./deadlines";
 export * from "./edit";
 export * from "./event-input";
 export * from "./format";

@@ -31,6 +31,7 @@ const timed: EditorEvent = {
   client: { id: "c1", name: "Harbor Lane LLC" },
   matter: { id: "m1", name: "Harbor Lane lease" },
   organizer: { id: "u1", name: "Dana Okafor" },
+  deadline: null,
   canEdit: true,
 };
 

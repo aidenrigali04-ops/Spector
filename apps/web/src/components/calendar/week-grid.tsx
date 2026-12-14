@@ -22,7 +22,7 @@ import {
   type CalendarId,
   type Placed,
 } from "@spector/core";
-import { Lock } from "lucide-react";
+import { Check, Lock } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -457,7 +457,8 @@ function EventBlock({
   onOpen?: (event: WeekEvent, from: HTMLElement) => void;
   onEdit?: (event: WeekEvent) => void;
 }) {
-  const Icon = KIND[event.kind].icon;
+  const done = Boolean(event.deadline?.done);
+  const Icon = done ? Check : KIND[event.kind].icon;
   const when = timeRange(event.startsAt!, event.endsAt!, timeZone);
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
   const height = px(placed.height);
@@ -468,6 +469,7 @@ function EventBlock({
     <button
       type="button"
       data-event-id={event.id}
+      data-done={done || undefined}
       onClick={(e) => onOpen?.(event, e.currentTarget)}
       onDoubleClick={() => onEdit?.(event)}
       onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
@@ -485,11 +487,12 @@ function EventBlock({
       <span className="flex min-w-0 items-center gap-1 font-medium">
         <Icon aria-hidden className="size-3 shrink-0 text-[var(--cal)] max-md:hidden" />
         {/* On a phone a day is narrow: the title wraps, and the block's place says the time. */}
-        <span className="truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]">{event.title}</span>
+        <span className={cn("truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]", done && "text-ink-2 line-through")}>{event.title}</span>
         <span className="sr-only">
           , {when}, {longDay(day)}
           {event.visibility === "private" ? ", private" : ""}
           {place ? `, ${place}` : ""}
+          {done ? ", done" : ""}
         </span>
         {event.visibility === "private" ? <Lock aria-hidden className="size-3 shrink-0 text-muted" /> : null}
         {compact ? (
@@ -631,19 +634,25 @@ function AllDayRow({
                 Busy
               </button>
             );
-          const Icon = KIND[entry.event.kind].icon;
+          // A done deadline steps back: lighter, struck through, with a check in place of its flag.
+          const done = Boolean(entry.event.deadline?.done);
+          const Icon = done ? Check : KIND[entry.event.kind].icon;
           return (
             <button
               key={p.id}
               type="button"
               data-event-id={entry.event.id}
-              aria-label={`${entry.event.title}, all day`}
+              data-done={done || undefined}
+              aria-label={`${entry.event.title}, all day${done ? ", done" : ""}`}
               onClick={(e) => onOpenEvent?.(entry.event, e.currentTarget)}
               style={{ ...style, ...calendarColor(colorOf(entry.event.calendar)) }}
-              className="mx-0.5 flex min-w-0 items-center gap-1 rounded-sm bg-[var(--cal)] px-1.5 text-left text-xs leading-5 font-medium text-[var(--paper)] outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-1"
+              className={cn(
+                "mx-0.5 flex min-w-0 items-center gap-1 rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-1",
+                done ? "bg-[color-mix(in_srgb,var(--cal)_16%,var(--paper))] text-ink-2" : "bg-[var(--cal)] text-[var(--paper)]",
+              )}
             >
-              <Icon aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{entry.event.title}</span>
+              <Icon aria-hidden className={cn("size-3 shrink-0", done && "text-[var(--cal)]")} />
+              <span className={cn("truncate", done && "line-through")}>{entry.event.title}</span>
             </button>
           );
         })}

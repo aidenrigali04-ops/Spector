@@ -1,13 +1,14 @@
 "use client";
 
 import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
-import { ChevronLeft, ChevronRight, PanelLeft, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import {
   addMatterCalendar,
   deleteEvent,
+  markDeadlineDone,
   moveEvent,
   removeMatterCalendar,
   restoreEvent,
@@ -23,6 +24,7 @@ import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
 import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
+import { canChange } from "./kinds";
 import { MiniMonth } from "./mini-month";
 import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { WeekGrid } from "./week-grid";
@@ -35,7 +37,10 @@ import { WeekGrid } from "./week-grid";
 
 type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
 /** An event change on its way: drawn at once, and gone again if the save fails. */
-type EventPatch = { id: string; gone: true } | { id: string; startsAt: string; endsAt: string };
+type EventPatch =
+  | { id: string; gone: true }
+  | { id: string; startsAt: string; endsAt: string }
+  | { id: string; done: { at: string; by: { id: string; name: string } } | null };
 
 const NO_TICKS: Record<string, boolean> = {};
 
@@ -47,6 +52,7 @@ export function CalendarView({
   timeZone,
   viewerId,
   now = null,
+  openEvent = null,
   week,
 }: {
   /** The day the address asks for. */
@@ -57,6 +63,8 @@ export function CalendarView({
   /** The signed-in person: their own events drag, and their cards offer Edit and Delete. */
   viewerId: string;
   now?: string | null;
+  /** An event whose card opens once the week is on screen (`?event=`, as a deadline's reminder links). */
+  openEvent?: string | null;
   /** Null when the week couldn't be read: the frame stays, with a way to try again. */
   week: Promise<CalendarWeek | null>;
 }) {
@@ -194,9 +202,11 @@ export function CalendarView({
             timeZone={timeZone}
             viewerId={viewerId}
             now={now}
+            openEvent={openEvent}
             patches={patches}
             taskDone={taskDone}
             onToggleTask={toggleTask}
+            onShowDeadlines={() => actions.onShown("deadlines", true)}
             onRetry={() => startMove(() => router.refresh())}
           />
         </Suspense>
@@ -229,9 +239,11 @@ function GridFrom({
   timeZone,
   viewerId,
   now,
+  openEvent,
   patches,
   taskDone,
   onToggleTask,
+  onShowDeadlines,
   onRetry,
 }: {
   week: Promise<CalendarWeek | null>;
@@ -240,9 +252,11 @@ function GridFrom({
   timeZone: string;
   viewerId: string;
   now: string | null;
+  openEvent: string | null;
   patches: Patch[];
   taskDone: Record<string, boolean>;
   onToggleTask: (task: WeekTask, done: boolean) => void;
+  onShowDeadlines: () => void;
   onRetry: () => void;
 }) {
   const data = use(week);
@@ -254,6 +268,20 @@ function GridFrom({
   const draftBlock = useRef<HTMLDivElement>(null);
   const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
   const [, startEdit] = useTransition();
+  // The event the address names opens its card once, when its block is on the week (a hidden calendar's isn't).
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    if (!openEvent || opened.current === openEvent || !data || data.days[0] !== days[0]) return;
+    // Once the grid has drawn, so the card has its block to open beside.
+    const timer = window.setTimeout(() => {
+      const event = data.events.find((e) => e.id === openEvent);
+      const from = document.querySelector<HTMLElement>(`[data-week-grid] [data-event-id="${openEvent}"]`);
+      if (!event || !from) return;
+      opened.current = openEvent;
+      setCard({ type: "event", event, from });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  });
   if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
@@ -272,7 +300,8 @@ function GridFrom({
     : null;
   const colorOf = (id: CalendarId) => byId.get(id)?.color ?? "blue";
   const open = onScreen(card, items);
-  const mine = (event: WeekEvent) => event.organizer.id === viewerId;
+  // The organizer changes an event; a deadline's responsible and backup attorneys change it too.
+  const mine = (event: WeekEvent) => canChange(event, viewerId);
   const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
 
   // A move draws at once; if the save fails, the event springs back and the toast says why.
@@ -294,20 +323,55 @@ function GridFrom({
     });
   };
 
-  const remove = (event: WeekEvent) => {
+  // A deadline comes with the reason the person gave, which goes to the audit log.
+  const remove = (event: WeekEvent, reason?: string) => {
+    const deadline = event.kind === "deadline";
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: event.id, gone: true });
-      const result = await deleteEvent(event.id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
+      const result = await (deadline ? deleteEvent(event.id, reason) : deleteEvent(event.id)).catch(() => ({
+        ok: false as const,
+        message: `Couldn't delete the ${deadline ? "deadline" : "event"}. Try again.`,
+      }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
       }
-      notify("Event deleted", { undo: { run: async () => (await restoreEvent(event.id)).ok, done: "Event restored" } });
+      notify(deadline ? "Deadline deleted" : "Event deleted", {
+        undo: { run: async () => (await restoreEvent(event.id)).ok, done: deadline ? "Deadline restored" : "Event restored" },
+      });
     });
   };
+
+  // Mark done draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
+  const markDone = (event: WeekEvent, done: boolean) => {
+    startEdit(async () => {
+      patchEvent({ id: event.id, done: done ? { at: new Date().toISOString(), by: { id: viewerId, name: "you" } } : null });
+      const result = await markDeadlineDone(event.id, done).catch(() => ({ ok: false as const, message: "Couldn't save the deadline. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify(done ? "Deadline marked done" : "Deadline marked not done", {
+        undo: { run: async () => (await markDeadlineDone(event.id, !done)).ok, done: "Change undone" },
+      });
+    });
+  };
+  // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
+  const deadlinesHidden = byId.has("deadlines") && !shown("deadlines");
   return (
-    <>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div role="status">
+        {deadlinesHidden ? (
+          <div className="flex items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-sm text-ink md:px-6">
+            <EyeOff aria-hidden className="size-4 shrink-0 text-warn-mark" />
+            <span className="min-w-0 flex-1">Deadlines are hidden</span>
+            <Button variant="secondary" size="sm" onClick={onShowDeadlines}>
+              Show
+            </Button>
+          </div>
+        ) : null}
+      </div>
       <WeekGrid
         days={days}
         today={today}
@@ -335,29 +399,41 @@ function GridFrom({
         onMove={move}
         onEdit={edit}
       />
-      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} canEdit={mine} onEdit={edit} onDelete={remove} />
+      <EventCard
+        target={open}
+        timeZone={timeZone}
+        colorOf={colorOf}
+        onClose={() => setCard(null)}
+        canEdit={mine}
+        onEdit={edit}
+        onDelete={remove}
+        today={today}
+        viewerId={viewerId}
+        onDone={markDone}
+      />
       <QuickCreate
         key={draft?.n ?? 0}
         draft={draft?.draft ?? null}
         anchor={draftBlock}
         timeZone={timeZone}
         onClose={() => setDraft(null)}
-        onSaved={() => {
+        onSaved={(_, kind) => {
           setDraft(null);
-          notify("Event saved");
+          notify(kind === "deadline" ? "Deadline saved" : "Event saved");
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
       />
-    </>
+    </div>
   );
 }
 
 /** The week's events with the changes on their way applied. */
 function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
-  return edits.reduce(
-    (list, p) => ("gone" in p ? list.filter((e) => e.id !== p.id) : list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e))),
-    events,
-  );
+  return edits.reduce((list, p) => {
+    if ("gone" in p) return list.filter((e) => e.id !== p.id);
+    if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
+  }, events);
 }
 
 /** The full editor for a new event, filled in with what quick create had. */

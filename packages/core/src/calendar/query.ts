@@ -1,6 +1,7 @@
 /*
- * The calendar's URL: which view and which date. A hand-edited URL never breaks the page; anything it
- * can't read falls back to today's week.
+ * The calendar's URL: which view and which date, and an event whose card opens with the week (a deadline's
+ * reminder links to one). A hand-edited URL never breaks the page; anything it can't read falls back to today's
+ * week, with no card open.
  */
 
 export type CalendarView = "week";
@@ -24,4 +25,11 @@ export function isCalendarDate(text: unknown): text is string {
 export function parseCalendarQuery(params: Record<string, string | string[] | undefined>, today: string): CalendarQuery {
   const view = VIEWS.find((v) => v === params.view) ?? "week";
   return { view, date: isCalendarDate(params.date) ? params.date : today };
+}
+
+const EVENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The event whose card opens with the week (`?event=`), or null when the address names none. */
+export function openEventOf(params: Record<string, string | string[] | undefined>): string | null {
+  return typeof params.event === "string" && EVENT_ID.test(params.event) ? params.event.toLowerCase() : null;
 }

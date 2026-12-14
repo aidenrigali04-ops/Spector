@@ -14,8 +14,9 @@ import type { EditorEvent } from "./event-form";
 type Result = { ok: true; id?: string } | { ok: false; message: string; field?: string };
 const actions = vi.hoisted(() => ({
   createEvent: vi.fn<(input: unknown) => Promise<Result>>(async () => ({ ok: true, id: "new-1" })),
-  updateEvent: vi.fn<(id: string, input: unknown) => Promise<Result>>(async () => ({ ok: true })),
-  deleteEvent: vi.fn<(id: string) => Promise<Result>>(async () => ({ ok: true })),
+  updateEvent: vi.fn<(id: string, input: unknown, options?: { move?: string[] }) => Promise<Result>>(async () => ({ ok: true })),
+  deleteEvent: vi.fn<(id: string, reason?: string) => Promise<Result>>(async () => ({ ok: true })),
+  deadlineMoves: vi.fn<(id: string, triggerDate: string) => Promise<{ ok: true; moves: unknown[] } | { ok: false; message: string }>>(async () => ({ ok: true, moves: [] })),
   restoreEvent: vi.fn<(id: string) => Promise<Result>>(async () => ({ ok: true })),
 }));
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => actions);
@@ -50,7 +51,8 @@ const event: EditorEvent = {
   visibility: "default",
   client: null,
   matter: null,
-  organizer: { id: "u1", name: "Dana Okafor" },
+  organizer: { id: "5eed0000-0000-4000-8000-00000000da7a", name: "Dana Okafor" },
+  deadline: null,
   canEdit: true,
 };
 
@@ -74,14 +76,21 @@ afterEach(() => {
   notify.mockClear();
 });
 
-function mount(e: EditorEvent) {
+const [U1, U2, U3] = ["5eed0000-0000-4000-8000-00000000da7a", "5eed0000-0000-4000-8000-0000000097a1", "5eed0000-0000-4000-8000-000000005a77"];
+const MEMBERS = [
+  { id: U1, name: "Dana Okafor" },
+  { id: U2, name: "Priya Natarajan" },
+  { id: U3, name: "Sam Reyes" },
+];
+
+function mount(e: EditorEvent, members = MEMBERS) {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   act(() =>
     root!.render(
       <TooltipProvider>
-        <EventEditor event={e} timeZone={NY} />
+        <EventEditor event={e} timeZone={NY} members={members} viewerId={U1} />
       </TooltipProvider>,
     ),
   );
@@ -269,5 +278,146 @@ describe("the event editor", () => {
     expect(text).toBe("Event deleted");
     await options.undo.run();
     expect(actions.restoreEvent).toHaveBeenCalledWith("e1");
+  });
+});
+
+describe("a deadline in the editor", () => {
+  const deadline: EditorEvent = {
+    ...event,
+    id: "d1",
+    kind: "deadline",
+    title: "Expert disclosure due",
+    allDay: true,
+    startsAt: null,
+    endsAt: null,
+    startDate: "2026-12-11",
+    endDate: "2026-12-12",
+    matter: { id: "00000000-0000-4000-8000-0000000000a1", name: "Bellhaven contract dispute" },
+    client: { id: "00000000-0000-4000-8000-0000000000c1", name: "Bellhaven Marine Supply Inc." },
+    deadline: {
+      responsible: { id: U1, name: "Dana Okafor" },
+      backup: null,
+      rule: null,
+      triggerEvent: "Motion served",
+      triggerDate: "2026-11-20",
+      countDays: 21,
+      done: null,
+    },
+  };
+  const hint = () => document.querySelector("[data-count-hint]")?.textContent;
+
+  it("asks for its people, rule, trigger and count, with you first and No backup", async () => {
+    mount(deadline);
+    expect(labels()).toEqual(expect.arrayContaining(["Responsible", "Backup", "Rule", "Counts from", "Trigger date", "Count"]));
+    expect(field<HTMLButtonElement>("Responsible").textContent).toContain("Dana Okafor (you)");
+    expect(field<HTMLButtonElement>("Backup").textContent).toContain("No backup");
+    expect(field("Count").value).toBe("21");
+    expect(hint()).toBe("Falls on Fri, Dec 11, 2026, 21 days after Motion served.");
+    // Another kind has none of it.
+    await choose("Kind", "Meeting");
+    expect(labels()).not.toContain("Responsible");
+  });
+
+  it("works the date out from the count, off a weekend, and counts back too", async () => {
+    mount(deadline);
+    type(field("Count"), "22");
+    expect(field("Start date").value).toBe("2026-12-14");
+    expect(hint()).toBe("Lands on Sat, Dec 12, so it falls on Mon, Dec 14, 2026, 22 days after Motion served.");
+    type(field("Trigger date"), "2026-12-21");
+    type(field("Count"), "8");
+    await choose("Count direction", "before");
+    expect(field("Start date").value).toBe("2026-12-11");
+    expect(hint()).toBe("Lands on Sun, Dec 13, so it falls on Fri, Dec 11, 2026, 8 days before Motion served.");
+  });
+
+  it("drops the count when the date is typed", () => {
+    mount(deadline);
+    type(field("Start date"), "2026-12-15");
+    expect(field("Count").value).toBe("");
+    expect(hint()).toBeUndefined();
+  });
+
+  it("saves its people, rule and trigger", async () => {
+    mount(deadline);
+    await choose("Backup", "Sam Reyes");
+    type(field("Rule"), "CPLR 3101(d)(1)(i)");
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledWith(
+      "d1",
+      expect.objectContaining({ responsibleId: U1, backupId: U3, rule: "CPLR 3101(d)(1)(i)", triggerEvent: "Motion served", triggerDate: "2026-11-20", countDays: 21 }),
+    );
+    expect(notify).toHaveBeenCalledWith("Deadline saved");
+  });
+
+  it("leaves the responsible attorney out of the backups, and clears a backup made responsible", async () => {
+    mount({ ...deadline, deadline: { ...deadline.deadline!, backup: { id: U3, name: "Sam Reyes" } } });
+    act(() => field<HTMLButtonElement>("Backup").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => o.textContent?.trim())).toEqual(["No backup", "Priya Natarajan", "Sam Reyes"]);
+    await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await choose("Responsible", "Sam Reyes");
+    expect(field<HTMLButtonElement>("Backup").textContent).toContain("No backup");
+  });
+
+  it("asks why before it deletes, then goes back with Undo", async () => {
+    mount(deadline);
+    await click(button("Delete"));
+    expect(actions.deleteEvent).not.toHaveBeenCalled();
+    type(document.querySelector("[role='dialog'] textarea")!, "Vacated by the court");
+    await click(button("Delete deadline"));
+    expect(actions.deleteEvent).toHaveBeenCalledWith("d1", "Vacated by the court");
+    expect(notify.mock.calls[0]![0]).toBe("Deadline deleted");
+    expect(replace).toHaveBeenCalledWith("/calendar?date=2026-12-11");
+  });
+
+  it("reviews the deadlines on a moved trigger, and moves the ticked ones with it", async () => {
+    actions.deadlineMoves.mockResolvedValueOnce({
+      ok: true,
+      moves: [
+        { id: "d2", title: "Note of issue due", from: "2026-12-21", to: "2026-12-24", rolled: false, canMove: true, who: "Dana Okafor" },
+        { id: "d3", title: "Reply due", from: "2026-12-18", to: "2026-12-21", rolled: false, canMove: false, who: "Sam Reyes" },
+      ],
+    });
+    mount(deadline);
+    type(field("Trigger date"), "2026-11-23");
+    await click(button("Save"));
+    expect(actions.deadlineMoves).toHaveBeenCalledWith("d1", "2026-11-23");
+    expect(actions.updateEvent).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Move the deadlines on this trigger?");
+    expect(document.body.textContent).toContain("Ask Sam Reyes to move it");
+    await click(button("Move 1 deadline"));
+    expect(actions.updateEvent).toHaveBeenCalledWith("d1", expect.objectContaining({ triggerDate: "2026-11-23", startDate: "2026-12-14" }), { move: ["d2"] });
+    expect(notify).toHaveBeenCalledWith("Deadline saved, and 1 more moved");
+  });
+
+  it("saves only this one when asked to", async () => {
+    actions.deadlineMoves.mockResolvedValueOnce({
+      ok: true,
+      moves: [{ id: "d2", title: "Note of issue due", from: "2026-12-21", to: "2026-12-24", rolled: false, canMove: true, who: "Dana Okafor" }],
+    });
+    mount(deadline);
+    type(field("Trigger date"), "2026-11-23");
+    await click(button("Save"));
+    await click(button("Only this one"));
+    expect(actions.updateEvent).toHaveBeenCalledWith("d1", expect.objectContaining({ triggerDate: "2026-11-23" }), { move: [] });
+    expect(notify).toHaveBeenCalledWith("Deadline saved");
+  });
+
+  it("saves at once when nothing else counts from the trigger, or the trigger didn't move", async () => {
+    mount(deadline);
+    type(field("Trigger date"), "2026-11-23");
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledTimes(1);
+    act(() => root?.unmount());
+    root = null;
+    actions.deadlineMoves.mockClear();
+    mount(deadline);
+    type(field("Rule"), "CPLR 3101");
+    await click(button("Save"));
+    expect(actions.deadlineMoves).not.toHaveBeenCalled();
+  });
+
+  it("says who can change it, read-only", () => {
+    mount({ ...deadline, canEdit: false, organizer: { id: U2, name: "Priya Natarajan" }, deadline: { ...deadline.deadline!, backup: { id: U3, name: "Sam Reyes" } } });
+    expect(document.body.textContent).toContain("Only Priya Natarajan, Dana Okafor or Sam Reyes can change this deadline.");
   });
 });

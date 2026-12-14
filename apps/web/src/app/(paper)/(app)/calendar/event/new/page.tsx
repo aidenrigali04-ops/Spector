@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { EventEditor, EventEditorFallback } from "@/components/calendar/event-editor";
 import { newEvent } from "@/components/calendar/event-form";
 import { matterLink } from "@/server/calendar/event";
+import { firmMembers } from "@/server/crm/members";
 import { getViewer } from "@/server/viewer";
 
 export const metadata: Metadata = { title: "New event" };
@@ -26,11 +27,16 @@ async function NewEvent({ searchParams }: Pick<PageProps<"/calendar/event/new">,
   const now = new Date();
   const timeZone = viewer.firm.timezone;
   // A matter that can't be read leaves the event without one; it never stops the event being made.
-  const linked = await matterLink(params.matter).catch((error: unknown) => {
-    unstable_rethrow(error);
-    console.error("[spector] Couldn't read a new event's matter", error);
-    return null;
-  });
+  const [linked, members] = await Promise.all([
+    matterLink(params.matter).catch((error: unknown) => {
+      unstable_rethrow(error);
+      console.error("[spector] Couldn't read a new event's matter", error);
+      return null;
+    }),
+    firmMembers(),
+  ]);
   const event = { ...newEvent(params, now, timeZone, { id: viewer.id, name: viewer.name }), ...linked };
-  return <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} />;
+  return (
+    <EventEditor key={JSON.stringify(params)} event={event} timeZone={timeZone} members={members.map(({ id, name }) => ({ id, name }))} viewerId={viewer.id} />
+  );
 }

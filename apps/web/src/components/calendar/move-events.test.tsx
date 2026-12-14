@@ -42,6 +42,7 @@ const event: WeekEvent = {
   client: null,
   matter: null,
   organizer: { id: "u1", name: "Dana Okafor" },
+  deadline: null,
 };
 
 let root: Root | null = null;
@@ -233,6 +234,7 @@ describe("moving on the week", () => {
       startsAt: "2026-12-17T15:00:00.000Z",
       endsAt: "2026-12-17T16:00:00.000Z",
       organizer: { id: "u2", name: "Sam Lee" },
+      deadline: null,
     };
     const { block, onMove, onOpen } = grid({ events: [event, theirs] });
     const other = document.querySelector<HTMLElement>("[data-event-id='e2']")!;
