@@ -35,7 +35,6 @@ import { useViewer } from "../viewer";
 import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
 import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
-import type { KeptText } from "./doc-keep";
 import { DocMenubar } from "./doc-menubar";
 import { GoneNotice, KeptNotice, RemovedNotice, StaleNotice } from "./doc-notices";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
@@ -60,6 +59,7 @@ import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
 import { useDocLock } from "./use-doc-lock";
+import { useKeptText } from "./use-kept-text";
 import { useDocView } from "./use-doc-view";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
@@ -128,8 +128,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [title, setTitle] = useState(doc.title);
   const [starred, setStarred] = useState(doc.starred);
   const [removed, setRemoved] = useState(doc.removed);
-  // Text kept in this browser from a visit that didn't save, offered back once on opening.
-  const [kept, setKept] = useState<KeptText | null>(null);
   const [handingOver, setHandingOver] = useState(false);
   const [pageSetup, setPageSetup] = useState(doc.pageSetup);
   // What the server says now, when it says something new (opening the document again, say).
@@ -174,26 +172,55 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     },
     [saves],
   );
-  const onReady = useCallback((next: Editor | null) => {
-    editor.current = next;
-    setLiveEditor(next);
-  }, []);
+  // Newer text to show (another tab saved, the lease came with it) while the editor was away: Tiptap
+  // destroys it while the page is hidden for Back, and makes it again from the text it had.
+  const pendingNewer = useRef<{ revision: number; content: DocJSON } | null>(null);
+  // Kept text offered back is withdrawn whenever newer text is shown (set once the hook below is there).
+  const withdrawKept = useRef<() => void>(() => undefined);
 
-  // Taking the lease after reading: the document as it is now replaces what was read, unless
-  // something here isn't saved (then the next save finds out, and offers Reload).
-  const showNewest = useCallback(
-    ({ revision, content }: { revision: number; content: DocJSON }) => {
+  /**
+   * Shows a newer revision, unless something here isn't saved (then the next save finds out, and offers
+   * Reload). The revision the next save names moves only with the text on screen: moved without it,
+   * that save would put the older text over the newer one. With no live editor it waits for the next.
+   */
+  const showNewer = useCallback(
+    (revision: number, content: DocJSON) => {
+      if (revision <= saves.revision) return;
+      const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
+      if (!live) {
+        pendingNewer.current = { revision, content };
+        return;
+      }
+      pendingNewer.current = null;
       if (!saves.adopt(revision)) return;
       const next = upgradeLegacyIndents(content);
       base.current = next;
       latest.current = null;
-      editor.current?.commands.setContent(next, { emitUpdate: false });
+      live.commands.setContent(next, { emitUpdate: false });
+      withdrawKept.current();
     },
     [saves],
   );
-  const { lock, askToEdit, answerAsk } = useDocLock({
+  const onReady = useCallback(
+    (next: Editor | null) => {
+      editor.current = next;
+      setLiveEditor(next);
+      const waiting = pendingNewer.current;
+      if (next && waiting) showNewer(waiting.revision, waiting.content);
+    },
+    [showNewer],
+  );
+
+  // Taking the lease after reading (or opening a page kept for Back): the document as it is now.
+  const showNewest = useCallback(
+    ({ revision, content }: { revision: number; content: DocJSON }) => showNewer(revision, content),
+    [showNewer],
+  );
+  const shownRevision = useCallback(() => saves.revision, [saves]);
+  const { lock, deciding, askToEdit, answerAsk } = useDocLock({
     docId: doc.id,
     active: !removed && !stopped,
+    revision: shownRevision,
     onText: showNewest,
   });
   // Someone else is editing: this editor reads.
@@ -393,12 +420,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   // another tab saved) is shown, unless something here isn't saved: then the next save finds out, and
   // offers Reload.
   useEffect(() => {
-    if (!saves.adopt(doc.revision)) return;
-    const content = upgradeLegacyIndents(doc.content);
-    base.current = content;
-    latest.current = null;
-    editor.current?.commands.setContent(content, { emitUpdate: false });
-  }, [saves, doc.revision, doc.content]);
+    showNewer(doc.revision, doc.content);
+  }, [showNewer, doc.revision, doc.content]);
 
   // Opening it puts it in the recents. A document in the trash isn't opened, only looked at.
   useEffect(() => {
@@ -524,9 +547,10 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const ask = useCallback(async () => {
     if (!(await askToEdit())) notify("Couldn't ask to edit. Try again.", { tone: "danger" });
   }, [askToEdit, notify]);
-  // Hand over: what's typed here saves first, then the lease is the asker's.
+  // Hand over: what's typed here saves first, then the lease is the asker's. The editor reads from the
+  // click on, so nothing typed during the round trip is refused once the lease is theirs.
   const handOver = useCallback(
-    async (request: string) => {
+    async (request: string, name: string | null) => {
       setHandingOver(true);
       await saves.flush();
       if (saves.getStatus() !== "saved") {
@@ -536,9 +560,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         });
         return;
       }
-      const answered = await answerAsk(request, true);
+      const after = await answerAsk(request, true);
       setHandingOver(false);
-      if (!answered) notify("Couldn't hand over editing. Try again.", { tone: "danger" });
+      if (after === null) notify("Couldn't hand over editing. Try again.", { tone: "danger" });
+      // Still theirs: the one asking had gone, or can't see the document now.
+      else if (after === "held")
+        notify(`${name ?? "They"} stopped asking to edit, so you're still editing.`);
     },
     [answerAsk, notify, saves],
   );
@@ -568,7 +595,8 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     [filedAs],
   );
   const readOnly = removed || lost;
-  const editable = !readOnly && !stopped && !reading;
+  // Waiting for the lease's first answer, or handing over: it reads meanwhile.
+  const editable = !readOnly && !stopped && !reading && !deciding && !handingOver;
   const holderName = lock.kind === "other" ? (lock.holder ?? "Someone else") : null;
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
@@ -596,38 +624,30 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
             kind: "asked",
             name: firstAsk.name,
             busy: handingOver,
-            onHandOver: () => void handOver(firstAsk.id),
+            onHandOver: () => void handOver(firstAsk.id, firstAsk.name),
             onKeep: () => void keepEditing(firstAsk.id),
           }
         : null;
 
-  // Opening it: text this browser kept from a visit that never saved is offered back, once, while it
-  // was typed on the revision the document is at.
-  const offered = useRef(false);
+  // Opening it: text this browser kept from a visit that never saved is offered back, once it can be
+  // edited, only while it was typed on the revision the document is at (use-kept-text.ts).
+  const kept = useKeptText(saves, editable && liveEditor !== null);
   useEffect(() => {
-    if (offered.current || !editable || !liveEditor) return;
-    offered.current = true;
-    let live = true;
-    void saves.keptCopy().then((found) => {
-      if (live && found) setKept(found);
-    });
-    return () => {
-      live = false;
-    };
-  }, [editable, liveEditor, saves]);
-  const restoreKept = useCallback(() => {
-    if (!kept) return;
-    setKept(null);
+    withdrawKept.current = kept.withdraw;
+  }, [kept.withdraw]);
+  const restoreKept = useCallback(async () => {
+    const found = await kept.restore();
+    const live = editor.current && !editor.current.isDestroyed ? editor.current : null;
+    if (!found || !live || found.revision !== saves.revision) {
+      notify("This document changed since, so the text this browser kept can't be put back.", {
+        tone: "danger",
+      });
+      return;
+    }
     // Through the editor, so it saves as typing does.
-    editor.current?.commands.setContent(upgradeLegacyIndents(kept.content as DocJSON), {
-      emitUpdate: true,
-    });
+    live.commands.setContent(upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
     focusText();
-  }, [kept, focusText]);
-  const discardKept = useCallback(() => {
-    setKept(null);
-    void saves.forgetKept();
-  }, [saves]);
+  }, [kept, notify, saves, focusText]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -687,12 +707,12 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         />
       ) : status === "gone" ? (
         <GoneNotice because={saves.goneBecause} />
-      ) : kept && editable ? (
+      ) : kept.offer ? (
         <KeptNotice
-          at={kept.at}
+          at={kept.offer.at}
           timeZone={firm.timezone}
-          onRestore={restoreKept}
-          onDiscard={discardKept}
+          onRestore={() => void restoreKept()}
+          onDiscard={kept.discard}
         />
       ) : null}
       <div ref={area} className="relative flex min-h-0 flex-1">
@@ -702,6 +722,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
               <DocBody
                 content={currentContent}
                 editable={editable}
+                busy={deciding}
                 onReady={onReady}
                 onChange={onChange}
                 ui={ui}
