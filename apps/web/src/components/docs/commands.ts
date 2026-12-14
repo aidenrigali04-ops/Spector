@@ -66,8 +66,11 @@ export interface DocUi {
   openShortcuts: () => void;
   /** Help > Search the menus (⌥/). */
   openMenuSearch: () => void;
-  /** The browser wouldn't let the menu use the clipboard: the page says which keys to use instead. */
-  clipboardRefused: (id: ClipboardCommand) => void;
+  /**
+   * The browser wouldn't let the page use the clipboard: the page says which keys to use instead.
+   * `keys` when it was ⌘⇧V itself, read from the clipboard where the browser didn't paste.
+   */
+  clipboardRefused: (id: ClipboardCommand, from?: "menu" | "keys") => void;
 }
 
 /** A part of the page View shows or hides. */

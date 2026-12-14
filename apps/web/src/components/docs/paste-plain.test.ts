@@ -34,9 +34,9 @@ const clipboard = (readText: () => Promise<string>) =>
   Object.defineProperty(navigator, "clipboard", { value: { readText }, configurable: true });
 
 /** A document of one bold paragraph, the caret inside it after "Bold". */
-function open(): Editor {
+function open(refused = () => {}): Editor {
   editor = new Editor({
-    extensions: [StarterKit, PastePlain.configure({ platform: "mac" })],
+    extensions: [StarterKit, PastePlain.configure({ platform: "mac", refused })],
     content: { type: "doc", content: [{ type: "paragraph", content: [bold("Bold text")] }] },
   });
   editor.commands.setTextSelection(5);
@@ -84,6 +84,34 @@ describe("paste without formatting", () => {
     const e = open();
     expect(await pastePlainClipboard(e)).toBe("done");
     expect(runs(e).find((r) => r.text === "from the menu")?.marks).toEqual([]);
+  });
+
+  it("reads the clipboard on ⌘⇧V where the browser doesn't paste, and says when it may not", async () => {
+    const press = (e: Editor) =>
+      e.view.dom.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "v",
+          code: "KeyV",
+          metaKey: true,
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+    clipboard(vi.fn().mockResolvedValue("from the keys"));
+    const refused = vi.fn();
+    const e = open(refused);
+    press(e);
+    await settle();
+    expect(runs(e).find((r) => r.text === "from the keys")?.marks).toEqual([]);
+    expect(refused).not.toHaveBeenCalled();
+
+    clipboard(vi.fn().mockRejectedValue(new DOMException("No", "NotAllowedError")));
+    press(e);
+    await settle();
+    expect(refused).toHaveBeenCalledOnce();
   });
 
   it("says when the browser won't let it read the clipboard", async () => {

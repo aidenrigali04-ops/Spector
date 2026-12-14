@@ -8,7 +8,8 @@ import { Plugin, PluginKey } from "@tiptap/pm/state";
  * marks at all, neither the copied text's nor the caret's, as one undo step. ProseMirror reads a paste
  * with Shift held (and `view.pasteText`) as plain text; this takes the marks off what it made, and leaves
  * the paste itself to ProseMirror, which keeps the caret in view. ⌘⇧V is the browser's own key, so the
- * browser pastes; where it doesn't (Safari, which has ⌥⇧⌘V), the text is read from the clipboard instead.
+ * browser pastes; where it doesn't (Safari, which has ⌥⇧⌘V), the text is read from the clipboard
+ * instead, and a browser that won't allow that says which keys do (`refused`, as Edit's item does).
  */
 
 /** The same content with no marks on any of it. */
@@ -25,13 +26,15 @@ export function withoutMarks(slice: Slice): Slice {
 
 export interface PastePlainOptions {
   platform: Platform;
+  /** ⌘⇧V, and the browser refused the clipboard to the page. */
+  refused: () => void;
 }
 
 export const PastePlain = Extension.create<PastePlainOptions>({
   name: "pastePlain",
 
   addOptions() {
-    return { platform: "other" };
+    return { platform: "other", refused: () => {} };
   },
 
   addProseMirrorPlugins() {
@@ -56,12 +59,14 @@ export const PastePlain = Extension.create<PastePlainOptions>({
             setTimeout(() => {
               if (!waiting) return;
               waiting = false;
-              navigator.clipboard
-                ?.readText()
-                .then((text) => {
+              const clipboard = navigator.clipboard as Clipboard | undefined;
+              if (!clipboard?.readText) return this.options.refused();
+              clipboard.readText().then(
+                (text) => {
                   if (text && !view.isDestroyed && view.editable) view.pasteText(text);
-                })
-                .catch(() => undefined);
+                },
+                () => this.options.refused(),
+              );
             }, 0);
             return false;
           },

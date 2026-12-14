@@ -33,14 +33,8 @@ import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
 import { Button, buttonClass } from "../ui";
 import { useViewer } from "../viewer";
-import { ClipboardHelp } from "./clipboard-help";
-import {
-  DOC_COMMAND_EVENT,
-  runCommand,
-  type ClipboardCommand,
-  type DocUi,
-  type DocView,
-} from "./commands";
+import { DOC_COMMAND_EVENT, runCommand, type DocUi } from "./commands";
+import { DocDialogs, type DocDialogsHandle } from "./doc-dialogs";
 import { useDocFileActions } from "./doc-file-actions";
 import { DocMenubar } from "./doc-menubar";
 import { DocOutline, OUTLINE_WIDTH, type OutlineRoom } from "./doc-outline";
@@ -57,18 +51,14 @@ import { DocRuler } from "./doc-ruler";
 import { savesFor, type Newer, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling } from "./doc-title-bar";
 import { endFind } from "./extensions/find-highlight";
-import { FileUnderDialog } from "./file-under-dialog";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
-import { MenuSearch } from "./menu-search";
-import { OpenDialog } from "./open-dialog";
 import { usePageBreakFill } from "./page-break-fill";
 import { PageSetupDialog } from "./page-setup-dialog";
-import { usePersonSetting } from "./person-setting";
-import { ShortcutList } from "./shortcut-list";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
+import { useDocView } from "./use-doc-view";
 import { WordCountChip, WordCountDialog } from "./word-count";
 import { useZoom } from "./zoom";
 
@@ -202,38 +192,24 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
   const [findOpen, setFindOpen] = useState(false);
   const [findRequest, setFindRequest] = useState(0);
   const [replaceOpen, setReplaceOpen] = useState(false);
-  // Word count (⌘⇧C), and its count on the page while typing, which the person keeps.
+  // Word count (⌘⇧C). View's toggles (the word count while typing among them) and Full screen.
   const [countOpen, setCountOpen] = useState(false);
-  const [countSetting, setCountSetting] = usePersonSetting("word-count", viewer.id);
-  const showCount = countSetting === "on";
-  // View > Show ruler and Show outline, the person's; Full screen, for this visit.
-  const [rulerSetting, setRulerSetting] = usePersonSetting("ruler", viewer.id);
-  const showRuler = rulerSetting !== "off";
-  const [outlineSetting, setOutlineSetting] = usePersonSetting("outline", viewer.id);
-  const showOutline = outlineSetting !== "collapsed";
-  const [fullScreen, setFullScreen] = useState(false);
-  // File > Rename (the title's field), Move, New document and Open; Help's lists; the clipboard's help.
+  const { shown: viewShown, show } = useDocView(viewer.id);
+  const { ruler: showRuler, wordCount: showCount, fullScreen } = viewShown;
+  // File > Rename (the title's field); File's and Help's dialogs, and the clipboard's help.
   const [renameRequest, setRenameRequest] = useState(0);
-  const [moveOpen, setMoveOpen] = useState(false);
-  const [newOpen, setNewOpen] = useState(false);
-  const [openerOpen, setOpenerOpen] = useState(false);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [clipboardHelp, setClipboardHelp] = useState<ClipboardCommand | null>(null);
+  const dialogs = useRef<DocDialogsHandle>(null);
   // What the commands read of the page now: the editor reads `ui` once, so it can't hold state.
-  const now = useRef({ inTrash: false, shown: {} as Record<DocView, boolean> });
+  const now = useRef({ inTrash: false, shown: viewShown });
   useEffect(() => {
-    now.current = {
-      inTrash: removed || lost,
-      shown: { ruler: showRuler, outline: showOutline, wordCount: showCount, fullScreen },
-    };
+    now.current = { inTrash: removed || lost, shown: viewShown };
   });
   const { makeCopy, trash } = files;
   const ui = useMemo<DocUi>(
     () => ({
       // The link box hangs from the toolbar: full screen gives way to it.
       openLink: () => {
-        setFullScreen(false);
+        show("fullScreen", false);
         openLink(true);
       },
       openPageSetup: () => setSetupOpen(true),
@@ -252,28 +228,24 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         const kind = chip.kind === "person" ? "member" : chip.kind;
         openRecord({ kind, id: chip.id, label: chip.label });
       },
-      newDocument: () => setNewOpen(true),
-      openDocument: () => setOpenerOpen(true),
+      newDocument: () => dialogs.current?.open("new"),
+      openDocument: () => dialogs.current?.open("open"),
       makeCopy: () => void makeCopy(),
       rename: () => {
-        setFullScreen(false);
+        show("fullScreen", false);
         setRenameRequest((n) => n + 1);
       },
-      move: () => setMoveOpen(true),
+      move: () => dialogs.current?.open("move"),
       trash: () => void trash(),
       inTrash: () => now.current.inTrash,
       isShown: (view) => now.current.shown[view] ?? false,
-      show: (view, on) => {
-        if (view === "ruler") setRulerSetting(on ? "on" : "off");
-        else if (view === "outline") setOutlineSetting(on ? "open" : "collapsed");
-        else if (view === "wordCount") setCountSetting(on ? "on" : "off");
-        else setFullScreen(on);
-      },
-      openShortcuts: () => setShortcutsOpen(true),
-      openMenuSearch: () => setSearchOpen(true),
-      clipboardRefused: (id) => setClipboardHelp(id),
+      show,
+      openShortcuts: () => dialogs.current?.open("shortcuts"),
+      openMenuSearch: () => dialogs.current?.open("menuSearch"),
+      clipboardRefused: (id, from = "menu") =>
+        dialogs.current?.clipboardRefused({ command: id, from }),
     }),
-    [openLink, openRecord, makeCopy, trash, setRulerSetting, setOutlineSetting, setCountSetting],
+    [openLink, openRecord, makeCopy, trash, show],
   );
 
   // The page: its size and margins, how wide its text is in inches, and Pageless.
@@ -439,30 +411,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
     },
     [focusText],
   );
-  // Menu search closed: back to the text, unless the command it ran took the keyboard (a dialog).
-  const returnIfFree = useCallback((event: Event) => {
-    event.preventDefault();
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body) editor.current?.commands.focus();
-    });
-  }, []);
-
-  // Full screen hides the title bar, the menus and the toolbar; Escape brings them back (in the text,
-  // the editor's LastEscape does it once nothing else in the editor wanted the key).
-  useEffect(() => {
-    if (!fullScreen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']"))
-        return;
-      e.preventDefault();
-      setFullScreen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [fullScreen]);
 
   const rename = useCallback(
     async (next: string) => {
@@ -559,13 +507,6 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
           },
     [filedAs],
   );
-  // Where File > New document and Move start: where this one is filed.
-  const filedHere = {
-    clientId: filedAs.client.id,
-    clientName: filedAs.client.name,
-    matterId: filedAs.matter?.id ?? null,
-  };
-
   const readOnly = removed || lost;
   const readOnlyReason = readOnly
     ? "This document is in the trash. Restore it to make changes."
@@ -688,49 +629,19 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         editor={liveEditor}
         pages={pageless ? null : pages}
         showWhileTyping={showCount}
-        onShowWhileTyping={(on) => setCountSetting(on ? "on" : "off")}
+        onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}
       />
-      <FileUnderDialog
-        open={newOpen}
-        onOpenChange={setNewOpen}
-        title="New document"
-        remember
-        defaultFiling={filedHere}
-        onPick={files.create}
-        onCloseAutoFocus={returnToText}
-      />
-      <FileUnderDialog
-        open={moveOpen}
-        onOpenChange={setMoveOpen}
-        title="Move document"
-        description={`Pick where "${title}" is filed.`}
-        confirmLabel="Move"
-        defaultFiling={filedHere}
-        onPick={files.move}
-        onCloseAutoFocus={returnToText}
-      />
-      <OpenDialog open={openerOpen} onOpenChange={setOpenerOpen} onCloseAutoFocus={returnToText} />
-      <ShortcutList
-        open={shortcutsOpen}
-        onOpenChange={setShortcutsOpen}
-        onCloseAutoFocus={returnToText}
-      />
-      <MenuSearch
-        open={searchOpen}
-        onOpenChange={setSearchOpen}
+      <DocDialogs
+        ref={dialogs}
+        title={title}
+        filing={filedAs}
+        onCreate={files.create}
+        onMove={files.move}
         editor={liveEditor}
         ui={ui}
-        onRun={(id) => {
-          setSearchOpen(false);
-          runCommand(id, editor.current, ui);
-        }}
-        onCloseAutoFocus={returnIfFree}
-      />
-      <ClipboardHelp
-        command={clipboardHelp}
-        onClose={() => setClipboardHelp(null)}
-        onCloseAutoFocus={returnToText}
+        onRun={(id) => runCommand(id, editor.current, ui)}
+        onReturn={returnToText}
       />
     </div>
   );

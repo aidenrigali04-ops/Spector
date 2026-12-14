@@ -141,7 +141,10 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       platform: detectPlatform(),
       run: (id, editor) => runFromKeys(id, editor, ui),
     }),
-    PastePlain.configure({ platform: detectPlatform() }),
+    PastePlain.configure({
+      platform: detectPlatform(),
+      refused: () => ui.clipboardRefused("paste_plain", "keys"),
+    }),
     // Escape the editor had no use for leaves full screen.
     LastEscape.configure({
       run: () => {
