@@ -250,7 +250,7 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
           )
         : Promise.resolve([] as EventRow[]),
       shownMembers.length
-        ? rows<{ organizer_id: string; all_day: boolean; starts_at: string | null; ends_at: string | null; start_date: string | null; end_date: string | null }>(
+        ? rows<{ member_id: string; all_day: boolean; starts_at: string | null; ends_at: string | null; start_date: string | null; end_date: string | null }>(
             q,
             "select * from public.busy_blocks($1, $2::uuid[], $3, $4)",
             [viewer.firm.id, shownMembers, range.from, range.to],
@@ -292,9 +292,9 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
       };
     });
     const busy: BusyBlock[] = busyRows.map((b, i) => ({
-      key: `${b.organizer_id}:${b.starts_at ?? b.start_date}:${i}`,
-      calendar: `member:${b.organizer_id}`,
-      who: { id: b.organizer_id, name: names.get(b.organizer_id) ?? "Former member" },
+      key: `${b.member_id}:${b.starts_at ?? b.start_date}:${i}`,
+      calendar: `member:${b.member_id}`,
+      who: { id: b.member_id, name: names.get(b.member_id) ?? "Former member" },
       allDay: b.all_day,
       startsAt: iso(b.starts_at),
       endsAt: iso(b.ends_at),
