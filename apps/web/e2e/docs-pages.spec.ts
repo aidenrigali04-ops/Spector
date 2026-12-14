@@ -405,6 +405,74 @@ test.describe("real pages, as Dana Okafor", () => {
     expect(await pagesOf(page)).toEqual(shortened);
   });
 
+  test("a numbered item keeps its number on its first line when a page starts at it or inside it", async ({
+    page,
+  }) => {
+    // Numbered clauses of one to six lines: some start a page, some split across one.
+    const items = Array.from({ length: 40 }, (_, i) => ({
+      type: "listItem",
+      content: [lined(`Clause ${i + 1}`, 1 + (i % 6))],
+    }));
+    const id = await make("numbered", doc({ type: "orderedList", content: items }));
+    await openDocument(page, id);
+    const labelOf = (p: Locator) =>
+      p.evaluate((el) => ({
+        label: el.getAttribute("data-label"),
+        drawn: getComputedStyle(el, "::before").content,
+      }));
+    // An item that starts a page: its gap is before the item, and its number is drawn.
+    const before = body(page).locator("ol > [data-page-gap] + li > p").first();
+    await expect(before).toBeAttached();
+    const starts = await labelOf(before);
+    expect(starts.label).toMatch(/^\d+\.$/);
+    expect(starts.drawn).toContain(starts.label!);
+    expect(
+      Math.abs(
+        (await rect(before)).top -
+          (await textTopOf(page, await pageAt(page, (await rect(before)).top + 2))),
+      ),
+    ).toBeLessThan(1.5);
+    // An item split across a page: its number stays on its first line, on the page before.
+    const split = body(page).locator("li > p:has([data-page-gap])").first();
+    await expect(split).toBeAttached();
+    const splits = await labelOf(split);
+    expect(splits.label).toMatch(/^\d+\.$/);
+    expect(splits.drawn).toContain(splits.label!);
+    const g = await rect(split.locator("[data-page-gap]"));
+    expect((await rect(split)).top).toBeLessThan(g.top);
+    await expectAccessible(page);
+  });
+
+  test("zoom scales the pages and leaves where they start alone", async ({ page }) => {
+    const id = await make("zoom", doc(...filler(18), lined("Clause", 10), ...filler(40, "After")));
+    await openDocument(page, id);
+    const at100 = await pagesOf(page);
+    const zoom = page
+      .getByRole("toolbar", { name: "Formatting" })
+      .getByRole("button", { name: /^Zoom(:|$)/ });
+    await zoom.click();
+    await page.getByRole("menu").getByRole("menuitemradio", { name: "150%", exact: true }).click();
+    await expect(zoom).toHaveAccessibleName("Zoom: 150%");
+    await expect
+      .poll(
+        async () =>
+          (await rect(sheets(page).first())).bottom - (await rect(sheets(page).first())).top,
+      )
+      .toBeCloseTo(PAGE_H * 1.5, 0);
+    await laidOut(page);
+    const at150 = await pagesOf(page);
+    expect(at150.sheets).toBe(at100.sheets);
+    expect(at150.gaps.map((g) => g.at)).toEqual(at100.gaps.map((g) => g.at));
+    // The second page's text starts at its head margin, scaled.
+    const two = await rect(sheets(page).nth(1));
+    const after = body(page).locator("p", { hasText: "Clause line 1" }).locator("[data-page-gap]");
+    // Within a pixel: at 150% the browser draws on whole device pixels.
+    expect(Math.abs((await rect(after)).bottom - two.top - TEXT_TOP * 1.5)).toBeLessThan(1.5);
+    await zoom.click();
+    await page.getByRole("menu").getByRole("menuitemradio", { name: "100%", exact: true }).click();
+    await expect(zoom).toHaveAccessibleName("Zoom: 100%");
+  });
+
   test("Pageless and a narrow window have no pages or gaps", async ({ page }) => {
     const id = await make("pageless", doc(...filler(60)));
     await openDocument(page, id);
