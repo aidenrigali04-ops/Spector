@@ -454,6 +454,9 @@ export function IndexMenu({ duplicates }: { duplicates?: string } = {}) {
               <Link href="/clients/imports">Import history</Link>
             </DropdownMenu.Item>
             <DropdownMenu.Item asChild className={menuItem}>
+              <Link href="/clients/data-quality">Data quality</Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild className={menuItem}>
               <Link href="/clients/deleted">Recently deleted</Link>
             </DropdownMenu.Item>
           </DropdownMenu.Content>

@@ -1261,6 +1261,34 @@ HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm
   - jsdom (`components/crm/duplicates.test.tsx`): the sheet's default picks and Merge's picks; Keep this one; a refused merge's reason; Merge off for someone who may not; the list's reasons; Not duplicates with Undo, and put back when refused; a pair leaving after Review and Merge; the timeline's Merged card on both records.
   - `components/crm/merge-rows.test.ts`: which rows are listed and picked; a client's name and an archived option not pickable, with why; a person's name as one row; what Merge takes.
 
+### Task 33c: The data quality list (its own pull request)
+
+HubSpot's data quality tools, for a firm's clients and people: what's badly written, who has no role at their client, and which clients have gone quiet, each proposed in a review list and changed only with a click. Duplicates are Manage duplicates (Task 33). Proposals written by the model ("Cleanup") are Slice 6.
+
+#### Calls made for this task
+
+- **Where:** `/clients/data-quality`, from the Actions menu on Clients and on People. Three tabs, each with its count: Formatting, Missing roles, Stale records.
+- **Formatting.** The rules are pure functions in `@spector/core` (`crm/data-quality.ts`), so the list and any later editor share them. Each property gets at most one suggestion. When several rules apply, the suggestion applies all of them and names each ("Spacing and capitals").
+  - **Spacing:** a name, job title or company with runs of spaces inside it gets one space.
+  - **Capitals:** a person's first or last name written all lower case or all capitals (two letters or more) gets a capital at the start of each part ("o'neil" → "O'Neil", "MARY-KATE" → "Mary-Kate"). A client's name is suggested only when it's all lower case, because all capitals may be an acronym ("IBM"). LLC, LLP, PLLC, LP and PC are written in capitals; Inc, Corp, Co and Ltd get a capital first letter. Nothing guesses at Mc or Mac.
+  - **Email case:** an email with capital letters is written in lower case.
+  - **Phone format:** a US number (10 digits, or 11 starting with 1), written any other way, becomes "(555) 010-0142". A number with another country code, an extension or fewer digits is left alone.
+- **Missing roles:** a person at a client with no role. Add role (Primary contact, Billing contact or Decision maker) saves at once and the row leaves. No role needed dismisses it.
+- **Stale records:** a lead with no activity in 90 days, and a client with no open matter and no activity in a year. Activity is the index's Last activity; a record with none counts from when it was added. Each row suggests Mark as Former. Former clients aren't listed.
+- **Accept saves as an edit** through `saveProperty`, with the value shown as the one expected. If the record changed since the list was read, the save is refused with a message saying it changed, and the row goes. Formatting has Accept all: it saves each suggestion and says how many it fixed, with Undo, which puts back each value that is still the fixed one.
+- **Dismiss** keeps that suggestion out of the list for the whole firm while the value stays as it is. If the value changes, it can be suggested again. Dismiss has Undo.
+- **A fixed name renames the record** in every row and tab still listed (a client's name, or a person's first or last name), and Undo puts the old name back, so the rows never name a record by what it was called.
+- **On a phone** each table folds to the record, the change (property, then the value now struck through, then the suggestion) and the actions stacked; the job title, status and why wait for a wider screen.
+- **Who:** anyone who may edit a record accepts its suggestions (the edit's own rules apply), and anyone who can see it dismisses them. A walled record is listed only for those inside the wall. Each tab lists up to 500 rows and says when it's showing the first 500.
+
+#### Files and tests
+
+- `packages/core/src/crm/data-quality.ts` (`formatFixes`, `capitalized`, `usPhone`) with tests for each rule and their combination.
+- `supabase/migrations/20261223002500_data_quality.sql`: `public.data_quality_dismissals` (workspace, object, record, issue, the value dismissed, who and when; one per record and issue), read, added and removed by members who can see the record, added only in their own name. `packages/db/test/data-quality.test.ts`.
+- `apps/web/src/server/crm/data-quality.ts` (`dataQuality()`, read as the viewer, minus dismissals whose value still matches) and `clients/data-quality-actions.ts` (`dismissIssue`, `undoDismissIssue`). Accept, Add role and Mark as Former call `saveProperty`.
+- `components/crm/data-quality.tsx`, the page, and the index menus.
+- **Tests:** on PGlite, each tab finds its rows, a dismissal hides a row until the value changes, and another firm or a walled record isn't listed. In jsdom: Accept, Accept all with Undo, Add role, Mark as Former, Dismiss with Undo, and a fixed name renaming its record across the list.
+
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 
 **4. Views and bulk work.** Tables `saved_views` (private or firm), per-person tab order, `segments` (fixed or filter-based) with members. AND/OR filter groups on any property, including linked records ("has an open litigation matter", "adverse party on any matter"), turned into PostgREST filters by a pure, tested builder. Save view or Reset when a saved view's filters change, All views, drag to reorder tabs, Edit columns (choose, order, resize) saved with the view. Selecting rows swaps the filter row for the bulk bar: Assign attorney, Edit, Add to segment, Export, Delete, each with Undo; Select all 150 after a page. Export to CSV or Excel, recorded in the audit log.
