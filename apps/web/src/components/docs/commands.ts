@@ -1,7 +1,8 @@
 import {
   SPECIAL_CHARACTERS,
-  STYLE_SIZES,
+  parseStyles,
   stepFontSize,
+  type DocStyles,
   type NamedStyle,
   type NumberingScheme,
   type ShortcutId,
@@ -13,7 +14,6 @@ import { chipAttrs, dayIn, ownTimeZone, type ChipAttrs } from "./chips";
 import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
-import { paragraphStyleOf } from "./extensions/named-style";
 import {
   continueNumbering,
   currentHeadingNumbering,
@@ -24,6 +24,22 @@ import {
   setListScheme,
 } from "./extensions/numbering";
 import { isPainting } from "./extensions/paint-format";
+import {
+  pointsOf,
+  setStyles,
+  styleOfBlock,
+  stylesOf,
+  updateStyleToMatch,
+} from "./extensions/styles";
+import {
+  hasHeaderRow,
+  inTable,
+  selectsCells,
+  tableCommand,
+  toggleHeaderRow,
+} from "./extensions/table";
+
+export { pointsOf };
 
 /*
  * What the editor can do, by the ids in @spector/core's shortcut table: the toolbar, the key
@@ -82,6 +98,16 @@ export interface DocUi {
    * `keys` when it was ⌘⇧V itself, read from the clipboard where the browser didn't paste.
    */
   clipboardRefused: (id: ClipboardCommand, from?: "menu" | "keys") => void;
+  /** Insert > Table: the grid picker. */
+  openTable: () => void;
+  /** The firm's default paragraph styles as the page last heard them; null when it has none. */
+  firmStyles: () => DocStyles | null;
+  /** Whether this person may save the firm's default styles (owners and admins; the database decides). */
+  mayEditFirmStyles: () => boolean;
+  /** Paragraph styles > Options > Save as the firm's default styles: the page saves them and says so. */
+  saveFirmStyles: (styles: DocStyles) => void;
+  /** Says what a command did, in the page's toast ("Styles reset"). */
+  notify: (message: string) => void;
 }
 
 /** A part of the page View shows or hides. */
@@ -113,6 +139,10 @@ export interface DocCommand {
    * Link opens the link box, on a link or not).
    */
   menuCheck?: false;
+  /** Whether the menus offer it to this person at all (Save as the firm's default styles). */
+  isShown?: (ui: DocUi) => boolean;
+  /** Why it can't run now, said beside it in a menu ("Not in a table"); null to say nothing. */
+  whyDisabled?: (editor: Editor) => string | null;
 }
 
 /* ───────────────────────────── readers ───────────────────────────── */
@@ -122,34 +152,22 @@ export type Alignment = "left" | "center" | "right" | "justify";
 
 /** The paragraph style where the selection starts. */
 export function currentStyle(editor: Editor): NamedStyle {
-  const node = editor.state.selection.$from.parent;
-  if (node.type.name === "heading") {
-    const level = Math.min(3, Math.max(1, Number(node.attrs.level) || 1));
-    return `heading${level}` as NamedStyle;
-  }
-  return node.type.name === "paragraph"
-    ? (paragraphStyleOf(node.attrs.namedStyle) ?? "normal")
-    : "normal";
-}
-
-/** A stored font size ("19pt", or "16px" from pasted text) in points; null if it isn't one. */
-export function pointsOf(value: unknown): number | null {
-  if (typeof value !== "string") return null;
-  const m = /^(\d+(?:\.\d+)?)(pt|px)$/.exec(value.trim());
-  if (!m) return null;
-  const pt = m[2] === "px" ? (Number(m[1]) * 3) / 4 : Number(m[1]);
-  return Math.round(pt * 2) / 2;
+  return styleOfBlock(editor.state.selection.$from.parent) ?? "normal";
 }
 
 /** The size where the selection starts: what's set on the text, or its paragraph style's. */
 export function currentFontSize(editor: Editor): number {
-  return pointsOf(editor.getAttributes("textStyle").fontSize) ?? STYLE_SIZES[currentStyle(editor)];
+  return (
+    pointsOf(editor.getAttributes("textStyle").fontSize) ??
+    stylesOf(editor.state.doc)[currentStyle(editor)].size
+  );
 }
 
-/** The font set on the text where the selection starts; null is the page's own. */
+/** The font where the selection starts: what's set on the text, or its paragraph style's; null is the page's own. */
 export function currentFontFamily(editor: Editor): string | null {
   const family = editor.getAttributes("textStyle").fontFamily;
-  return typeof family === "string" && family ? family : null;
+  if (typeof family === "string" && family) return family;
+  return stylesOf(editor.state.doc)[currentStyle(editor)].font;
 }
 
 export function currentTextColor(editor: Editor): string | null {
@@ -304,6 +322,31 @@ const style = (name: NamedStyle): DocCommand => ({
   run: (editor) => setStyle(editor, name),
   isActive: (editor) => currentStyle(editor) === name,
 });
+/** Paragraph styles > a style > Apply: the same as the style's own command, without its check. */
+const applyStyle = (name: NamedStyle): DocCommand => ({ run: (editor) => setStyle(editor, name) });
+/** Paragraph styles > a style > Update "<style>" to match. */
+const updateStyle = (name: NamedStyle): DocCommand => ({
+  run: (editor) => updateStyleToMatch(editor, name),
+});
+/** Paragraph styles > Options > Use the firm's default styles, or Reset styles: Spector's. */
+const replaceStyles = (from: (ui: DocUi) => DocStyles | null, said: string): DocCommand => ({
+  run: (editor, ui) => {
+    setStyles(editor, parseStyles(from(ui)));
+    ui.notify(said);
+    return true;
+  },
+});
+
+const NOT_IN_TABLE = "Not in a table";
+/** One of Format > Table's items: off, with the reason, when the caret isn't in a table. */
+const table = (
+  act: Parameters<typeof tableCommand>[0],
+  reason: (editor: Editor) => string | null = () => null,
+): DocCommand => ({
+  ...tableCommand(act),
+  whyDisabled: (editor) => (inTable(editor) ? reason(editor) : NOT_IN_TABLE),
+});
+
 const align = (to: Alignment): DocCommand => ({
   run: (editor) => setAlign(editor, to),
   isActive: (editor) => currentAlign(editor) === to,
@@ -506,6 +549,33 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "style.heading1": style("heading1"),
   "style.heading2": style("heading2"),
   "style.heading3": style("heading3"),
+  "style_apply.normal": applyStyle("normal"),
+  "style_apply.title": applyStyle("title"),
+  "style_apply.subtitle": applyStyle("subtitle"),
+  "style_apply.heading1": applyStyle("heading1"),
+  "style_apply.heading2": applyStyle("heading2"),
+  "style_apply.heading3": applyStyle("heading3"),
+  "style_update.normal": updateStyle("normal"),
+  "style_update.title": updateStyle("title"),
+  "style_update.subtitle": updateStyle("subtitle"),
+  "style_update.heading1": updateStyle("heading1"),
+  "style_update.heading2": updateStyle("heading2"),
+  "style_update.heading3": updateStyle("heading3"),
+  // Saving the firm's defaults doesn't change this document: it works read-only too.
+  "styles.save_firm_defaults": {
+    edits: false,
+    isShown: (ui) => ui.mayEditFirmStyles(),
+    run: (editor, ui) => {
+      if (!ui.mayEditFirmStyles()) return false;
+      ui.saveFirmStyles(parseStyles(stylesOf(editor.state.doc)));
+      return true;
+    },
+  },
+  "styles.use_firm_defaults": replaceStyles(
+    (ui) => ui.firmStyles(),
+    "Firm's default styles applied",
+  ),
+  "styles.reset": replaceStyles(() => null, "Styles reset"),
   "align.left": align("left"),
   "align.center": align("center"),
   "align.right": align("right"),
@@ -528,6 +598,25 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "heading_numbering.legal": headingNumbering("legal"),
   "heading_numbering.multilevel": headingNumbering("multilevel"),
   "heading_numbering.outline": headingNumbering("outline"),
+  "table.insert_row_above": table((c) => c.addRowBefore()),
+  "table.insert_row_below": table((c) => c.addRowAfter()),
+  "table.insert_column_left": table((c) => c.addColumnBefore()),
+  "table.insert_column_right": table((c) => c.addColumnAfter()),
+  "table.delete_row": table((c) => c.deleteRow()),
+  "table.delete_column": table((c) => c.deleteColumn()),
+  "table.delete_table": table((c) => c.deleteTable()),
+  "table.merge_cells": table(
+    (c) => c.mergeCells(),
+    (editor) => (selectsCells(editor) ? null : "Select the cells to merge"),
+  ),
+  "table.unmerge_cells": table(
+    (c) => c.splitCell(),
+    () => "Not a merged cell",
+  ),
+  "table.header_row": {
+    ...table((c) => c.command(toggleHeaderRow())),
+    isActive: hasHeaderRow,
+  },
   "indent.increase": {
     run: (editor) => {
       const item = listItemAt(editor);
@@ -588,6 +677,12 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   },
 
   // Insert.
+  table: {
+    run: (_editor, ui) => {
+      ui.openTable();
+      return true;
+    },
+  },
   horizontal_line: { run: (editor) => editor.chain().setHorizontalRule().run() },
   page_break: { run: (editor) => editor.chain().setPageBreak().run() },
   insert_date: { run: insertToday },
@@ -620,6 +715,23 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
 };
 
 export const hasCommand = (id: ShortcutId) => Boolean(COMMANDS[id]);
+
+/** Whether the menus offer a command to this person (all but Save as the firm's default styles, for most). */
+export function isShown(id: ShortcutId, ui: DocUi): boolean {
+  return COMMANDS[id]?.isShown?.(ui) ?? true;
+}
+
+/**
+ * Why a command that can't run now can't, for its menu item; null when it can, or when the reason is
+ * the whole document's (it can't be edited), which the page already says.
+ */
+export function disabledReason(id: ShortcutId, editor: Editor | null, ui?: DocUi): string | null {
+  const command = COMMANDS[id];
+  if (!command?.whyDisabled || !editor || editor.isDestroyed) return null;
+  if (command.edits !== false && !editor.isEditable) return null;
+  if (isEnabled(id, editor, ui)) return null;
+  return command.whyDisabled(editor);
+}
 
 /** Whether a command can run now: there is one, the document can be edited if it edits, and it has something to do. */
 export function isEnabled(id: ShortcutId, editor: Editor | null, ui?: DocUi): boolean {

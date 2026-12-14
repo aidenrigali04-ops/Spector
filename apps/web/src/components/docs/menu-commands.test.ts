@@ -72,6 +72,11 @@ function fakeUi(shown: Partial<Record<DocView, boolean>> = {}, inTrash = false) 
     openShortcuts: vi.fn(),
     openMenuSearch: vi.fn(),
     clipboardRefused: vi.fn(),
+    openTable: vi.fn(),
+    firmStyles: () => null,
+    mayEditFirmStyles: () => true,
+    saveFirmStyles: vi.fn(),
+    notify: vi.fn(),
   } satisfies DocUi;
 }
 

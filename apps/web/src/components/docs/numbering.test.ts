@@ -9,6 +9,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { setStyle } from "./commands";
 import { DocumentAttributes, replaceDocument } from "./extensions/document";
 import { NamedStyle } from "./extensions/named-style";
+import { Tables } from "./extensions/table";
 import {
   NumberedList,
   Numbering,
@@ -46,6 +47,8 @@ function open(content: JSONContent | DocJSON): Editor {
       Numbering,
       DocumentAttributes,
       NamedStyle,
+      // The long agreement has schedule tables, as the editor's documents may.
+      ...Tables,
     ],
     content: content as JSONContent,
   });
@@ -396,7 +399,7 @@ describe("the commands", () => {
     expect(currentHeadingNumbering(e)).toBeNull();
     expect(drawn(e)).toEqual(["1."]);
     expect(setHeadingNumbering(e, "legal")).toBe(true);
-    expect(e.getJSON().attrs).toEqual({ headingNumbering: "legal" });
+    expect(e.getJSON().attrs).toEqual({ headingNumbering: "legal", styles: null });
     expect(drawn(e)).toEqual(["1.", "1.1", "1.2"]);
     expect(setHeadingNumbering(e, "legal")).toBe(false);
     e.commands.undo();

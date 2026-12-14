@@ -17,7 +17,7 @@ import { detectPlatform } from "./platform";
  */
 
 /** The text that's counted: a line break between blocks and for a hard break, a chip's label in place. */
-function textOf(doc: ProseMirrorNode, from: number, to: number): string {
+export function textOf(doc: ProseMirrorNode, from: number, to: number): string {
   return doc.textBetween(from, to, "\n", (leaf) => {
     if (leaf.type.name === "hardBreak") return "\n";
     const label: unknown = leaf.attrs.label;

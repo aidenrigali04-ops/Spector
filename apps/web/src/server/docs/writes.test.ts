@@ -10,6 +10,7 @@ import {
   type LocalDb,
   type MemberRow,
 } from "@spector/db";
+import { parseStyles } from "@spector/core/docs";
 import { NextRequest } from "next/server";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -359,6 +360,92 @@ describe("page setup", () => {
     await expect(actions.setDocumentPageSetup(walled, A4_WIDE)).resolves.toEqual({
       error: "missing",
     });
+  });
+});
+
+describe("the firm's default styles", () => {
+  const styles = () => {
+    const s = parseStyles(null);
+    s.heading1 = { ...s.heading1, italic: true, size: 24 };
+    return s;
+  };
+  afterEach(async () => {
+    await server("delete from public.document_style_defaults where workspace_id = $1", [
+      SEED.firmId,
+    ]);
+  });
+
+  it("are saved by an owner, refused to an attorney, and opened with every document", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    as("dana");
+    await expect(actions.saveFirmStyles(styles())).resolves.toEqual({ styles: styles() });
+    expect((await getDocument(id))?.firmStyles).toEqual({ styles: styles(), editable: true });
+    as("sam");
+    await expect(actions.saveFirmStyles(styles())).resolves.toEqual({ error: "forbidden" });
+    expect((await getDocument(id))?.firmStyles).toEqual({ styles: styles(), editable: false });
+  });
+
+  // Deploy window: the app is live a moment before the database has the styles' migration.
+  it("before their table is in the database, documents still open, with Spector's, said once", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await server(
+      "alter table public.document_style_defaults rename to document_style_defaults_later",
+    );
+    try {
+      as("dana");
+      expect((await getDocument(id))?.firmStyles).toEqual({ styles: null, editable: false });
+      expect((await getDocument(id))?.title).toBe("Untitled document");
+    } finally {
+      await server(
+        "alter table public.document_style_defaults_later rename to document_style_defaults",
+      );
+    }
+    expect(warned.mock.calls.map((c) => String(c[0]))).toEqual([
+      "[spector] The firm's default styles aren't in this database yet: documents open with Spector's.",
+    ]);
+  });
+
+  it("missing as they're read, documents still open, with Spector's", async () => {
+    const id = await started({ clientId: bellhaven, matterId: null });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const real = db;
+    db = {
+      ...real,
+      asMember: (userId, fn) =>
+        real.asMember(userId, (q) =>
+          fn({
+            ...q,
+            query: (sql: string, params?: unknown[]) =>
+              sql.includes("public.document_style_defaults s")
+                ? Promise.reject(Object.assign(new Error("relation missing"), { code: "42P01" }))
+                : q.query(sql, params),
+          } as typeof q),
+        ),
+    } as LocalDb;
+    try {
+      as("dana");
+      expect(await getDocument(id)).toMatchObject({
+        id,
+        firmStyles: { styles: null, editable: false },
+      });
+    } finally {
+      db = real;
+    }
+  });
+
+  it("before their function is in the database, saving says to try again in a minute", async () => {
+    await server(
+      "alter function public.document_style_defaults_save(uuid, jsonb) rename to document_style_defaults_save_later",
+    );
+    try {
+      as("dana");
+      await expect(actions.saveFirmStyles(styles())).resolves.toEqual({ error: "unavailable" });
+    } finally {
+      await server(
+        "alter function public.document_style_defaults_save_later(uuid, jsonb) rename to document_style_defaults_save",
+      );
+    }
   });
 });
 

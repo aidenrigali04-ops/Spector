@@ -1,5 +1,6 @@
 export * from "./build";
 export * from "./find";
+export * from "./fonts";
 export * from "./format";
 export * from "./home-query";
 export * from "./indent";
@@ -11,6 +12,7 @@ export * from "./outline";
 export * from "./page";
 export * from "./recents";
 export * from "./shortcuts";
+export * from "./styles";
 export * from "./text";
 export * from "./time";
 export * from "./toolbar";

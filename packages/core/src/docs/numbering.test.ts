@@ -310,6 +310,65 @@ describe("numberDocument", () => {
     ]);
   });
 
+  it("numbers a list in a table cell on its own: nothing runs into a cell or across one", () => {
+    const cell = (...blocks: DocJSON[]): DocJSON => ({ type: "tableCell", content: blocks });
+    const header = (...blocks: DocJSON[]): DocJSON => ({ type: "tableHeader", content: blocks });
+    const table = (...rows: DocJSON[][]): DocJSON => ({
+      type: "table",
+      content: rows.map((cells) => ({ type: "tableRow", content: cells })),
+    });
+    expect(
+      labels(
+        withHeadings(
+          "legal",
+          heading(1, "Payments"),
+          ol({ scheme: "legal" }, li("a")),
+          ol({ scheme: "outline" }, li("outline one")),
+          table(
+            [header(para("Party")), header(heading(2, "A heading in a cell"))],
+            [
+              cell(ol({ scheme: "legal" }, li("in a cell"), li("again"))),
+              cell(ol({ scheme: "legal", continues: true }, li("next cell"))),
+            ],
+            [cell(ol({ scheme: "outline", continues: true }, li("outline in a cell"))), cell()],
+          ),
+          // After the table, the section and the lists go on as if it weren't there.
+          ol({ scheme: "legal" }, li("b")),
+          ol({ scheme: "outline", continues: true }, li("outline two")),
+          heading(2, "Late fees"),
+        ),
+      ),
+    ).toEqual([
+      "1. Payments",
+      "1.1 a",
+      "I. outline one",
+      // A cell's list numbers on its own, from 1, and doesn't continue another cell's.
+      "1. in a cell",
+      "2. again",
+      "1. next cell",
+      "I. outline in a cell",
+      "1.2 b",
+      "II. outline two",
+      // A heading in a cell isn't numbered, and the headings outside go on without it.
+      "1.3 Late fees",
+    ]);
+    // The outline still lists the heading in the cell, without a number.
+    expect(
+      outlineOf(
+        withHeadings(
+          "legal",
+          heading(1, "Payments"),
+          table([cell(heading(2, "In a cell"))]),
+          heading(2, "Late fees"),
+        ),
+      ),
+    ).toEqual([
+      { level: 1, text: "Payments", index: 0, label: "1." },
+      { level: 2, text: "In a cell", index: 1 },
+      { level: 2, text: "Late fees", index: 2, label: "1.1" },
+    ]);
+  });
+
   it("numbers 10,000 items", () => {
     const items = Array.from({ length: 10_000 }, (_, i) => li(`Item ${i + 1}`));
     const found = numberDocument(doc(ol({ scheme: "multilevel" }, ...items)));

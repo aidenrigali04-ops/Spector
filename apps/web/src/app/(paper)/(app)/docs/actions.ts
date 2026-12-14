@@ -1,12 +1,23 @@
 "use server";
 
-import { PAPER_SIZE_IDS, parsePageSetup, type PageSetup } from "@spector/core/docs";
+import {
+  MAX_STYLE_SIZE,
+  MIN_STYLE_SIZE,
+  PAPER_SIZE_IDS,
+  STYLE_COLORS,
+  STYLE_FONTS,
+  STYLE_IDS,
+  parsePageSetup,
+  parseStyles,
+  type DocStyles,
+  type PageSetup,
+} from "@spector/core/docs";
 import { z } from "zod";
 import { call, tryAsViewer, type DbError } from "@/server/sql";
 
 /*
  * What a document does as the signed-in person: start one (blank or from a template), rename, move, copy, remove
- * and restore it, set up its pages, star it, and note that it was opened. Its text saves through
+ * and restore it, set up its pages, star it, and note that it was opened; and the firm's default paragraph styles. Its text saves through
  * /api/docs/[id]/save (server/docs/save.ts), whose body has no 1 MB cap. The database decides who may, behind the
  * matter walls: a document behind one answers as a missing one does, and filing on a matter or under a client
  * the person can't read fails as filing on a missing one does. None of them reads the page again: the editor on
@@ -187,4 +198,51 @@ export async function markDocumentOpened(id: string): Promise<void> {
   );
   if (error && error.code !== "P0002")
     console.error("[spector] Could not note a document as opened", error);
+}
+
+const Style = z.strictObject({
+  font: z
+    .string()
+    .refine((font) => STYLE_FONTS.includes(font))
+    .nullable(),
+  size: z.number().min(MIN_STYLE_SIZE).max(MAX_STYLE_SIZE),
+  bold: z.boolean(),
+  italic: z.boolean(),
+  color: z
+    .string()
+    .refine((color) => STYLE_COLORS.includes(color))
+    .nullable(),
+});
+const StylesInput = z.strictObject(
+  Object.fromEntries(STYLE_IDS.map((id) => [id, Style])) as Record<
+    (typeof STYLE_IDS)[number],
+    typeof Style
+  >,
+);
+
+/** Deploy window: the firm's default styles' table or functions aren't in this database yet. */
+const STYLES_MISSING = new Set(["42P01", "42883"]);
+
+/**
+ * Paragraph styles > Options > Save as the firm's default styles: new documents start with a copy of these. Owners
+ * and admins only: the database refuses anyone else (forbidden), and says what it stored. Unavailable while the
+ * database doesn't have them yet (the app deploys a moment before its migration lands).
+ */
+export async function saveFirmStyles(
+  styles: DocStyles,
+): Promise<{ styles: DocStyles } | { error: "forbidden" | "invalid" | "unavailable" | "failed" }> {
+  const parsed = StylesInput.safeParse(styles);
+  if (!parsed.success) return { error: "invalid" };
+  const { data, error } = await tryAsViewer((q, viewer) =>
+    call<unknown>(q, "public.document_style_defaults_save(ws => $1, styles => $2::jsonb)", [
+      viewer.firm.id,
+      JSON.stringify(parsed.data),
+    ]),
+  );
+  if (!error) return { styles: parseStyles(data) };
+  if (error.code === "42501") return { error: "forbidden" };
+  if (error.code === "23514") return { error: "invalid" };
+  if (STYLES_MISSING.has(error.code ?? "")) return { error: "unavailable" };
+  console.error("[spector] Could not save the firm's default styles", error);
+  return { error: "failed" };
 }

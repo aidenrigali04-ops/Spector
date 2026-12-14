@@ -2,12 +2,14 @@
 
 import {
   FONT_SIZES,
+  PALETTE,
   ariaKeyShortcuts,
   keysFor,
   parseFontSize,
   shortcut,
   type Platform,
   type ShortcutId,
+  type Swatch,
 } from "@spector/core/docs";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
@@ -17,7 +19,6 @@ import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button, Field, floating, Input, menuItem, Tip } from "../ui";
 import { applyLink, currentLink, removeLink } from "./commands";
-import { PALETTE, type Swatch } from "./fonts";
 
 /*
  * The toolbar's parts, each Google Docs' own: a button (Bold), a menu that shows its value (Styles:

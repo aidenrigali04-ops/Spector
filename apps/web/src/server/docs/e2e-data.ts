@@ -114,6 +114,9 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("ageLock"), id: uuid, seconds: z.number().int().min(0).max(3600) }),
   /** Who holds a document's lease (their name), if anyone; and the open requests to edit, by name. */
   z.object({ op: z.literal("lease"), id: uuid }),
+  /** The firm's default paragraph styles as stored (null for none), or clears them: Spector's again. */
+  z.object({ op: z.literal("styleDefaults") }),
+  z.object({ op: z.literal("clearStyleDefaults") }),
 ]);
 
 /** The ops that act as a person, under the walls, through the database's own functions. */
@@ -446,6 +449,19 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       );
       return { holder: held?.holder ?? null, asks: asks.map((a) => a.name) };
     }
+    case "styleDefaults":
+      return (
+        (
+          await row<{ styles: unknown }>(
+            q,
+            "select styles from public.document_style_defaults where workspace_id = $1",
+            [firm],
+          )
+        )?.styles ?? null
+      );
+    case "clearStyleDefaults":
+      await q.query("delete from public.document_style_defaults where workspace_id = $1", [firm]);
+      return null;
   }
 }
 

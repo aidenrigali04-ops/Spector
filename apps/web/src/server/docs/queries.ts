@@ -4,9 +4,11 @@ import {
   bodyText,
   clockTime,
   parsePageSetup,
+  parseStyles,
   recentGroup,
   snippet,
   type DocJSON,
+  type DocStyles,
   type DocsHomeQuery,
   type PageSetup,
   type RecentGroup,
@@ -15,7 +17,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import type { DocFiling } from "@/components/docs/filing";
 import { Where } from "@/server/crm/query";
-import { asViewer, row, rows } from "@/server/sql";
+import { asViewer, pgCode, row, rows } from "@/server/sql";
 
 /*
  * What Docs' screens read, as the signed-in person: row-level security and the matter walls decide what they see,
@@ -49,11 +51,16 @@ export interface EditorDoc {
   removed: boolean;
   /** Its paper, margins and Pageless (File > Page setup). */
   pageSetup: PageSetup;
+  /**
+   * The firm's default paragraph styles (null when it has none), for Paragraph styles > Options, and
+   * whether this person may save them (owners and admins; the database refuses anyone else).
+   */
+  firmStyles: { styles: DocStyles | null; editable: boolean };
 }
 
 /**
  * A document of the reader's firm, as the editor opens it: its text and revision, its page setup, where it's
- * filed, their star, and whether it's in the trash. Null for an address that isn't one, a document that never
+ * filed, their star, whether it's in the trash, and the firm's default styles. Null for an address that isn't one, a document that never
  * existed, another firm's or one behind a wall (the database's walls decide), or one removed more than 30 days ago.
  */
 export async function getDocumentOn(
@@ -75,10 +82,14 @@ export async function getDocumentOn(
     content: DocJSON;
     revision: number;
     page_setup: unknown;
+    firm_styles_ready: boolean;
+    firm_styles_editable: boolean;
   }>(
     q,
     `select i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.starred, i.deleted_at,
-            d.content, d.revision, d.page_setup
+            d.content, d.revision, d.page_setup,
+            to_regclass('public.document_style_defaults') is not null as firm_styles_ready,
+            private.is_workspace_admin(i.workspace_id) as firm_styles_editable
      from public.document_index i
      join public.documents d on d.id = i.id and d.workspace_id = i.workspace_id
      where i.workspace_id = $1 and i.id = $2`,
@@ -98,7 +109,47 @@ export async function getDocumentOn(
       : null,
     starred: r.starred,
     removed: r.deleted_at !== null,
+    firmStyles: r.firm_styles_ready
+      ? await firmStylesOn(q, reader.firm.id, r.firm_styles_editable === true)
+      : stylesMissing(),
   };
+}
+
+/** Deploy window: the firm's default styles' table or functions aren't in this database yet. */
+const STYLES_MISSING = new Set(["42P01", "42883"]);
+let stylesMissingSaid = false;
+
+/** No firm styles, so the document opens with Spector's; said once a server, not on every open. */
+function stylesMissing(): EditorDoc["firmStyles"] {
+  if (!stylesMissingSaid) {
+    stylesMissingSaid = true;
+    console.warn(
+      "[spector] The firm's default styles aren't in this database yet: documents open with Spector's.",
+    );
+  }
+  return { styles: null, editable: false };
+}
+
+/**
+ * The firm's default styles. The read's last statement: should their table go missing under it, the error
+ * ends a transaction with nothing left to run, and the document opens with Spector's.
+ */
+async function firmStylesOn(
+  q: Queryable,
+  firmId: string,
+  editable: boolean,
+): Promise<EditorDoc["firmStyles"]> {
+  try {
+    const s = await row<{ styles: unknown }>(
+      q,
+      "select s.styles from public.document_style_defaults s where s.workspace_id = $1",
+      [firmId],
+    );
+    return { styles: s?.styles ? parseStyles(s.styles) : null, editable };
+  } catch (err) {
+    if (STYLES_MISSING.has(pgCode(err) ?? "")) return stylesMissing();
+    throw err;
+  }
 }
 
 /** The document, as the signed-in person reads it. One read per request, however many parts ask. */

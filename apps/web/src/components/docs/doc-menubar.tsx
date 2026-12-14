@@ -16,9 +16,17 @@ import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
 import { Check, ChevronRight } from "lucide-react";
 import { Menubar } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { floating, FOCUS_RING, menuItem, menuSeparator } from "../ui";
-import { isActive, isEnabled, isToggle, runCommand, type DocUi } from "./commands";
+import {
+  disabledReason,
+  isActive,
+  isEnabled,
+  isShown,
+  isToggle,
+  runCommand,
+  type DocUi,
+} from "./commands";
 import { MENUBAR } from "./doc-page";
 import { usePlatform } from "./platform";
 
@@ -31,8 +39,9 @@ import { usePlatform } from "./platform";
  * Enter into a submenu, a letter to the next item that starts with it, and Escape back to the text.
  * Ctrl+⌥+a menu's letter on a Mac (Alt+ elsewhere) opens it, as in Google Docs; the letters are
  * underlined while the menus are worked from the keyboard. An item that can't run now stays in its
- * place, dimmed but still reached by the arrows (aria-disabled), as the APG asks; a toggle that's
- * on has its check. ⌥/ (Search the menus), ⌘/ (Keyboard shortcuts) and ⌘O (Open) work from anywhere
+ * place, dimmed but still reached by the arrows (aria-disabled), as the APG asks, with why where
+ * there's something to say ("Not in a table", its description); a toggle that's on has its check.
+ * An item that isn't this person's to use (Save as the firm's default styles) isn't shown. ⌥/ (Search the menus), ⌘/ (Keyboard shortcuts) and ⌘O (Open) work from anywhere
  * on the page; in the text the editor's own key handler has them first.
  */
 
@@ -198,7 +207,8 @@ interface EntriesProps {
 }
 
 function Entries({ items, ...rest }: EntriesProps) {
-  return items.map((entry, i) =>
+  const shown = items.filter((entry) => !("command" in entry) || isShown(entry.command, rest.ui));
+  return shown.map((entry, i) =>
     "separator" in entry ? (
       <Menubar.Separator key={`separator-${i}`} className={menuSeparator} />
     ) : "items" in entry ? (
@@ -232,9 +242,12 @@ function Item({ id, editor, ui, platform }: { id: ShortcutId } & Omit<EntriesPro
   const { label } = shortcut(id);
   const keys = keysFor(id, platform);
   const enabled = isEnabled(id, editor, ui);
+  const reason = enabled ? null : disabledReason(id, editor, ui);
+  const reasonId = useId();
   const props = {
     textValue: label,
     "aria-disabled": enabled ? undefined : true,
+    "aria-describedby": reason ? reasonId : undefined,
     "aria-keyshortcuts": ariaKeyShortcuts(id, platform),
     "data-command": id,
     className: ITEM,
@@ -248,7 +261,12 @@ function Item({ id, editor, ui, platform }: { id: ShortcutId } & Omit<EntriesPro
   const body = (
     <>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {keys ? (
+      {reason ? (
+        // Its description, not its name: the item is still called by its label.
+        <span id={reasonId} aria-hidden className="ml-6 shrink-0 text-xs text-faint">
+          {reason}
+        </span>
+      ) : keys ? (
         <span aria-hidden className="ml-6 shrink-0 text-xs text-muted">
           {keys}
         </span>

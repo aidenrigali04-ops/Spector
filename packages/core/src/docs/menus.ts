@@ -1,12 +1,13 @@
 import { fold } from "../crm/search";
 import { shortcut, type KeyLike, type Platform, type ShortcutId } from "./shortcuts";
+import { STYLE_IDS } from "./styles";
 
 /*
  * Google Docs' menus over the editor (File, Edit, View, Insert, Format, Tools, Help), as a pure model.
  * An entry is a command of the shortcut table (by its id), a submenu, or a separator: a command's
  * label and keys are only ever the table's, so the menus, the toolbar, the shortcut list and the keys
  * never disagree. A submenu takes its name from the table where the table names it (Special
- * characters, Line & paragraph spacing). Only what works is in a menu: History, Comments, Share,
+ * characters, Line & paragraph spacing, each paragraph style, Table). Only what works is in a menu: History, Comments, Share,
  * Spelling, Image, Download, the mode menu and the assistant come with their slices.
  *
  * A menu opens from the keyboard with Ctrl+⌥+its letter on a Mac and Alt+its letter elsewhere, as
@@ -80,6 +81,7 @@ export const MENUS: readonly Menu[] = [
     items: [
       c("link"),
       SEPARATOR,
+      c("table"),
       c("horizontal_line"),
       c("page_break"),
       SEPARATOR,
@@ -120,12 +122,9 @@ export const MENUS: readonly Menu[] = [
       ),
       sub(
         "Paragraph styles",
-        c("style.normal"),
-        c("style.title"),
-        c("style.subtitle"),
-        c("style.heading1"),
-        c("style.heading2"),
-        c("style.heading3"),
+        ...STYLE_IDS.map((id) =>
+          sub(shortcut(`style.${id}`).label, c(`style_apply.${id}`), c(`style_update.${id}`)),
+        ),
         SEPARATOR,
         sub(
           shortcut("heading_numbering").label,
@@ -134,6 +133,12 @@ export const MENUS: readonly Menu[] = [
           c("heading_numbering.legal"),
           c("heading_numbering.multilevel"),
           c("heading_numbering.outline"),
+        ),
+        sub(
+          "Options",
+          c("styles.save_firm_defaults"),
+          c("styles.use_firm_defaults"),
+          c("styles.reset"),
         ),
       ),
       sub(
@@ -167,6 +172,22 @@ export const MENUS: readonly Menu[] = [
         SEPARATOR,
         c("numbering.restart"),
         c("numbering.continue"),
+      ),
+      sub(
+        shortcut("table").label,
+        c("table.insert_row_above"),
+        c("table.insert_row_below"),
+        c("table.insert_column_left"),
+        c("table.insert_column_right"),
+        SEPARATOR,
+        c("table.delete_row"),
+        c("table.delete_column"),
+        c("table.delete_table"),
+        SEPARATOR,
+        c("table.merge_cells"),
+        c("table.unmerge_cells"),
+        SEPARATOR,
+        c("table.header_row"),
       ),
       SEPARATOR,
       c("clear_formatting"),

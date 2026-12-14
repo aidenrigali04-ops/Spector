@@ -13,6 +13,7 @@ import {
   type Platform,
   type ShortcutId,
 } from "./shortcuts";
+import { STYLE_IDS } from "./styles";
 import { TOOLBAR_GROUPS, TOOLBAR_IDS } from "./toolbar";
 
 /** A key press as a browser reports it on a US keyboard, for the keys the table names. */
@@ -57,8 +58,8 @@ describe("the shortcut table", () => {
     for (const s of SHORTCUTS) {
       expect(s.label.trim()).toBe(s.label);
       expect(s.label.length).toBeGreaterThan(0);
-      // Sentence case: only the first letter is a capital (numbers and "&" aside).
-      expect(s.label.slice(1)).not.toMatch(/\b[A-Z][a-z]/);
+      // Sentence case: only the first letter is a capital (numbers, "&" and a quoted style's name aside).
+      expect(s.label.replace(/"[^"]*"/g, '""').slice(1)).not.toMatch(/\b[A-Z][a-z]/);
       expect(s.group.length).toBeGreaterThan(0);
     }
   });
@@ -157,6 +158,60 @@ describe("the shortcut table", () => {
     expect(shortcut("trash").label).toBe("Move to trash");
     expect(shortcut("menu_search").label).toBe("Search the menus");
     expect(shortcut("insert_date").label).toBe("Date");
+  });
+
+  it("has each paragraph style's Apply and Update to match, which show the style's keys and have none", () => {
+    for (const id of STYLE_IDS) {
+      const name = shortcut(`style.${id}`).label;
+      expect(shortcut(`style_apply.${id}`).label).toBe(`Apply "${name}"`);
+      expect(shortcut(`style_update.${id}`).label).toBe(`Update "${name}" to match`);
+      expect(shortcut(`style_apply.${id}`).keys).toBeNull();
+      expect(shortcut(`style_update.${id}`).keys).toBeNull();
+      // A menu shows Apply with the style's own keys, as Google Docs does.
+      for (const platform of ["mac", "other"] as const) {
+        expect(keysFor(`style_apply.${id}`, platform)).toBe(keysFor(`style.${id}`, platform));
+        expect(ariaKeyShortcuts(`style_apply.${id}`, platform)).toBe(
+          ariaKeyShortcuts(`style.${id}`, platform),
+        );
+        expect(keysFor(`style_update.${id}`, platform)).toBeNull();
+      }
+    }
+    expect(keysFor("style_apply.heading1", "mac")).toBe("⌘⌥1");
+    expect(keysFor("style_apply.title", "mac")).toBeNull();
+    // The keys stay the style's: no press means Apply, and the shortcut list shows it once.
+    const list = shortcutList("").flatMap((g) => g.items.map((s) => s.id));
+    expect(list.filter((id) => id.startsWith("style_apply."))).toEqual([]);
+    expect(
+      [
+        shortcut("styles.save_firm_defaults"),
+        shortcut("styles.use_firm_defaults"),
+        shortcut("styles.reset"),
+      ].map((s) => [s.label, s.keys]),
+    ).toEqual([
+      ["Save as the firm's default styles", null],
+      ["Use the firm's default styles", null],
+      ["Reset styles", null],
+    ]);
+  });
+
+  it("has the table's commands, with no keys", () => {
+    const table = [
+      ["table", "Table"],
+      ["table.insert_row_above", "Insert row above"],
+      ["table.insert_row_below", "Insert row below"],
+      ["table.insert_column_left", "Insert column left"],
+      ["table.insert_column_right", "Insert column right"],
+      ["table.delete_row", "Delete row"],
+      ["table.delete_column", "Delete column"],
+      ["table.delete_table", "Delete table"],
+      ["table.merge_cells", "Merge cells"],
+      ["table.unmerge_cells", "Unmerge cells"],
+      ["table.header_row", "Header row"],
+    ] as const;
+    for (const [id, label] of table) {
+      expect(shortcut(id).label, id).toBe(label);
+      expect(shortcut(id).keys, id).toBeNull();
+    }
   });
 
   it("puts each command in a group the shortcut list knows, the view's under View", () => {
