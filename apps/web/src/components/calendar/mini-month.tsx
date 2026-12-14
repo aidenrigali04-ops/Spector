@@ -72,7 +72,8 @@ export function MiniMonth({
                     className={cn(
                       "mx-auto grid size-7 place-items-center rounded-full text-xs tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-cta",
                       isToday ? "bg-cta font-semibold text-cta-fg" : "hover:bg-surface-strong",
-                      !isToday && (day.startsWith(inMonth) ? "text-ink" : "text-faint"),
+                      // Another month's date is still a date to pick: muted, which keeps AA, not faint, which is for disabled text.
+                      !isToday && (day.startsWith(inMonth) ? "text-ink" : "text-muted"),
                     )}
                   >
                     {Number(day.slice(8))}

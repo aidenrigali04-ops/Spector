@@ -103,6 +103,12 @@ export function QuickCreate({
           collisionPadding={8}
           aria-labelledby={titleId}
           className={cn(floating, "w-[min(24rem,calc(100vw-1rem))] p-0")}
+          onCloseAutoFocus={(e) => {
+            // Its draft goes with it, so the keyboard goes back to the week, unless a click away took it somewhere.
+            e.preventDefault();
+            const active = document.activeElement;
+            if (!active || active === document.body) document.querySelector<HTMLElement>("[data-week-hours]")?.focus({ preventScroll: true });
+          }}
           onEscapeKeyDown={(e) => {
             // Esc in the matter search closes its list first; the popover waits for the next one.
             if ((e.target as Element | null)?.closest?.("[data-list-open]")) e.preventDefault();

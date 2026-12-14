@@ -289,6 +289,13 @@ describe("the calendar's week", () => {
     expect(labels).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
   });
 
+  it("draws the mini month's dates from other months as dates to pick, not as disabled text", async () => {
+    await render();
+    const other = byLabel("January 2, 2027");
+    expect(other.className).toContain("text-muted");
+    expect(other.className).not.toContain("text-faint");
+  });
+
   it("jumps to a day picked in the mini month", async () => {
     await render();
     await click(byLabel("December 29, 2026"));
@@ -378,6 +385,24 @@ describe("changing events on the week", () => {
     await act(async () => {
       await tick();
     });
+    expect(document.activeElement?.matches("[data-week-hours]")).toBe(true);
+  });
+
+  it("returns the keyboard to the week when quick create closes", async () => {
+    await render();
+    const day = document.querySelector<HTMLElement>("[data-week-hours] [data-day='2026-12-17']")!;
+    for (const type of ["pointerdown", "pointerup"]) {
+      await act(async () => {
+        day.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: 15 * HOUR + 5, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
+        await tick();
+      });
+    }
+    const title = document.querySelector<HTMLInputElement>("input[aria-label='Title']")!;
+    expect(document.activeElement).toBe(title);
+    await press("Escape", title);
+    expect(document.querySelector("input[aria-label='Title']")).toBeNull();
+    // Radix hands focus back in a timeout once the popover is gone.
+    await act(() => new Promise((done) => setTimeout(done, 0)));
     expect(document.activeElement?.matches("[data-week-hours]")).toBe(true);
   });
 
