@@ -44,7 +44,29 @@ const ICON: Record<Exclude<ChipKind, "person">, LucideIcon> = {
   date: Calendar,
 };
 
-/** The menu's records for what's typed: none when the search can't answer. */
+/** Why the search didn't answer: the person's session ended, or anything else. */
+export type SearchFailure = "signed-out" | "failed";
+
+/** What the menu says in place of records when the search didn't answer; Dates still follow it. */
+export const SEARCH_FAILED: Record<SearchFailure, string> = {
+  "signed-out": "Your session ended. Sign in again.",
+  failed: "Couldn't search. Try again.",
+};
+
+/** The search didn't answer. */
+export class ChipSearchFailed extends Error {
+  readonly reason: SearchFailure;
+  constructor(reason: SearchFailure) {
+    super(SEARCH_FAILED[reason]);
+    this.reason = reason;
+  }
+}
+
+/**
+ * The menu's records for what's typed. Throws ChipSearchFailed when the search doesn't answer, so a failure never
+ * reads as "nothing found". The search answers someone signed out with a 404 (it names nothing to a visitor),
+ * the record routes with a 401: both mean signing in again.
+ */
 export async function fetchChipRecords({
   query,
   signal,
@@ -57,14 +79,16 @@ export async function fetchChipRecords({
     cache: "no-store",
     headers: { accept: "application/json" },
   });
-  if (!res.ok) return [];
+  if (!res.ok)
+    throw new ChipSearchFailed(res.status === 401 || res.status === 404 ? "signed-out" : "failed");
   const body = (await res.json().catch(() => null)) as {
     results?: Partial<
       Record<(typeof RECORD_KINDS)[number], { id: string; label: string; detail: string | null }[]>
     >;
   } | null;
+  if (!body?.results) throw new ChipSearchFailed("failed");
   return RECORD_KINDS.flatMap((kind) =>
-    (body?.results?.[kind] ?? []).map((o) => ({
+    (body.results?.[kind] ?? []).map((o) => ({
       key: `${kind}:${o.id}`,
       kind,
       id: o.id,
@@ -79,8 +103,12 @@ export async function fetchChipRecords({
 interface MenuOpen {
   props: SuggestionProps<ChipOption>;
   records: ChipOption[];
+  /** Why the last search didn't answer, or null when it did. */
+  failure: SearchFailure | null;
   loading: boolean;
 }
+
+type Search = (args: { query: string; signal: AbortSignal }) => Promise<ChipOption[]>;
 
 /** What the suggestion plugin tells the menu, kept for React. */
 export class ChipMenuStore {
@@ -91,6 +119,38 @@ export class ChipMenuStore {
   element: HTMLDivElement | null = null;
   /** The menu's keys while it's drawn: true when it used the key. */
   private keys: ((event: KeyboardEvent) => boolean) | null = null;
+  /** The last search that finished: what it was for, and why it didn't answer (null when it did). */
+  private answered: { query: string; failure: SearchFailure | null } | null = null;
+
+  private readonly search: Search;
+
+  constructor(search: Search = fetchChipRecords) {
+    this.search = search;
+  }
+
+  /**
+   * The menu's records for what's typed, for the suggestion plugin. The plugin shows a failed search as no
+   * records, so this notes why it failed, for the menu to say so.
+   */
+  items: NonNullable<SuggestionOptions<ChipOption>["items"]> = async ({ query, signal }) => {
+    try {
+      const records = await this.search({ query, signal });
+      this.answered = { query, failure: null };
+      return records;
+    } catch (error) {
+      if (!signal.aborted)
+        this.answered = {
+          query,
+          failure: error instanceof ChipSearchFailed ? error.reason : "failed",
+        };
+      throw error;
+    }
+  };
+
+  /** Why the search for `query` didn't answer, once it has finished. */
+  private failureFor(query: string): SearchFailure | null {
+    return this.answered?.query === query ? this.answered.failure : null;
+  }
 
   /** The drawn menu takes the keys the plugin hands it; the returned function gives them back. */
   takeKeys(keys: (event: KeyboardEvent) => boolean): () => void {
@@ -120,13 +180,19 @@ export class ChipMenuStore {
       element.className = "z-[var(--z-float)]";
       this.element = element;
       this.unmount = props.mount(element);
-      this.set({ props, records: props.loading ? [] : props.items, loading: props.loading });
+      this.set({
+        props,
+        records: props.loading ? [] : props.items,
+        failure: props.loading ? null : this.failureFor(props.query),
+        loading: props.loading,
+      });
     },
     onUpdate: (props) => {
-      // While a newer search runs, the last answer stays (narrowed to what's typed now).
+      // While a newer search runs, the last answer stays (narrowed to what's typed now), or its failure.
       this.set({
         props,
         records: props.loading ? (this.current?.records ?? []) : props.items,
+        failure: props.loading ? (this.current?.failure ?? null) : this.failureFor(props.query),
         loading: props.loading,
       });
     },
@@ -135,6 +201,7 @@ export class ChipMenuStore {
       this.unmount?.();
       this.unmount = null;
       this.element = null;
+      this.answered = null;
       this.set(null);
     },
   });
@@ -247,18 +314,17 @@ function ChipList({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentKey]);
 
-  if (!ordered.length) return null;
+  const failure = open.failure;
+  if (!ordered.length && !failure) return null;
 
-  return (
+  const list = ordered.length ? (
     <div
       role="listbox"
       id={listId}
       aria-label="Smart chips"
       // The list scrolls, so it takes the keyboard to scroll it (the arrows in the text work it too).
       tabIndex={0}
-      // Choosing with the mouse keeps the caret in the text.
-      onMouseDown={(e) => e.preventDefault()}
-      className="surface-menu max-h-[min(24rem,60vh)] w-[22rem] max-w-[calc(100vw-2rem)] overflow-y-auto p-1 text-sm text-ink animate-menu"
+      className="max-h-[min(24rem,60vh)] overflow-y-auto"
     >
       {groups.map((g) =>
         g.options.length ? (
@@ -306,6 +372,22 @@ function ChipList({
           </div>
         ) : null,
       )}
+    </div>
+  ) : null;
+
+  return (
+    <div
+      // Choosing with the mouse keeps the caret in the text.
+      onMouseDown={(e) => e.preventDefault()}
+      className="surface-menu w-[22rem] max-w-[calc(100vw-2rem)] p-1 text-sm text-ink animate-menu"
+    >
+      {failure ? (
+        // In place of the records, so a failed search never reads as "nothing found"; Dates still follow.
+        <p role="status" className="px-2 py-1.5 text-muted">
+          {SEARCH_FAILED[failure]}
+        </p>
+      ) : null}
+      {list}
     </div>
   );
 }

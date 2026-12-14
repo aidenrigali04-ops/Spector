@@ -14,7 +14,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { clsx } from "clsx";
 import { memo, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
-import { ChipMenu, ChipMenuStore, fetchChipRecords } from "./chip-menu";
+import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runCommand, type DocUi } from "./commands";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
@@ -135,7 +135,7 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
         if (chip.kind !== "date") ui.openChip(chip);
         else if (editor.isEditable) setDatePicker((p) => ({ pos, key: (p?.key ?? 0) + 1 }));
       },
-      items: fetchChipRecords,
+      items: chipMenu.items,
       render: chipMenu.render,
     }),
   ]);
