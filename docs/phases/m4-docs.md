@@ -7,7 +7,7 @@
 > - **PR 1 (`docs/foundation`, which brings this file):** the database (Task 1, with Task 9's page setup in the same squashed migration), Docs' pure code in `@spector/core/docs` (Task 2, and the pure parts of Tasks 7 and 9) and the pure seed (Task 3's `generateDocs` and `STARTER_TEMPLATES`).
 > - **PR 2 (`docs/home-and-editor`):** the data layer in `apps/web/src/server/docs/`, the screens (Tasks 4 to 7, and Task 9's page setup dialog and ruler) and their end-to-end tests. Until it merges, `/docs` on `main` is still the module placeholder (`ModuleView`).
 >
-> Each rebuilt task below names its pull request and describes what was built, with paths, names and the database as they are on `main`. Slice 2's other tasks (8, 10, 11, 12, 13) and Slices 3 to 9 are still to build. Where this plan and `main`'s code or `CLAUDE.md` disagree, `main` wins.
+> Each rebuilt task below names its pull request and describes what was built, with paths, names and the database as they are on `main`. Slice 2 is on `main` (PRs 3 to 7). Slice 3's tasks are below, one pull request each; Slices 4 to 9 are still to build. Where this plan and `main`'s code or `CLAUDE.md` disagree, `main` wins.
 
 **Goal:** Docs becomes Spector's own Google Docs, filed by client and matter: a home that starts and finds documents, and an editor with Google Docs' chrome, legal formatting, comments, Suggesting mode, version history, templates with merge fields, Word and PDF, and Spector working in the document as a careful colleague whose every change is a suggestion.
 
@@ -304,9 +304,297 @@ A new migration, `<version>_document_locks.sql`: `document_locks`, `document_edi
 
 ---
 
-## Slices 3 to 9 (outlined; each gets its tasks when it starts)
+## Slice 3: Legal formatting
 
-**3. Legal formatting.** Paragraph styles (Normal text, Title, Heading 1 to 3) with the firm's defaults. Legal numbering as a numbering scheme on headings and list items (1., 1.1, (a), (i)) computed in `@spector/core/docs` (`numbering.ts`) and renumbered on every change. Tables, footnotes, headers and footers with page numbers, and a table of contents that updates. Spelling with a legal dictionary plus the firm's own words (table `firm_words`). A 300-page agreement: first pages at once, the rest while scrolling, typing under 16 ms per keystroke, measured in a Playwright performance test.
+### Calls made for this slice
+
+- **Numbers are computed, never typed.** A list item's or a heading's number is never stored in its text. `numbering.ts` in `@spector/core/docs` computes every label from the document's structure, and the editor shows the labels through decorations. So adding, removing, moving or re-levelling an item renumbers everything after it in the same frame, and undo puts every number back. Copying as plain text includes the labels, as Google Docs does. Find, search and the word count don't.
+- **Four numbering schemes:**
+  - `decimal`: 1. a. i., Google Docs' default and today's look;
+  - `legal`: 1. 1.1 (a) (i) (A) (1);
+  - `multilevel`: 1. 1.1. 1.1.1. …;
+  - `outline`: I. A. 1. a. (1) (a).
+
+  An ordered list stores `scheme`, `start` (a number to restart at, or null) and `continues` (number on from the previous list in the same scheme, across the paragraphs between them). Format > Bullets & numbering gains the schemes, Restart numbering and Continue previous numbering. The numbered-list button gets Google Docs' arrow with the schemes.
+
+- **Headings can be numbered.** Format > Paragraph styles > Heading numbering is None (the default) or one of the schemes, stored on the document (`doc.attrs.headingNumbering`).
+  - Heading 1 to 3 are levels 1 to 3. Title and Subtitle are never numbered. A skipped level counts from 1 (a Heading 2 before any Heading 1 is 1.1).
+  - Under a numbered heading, lists in the headings' scheme share one sequence one level deeper ("1.1", "1.2" under "1."; "(a)" under "1.1") until the next heading, unless restarted. A list in another scheme numbers on its own.
+  - The outline and the table of contents show each heading's number.
+- **Paragraph styles have the firm's defaults.**
+  - Each document carries its styles: `doc.attrs.styles` holds the font, size, bold, italic and colour of Normal text, Title, Subtitle and Heading 1 to 3. The page draws every paragraph of a style from CSS variables set from these, so changing a style restyles all its paragraphs at once without rewriting them.
+  - Format > Paragraph styles > each style offers Apply and Update "<style>" to match.
+  - Options offers Save as the firm's default styles (owners and admins only), Use the firm's default styles, and Reset styles.
+  - A new document starts with a copy of the firm's defaults, or Spector's when the firm has none. A template's own styles win. Changing the firm's defaults never changes an existing document.
+- **Tables are Tiptap's MIT table extension** (`@tiptap/extension-table`).
+  - Insert > Table opens a grid picker up to 20 × 20.
+  - Format > Table offers Insert row above or below, Insert column left or right, Delete row, column or table, Merge cells, Unmerge cells and Header row.
+  - Tab and Shift+Tab move between cells, and Tab in the last cell adds a row. Columns are resized by dragging a border.
+  - Text in a table is in search, find and the word count like any other text.
+- **The paged view lays text out on real pages.** Each page is its own white sheet with a gap between pages, as in Google Docs' print layout.
+  - A paragraph or list item that doesn't fit splits at a line, with at least two lines on each side (widow and orphan control).
+  - A table splits between rows, repeating its header row. A heading keeps with the paragraph after it.
+  - Any other block that doesn't fit starts the next page. A block taller than a whole page runs across the boundary. A page break ends its page.
+  - This replaces the dashed lines and `page-break-fill.ts`. The page gaps are decorations, never document nodes, so they never save, undo or go stale.
+  - Layout runs after the frame, never inside a keystroke's transaction. It measures from the first changed block and stops where the pages match the last layout. The first pages are laid out before the rest, and the rest while scrolling or in idle time.
+  - Pageless, and a desk narrower than a whole page, show no pages, headers, footers or page numbers on screen. Pageless lists footnotes at the end of the text.
+- **Headers and footers are part of the document.** They're stored in its content, so they save, undo and go through the stale check with it.
+  - There is one header and one footer, with Different first page. Both are drawn on every page and edited in place on any page, by double-clicking them or with Insert > Headers & footers. Escape or a click in the text returns to the body.
+  - The header sits 0.5 inch from the top edge and the footer 0.5 inch from the bottom (Google Docs' defaults). One taller than its margin pushes the text in on every page.
+  - Insert > Page numbers offers Google Docs' four placements (top or bottom right, on every page or from page 2) and Page count. They are `pageNumber` and `pageCount` fields, drawn per page, and allowed only in a header or footer.
+  - Header and footer text isn't in search, find or the word count.
+- **Footnotes** are numbered in document order (superscript 1, 2, 3). Insert > Footnote (⌘⌥F) puts the cursor in the new note.
+  - A note's text (with bold, italic, underline and links, for citations) is stored with its reference and edited in place at the bottom of the page that refers to it, above the footer and under a short rule. The page's text height shrinks by its notes.
+  - A reference and the start of its note are always on the same page.
+  - Deleting a reference deletes its note, and one undo restores both. Copying a passage with a reference into another document keeps the note.
+  - Footnote text is in search but not in find or the word count.
+- **The table of contents** is a block made by Insert > Table of contents, with page numbers or with blue links.
+  - It is drawn from the outline (headings with their numbers) and updates itself as headings change. Google Docs makes you press refresh; Spector doesn't.
+  - "With page numbers" shows a dotted leader and the page from the layout. In Pageless it shows no numbers.
+  - An entry jumps to its heading on click or Enter. The table of contents is one node, so one Backspace removes it when it's selected.
+- **Spelling** is checked as you type, in a web worker, with `nspell` and `dictionary-en` (US English Hunspell), plus Spector's legal dictionary and the firm's own words.
+  - The legal dictionary is a word list in `@spector/core/docs`: Latin and law French, terms of art, and court and reporter abbreviations.
+  - The firm's words live in table `firm_words`. Any member adds one from a misspelling's menu. Owners and admins remove them in Tools > Spelling > Firm dictionary.
+  - Misspellings get a red wavy underline from a decoration, never a mark. Clicking one offers suggestions, Ignore (this document, remembered in this browser) and Add to the firm's dictionary.
+  - Tools > Spelling and grammar > Spell check (⌘⌥X) steps through them in a dialog.
+  - Paragraphs on screen are checked first and the rest in idle time. Grammar needs a model and waits for Slice 8.
+- **Images** are kept the way main keeps a matter's records: a private bucket hosted, files under `SPECTOR_DATA_DIR` locally, and short-lived signed links, so walls hold.
+  - The image node stores the image's id and alt text, never a URL.
+  - They come in by Insert > Image > Upload from computer, drag and drop, or paste.
+  - An image can be resized from its corners (aspect ratio kept) and aligned with the paragraph, and has alt text.
+  - An image pasted into another document is copied to that document, so its access follows the document it's in.
+- **300 pages type without lag.** `longAgreement(pages)` in `@spector/core/docs` makes a deterministic agreement with numbered sections, tables and, from Task 17, footnotes.
+  - It opens with its first pages drawn at once.
+  - No keystroke runs a pass over the whole document: numbering, the outline, word count, layout and spelling update incrementally or after the frame.
+  - `docs-performance.spec.ts` measures this in Chromium with the Event Timing API: typing 100 characters on page 150, the 95th-percentile keydown-to-next-paint time stays under 16 ms, and page 1 paints within 1 s of the editor loading.
+  - It runs alone (`pnpm --filter @spector/web e2e:docs:perf`). From Task 14 on, every Slice 3 pull request runs it.
+
+### Review focus (Slice 3)
+
+1. **Renumbering under edits.** Delete item 2 of 5, indent or outdent an item, cut a section with its sub-items and paste it elsewhere, then undo: every label after the change is right in the same frame, and undo restores them. Pinned by `numbering.test.ts` and `docs-numbering.spec.ts`.
+2. **Pasting lists from Word or Google Docs.** A pasted `<ol>` becomes a numbered list whose numbers are computed, never "1." typed into the text twice. Typed text that starts with "1." stays text. Pinned in Task 14's e2e.
+3. **A page boundary in a paragraph, a table, a heading or by a footnote reference.** The split follows the calls above. Typing near a boundary never makes the text jump back and forth: the same text always gives the same pages. Pinned by `paginate.test.ts` and the Task 16 and 17 e2e.
+4. **300 pages.** Typing, Enter, and Backspace across a page boundary stay under budget, and so does scrolling. Pinned by `docs-performance.spec.ts`, run in every Slice 3 pull request.
+5. **Firm words, firm styles and images across firms and walls.** Another firm never reads or writes them. A member who isn't an owner or admin can add a word but can't remove one or save the firm's styles. An image in a document behind a wall answers like a missing one. Pinned by the db tests in Tasks 15, 18 and 19 and the image route's tests.
+
+### Task 14: Legal numbering, and the 300-page performance test
+
+`packages/core/src/docs/numbering.ts` (with `numbering.test.ts`):
+
+- `NumberingScheme` (`"decimal" | "legal" | "multilevel" | "outline"`);
+- `NUMBERING_SCHEMES` (id, label, a three-level sample for the menus);
+- the label of a level from its counters, to 9 levels, with levels past a scheme's list repeating its last cycle;
+- the numbering of a document's numbered blocks in order, built from `DocJSON` for the tests and from the editor's ProseMirror document through the same rules (a small adapter, no second copy of the rules).
+
+The editor (`components/docs/extensions/numbering.ts`):
+
+- the ordered list's `scheme`, `start` and `continues` attributes;
+- `doc.attrs.headingNumbering`, set by a doc-attribute step, so it's undoable and saved with the content;
+- a plugin that draws each label as a `data-label` decoration, with the ordered list's own markers hidden in `doc-body.tsx`. It recomputes only when a transaction touches list or heading structure, and replaces only the decorations whose label changed;
+- the commands: the schemes, Restart numbering (which splits the list at a middle item), Continue previous numbering and Heading numbering. Each command has an entry in `shortcuts.ts` (labels; no new keys) and a place in `menus.ts` and the toolbar's numbered-list arrow;
+- `outlineOf` gains each heading's label;
+- plain-text copy includes labels; a pasted `<ol>` keeps being a list.
+
+`longAgreement(pages, seed)` in `packages/core/src/docs/long-agreement.ts`, with a size test.
+
+Tests:
+
+- Core: every scheme's labels to 9 levels; restart; continue across a paragraph and across a list in another scheme; bullets inside numbers and numbers inside bullets; heading numbering with a skipped level; a list under a numbered heading, in the headings' scheme and in another one; 10,000 items numbered correctly.
+- Web unit: typing inside a paragraph rebuilds no label decorations.
+- e2e `docs-numbering.spec.ts`:
+  - a legal list made by keyboard from the Format menu;
+  - Tab and Shift+Tab re-level (1.1 → (a));
+  - deleting an item renumbers the rest, and undo restores them;
+  - Restart and Continue;
+  - heading numbering with a list under a heading ("1." then "1.1");
+  - labels survive reload;
+  - the outline shows heading numbers;
+  - a pasted `<ol>`;
+  - axe with the scheme menu open.
+- e2e `docs-performance.spec.ts`, as the slice's call says.
+
+### Task 15: Paragraph styles with the firm's defaults, and tables
+
+A new migration, `<version>_document_styles.sql`, follows main's Postgres 17 rule (grant execute to anon, authenticated and service_role, and refuse inside on the first statement):
+
+- `document_style_defaults (workspace_id uuid primary key references workspaces on delete cascade, styles jsonb not null, updated_by, updated_at)`, with a shape and size check;
+- RLS: the firm's members read; no direct writes;
+- `document_style_defaults_save(ws, styles)` and `document_style_defaults_clear(ws)`, for owners and admins (others refused with `insufficient_privilege`, as main's role checks do);
+- `document_create`, replaced so that a new document's `content.attrs.styles` is a copy of the firm's defaults, unless its template has its own styles.
+
+`packages/core/src/docs/styles.ts` (with tests):
+
+- `STYLE_IDS`;
+- `SPECTOR_STYLES`, today's look as data;
+- `parseStyles(unknown)`: each bad field falls back alone; sizes 6 to 96 pt; fonts from `fonts.ts`'s list;
+- the style taken from the selection for Update to match.
+
+The editor:
+
+- draws styles from CSS variables;
+- has the Paragraph styles submenus and Options, as the call says;
+- confirms with the toasts "Styles saved as the firm's defaults", "Firm's default styles applied" and "Styles reset".
+
+Tables:
+
+- `@tiptap/extension-table` at the other Tiptap packages' version. `apps/web/package.json` and `pnpm-lock.yaml` are shared files.
+- Insert > Table's grid picker works by keyboard (arrows grow the grid, the size is announced, Enter inserts).
+- Format > Table, as the call says.
+- Tables fit the text width.
+- `textIndex`, `bodyText` and the word count read text in cells.
+- A table pasted from Google Docs or Word stays a table. Lists inside a cell number on their own.
+
+Tests:
+
+- db `document-styles.test.ts`: another firm reads nothing and can't write; roles; a new document copies the defaults; a later change doesn't touch existing documents; shape checks.
+- Core styles tests.
+- Web unit: `textIndex` and `bodyText` with a table.
+- e2e `docs-styles.spec.ts`:
+  - Update Heading 1 to match restyles every Heading 1 and survives reload;
+  - Dana saves the firm's defaults, and a new document has them while an older one doesn't change;
+  - Sam doesn't see Save as the firm's default styles.
+- e2e `docs-tables.spec.ts`:
+  - insert a 3 × 4 table by keyboard;
+  - Tab through the cells and add a row;
+  - insert and delete rows and columns;
+  - merge, header row, column drag;
+  - find finds a cell's text;
+  - reload keeps it;
+  - axe with the grid picker open.
+
+### Task 16: Pages, headers and footers, and page numbers
+
+`packages/core/src/docs/paginate.ts` (with `paginate.test.ts`) is the pure layout. It takes measured blocks (height, line boxes when splittable, keep-with-next, a forced break, a table's row heights and header row) and each page's text height, and returns where each page starts. It covers widows and orphans, keep-with-next, tall blocks, page breaks, repeated header rows, and a header or footer taller than its margin.
+
+The editor:
+
+- measures and lays out as the call says, drawing page gaps (the page's foot, the gap, the next page's head) as decorations;
+- moves caret, selection and find across a gap as if it weren't there;
+- takes `pageCount` and the word count's pages from the layout;
+- scales pages with zoom;
+- removes `page-break-fill.ts` and the dashed lines.
+
+Headers, footers and the `pageNumber` and `pageCount` fields follow the call. The header and footer can be stored as document attributes edited in nested editors, or as nodes. Either way they're in the content, save and undo with it, and never take the caret from the body by arrow keys.
+
+The performance spec stays under budget.
+
+Tests:
+
+- Core `paginate.test.ts`.
+- e2e `docs-pages.spec.ts`:
+  - a long document shows separate pages with gaps;
+  - a paragraph crossing a boundary splits with at least two lines on each side;
+  - a heading at a page's foot moves with its paragraph;
+  - a page break starts a page;
+  - a header and footer typed once show on every page;
+  - Different first page;
+  - page numbers 1, 2, 3 on their pages, and "Page 2 of 3";
+  - Pageless shows none;
+  - undo of a header edit;
+  - reload keeps them;
+  - arrow keys move the caret across a page gap;
+  - axe.
+
+### Task 17: Footnotes and the table of contents
+
+The footnote:
+
+- an inline node `footnote` whose note is its content (ProseMirror's footnote example), numbered by document order (notes in tables too);
+- its note drawn at the foot of the reference's page by Task 16's layout, edited in a nested view;
+- included in `bodyText`, skipped by `textIndex` and the word count.
+
+Insert > Footnote (⌘⌥F, in `shortcuts.ts`) works as the call says. The note's number and its reference jump to each other.
+
+The table of contents:
+
+- a block atom `tableOfContents` with `style: "page_numbers" | "links"`;
+- entries from `outlineOf` with labels, indented by level, updated at most once a frame;
+- page numbers from the layout.
+
+Tests:
+
+- Core: footnote order, including notes in a table.
+- e2e `docs-footnotes.spec.ts`:
+  - insert by keyboard, and the note shows at the foot of its page;
+  - a note inserted before it renumbers both;
+  - deleting the reference removes its note, and undo restores both;
+  - reload;
+  - Pageless lists notes at the end.
+- e2e `docs-toc.spec.ts`:
+  - both styles;
+  - a new heading appears, and a renamed one updates;
+  - the page numbers match the headings' pages;
+  - click and Enter jump;
+  - axe.
+
+### Task 18: Spelling with a legal dictionary and the firm's words
+
+A new migration, `<version>_firm_words.sql`, follows the Postgres 17 rule:
+
+- `firm_words (workspace_id, word, added_by, added_at)`, unique per firm case-blind, with a check on the word (one word, 1 to 64 characters);
+- RLS: the firm's members read; no direct writes;
+- `firm_word_add(ws, word)` for any member, and `firm_word_remove(ws, word)` for owners and admins.
+
+`packages/core/src/docs/spelling.ts`:
+
+- the tokenizer: words, skipping numbers, words with digits, URLs, emails, acronyms in capitals, and citations like "F.3d" or "S. Ct.";
+- `LEGAL_WORDS`, at least 1,000 reviewed entries, with no duplicates.
+
+The worker (`components/docs/spell-worker.ts`):
+
+- loads `nspell` and `dictionary-en` lazily;
+- adds the legal and firm words;
+- checks the paragraphs on screen first.
+
+The firm's words are read through `GET /api/docs/firm-words` (`asViewer`; 404 signed out, 403 cross-site) and added through a server action. The underline, the word's menu, the Spell check dialog and Tools > Spelling > Firm dictionary follow the call. Show spelling suggestions is a per-person setting. `apps/web/package.json` and `pnpm-lock.yaml` are shared files.
+
+Tests:
+
+- db `firm-words.test.ts`: firms, roles, case-blind duplicates, shape.
+- Core: tokenizer and legal words.
+- Web unit: the worker with a tiny dictionary, and the route.
+- e2e `docs-spelling.spec.ts`:
+  - a misspelling is underlined;
+  - a suggestion replaces it, in one undo;
+  - Ignore;
+  - Add to the firm's dictionary, after which the word isn't flagged in Sam's document;
+  - a legal term isn't flagged;
+  - the Spell check dialog by keyboard;
+  - axe.
+- The performance spec, with spelling on.
+
+### Task 19: Images
+
+A new migration, `<version>_document_images.sql`:
+
+- `document_images (id, workspace_id, document_id, storage_path, content_type in png/jpeg/gif/webp, bytes up to 10 MB, sha256, width, height, uploaded_by, created_at)`;
+- RLS through the document's wall;
+- the private bucket `document-images`, made as `20261224000000_evidence_files.sql` makes `evidence`.
+
+The server:
+
+- `server/docs/image-store.ts` follows `lib/evidence-storage.ts`: hosted storage, local files and HMAC links. A small additive generalization of main's file is fine if cleaner; list it in the PR.
+- Upload checks the document through `asViewer` and signs a PUT.
+- `GET /api/docs/images/[id]` checks the wall and redirects to a short-lived signed read (404 for missing or walled, 403 cross-site).
+- Pasting an image into another document copies it server-side.
+
+The image node is `image` with `{ imageId, alt, width }`: inline, resized from its corners with the aspect ratio kept and by keyboard, and aligned by its paragraph. Format > Image > Alt text (⌘⌥Y) edits the alt text.
+
+Tests:
+
+- db `document-images.test.ts`: walls, firms, shape.
+- Web route tests.
+- e2e `docs-images.spec.ts`:
+  - upload through the file chooser, paste and drop;
+  - resize by mouse and keyboard;
+  - alt text;
+  - reload;
+  - a person walled off the matter gets no image;
+  - axe.
+
+---
+
+## Slices 4 to 9 (outlined; each gets its tasks when it starts)
 
 **4. Comments and Suggesting.** Tables `document_comments` (anchored to a text range, with replies, resolved, assignee, reactions) and `document_suggestions` (insertions and deletions with author, as ProseMirror marks plus rows for listing). Comment cards beside their text; @mention notifies and assignment adds a task; the comment list. The mode menu: Editing, Suggesting (every change becomes a suggestion with its author), Viewing. Accept or reject one, or all. The phone layout: read, comment, and accept or reject; editing limited to text.
 
