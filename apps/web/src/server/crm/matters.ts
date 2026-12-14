@@ -13,6 +13,7 @@ import {
 } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
+import { withProfileAreas } from "@/server/firm-profile";
 import { asViewer, rows } from "@/server/sql";
 import { getViewer, type Viewer } from "@/server/viewer";
 import { customOrderSql, shownCustomSql } from "./custom-properties";
@@ -266,7 +267,7 @@ export const matterFacets = cache(async (): Promise<{ leads: Option[]; practices
 export async function createMatterOptions(): Promise<{ attorneys: Option[]; practices: string[]; viewerId: string }> {
   try {
     const [{ leads, practices }, viewer] = await Promise.all([matterFacets(), getViewer()]);
-    return { attorneys: leads, practices, viewerId: viewer.id };
+    return { attorneys: leads, practices: await withProfileAreas(practices), viewerId: viewer.id };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read Create matter's choices", err);

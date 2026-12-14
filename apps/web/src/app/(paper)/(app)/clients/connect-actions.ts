@@ -253,7 +253,8 @@ const MATTER_FIELDS = new Set<string>(["name", "number", "leadId"]);
 
 /**
  * Adds a matter for the client, in intake. It has an opened date once it enters Open. Its creator is on its team
- * (the database adds them), and it starts open to the team only, as every matter does: Facts, team and access widen it.
+ * (the database adds them). Who sees it at first is the firm's choice of new-matter access (open to the firm, or its
+ * team only); its team and access settings change that afterwards.
  */
 export async function createMatter(input: NewMatter): Promise<MatterResult> {
   const parsed = Matter.safeParse(input);
@@ -268,11 +269,14 @@ export async function createMatter(input: NewMatter): Promise<MatterResult> {
   const { data, error } = await tryAsViewer(async (q, viewer): Promise<MatterResult> => {
     const firm = viewer.firm.id;
     if (!(await liveClient(q, firm, v.clientId))) return { ok: false, message: CLIENT_GONE };
-    await q.query(
-      `insert into public.matters (id, workspace_id, client_id, name, number, practice_area, lead_id, status)
-       values ($1, $2, $3, $4, $5, $6, $7, 'intake')`,
+    // Who sees it at first is the firm's choice (Settings → Firm): open to the firm, or to its team only.
+    const inserted = await q.query(
+      `insert into public.matters (id, workspace_id, client_id, name, number, practice_area, lead_id, status, access)
+       select $1, $2, $3, $4, $5, $6, $7, 'intake', w.new_matter_access from public.workspaces w where w.id = $2`,
       [id, firm, v.clientId, v.name, v.number, v.practiceArea || null, v.leadId],
     );
+    // Every member reads their own firm's row, so nothing inserted means the firm itself is gone.
+    if (!inserted.affectedRows) return { ok: false, message: "Couldn't create the matter. Try again." };
     return { ok: true, id };
   });
   if (error) {

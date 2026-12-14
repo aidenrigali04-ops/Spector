@@ -60,6 +60,15 @@ export const SHORTCUTS: ShortcutGroup[] = [
       { keys: [["⇧", "←"], ["⇧", "→"]], does: "Move the matter one stage" },
     ],
   },
+  {
+    title: "Calendar",
+    where: (path) => path === "/calendar",
+    items: [
+      { keys: [["T"]], does: "Today" },
+      { keys: [["J"], ["→"]], does: "Next week" },
+      { keys: [["K"], ["←"]], does: "Previous week" },
+    ],
+  },
 ];
 
 /** Groups shown on their own pages only, never with the rest: a document's keys (Docs' shortcut table). */

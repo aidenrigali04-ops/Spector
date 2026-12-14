@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import { AgentsScreen } from "./agents-screen";
 import { AgreementsScreen } from "./agreements-screen";
-import { CalendarScreen } from "./calendar-screen";
 import { DocumentsScreen } from "./documents-screen";
 import { EmailScreen } from "./email-screen";
 import { InvoicingScreen } from "./invoicing-screen";
@@ -22,7 +21,6 @@ export const MODULE_SCREENS: Record<string, ComponentType> = {
   "review-tables": ReviewTablesScreen,
   agreements: AgreementsScreen,
   invoicing: InvoicingScreen,
-  calendar: CalendarScreen,
   email: EmailScreen,
   messages: MessagesScreen,
   meetings: MeetingsScreen,
