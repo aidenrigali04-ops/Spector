@@ -28,10 +28,12 @@ export type ClientStatus = "lead" | "client" | "former";
 export type ClientView = "all" | "mine" | "leads" | "attention";
 
 export type ClientSortKey = "name" | "attorney" | "status" | "matters" | "last_activity" | "created";
+/** A firm's own property as a sort names it ("properties.tier"). The server sorts by it only while it's live. */
+export type CustomSortKey = `properties.${string}`;
 export type SortDir = "asc" | "desc";
 /** One column an index sorts by, and which way. */
 export type SortSpec<K extends string = string> = { key: K; dir: SortDir };
-export type ClientSort = SortSpec<ClientSortKey>;
+export type ClientSort = SortSpec<ClientSortKey | CustomSortKey>;
 
 /** Last activity: within 7 or 30 days, more than 30 or 90 days ago, or never. */
 export type ActivityWindow = "7d" | "30d" | "over30d" | "over90d" | "never";
@@ -143,13 +145,17 @@ function many<T extends string>(params: URLSearchParams, name: string, keep: (va
   return out;
 }
 
-/** The URL's sort, as keys this index knows ("-" first means descending), or its default. */
-function parseSort<K extends string>(params: URLSearchParams, keys: readonly K[], fallback: readonly SortSpec<K>[]): SortSpec<K>[] {
-  const sort: SortSpec<K>[] = [];
+/**
+ * The URL's sort ("-" first means descending): keys this index knows, and a custom property's kept by its shape,
+ * as a custom filter is. Or its default.
+ */
+function parseSort<K extends string>(params: URLSearchParams, keys: readonly K[], fallback: readonly SortSpec<K>[]): SortSpec<K | CustomSortKey>[] {
+  const sort: SortSpec<K | CustomSortKey>[] = [];
   for (const part of params.getAll("sort").join(",").split(",")) {
     const token = part.trim();
     const desc = token.startsWith("-");
-    const key = oneOf(keys, desc ? token.slice(1) : token);
+    const name = desc ? token.slice(1) : token;
+    const key = oneOf(keys, name) ?? (customKey(name) !== null ? (name as CustomSortKey) : null);
     if (!key || sort.some((s) => s.key === key)) continue;
     sort.push({ key, dir: desc ? "desc" : "asc" });
     if (sort.length === MAX_SORT_KEYS) break;
@@ -344,7 +350,7 @@ export interface PersonQuery extends ViewState {
   /** Someone with any of these roles, at a client or on a matter. */
   role: PersonRole[];
   /** One or two keys; the second breaks ties in the first. */
-  sort: SortSpec<PersonSortKey>[];
+  sort: SortSpec<PersonSortKey | CustomSortKey>[];
   page: number;
   pageSize: PageSize;
 }
@@ -447,7 +453,7 @@ export interface MatterQuery extends ViewState {
   practice: string[];
   status: MatterStatus[];
   /** One or two keys; the second breaks ties in the first. */
-  sort: SortSpec<MatterSortKey>[];
+  sort: SortSpec<MatterSortKey | CustomSortKey>[];
   page: number;
   pageSize: PageSize;
   layout: MatterLayout;

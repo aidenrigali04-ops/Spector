@@ -48,6 +48,7 @@ import { FilterMenu, pill, SearchBox } from "./quick-filters";
 import { BulkBar, fixedSegmentIn, type SegmentOption } from "./bulk-bar";
 import { useIndexExport } from "./export-dialog";
 import { useSaveAsSegment } from "./segments";
+import { FilterChips, matterFacts, PhoneFacts } from "./phone-list";
 import { IndexToolbar, useIndexSelection, useIndexState, useShownRows } from "./record-index";
 import { dateOnly, MATTER_STATUS } from "./record-parts";
 import { TabLinks } from "./tab-links";
@@ -164,23 +165,25 @@ export function MatterToolbar({
       {/* Where the index is narrow (a phone, or beside the preview) the filters take a row of their own, under the pipeline and the layout. */}
       <div role="search" aria-label="Filter matters" className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
         <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value={query.q} onSearch={(q) => update({ q })} />
-        <FilterMenu label="Lead attorney" options={leads} selected={query.lead} onChange={(lead) => update({ lead })} emptyText="No attorneys yet" />
-        <FilterMenu
-          label="Practice area"
-          options={practices.map((p) => ({ value: p, label: p }))}
-          selected={query.practice}
-          onChange={(practice) => update({ practice })}
-          emptyText="No practice areas yet"
-        />
-        <FilterMenu label="Status" options={STATUS_OPTIONS} selected={query.status} onChange={(status) => update({ status: status as MatterStatus[] })} />
-        <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
-        <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
-        {isFiltered(query) ? (
-          <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
-            Clear filters
-          </Button>
-        ) : null}
-        <ViewChanges index={MATTER_INDEX} />
+        <FilterChips>
+          <FilterMenu label="Lead attorney" options={leads} selected={query.lead} onChange={(lead) => update({ lead })} emptyText="No attorneys yet" />
+          <FilterMenu
+            label="Practice area"
+            options={practices.map((p) => ({ value: p, label: p }))}
+            selected={query.practice}
+            onChange={(practice) => update({ practice })}
+            emptyText="No practice areas yet"
+          />
+          <FilterMenu label="Status" options={STATUS_OPTIONS} selected={query.status} onChange={(status) => update({ status: status as MatterStatus[] })} />
+          <MoreFilters properties={properties} conditions={query.more} onChange={(more) => update({ more })} choices={choices} />
+          <AdvancedFilters properties={properties} groups={query.adv} onChange={(adv) => update({ adv })} choices={choices} keep={keep} />
+          {isFiltered(query) ? (
+            <Button variant="ghost" size="sm" onClick={() => update(CLEARED)}>
+              Clear filters
+            </Button>
+          ) : null}
+          <ViewChanges index={MATTER_INDEX} />
+        </FilterChips>
       </div>
       <Segmented aria-label="Layout" value={query.layout} options={LAYOUTS} onValueChange={(layout) => go({ layout })} className="ml-auto" />
     </IndexToolbar>
@@ -414,8 +417,11 @@ export function MattersTable({
           text: (r) => r.name,
           href: (r) => `/matters/${r.id}`,
           render: (r) => (
-            <span className="truncate font-medium text-ink" title={r.name}>
-              {r.name}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-medium text-ink" title={r.name}>
+                {r.name}
+              </span>
+              <PhoneFacts>{matterFacts(r)}</PhoneFacts>
             </span>
           ),
         }}
@@ -490,9 +496,11 @@ export function MattersIndexFallback() {
       <IndexToolbar>
         <div className="order-last flex min-w-0 grow basis-full flex-wrap items-center gap-2 @min-[960px]/index:order-none @min-[960px]/index:basis-0">
           <SearchBox label={SEARCH.label} placeholder={SEARCH.placeholder} value="" onSearch={() => {}} disabled />
-          {["Lead attorney", "Practice area", "Status"].map((label) => (
-            <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />
-          ))}
+          <FilterChips>
+            {["Lead attorney", "Practice area", "Status"].map((label) => (
+              <FilterMenu key={label} label={label} options={[]} selected={[]} onChange={() => {}} disabled />
+            ))}
+          </FilterChips>
         </div>
         {/* Where the layout switch will be: the address, still unread, says which layout. */}
         <Skeleton className="ml-auto h-8 w-40" />

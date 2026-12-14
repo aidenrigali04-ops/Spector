@@ -1,4 +1,5 @@
-import { Answer, normalizeAnswer, type RunMode } from "@spector/core";
+import { Answer, normalizeAnswer, SourceRef, type RunMode } from "@spector/core";
+import { z } from "zod";
 import { buildSystemLayers, type SystemLayer } from "../prompt";
 import { BRAIN_PROFILES, profileForMode } from "../profiles";
 import type { StructuredModel } from "../providers/types";
@@ -24,6 +25,22 @@ export function answerSystemLayers(ctx: ConversationContext, mode: RunMode): Sys
 }
 
 /**
+ * The answer as the composer writes it: the same as `Answer`, except a record quote's span is always null. Code sets
+ * the span in grounding from the page text and never keeps the model's, so the model is never asked for one, and a
+ * span it might write can't fail the turn on the span's bounds.
+ */
+const RecordSourceAsWritten = z.object({ kind: z.literal("record"), recordRef: z.string(), quote: z.string(), span: z.null() });
+const OTHER_SOURCES = SourceRef.options.filter((o) => o.shape.kind.value !== "record");
+const SourceAsWritten = z.discriminatedUnion("kind", [RecordSourceAsWritten, ...OTHER_SOURCES] as unknown as [
+  typeof RecordSourceAsWritten,
+  ...typeof OTHER_SOURCES,
+]);
+export const AnswerAsWritten = Answer.extend({
+  why: z.array(z.object({ point: z.string(), source: SourceAsWritten })),
+  missing: z.array(z.object({ flag: z.string(), severity: Answer.shape.missing.element.shape.severity, source: SourceAsWritten })),
+});
+
+/**
  * Writes the answer in the fixed order with the mode's composer. The result is normalized but not yet
  * grounded: the caller runs `enforceGrounding` on it. With `live`, the answer streams as it is written: its
  * JSON goes to `live.onText` piece by piece, and `live.onRestart` says the text so far is void.
@@ -42,7 +59,7 @@ export async function composeAnswer(
     binding: profile.composer,
     system: answerSystemLayers(ctx, mode),
     user: answerUserTurn(text, ctx, todayIn(ctx.timezone)),
-    schema: Answer,
+    schema: AnswerAsWritten,
     maxTokens: profile.composerMaxTokens,
     context: { purpose: "compose" },
   });

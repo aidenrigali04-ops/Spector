@@ -68,7 +68,9 @@ const RECENT_USER_TURNS = 2;
 /** Code's last word on a router decision (`routeMessage`). Exported for tests. */
 export function guardRoute(decision: RouteDecision, text: string, ctx: ConversationContext): RouteDecision {
   const hasDocuments = ctx.documents.length > 0;
-  const nothingToRead = !hasDocuments && ctx.facts.length === 0 && ctx.checks.length === 0;
+  // Pages of the matter's records found for this question are material: their answer is composed and cited.
+  const hasRecords = (ctx.records?.length ?? 0) > 0;
+  const nothingToRead = !hasDocuments && !hasRecords && ctx.facts.length === 0 && ctx.checks.length === 0;
   // An earlier answer in this chat (a draft, a clause, a summary) is material too: a follow-up such as "add a late
   // fee to the contract" means that text, so it is answered on the general path, which reads it (owner, 2026-12-08).
   // A case-law question stays on the sourced path; only text pasted in the message moves it.
@@ -89,7 +91,7 @@ export function guardRoute(decision: RouteDecision, text: string, ctx: Conversat
   if (!hasDocuments && intent === "case_law_question" && (pasted || nothingToRead)) intent = "general";
   if (!hasDocuments && intent === "document_question" && nothingToRead && recall) intent = "general";
   let missing = decision.missing;
-  if (missing === "document" && (hasDocuments || pasted || earlier || recall || intent === "general")) missing = null;
+  if (missing === "document" && (hasDocuments || hasRecords || pasted || earlier || recall || intent === "general")) missing = null;
   if (missing === "jurisdiction") {
     const recent = ctx.history.turns.filter((t) => t.role === "user").slice(-RECENT_USER_TURNS).map((t) => t.text);
     const named = jurisdictionData(ctx.jurisdiction) !== null || [text, ...recent].some(namesJurisdiction);

@@ -12,6 +12,8 @@ import {
   MAX_ANSWER_ITEMS,
   NOT_A_CITATOR,
   NOT_IN_RECORD_COPY,
+  recordSpanHref,
+  recordSpanLabel,
   TEXT_NOT_CHECKED_COPY,
   type AnswerField,
   type ChatAnswer,
@@ -20,6 +22,7 @@ import {
   type SourceRef,
 } from "@spector/core";
 import { ChevronDown } from "lucide-react";
+import Link from "next/link";
 import { plainAnswerText } from "@/lib/plain-answer";
 import { useId, useState, type ReactNode } from "react";
 import { CitationChip } from "./citation-chip";
@@ -325,12 +328,60 @@ function Missing({ flags }: { flags: ReactNode[] }) {
   );
 }
 
-const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document">, string> = {
+const SOURCE_LINE: Record<Exclude<SourceRef["kind"], "case" | "document" | "record">, string> = {
   fact: "From the fact sheet",
   check: "From a filed check",
   help: "From Spector's help",
   none: NOT_IN_RECORD_COPY,
 };
+
+/** What "Copy citation" puts on the clipboard: the citation as text, the quote, and a link that opens it. */
+export function recordCitationText(source: Extract<SourceRef, { kind: "record" }>, origin: string): string | null {
+  if (!source.span) return null;
+  return `${recordSpanLabel(source.span)}: "${source.quote}" ${origin}${recordSpanHref(source.span)}`;
+}
+
+/**
+ * A quote from the matter's records: the file and page, linking to the page with the passage highlighted (for
+ * anyone who can read the matter), and a copy of the citation with its link. A quote code couldn't place is
+ * never shown as one (grounding made it "Not from the record").
+ */
+function RecordSourceLine({ source }: { source: Extract<SourceRef, { kind: "record" }> }) {
+  const [copied, setCopied] = useState(false);
+  if (!source.span) {
+    return (
+      <p data-testid="source-line" className="text-sm text-muted">
+        {NOT_IN_RECORD_COPY}
+      </p>
+    );
+  }
+  const label = recordSpanLabel(source.span);
+  async function copy() {
+    const text = recordCitationText(source, window.location.origin);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // No clipboard: the link is still there to open or copy by hand.
+    }
+  }
+  return (
+    <div data-testid="source-line" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <Link
+        href={recordSpanHref(source.span)}
+        className={cn("tap-target min-w-0 truncate underline decoration-current/40 underline-offset-4", FOCUS_RING)}
+      >
+        From {label}
+      </Link>
+      <Button size="xs" variant="ghost" onClick={() => void copy()}>
+        {copied ? "Copied" : "Copy citation"}
+        <span className="sr-only"> {label}</span>
+      </Button>
+    </div>
+  );
+}
 
 /** Where a point comes from. A case or a quote shows its status and opens the Sources or Document tab. */
 function SourceLine({
@@ -345,6 +396,7 @@ function SourceLine({
   onOpenQuote?: (quote: string) => void;
 }) {
   const preview = usePreview();
+  if (source.kind === "record") return <RecordSourceLine source={source} />;
   if (source.kind !== "case" && source.kind !== "document") {
     return (
       <p data-testid="source-line" className="text-sm text-muted">

@@ -80,4 +80,15 @@ describe("Advanced filters with a condition the list doesn't offer", () => {
     expect(group.textContent).toContain("1 more condition is on an archived property and filters nothing.");
     expect(button(/^Add condition$/)).toBeUndefined();
   });
+
+  it("isn't stuck when every group is hidden and no group can be added: it says so and offers Clear all", () => {
+    const onChange = show(Array.from({ length: 5 }, () => [HIDDEN]));
+    act(() => button(/^Advanced filters/)!.click());
+    const sheet = document.querySelector('[role="dialog"]')!;
+    expect(sheet.querySelectorAll("section")).toHaveLength(0);
+    expect(sheet.textContent).toContain("The conditions here are on archived properties and filter nothing.");
+    expect(button(/^Add group$/)).toBeUndefined();
+    act(() => button(/^Clear all$/)!.click());
+    expect(onChange).toHaveBeenLastCalledWith([]);
+  });
 });

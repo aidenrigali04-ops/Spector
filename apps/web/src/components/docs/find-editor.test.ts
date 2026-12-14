@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Editor, Node, type JSONContent } from "@tiptap/core";
+import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -10,6 +10,7 @@ import {
   setFind,
   startingQuery,
 } from "./extensions/find-highlight";
+import { DocChips } from "./extensions/mention";
 import { statusOf } from "./find-box";
 import { replaceAll, replaceCurrent } from "./find-replace";
 
@@ -19,16 +20,12 @@ import { replaceAll, replaceCurrent } from "./find-replace";
  * Replace removes one; what ⌘F starts from; and the dialog's options ending with it.
  */
 
-/** A chip as Task 12 will have it: an inline atom, one place in the document. */
-const Chip = Node.create({
-  name: "chip",
-  group: "inline",
-  inline: true,
-  atom: true,
-  addAttributes: () => ({ label: { default: "" } }),
-  parseHTML: () => [{ tag: "span[data-chip]" }],
-  renderHTML: ({ HTMLAttributes }) => ["span", { ...HTMLAttributes, "data-chip": "" }],
-});
+/** Task 12's smart chip, the `mention` node: an inline atom, one place in the document. */
+const Chip = DocChips({ onOpen: () => undefined, items: () => [], render: () => ({}) });
+const ACME = {
+  type: "mention",
+  attrs: { kind: "client", id: "c1", label: "Acme", date: null },
+};
 
 const regex = { matchCase: false, regex: true };
 const text = (value: string, ...marks: string[]): JSONContent => ({
@@ -79,14 +76,10 @@ describe("Replace all", () => {
   });
 
   it("never takes in a chip: a regular expression's . replaces the text around it and leaves it", () => {
-    const e = open(doc([text("Pay "), { type: "chip", attrs: { label: "Acme" } }, text(" now")]));
+    const e = open(doc([text("Pay "), ACME, text(" now")]));
     setFind(e, ".", regex);
     expect(replaceAll(e, "x").replaced).toBe(8);
-    expect(firstParagraph(e)).toEqual([
-      text("xxxx"),
-      { type: "chip", attrs: { label: "Acme" } },
-      text("xxxx"),
-    ]);
+    expect(firstParagraph(e)).toEqual([text("xxxx"), ACME, text("xxxx")]);
   });
 
   it("replaces nothing in a document that can't be edited", () => {
@@ -122,12 +115,12 @@ describe("Replace", () => {
   });
 
   it("never removes a chip with a regular expression's .", () => {
-    const e = open(doc([{ type: "chip", attrs: { label: "Acme" } }, text("ab")]));
+    const e = open(doc([ACME, text("ab")]));
     setFind(e, ".", regex);
     expect(findStateOf(e.state).matches).toHaveLength(2);
     expect(replaceCurrent(e, "")).toBe(true);
     expect(replaceCurrent(e, "")).toBe(true);
-    expect(firstParagraph(e)).toEqual([{ type: "chip", attrs: { label: "Acme" } }]);
+    expect(firstParagraph(e)).toEqual([ACME]);
   });
 });
 
