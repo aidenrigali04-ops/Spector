@@ -13,10 +13,15 @@ import { useShell, type ContextRef } from "./shell-context";
 const loadClient = () => import("../crm/client-preview").then((m) => m.ClientPreview);
 const loadPerson = () => import("../crm/person-preview").then((m) => m.PersonPreview);
 const loadMatter = () => import("../crm/matter-preview").then((m) => m.MatterPreview);
+// What a Docs chip opens: they load when one is opened, not ahead.
+const loadDocument = () => import("../docs/document-preview").then((m) => m.DocumentPreview);
+const loadMember = () => import("../docs/member-preview").then((m) => m.MemberPreview);
 
 const ClientPreview = dynamic(loadClient, { loading: () => <PreviewSkeleton /> });
 const PersonPreview = dynamic(loadPerson, { loading: () => <PreviewSkeleton /> });
 const MatterPreview = dynamic(loadMatter, { loading: () => <PreviewSkeleton /> });
+const DocumentPreview = dynamic(loadDocument, { loading: () => <PreviewSkeleton /> });
+const MemberPreview = dynamic(loadMember, { loading: () => <PreviewSkeleton /> });
 
 /** Fetches the previews' code ahead of the first open. Safe to call more than once. */
 export function preloadRecordViews(): void {
@@ -25,10 +30,12 @@ export function preloadRecordViews(): void {
   });
 }
 
-/** The record in the shell's preview: a client, person or matter, read from the firm database as the viewer. */
+/** The record in the shell's preview: a client, person, matter, document or colleague, read from the firm database as the viewer. */
 export function RecordView({ record }: { record: ContextRef }) {
   const { preview } = useShell();
   if (record.kind === "client") return <ClientPreview id={record.id} nonce={preview.nonce} />;
   if (record.kind === "person") return <PersonPreview id={record.id} nonce={preview.nonce} />;
+  if (record.kind === "document") return <DocumentPreview id={record.id} nonce={preview.nonce} />;
+  if (record.kind === "member") return <MemberPreview id={record.id} nonce={preview.nonce} />;
   return <MatterPreview id={record.id} nonce={preview.nonce} />;
 }
