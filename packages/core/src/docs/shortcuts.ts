@@ -203,6 +203,38 @@ const TABLE = [
     keys: k("⌘⌥3", "Ctrl+Alt+3"),
     group: "Paragraph formatting",
   },
+  // Format > Paragraph styles > Heading numbering: off, or a scheme, each called by its sample.
+  {
+    id: "heading_numbering",
+    label: "Heading numbering",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  { id: "heading_numbering.none", label: "None", keys: null, group: "Paragraph formatting" },
+  {
+    id: "heading_numbering.decimal",
+    label: "1. a. i.",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "heading_numbering.legal",
+    label: "1. 1.1 (a)",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "heading_numbering.multilevel",
+    label: "1. 1.1. 1.1.1.",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "heading_numbering.outline",
+    label: "I. A. 1.",
+    keys: null,
+    group: "Paragraph formatting",
+  },
   { id: "align", label: "Align", keys: null, group: "Paragraph formatting" },
   {
     id: "align.left",
@@ -254,6 +286,28 @@ const TABLE = [
     id: "list.numbered",
     label: "Numbered list",
     keys: k("⌘⇧7", "Ctrl+Shift+7"),
+    group: "Paragraph formatting",
+  },
+  // Bullets & numbering > Numbered list: a numbered list's scheme, each called by its sample.
+  { id: "numbering.decimal", label: "1. a. i.", keys: null, group: "Paragraph formatting" },
+  { id: "numbering.legal", label: "1. 1.1 (a)", keys: null, group: "Paragraph formatting" },
+  {
+    id: "numbering.multilevel",
+    label: "1. 1.1. 1.1.1.",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  { id: "numbering.outline", label: "I. A. 1.", keys: null, group: "Paragraph formatting" },
+  {
+    id: "numbering.restart",
+    label: "Restart numbering",
+    keys: null,
+    group: "Paragraph formatting",
+  },
+  {
+    id: "numbering.continue",
+    label: "Continue previous numbering",
+    keys: null,
     group: "Paragraph formatting",
   },
   {

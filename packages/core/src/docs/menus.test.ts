@@ -7,6 +7,7 @@ import {
   type MenuEntry,
   type MenuId,
 } from "./menus";
+import { NUMBERING_SCHEMES } from "./numbering";
 import { SHORTCUTS, matchShortcut, parseKeys, shortcut, type KeyLike } from "./shortcuts";
 
 /*
@@ -123,6 +124,16 @@ describe("the menus", () => {
           "style.heading1",
           "style.heading2",
           "style.heading3",
+          "—",
+          {
+            "Heading numbering": [
+              "heading_numbering.none",
+              "heading_numbering.decimal",
+              "heading_numbering.legal",
+              "heading_numbering.multilevel",
+              "heading_numbering.outline",
+            ],
+          },
         ],
       },
       {
@@ -144,7 +155,23 @@ describe("the menus", () => {
           "line_spacing.double",
         ],
       },
-      { "Bullets & numbering": ["list.numbered", "list.bulleted", "list.checklist"] },
+      {
+        "Bullets & numbering": [
+          {
+            "Numbered list": [
+              "numbering.decimal",
+              "numbering.legal",
+              "numbering.multilevel",
+              "numbering.outline",
+            ],
+          },
+          "list.bulleted",
+          "list.checklist",
+          "—",
+          "numbering.restart",
+          "numbering.continue",
+        ],
+      },
       "—",
       "clear_formatting",
     ]);
@@ -170,6 +197,17 @@ describe("the menus", () => {
       .flatMap((e) => ("items" in e ? [e.label] : []));
     expect(names).toContain(shortcut("special_characters").label);
     expect(names).toContain(shortcut("line_spacing").label);
+    const inner = menu("format").items.flatMap((e) =>
+      "items" in e ? e.items.flatMap((i) => ("items" in i ? [i.label] : [])) : [],
+    );
+    expect(inner).toEqual([shortcut("heading_numbering").label, shortcut("list.numbered").label]);
+  });
+
+  it("call each numbering scheme by its sample, as Google Docs does", () => {
+    for (const scheme of NUMBERING_SCHEMES) {
+      expect(shortcut(`numbering.${scheme.id}`).label).toBe(scheme.sample);
+      expect(shortcut(`heading_numbering.${scheme.id}`).label).toBe(scheme.sample);
+    }
   });
 
   it("never start or end with a separator, or have two together", () => {
