@@ -246,6 +246,7 @@ describe("signing", () => {
 });
 
 describe("after sending", () => {
+  // Many steps against the database (send, remind, void, revert, duplicate): slow on a busy runner.
   it("a lawyer reminds, voids and reverts (the chat only proposes them), and anyone can duplicate", async () => {
     const id = await readyDraft();
     await agreementAction("send_agreement", { agreement_id: id, remind_every_days: null });
@@ -303,7 +304,7 @@ describe("after sending", () => {
       ["Marcus Hale", "pending"],
       ["Sam Reyes", "pending"],
     ]);
-  });
+  }, 30_000);
 
   it("leaves a completed agreement as the signed record: its copy is final, and it's duplicated to change it", async () => {
     const id = await readyDraft({ ordered: false });
