@@ -56,7 +56,7 @@ export const AGREEMENT_ACTIONS = {
   create_agreement_template: {
     title: "Make a template",
     description:
-      "A new firm template, from markup (# headings, - lists, **bold**, {{Variable.Key}}, [[kind:party]] fields) and the parties who sign it, in signing order. Every party the fields name must be one of them.",
+      "A new firm template, from markup (# headings, - and 1. lists, nested two spaces in, **bold**, {{Variable.Key}}, [[kind:party]] fields, [[kind?:party]] for an optional one) and the parties who sign it, in signing order. Every party the fields name must be one of them.",
     effect: "write",
     approval: "none",
     input: z.object({
@@ -205,7 +205,7 @@ export const AGREEMENT_ACTIONS = {
   write_agreement_body: {
     title: "Write the text",
     description:
-      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet, **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
+      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet ('1. ' numbered; two spaces in for a list inside an item), **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (add ? after the kind for an optional field, ! for a required checkbox) (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, markup: z.string().trim().min(1).max(100_000) }),

@@ -262,6 +262,36 @@ describe("the library", () => {
     expect(agreements.docToMarkup(numbered)).toBe("1. First");
   });
 
+  it("keeps what the markup can say through a round trip: a field's required flag, nested and numbered lists", () => {
+    const body = [
+      "[[text?:firm:Internal note]] [[checkbox!:client:I have read it]] [[signature:client]] [[checkbox:client:Send me news]]",
+      "- Scope\n  - Discovery\n  - Trial\n    1. Jury\n- Fees",
+      "3. Third\n4. Fourth",
+    ].join("\n\n");
+    const doc = agreements.markupToDoc(body);
+    expect(agreements.fieldsIn(doc).map((f) => [f.kind, f.required])).toEqual([
+      ["text", false],
+      ["checkbox", true],
+      ["signature", true],
+      ["checkbox", false],
+    ]);
+    const list = doc.content[1]!;
+    expect(list.type).toBe("bulletList");
+    const scope = list.content![0]!;
+    expect(scope.content!.map((c) => c.type)).toEqual(["paragraph", "bulletList"]);
+    expect(scope.content![1]!.content![1]!.content![1]).toMatchObject({ type: "orderedList", attrs: { start: 1 } });
+    expect(doc.content[2]).toMatchObject({ type: "orderedList", attrs: { start: 3 } });
+    // And back, as it was written.
+    expect(agreements.docToMarkup(doc)).toBe(body);
+    // A field the editor made optional, or a box it made required, says so in markup.
+    const edited = agreements.markupToDoc("[[date:client]]");
+    edited.content[0]!.content![0]!.attrs!.required = false;
+    expect(agreements.docToMarkup(edited)).toBe("[[date?:client]]");
+    // Numbers or bullets that change at one level start a new list; text that isn't all items stays a paragraph.
+    expect(agreements.markupToDoc("- a\n1. b").content.map((n) => n.type)).toEqual(["bulletList", "orderedList"]);
+    expect(agreements.markupToDoc("- a\nnot an item").content.map((n) => n.type)).toEqual(["paragraph"]);
+  });
+
   it("drops a clause into a draft, its fields given ids of their own", () => {
     const draft = agreements.markupToDoc("Intro\n\n[[checkbox:client:I agree]]\n\nEnd");
     const clause = agreements.markupToDoc("## Consent\n\n[[checkbox:client:I agree]]");

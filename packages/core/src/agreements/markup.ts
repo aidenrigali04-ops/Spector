@@ -3,14 +3,18 @@
  *
  *   # Heading / ## Subheading       a heading
  *   - item                          a bullet list item (consecutive ones make one list)
+ *     - sub item                    two spaces in per level: a list inside the item above
+ *   1. item                         a numbered list item, numbered from the first
  *   **bold**                        bold text
  *   {{Client.Name}}                 a variable, filled from the record or by hand
  *   [[signature:client]]            a field for the recipient signing as `client`; kinds in fields.ts
  *   [[checkbox:client:Label text]]  a field with a label
+ *   [[text?:firm:Note]]             `?` after the kind: optional; `!`: required. Without either, every field is
+ *                                   required but a checkbox
  *
  * Blank lines separate paragraphs; a single line break inside a paragraph is a hard break. Field ids are
  * stable for a given body (the kind, role and how many came before), so the same template always places the
- * same fields.
+ * same fields. Markup has no empty paragraph: blank lines only separate.
  */
 import { FIELD_KINDS, type FieldKind } from "./fields";
 
@@ -24,7 +28,7 @@ export type PMNode = {
 };
 export type PMDoc = { type: "doc"; content: PMNode[] };
 
-const TOKEN = /(\{\{[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*\}\}|\[\[[a-z]+:[a-z][a-z0-9_]*(?::[^\]]{1,200})?\]\]|\*\*[^*]+\*\*)/g;
+const TOKEN = /(\{\{[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*\}\}|\[\[[a-z]+[?!]?:[a-z][a-z0-9_]*(?::[^\]]{1,200})?\]\]|\*\*[^*]+\*\*)/g;
 
 export function markupToDoc(markup: string): PMDoc {
   const counter = new Map<string, number>();
@@ -42,7 +46,9 @@ export function markupToDoc(markup: string): PMDoc {
       if (part.startsWith("{{")) {
         out.push({ type: "agreementVariable", attrs: { key: part.slice(2, -2) } });
       } else if (part.startsWith("[[")) {
-        const [kind, role, ...label] = part.slice(2, -2).split(":");
+        const [written, role, ...label] = part.slice(2, -2).split(":");
+        const flag = written!.at(-1) === "?" || written!.at(-1) === "!" ? written!.at(-1) : "";
+        const kind = flag ? written!.slice(0, -1) : written!;
         if (!FIELD_KINDS.includes(kind as FieldKind)) {
           out.push({ type: "text", text: part });
           continue;
@@ -50,10 +56,10 @@ export function markupToDoc(markup: string): PMDoc {
         out.push({
           type: "agreementField",
           attrs: {
-            id: fieldId(kind!, role!),
+            id: fieldId(kind, role!),
             kind,
             role,
-            required: kind !== "checkbox",
+            required: flag === "?" ? false : flag === "!" ? true : kind !== "checkbox",
             label: label.length > 0 ? label.join(":") : null,
           },
         });
@@ -85,17 +91,50 @@ export function markupToDoc(markup: string): PMDoc {
       content.push({ type: "heading", attrs: { level: heading[1]!.length }, content: inline(heading[2]!.trim()) });
       continue;
     }
-    const rows = block.split("\n");
-    if (rows.every((r) => r.startsWith("- "))) {
-      content.push({
-        type: "bulletList",
-        content: rows.map((r) => ({ type: "listItem", content: [{ type: "paragraph", content: inline(r.slice(2)) }] })),
-      });
+    const lists = listsIn(raw.replace(/^\n+|\n+$/g, "").split("\n"), inline);
+    if (lists) {
+      content.push(...lists);
       continue;
     }
     content.push({ type: "paragraph", content: lines(block) });
   }
   return { type: "doc", content: content.length > 0 ? content : [{ type: "paragraph" }] };
+}
+
+const LIST_ROW = /^( *)(?:-|(\d{1,9})\.) (.*)$/;
+
+/**
+ * A block whose every line is a list item ("- " or "1. "), as lists: two more spaces in puts an item in a list
+ * inside the item above, and a change from bullets to numbers at one level starts a new list. Null for a block
+ * that isn't all list items.
+ */
+function listsIn(rows: string[], inline: (line: string) => PMNode[]): PMNode[] | null {
+  const parsed = rows.map((r) => LIST_ROW.exec(r));
+  if (parsed.length === 0 || parsed.some((p) => !p)) return null;
+  let i = 0;
+  const build = (indent: number): PMNode => {
+    const ordered = parsed[i]![2] !== undefined;
+    const list: PMNode = ordered
+      ? { type: "orderedList", attrs: { start: Number(parsed[i]![2]) }, content: [] }
+      : { type: "bulletList", content: [] };
+    while (i < parsed.length) {
+      const [, spaces, number, text] = parsed[i]!;
+      const at = spaces!.length;
+      if (at < indent) break;
+      const last = list.content!.at(-1);
+      if (at > indent && last) {
+        last.content!.push(build(at));
+        continue;
+      }
+      if ((number !== undefined) !== ordered) break;
+      list.content!.push({ type: "listItem", content: [{ type: "paragraph", content: inline(text!) }] });
+      i += 1;
+    }
+    return list;
+  };
+  const out: PMNode[] = [];
+  while (i < parsed.length) out.push(build(parsed[i]![1]!.length));
+  return out;
 }
 
 /** Every node in a document, depth first. */
@@ -105,9 +144,9 @@ export function* walk(node: PMNode | PMDoc): Generator<PMNode> {
 }
 
 /**
- * A document written back as markup, for the chat to read and rewrite: headings, bullet lists, bold, variables and
- * fields as above. Markup has no italics, underline or numbered lists: italic and underlined text reads plain, and a
- * numbered list reads as numbered lines.
+ * A document written back as markup, for the chat to read and rewrite: headings, bullet and numbered lists (nested
+ * ones indented), bold, variables and fields as above, a field's required flag when it isn't the usual. Markup has no
+ * italics, underline or empty paragraphs: italic and underlined text reads plain, and an empty paragraph goes.
  */
 export function docToMarkup(doc: PMDoc): string {
   const inline = (nodes: PMNode[] | undefined): string =>
@@ -121,12 +160,24 @@ export function docToMarkup(doc: PMDoc): string {
         if (n.type === "agreementVariable") return `{{${String(n.attrs?.key ?? "")}}}`;
         if (n.type === "agreementField") {
           const label = typeof n.attrs?.label === "string" && n.attrs.label ? `:${n.attrs.label}` : "";
-          return `[[${String(n.attrs?.kind)}:${String(n.attrs?.role)}${label}]]`;
+          const usual = n.attrs?.kind !== "checkbox";
+          const flag = typeof n.attrs?.required !== "boolean" || n.attrs.required === usual ? "" : n.attrs.required ? "!" : "?";
+          return `[[${String(n.attrs?.kind)}${flag}:${String(n.attrs?.role)}${label}]]`;
         }
         return inline(n.content);
       })
       .join("");
-  const itemText = (item: PMNode) => (item.content ?? []).map((p) => inline(p.content).replace(/\n/g, " ")).join(" ");
+  const isList = (n: PMNode) => n.type === "bulletList" || n.type === "orderedList";
+  // A list's lines, each item's own text first and any list inside it two spaces further in.
+  const listLines = (list: PMNode, depth: number): string[] => {
+    const start = Number(list.attrs?.start ?? 1);
+    return (list.content ?? []).flatMap((item, n) => {
+      const marker = list.type === "orderedList" ? `${start + n}.` : "-";
+      const own = (item.content ?? []).filter((c) => !isList(c));
+      const text = own.map((p) => inline(p.content).replace(/\n/g, " ")).join(" ");
+      return [`${"  ".repeat(depth)}${marker} ${text}`, ...(item.content ?? []).filter(isList).flatMap((l) => listLines(l, depth + 1))];
+    });
+  };
 
   const blocks: string[] = [];
   for (const b of doc.content) {
@@ -134,12 +185,8 @@ export function docToMarkup(doc: PMDoc): string {
       const level = Math.min(3, Math.max(1, Number(b.attrs?.level ?? 2)));
       const text = inline(b.content).replace(/\n/g, " ").trim();
       if (text) blocks.push(`${"#".repeat(level)} ${text}`);
-    } else if (b.type === "bulletList") {
-      const items = (b.content ?? []).map((i) => `- ${itemText(i)}`);
-      if (items.length > 0) blocks.push(items.join("\n"));
-    } else if (b.type === "orderedList") {
-      const start = Number(b.attrs?.start ?? 1);
-      const items = (b.content ?? []).map((i, n) => `${start + n}. ${itemText(i)}`);
+    } else if (isList(b)) {
+      const items = listLines(b, 0);
       if (items.length > 0) blocks.push(items.join("\n"));
     } else {
       const text = inline(b.content).trim();
