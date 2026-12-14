@@ -2,7 +2,7 @@
 import { Editor, type JSONContent } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { pastePlainClipboard } from "./clipboard";
+import { pasteClipboard, pastePlainClipboard } from "./clipboard";
 import { PastePlain } from "./extensions/paste-plain";
 
 /*
@@ -26,6 +26,7 @@ afterEach(() => {
   editor?.destroy();
   editor = null;
   Reflect.deleteProperty(navigator, "clipboard");
+  vi.unstubAllGlobals();
 });
 
 /** The browser's clipboard, as the menu reads it. */
@@ -90,5 +91,29 @@ describe("paste without formatting", () => {
     const e = open();
     expect(await pastePlainClipboard(e)).toBe("refused");
     expect(e.state.doc.textContent).toBe("Bold text");
+  });
+});
+
+describe("Edit > Paste", () => {
+  it("pastes the clipboard's HTML where the browser's paste event can't carry it", async () => {
+    // A browser that makes the DataTransfer but drops it from the event it builds.
+    vi.stubGlobal(
+      "DataTransfer",
+      class {
+        setData() {}
+      },
+    );
+    const item = {
+      types: ["text/html", "text/plain"],
+      getType: (type: string) =>
+        Promise.resolve(new Blob([type === "text/html" ? "<p><em>pasted</em></p>" : "pasted"])),
+    };
+    Object.defineProperty(navigator, "clipboard", {
+      value: { read: vi.fn().mockResolvedValue([item]) },
+      configurable: true,
+    });
+    const e = open();
+    expect(await pasteClipboard(e)).toBe("done");
+    expect(runs(e).find((r) => r.text === "pasted")?.marks).toEqual(["italic"]);
   });
 });

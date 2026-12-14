@@ -53,18 +53,21 @@ export async function pasteClipboard(editor: Editor): Promise<ClipboardOutcome> 
     return "refused";
   }
   if (editor.isDestroyed || !editor.isEditable || (!html && !text)) return "done";
-  // The editor's paste, as the browser's paste event gives it: rules, chips and links included.
+  // The editor's paste, as the browser's paste event gives it: rules, chips and links included. A
+  // browser that can't make one carrying the data (no DataTransfer, or one it drops) gets ProseMirror's
+  // paste of the same HTML or text instead.
+  let event: ClipboardEvent | null = null;
   try {
     const data = new DataTransfer();
     if (html) data.setData("text/html", html);
     if (text) data.setData("text/plain", text);
-    editor.view.dom.dispatchEvent(
-      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-    );
+    event = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
   } catch {
-    if (html) editor.view.pasteHTML(html);
-    else editor.view.pasteText(text);
+    event = null;
   }
+  if (event?.clipboardData) editor.view.dom.dispatchEvent(event);
+  else if (html) editor.view.pasteHTML(html);
+  else editor.view.pasteText(text);
   return "done";
 }
 
