@@ -6,6 +6,7 @@ import { usePersistentState } from "@/lib/use-persistent-state";
 import { TooltipProvider } from "../ui";
 import { CommandPalette } from "./command-palette";
 import { PreviewPanel } from "./preview-panel";
+import { focusComposer } from "./focus-composer";
 import { Rail } from "./rail";
 import {
   ShellContext,
@@ -103,7 +104,7 @@ export function Shell({
       setDrawer(false);
       // Home is the composer; the seed's text starts it there.
       if (window.location.pathname !== "/") router.push("/");
-      requestAnimationFrame(() => document.getElementById("composer-input")?.focus({ preventScroll: true }));
+      requestAnimationFrame(() => focusComposer());
     },
     [router],
   );
@@ -136,7 +137,7 @@ export function Shell({
           !target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='dialog']")
         ) {
           e.preventDefault();
-          document.getElementById("composer-input")?.focus({ preventScroll: true });
+          focusComposer();
         }
       }
     };
