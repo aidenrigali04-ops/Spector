@@ -40,7 +40,11 @@ alter table public.events
   add constraint events_deadline_backup check (backup_id is null or backup_id <> responsible_id),
   add constraint events_deadline_trigger check ((trigger_event is null) = (trigger_date is null) and (count_days is null or trigger_date is not null)),
   add constraint events_deadline_done check ((done_at is null) = (done_by is null)),
-  add constraint events_deadline_reason check (kind <> 'deadline' or deleted_at is null or deleted_reason is not null);
+  add constraint events_deadline_reason check (kind <> 'deadline' or deleted_at is null or deleted_reason is not null),
+  -- A private event is its organizer's alone to read, so a deadline that names anyone else can't be private.
+  add constraint events_private_deadline check (
+    kind <> 'deadline' or visibility <> 'private' or (responsible_id = organizer_id and backup_id is null)
+  );
 
 create trigger events_responsible_member before insert or update of responsible_id, workspace_id on public.events
   for each row execute function private.require_firm_member('responsible_id', 'events_responsible_id_fkey');
@@ -48,8 +52,8 @@ create trigger events_backup_member before insert or update of backup_id, worksp
   for each row execute function private.require_firm_member('backup_id', 'events_backup_id_fkey');
 
 -- Before each write, after check_event: a deadline's responsible attorney defaults to its organizer; another kind
--- loses the deadline's stamps; done is stamped by the database, never the request; a deletion carries its reason,
--- which a restore clears and nothing else changes.
+-- loses the deadline's stamps; done is stamped by the database, never the request; a move to another day drops the
+-- count it no longer keeps; a deletion carries its reason, which a restore clears and nothing else changes.
 create or replace function private.check_deadline()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
@@ -83,6 +87,12 @@ begin
     end if;
   elsif new.done_by is distinct from old.done_by and (old.kind = 'deadline' or new.done_by is not null) then
     raise exception 'Who marked a deadline done can''t be changed.' using errcode = 'insufficient_privilege';
+  end if;
+
+  -- Moved to another day with the same count and trigger date (a drag, a typed date), it no longer counts from them.
+  if new.count_days is not null and new.count_days = old.count_days and new.trigger_date = old.trigger_date
+     and private.deadline_due(new) is distinct from private.deadline_due(old) then
+    new.count_days := null;
   end if;
 
   if new.deleted_at is null then

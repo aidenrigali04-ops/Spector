@@ -191,6 +191,46 @@ describe("a deadline's fields", () => {
     });
   });
 
+  it("is private only while it names no one but its organizer, who alone could read it", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const alone = await deadline(tx);
+      await tx.query("update public.events set visibility = 'private' where id = $1", [alone]);
+      const handed = await deadline(tx, { responsible: DEV });
+      const backed = await deadline(tx, { backup: DEV });
+      return {
+        alone: (await one<{ visibility: string }>("select visibility from public.events where id = $1", [alone], tx)).visibility,
+        handed: await refused(tx, () => tx.query("update public.events set visibility = 'private' where id = $1", [handed])),
+        backed: (await refused(tx, () => tx.query("update public.events set visibility = 'private' where id = $1", [backed]))).code,
+        backupAdded: (await refused(tx, () => tx.query("update public.events set backup_id = $2 where id = $1", [alone, DEV]))).code,
+      };
+    });
+    expect(got.alone).toBe("private");
+    expect(got.handed.code).toBe("23514");
+    expect(got.handed.message).toContain("events_private_deadline");
+    expect(got.backed).toBe("23514");
+    expect(got.backupAdded).toBe("23514");
+  });
+
+  it("moved to another day, it no longer claims to count from its trigger; a new count or trigger date keeps it", async () => {
+    const got = await asUser(db, SAM, async (tx) => {
+      const counted = { triggerEvent: "Motion served", triggerDate: "2026-11-27", countDays: 21 };
+      const dragged = await deadline(tx, counted);
+      await tx.query("update public.events set start_date = '2026-12-21', end_date = '2026-12-22' where id = $1", [dragged]);
+      const recounted = await deadline(tx, counted);
+      await tx.query("update public.events set start_date = '2026-12-21', end_date = '2026-12-22', count_days = 24 where id = $1", [recounted]);
+      const retriggered = await deadline(tx, counted);
+      await tx.query("update public.events set start_date = '2026-12-21', end_date = '2026-12-22', trigger_date = '2026-11-30' where id = $1", [retriggered]);
+      const retitled = await deadline(tx, counted);
+      await tx.query("update public.events set title = 'Opposition papers due' where id = $1", [retitled]);
+      const row = (e: string) => one("select trigger_event, trigger_date::text, count_days from public.events where id = $1", [e], tx);
+      return { dragged: await row(dragged), recounted: await row(recounted), retriggered: await row(retriggered), retitled: await row(retitled) };
+    });
+    expect(got.dragged).toEqual({ trigger_event: "Motion served", trigger_date: "2026-11-27", count_days: null });
+    expect(got.recounted).toEqual({ trigger_event: "Motion served", trigger_date: "2026-11-27", count_days: 24 });
+    expect(got.retriggered).toEqual({ trigger_event: "Motion served", trigger_date: "2026-11-30", count_days: 21 });
+    expect(got.retitled).toEqual({ trigger_event: "Motion served", trigger_date: "2026-11-27", count_days: 21 });
+  });
+
   it("marking done stamps who and when from the database, whatever the request says; reopening clears both", async () => {
     const got = await asUser(db, SAM, async (tx) => {
       const e = await deadline(tx, { backup: DEV });

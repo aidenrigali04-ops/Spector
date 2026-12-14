@@ -355,6 +355,13 @@ describe("deadlines", () => {
     expect(await actions.createEvent(due("Same person twice", "2027-03-26", { backupId: dana }))).toEqual({ ok: false, field: "backupId", message: "Choose a different backup" });
   });
 
+  it("a private deadline is Dana's alone: one that names Sam, as responsible or backup, can't be private", async () => {
+    const PRIVATE = { ok: false, field: "visibility", message: "A deadline that names someone else can't be private" };
+    expect(await actions.createEvent(due("Private research due", "2027-03-26", { visibility: "private" }))).toMatchObject({ ok: true });
+    expect(await actions.createEvent(due("Handed to Sam", "2027-03-26", { visibility: "private", responsibleId: sam }))).toEqual(PRIVATE);
+    expect(await actions.createEvent(due("Backed by Sam", "2027-03-26", { visibility: "private", backupId: sam }))).toEqual(PRIVATE);
+  });
+
   it("the backup marks it done and reopens it; Priya, who is neither, is told who can", async () => {
     const id = await created("Interrogatory answers due", "2027-03-19", { backupId: sam });
     expect(await as(sam, () => eventForEdit(id))).toMatchObject({ canEdit: true });

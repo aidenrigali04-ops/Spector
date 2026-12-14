@@ -106,6 +106,11 @@ describe("parseEventInput", () => {
     it("names the field that's wrong", () => {
       expect(parseEventInput({ ...due, responsibleId: "someone" })).toEqual({ ok: false, field: "responsibleId", message: "Choose who's responsible" });
       expect(parseEventInput({ ...due, responsibleId: SAM, backupId: SAM })).toEqual({ ok: false, field: "backupId", message: "Choose a different backup" });
+      expect(parseEventInput({ ...due, visibility: "private", backupId: DEV })).toEqual({
+        ok: false,
+        field: "visibility",
+        message: "A deadline that names someone else can't be private",
+      });
       expect(parseEventInput({ ...due, triggerDate: "2026-11-20" })).toEqual({ ok: false, field: "triggerEvent", message: "Name what it counts from" });
       expect(parseEventInput({ ...due, triggerEvent: "Motion served" })).toEqual({ ok: false, field: "triggerDate", message: "Choose the trigger date" });
       expect(parseEventInput({ ...due, countDays: 21 })).toEqual({ ok: false, field: "triggerDate", message: "Choose the trigger date" });

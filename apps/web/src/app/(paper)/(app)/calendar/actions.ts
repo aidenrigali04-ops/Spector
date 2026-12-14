@@ -6,6 +6,7 @@ import {
   isCalendarDate,
   isCalendarId,
   parseEventInput,
+  PRIVATE_DEADLINE,
   triggerMoves,
   type TriggerMove,
   type CalendarColor,
@@ -476,6 +477,7 @@ function refused(error: DbError, what: string): { ok: false; message: string; fi
       ? { ok: false, field: "clientId", message: "That client can't be found." }
       : { ok: false, field: "matterId", message: "That matter can't be found." };
   }
+  if (error.code === "23514" && error.constraint === "events_private_deadline") return { ok: false, field: "visibility", message: PRIVATE_DEADLINE };
   if (error.code === "23514" && !error.constraint) return { ok: false, message: error.message };
   console.error(`[spector] Couldn't ${what}`, error);
   return { ok: false, message: EVENT_FAILED };

@@ -112,6 +112,9 @@ function id(raw: Record<string, unknown>, field: keyof typeof ID_REFUSALS): stri
 }
 
 /** A deadline's people, rule and trigger, checked the way the table checks them; null for every other kind. */
+/** Why a deadline that names someone besides its organizer can't be private. */
+export const PRIVATE_DEADLINE = "A deadline that names someone else can't be private";
+
 function deadlineFields(r: Record<string, unknown>, kind: EventKind) {
   if (kind !== "deadline") return { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null };
   const responsibleId = id(r, "responsibleId");
@@ -184,6 +187,9 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
     const courtReporter = text(r, "courtReporter");
     const hearing = kind === "hearing";
     const deposition = kind === "deposition";
+    const deadline = deadlineFields(r, kind);
+    // A private event is its organizer's alone; the database also refuses a responsible attorney who isn't them.
+    if (visibility === "private" && deadline.backupId) throw new Refused("visibility", PRIVATE_DEADLINE);
 
     return {
       ok: true,
@@ -204,7 +210,7 @@ export function parseEventInput(raw: unknown): ParsedEventInput {
         courtroom: hearing ? courtroom : null,
         deponent: deposition ? deponent : null,
         courtReporter: deposition ? courtReporter : null,
-        ...deadlineFields(r, kind),
+        ...deadline,
       },
     };
   } catch (err) {
