@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { FirmProfile } from "@spector/core";
+import { firmTimeZones, type FirmProfile } from "@spector/core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -45,14 +45,14 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function render(canEdit = true, initial: FirmProfile = SAVED) {
+function render(canEdit = true, initial: FirmProfile = SAVED, zones: readonly string[] = firmTimeZones()) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   act(() =>
     root!.render(
       <TooltipProvider>
-        <FirmProfileForm initial={initial} canEdit={canEdit} />
+        <FirmProfileForm initial={initial} canEdit={canEdit} roleLabel={canEdit ? "Owner" : "Attorney"} zones={zones} />
       </TooltipProvider>,
     ),
   );
@@ -153,6 +153,15 @@ describe("the firm profile form", () => {
     expect(save().disabled).toBe(false);
   });
 
+  it("offers only the time zones the server gave it", () => {
+    render(true, SAVED, ["UTC", "America/New_York", "America/Chicago"]);
+    const zone = byLabel("Time zone");
+    type(zone, "los");
+    expect(document.querySelectorAll("[role=listbox] [role=option]")).toHaveLength(0);
+    type(zone, "chi");
+    expect(document.querySelectorAll("[role=listbox] [role=option]")).toHaveLength(1);
+  });
+
   it("puts a returned error under its field and moves there", async () => {
     actions.saveFirmProfile.mockResolvedValue({ ok: false, reason: "invalid", message: "Check the fields marked below.", errors: { name: "Add the firm's name" } });
     render();
@@ -183,6 +192,7 @@ describe("the firm profile form", () => {
     expect(text).toContain("New Jersey, New York");
     expect(text).toContain("Business law, Employment, Estate planning, Litigation");
     expect(text).toContain("Team only");
+    expect(text).toContain("Your roleAttorney");
     expect(text).toContain("Only owners and admins can change these.");
   });
 });

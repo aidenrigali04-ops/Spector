@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { firmTimeZones } from "@spector/core";
 import { Suspense } from "react";
 import { FirmProfileForm } from "@/components/settings/firm-profile-form";
 import { Skeleton } from "@/components/ui";
@@ -21,8 +22,8 @@ export default function FirmSettingsPage() {
 }
 
 async function FirmProfile() {
-  const { profile, canEdit } = await firmProfile();
-  return <FirmProfileForm initial={profile} canEdit={canEdit} />;
+  const { profile, canEdit, roleLabel } = await firmProfile();
+  return <FirmProfileForm initial={profile} canEdit={canEdit} roleLabel={roleLabel} zones={canEdit ? firmTimeZones() : []} />;
 }
 
 /** The form's three sections while the profile loads. */

@@ -21,12 +21,12 @@ export async function firmProfileIn(q: Queryable, firmId: string): Promise<FirmP
   return row<FirmProfile>(q, SELECT, [firmId]);
 }
 
-/** The signed-in person's firm profile, and whether they may change it. One read per request. */
-export const firmProfile = cache(async (): Promise<{ profile: FirmProfile; canEdit: boolean }> =>
+/** The signed-in person's firm profile, whether they may change it, and their role. One read per request. */
+export const firmProfile = cache(async (): Promise<{ profile: FirmProfile; canEdit: boolean; roleLabel: string }> =>
   asViewer(async (q, viewer) => {
     const profile = await firmProfileIn(q, viewer.firm.id);
     if (!profile) throw new Error("The firm's profile can't be read.");
-    return { profile, canEdit: administers(viewer.role) };
+    return { profile, canEdit: administers(viewer.role), roleLabel: viewer.roleLabel };
   }),
 );
 

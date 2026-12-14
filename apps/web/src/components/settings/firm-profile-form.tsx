@@ -35,13 +35,27 @@ const ACCESS_CHOICES: readonly NewMatterAccess[] = ["open", "team"];
 const FIELD_ORDER: readonly FirmProfileField[] = ["name", "timezone", "size", "states", "practiceAreas", "feeModels", "newMatterAccess"];
 const STATE_NAME = new Map(US_STATES.map((s) => [s.code, s.name]));
 
-export function FirmProfileForm({ initial, canEdit }: { initial: FirmProfile; canEdit: boolean }) {
-  return canEdit ? <ProfileEditor initial={initial} /> : <ProfileList profile={initial} />;
+/**
+ * Settings → Firm. Owners and admins edit the profile; everyone else reads it, with their own role. `zones` is the
+ * server's list (firmTimeZones), so the form never offers a zone the server would refuse.
+ */
+export function FirmProfileForm({
+  initial,
+  canEdit,
+  roleLabel,
+  zones,
+}: {
+  initial: FirmProfile;
+  canEdit: boolean;
+  roleLabel: string;
+  zones: readonly string[];
+}) {
+  return canEdit ? <ProfileEditor initial={initial} zones={zones} /> : <ProfileList profile={initial} roleLabel={roleLabel} />;
 }
 
 // ───────────────────────────── reading ─────────────────────────────
 
-function ProfileList({ profile }: { profile: FirmProfile }) {
+function ProfileList({ profile, roleLabel }: { profile: FirmProfile; roleLabel: string }) {
   const names = (ids: readonly string[], list: readonly { id: string; label: string }[]) =>
     list.filter((x) => ids.includes(x.id)).map((x) => x.label).join(", ") || "None yet";
   const rows: { label: string; value: ReactNode }[] = [
@@ -60,6 +74,7 @@ function ProfileList({ profile }: { profile: FirmProfile }) {
         </>
       ),
     },
+    { label: "Your role", value: roleLabel },
   ];
   return (
     <div className="flex flex-col gap-3">
@@ -87,7 +102,7 @@ function toggled<T extends string>(ids: readonly T[], id: T, list: readonly T[])
 }
 const same = (a: FirmProfile, b: FirmProfile) => JSON.stringify(a) === JSON.stringify(b);
 
-function ProfileEditor({ initial }: { initial: FirmProfile }) {
+function ProfileEditor({ initial, zones }: { initial: FirmProfile; zones: readonly string[] }) {
   const { notify } = useShell();
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial);
@@ -163,7 +178,13 @@ function ProfileEditor({ initial }: { initial: FirmProfile }) {
               />
             )}
           </Field>
-          <ZoneField value={draft.timezone} error={errors.timezone} inputRef={register("timezone")} onPick={(tz) => change("timezone", tz)} />
+          <ZoneField
+            value={draft.timezone}
+            zones={zones}
+            error={errors.timezone}
+            inputRef={register("timezone")}
+            onPick={(tz) => change("timezone", tz)}
+          />
           <div className="flex flex-col gap-1.5">
             <span id={`${id}-size`} className="text-sm font-medium text-ink">
               Size
@@ -440,30 +461,28 @@ function offsetOf(tz: string): string {
   }
 }
 
-let zoneOptions: Pickable[] | null = null;
-/** Every time zone this browser knows, as a city with its region and offset; computed once. */
-function zones(): Pickable[] {
-  zoneOptions ??= ["UTC", ...Intl.supportedValuesOf("timeZone")].map((tz) => ({
-    value: tz,
-    label: cityOf(tz),
-    hint: tz === "UTC" ? "UTC" : `${tz.replaceAll("_", " ")} · ${offsetOf(tz)}`,
-  }));
-  return zoneOptions;
-}
+/** A time zone as a city with its region and offset. */
+const zoneOption = (tz: string): Pickable => ({
+  value: tz,
+  label: cityOf(tz),
+  hint: tz === "UTC" ? "UTC" : `${tz.replaceAll("_", " ")} · ${offsetOf(tz)}`,
+});
 
 function ZoneField({
   value,
+  zones,
   error,
   inputRef,
   onPick,
 }: {
   value: string;
+  zones: readonly string[];
   error?: string;
   inputRef: (el: HTMLElement | null) => void;
   onPick: (tz: string) => void;
 }) {
   const [text, setText] = useState(cityOf(value));
-  const options = useMemo(() => zones(), []);
+  const options = useMemo(() => zones.map(zoneOption), [zones]);
   return (
     <Field label="Time zone" error={error} hint={error ? undefined : value.replaceAll("_", " ")}>
       {(ids) => (
