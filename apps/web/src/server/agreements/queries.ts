@@ -297,7 +297,7 @@ export interface MyPlace {
   ahead: string[];
   /** Who signs after them, whose links open once they've signed. */
   after: string[];
-  /** Who else's link is open with theirs: signing at the same time. */
+  /** Who else's link is open with theirs, signing at the same time: empty until it's their turn. */
   alongside: string[];
 }
 
@@ -314,16 +314,18 @@ export function myPlaceIn(
   const unsigned = (r: (typeof signers)[number]) => r.status === "pending" || r.status === "sent" || r.status === "viewed";
   // Ahead and after only mean something in order: in any order, everyone signs at once.
   const inOrder = a.signing_order;
+  // The database's rule (private.agreement_can_act), as signing itself applies it.
+  const turn = mine.turn && link !== null;
   return {
     recipient_id: mine.id,
     role: mine.role,
     status: mine.status,
-    // The database's rule (private.agreement_can_act), as signing itself applies it.
-    turn: mine.turn && link !== null,
+    turn,
     link_path: link,
     ahead: inOrder ? signers.filter((r) => r.id !== mine.id && r.signing_order < mine.signing_order && unsigned(r)).map((r) => r.name) : [],
     after: inOrder ? signers.filter((r) => r.id !== mine.id && r.signing_order > mine.signing_order && r.status === "pending").map((r) => r.name) : [],
-    alongside: signers.filter((r) => r.id !== mine.id && r.turn).map((r) => r.name),
+    // Only while it's the reader's turn: before it, whoever is signing now is ahead of them, not alongside.
+    alongside: turn ? signers.filter((r) => r.id !== mine.id && r.turn).map((r) => r.name) : [],
   };
 }
 

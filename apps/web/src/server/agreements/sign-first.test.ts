@@ -229,7 +229,7 @@ describe("whose turn it is, everywhere it's shown", () => {
       ["Jordan Pike", "viewed", true],
       ["Dana Okafor", "pending", false],
     ]);
-    expect(before.me).toMatchObject({ turn: false, link_path: null, ahead: ["Jordan Pike"], after: [] });
+    expect(before.me).toMatchObject({ turn: false, link_path: null, ahead: ["Jordan Pike"], after: [], alongside: [] });
     expect(await runAgreementAction("get_my_signing_link", { agreement_id: id })).toMatchObject({
       ok: false,
       message: "It isn't your turn yet: Jordan Pike signs first.",
