@@ -40,7 +40,7 @@
 | **1. The week grid** | Open Calendar on the week grid: your events, colleagues' and matters' calendars from the list (Busy where private or walled), tasks due that week, today ringed, the current time line, the mini month, Today and previous and next by mouse or key, and the event card |
 | 2. Create and edit | Click or drag to create, quick create, the full editor, move and resize with 15-minute snapping, delete with Undo and a 30-day trash, keys c, e, Delete and Esc, and a failed save that springs back with Retry |
 | 3. Deadlines | The Deadlines calendar, on by default with a notice when hidden; responsible and backup attorney; rule and trigger date; reminders at 7, 3 and 1 days and the morning itself, to both; Mark done; deleting with a reason; deadlines that count from one trigger moving together after review |
-| 4. People | Guests and RSVP, Meet with, private events and walled matters as Busy on the overlay, working hours and out of office, Find a time, and recurrence (this event, this and following, all) |
+| 4. People (4a), Recurrence (4b) | Guests and RSVP, Meet with, private events and walled matters as Busy on the overlay, working hours and out of office, Find a time, and recurrence (this event, this and following, all) |
 | 5. More views and the records | Day, 4 days, Month, Year and Schedule; search; preferences (week start, 12 or 24 hour clock, your own and a second time zone); print; ICS import and export; the Upcoming card and Events tab on client and matter records; the phone layout |
 | 6. Acceptance | Live updates, the shortcut sheet's Calendar section, a side-by-side review against Google Calendar, axe, and the done-when list as Playwright tests |
 
@@ -542,15 +542,161 @@ Slice 3 is done when the done gate passes and the demo shows each of these, by m
 
 The pull request is then open.
 
-## Slices 4 to 6 (outlined; each gets its tasks when it starts)
+## Slice 4a: People
 
-**4. People:**
-- **Guests:** `event_guests` holds firm members and, later, people records. Members answer Yes, No or Maybe with a note, and the card shows who answered.
-- **Declined events** are shown faded and struck through.
-- **Meet with** lays a colleague's calendar over yours.
-- **Working hours and out of office** are per member. Inviting someone outside their hours warns first. Out of office can decline new invitations.
-- **Find a time** shows guests side by side, with suggested slots.
-- **Recurrence:** RRULE text, expanded in `@spector/core`, with exceptions. A change asks: this event, this and following, or all.
+Events get guests from the firm. A guest answers Yes, No or Maybe, with a note, and the card shows who answered what. An event you're invited to is on your calendar; once you decline it, it's shown faded and struck through. Each member keeps working hours, which shade the grid. Inviting someone outside their hours or while they're out of office shows a warning first, and out of office can decline new invitations. Meet with puts colleagues' calendars over yours and makes them the next event's guests. Find a time lays the guests' days side by side and suggests slots.
+
+### Calls made where the blueprint is silent (Slice 4a)
+
+- *Slice 4 ships as two pull requests:* 4a People, and 4b Recurrence. Recurrence needs its own expansion engine and its own edit question ("this event, this and following, or all"), and the guest list and answers are what recurrence later copies. Cost if wrong: one more review.
+- *Guests are firm members for now.* People records (clients, opposing counsel) become guests when Spector can send them email; until then an outside guest couldn't learn they were invited.
+- *A guest reads the event, even a private one,* as long as they can open its client and matter. Someone who can't open them can't be invited: "Priya Natarajan can't open this matter, so they can't be invited." A wall stays a wall.
+- *Only the organizer changes the guest list or the event* (Google's default, where guests can't modify it). A guest changes only their own answer and note. Deadlines and out of office take no guests.
+- *An event you're invited to is on Yours.* Yes, Maybe and No answers all show; No is faded and struck through, as in Google Calendar. An unanswered invitation is shown with a dashed outline until you answer.
+- *Busy time counts the events you organize and the ones you haven't declined.* Declining frees the time.
+- *Working hours are on by default: 9 AM to 5 PM, Monday to Friday, on the member's own clock* (the firm's until they change it). Law firms keep business hours; a member can change the days and times, or turn them off.
+- *Outside someone's hours or out of office, the editor warns and still saves:* "Sam Reyes is outside working hours (9 AM–5 PM)." Out of office with "Decline new invitations" on (the default) answers No for them, with its message as the note.
+- *Meet with* picks colleagues by name. It shows their calendars over yours, and the next event made by click, drag or quick create has them as guests, until it's cleared.
+- *Find a time* shows one day, a column per person, their busy times only (never titles), shaded outside their hours. It suggests up to three slots of the event's length, at 15-minute steps, when everyone is free and within their hours.
+- *Invitations and answers reach Notifications* ("Dana Okafor invited you: Lunch with Bellhaven's GC"; "Sam Reyes declined: Lunch with Bellhaven's GC"), under the existing Assignments switch. Cancellations wait for email.
+
+### Task 1: Guests, answers and hours in the database
+
+**Files:**
+- Create: `supabase/migrations/20261224001400_calendar_people.sql`.
+- Create: `packages/db/test/calendar-people.test.ts`.
+
+**Schema:**
+- `event_guests (event_id, workspace_id, user_id, response, note, responded_at, added_at)`:
+  - PK `(event_id, user_id)`. `response` is `needs_action`, `yes`, `no` or `maybe`; `note` holds up to 300 characters.
+  - Guests are firm members, never the organizer, and never on a deadline or an out-of-office event.
+  - A guest must be able to open the event's client and matter, or the insert is refused (23503, `event_guests_matter`).
+  - RLS: the event's readers read its guests. The organizer adds and removes guests. A guest updates only their own `response` and `note`, and `responded_at` is stamped by the database.
+- `private.can_read_event` admits guests: its body checks `can_see_linked` and then `visibility = 'default'`, or the organizer is the reader, or the reader is a guest. It takes the event id as a sixth argument. `events_select`, `busy_blocks` and the deadline policies move to the new signature, and the old one is dropped.
+- `events` gains `decline_invites boolean` and `decline_note text` (300), set only on out of office. The default is on, with "Out of office. I'll reply when I'm back."
+  - A guest added while out of office with decline on is answered No, with that note.
+- `calendar_settings (workspace_id, user_id, time_zone, work_days smallint[], work_start time, work_end time)`, own rows only. Without a row, the hours are 9 to 5, Monday to Friday, on the firm's clock. `work_days` empty means hours are off.
+- `public.member_busy(ws, members uuid[], range_from, range_to)`: each member's busy times, never titles. A member is busy for an event they organize, or one they're a guest of and haven't declined. Deadlines don't count. Firm members only.
+- `public.member_hours(ws, members uuid[])`: each member's zone, days and hours, defaults filled in.
+- `notifications` kinds `invite` and `rsvp`, each with `event_id`; the record is the event's matter, else its client, else none.
+  - Adding a guest notifies them.
+  - A guest's changed answer notifies the organizer, with the answer in `detail`.
+  - Both kinds sit under the Assignments preference.
+
+**Tests:**
+- the organizer adds a colleague; the colleague reads the private event; another colleague still sees only Busy;
+- a guest who can't open the walled matter is refused; so are the organizer, an outsider, and a guest on a deadline;
+- a guest answers Maybe with a note, and the database stamps when; they can't change another guest's answer, the event, or the guest list;
+- a guest added during their out of office is answered No with its note, and with decline off they stay unanswered;
+- `member_busy` counts organized, accepted and unanswered events, and not declined ones or deadlines; another firm gets nothing;
+- hours default to 9–5, Monday to Friday, in the firm's zone; a member saves their own and can't save another's;
+- inviting notifies the guest once, answering notifies the organizer, and a notice for a private event reaches only its guests.
+
+### Task 2: People, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/people.ts` and its test.
+- Modify: `packages/core/src/calendar/event-input.ts` and its test.
+
+**Interfaces:**
+- `EventInput` gains `guestIds: string[]` (at most 50, no repeats, cleared for deadlines and out of office), `declineInvites: boolean` and `declineNote: string | null` (out of office only).
+- `type WorkingHours = { timeZone: string; days: number[]; start: string; end: string }` (days 0 = Sunday; "09:00").
+- `hoursLabel(h: WorkingHours): string`: "9 AM–5 PM, Mon–Fri"; "Off" when there are no days.
+- `outsideHours(h: WorkingHours, startsAt: string, endsAt: string): boolean`.
+- `suggestSlots(input: { day: string; timeZone: string; length: number; people: { busy: { from: string; to: string }[]; hours: WorkingHours }[]; after?: string }): { startsAt: string; endsAt: string }[]`: up to three, at 15-minute steps.
+- `responseLabel(r): "Going" | "Not going" | "Maybe" | "Awaiting"` and `guestSummary(guests): string` ("2 yes, 1 maybe, 1 awaiting").
+
+**Tests:**
+- hours in New York against an event set in London;
+- a slot that ends exactly when someone's meeting starts counts as free;
+- nobody's hours overlap, so there are no slots;
+- an event across midnight is outside hours;
+- a list of repeated guests is refused ("Each guest once"), and so is one with 51 guests.
+
+### Task 3: Saving guests and answers, reading them
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/calendar/actions.ts` and `calendar.test.ts`.
+- Modify: `apps/web/src/server/calendar/week.ts` and `event.ts`.
+- Modify: the synthetic month's seed, so a few events have guests and answers.
+
+**Interfaces:**
+- `createEvent` and `updateEvent` save the guest list: new guests are added, removed ones taken off, and answers kept.
+- `respond(id: string, response: "yes" | "no" | "maybe", note?: string): Promise<EventResult>`.
+- `saveWorkingHours(raw): Promise<EventResult>`.
+- `findTime(day: string, members: string[]): Promise<{ ok: true; people: { id; name; hours: WorkingHours; busy: { from; to }[] }[] } | { ok: false; message }>`.
+- `WeekEvent` and `EditableEvent` gain:
+  - `guests: { id, name, response, note }[]`;
+  - `myResponse: Response | null`, set when the viewer is a guest.
+- The week's Yours includes events the viewer is a guest of.
+- `CalendarWeek` gains `hours: WorkingHours`, the viewer's.
+
+**Tests:**
+- Dana invites Sam, and the event is on Sam's Yours, unanswered;
+- Sam answers No with a note, and Dana's card data shows it;
+- Dana takes Sam off, and the event leaves Sam's week;
+- Priya can't be invited to a walled matter's event, and the refusal says so by the Guests field;
+- `findTime` returns Sam's busy times without titles;
+- hours save and come back.
+
+### Task 4: Guests on the card, the grid and the editor
+
+**Files:**
+- Modify: `event-card.tsx`, `week-grid.tsx`, `event-editor.tsx`, `event-form.ts` and `quick-create.tsx`, with their tests.
+- Create: `apps/web/src/components/calendar/guests-field.tsx` and its test.
+
+**Behavior:**
+- **The card** lists guests under the organizer: each with an answer mark (check, cross, question mark, clock), a note if any, and the summary "3 guests: 2 yes, 1 awaiting".
+  - For a guest it asks "Going?" with Yes, No and Maybe, and "Add a note" under them.
+  - The answer saves at once, with the toast "Answered Yes" and Undo.
+- **The grid**:
+  - a declined event is faded and struck through;
+  - an unanswered invitation has a dashed outline until answered;
+  - the screen reader text adds ", declined" or ", not answered".
+- **The editor's Guests field** picks firm members by name, as chips with their answers. Each chip has a remove button, and a warning line shows under the field when the event is outside a guest's hours ("Sam Reyes is outside working hours (9 AM–5 PM)") or during their out of office ("Sam Reyes is out of office").
+- **Out of office** in the editor shows "Decline new invitations" (on) and its message.
+- **Quick create** has an "Add guests" row.
+
+### Task 5: Working hours, Meet with and Find a time
+
+**Files:**
+- Create: `apps/web/src/components/calendar/working-hours.tsx`, `meet-with.tsx` and `find-a-time.tsx`, with tests.
+- Modify: `calendar-page.tsx`, `calendar-list.tsx`, `week-grid.tsx` and `event-editor.tsx`, with their tests.
+
+**Behavior:**
+- **The grid** shades the hours outside the viewer's working hours, on their days.
+- **Working hours** opens from the calendar list's menu as a dialog: days as toggles, a start and end time, and the zone. Save shows the toast "Working hours saved".
+- **Meet with** is a search above Firm. Choosing a colleague shows their calendar and adds them to "Meeting with", shown as chips with ×. Quick create and the editor opened from the grid start with them as guests. Clearing the chips stops it.
+- **Find a time** is a tab in the editor beside the details, enabled once there's a guest. It shows the event's day as columns (you, then each guest), with busy blocks, shading outside each person's hours, and the event's slot outlined. Previous and next day buttons move through days.
+  - Up to three suggestions sit above the columns ("Tue, Dec 15, 2–3 PM"). Choosing one, or clicking a free time in the columns, moves the event there and returns to the details.
+
+### Task 6: Invitations and answers in Notifications
+
+**Files:**
+- Modify: `apps/web/src/server/notifications.ts`, `components/shell/notifications.tsx` and their tests.
+
+**Behavior:**
+- An invitation reads "Dana Okafor invited you: Lunch with Bellhaven's GC". An answer reads "Sam Reyes declined: Lunch with Bellhaven's GC", or accepted or said maybe, with the note under it.
+- Each opens the event's week with its card open.
+
+Slice 4a is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- Dana invites Sam to a private meeting; Sam reads it, answers Maybe with a note, and Dana sees the answer;
+- a declined event faded on Sam's week;
+- working hours shading, saved from the dialog;
+- the outside-hours warning;
+- out of office declining an invitation;
+- Meet with Sam, then quick create with Sam as a guest;
+- Find a time choosing a suggestion;
+- both notifications.
+
+The pull request is then open.
+
+---
+
+## Slices 4b to 6 (outlined; each gets its tasks when it starts)
+
+**4b. Recurrence** (the rest of slice 4; 4a above built People):
+- **Recurrence:** RRULE text, expanded in `@spector/core`, with exceptions. A change asks: this event, this and following, or all. A series copies its guest list, and each occurrence keeps its own answers.
 
 **5. More views and the records:**
 - **Views:** Day (d), 4 days (x), Month (m), Year (y) and Schedule (a), from the view menu and keys.
