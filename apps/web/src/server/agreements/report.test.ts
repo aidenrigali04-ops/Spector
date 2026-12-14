@@ -135,4 +135,40 @@ describe("Agreements' reports", () => {
     member = dana;
     expect(await runAgreementAction("agreement_report", { period: "week" })).toMatchObject({ ok: false, error: "invalid" });
   });
+  // Last: it adds agreements the tests above don't count.
+  it("puts agreements without a template on one line, last, and keeps each currency's value apart", async () => {
+    const before = await report("all");
+    // Two signed without a template (started blank, or from a template since deleted): one in euros, one in dollars.
+    await db.asServer(async (q) => {
+      for (const [id, currency, cents] of [
+        ["5eed0000-0000-4000-8000-0000000e0001", "EUR", 120000],
+        ["5eed0000-0000-4000-8000-0000000e0002", "USD", 30000],
+      ] as const) {
+        await q.query(
+          `insert into public.agreements (id, workspace_id, client_id, title, status, content, body_text, variables, value_cents,
+             currency, owner_id, created_by, updated_by, created_at, sent_at, sent_by, completed_at)
+           values ($1, $2, $3, 'Side letter', 'completed', '{"type":"doc","content":[]}'::jsonb, '', '{}'::jsonb, $4, $5,
+             $6, $6, $6, now() - interval '3 days', now() - interval '2 days', $6, now() - interval '1 day')`,
+          [id, SEED.firmId, SEED.clients.bellhaven, cents, currency, SEED.people.dana],
+        );
+      }
+    });
+    const all = await report("all");
+    expect(all.firm.sent).toBe(before.firm.sent + 2);
+    expect(all.firm.completed).toBe(before.firm.completed + 2);
+    const usd = (r: AgreementReport) => r.firm.value.find((v) => v.currency === "USD")?.cents ?? 0;
+    expect(all.firm.value).toEqual([
+      { currency: "EUR", cents: 120000 },
+      { currency: "USD", cents: usd(before) + 30000 },
+    ]);
+    const none = all.byTemplate.at(-1)!;
+    expect(none).toMatchObject({ id: null, name: "No template", sent: 2, completed: 2, medianSeconds: 86400 });
+    expect(none.value).toEqual([
+      { currency: "EUR", cents: 120000 },
+      { currency: "USD", cents: 30000 },
+    ]);
+    expect(all.byTemplate.filter((t) => t.id === null)).toHaveLength(1);
+    const danas = all.byOwner.find((o) => o.name === "Dana Okafor")!;
+    expect(danas.value.map((v) => v.currency)).toEqual(["EUR", "USD"]);
+  });
 });
