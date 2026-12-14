@@ -10,6 +10,7 @@ export * from "./menus";
 export * from "./numbering";
 export * from "./outline";
 export * from "./page";
+export * from "./paginate";
 export * from "./recents";
 export * from "./shortcuts";
 export * from "./styles";

@@ -102,6 +102,14 @@ export function pageCount(textHeightPx: number, box: PageBox): number {
   return Math.max(1, Math.ceil((textHeightPx - 0.5) / box.textHeightPx));
 }
 
+/** The desk between two pages on the paged view, in pixels at 100%, as Google Docs' print layout leaves. */
+export const PAGE_GAP_PX = 12;
+
+/** From one page's text to the next page's: its foot margin, the desk between the sheets, the head margin. */
+export function pageTextGap(box: PageBox): number {
+  return box.margins.bottom + PAGE_GAP_PX + box.margins.top;
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
