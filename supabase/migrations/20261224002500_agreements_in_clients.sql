@@ -3,7 +3,7 @@
 -- Once everyone has signed, an agreement is part of the client's history, as an e-signature tool's documents
 -- are on a CRM record: it shows on the timeline of its client, of its matter and of the people at the client
 -- who signed it ("Agreement signed"), dated when it completed. The timeline is main's latest
--- (20261223002400_merge_records.sql, with its merges), unchanged but for the one branch that adds it.
+-- (20261224001100_merge_records.sql, with its merges), unchanged but for the one branch that adds it.
 
 create or replace function public.timeline(
   target_object text,
