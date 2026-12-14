@@ -93,6 +93,35 @@ describe("one template to several clients", () => {
     expect(await drafts()).toBe(before);
   });
 
+  it("keeps nothing when one fails partway: the drafts already made go back with it", async () => {
+    // A stand-in for a failure the pre-check can't see: the database refuses Ridgeway's draft, made second.
+    await db.asServer(async (q) => {
+      await q.query(`create function public.test_refuse_ridgeway() returns trigger language plpgsql as $$
+        begin
+          if new.client_id = '${ridgeway}' then raise exception 'refused for the test'; end if;
+          return new;
+        end $$`);
+      await q.query(
+        "create trigger test_refuse_ridgeway before insert on public.agreements for each row execute function public.test_refuse_ridgeway()",
+      );
+    });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const before = await drafts();
+      member = dana;
+      const r = await runAgreementAction("create_agreements_for_clients", { template_id: ENGAGEMENT, client_ids: [bellhaven, ridgeway] });
+      expect(r).toMatchObject({ ok: false, error: "failed" });
+      // Bellhaven's draft was made first, and went back with Ridgeway's.
+      expect(await drafts()).toBe(before);
+    } finally {
+      quiet.mockRestore();
+      await db.asServer(async (q) => {
+        await q.query("drop trigger test_refuse_ridgeway on public.agreements");
+        await q.query("drop function public.test_refuse_ridgeway()");
+      });
+    }
+  });
+
   it("takes at most 25 at once", async () => {
     member = dana;
     const many = Array.from({ length: 26 }, (_, i) => `5eed0000-0000-4000-8000-${String(i).padStart(12, "0")}`);
