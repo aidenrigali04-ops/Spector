@@ -83,3 +83,21 @@ export async function eventForEdit(id: string): Promise<EditableEvent | null> {
   if (typeof id !== "string" || !UUID.test(id)) return null;
   return asViewer((q, viewer) => readEvent(q, viewer.firm.id, viewer.id, id));
 }
+
+/**
+ * A matter a new event starts linked to (quick create's matter, carried to the editor), with its client, if the
+ * person may read it; otherwise null, and the editor starts with no matter.
+ */
+export async function matterLink(id: unknown): Promise<{ matter: Named; client: Named } | null> {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  return asViewer(async (q, viewer) => {
+    const r = await row<{ id: string; name: string; clientId: string; clientName: string }>(
+      q,
+      `select m.id, m.name, c.id as "clientId", c.name as "clientName"
+       from public.matters m join public.clients c on c.id = m.client_id
+       where m.id = $1 and m.workspace_id = $2 and m.deleted_at is null`,
+      [id, viewer.firm.id],
+    );
+    return r ? { matter: { id: r.id, name: r.name }, client: { id: r.clientId, name: r.clientName } } : null;
+  });
+}

@@ -11,7 +11,7 @@ import { TooltipProvider } from "@/components/ui";
  */
 
 const createEvent = vi.hoisted(() =>
-  vi.fn(async (_input: unknown) => ({ ok: true, id: "new-1" }) as { ok: true; id: string } | { ok: false; message: string; field?: string }),
+  vi.fn<(input: unknown) => Promise<{ ok: true; id: string } | { ok: false; message: string; field?: string }>>(async () => ({ ok: true, id: "new-1" })),
 );
 vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({ createEvent }));
 

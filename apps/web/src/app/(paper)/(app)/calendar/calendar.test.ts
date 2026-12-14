@@ -31,7 +31,7 @@ vi.mock("@/server/viewer", () => ({
 
 const { calendarWeek } = await import("@/server/calendar/week");
 const actions = await import("./actions");
-const { eventForEdit } = await import("@/server/calendar/event");
+const { eventForEdit, matterLink } = await import("@/server/calendar/event");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
 let dir: string;
@@ -271,5 +271,14 @@ describe("saving events", () => {
     const id = await created("Private one", { visibility: "private" });
     expect(await as(sam, () => eventForEdit(id))).toBeNull();
     expect(await as(sam, () => actions.deleteEvent(id))).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
+  it("starts a new event on a matter the person can read, with its client, and on none behind a wall", async () => {
+    expect(await matterLink(SEED.matters.contractDispute)).toEqual({
+      matter: { id: SEED.matters.contractDispute, name: "Bellhaven contract dispute" },
+      client: { id: SEED.clients.bellhaven, name: expect.any(String) },
+    });
+    expect(await as(priya, () => matterLink(SEED.matters.ridgewayAcquisition))).toBeNull();
+    expect(await matterLink("not-a-matter")).toBeNull();
   });
 });
