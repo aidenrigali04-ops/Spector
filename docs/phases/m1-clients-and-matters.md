@@ -1275,3 +1275,31 @@ HubSpot's notification center, as a firm's lawyers need it: you hear when someon
 
 - A settings page with the three switches and what each covers, saved as they're flipped.
 - **Tests:** a switch saves, and a member sees only their own.
+
+## Slice 7, third pull request: the phone layout and sorting by a custom property (Tasks 46 and 47)
+
+A lawyer between hearings opens Clients on a phone: a list they can search, with their tabs, and a record that leads with what's going on. Back at a desk, a firm's own properties sort like any other column.
+
+### Calls made for this pull request
+
+- **A phone is the window, not the pane.** The list turns into a phone list when the window is narrower than 640 pixels. The preview taking half a laptop's window keeps the table and its checkboxes.
+- **The phone list is HubSpot's mobile list:** each row is the name and, under it, two facts that say who it is (a client's status and attorney; a person's title and client; a matter's number and client). A row is 56 pixels tall, enough for a thumb, and opens the record when tapped. There are no checkboxes or Preview: bulk work and the side panel wait for a wider screen. The header keeps Name, so the list still sorts.
+- **Tabs and quick filters scroll sideways** in one row each, with the search above them. An edge fades while there's more past it, and the open tab is scrolled into view.
+- **The record stacks with what's going on first.** Under 760 pixels a record reads: who they are with the quick actions, then the tabs (Overview first), then About, then the connected cards. The Spector brief that will lead Overview is Slice 6's, which needs the live model. The page's order is that same order at every width, so a screen reader hears the main content before the details. From 760 pixels the left column keeps who they are pinned at its top while About scrolls under it, so Note, Email and Call stay in reach.
+- **A custom column sorts like the others.** Its header sorts, a second key comes with Shift, and a saved view or a link keeps it (`sort=properties.<key>`, kept by its shape as a custom filter is). The live property decides how it sorts. Text sorts folded, as names do. Numbers, money and dates sort by value and start newest or largest first, like Last activity. A choice sorts in its options' order, as Status does, and a person by their name. Empty values sort last either way. A sort on a property archived since sorts nothing until it's restored.
+- **Review leftovers (#55):**
+  - When every Advanced filters group is hidden, the empty Group 1 is still drawn, and Clear all is offered while the address holds conditions, so nothing is stuck.
+  - The `?` and `/` keys check `isContentEditable`, which covers every editable element.
+
+### Task 46: The phone layout
+
+- `IndexTable` takes `name.sub(row)`, the row's two facts. Under 640 pixels (`max-sm`), only the name column shows, with the facts under the name. `useOverflowEdges(ref)` marks a sideways scroller's edges for the fade. The view tabs and the quick filters use it.
+- `RecordFrame` takes `identity` and `details` in place of `side`. Its order is identity, main, details with the connected cards, and the connected cards' wide copy. From 760 pixels a grid places identity and details in the left column, with only the details scrolling.
+- **Tests (jsdom):** the facts render under each name; a scroller's edges are marked only when there's more past them; a record's identity comes before its tabs and its tabs before About, for clients, people and matters.
+
+### Task 47: Sorting by a custom property
+
+- core: `parseSort` keeps a `properties.<key>` token by its shape; `CustomSortKey`.
+- server: `customOrderSql(q, viewer, object, sort)` gives each live custom key in the sort its order expression, by type. Clients, people and matters order by it.
+- custom-index: a live custom column's header sorts (`first: desc` for number, money and date).
+- **Tests:** core, a custom sort token kept by its shape, a bad one dropped, two keys at most. Server on PGlite, sorted by each type with empty values last, plus a choice in option order, a person by name, and an archived property's sort dropped. jsdom, a custom header sorts and Shift-click adds it second.
