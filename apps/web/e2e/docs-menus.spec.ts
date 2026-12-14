@@ -382,6 +382,7 @@ test.describe("the menus, as Dana Okafor", () => {
     await expect(chipMenu).toBeVisible();
     await expect(block(page, "Signed by")).toHaveText("Signed by @");
     // The text has the keyboard: typing narrows the menu, as after a typed @.
+    await expect(body(page)).toBeFocused();
     await page.keyboard.type("Dana");
     await expect(chipMenu.getByRole("option", { name: /^Dana Okafor/ })).toBeVisible();
     await page.keyboard.press("Escape");
