@@ -154,8 +154,8 @@ export const AGREEMENT_ACTIONS = {
     approval: "lawyer",
     input: z.object({
       agreement_id: id,
-      subject: z.string().trim().max(300).optional(),
-      message: z.string().trim().max(5000).optional(),
+      subject: z.string().trim().max(200).optional(),
+      message: z.string().trim().max(4000).optional(),
       expires_in_days: z.number().int().min(1).max(365).default(DEFAULT_EXPIRES_IN_DAYS),
       remind_every_days: z.number().int().min(1).max(30).nullable().default(DEFAULT_REMIND_EVERY_DAYS),
     }),

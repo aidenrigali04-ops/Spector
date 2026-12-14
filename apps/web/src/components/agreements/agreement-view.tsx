@@ -568,7 +568,10 @@ function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDet
               onValueChange={(v) => setRoleKey(v === NO_ROLE ? "" : v)}
               options={[
                 { value: NO_ROLE, label: "No fields" },
-                ...[...new Set([...roles, ...a.fields.map((f) => f.role)])].map((k) => ({ value: k, label: k.replace(/_/g, " ") })),
+                // A party already signed for takes no second signer.
+                ...[...new Set([...roles, ...a.fields.map((f) => f.role)])]
+                  .filter((k) => role !== "signer" || !a.recipients.some((r) => r.role === "signer" && r.role_key === k))
+                  .map((k) => ({ value: k, label: k.replace(/_/g, " ") })),
               ]}
             />
           )}

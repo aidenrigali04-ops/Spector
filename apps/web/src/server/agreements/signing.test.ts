@@ -142,6 +142,16 @@ describe("sending", () => {
   });
 });
 
+describe("who signs", () => {
+  it("takes one signer per party", async () => {
+    const id = await readyDraft();
+    const r = await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com", role: "signer", role_key: "client" });
+    expect(r).toMatchObject({ ok: false, error: "duplicate", message: "Someone already signs as that party. Each party has one signer." });
+    // As a CC, or an approver with no fields, they can still be on it.
+    expect(await agreementAction("add_agreement_recipient", { agreement_id: id, name: "Ivy Hale", email: "ivy@example.com", role: "cc", role_key: "client" })).toMatchObject({ ok: true });
+  });
+});
+
 describe("the order they sign in", () => {
   it("opens everyone's link at once with no order, and the first one's alone with one", async () => {
     const free = await readyDraft({ ordered: false });

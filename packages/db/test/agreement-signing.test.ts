@@ -294,6 +294,39 @@ describe("signing", () => {
     expect((await server.open("a".repeat(64)))!.me.turn).toBe(false);
   });
 
+  it("each party has one signer, and a group in the order opens only when the one before is done", async () => {
+    const e = await refused(
+      ready(SAM, {
+        recipients: [
+          ["Ada Moss", "ada@acme.example", "client", "signer"],
+          ["Bo Moss", "bo@acme.example", "client", "signer"],
+        ],
+      }),
+    );
+    expect(e.code).toBe("23505");
+    expect((e as { constraint?: string }).constraint).toBe("agreement_recipients_signer_role_idx");
+
+    // An approver tied with Ada at 1: Rachel (2) waits for both, not just the first to finish.
+    const ag = await ready(SAM, {
+      recipients: [
+        ["Ada Moss", "ada@acme.example", "client", "signer"],
+        ["Lee Park", "lee@acme.example", null, "approver"],
+        ["Rachel Lee", "rachel.lee@haleortiz.example", "firm", "signer"],
+      ],
+    });
+    await db.query("update public.agreement_recipients set signing_order = 1 where agreement_id = $1 and role = 'approver'", [ag]);
+    await send(SAM, ag);
+    await server.sign(await tokenFor(ag, "lee@acme.example"), {});
+    const early = await db.query("select 1 from public.agreement_outbox where agreement_id = $1 and to_email = $2", [ag, "rachel.lee@haleortiz.example"]);
+    expect(early.rows).toHaveLength(0);
+    // Approving twice (a double click) is refused, not logged twice.
+    expect((await refused(server.sign(await tokenFor(ag, "lee@acme.example"), {}))).hint).toBe("signing_done");
+    await server.sign(await tokenFor(ag, "ada@acme.example"), { "signature-client-1": signature("Ada Moss") });
+    expect(await tokenFor(ag, "rachel.lee@haleortiz.example")).toMatch(/^[0-9a-f]{64}$/);
+    const approvals = await db.query("select 1 from public.agreement_events where agreement_id = $1 and kind = 'approved'", [ag]);
+    expect(approvals.rows).toHaveLength(1);
+  });
+
   it("a decline needs a reason and closes the agreement for everyone", async () => {
     const ag = await ready(SAM, { order: false });
     await send(SAM, ag);

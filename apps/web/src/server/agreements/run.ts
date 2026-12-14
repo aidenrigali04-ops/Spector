@@ -90,7 +90,13 @@ export function refusalOf(err: unknown): ActionRefusal {
   if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
   if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
-  if (code === "23505") return { error: "duplicate", message: "That recipient is already on this agreement." };
+  if (code === "23505") {
+    const constraint = (err as { constraint?: unknown } | null)?.constraint;
+    if (constraint === "agreement_recipients_signer_role_idx") {
+      return { error: "duplicate", message: "Someone already signs as that party. Each party has one signer." };
+    }
+    return { error: "duplicate", message: "That recipient is already on this agreement." };
+  }
   if (code === "23514" || code === "22001" || code === "22P02") return { error: "invalid", message: (err as Error).message };
   if (code === "42501") {
     const message = (err as Error).message;

@@ -111,7 +111,7 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
         </section>
 
         <Field label="Subject">
-          {({ id }) => <Input id={id} value={subject} maxLength={300} onChange={(e) => setSubject(e.target.value)} />}
+          {({ id }) => <Input id={id} value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />}
         </Field>
         <Field label="Message" hint="Optional. It opens their signing page.">
           {({ id, describedBy }) => (
@@ -119,7 +119,7 @@ export function SendDialog({ agreement: a, onClose, onSent }: { agreement: Agree
               id={id}
               aria-describedby={describedBy}
               value={message}
-              maxLength={5000}
+              maxLength={4000}
               rows={3}
               placeholder="A note for the signers"
               onChange={(e) => setMessage(e.target.value)}

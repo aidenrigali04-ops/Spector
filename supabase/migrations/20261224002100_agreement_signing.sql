@@ -48,6 +48,10 @@ create policy agreement_outbox_through_agreement on public.agreement_outbox for 
   using (exists (select 1 from public.agreements a
                  where a.id = agreement_outbox.agreement_id and a.workspace_id = agreement_outbox.workspace_id));
 
+-- One signer per party: a party's fields are filled once, by the one recipient who signs as it.
+create unique index agreement_recipients_signer_role_idx on public.agreement_recipients (agreement_id, role_key)
+  where role = 'signer' and role_key is not null;
+
 -- ───────────────────────────── what signers filled in ─────────────────────────────
 create table public.agreement_field_values (
   agreement_id uuid not null,
@@ -140,6 +144,11 @@ begin
     raise exception 'only the database opens signing links' using errcode = 'insufficient_privilege';
   end if;
   if ag.signing_order then
+    -- The next group opens only once nobody whose link is open is still to sign.
+    if exists (select 1 from public.agreement_recipients x
+               where x.agreement_id = ag.id and x.role in ('signer', 'approver') and x.status in ('sent', 'viewed')) then
+      return 0;
+    end if;
     select min(x.signing_order) into next_order from public.agreement_recipients x
     where x.agreement_id = ag.id and x.role in ('signer', 'approver') and x.status = 'pending';
     if next_order is null then
@@ -239,8 +248,8 @@ begin
     content_hash = encode(sha256(convert_to(jsonb_build_object('content', ag.content, 'variables', ag.variables)::text, 'UTF8')), 'hex'),
     expires_at = now() + make_interval(days => p_expires_in_days),
     remind_every_days = p_remind_every_days,
-    email_subject = nullif(btrim(left(coalesce(p_subject, ''), 300)), ''),
-    email_message = nullif(btrim(left(coalesce(p_message, ''), 5000)), ''),
+    email_subject = nullif(btrim(left(coalesce(p_subject, ''), 200)), ''),
+    email_message = nullif(btrim(left(coalesce(p_message, ''), 4000)), ''),
     updated_at = now(), updated_by = me
   where id = ag.id
   returning * into ag;
@@ -299,6 +308,8 @@ begin
     rec := null;
     return;
   end if;
+  -- Read again under the lock: a second request for the same link (a double click) sees what the first did.
+  select * into rec from public.agreement_recipients r where r.id = rec.id for update;
   if ag.status in ('sent', 'viewed') and ag.expires_at is not null and ag.expires_at < now() then
     update public.agreements set status = 'expired' where id = ag.id returning * into ag;
     perform private.agreement_log(ag, 'expired');
