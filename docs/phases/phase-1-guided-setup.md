@@ -164,3 +164,14 @@ Found and fixed during acceptance, each with a test written first:
 - The shell's New chat (⌘⇧O) and "/" shortcut looked for `#composer-input`, an id the composer no longer has, so they focused nothing, and Esc in the composer closed the preview. `focusComposer()` finds the input through ChatColumn's dock.
 
 Not a bug: during the run, Dana was signed out after the Team step. Browsers share cookies for 127.0.0.1 across ports, and a sign-in on another local Spector server (:3500) replaced the session cookie. With a minted cookie, the Team step renders and sets no cookie, and notifications stay signed in.
+
+## Code review
+
+A fresh reviewer read the whole branch. It found nothing Critical. Authorization held: the column grant sits under the owner-and-admin update policy, `firm_setup` checks membership first, and the actions check the role. Fixed, each with a test written first:
+
+- **Important.** A deleted client counted as "data done", and the Data step counted deleted clients and people. An undone import would leave the step ticked for the 90 days before deletion is final. `firm_setup` and both counts now skip deleted rows.
+- The backfill had no test of its own: the seeded firm sets `setup_started_at` itself. A test now builds the database before `20261224000800`, adds a firm, applies the migration, and checks that the firm counts as set up and a firm made afterwards doesn't. It fails when the backfill line is removed.
+- Settings → Firm read the setup without a guard, so between a deploy and its hosted migration the page would fail for everyone. `firmSetupOrNull()` gives null instead, and the link doesn't show.
+- The preview's Escape check had been widened to the whole composer dock. It is back to the composer's input (`COMPOSER_INPUT`).
+
+Deferred (minor): Home records that setup was opened only once a step page mounts. If an owner who never opened setup meets a step page that keeps failing, Home keeps sending them back to it until it loads. Recording the opening in `setup/layout.tsx`, with a `setup/error.tsx` under it, would close that.

@@ -17,7 +17,7 @@ update public.workspaces set setup_started_at = now() where kind = 'org';
 grant update (setup_started_at, setup_hidden_at) on public.workspaces to authenticated;
 
 -- What the firm's setup has done, for a member of the firm; no row for anyone else or a personal workspace.
--- Clients and the team are counted firm-wide (a walled matter can't hide them), and only as yes or no.
+-- Clients (not deleted ones) and the team are counted firm-wide (a walled matter can't hide them), and only as yes or no.
 create or replace function public.firm_setup(ws uuid)
 returns table (profile boolean, brand boolean, data boolean, team boolean, started_at timestamptz, hidden_at timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
@@ -29,7 +29,7 @@ begin
     select
       w.size is not null and cardinality(w.states) > 0 and cardinality(w.practice_areas) > 0,
       exists (select 1 from public.brand_kits k where k.workspace_id = w.id and k.stage = 'published'),
-      exists (select 1 from public.clients c where c.workspace_id = w.id),
+      exists (select 1 from public.clients c where c.workspace_id = w.id and c.deleted_at is null),
       (select count(*) from public.workspace_members m where m.workspace_id = w.id) > 1
         or exists (select 1 from public.member_invites i where i.workspace_id = w.id),
       w.setup_started_at,

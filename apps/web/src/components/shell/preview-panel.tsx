@@ -5,7 +5,7 @@ import { Briefcase, Building2, FileText, User, X, type LucideIcon } from "lucide
 import { useEffect, useRef } from "react";
 import { usePersistentState } from "@/lib/use-persistent-state";
 import { IconButton } from "../ui";
-import { COMPOSER_DOCK } from "./focus-composer";
+import { COMPOSER_INPUT } from "./focus-composer";
 import { preloadRecordViews, RecordView } from "./preview-views";
 import { useShell, type PreviewTab, type RefKind } from "./shell-context";
 
@@ -57,7 +57,7 @@ export function PreviewPanel() {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       // Esc in the composer belongs to the composer (it closes its menus first).
       if (
-        (e.target as HTMLElement | null)?.closest(`${COMPOSER_DOCK}, [role='dialog'], [role='menu']`)
+        (e.target as HTMLElement | null)?.closest(`${COMPOSER_INPUT}, [role='dialog'], [role='menu']`)
       )
         return;
       closePreview();

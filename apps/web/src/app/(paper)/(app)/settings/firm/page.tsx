@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { FirmProfileForm } from "@/components/settings/firm-profile-form";
 import { Button, Skeleton } from "@/components/ui";
 import { firmProfile } from "@/server/firm-profile";
-import { firmSetup } from "@/server/firm-setup";
+import { firmSetupOrNull } from "@/server/firm-setup";
 import { SettingsHeader } from "../settings-ui";
 
 export const metadata: Metadata = { title: "Firm settings" };
@@ -37,8 +37,8 @@ async function FirmProfile() {
 
 /** The way into the guided setup, for the owners and admins who walk through it. */
 async function SetupGuideLink() {
-  const setup = await firmSetup();
-  if (!setup.canSetUp) return null;
+  const setup = await firmSetupOrNull("Settings → Firm");
+  if (!setup?.canSetUp) return null;
   return (
     <Button asChild>
       <Link href="/setup">{setup.progress.complete ? "Setup guide" : `Setup guide: ${setup.progress.doneCount} of ${setup.progress.total} done`}</Link>

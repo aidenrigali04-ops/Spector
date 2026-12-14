@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src";
-import { asUser, type TestPg, createTestDb, createUser, seedTestFirm } from "./harness";
+import { asUser, type TestPg, createTestDb, createTestDbBefore, createUser, ON_REAL_POSTGRES, seedTestFirm } from "./harness";
 
 // Synthetic firms; every name and address is invented. Each fact gets its own firm, so the tests stay apart.
 const OWNER = "00000000-0000-4000-8000-0000000005e1";
@@ -74,6 +74,18 @@ describe("what a firm's setup has done", () => {
     expect((await setupAs(OWNER, firm))[0]?.data).toBe(true);
   });
 
+  it("stops counting a client once it is deleted (an undone import leaves nothing behind)", async () => {
+    const firm = await newFirm("Undo Test LLP");
+    const client = (
+      await db.query<{ id: string }>(
+        "insert into public.clients (workspace_id, name, kind, created_by) values ($1, 'Wrong Row LLC', 'organization', $2) returning id",
+        [firm, OWNER],
+      )
+    ).rows[0]!.id;
+    await db.query("update public.clients set deleted_at = now(), deleted_by = $2 where id = $1", [client, OWNER]);
+    expect((await setupAs(OWNER, firm))[0]?.data).toBe(false);
+  });
+
   it("counts the team once someone besides the owner is invited or joins", async () => {
     const invited = await newFirm("Invite Test LLP");
     await db.query("insert into public.member_invites (workspace_id, user_id, role, invited_by) values ($1, $2, 'staff', $3)", [
@@ -128,4 +140,28 @@ describe("opening setup and hiding the checklist", () => {
     });
     expect(row?.hidden_at).toBeNull();
   });
+});
+
+describe.skipIf(ON_REAL_POSTGRES)("the backfill", () => {
+  it("counts every firm that existed before as set up, so no existing owner is sent through it", async () => {
+    const { db: old, applyRest } = await createTestDbBefore("20261224000800_firm_setup.sql");
+    await createUser(old, OWNER, "rachel.lee@haleortiz.example");
+    await old.query("insert into public.workspaces (kind, name, created_by) values ('org', 'Before Setup LLP', $1)", [OWNER]);
+    await applyRest();
+    const before = await old.query<{ kind: string; started: boolean }>(
+      "select kind, setup_started_at is not null as started from public.workspaces where created_by = $1 order by kind::text",
+      [OWNER],
+    );
+    expect(before.rows).toEqual([
+      { kind: "org", started: true },
+      { kind: "personal", started: false },
+    ]);
+    // A firm made after it starts unopened.
+    const after = await old.query<{ started: boolean }>(
+      "insert into public.workspaces (kind, name, created_by) values ('org', 'After Setup LLP', $1) returning setup_started_at is not null as started",
+      [OWNER],
+    );
+    expect(after.rows[0]?.started).toBe(false);
+    await old.close();
+  }, 120_000);
 });

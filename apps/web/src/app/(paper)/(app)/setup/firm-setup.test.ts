@@ -34,7 +34,7 @@ vi.mock("@/lib/member", async (importActual) => ({
 const NEW_OWNER = "00000000-0000-4000-8000-0000000005f1";
 const NEW_FIRM = "00000000-0000-4000-8000-0000000005f2";
 
-const { firmSetup } = await import("@/server/firm-setup");
+const { firmSetup, firmSetupOrNull } = await import("@/server/firm-setup");
 const { setChecklistHidden, startSetup } = await import("./actions");
 
 const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
@@ -71,7 +71,7 @@ describe("reading the firm's setup", () => {
     expect(setup.progress.next).toBe("brand");
   });
 
-  it("tells Sam, an attorney, he can't set it up", async () => {
+  it("tells Sam, an attorney, that they can't set it up", async () => {
     viewer = { id: SEED.people.sam, role: "attorney" };
     expect(await firmSetup()).toMatchObject({ isFirm: true, canSetUp: false, isOwner: false });
   });
@@ -81,6 +81,20 @@ describe("reading the firm's setup", () => {
     const setup = await firmSetup();
     expect(setup).toMatchObject({ isFirm: true, canSetUp: true, started: false });
     expect(setup.progress.doneCount).toBe(0);
+  });
+
+  it("gives null, not an error, when setup can't be read (a deploy before its migration)", async () => {
+    viewer = { id: SEED.people.dana, role: "owner" };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await q("alter function public.firm_setup(uuid) rename to firm_setup_away");
+    try {
+      expect(await firmSetupOrNull("Settings → Firm")).toBeNull();
+      expect(error).toHaveBeenCalled();
+    } finally {
+      await q("alter function public.firm_setup_away(uuid) rename to firm_setup");
+      error.mockRestore();
+    }
+    expect(await firmSetupOrNull("Settings → Firm")).toMatchObject({ canSetUp: true });
   });
 });
 

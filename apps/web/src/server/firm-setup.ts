@@ -1,5 +1,6 @@
 import "server-only";
 import { setupProgress, type SetupProgress } from "@spector/core";
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { asViewer, row } from "@/server/sql";
 import { administers } from "@/server/viewer";
@@ -58,3 +59,17 @@ export const firmSetup = cache(
       };
     }),
 );
+
+/**
+ * The firm's setup, or null when it can't be read: say, in the minutes between a deploy and its migration reaching
+ * the hosted database. For a page's extra (a link, a note): setup never takes a page down. `where` names it in the log.
+ */
+export async function firmSetupOrNull(where: string): Promise<FirmSetupView | null> {
+  try {
+    return await firmSetup();
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error(`[spector] Couldn't read the firm's setup for ${where}`, error);
+    return null;
+  }
+}

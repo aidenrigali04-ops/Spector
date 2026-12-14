@@ -70,8 +70,8 @@ async function StepContent({ step, done }: { step: SetupStepId; done: boolean })
       const held = await asViewer((q, viewer) =>
         row<{ clients: number; people: number }>(
           q,
-          `select (select count(*) from public.clients where workspace_id = $1)::int as clients,
-                  (select count(*) from public.people where workspace_id = $1)::int as people`,
+          `select (select count(*) from public.clients where workspace_id = $1 and deleted_at is null)::int as clients,
+                  (select count(*) from public.people where workspace_id = $1 and deleted_at is null)::int as people`,
           [viewer.firm.id],
         ),
       );
