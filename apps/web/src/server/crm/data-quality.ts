@@ -1,5 +1,5 @@
 import "server-only";
-import { formatFixes, type FormatRule } from "@spector/core";
+import { formatFixes, QUIET_CLIENT_DAYS, QUIET_LEAD_DAYS, type FormatRule } from "@spector/core";
 import { asViewer, rows } from "@/server/sql";
 
 /*
@@ -53,8 +53,6 @@ export interface DataQuality {
 
 /** The most rows a list shows at once. */
 export const QUALITY_LIMIT = 500;
-export const QUIET_LEAD_DAYS = 90;
-export const QUIET_CLIENT_DAYS = 365;
 
 /** Records read for formatting, per kind: more than the list shows, since some have nothing to fix. */
 const SCAN = 2000;

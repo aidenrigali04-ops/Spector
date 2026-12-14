@@ -7,6 +7,11 @@
 
 export type FormatRule = "spacing" | "capitals" | "email_case" | "phone_format";
 
+/** A lead with no activity for this many days is listed as quiet. */
+export const QUIET_LEAD_DAYS = 90;
+/** A client with no open matter and no activity for this many days is listed as quiet. */
+export const QUIET_CLIENT_DAYS = 365;
+
 /** One suggested fix to one property. */
 export interface FormatFix {
   property: string;
