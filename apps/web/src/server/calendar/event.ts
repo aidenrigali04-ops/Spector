@@ -1,0 +1,85 @@
+import "server-only";
+import type { EventKind, EventVisibility } from "@spector/core";
+import type { Queryable } from "@spector/db";
+import { asViewer, row } from "@/server/sql";
+import type { Named } from "./week";
+
+/*
+ * One event as the editor reads it (M2, Slice 2): every field, the names of its client, matter and organizer, and
+ * whether the person reading may change it. Row-level security decides who reads it at all: someone who can't
+ * gets null, as if there were no such event.
+ */
+
+export interface EditableEvent {
+  id: string;
+  kind: EventKind;
+  title: string;
+  allDay: boolean;
+  startsAt: string | null;
+  endsAt: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  timeZone: string;
+  location: string | null;
+  videoUrl: string | null;
+  description: string | null;
+  court: string | null;
+  judge: string | null;
+  courtroom: string | null;
+  deponent: string | null;
+  courtReporter: string | null;
+  visibility: EventVisibility;
+  client: Named | null;
+  matter: Named | null;
+  organizer: Named;
+  /** Only the organizer changes an event. */
+  canEdit: boolean;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "canEdit"> & {
+  clientId: string | null;
+  clientName: string | null;
+  matterId: string | null;
+  matterName: string | null;
+  organizerId: string;
+  organizerName: string;
+};
+
+/** A live event the person may read, by id, or null. */
+export async function readEvent(q: Queryable, firmId: string, viewerId: string, id: string): Promise<EditableEvent | null> {
+  const r = await row<EventRow>(
+    q,
+    `select e.id, e.kind, e.title, e.all_day as "allDay",
+            to_char(e.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "startsAt",
+            to_char(e.ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as "endsAt",
+            to_char(e.start_date, 'YYYY-MM-DD') as "startDate", to_char(e.end_date, 'YYYY-MM-DD') as "endDate",
+            e.time_zone as "timeZone", e.location, e.video_url as "videoUrl", e.description,
+            e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
+            e.client_id as "clientId", c.name as "clientName", e.matter_id as "matterId", m.name as "matterName",
+            e.organizer_id as "organizerId",
+            coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName"
+     from public.events e
+     left join public.clients c on c.id = e.client_id
+     left join public.matters m on m.id = e.matter_id
+     left join public.profiles p on p.id = e.organizer_id
+     where e.id = $1 and e.workspace_id = $2 and e.deleted_at is null`,
+    [id, firmId],
+  );
+  if (!r) return null;
+  const { clientId, clientName, matterId, matterName, organizerId, organizerName, ...event } = r;
+  return {
+    ...event,
+    client: clientId ? { id: clientId, name: clientName ?? "Client" } : null,
+    matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
+    organizer: { id: organizerId, name: organizerName },
+    canEdit: organizerId === viewerId,
+  };
+}
+
+/** The event the editor opens, for the signed-in person. */
+export async function eventForEdit(id: string): Promise<EditableEvent | null> {
+  if (typeof id !== "string" || !UUID.test(id)) return null;
+  return asViewer((q, viewer) => readEvent(q, viewer.firm.id, viewer.id, id));
+}
