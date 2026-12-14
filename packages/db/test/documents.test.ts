@@ -836,7 +836,8 @@ describe("documents", () => {
                  or has_table_privilege('anon', n, 'update') or has_table_privilege('anon', n, 'delete') as anon
        from unnest(array['public.documents', 'public.document_user_state', 'public.document_templates',
                          'public.document_index', 'public.document_template_uses',
-                         'public.document_locks', 'public.document_edit_requests']) n`,
+                         'public.document_locks', 'public.document_edit_requests',
+                         'public.document_style_defaults']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
     const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
@@ -861,6 +862,8 @@ describe("documents", () => {
       "document_restore(uuid)",
       "document_save(uuid,integer,jsonb,text,uuid)",
       "document_star(uuid,boolean)",
+      "document_style_defaults_clear(uuid)",
+      "document_style_defaults_save(uuid,jsonb)",
     ]);
     // Members and anonymous callers may call every one (a missing grant crashed the Postgres 17 image), and each
     // refuses inside, as main's are: an anonymous caller reaches no table, and the lease's functions answer it
