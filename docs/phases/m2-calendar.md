@@ -407,7 +407,8 @@ Found in the demo and fixed, each with a test that failed first:
 - an event's name was its aria-label, not its text (axe: label-content-name-mismatch);
 - the not-found page for an event threw on the server;
 - on a phone, a tap's own mouse events closed quick create as it opened;
-- on a phone, quick create ran off the left edge (it now opens above or below the draft).
+- on a phone, quick create ran off the left edge (it now opens above or below the draft);
+- the editor's dates and times stacked full width instead of sitting on one line.
 
 Deferred minors (Slice 6, keyboard and accessibility, unless noted):
 - The matter search has no arrow keys. Enter in it submits the form, and Esc doesn't close its list. Its options hold buttons (axe: nested-interactive).
@@ -417,6 +418,7 @@ Deferred minors (Slice 6, keyboard and accessibility, unless noted):
 - The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
 - Focus falls to the page after a delete from the card, and after quick create closes.
 - The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
+- Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
 
 Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
 - create from a slot and from c;
