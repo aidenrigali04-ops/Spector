@@ -28,7 +28,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { ClientRow, Option } from "@/server/crm/clients";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
-import { Avatar, Button, Dialog, DialogClose, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
+import { Avatar, Button, EmptyState, floating, menuItem, menuSeparator, Monogram } from "../ui";
+import { ImportButton } from "./import-sheet";
 import { AttentionCell, CopyCellButton, CountCell, DateCell, MattersCell, STATUS_LABELS, TextCell, TimeCell } from "./cells";
 import { useCurrentIndexEditor, useTableColumns } from "./edit-columns";
 import { ExportDialog, useCurrentIndexExport, useIndexExport, type IndexExport } from "./export-dialog";
@@ -367,7 +368,7 @@ function ClientsEmpty({
         action={
           <>
             <CreateClientButton />
-            <ImportButton />
+            <ImportButton object="client" />
           </>
         }
       >
@@ -407,27 +408,6 @@ function ClientsEmpty({
   return <EmptyState title="No clients" />;
 }
 
-/** Import. Until importing from a spreadsheet is built, it says so and points to Create client. */
-export function ImportButton() {
-  return (
-    <Dialog
-      trigger={<Button>Import</Button>}
-      title="Import clients"
-      footer={
-        <DialogClose asChild>
-          <Button>Close</Button>
-        </DialogClose>
-      }
-    >
-      <p className="text-sm text-ink-2">
-        Importing a client list from a CSV or Excel file, with column matching and a check for
-        duplicates, isn&apos;t available yet. Until it is, add clients one at a time with Create
-        client.
-      </p>
-    </Dialog>
-  );
-}
-
 /** An index's Actions, as HubSpot's: what's about the list rather than one record. */
 export function IndexMenu() {
   // Edit columns and Export view belong to the table on screen, which offers them here.
@@ -460,6 +440,9 @@ export function IndexMenu() {
               <Link href="/clients/segments">Segments</Link>
             </DropdownMenu.Item>
             <DropdownMenu.Item asChild className={menuItem}>
+              <Link href="/clients/imports">Import history</Link>
+            </DropdownMenu.Item>
+            <DropdownMenu.Item asChild className={menuItem}>
               <Link href="/clients/deleted">Recently deleted</Link>
             </DropdownMenu.Item>
           </DropdownMenu.Content>
@@ -474,7 +457,7 @@ export function ClientActions() {
   return (
     <>
       <IndexMenu />
-      <ImportButton />
+      <ImportButton object="client" />
       <CreateClientButton />
     </>
   );

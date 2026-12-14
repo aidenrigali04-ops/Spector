@@ -2,7 +2,7 @@
 
 import { scrollWithin } from "@/lib/scroll-within";
 import { clsx } from "clsx";
-import { CornerDownLeft, FileText, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
+import { CornerDownLeft, FileText, Keyboard, MessageSquare, PenLine, Scale, Search, SquarePen } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Dialog } from "radix-ui";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -140,7 +140,7 @@ function RecordSearch({ query, nav, onFound }: { query: string; nav: ShellNav; o
 
 function PaletteBody({ close }: { close: () => void }) {
   const router = useRouter();
-  const { startChat, nav } = useShell();
+  const { startChat, nav, openShortcuts } = useShell();
   const [query, setQuery] = useState("");
   // Chats, clients and matters found for what is typed (RecordSearch); documents are `found`, below.
   const [records, setRecords] = useState<FoundRecords>(NO_RECORDS);
@@ -171,6 +171,14 @@ function PaletteBody({ close }: { close: () => void }) {
         art: <Scale />,
         run: () => startChat("Check the citations in "),
       },
+      {
+        id: "shortcuts",
+        group: "Actions",
+        label: "Keyboard shortcuts",
+        art: <Keyboard />,
+        shortcut: "?",
+        run: () => openShortcuts(),
+      },
       ...MODULES.map<Command>((m) => ({
         id: `go-${m.slug}`,
         group: "Go to",
@@ -179,7 +187,7 @@ function PaletteBody({ close }: { close: () => void }) {
         run: () => router.push(`/${m.slug}`),
       })),
     ],
-    [router, startChat],
+    [router, startChat, openShortcuts],
   );
 
   // Documents are found by the server, by title and by their text: at most five, after a short pause. Only for a

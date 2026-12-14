@@ -57,6 +57,8 @@ export interface ShellApi {
   notify: (text: string, options?: NotifyOptions) => void;
 
   openPalette: () => void;
+  /** Keyboard shortcuts (?): what the keys do. */
+  openShortcuts: () => void;
 
   /** Ends the session and returns to sign-in. */
   signOut: () => void;
