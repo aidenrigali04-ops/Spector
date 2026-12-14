@@ -3,7 +3,7 @@
 import {
   fitZoom,
   pageBox,
-  pageCount,
+  pageTextGap,
   textWidthInches,
   upgradeLegacyIndents,
   type DocJSON,
@@ -12,6 +12,7 @@ import {
   type ShortcutId,
 } from "@spector/core/docs";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import type { Transaction } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { clsx } from "clsx";
 import { Trash2 } from "lucide-react";
@@ -54,10 +55,10 @@ import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
 import { replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
+import { pageLayoutKey, pageLayoutOf, setPageGeometry } from "./extensions/page-layout";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
 import { FindReplaceDialog } from "./find-replace-dialog";
-import { usePageBreakFill } from "./page-break-fill";
 import { PageSetupDialog } from "./page-setup-dialog";
 import { setSaveNavigator } from "./save-alerts";
 import { useAutosave } from "./use-autosave";
@@ -366,21 +367,49 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         : 1
       : zoom / 100;
 
-  // How many pages the text takes, from its height at 100%: the page is always whole pages tall.
-  const sheet = useRef<HTMLDivElement>(null);
-  const [textHeight, setTextHeight] = useState(0);
+  // Real pages: the editor lays the text out on them (extensions/page-layout.ts) where the desk has
+  // room for a whole page and the document isn't pageless, and says how many there are.
+  const [deskWide, setDeskWide] = useState(true);
   useEffect(() => {
-    const text = sheet.current?.querySelector<HTMLElement>("[data-doc-text]");
-    if (!text || !liveEditor || pageless) return;
-    const measure = () => setTextHeight(text.getBoundingClientRect().height / scale);
-    const observer = new ResizeObserver(measure);
-    observer.observe(text);
-    measure();
+    const el = canvas.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => setDeskWide(el.clientWidth >= WHOLE_PAGE_WIDTH));
+    observer.observe(el);
     return () => observer.disconnect();
-  }, [liveEditor, scale, pageless]);
-  const pages = pageless ? 1 : pageCount(textHeight, box);
-  // A page break pushes what follows to the next page.
-  usePageBreakFill({ sheet, editor: liveEditor, pageless, pageHeight: box.textHeightPx, scale });
+  }, []);
+  const paged = !pageless && deskWide;
+  useEffect(() => {
+    if (!liveEditor) return;
+    setPageGeometry(
+      liveEditor,
+      paged
+        ? {
+            textHeight: box.textHeightPx,
+            gap: pageTextGap(box),
+            textWidth: box.textWidthPx,
+            scale,
+          }
+        : null,
+    );
+  }, [liveEditor, paged, box, scale]);
+  const [layout, setLayout] = useState({ pages: 1, done: false });
+  useEffect(() => {
+    if (!liveEditor) return;
+    const read = () => {
+      const now = pageLayoutOf(liveEditor.state);
+      setLayout((was) => (was.pages === now.pages && was.done === now.done ? was : now));
+    };
+    // Only the layout's own transactions change the pages.
+    const onTransaction = ({ transaction }: { transaction: Transaction }) => {
+      if (transaction.getMeta(pageLayoutKey)) read();
+    };
+    liveEditor.on("transaction", onTransaction);
+    read();
+    return () => {
+      liveEditor.off("transaction", onTransaction);
+    };
+  }, [liveEditor]);
+  const pages = Math.max(1, layout.pages);
 
   // The outline sits beside the page when the desk has room for both, and is an icon with less; in a
   // window too narrow for the whole page it's hidden, as the ruler is.
@@ -753,7 +782,13 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       <div ref={area} className="relative flex min-h-0 flex-1">
         <DocCanvas ref={canvas} pageless={pageless}>
           <DocColumn pageless={pageless}>
-            <DocSheet ref={sheet} zoom={scale} box={box} pageless={pageless} pages={pages}>
+            <DocSheet
+              zoom={scale}
+              box={box}
+              pageless={pageless}
+              pages={pages}
+              laidOut={layout.done}
+            >
               <DocBody
                 content={currentContent}
                 editable={editable}
@@ -813,7 +848,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
         open={countOpen}
         onOpenChange={setCountOpen}
         editor={liveEditor}
-        pages={pageless ? null : pages}
+        pages={paged ? pages : null}
         showWhileTyping={showCount}
         onShowWhileTyping={(on) => show("wordCount", on)}
         onCloseAutoFocus={returnToText}

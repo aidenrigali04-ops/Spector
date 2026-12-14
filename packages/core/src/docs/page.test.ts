@@ -6,7 +6,6 @@ import {
   marginProblem,
   pageBox,
   PAGE_GAP_PX,
-  pageCount,
   pageTextGap,
   pageSetupProblem,
   parseMargin,
@@ -85,19 +84,6 @@ describe("textWidthInches", () => {
       ),
     ).toBe(10);
     expect(textWidthInches(setup({ pageless: true }))).toBe(PAGELESS_TEXT_WIDTH_PX / 96);
-  });
-});
-
-describe("pageCount", () => {
-  it("counts whole pages of text, at least one", () => {
-    const box = pageBox(DEFAULT_PAGE_SETUP);
-    expect(pageCount(0, box)).toBe(1);
-    expect(pageCount(864, box)).toBe(1);
-    // Half a pixel over is rounding, not a new page.
-    expect(pageCount(864.4, box)).toBe(1);
-    expect(pageCount(865, box)).toBe(2);
-    expect(pageCount(864 * 3, box)).toBe(3);
-    expect(pageCount(Number.NaN, box)).toBe(1);
   });
 });
 
