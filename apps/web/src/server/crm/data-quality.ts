@@ -71,8 +71,11 @@ interface Dismissal {
 
 const key = (object: string, id: string, issue: string) => `${object}:${id}:${issue}`;
 
-export async function dataQuality(now = new Date()): Promise<DataQuality> {
+export async function dataQuality(at?: Date): Promise<DataQuality> {
   return asViewer(async (q, viewer) => {
+    // The clock is read after the session cookie, so the page renders on request (Cache Components refuses a
+    // `new Date()` read while prerendering).
+    const now = at ?? new Date();
     const firm = viewer.firm.id;
     const [clients, people, roleless, quiet, dismissals] = await Promise.all([
       rows<{ id: string; name: string; email: string | null; phone: string | null }>(
