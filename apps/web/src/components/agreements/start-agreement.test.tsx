@@ -54,6 +54,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   host?.remove();
+  vi.unstubAllGlobals();
 });
 
 const start = () => host.querySelector("button")!.click();
@@ -92,12 +93,36 @@ describe("starting an agreement from a chat", () => {
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it("without a client it files on no matter (the member picks the client)", async () => {
+  it("a chat that knows only its matter looks up the matter's client and files under it", async () => {
     templates.mockResolvedValue([]);
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () =>
+      Response.json({ client: CLIENT, signed: [], signedCount: 0, out: 0, drafts: 0 }),
+    );
+    vi.stubGlobal("fetch", fetched);
+    render(null, MATTER);
+    act(() => start());
+    await settle();
+    expect(fetched).toHaveBeenCalledWith(`/api/agreements/records/matter/${MATTER}`);
+    expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, initialClient: CLIENT, initialMatter: MATTER }));
+  });
+
+  it("when the matter's client can't be read, it files on no matter and the member picks the client", async () => {
+    templates.mockResolvedValue([]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 404 })));
     render(null, MATTER);
     act(() => start());
     await settle();
     expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, initialClient: null, initialMatter: null }));
+  });
+
+  it("with the client already known it looks nothing up", async () => {
+    templates.mockResolvedValue([]);
+    const fetched = vi.fn();
+    vi.stubGlobal("fetch", fetched);
+    render(CLIENT, MATTER);
+    act(() => start());
+    await settle();
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it("says so when the templates can't be read, opens nothing, and tries again next time", async () => {
