@@ -301,21 +301,6 @@
  * each passes WCAG AA on the dark surfaces (contrast.test.ts checks them). Chosen with the `dark` class
  * on <html>, or by the device when no choice is stored (no `light` class). Keep the two blocks the same.
  */
-/* A drawn signature is kept as dark ink on clear, as it prints; on dark paper it shows light. */
-:root.dark .signature-ink {
-  filter: invert(1) hue-rotate(180deg);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) .signature-ink {
-    filter: invert(1) hue-rotate(180deg);
-  }
-}
-@media print {
-  :root .signature-ink {
-    filter: none !important;
-  }
-}
-
 :root.dark {
   color-scheme: dark;
   --desk: #0f1115;
@@ -455,6 +440,21 @@
     --shadow-button-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.5);
     --shadow-halo:
       0 0 0 4px var(--focus-halo), 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 20px rgb(0 0 0 / 0.5);
+  }
+}
+
+/* A drawn signature is kept as dark ink on clear, as it prints; on dark paper it shows light. */
+:root.dark .signature-ink {
+  filter: invert(1) hue-rotate(180deg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .signature-ink {
+    filter: invert(1) hue-rotate(180deg);
+  }
+}
+@media print {
+  :root .signature-ink {
+    filter: none !important;
   }
 }
 
