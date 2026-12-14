@@ -41,15 +41,18 @@ function checkPng(bytes: Uint8Array): LogoCheck {
 const PROLOG = /^(?:\s+|<\?xml[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\])?\s*>)/i;
 
 /** Markup a logo never needs and a hostile file uses: code, events, embedded documents, entities, imports. */
+// An element may carry a namespace prefix (<svg:script>), and an attribute may follow a slash as well as a
+// space (<svg/onload=…>): a browser reads both the same way.
+const ELEMENT = String.raw`<\s*(?:[\w.-]+:)?`;
 const FORBIDDEN = [
-  /<\s*script\b/i,
-  /\son[a-z]+\s*=/i,
+  new RegExp(String.raw`${ELEMENT}script\b`, "i"),
+  /[\s/]on[a-z]+\s*=/i,
   /(?:java|vb)script\s*:/i,
-  /<\s*foreignObject\b/i,
+  new RegExp(String.raw`${ELEMENT}foreignObject\b`, "i"),
   /<!DOCTYPE|<!ENTITY/i,
-  /<\s*(?:iframe|embed|object|a|audio|video|link|meta|base)\b/i,
+  new RegExp(String.raw`${ELEMENT}(?:iframe|embed|object|a|audio|video|link|meta|base)\b`, "i"),
   /@import/i,
-  /\ssrc\s*=/i,
+  /[\s/]src\s*=/i,
   /\bhref\s*=\s*[^"'\s]/i, // an unquoted link
 ];
 /** A reference that stays inside the file: a fragment, or an image embedded as data. */

@@ -64,6 +64,13 @@ describe("checkLogo", () => {
       svg('<rect style="fill:url(https://x.example/p.svg#g)"/>'),
       svg("", '<!DOCTYPE svg [<!ENTITY x SYSTEM "file:///etc/passwd">]>'),
       svg('<iframe src="https://x.example"/>'),
+      // A slash in place of a space, and namespaced elements, are the same script to a browser.
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/onload="alert(1)"></svg>'),
+      svg('<rect/onclick="alert(1)"/>'),
+      svg("<svg:script>alert(1)</svg:script>"),
+      svg('<x:foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></x:foreignObject>'),
+      svg('<h:iframe xmlns:h="http://www.w3.org/1999/xhtml"/>'),
+      svg('<image/src="https://tracker.example/pixel.png"/>'),
     ];
     for (const bytes of hostile) expect(checkLogo(bytes), new TextDecoder().decode(bytes)).toEqual({ ok: false, message: UNSAFE });
   });
