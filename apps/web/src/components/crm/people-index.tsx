@@ -336,7 +336,7 @@ export function PeopleEmpty({ firmHasNoOne, query, onClear }: { firmHasNoOne: bo
 export function PeopleActions() {
   return (
     <>
-      <IndexMenu />
+      <IndexMenu duplicates="/clients/people/duplicates" />
       <ImportButton object="person" />
     </>
   );

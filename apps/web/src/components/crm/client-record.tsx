@@ -257,6 +257,7 @@ function Identity({
             kept={matterCount > 0 ? { reason: "has_matters", count: matterCount } : null}
             leaveTo={listHref}
             former={{ id: client.id, status: client.status }}
+            merge={{ timeZone }}
             onChanged={onSaved}
           />
         </div>

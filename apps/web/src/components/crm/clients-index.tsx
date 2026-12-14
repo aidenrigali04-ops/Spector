@@ -414,8 +414,8 @@ function ClientsEmpty({
   return <EmptyState title="No clients" />;
 }
 
-/** An index's Actions, as HubSpot's: what's about the list rather than one record. */
-export function IndexMenu() {
+/** An index's Actions, as HubSpot's: what's about the list rather than one record. `duplicates`: its Manage duplicates. */
+export function IndexMenu({ duplicates }: { duplicates?: string } = {}) {
   // Edit columns and Export view belong to the table on screen, which offers them here.
   const editor = useCurrentIndexEditor();
   const exporter = useCurrentIndexExport();
@@ -445,6 +445,11 @@ export function IndexMenu() {
             <DropdownMenu.Item asChild className={menuItem}>
               <Link href="/clients/segments">Segments</Link>
             </DropdownMenu.Item>
+            {duplicates ? (
+              <DropdownMenu.Item asChild className={menuItem}>
+                <Link href={duplicates}>Manage duplicates</Link>
+              </DropdownMenu.Item>
+            ) : null}
             <DropdownMenu.Item asChild className={menuItem}>
               <Link href="/clients/imports">Import history</Link>
             </DropdownMenu.Item>
@@ -462,7 +467,7 @@ export function IndexMenu() {
 export function ClientActions() {
   return (
     <>
-      <IndexMenu />
+      <IndexMenu duplicates="/clients/duplicates" />
       <ImportButton object="client" />
       <CreateClientButton />
     </>

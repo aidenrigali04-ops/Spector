@@ -1206,9 +1206,60 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
   - **People get Import too**, beside Actions on People, with the same sheet.
 - **Tests:** on PGlite, the blueprint's done-when: a 200-row CSV with 2 duplicates of the seeded firm's clients creates 198, skips the 2, and shows the run in history; then Undo. Update mode fills the mapped values with history. jsdom: the four steps, a refused cell named in Review, and Undo in history.
 
-### Task 33: Duplicates, merge and the data quality list (the pull request after Import; detailed when it starts)
+### Task 33: Duplicates and merge (its own pull request; the data quality list follows in the next)
 
-Suggested duplicates by the same keys as import, and a side-by-side merge that moves every activity, task, matter, party, follow and segment membership to the kept record, records the merge in both records' history, and sends the other to Recently deleted. The kept record keeps its own values unless the person picks the other's. A value of an archived option or property can't be picked (the database would refuse it); it stays with the merged record, restorable with it. Then the data quality list: duplicates, formatting (spacing, capitals, email case, phone format), people at a client with no role, and stale records, each proposed in a review list and never applied without a click.
+HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm's suggested pairs, each reviewed side by side and merged, or marked as not duplicates, and a merge from any record's Actions menu. The data quality list (formatting, people at a client with no role, stale records) is Task 33c, the pull request after this one.
+
+#### Calls made for this task
+
+- **Who merges:** whoever may create clients (owners, admins and attorneys), as with import. Anyone in the firm may mark a pair as not duplicates, and undo it.
+- **Suggested duplicates use import's keys** (`private.import_keys`): a client by domain, email, phone (its digits, at least 7) or folded name; a person by email, phone or full name. A pair says why ("Same email", "Same phone"…). Only live records the reader can see are paired, so a walled record is never suggested to someone outside the wall. A pair marked as not duplicates stays out of the list for everyone in the firm, until someone undoes it.
+- **The kept record keeps its values.** The sheet shows the two side by side, the kept one first, with a row for each value they hold differently. Each row is the kept record's value unless the person picks the other's. A value the kept record lacks is picked from the other by default, visibly, and can be unpicked. Picks are saved as edits, through `update_property`, so they keep history ("via merge") and the same rules as one-at-a-time edits.
+- **A client's name is the kept record's.** A client's name is the only one in the firm (a deleted client's name too), so picking the other's name would be refused. The sheet says so beside the name and offers Keep this one instead, which swaps the two. A client's type stays the kept record's too, as no edit changes it.
+- **A value of an archived option or property can't be picked** (the database refuses it, Task 26's rule). It isn't offered; it stays with the merged record, restorable with it.
+- **People at two different clients aren't merged.** Two people with one name at two clients may be two people, and a conflict search must be able to tell them apart. The sheet says so and merges nothing. When only the other person has a client, the kept person takes it, with its roles.
+- **What moves to the kept record:**
+  - for a client: its matters (numbers unchanged), people, parties on matters, notes, calls, meetings, tasks, documents and filed email;
+  - for a person: their parties on matters, notes, calls, meetings and tasks;
+  - for both: follows, segment memberships, the pin (unless the kept record has one) and notifications.
+  - A party that would repeat one the kept record already has (same matter, same role) is dropped rather than doubled.
+- **Nothing moves that the person can't see.** If the other record has anything on a matter the person can't open (a walled matter, a party on one), the merge is refused, and nothing is said about what it is: "Part of this record is on a matter you can't open. Someone on that matter's team can merge it."
+- **The other record goes to Recently deleted**, restorable for 90 days, as delete does. It comes back with its own values; what moved stays moved. Both records' timelines record the merge ("Merged Ridgeway Holdings into this record", "Merged into Ridgeway Holdings LLC"), and the merged record's page says where it went.
+- **One step, atomic.** The merge is one database function: it checks, moves, applies the picks and deletes in one transaction, so a refusal anywhere leaves both records as they were.
+- **Audit:** "Merged the client Ridgeway Holdings into Ridgeway Holdings LLC", with what moved and what was picked.
+
+#### Task 33a: Merge in the database
+
+- Create `supabase/migrations/20261223002400_merge_records.sql` and `packages/db/test/merge.test.ts`.
+- **Produces:**
+  - `public.record_merges`: workspace_id, object (`client` or `person`), kept_id, merged_id, merged_name, took (the keys picked from the merged record), moved (counts), merged_by, merged_at, and the transaction it ran in. Read by members who can see the kept record. No one writes it directly.
+  - `public.duplicate_dismissals`: object and the pair (lower id first), who and when. Members who can see both records read, add and remove them.
+  - `public.duplicate_pairs(target_object, firm, size)`, security invoker: live pairs sharing a key, minus dismissed ones, most shared keys first; each with its reasons (`name`, `domain`, `email`, `phone`).
+  - `public.merge_records(target_object, keep, other, take)`, security definer, checking everything in the caller's name: returns `{merged: true, moved}` or `{merged: false, reason}`, with reasons `missing` (either record gone, deleted, not seen, or the same), `not_allowed`, `restricted` and `different_clients`.
+  - The two guards a merge passes are told about it by its `record_merges` row, which only `merge_records` writes: a matter's client (`private.check_matter_client`) and an activity's record (`private.check_activity_author`).
+  - `public.timeline` gains a `merge` item on both records.
+- **Tests:**
+  - suggested pairs by each key, with reasons; a dismissed pair is gone for the firm and back when undone; a walled record isn't paired for someone outside the wall; another firm sees none;
+  - a client merge moves matters, people, parties, activities, tasks, documents, threads, follows, segment memberships, the pin and notifications; a repeated party is dropped, not doubled;
+  - a person merge moves parties, activities and tasks; two people at different clients are refused; the kept person takes the only client;
+  - picks are saved with history (source `merge`); a client's name can't be picked; an archived property's value is refused;
+  - the merged record is in Recently deleted, restorable; both timelines show the merge; the audit line is written;
+  - refused: a paralegal; a record of another firm; a walled matter on the other record (and nothing moves); the same record twice; a deleted record;
+  - no one writes `record_merges` directly, and a matter still can't change client outside a merge.
+
+#### Task 33b: Duplicates and merge in the app (built)
+
+- **Manage duplicates** at `/clients/duplicates` and `/clients/people/duplicates`, from each index's Actions menu: the suggested pairs (the first 200, older record first), each with its two records linked, why ("Same name, Same website"), Review and Not duplicates. Not duplicates takes the pair out at once and says "X and Y marked as not duplicates", with Undo ("Back in the list"); if it's refused, the pair comes back and the reason shows. The empty list says what Spector suggests on.
+- **The merge sheet**, from Review or from a record's Actions → Merge… (which first asks which record to merge with, by name): the two side by side, the kept one marked Kept and the other with Keep this one, which swaps them and resets the picks. A row per differing value, each a pair of radios with the kept record's value picked unless it has none; a client's name and an archived option are shown but can't be picked, with the reason beside them. "What happens" says what moves ("Moves to Quarry Lane Partners: 1 matter and 2 notes, calls and meetings."), when a person takes the other's client, and that the other goes to Recently deleted for 90 days without what moved. A paralegal sees the sheet with Merge off and who may merge; two people at two clients are stopped before Merge. A refusal shows its reason in the sheet and changes nothing. After a merge: "Merged into Quarry Lane Partners"; from a record, the kept record opens.
+- **After a merge:** the merged record's page says "Sam Reyes merged this client into Quarry Lane Partners on Dec 13. Restore it by Mar 13, without what moved.", linking to the kept record. Both timelines show a Merged card: on the kept record, "Quarry Lane was merged into this record" with what moved here; on the merged one, "Merged into Quarry Lane Partners". Each links to the other record.
+- **Files:**
+  - Server: `apps/web/src/server/crm/merge.ts` (`duplicatePairs`, `mergePreview` with the firm's properties and members, `mergeCandidates`), and the actions in `apps/web/src/app/(paper)/(app)/clients/merge-actions.ts` (`loadMergePreview`, `mergeRecords`, `dismissDuplicate`, `undoDismissDuplicate`, `findMergeCandidates`), which turn the database's refusals into sentences.
+  - App: `components/crm/merge-rows.ts` (the rows, what Merge takes, and the moves sentence, as pure functions), `merge-sheet.tsx` (the sheet and the record picker), `duplicates.tsx` and `duplicates-page.tsx`, and the two pages.
+  - Changed: the index Actions menus, a record's Actions (Merge…) and its deleted banner (`mergedInto`), and the timeline's `merge` item (`server/crm/timeline.ts`, `components/crm/timeline.tsx`).
+- **Tests:**
+  - PGlite (`clients/merge.test.ts`): the pair suggested with why; Not duplicates and Undo; candidates by name, leaving out the record itself; the preview with what would move; a paralegal refused with who may; a merge through the action moves the matter and the note, saves the picked email, takes the pair out of the list, and the merged record's page says where it went; both timelines show the merge.
+  - jsdom (`components/crm/duplicates.test.tsx`): the sheet's default picks and Merge's picks; Keep this one; a refused merge's reason; Merge off for someone who may not; the list's reasons; Not duplicates with Undo, and put back when refused; a pair leaving after Review and Merge; the timeline's Merged card on both records.
+  - `components/crm/merge-rows.test.ts`: which rows are listed and picked; a client's name and an archived option not pickable, with why; a person's name as one row; what Merge takes.
 
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 

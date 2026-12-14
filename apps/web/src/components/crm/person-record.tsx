@@ -67,7 +67,7 @@ export function PersonRecordView({
     <TimelineSubject value={target}>
       <RecordFrame
         banner={deleted ? <DeletedBanner target={target} name={person.name} deleted={deleted} now={now} timeZone={timeZone} onRestored={reread} /> : null}
-        identity={<Identity record={record} taskContext={taskContext} readOnly={readOnly} onSaved={reread} />}
+        identity={<Identity record={record} taskContext={taskContext} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />}
         details={
           <Section title="About this person">
             <About person={person} hasClient={record.client !== null} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />
@@ -110,7 +110,19 @@ export function PersonRecordView({
 
 /* ───────────────────────────── left: who they are ───────────────────────────── */
 
-function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRecord; taskContext: TaskContext; readOnly: boolean; onSaved: () => void }) {
+function Identity({
+  record,
+  taskContext,
+  timeZone,
+  readOnly,
+  onSaved,
+}: {
+  record: PersonRecord;
+  taskContext: TaskContext;
+  timeZone: string;
+  readOnly: boolean;
+  onSaved: () => void;
+}) {
   const peopleHref = useListHref("people");
   const log = useActivityActions()?.log;
   const tasks = useTaskActions();
@@ -134,6 +146,7 @@ function Identity({ record, taskContext, readOnly, onSaved }: { record: PersonRe
             following={record.following}
             kept={partyOn ? { reason: "is_party", count: partyOn } : null}
             leaveTo={client && !client.deleted ? `/clients/${client.id}` : peopleHref}
+            merge={{ timeZone }}
             onChanged={onSaved}
           />
         </div>

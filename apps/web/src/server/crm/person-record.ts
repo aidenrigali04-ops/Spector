@@ -2,7 +2,7 @@ import "server-only";
 import type { ClientStatus } from "@spector/core";
 import { cache } from "react";
 import { asViewer, row as oneRow, rows } from "@/server/sql";
-import type { ContactRole, DeletedState, LogChoices, MatterStatus, TaskItem } from "./client-record";
+import { mergedInto, type ContactRole, type DeletedState, type LogChoices, type MatterStatus, type TaskItem } from "./client-record";
 import type { PartyRole } from "./conflicts";
 import type { Member } from "./members";
 import { getPinned, getTimeline, UUID, type TimelineItem } from "./timeline";
@@ -128,7 +128,8 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
       const profiles = userIds.length
         ? await rows<{ id: string; name: string | null }>(q, "select id, coalesce(nullif(display_name, ''), email) as name from public.profiles where id = any($1::uuid[])", [userIds])
         : [];
-      return { row, parties, tasks, following: follow !== null, client, clientMatters, profiles };
+      const into = row.deleted_at ? await mergedInto(q, "person", id) : null;
+      return { row, parties, tasks, following: follow !== null, client, clientMatters, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
@@ -184,7 +185,12 @@ export const getPersonRecord = cache(async (id: string): Promise<PersonRecord | 
     pinned,
     following: read.following,
     deleted: row.deleted_at
-      ? { at: row.deleted_at, byName: nameOf(row.deleted_by), restoreBy: new Date(Date.parse(row.deleted_at) + RESTORE_DAYS * DAY).toISOString() }
+      ? {
+          at: row.deleted_at,
+          byName: nameOf(row.deleted_by),
+          restoreBy: new Date(Date.parse(row.deleted_at) + RESTORE_DAYS * DAY).toISOString(),
+          mergedInto: read.into,
+        }
       : null,
   };
 });

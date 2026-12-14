@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
 import { getViewer } from "@/server/viewer";
 import { CLIENT_COLUMNS, toClientRow, type ClientRow, type IndexRow } from "./clients";
@@ -25,6 +26,22 @@ export interface DeletedState {
   byName: string | null;
   /** When it's removed for good: 90 days after it was deleted. */
   restoreBy: string;
+  /** The record it was merged into, when a merge deleted it and the reader can see that record. */
+  mergedInto?: { id: string; name: string } | null;
+}
+
+/** The record a merge sent this one into, as the reader can see it. */
+export async function mergedInto(q: Queryable, object: "client" | "person", id: string): Promise<{ id: string; name: string } | null> {
+  return row<{ id: string; name: string }>(
+    q,
+    object === "client"
+      ? `select c.id, c.name from public.record_merges r join public.clients c on c.id = r.kept_id
+         where r.object = 'client' and r.merged_id = $1 order by r.merged_at desc limit 1`
+      : `select p.id, coalesce(nullif(concat_ws(' ', p.first_name, p.last_name), ''), p.email, 'Unnamed') as name
+         from public.record_merges r join public.people p on p.id = r.kept_id
+         where r.object = 'person' and r.merged_id = $1 order by r.merged_at desc limit 1`,
+    [id],
+  );
 }
 
 /** How long a deleted record can be restored, as the database's check_deletion allows. */
@@ -155,7 +172,8 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
             [userIds],
           )
         : [];
-      return { client, matters, people, tasks, following: follow !== null, profiles };
+      const into = (client as { deleted_at?: string | null }).deleted_at ? await mergedInto(q, "client", id) : null;
+      return { client, matters, people, tasks, following: follow !== null, profiles, into };
     }),
     getTimeline(target),
     getPinned(target),
@@ -183,6 +201,7 @@ export const getClientRecord = cache(async (id: string): Promise<ClientRecord | 
             at: client.deleted_at,
             byName: client.deleted_by_name,
             restoreBy: new Date(Date.parse(client.deleted_at) + RESTORE_DAYS * 86_400_000).toISOString(),
+            mergedInto: read.into,
           }
         : null,
     },

@@ -12,6 +12,7 @@ import { deleteRecord, restoreRecord, setFollowing, type Done } from "@/app/(pap
 import type { DeletedState } from "@/server/crm/client-record";
 import type { RecordRef } from "@/server/crm/timeline";
 import { useShell } from "../shell/shell-context";
+import { MergePicker, type Merged } from "./merge-sheet";
 import { Button, Callout, Dialog, floating, menuItem, menuItemDanger, menuSeparator } from "../ui";
 import { STATUS_WORD } from "./record-parts";
 
@@ -41,6 +42,7 @@ export function RecordActionsMenu({
   leaveTo,
   former,
   deletable = true,
+  merge,
   onChanged,
 }: {
   target: RecordRef;
@@ -55,6 +57,8 @@ export function RecordActionsMenu({
   former?: { id: string; status: ClientStatus };
   /** Whether Delete is offered: a matter's comes with its own rules. */
   deletable?: boolean;
+  /** Offers Merge (a client or a person), in the firm's time zone. */
+  merge?: { timeZone: string };
   onChanged: () => void;
 }) {
   const router = useRouter();
@@ -71,6 +75,14 @@ export function RecordActionsMenu({
     setOn(following);
   }
   const [kept, setKept] = useState<Kept | null>(null);
+  const [merging, setMerging] = useState(false);
+
+  // Merged into this record: it reads again. Merged away: to the record it went into.
+  const merged = (done: Merged) => {
+    setMerging(false);
+    if (done.keptId === target.id) onChanged();
+    else router.push(recordHref({ object: target.object, id: done.keptId }));
+  };
 
   const follow = async (next: boolean) => {
     setOn(next);
@@ -160,6 +172,17 @@ export function RecordActionsMenu({
             <DropdownMenu.Item className={clsx(menuItem, "pl-8")} onSelect={() => void copyLink()}>
               Copy link
             </DropdownMenu.Item>
+            {merge && target.object !== "matter" ? (
+              <DropdownMenu.Item
+                className={clsx(menuItem, "pl-8")}
+                onSelect={() => {
+                  leaving.current = true;
+                  setMerging(true);
+                }}
+              >
+                Merge…
+              </DropdownMenu.Item>
+            ) : null}
             {deletable ? (
               <>
                 <DropdownMenu.Separator className={menuSeparator} />
@@ -177,6 +200,9 @@ export function RecordActionsMenu({
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
+      {merging && merge && target.object !== "matter" ? (
+        <MergePicker object={target.object} id={target.id} name={name} timeZone={merge.timeZone} onClose={() => setMerging(false)} onMerged={merged} />
+      ) : null}
       <KeptDialog
         target={target}
         name={name}
@@ -361,9 +387,22 @@ export function DeletedBanner({
     >
       <Trash2 aria-hidden className="size-4 shrink-0 text-warn-mark" />
       <p className="min-w-0 flex-1 text-sm text-ink">
-        {target.object === "person"
-          ? `${who} on ${on}. Restore them by ${by}. After that they're removed for good.`
-          : `${who} on ${on}. Restore it by ${by}. After that it's removed for good.`}
+        {deleted.mergedInto ? (
+          <>
+            {`${deleted.byName ? `${deleted.byName} merged this ${noun}` : `This ${noun} was merged`} into `}
+            <Link
+              href={recordHref({ object: target.object, id: deleted.mergedInto.id })}
+              className="rounded-sm font-medium text-cta-ink underline decoration-cta-line underline-offset-2 hover:decoration-current"
+            >
+              {deleted.mergedInto.name}
+            </Link>
+            {` on ${on}. ${target.object === "person" ? "Restore them" : "Restore it"} by ${by}, without what moved.`}
+          </>
+        ) : target.object === "person" ? (
+          `${who} on ${on}. Restore them by ${by}. After that they're removed for good.`
+        ) : (
+          `${who} on ${on}. Restore it by ${by}. After that it's removed for good.`
+        )}
       </p>
       <Button
         size="sm"
