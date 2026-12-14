@@ -278,7 +278,7 @@ test.describe("Dana", () => {
       await chips(page).click();
       await expect(preview(page).getByRole("tab", { name: GONE_CLIENT })).toBeVisible();
       await expect(preview(page).getByRole("tabpanel")).toHaveText(
-        "This client was deleted or isn't available to you.",
+        "This record was removed, or you no longer have access to it.",
       );
     } finally {
       await deleteClientsWithDocumentsNamed(GONE_CLIENT);
@@ -310,7 +310,7 @@ test.describe("Priya, off the walled matter's team", () => {
     await expect(chips(page)).toHaveText([ACQUISITION.name]);
     await chips(page).click();
     await expect(preview(page).getByRole("tabpanel")).toHaveText(
-      "This matter was deleted or isn't available to you.",
+      "This record was removed, or you no longer have access to it.",
     );
     await preview(page).getByRole("button", { name: "Close preview" }).click();
 
