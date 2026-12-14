@@ -91,7 +91,7 @@ function Footer({ kit, firmName }: { kit: BrandKit; firmName: string }) {
     <div className={`border-t ${LINE} px-4 py-3 text-[10px] leading-4 ${MUTED}`}>
       <p className="whitespace-pre-line">{kit.footerContact || firmName}</p>
       {kit.privacyUrl ? <p className="mt-1 text-[var(--brand)] underline underline-offset-2">Privacy notice</p> : null}
-      <p className="mt-1.5 text-[#8a91a0]">Powered by Spector</p>
+      <p className={`mt-1.5 ${MUTED}`}>Powered by Spector</p>
     </div>
   );
 }
@@ -101,7 +101,7 @@ function Portal({ kit, firmName }: { kit: BrandKit; firmName: string }) {
     <>
       <div className="flex h-12 items-center justify-between gap-3 bg-[var(--brand)] px-4">
         <Logo id={kit.logoDark} firmName={firmName} onBrand />
-        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-white/20 text-[11px] font-medium text-[var(--brand-on)]">
+        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border border-white/60 text-[11px] font-medium text-[var(--brand-on)]">
           JE
         </span>
       </div>

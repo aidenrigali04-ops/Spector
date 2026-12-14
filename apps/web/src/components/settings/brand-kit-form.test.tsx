@@ -183,6 +183,33 @@ describe("the brand kit form", () => {
     expect(document.querySelector("[role=dialog]")).toBeNull();
   });
 
+  it("makes publishing the one primary action, on the page and in the review", async () => {
+    render({ published: null });
+    const primary = () => [...document.querySelectorAll("button")].filter((b) => b.className.includes("bg-cta"));
+    expect(primary().map((b) => b.textContent?.trim())).toEqual(["Review and publish"]);
+    await click(button("Review and publish"));
+    const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(primary().filter((b) => dialog.contains(b)).map((b) => b.textContent?.trim())).toEqual(["Publish brand"]);
+  });
+
+  it("gives focus back to Review and publish when the review closes", async () => {
+    render({ published: null });
+    button("Review and publish").focus();
+    await click(button("Review and publish"));
+    await click(button("Keep editing"));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    expect(document.activeElement).toBe(button("Review and publish"));
+  });
+
+  it("moves focus to the status line after publishing, since nothing is left to publish", async () => {
+    publishBrandKit.mockResolvedValue({ ok: true, changed: true });
+    render({ published: null });
+    await click(button("Review and publish"));
+    await click(button("Publish brand"));
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
+  });
+
   it("offers to publish a firm's first brand even before any change", () => {
     render({ published: null });
     expect(text()).toContain("Not published yet");
@@ -199,6 +226,15 @@ describe("the brand kit form", () => {
     expect(document.querySelector(`img[src="/api/brand/assets/${LOGO}"]`)).not.toBeNull();
     // Stored with the draft already: nothing left to save.
     expect(button("Save draft").disabled).toBe(true);
+  });
+
+  it("shows the light-background logo on white even when the app is dark", () => {
+    render();
+    const [lightGround, darkGround] = [...document.querySelectorAll("span")]
+      .filter((s) => s.textContent === "Drop a PNG or SVG here")
+      .map((s) => s.parentElement as HTMLElement);
+    expect(lightGround!.style.background).toBe("rgb(255, 255, 255)");
+    expect(darkGround!.style.background).toBe("rgb(36, 87, 245)");
   });
 
   it("refuses a logo over 512 KB without uploading it", async () => {

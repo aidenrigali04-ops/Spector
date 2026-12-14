@@ -149,6 +149,8 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
   const [reviewing, setReviewing] = useState(false);
   const [previewKind, setPreviewKind] = useState<PreviewKind>("portal");
   const form = useRef<HTMLFormElement>(null);
+  /** Set by a publish that went through, so the closing review sends focus to the status line. */
+  const justPublished = useRef(false);
 
   const dirty = changesBetween(saved, draft).length > 0;
   const publishedKit = published ? kitOf(published) : null;
@@ -235,6 +237,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
       const r = await publishBrandKit({ kit: parsed.kit, seen: saved });
       setReviewing(false);
       if (r.ok) {
+        justPublished.current = true;
         setSaved(parsed.kit);
         setDraft(parsed.kit);
         notify("Brand published");
@@ -456,13 +459,13 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
         </Section>
 
         <div className="sticky bottom-0 z-10 -mx-2 flex items-center gap-3 border-t border-line bg-paper/95 px-2 py-3 backdrop-blur-sm max-sm:flex-wrap">
-          <p role="status" className="mr-auto text-sm text-muted">
+          <p role="status" tabIndex={-1} className="mr-auto text-sm text-muted outline-none">
             {status}
           </p>
           <Button type="submit" variant="secondary" disabled={!dirty || busy !== null} loading={busy === "save"}>
             Save draft
           </Button>
-          <Button type="button" disabled={!publishable || busy !== null} onClick={review}>
+          <Button type="button" variant="primary" data-action="review" disabled={!publishable || busy !== null} onClick={review}>
             Review and publish
           </Button>
         </div>
@@ -486,6 +489,14 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
       <Dialog
         open={reviewing}
         onOpenChange={(open) => busy === null && setReviewing(open)}
+        onCloseAutoFocus={(e) => {
+          // Opened from state, not a trigger, so Radix has nowhere to return focus. Back to the button; after a
+          // publish, to the line that says so, since the button turns off once the page refreshes.
+          e.preventDefault();
+          const target = justPublished.current ? '[role="status"]' : '[data-action="review"]';
+          justPublished.current = false;
+          form.current?.querySelector<HTMLElement>(target)?.focus();
+        }}
         width={1180}
         title="Review your brand"
         description="This is how clients will see the portal, emails and invoices. Publishing replaces what they see now."
@@ -499,7 +510,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
             <Button type="button" variant="secondary" disabled={busy !== null} onClick={() => setReviewing(false)}>
               Keep editing
             </Button>
-            <Button type="button" loading={busy === "publish"} onClick={() => void publish()}>
+            <Button type="button" variant="primary" loading={busy === "publish"} onClick={() => void publish()}>
               Publish brand
             </Button>
           </>
@@ -586,7 +597,8 @@ function LogoTile({
   label: string;
   hint: string;
   id: string | null;
-  /** The tile's ground, for the logo shown on a dark background; white otherwise. */
+  /** The tile's ground: the brand colour for the dark logo. Absent, it is white in either theme,
+   * because the light logo goes on white pages. */
   background?: string;
   uploading: boolean;
   error?: string;
@@ -614,10 +626,9 @@ function LogoTile({
           const file = e.dataTransfer.files[0];
           if (file) onFile(file);
         }}
-        style={background ? { background } : undefined}
+        style={{ background: background ?? "#ffffff" }}
         className={clsx(
           "mt-2 flex h-24 items-center justify-center rounded-md border border-dashed px-4 transition-shadow duration-[var(--dur-fast)]",
-          !background && "bg-card",
           over ? "border-cta shadow-[0_0_0_3px_var(--cta-soft)]" : error ? "border-danger" : "border-line-strong",
         )}
       >
@@ -627,7 +638,7 @@ function LogoTile({
           // eslint-disable-next-line @next/next/no-img-element -- a stored logo of any size; next/image would resize it
           <img src={`/api/brand/assets/${id}`} alt={label} className="max-h-12 max-w-[80%] object-contain" />
         ) : (
-          <span className={clsx("text-xs", background ? "text-white/90" : "text-muted")}>Drop a PNG or SVG here</span>
+          <span className={clsx("text-xs", background ? "text-white/90" : "text-[#5c6370]")}>Drop a PNG or SVG here</span>
         )}
       </div>
       <div className="mt-2 flex items-center gap-1.5">
