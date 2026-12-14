@@ -17,12 +17,23 @@ const INK = "text-[#161a24]";
 const MUTED = "text-[#5d6575]";
 const LINE = "border-[#e3e6ec]";
 
-export function BrandPreview({ kind, kit, firmName }: { kind: PreviewKind; kit: BrandKit; firmName: string }) {
+export function BrandPreview({
+  kind,
+  kit,
+  firmName,
+  portalDomain,
+}: {
+  kind: PreviewKind;
+  kit: BrandKit;
+  firmName: string;
+  /** The host the portal address sits under, e.g. `localhost:3000`. */
+  portalDomain: string;
+}) {
   const theme = { ...brandTheme(kit), fontFamily: "var(--brand-font)" } as CSSProperties;
   return (
     <figure aria-label={`${PREVIEW_LABELS[kind]} preview`} data-brand-preview={kind} className={`w-full max-w-[360px] ${BRAND_FONT_VARIABLES}`}>
       <div className={`overflow-hidden rounded-md border ${LINE} bg-white shadow-[0_1px_2px_rgb(14_20_34/0.06)]`}>
-        {kind === "portal" ? <BrowserBar address={`${kit.portalAddress || "your-firm"}.localhost:3000`} /> : null}
+        {kind === "portal" ? <BrowserBar address={`${kit.portalAddress || "your-firm"}.${portalDomain}`} /> : null}
         {kind === "email" ? <MailBar kit={kit} /> : null}
         <div style={theme} data-brand-theme className={`${INK} text-[13px] leading-5`}>
           {kind === "portal" ? <Portal kit={kit} firmName={firmName} /> : null}

@@ -13,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  */
 
 let db: SpectorDb | null = null;
-let viewer: { id: string; role: string } = { id: SEED.people.dana, role: "owner" };
+let viewer: { id: string; role: string; firm?: { id: string; name: string } } = { id: SEED.people.dana, role: "owner" };
 const LABELS: Record<string, string> = { owner: "Owner", attorney: "Attorney" };
 
 vi.mock("server-only", () => ({}));
@@ -26,7 +26,10 @@ vi.mock("@/server/viewer", () => ({
     id: viewer.id,
     role: viewer.role,
     roleLabel: LABELS[viewer.role],
-    firm: { id: viewer.id === OTHER_OWNER ? OTHER_FIRM : SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" },
+    firm: {
+      ...(viewer.firm ?? { id: viewer.id === OTHER_OWNER ? OTHER_FIRM : SEED.firmId, name: "Marrow & Lisle LLP" }),
+      timezone: "America/New_York",
+    },
   }),
 }));
 vi.mock("@/lib/member", async (importActual) => ({
@@ -36,6 +39,8 @@ vi.mock("@/lib/member", async (importActual) => ({
 
 const OTHER_OWNER = "00000000-0000-4000-8000-0000000000c1";
 const OTHER_FIRM = "00000000-0000-4000-8000-0000000000c2";
+const THIRD_OWNER = "00000000-0000-4000-8000-0000000000c3";
+const THIRD_FIRM = "00000000-0000-4000-8000-0000000000c4";
 
 const { brandKit } = await import("@/server/brand-kit");
 const { publishBrandKit, saveBrandDraft, uploadBrandLogo } = await import("./actions");
@@ -218,5 +223,32 @@ describe("serving a logo", () => {
     }
     expect((await call("not-a-uuid")).status).toBe(404);
     expect((await call("00000000-0000-4000-8000-000000000000")).status).toBe(404);
+  });
+
+  it("hands back the kit it published, with another admin's saved change in it", async () => {
+    viewer = { id: SEED.people.dana, role: "owner" };
+    const shown = (await brandKit()).draft;
+    await q("update public.brand_kits set color = '#7c3aed' where workspace_id = $1 and stage = 'draft'", [SEED.firmId]);
+    const r = await publishBrandKit({ kit: { ...shown, font: "eb_garamond" }, seen: shown });
+    expect(r).toEqual({ ok: true, changed: true, kit: { ...shown, color: "#7c3aed", font: "eb_garamond" } });
+  });
+
+  it("offers a firm the nearest free address when another firm holds its suggestion, and lets it upload and publish", async () => {
+    await q("insert into auth.users (id, email) values ($1, 'ines.brandt@brandtllp.example')", [THIRD_OWNER]);
+    await q("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', 'Brandt LLP', $2)", [THIRD_FIRM, THIRD_OWNER]);
+    viewer = { id: THIRD_OWNER, role: "owner", firm: { id: THIRD_FIRM, name: "Brandt LLP" } };
+    expect((await brandKit()).draft.portalAddress).toBe("brandt-2"); // Brandt Partners holds "brandt"
+    expect(await uploadBrandLogo(logoForm("light", png(120, 40)))).toMatchObject({ ok: true, kit: { portalAddress: "brandt-2" } });
+    expect(await publishBrandKit()).toMatchObject({ ok: true, changed: true, kit: { portalAddress: "brandt-2" } });
+  });
+
+  it("says only a firm has a brand, in a personal workspace, and stores nothing", async () => {
+    const [personal] = await q<{ id: string }>("select id from public.workspaces where kind = 'personal' and created_by = $1", [SEED.people.dana]);
+    viewer = { id: SEED.people.dana, role: "owner", firm: { id: personal!.id, name: "Personal" } };
+    expect((await brandKit()).isFirm).toBe(false);
+    const notAFirm = { ok: false, reason: "forbidden", message: "Only a firm has a brand. Switch to your firm to change it." };
+    expect(await saveBrandDraft({ kit: { ...DEFAULTS, color: "#0f766e" }, seen: DEFAULTS })).toEqual(notAFirm);
+    expect(await publishBrandKit()).toEqual(notAFirm);
+    expect(await q("select 1 from public.brand_kits where workspace_id = $1", [personal!.id])).toEqual([]);
   });
 });

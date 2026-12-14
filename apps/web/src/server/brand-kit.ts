@@ -2,8 +2,9 @@ import "server-only";
 import { DEFAULT_BRAND_COLOR, DEFAULT_BRAND_FONT, suggestPortalAddress, type BrandKit, type BrandKitField } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
+import { portalDomain } from "@/lib/env";
 import { asViewer, row } from "@/server/sql";
-import { administers } from "@/server/viewer";
+import { administers, type Viewer } from "@/server/viewer";
 
 /*
  * The brand kit (Phase 1, Slice 2): the draft owners and admins edit and the kit they last published
@@ -28,6 +29,10 @@ export interface BrandKitView {
   firmName: string;
   /** The firm's time zone, for dates. */
   timeZone: string;
+  /** False in a personal workspace, which has no brand. */
+  isFirm: boolean;
+  /** The host the portal address sits under, e.g. `localhost:3000`. */
+  portalDomain: string;
 }
 
 /** Each kit field's column, in the kit's order. */
@@ -71,6 +76,19 @@ export function defaultBrandKit(firmName: string): BrandKit {
   };
 }
 
+/** The firm's defaults, with the nearest portal address no other firm holds (`smith-2` when `smith` is taken). */
+export async function firmDefaults(q: Queryable, viewer: Viewer): Promise<BrandKit> {
+  const kit = defaultBrandKit(viewer.firm.name);
+  const free = await row<{ address: string }>(q, "select private.free_portal_address($1, $2) as address", [viewer.firm.id, kit.portalAddress]);
+  return { ...kit, portalAddress: free!.address };
+}
+
+/** Whether the workspace is a firm's: only a firm has a brand. */
+export async function isFirmWorkspace(q: Queryable, workspaceId: string): Promise<boolean> {
+  const ws = await row<{ kind: string }>(q, "select kind::text as kind from public.workspaces where id = $1", [workspaceId]);
+  return ws?.kind === "org";
+}
+
 /** Only the kit's own fields of a stored row. */
 export function kitOf(stored: BrandKit): BrandKit {
   return Object.fromEntries(BRAND_FIELDS.map((f) => [f, stored[f]])) as unknown as BrandKit;
@@ -85,16 +103,19 @@ export function kitChanges(a: BrandKit, b: BrandKit): BrandKitField[] {
 export const brandKit = cache(
   async (): Promise<BrandKitView> =>
     asViewer(async (q, viewer) => {
+      const isFirm = await isFirmWorkspace(q, viewer.firm.id);
       const draft = await brandKitIn(q, viewer.firm.id, "draft");
       const published = await brandKitIn(q, viewer.firm.id, "published");
       return {
-        draft: kitOf(draft ?? published ?? defaultBrandKit(viewer.firm.name)),
+        draft: kitOf(draft ?? published ?? (isFirm ? await firmDefaults(q, viewer) : defaultBrandKit(viewer.firm.name))),
         draftSaved: draft !== null,
         published,
         canEdit: administers(viewer.role),
         roleLabel: viewer.roleLabel,
         firmName: viewer.firm.name,
         timeZone: viewer.firm.timezone,
+        isFirm,
+        portalDomain: portalDomain(process.env),
       };
     }),
 );

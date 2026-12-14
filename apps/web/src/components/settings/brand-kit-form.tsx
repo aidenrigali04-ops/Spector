@@ -36,6 +36,10 @@ export interface BrandKitFormProps {
   roleLabel: string;
   firmName: string;
   timeZone: string;
+  /** False in a personal workspace, which has no brand. */
+  isFirm: boolean;
+  /** The host the portal address sits under, e.g. `localhost:3000`. */
+  portalDomain: string;
 }
 
 const FIELDS: BrandKitField[] = [
@@ -62,6 +66,13 @@ const FIELD_WORDS: Record<BrandKitField, string> = {
 };
 const KINDS: PreviewKind[] = ["portal", "email", "invoice"];
 const HEX = /^#[0-9a-f]{6}$/;
+const BAD_COLOR = "Enter a colour as # and six hex digits";
+/** The colour typed, as stored (`#0f766e`), with or without its `#`; null when it isn't one. */
+function typedColor(text: string): string | null {
+  const t = text.trim().toLowerCase();
+  const hex = t.startsWith("#") ? t : `#${t}`;
+  return HEX.test(hex) ? hex : null;
+}
 
 const kitOf = (k: BrandKit): BrandKit => Object.fromEntries(FIELDS.map((f) => [f, k[f]])) as unknown as BrandKit;
 const changesBetween = (a: BrandKit, b: BrandKit) => FIELDS.filter((f) => a[f] !== b[f]);
@@ -87,12 +98,19 @@ function asAddress(typed: string): string {
 }
 
 export function BrandKitForm(props: BrandKitFormProps) {
+  if (!props.isFirm)
+    return (
+      <Callout title="Only a firm has a brand.">
+        The logo, colour and font clients see on the portal, emails and invoices belong to a firm. Switch to your firm
+        to see or change its brand.
+      </Callout>
+    );
   return props.canEdit ? <BrandEditor {...props} /> : <BrandReader {...props} />;
 }
 
 // ───────────────────────────── reading ─────────────────────────────
 
-function BrandReader({ initial, published, roleLabel, firmName, timeZone }: BrandKitFormProps) {
+function BrandReader({ initial, published, roleLabel, firmName, timeZone, portalDomain }: BrandKitFormProps) {
   const kit = published ? kitOf(published) : initial;
   const rows: { label: string; value: ReactNode }[] = [
     {
@@ -105,7 +123,7 @@ function BrandReader({ initial, published, roleLabel, firmName, timeZone }: Bran
       ),
     },
     { label: "Font", value: fontLabel(kit.font) },
-    { label: "Portal address", value: `${kit.portalAddress}.localhost:3000` },
+    { label: "Portal address", value: `${kit.portalAddress}.${portalDomain}` },
     { label: "Sender name", value: kit.senderName },
     { label: "Reply-to address", value: kit.replyTo || "The sender's own address" },
     { label: "Your role", value: roleLabel },
@@ -119,7 +137,7 @@ function BrandReader({ initial, published, roleLabel, firmName, timeZone }: Bran
       </p>
       <div className="grid gap-4 lg:grid-cols-3">
         {KINDS.map((k) => (
-          <BrandPreview key={k} kind={k} kit={kit} firmName={firmName} />
+          <BrandPreview key={k} kind={k} kit={kit} firmName={firmName} portalDomain={portalDomain} />
         ))}
       </div>
       <dl className="divide-y divide-line rounded-lg border border-line bg-card">
@@ -137,7 +155,7 @@ function BrandReader({ initial, published, roleLabel, firmName, timeZone }: Bran
 
 // ───────────────────────────── editing ─────────────────────────────
 
-function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormProps) {
+function BrandEditor({ initial, published, firmName, timeZone, portalDomain }: BrandKitFormProps) {
   const { notify } = useShell();
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial);
@@ -152,7 +170,9 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
   /** Set by a publish that went through, so the closing review sends focus to the status line. */
   const justPublished = useRef(false);
 
-  const dirty = changesBetween(saved, draft).length > 0;
+  // A colour typed but not yet one (or not the one stored) counts as a change, so Save answers it.
+  const colorOff = typedColor(colorText) !== draft.color;
+  const dirty = changesBetween(saved, draft).length > 0 || colorOff;
   const publishedKit = published ? kitOf(published) : null;
   const toPublish = publishedKit ? changesBetween(publishedKit, draft) : FIELDS;
   const publishable = !publishedKit || toPublish.length > 0;
@@ -184,8 +204,14 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
   }
   function typeColor(typed: string) {
     setColorText(typed);
-    const hex = (typed.trim().startsWith("#") ? typed.trim() : `#${typed.trim()}`).toLowerCase();
-    if (HEX.test(hex)) change("color", hex);
+    const hex = typedColor(typed);
+    if (hex) change("color", hex);
+  }
+  /** The kit's refusals, plus the colour field's own when what it shows isn't a colour. */
+  function checked(): ReturnType<typeof parseBrandKit> {
+    const parsed = parseBrandKit(draft);
+    if (!colorOff) return parsed;
+    return { ok: false, errors: { ...(parsed.ok ? {} : parsed.errors), color: BAD_COLOR } };
   }
   function showErrors(next: Errors) {
     setErrors(next);
@@ -200,7 +226,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
   }
 
   async function save() {
-    const parsed = parseBrandKit(draft);
+    const parsed = checked();
     if (!parsed.ok) return showErrors(parsed.errors);
     setBusy("save");
     setFailure(null);
@@ -220,14 +246,14 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
   }
 
   function review() {
-    const parsed = parseBrandKit(draft);
+    const parsed = checked();
     if (!parsed.ok) return showErrors(parsed.errors);
     setFailure(null);
     setReviewing(true);
   }
 
   async function publish() {
-    const parsed = parseBrandKit(draft);
+    const parsed = checked();
     if (!parsed.ok) {
       setReviewing(false);
       return showErrors(parsed.errors);
@@ -237,9 +263,11 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
       const r = await publishBrandKit({ kit: parsed.kit, seen: saved });
       setReviewing(false);
       if (r.ok) {
+        // What the server published: this page's changes merged into the saved draft.
         justPublished.current = true;
-        setSaved(parsed.kit);
-        setDraft(parsed.kit);
+        setSaved(r.kit);
+        setDraft(r.kit);
+        setColorText(r.kit.color);
         notify("Brand published");
       } else refused(r);
     } catch {
@@ -266,7 +294,8 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
         // Stored with the draft already: the saved copy moves with it.
         setDraft((d) => ({ ...d, [field]: r.id }));
         setSaved((s) => ({ ...s, [field]: r.id }));
-      } else if (r.reason === "forbidden" || r.reason === "failed") setFailure(r.message);
+      } else if ("errors" in r && r.errors) refused(r);
+      else if (r.reason === "forbidden" || r.reason === "failed") setFailure(r.message);
       else setErrors((e) => ({ ...e, [field]: r.message }));
     } catch {
       setErrors((e) => ({ ...e, [field]: "Couldn't upload the logo. Try again." }));
@@ -336,8 +365,8 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
                     className="w-32 font-mono"
                     onChange={(e) => typeColor(e.target.value)}
                     onBlur={() => {
-                      if (HEX.test(colorText.trim().toLowerCase())) setColorText(draft.color);
-                      else setErrors((e) => ({ ...e, color: "Enter a colour as # and six hex digits" }));
+                      if (typedColor(colorText)) setColorText(draft.color);
+                      else setErrors((e) => ({ ...e, color: BAD_COLOR }));
                     }}
                   />
                   <input
@@ -376,7 +405,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
           <Field
             label="Portal address"
             error={errors.portalAddress}
-            hint={`Clients will sign in at ${draft.portalAddress || "your-firm"}.localhost:3000 once the portal opens.`}
+            hint={`Clients will sign in at ${draft.portalAddress || "your-firm"}.${portalDomain} once the portal opens.`}
           >
             {(ids) => (
               <Input
@@ -387,7 +416,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
                 value={draft.portalAddress}
                 spellCheck={false}
                 autoComplete="off"
-                trailing={<span className="text-sm text-muted">.localhost:3000</span>}
+                trailing={<span className="text-sm text-muted">.{portalDomain}</span>}
                 onChange={(e) => change("portalAddress", asAddress(e.target.value))}
               />
             )}
@@ -482,7 +511,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
             options={KINDS.map((k) => ({ value: k, label: PREVIEW_LABELS[k] }))}
           />
         </div>
-        <BrandPreview kind={previewKind} kit={draft} firmName={firmName} />
+        <BrandPreview kind={previewKind} kit={draft} firmName={firmName} portalDomain={portalDomain} />
         <p className="text-xs text-muted">Live as you edit. Clients see it once you publish.</p>
       </aside>
 
@@ -518,7 +547,7 @@ function BrandEditor({ initial, published, firmName, timeZone }: BrandKitFormPro
       >
         <div className="grid gap-4 md:grid-cols-3">
           {KINDS.map((k) => (
-            <BrandPreview key={k} kind={k} kit={draft} firmName={firmName} />
+            <BrandPreview key={k} kind={k} kit={draft} firmName={firmName} portalDomain={portalDomain} />
           ))}
         </div>
       </Dialog>

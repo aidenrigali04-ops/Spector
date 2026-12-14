@@ -31,6 +31,8 @@ async function Brand() {
       roleLabel={view.roleLabel}
       firmName={view.firmName}
       timeZone={view.timeZone}
+      isFirm={view.isFirm}
+      portalDomain={view.portalDomain}
     />
   );
 }

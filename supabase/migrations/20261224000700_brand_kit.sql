@@ -132,6 +132,31 @@ revoke all on function private.claim_portal_address() from public;
 create trigger brand_kits_claim_address before insert or update of portal_address on public.brand_kits
   for each row execute function private.claim_portal_address();
 
+-- The address a firm is offered before it picks one: its suggestion, or the suggestion with the lowest number
+-- (-2, -3, …) that no other firm holds, kept to 40 characters. Only for a firm the asker belongs to. The claim
+-- above still decides, so two firms offered the same free address at once can't both keep it.
+create or replace function private.free_portal_address(ws uuid, base text)
+returns text language plpgsql stable security definer set search_path = '' as $$
+declare
+  candidate text := base;
+  n int := 1;
+begin
+  if not private.is_workspace_member(ws) then
+    raise exception 'not a member of this workspace' using errcode = 'insufficient_privilege';
+  end if;
+  while exists (select 1 from public.brand_kits k where k.portal_address = candidate and k.workspace_id <> ws) loop
+    n := n + 1;
+    if n > 99 then
+      return base;
+    end if;
+    candidate := pg_catalog.rtrim(pg_catalog.left(base, 40 - pg_catalog.length('-' || n)), '-') || '-' || n;
+  end loop;
+  return candidate;
+end;
+$$;
+revoke all on function private.free_portal_address(uuid, text) from public;
+grant execute on function private.free_portal_address(uuid, text) to authenticated;
+
 -- ───────────────────────────── access ─────────────────────────────
 
 alter table public.brand_assets enable row level security;

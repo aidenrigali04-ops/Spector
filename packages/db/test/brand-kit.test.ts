@@ -164,6 +164,19 @@ describe("the brand kit", () => {
     expect(ok.affectedRows).toBe(1);
   });
 
+  it("offers the nearest free portal address, never one another firm holds", async () => {
+    const free = (who: string, ws: string, base: string) =>
+      asUser(db, who, async (tx) => (await tx.query<{ a: string }>("select private.free_portal_address($1, $2) as a", [ws, base])).rows[0]!.a);
+    expect(await free(MARCUS, firm, "hale-ortiz")).toBe("hale-ortiz"); // the firm's own
+    expect(await free(MARCUS, firm, "brandt")).toBe("brandt-2");
+    expect(await free(MARCUS, firm, "brandt-partners")).toBe("brandt-partners-2");
+    expect(await free(MARCUS, firm, "free-address")).toBe("free-address");
+    // The same from the other side.
+    expect(await free(OWEN, other, "hale-ortiz")).toBe("hale-ortiz-2");
+    // Only for a firm the asker belongs to.
+    await expect(free(OWEN, firm, "brandt")).rejects.toThrow(/not a member/);
+  });
+
   it("takes only the firm's own logos", async () => {
     await expect(
       asUser(db, MARCUS, (tx) =>

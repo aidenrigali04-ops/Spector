@@ -133,6 +133,15 @@ export function siteUrl(env: Record<string, string | undefined>): string | null 
   return url.origin;
 }
 
+/**
+ * The host a firm's portal address sits under (`smith-law.<this>`): this site's own host, else this computer's
+ * development address. No portal answers there until the portal phase; the address is reserved, and shown.
+ */
+export function portalDomain(env: Record<string, string | undefined>): string {
+  const site = siteUrl(env);
+  return site ? new URL(site).host : "localhost:3000";
+}
+
 /** The hosted database is configured with a usable URL. */
 export function hostedDbConfigured(env: Record<string, string | undefined>): boolean {
   try {

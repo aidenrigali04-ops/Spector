@@ -39,7 +39,7 @@ function render(kind: "portal" | "email" | "invoice") {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(<BrandPreview kind={kind} kit={KIT} firmName="Marrow & Lisle LLP" />));
+  act(() => root!.render(<BrandPreview kind={kind} kit={KIT} firmName="Marrow & Lisle LLP" portalDomain="localhost:3000" />));
   return host;
 }
 

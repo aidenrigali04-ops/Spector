@@ -47,7 +47,13 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function render({ initial = INITIAL, published = PUBLISHED as typeof PUBLISHED | null, canEdit = true } = {}) {
+function render({
+  initial = INITIAL,
+  published = PUBLISHED as typeof PUBLISHED | null,
+  canEdit = true,
+  isFirm = true,
+  portalDomain = "localhost:3000",
+} = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -61,6 +67,8 @@ function render({ initial = INITIAL, published = PUBLISHED as typeof PUBLISHED |
           roleLabel={canEdit ? "Owner" : "Attorney"}
           firmName="Marrow & Lisle LLP"
           timeZone="America/New_York"
+          isFirm={isFirm}
+          portalDomain={portalDomain}
         />
       </TooltipProvider>,
     ),
@@ -90,6 +98,11 @@ const click = async (el: HTMLElement) => {
     el.click();
   });
 };
+function byLabelRadio(name: string): HTMLInputElement {
+  const radio = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.labels?.[0]?.textContent?.startsWith(name));
+  if (!radio) throw new Error(`no font ${name}`);
+  return radio;
+}
 const themes = () => [...document.querySelectorAll<HTMLElement>("[data-brand-theme]")];
 const text = () => document.body.textContent ?? "";
 function choose(variant: "light" | "dark", file: File) {
@@ -166,7 +179,7 @@ describe("the brand kit form", () => {
   });
 
   it("compares the portal, an email and an invoice side by side, then publishes", async () => {
-    publishBrandKit.mockResolvedValue({ ok: true, changed: true });
+    publishBrandKit.mockResolvedValue({ ok: true, changed: true, kit: { ...INITIAL, color: "#0f766e" } });
     render();
     type(byLabel("Brand colour"), "#0f766e");
     await click(button("Review and publish"));
@@ -202,7 +215,7 @@ describe("the brand kit form", () => {
   });
 
   it("moves focus to the status line after publishing, since nothing is left to publish", async () => {
-    publishBrandKit.mockResolvedValue({ ok: true, changed: true });
+    publishBrandKit.mockResolvedValue({ ok: true, changed: true, kit: INITIAL });
     render({ published: null });
     await click(button("Review and publish"));
     await click(button("Publish brand"));
@@ -258,5 +271,59 @@ describe("the brand kit form", () => {
     expect(text()).toContain("Your role");
     expect(text()).toContain("Attorney");
     expect(themes().length).toBeGreaterThan(0);
+  });
+
+  it("shows what the server published, including another admin's saved change", async () => {
+    publishBrandKit.mockResolvedValue({ ok: true, changed: true, kit: { ...INITIAL, color: "#7c3aed", font: "inter" } });
+    render();
+    await click(byLabelRadio("Inter"));
+    await click(button("Review and publish"));
+    await click(button("Publish brand"));
+    expect(byLabel("Brand colour").value).toBe("#7c3aed");
+    expect(themes()[0]!.style.getPropertyValue("--brand")).toBe("#7c3aed");
+  });
+
+  it("names the portal address under this site's own host", () => {
+    render({ portalDomain: "spector.example" });
+    expect(text()).toContain("Clients will sign in at marrow-lisle.spector.example once the portal opens.");
+    expect(text()).toContain("marrow-lisle.spector.example");
+    expect(text()).not.toContain("localhost:3000");
+  });
+
+  it("takes a colour typed without # and doesn't call it wrong on leaving the field", () => {
+    render();
+    const field = byLabel("Brand colour");
+    type(field, "0F766E");
+    act(() => field.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(text()).not.toContain("Enter a colour as # and six hex digits");
+    expect(field.value).toBe("#0f766e");
+  });
+
+  it("won't save the last good colour while the field shows one that isn't", async () => {
+    render();
+    type(byLabel("Brand colour"), "#0f76");
+    await click(button("Save draft"));
+    expect(saveBrandDraft).not.toHaveBeenCalled();
+    expect(text()).toContain("Enter a colour as # and six hex digits");
+  });
+
+  it("puts an address refused during an upload under the address, not the logo", async () => {
+    uploadBrandLogo.mockResolvedValue({
+      ok: false,
+      reason: "taken",
+      message: "Check the fields marked below.",
+      errors: { portalAddress: "That portal address is taken. Try another." },
+    });
+    render();
+    await choose("light", new File([new Uint8Array([137, 80, 78, 71])], "mark.png", { type: "image/png" }));
+    expect(text()).toContain("That portal address is taken. Try another.");
+    expect(text()).not.toContain("Check the fields marked below.");
+    expect(document.activeElement).toBe(byLabel("Portal address"));
+  });
+
+  it("says a personal workspace has no brand, with nothing to change", () => {
+    render({ isFirm: false, published: null });
+    expect(text()).toContain("Only a firm has a brand.");
+    expect(document.querySelector("form")).toBeNull();
   });
 });

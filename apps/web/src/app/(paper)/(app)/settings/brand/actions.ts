@@ -5,7 +5,7 @@ import type { Queryable } from "@spector/db";
 import { refresh } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 import { checkLogo } from "@/lib/brand-logo";
-import { BRAND_COLUMNS, BRAND_FIELDS, brandKitIn, defaultBrandKit, kitChanges, kitOf } from "@/server/brand-kit";
+import { BRAND_COLUMNS, BRAND_FIELDS, brandKitIn, firmDefaults, isFirmWorkspace, kitChanges, kitOf } from "@/server/brand-kit";
 import { asViewer, pgCode, row } from "@/server/sql";
 import { administers, type Viewer } from "@/server/viewer";
 
@@ -20,10 +20,11 @@ export type BrandRefusal =
   | { ok: false; reason: "forbidden" | "failed"; message: string };
 export type BrandDraftSaved = { ok: true; kit: BrandKit } | BrandRefusal;
 export type BrandLogoUploaded = { ok: true; id: string; kit: BrandKit } | BrandRefusal;
-export type BrandPublished = { ok: true; changed: boolean } | BrandRefusal;
+export type BrandPublished = { ok: true; changed: boolean; kit: BrandKit } | BrandRefusal;
 
 const CHECK = "Check the fields marked below.";
 const FORBIDDEN: BrandRefusal = { ok: false, reason: "forbidden", message: "Only owners and admins can change the brand." };
+const NOT_A_FIRM: BrandRefusal = { ok: false, reason: "forbidden", message: "Only a firm has a brand. Switch to your firm to change it." };
 const TAKEN: BrandRefusal = {
   ok: false,
   reason: "taken",
@@ -46,6 +47,7 @@ async function run<T>(
   try {
     const value = await asViewer(async (q, viewer) => {
       if (!administers(viewer.role)) throw new Refused(FORBIDDEN);
+      if (!(await isFirmWorkspace(q, viewer.firm.id))) throw new Refused(NOT_A_FIRM);
       return fn(q, viewer);
     });
     return { ok: true, value };
@@ -54,6 +56,7 @@ async function run<T>(
     if (err instanceof Refused) return err.refusal;
     const code = pgCode(err);
     if (code === "42501") return FORBIDDEN;
+    if (code === "23514" && /only a firm has a brand kit/.test(String((err as Error).message))) return NOT_A_FIRM;
     if (code === "23505" && /portal address taken/.test(String((err as Error).message))) return TAKEN;
     if (code === "23503") return invalid({ logoLight: "Upload the logo again", logoDark: "Upload the logo again" });
     console.error(`[spector] ${failure}`, err);
@@ -66,7 +69,7 @@ async function draftBase(q: Queryable, viewer: Viewer): Promise<{ stored: boolea
   const draft = await brandKitIn(q, viewer.firm.id, "draft");
   if (draft) return { stored: true, base: kitOf(draft) };
   const published = await brandKitIn(q, viewer.firm.id, "published");
-  return { stored: false, base: kitOf(published ?? defaultBrandKit(viewer.firm.name)) };
+  return { stored: false, base: kitOf(published ?? (await firmDefaults(q, viewer))) };
 }
 
 /**
@@ -153,7 +156,7 @@ export async function publishBrandKit(input?: { kit: unknown; seen: unknown }): 
       ? (await writeDraft(q, viewer, kit, input!.seen, true)).kit
       : (await writeDraft(q, viewer, (await draftBase(q, viewer)).base, null, true)).kit;
     const published = await brandKitIn(q, viewer.firm.id, "published");
-    if (published && kitChanges(kitOf(published), draft).length === 0) return { changed: false };
+    if (published && kitChanges(kitOf(published), draft).length === 0) return { changed: false, kit: draft };
     const columns = BRAND_FIELDS.map((f) => BRAND_COLUMNS[f]);
     await q.query(
       `insert into public.brand_kits (workspace_id, stage, ${columns.join(", ")})
@@ -161,9 +164,9 @@ export async function publishBrandKit(input?: { kit: unknown; seen: unknown }): 
        on conflict (workspace_id, stage) do update set ${columns.map((c) => `${c} = excluded.${c}`).join(", ")}`,
       [viewer.firm.id],
     );
-    return { changed: true };
+    return { changed: true, kit: draft };
   }, "Couldn't publish the brand. Try again.");
   if (!r.ok) return r;
   if (r.value.changed || kit) refresh();
-  return { ok: true, changed: r.value.changed };
+  return { ok: true, changed: r.value.changed, kit: r.value.kit };
 }
