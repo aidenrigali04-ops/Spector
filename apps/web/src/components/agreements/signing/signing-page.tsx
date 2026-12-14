@@ -15,6 +15,7 @@ import { ArrowDown, Ellipsis, PenLine, Printer, ShieldCheck, XCircle } from "luc
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState, useSyncExternalStore, useTransition } from "react";
 import { declineSigning, finishSigning, signingPageOpened } from "@/app/(paper)/(sign)/sign/[token]/actions";
+import { scrollWithin } from "@/lib/scroll-within";
 import type { SigningView } from "@/server/agreements/signing";
 import { Button, Callout, Checkbox, Dialog, Menu, MenuContent, MenuItem, MenuTrigger, Skeleton, Textarea } from "../../ui";
 import { AgreementBody, type BodyField, type BodyValue } from "../agreement-body";
@@ -86,7 +87,7 @@ export function SigningPage({ token, view }: { token: string; view: SigningView 
   const goTo = (id: string | undefined) => {
     if (!id) return;
     const el = document.getElementById(`sign-field-${id}`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    scrollWithin(el, { behavior: "smooth", block: "center" });
     el?.focus({ preventScroll: true });
   };
 
