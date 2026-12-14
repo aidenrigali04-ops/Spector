@@ -11,8 +11,9 @@ import { DocChips, findChipQuery, insertChip, setChipDate } from "./extensions/m
 /*
  * Smart chips on a real editor (Task 12): where the @ menu's query is, putting a chip in as one undo
  * step, a date chip's new date as its own undo step, Backspace taking a chip out whole, Enter opening a
- * selected chip, and copy and paste: a chip stays a chip between Docs documents, is its label anywhere
- * else, and anything that isn't a chip we'd make reads as text.
+ * selected chip (in read-only text, the chip Tab reached), and copy and paste: a chip stays a chip
+ * between Docs documents, is its label anywhere else, and anything that isn't a chip we'd make reads as
+ * text.
  */
 
 const ACME: ChipAttrs = { kind: "client", id: "c1", label: "Acme Holdings", date: null };
@@ -139,6 +140,34 @@ describe("keys on a chip", () => {
     e.commands.keyboardShortcut("Enter");
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(e.getJSON().content).toHaveLength(2);
+  });
+
+  it("in read-only text, a chip takes the keyboard as a button, and Enter on it opens it", () => {
+    const e = open(doc(text("To "), chip(ACME)));
+    const chips = () => [...e.view.dom.querySelectorAll<HTMLElement>('span[data-type="mention"]')];
+    const enter = (target: HTMLElement) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    expect(chips()[0]!.hasAttribute("tabindex")).toBe(false);
+
+    e.setEditable(false, false);
+    expect(chips()[0]!.tabIndex).toBe(0);
+    expect(chips()[0]!.getAttribute("role")).toBe("button");
+    enter(chips()[0]!);
+    expect(onOpen).toHaveBeenCalledWith(ACME, 4, e);
+    // Enter on the text itself opens nothing.
+    enter(e.view.dom);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    // Text replaced while read-only (a newer revision) keeps its chips reachable.
+    e.commands.setContent(doc(chip(DUE), text(" and "), chip(ACME)));
+    expect(chips().map((c) => c.tabIndex)).toEqual([0, 0]);
+    enter(chips()[1]!);
+    expect(onOpen).toHaveBeenLastCalledWith(ACME, 7, e);
+
+    e.setEditable(true, false);
+    expect(chips().some((c) => c.hasAttribute("tabindex") || c.hasAttribute("role"))).toBe(false);
   });
 });
 

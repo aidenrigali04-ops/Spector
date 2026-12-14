@@ -4,6 +4,7 @@ import Mention from "@tiptap/extension-mention";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { NodeSelection, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import type { SuggestionMatch, SuggestionOptions, Trigger } from "@tiptap/suggestion";
 import {
   chipAttrs,
@@ -21,6 +22,8 @@ import {
  * opens the menu (chip-menu.tsx) by main's mention field's rules; a pick puts the chip in with a space
  * after it, as Google Docs does. A click on a chip (which leaves the caret beside it), or Enter with
  * it selected (an arrow key onto it selects it), opens what it names. Backspace after a chip removes it whole.
+ * Read-only text has no caret to move onto a chip, so there each chip takes the keyboard itself, as a
+ * button does: Tab to it, Enter opens it.
  *
  * In the editor a chip is drawn as main's chip (components/ui/chip.tsx: the pill's hairline, surface and
  * muted icon) at the text's own height; copied, it's a plain span that a Docs document reads back as the
@@ -93,7 +96,23 @@ const CHIP_CLASS = [
   "inline-flex max-w-full cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2",
   "align-baseline font-sans text-[0.875em] leading-[1.45] text-ink transition-colors select-none hover:bg-surface-strong",
   "[&.ProseMirror-selectednode]:outline-2 [&.ProseMirror-selectednode]:outline-offset-1 [&.ProseMirror-selectednode]:outline-cta",
+  "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-cta",
 ].join(" ");
+
+const CHIP_SELECTOR = 'span[data-type="mention"]';
+
+/** In read-only text each chip is a button the keyboard reaches; in text being edited, part of the text. */
+function chipsTakeKeys(view: EditorView, readOnly: boolean) {
+  for (const chip of view.dom.querySelectorAll<HTMLElement>(CHIP_SELECTOR)) {
+    if (readOnly) {
+      chip.tabIndex = 0;
+      chip.setAttribute("role", "button");
+    } else {
+      chip.removeAttribute("tabindex");
+      chip.removeAttribute("role");
+    }
+  }
+}
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -279,12 +298,47 @@ export function DocChips(hooks: ChipHooks) {
         ...(this.parent?.() ?? []),
         new Plugin({
           key: new PluginKey("docChipOpen"),
+          // Keeps read-only text's chips reachable by Tab, as the text turns read-only or editable and as
+          // its chips are drawn again.
+          view: (view) => {
+            let readOnly = !view.editable;
+            chipsTakeKeys(view, readOnly);
+            return {
+              update: (next, prev) => {
+                if (readOnly === !next.editable && (!readOnly || prev.doc === next.state.doc))
+                  return;
+                readOnly = !next.editable;
+                chipsTakeKeys(next, readOnly);
+              },
+            };
+          },
           props: {
             // A plain click opens it and leaves the caret beside it, on the side clicked, as Google Docs
             // does: typing next never replaces the chip. (ProseMirror selects a chip as the button goes
             // down and runs no click handler for a plain click, so the click is read here, on the chip
             // that's selected.) A shift-click extends the selection instead.
             handleDOMEvents: {
+              // Enter on a chip in read-only text (ProseMirror runs no key handlers while text can't be
+              // edited, but it does run these).
+              keydown: (view, event) => {
+                if (
+                  view.editable ||
+                  event.key !== "Enter" ||
+                  event.shiftKey ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.altKey ||
+                  !(event.target instanceof HTMLElement) ||
+                  !event.target.matches(CHIP_SELECTOR) ||
+                  !view.dom.contains(event.target)
+                )
+                  return false;
+                const pos = view.posAtDOM(event.target, 0);
+                const node = view.state.doc.nodeAt(pos);
+                if (node?.type.name !== this.name) return false;
+                event.preventDefault();
+                return open(this.editor, node, pos);
+              },
               click: (view, event) => {
                 if (
                   event.button !== 0 ||
