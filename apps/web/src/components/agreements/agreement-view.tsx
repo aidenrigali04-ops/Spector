@@ -1,0 +1,455 @@
+"use client";
+
+import {
+  ago,
+  EVENT_LABELS,
+  FIELD_INFO,
+  RECIPIENT_COLORS,
+  RECIPIENT_ROLE_LABELS,
+  RECIPIENT_STATUS_LABELS,
+  stampText,
+  until,
+  variableInfo,
+  type RecipientRole,
+} from "@spector/core/agreements";
+import { clsx } from "clsx";
+import { ChevronLeft, Plus, Send, TriangleAlert, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
+import type { AgreementDetail } from "@/server/agreements/queries";
+import { useShell } from "../shell/shell-context";
+import { Button, Callout, Field, IconButton, Input, Select, Skeleton, TabPanel, Tabs, Tip } from "../ui";
+import { AgreementBody } from "./agreement-body";
+import { RecipientDot } from "./recipients";
+import { StatusPill } from "./status-pill";
+
+/*
+ * One agreement, as PandaDoc's document page: a top bar (back, name, status, Send), the agreement on its page, and
+ * the panel beside it. A draft's recipients and variables are edited here; the body becomes editable with the
+ * editor (Slice 2), and Send arrives with signing (Slice 3).
+ */
+
+type Panel = "recipients" | "variables" | "history";
+
+/** "Signs as" with no party: a recipient with no fields (a CC, say). */
+const NO_ROLE = "none";
+
+export function AgreementView({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
+  const draft = a.status === "draft";
+  const [panel, setPanel] = useState<Panel>(draft && a.missing.length > 0 ? "variables" : "recipients");
+  const roleLabels = Object.fromEntries(
+    a.fields.map((f) => [f.role, f.role.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())]),
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b border-line bg-paper px-4 py-2.5 md:px-6">
+        <Link href="/agreements" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink">
+          <ChevronLeft aria-hidden className="size-4" />
+          Agreements
+        </Link>
+        <span aria-hidden className="h-5 w-px bg-line" />
+        <Title agreement={a} />
+        <StatusPill status={a.status} />
+        <div className="ml-auto flex items-center gap-2">
+          {draft ? (
+            <Tip label={a.canSend ? "Sending for signature arrives with the signing page." : "Only a lawyer sends agreements."}>
+              <span>
+                <Button variant="primary" disabled>
+                  <Send aria-hidden />
+                  Send
+                </Button>
+              </span>
+            </Tip>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        <main className="scroll-quiet min-h-0 flex-1 overflow-y-auto bg-desk px-3 py-6 md:px-8">
+          <p className="mx-auto mb-3 max-w-[816px] text-xs text-muted">
+            {a.client_name}
+            {a.matter_number ? ` · ${a.matter_number} ${a.matter_title}` : ""}
+            {a.template_name ? ` · From ${a.template_name}` : ""}
+          </p>
+          <article
+            aria-label={a.title}
+            className="mx-auto max-w-[816px] rounded-sm bg-paper px-6 py-10 shadow-[0_1px_3px_rgb(14_20_34/0.10),0_8px_24px_rgb(14_20_34/0.06)] sm:px-[72px] sm:py-[64px]"
+          >
+            <AgreementBody doc={a.content} variables={a.variables} recipients={a.recipients} roleLabels={roleLabels} draft={draft} />
+          </article>
+        </main>
+
+        <aside aria-label="Agreement details" className="flex min-h-0 w-full shrink-0 flex-col border-l border-line bg-paper lg:w-[360px]">
+          <Warnings agreement={a} onFill={() => setPanel("variables")} />
+          <Tabs<Panel>
+            value={panel}
+            onValueChange={setPanel}
+            aria-label="Panels"
+            className="flex min-h-0 flex-1 flex-col [&>[role=tablist]]:px-4"
+            tabs={[
+              { value: "recipients", label: "Recipients", count: a.recipients.length },
+              { value: "variables", label: "Variables", count: a.missing.length || undefined },
+              { value: "history", label: "History" },
+            ]}
+          >
+            <div className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-4 py-4">
+              <TabPanel value="recipients">
+                <Recipients agreement={a} />
+              </TabPanel>
+              <TabPanel value="variables">
+                <Variables agreement={a} />
+              </TabPanel>
+              <TabPanel value="history">
+                <History agreement={a} timeZone={timeZone} />
+              </TabPanel>
+            </div>
+          </Tabs>
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function Title({ agreement: a }: { agreement: AgreementDetail }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [value, setValue] = useState(a.title);
+  const draft = a.status === "draft";
+  if (!draft) return <h1 className="min-w-0 truncate text-base font-semibold text-ink">{a.title}</h1>;
+  const save = async () => {
+    const next = value.trim();
+    if (!next || next === a.title) {
+      setValue(a.title);
+      return;
+    }
+    const r = await agreementAction("rename_agreement", { agreement_id: a.id, title: next });
+    if (!r.ok) {
+      notify(r.message);
+      setValue(a.title);
+      return;
+    }
+    router.refresh();
+  };
+  return (
+    <h1 className="min-w-0 flex-1 sm:flex-none">
+      <input
+        aria-label="Agreement name"
+        value={value}
+        maxLength={200}
+        onChange={(e) => setValue(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            setValue(a.title);
+            e.currentTarget.blur();
+          }
+        }}
+        className="w-full min-w-[12ch] rounded-sm border border-transparent bg-transparent px-1 text-base font-semibold text-ink hover:border-line focus:border-cta focus:outline-none sm:w-[min(48ch,40vw)]"
+      />
+    </h1>
+  );
+}
+
+function Warnings({ agreement: a, onFill }: { agreement: AgreementDetail; onFill: () => void }) {
+  if (a.status !== "draft") {
+    return (
+      <div className="border-b border-line px-4 py-3 text-xs text-muted">
+        {a.status === "completed" && a.completed_at
+          ? `Completed ${stampText(a.completed_at)}.`
+          : a.sent_at
+            ? `Sent ${stampText(a.sent_at)}.`
+            : null}{" "}
+        {a.expires_at && (a.status === "sent" || a.status === "viewed") ? `Expires ${until(a.expires_at)}.` : null} A sent
+        agreement can&apos;t be edited.
+      </div>
+    );
+  }
+  if (a.exclusions.length === 0 && a.missing.length === 0 && a.recipients.length > 0) return null;
+  return (
+    <div className="flex flex-col gap-2 border-b border-line px-4 py-3">
+      {a.exclusions.map((e) => (
+        <Callout key={e.kind} tone="warn" title={`May not be signable electronically: ${e.label.toLowerCase()}`}>
+          {e.why} It mentions “{e.match}”. Check before sending.
+        </Callout>
+      ))}
+      {a.missing.length > 0 ? (
+        <p className="flex items-start gap-1.5 text-xs text-warn">
+          <TriangleAlert aria-hidden className="mt-px size-3.5 shrink-0" />
+          <span>
+            {a.missing.length === 1 ? "1 variable is" : `${a.missing.length} variables are`} empty.{" "}
+            <button type="button" className="font-medium underline underline-offset-2" onClick={onFill}>
+              Fill {a.missing.length === 1 ? "it" : "them"}
+            </button>
+          </span>
+        </p>
+      ) : null}
+      {a.recipients.length === 0 ? <p className="text-xs text-muted">Add who signs before sending.</p> : null}
+    </div>
+  );
+}
+
+function Recipients({ agreement: a }: { agreement: AgreementDetail }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const draft = a.status === "draft";
+  const [adding, setAdding] = useState(false);
+  const fieldsFor = (roleKey: string | null) => a.fields.filter((f) => f.role === roleKey);
+  const unassigned = [...new Set(a.fields.map((f) => f.role))].filter((role) => !a.recipients.some((r) => r.role_key === role));
+
+  const remove = async (id: string, name: string) => {
+    const r = await agreementAction("remove_agreement_recipient", { agreement_id: a.id, recipient_id: id });
+    if (!r.ok) notify(r.message);
+    else {
+      notify(`Removed ${name}`);
+      router.refresh();
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted">
+        {a.signing_order ? "Recipients sign in this order." : "Recipients can sign in any order."}
+      </p>
+      <ol className="flex flex-col gap-2">
+        {a.recipients.map((r) => {
+          const fields = fieldsFor(r.role_key);
+          const c = RECIPIENT_COLORS[r.color % RECIPIENT_COLORS.length]!;
+          return (
+            <li key={r.id} className="flex items-start gap-3 rounded-md border border-line p-3" style={{ borderLeft: `3px solid ${c.edge}` }}>
+              {a.signing_order ? <span className="mt-1 w-4 text-xs text-muted tabular-nums">{r.signing_order}</span> : null}
+              <RecipientDot r={r} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-ink">{r.name}</p>
+                <p className="truncate text-xs text-muted">{r.email}</p>
+                <p className="mt-1 text-xs text-ink-2">
+                  {RECIPIENT_ROLE_LABELS[r.role]}
+                  {r.role_key ? ` as ${r.role_key.replace(/_/g, " ")}` : ""} · {fields.length} {fields.length === 1 ? "field" : "fields"}
+                  {draft ? "" : ` · ${RECIPIENT_STATUS_LABELS[r.status]}`}
+                </p>
+              </div>
+              {draft ? (
+                <IconButton label={`Remove ${r.name}`} variant="ghost" size="sm" onClick={() => remove(r.id, r.name)}>
+                  <X aria-hidden />
+                </IconButton>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {draft && unassigned.length > 0 ? (
+        <Callout tone="info">
+          {unassigned.map((u) => u.replace(/_/g, " ")).join(" and ")}{" "}
+          {unassigned.length === 1 ? "has" : "have"} fields but no recipient yet.
+        </Callout>
+      ) : null}
+      {draft ? (
+        adding ? (
+          <AddRecipient agreement={a} roles={unassigned} onDone={() => setAdding(false)} />
+        ) : (
+          <Button variant="secondary" className="self-start" onClick={() => setAdding(true)}>
+            <Plus aria-hidden />
+            Add recipient
+          </Button>
+        )
+      ) : null}
+      {a.fields.length > 0 ? (
+        <section aria-label="Fields" className="mt-2">
+          <h2 className="text-xs font-medium text-muted">Fields in this agreement</h2>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
+            {Object.entries(
+              a.fields.reduce<Record<string, number>>((acc, f) => {
+                acc[f.kind] = (acc[f.kind] ?? 0) + 1;
+                return acc;
+              }, {}),
+            ).map(([kind, n]) => (
+              <li key={kind} className="rounded-sm bg-surface px-2 py-0.5 text-xs text-ink-2">
+                {FIELD_INFO[kind as keyof typeof FIELD_INFO].label} × {n}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function AddRecipient({ agreement: a, roles, onDone }: { agreement: AgreementDetail; roles: string[]; onDone: () => void }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<RecipientRole>("signer");
+  const [roleKey, setRoleKey] = useState(roles[0] ?? "");
+  const [error, setError] = useState<string | null>(null);
+  const [saving, start] = useTransition();
+  return (
+    <form
+      className="flex flex-col gap-3 rounded-md border border-line p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!name.trim() || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+          setError("Give a name and a valid email.");
+          return;
+        }
+        start(async () => {
+          const r = await agreementAction("add_agreement_recipient", {
+            agreement_id: a.id,
+            name,
+            email,
+            role,
+            role_key: roleKey || null,
+          });
+          if (!r.ok) {
+            setError(r.message);
+            return;
+          }
+          notify(`Added ${name.trim()}`);
+          onDone();
+          router.refresh();
+        });
+      }}
+    >
+      <Field label="Name">{({ id }) => <Input id={id} value={name} onChange={(e) => setName(e.target.value)} autoFocus />}</Field>
+      <Field label="Email" error={error ?? undefined}>
+        {({ id, describedBy, invalid }) => (
+          <Input id={id} type="email" value={email} aria-describedby={describedBy} aria-invalid={invalid} onChange={(e) => setEmail(e.target.value)} />
+        )}
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Role">
+          {({ id }) => (
+            <Select
+              id={id}
+              value={role}
+              onValueChange={(v) => setRole(v as RecipientRole)}
+              options={(["signer", "approver", "cc"] as const).map((r) => ({ value: r, label: RECIPIENT_ROLE_LABELS[r] }))}
+            />
+          )}
+        </Field>
+        <Field label="Signs as">
+          {({ id }) => (
+            <Select
+              id={id}
+              value={roleKey || NO_ROLE}
+              onValueChange={(v) => setRoleKey(v === NO_ROLE ? "" : v)}
+              options={[
+                { value: NO_ROLE, label: "No fields" },
+                ...[...new Set([...roles, ...a.fields.map((f) => f.role)])].map((k) => ({ value: k, label: k.replace(/_/g, " ") })),
+              ]}
+            />
+          )}
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" loading={saving}>
+          Add
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function Variables({ agreement: a }: { agreement: AgreementDetail }) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const draft = a.status === "draft";
+  if (a.usedVariables.length === 0) return <p className="text-sm text-muted">This agreement has no variables.</p>;
+  const groups = new Map<string, string[]>();
+  for (const k of a.usedVariables) {
+    const g = variableInfo(k).group;
+    groups.set(g, [...(groups.get(g) ?? []), k]);
+  }
+  const save = async (key: string, value: string) => {
+    if ((a.variables[key] ?? "") === value.trim()) return;
+    const r = await agreementAction("set_agreement_variables", { agreement_id: a.id, values: { [key]: value } });
+    if (!r.ok) notify(r.message);
+    else router.refresh();
+  };
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="text-xs text-muted">
+        Spector filled what the record knows. {draft ? "Change any value; it updates everywhere it appears." : ""}
+      </p>
+      {[...groups].map(([group, keys]) => (
+        <section key={group} aria-label={group} className="flex flex-col gap-3">
+          <h2 className="text-xs font-semibold tracking-wide text-muted uppercase">{group}</h2>
+          {keys.map((k) => {
+            const info = variableInfo(k);
+            const empty = !(a.variables[k] ?? "").trim();
+            return (
+              <Field key={`${k}:${a.variables[k] ?? ""}`} label={<span className="flex items-center gap-2">{info.label}{empty ? <span className="text-xs font-normal text-warn">Empty</span> : null}</span>} hint={<span className="font-mono">{k}</span>}>
+                {({ id, describedBy }) => (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    defaultValue={a.variables[k] ?? ""}
+                    disabled={!draft}
+                    className={clsx(empty && "border-warn-line")}
+                    onBlur={(e) => save(k, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") e.currentTarget.blur();
+                    }}
+                  />
+                )}
+              </Field>
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function History({ agreement: a, timeZone }: { agreement: AgreementDetail; timeZone: string }) {
+  const now = new Date();
+  return (
+    <ol className="relative flex flex-col gap-4 border-l border-line pl-4">
+      {[...a.events].reverse().map((e) => (
+        <li key={e.id} className="relative">
+          <span aria-hidden className="absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-paper bg-cta" />
+          <p className="text-sm text-ink">
+            <span className="font-medium">{EVENT_LABELS[e.kind] ?? e.kind}</span>
+            {e.actor_label ? <span className="text-ink-2"> by {e.actor_label}</span> : null}
+          </p>
+          <p className="text-xs text-muted" title={stampText(e.at, timeZone)}>
+            {stampText(e.at, timeZone)} · {ago(e.at, now, timeZone)}
+            {e.ip ? ` · IP ${e.ip}` : ""}
+          </p>
+          {typeof e.details.reason === "string" ? <p className="mt-1 text-xs text-ink-2">“{e.details.reason}”</p> : null}
+          {typeof e.details.hash === "string" && e.kind === "completed" ? (
+            <p className="mt-1 font-mono text-[10px] break-all text-faint">SHA-256 {e.details.hash}</p>
+          ) : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+
+export function AgreementViewSkeleton() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" aria-busy aria-label="Loading the agreement">
+      <div className="flex items-center gap-3 border-b border-line px-6 py-3">
+        <Skeleton className="h-5 w-24" />
+        <Skeleton className="h-5 w-72" />
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex-1 bg-desk px-8 py-6">
+          <Skeleton className="mx-auto h-[600px] max-w-[816px]" />
+        </div>
+        <div className="hidden w-[360px] flex-col gap-3 border-l border-line p-4 lg:flex">
+          <Skeleton className="h-8 w-full" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-16 w-full" />
+        </div>
+      </div>
+    </div>
+  );
+}

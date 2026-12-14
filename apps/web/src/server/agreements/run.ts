@@ -1,0 +1,100 @@
+import "server-only";
+import {
+  AGREEMENT_ACTIONS,
+  DEFAULT_AGREEMENTS_QUERY,
+  isAgreementAction,
+  parseAgreementAction,
+  type AgreementActionInput,
+  type AgreementActionName,
+} from "@spector/core/agreements";
+import type { Queryable } from "@spector/db";
+import { unstable_rethrow } from "next/navigation";
+import { asViewer, pgCode } from "../sql";
+import {
+  addRecipientOn,
+  AgreementNotFound,
+  createAgreementOn,
+  deleteAgreementOn,
+  getAgreementOn,
+  listAgreementsOn,
+  listAgreementTemplatesOn,
+  removeRecipientOn,
+  renameAgreementOn,
+  setAgreementVariablesOn,
+  type AgreementReader,
+} from "./queries";
+
+/*
+ * The one way anything acts on an agreement: the UI's server actions and, when the chat gets tools, the chat. An
+ * action is checked against its schema, then run as the signed-in member in one transaction, so walls, roles and
+ * the database's rules apply the same whoever asks. A refusal comes back as a value the caller words.
+ */
+
+export type ActionRefusal =
+  | { error: "invalid"; message: string }
+  | { error: "not_found"; message: string }
+  | { error: "not_draft"; message: string }
+  | { error: "duplicate"; message: string }
+  | { error: "forbidden"; message: string }
+  | { error: "approval_required"; message: string }
+  | { error: "failed"; message: string };
+
+export type ActionResult<T = unknown> = { ok: true; data: T } | ({ ok: false } & ActionRefusal);
+
+/** What each action does, given its checked input. */
+const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader, input: AgreementActionInput<N>) => Promise<unknown> } = {
+  list_agreements: (q, r, i) =>
+    listAgreementsOn(q, r, { ...DEFAULT_AGREEMENTS_QUERY, status: i.status, owner: i.owner, q: i.q, client: i.client_id ?? null }, i.limit),
+  get_agreement: async (q, r, i) => {
+    const a = await getAgreementOn(q, r, i.agreement_id);
+    if (!a) throw new AgreementNotFound();
+    return a;
+  },
+  list_agreement_templates: (q, r) => listAgreementTemplatesOn(q, r),
+  create_agreement: async (q, r, i) => ({ agreement_id: await createAgreementOn(q, r, i) }),
+  rename_agreement: (q, r, i) => renameAgreementOn(q, r, i.agreement_id, i.title),
+  set_agreement_variables: async (q, r, i) => ({ variables: await setAgreementVariablesOn(q, r, i.agreement_id, i.values) }),
+  add_agreement_recipient: async (q, r, i) => ({ recipient_id: await addRecipientOn(q, r, i.agreement_id, i) }),
+  remove_agreement_recipient: (q, r, i) => removeRecipientOn(q, r, i.agreement_id, i.recipient_id),
+  delete_agreement: (q, r, i) => deleteAgreementOn(q, r, i.agreement_id),
+};
+
+/** A database refusal, as the caller words it. */
+export function refusalOf(err: unknown): ActionRefusal {
+  if (err instanceof AgreementNotFound) return { error: "not_found", message: err.message };
+  const code = pgCode(err);
+  const hint = (err as { hint?: unknown } | null)?.hint;
+  if (hint === "agreement_not_draft") return { error: "not_draft", message: "A sent agreement can't be changed. Revert it to a draft first." };
+  if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
+  if (code === "23505") return { error: "duplicate", message: "That recipient is already on this agreement." };
+  if (code === "23514" || code === "22001" || code === "22P02") return { error: "invalid", message: (err as Error).message };
+  if (code === "42501") return { error: "forbidden", message: "You can't do that." };
+  return { error: "failed", message: "Something went wrong. Try again." };
+}
+
+/**
+ * Runs an action as the signed-in member. `via` says who asked: an action needing a lawyer's approval never runs
+ * from the chat; it comes back as approval_required, for the chat to show as a proposal.
+ */
+export async function runAgreementAction<N extends AgreementActionName>(
+  name: N,
+  input: unknown,
+  via: "ui" | "chat" = "ui",
+): Promise<ActionResult> {
+  if (!isAgreementAction(name)) return { ok: false, error: "invalid", message: `No action ${String(name)}.` };
+  const parsed = parseAgreementAction(name, input);
+  if (!parsed.ok) return { ok: false, error: "invalid", message: parsed.error };
+  if (via === "chat" && (AGREEMENT_ACTIONS[name].approval as string) === "lawyer") {
+    return { ok: false, error: "approval_required", message: "A lawyer approves this before it runs." };
+  }
+  const handler = HANDLERS[name] as (q: Queryable, r: AgreementReader, i: unknown) => Promise<unknown>;
+  try {
+    const data = await asViewer((q, viewer) => handler(q, viewer, parsed.value));
+    return { ok: true, data: data ?? null };
+  } catch (err) {
+    unstable_rethrow(err);
+    const refusal = refusalOf(err);
+    if (refusal.error === "failed") console.error(`[spector] The agreement action ${name} failed`, err);
+    return { ok: false, ...refusal };
+  }
+}

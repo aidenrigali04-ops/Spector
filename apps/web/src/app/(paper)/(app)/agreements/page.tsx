@@ -1,8 +1,56 @@
+import { parseAgreementsQuery } from "@spector/core/agreements";
 import type { Metadata } from "next";
-import { ModuleView } from "@/components/module-view";
+import { unstable_rethrow } from "next/navigation";
+import { Suspense } from "react";
+import { AgreementsHome, AgreementsHomeError, AgreementsHomeSkeleton } from "@/components/agreements/agreements-home";
+import { toSearchParams } from "@/lib/search-params";
+import { listAgreementsOn, listAgreementTemplatesOn } from "@/server/agreements/queries";
+import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Agreements" };
 
-export default function AgreementsPage() {
-  return <ModuleView slug="agreements" />;
+/**
+ * Agreements, as PandaDoc's documents list: the status list with counts, search and filters, then every agreement
+ * with its recipients and last step. The address holds the status, search, owner, client and sort.
+ */
+export default function AgreementsPage({ searchParams }: PageProps<"/agreements">) {
+  return (
+    <Suspense fallback={<AgreementsHomeSkeleton />}>
+      <Loader searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function Loader({ searchParams }: Pick<PageProps<"/agreements">, "searchParams">) {
+  const query = parseAgreementsQuery(toSearchParams(await searchParams));
+  let loaded;
+  try {
+    loaded = await asViewer(async (q, v) => {
+      const [list, templates, client] = await Promise.all([
+        listAgreementsOn(q, v, query),
+        listAgreementTemplatesOn(q, v),
+        query.client
+          ? q.query<{ name: string }>("select name from public.clients where workspace_id = $1 and id = $2", [v.firm.id, query.client])
+          : Promise.resolve({ rows: [] as { name: string }[] }),
+      ]);
+      return { list, templates, clientName: client.rows[0]?.name ?? null, viewer: v };
+    });
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("Couldn't load Agreements:", error);
+    return <AgreementsHomeError />;
+  }
+  const { list, templates, clientName, viewer } = loaded;
+  return (
+    <AgreementsHome
+      query={query}
+      agreements={list.agreements}
+      counts={list.counts}
+      more={list.more}
+      templates={templates}
+      clientName={clientName}
+      viewerId={viewer.id}
+      timeZone={viewer.firm.timezone}
+    />
+  );
 }

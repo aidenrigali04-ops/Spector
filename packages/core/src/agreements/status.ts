@@ -1,0 +1,84 @@
+/* An agreement's status, as PandaDoc names them, minus approval and payment (their slices add them). */
+
+export const AGREEMENT_STATUSES = ["draft", "sent", "viewed", "completed", "declined", "expired", "voided"] as const;
+export type AgreementStatus = (typeof AGREEMENT_STATUSES)[number];
+
+/** The status list's order on the home, after All. */
+export const STATUS_ORDER: readonly AgreementStatus[] = AGREEMENT_STATUSES;
+
+/** How each status reads on a pill: its word, a tone the UI maps to colour, and what it means. */
+export const STATUS_INFO: Record<
+  AgreementStatus,
+  { label: string; tone: "neutral" | "blue" | "ok" | "warn" | "danger" | "muted"; hint: string }
+> = {
+  draft: { label: "Draft", tone: "neutral", hint: "Not sent yet. Only the firm can see it." },
+  sent: { label: "Sent", tone: "blue", hint: "Waiting for recipients to open it." },
+  viewed: { label: "Viewed", tone: "blue", hint: "Opened, not finished." },
+  completed: { label: "Completed", tone: "ok", hint: "Everyone has signed." },
+  declined: { label: "Declined", tone: "danger", hint: "A recipient declined to sign." },
+  expired: { label: "Expired", tone: "warn", hint: "Its signing deadline passed." },
+  voided: { label: "Voided", tone: "muted", hint: "Withdrawn by the firm. Its links no longer work." },
+};
+
+export function isAgreementStatus(value: unknown): value is AgreementStatus {
+  return typeof value === "string" && (AGREEMENT_STATUSES as readonly string[]).includes(value);
+}
+
+/** Out for signature: someone outside the firm has it and hasn't finished. */
+export function isOut(status: AgreementStatus): boolean {
+  return status === "sent" || status === "viewed";
+}
+
+/** Nothing more will happen to it: finished, refused, lapsed or withdrawn. */
+export function isClosed(status: AgreementStatus): boolean {
+  return status === "completed" || status === "declined" || status === "expired" || status === "voided";
+}
+
+export const RECIPIENT_ROLES = ["signer", "approver", "cc"] as const;
+export type RecipientRole = (typeof RECIPIENT_ROLES)[number];
+
+export const RECIPIENT_ROLE_LABELS: Record<RecipientRole, string> = {
+  signer: "Signer",
+  approver: "Approver",
+  cc: "CC",
+};
+
+export const RECIPIENT_STATUSES = ["pending", "sent", "viewed", "signed", "approved", "declined"] as const;
+export type RecipientStatus = (typeof RECIPIENT_STATUSES)[number];
+
+export const RECIPIENT_STATUS_LABELS: Record<RecipientStatus, string> = {
+  pending: "Not sent",
+  sent: "Sent",
+  viewed: "Viewed",
+  signed: "Signed",
+  approved: "Approved",
+  declined: "Declined",
+};
+
+/** How many of the signers have signed: "1 of 2 signed". CCs don't count. */
+export function signedCount(recipients: readonly { role: RecipientRole; status: RecipientStatus }[]): {
+  signed: number;
+  of: number;
+} {
+  const signers = recipients.filter((r) => r.role !== "cc");
+  return { signed: signers.filter((r) => r.status === "signed" || r.status === "approved").length, of: signers.length };
+}
+
+/** The trail's step kinds, as the History panel words them. */
+export const EVENT_LABELS: Record<string, string> = {
+  created: "Created",
+  edited: "Edited",
+  sent: "Sent",
+  viewed: "Viewed",
+  signed: "Signed",
+  approved: "Approved",
+  declined: "Declined",
+  completed: "Completed",
+  voided: "Voided",
+  reverted: "Reverted to draft",
+  reminded: "Reminder sent",
+  expired: "Expired",
+  deleted: "Removed",
+  restored: "Restored",
+  link_copied: "Signing link copied",
+};

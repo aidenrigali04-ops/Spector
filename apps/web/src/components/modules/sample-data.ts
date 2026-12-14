@@ -193,36 +193,6 @@ export const REVIEW_TABLE = {
   ],
 };
 
-// ── Agreements ───────────────────────────────────────────────────────────────
-
-export type AgreementStatus = "draft" | "sent" | "viewed" | "signed";
-
-export const AGREEMENTS: {
-  name: string;
-  client: string;
-  status: AgreementStatus;
-  signers: string;
-  sent: string;
-  reminder: string;
-}[] = [
-  { name: "Engagement letter", client: "Harlow Estate", status: "draft", signers: "0 of 2 signed", sent: "Not sent", reminder: "None" },
-  { name: "Mutual NDA", client: "Acme Corp", status: "sent", signers: "0 of 1 signed", sent: "Dec 2", reminder: "Dec 7" },
-  { name: "Flat fee agreement", client: "Brightwater Foods", status: "viewed", signers: "1 of 2 signed", sent: "Nov 30", reminder: "Dec 8" },
-  { name: "Engagement letter", client: "Acme Corp", status: "signed", signers: "2 of 2 signed", sent: "Nov 21", reminder: "None" },
-];
-
-export const SIGNING_RECORD = {
-  name: "Engagement letter: Acme Corp",
-  fingerprint: "SHA-256 4f1c…9a07",
-  events: [
-    { what: "Sent by Dana Okafor", when: "Nov 21, 10:04 AM", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
-    { what: "Opened by Jordan Park", when: "Nov 21, 2:37 PM", who: "j.park@acme.example", ip: "203.0.113.42" },
-    { what: "Signed by Jordan Park", when: "Nov 21, 2:41 PM", who: "j.park@acme.example", ip: "203.0.113.42" },
-    { what: "Signed by Dana Okafor", when: "Nov 21, 4:02 PM", who: "dana@marrowlisle.example", ip: "203.0.113.10" },
-    { what: "Certificate added and filed", when: "Nov 21, 4:02 PM", who: "Acme Corp record", ip: "" },
-  ],
-};
-
 // ── Invoicing ────────────────────────────────────────────────────────────────
 
 export const TIME_ENTRIES = [

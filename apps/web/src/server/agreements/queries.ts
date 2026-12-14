@@ -1,0 +1,458 @@
+import "server-only";
+import {
+  agreementText,
+  esignExclusions,
+  fieldsIn,
+  isAgreementStatus,
+  markupToDoc,
+  missingVariables,
+  recordVariables,
+  variablesIn,
+  type AgreementField,
+  type AgreementsQuery,
+  type AgreementStatus,
+  type Exclusion,
+  type PMDoc,
+  type RecipientRole,
+  type RecipientStatus,
+  type VariableValues,
+} from "@spector/core/agreements";
+import type { Queryable } from "@spector/db";
+import { row, rows } from "../sql";
+import type { FirmRole } from "../viewer";
+
+/*
+ * Agreements, read and written as the signed-in member: row-level security and the matter walls decide what they
+ * see, and the database refuses what they may not do (edit a sent agreement, move a status, file behind a wall).
+ * Each function takes the transaction and the reader, so the action runner, the pages and the tests share them.
+ */
+
+export interface AgreementReader {
+  id: string;
+  name: string;
+  email: string;
+  role: FirmRole;
+  firm: { id: string; name: string; timezone: string };
+}
+
+/** Owners, admins and attorneys send, remind and void; paralegals and staff prepare. As the database says. */
+export const canSend = (role: FirmRole) => role === "owner" || role === "admin" || role === "attorney";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Something the reader asked for that isn't there for them: missing, removed, another firm's or walled. */
+export class AgreementNotFound extends Error {
+  constructor(what = "agreement") {
+    super(`${what} not found`);
+  }
+}
+
+export interface IndexRecipient {
+  id: string;
+  name: string;
+  email: string;
+  role: RecipientRole;
+  status: RecipientStatus;
+  signing_order: number;
+  color: number;
+}
+
+export interface AgreementRow {
+  id: string;
+  title: string;
+  status: AgreementStatus;
+  client_id: string;
+  client_name: string;
+  matter_id: string | null;
+  matter_number: string | null;
+  matter_title: string | null;
+  owner_id: string;
+  owner_name: string | null;
+  value_cents: number | null;
+  currency: string;
+  expires_at: string | null;
+  sent_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  recipients: IndexRecipient[];
+  last_event_kind: string | null;
+  last_event_at: string | null;
+  last_event_actor: string | null;
+  last_activity_at: string;
+}
+
+export type StatusCounts = Record<AgreementStatus | "all", number>;
+
+const ORDER: Record<AgreementsQuery["sort"], string> = {
+  activity: "last_activity_at desc, id",
+  title: "lower(title), id",
+  created: "created_at desc, id",
+  value: "value_cents desc nulls last, last_activity_at desc, id",
+};
+
+/** The home's list and its status counts. The counts follow the search, owner and client, not the status. */
+export async function listAgreementsOn(
+  q: Queryable,
+  reader: AgreementReader,
+  query: AgreementsQuery,
+  limit = 200,
+): Promise<{ agreements: AgreementRow[]; counts: StatusCounts; more: boolean }> {
+  const where = ["workspace_id = $1", "deleted_at is null"];
+  const params: unknown[] = [reader.firm.id];
+  if (query.q) {
+    params.push(`%${query.q.toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    where.push(`(search_text like private.fold($${params.length}) or lower(client_name) like $${params.length})`);
+  }
+  if (query.owner === "me") {
+    params.push(reader.id);
+    where.push(`owner_id = $${params.length}`);
+  }
+  if (query.client) {
+    params.push(query.client);
+    where.push(`client_id = $${params.length}`);
+  }
+  const base = where.join(" and ");
+  const counted = await rows<{ status: string; n: number }>(
+    q,
+    `select status, count(*)::int as n from public.agreement_index where ${base} group by status`,
+    params,
+  );
+  const counts = { all: 0, draft: 0, sent: 0, viewed: 0, completed: 0, declined: 0, expired: 0, voided: 0 } as StatusCounts;
+  for (const c of counted) {
+    if (isAgreementStatus(c.status)) {
+      counts[c.status] = c.n;
+      counts.all += c.n;
+    }
+  }
+  const listParams = [...params];
+  let filtered = base;
+  if (query.status !== "all") {
+    listParams.push(query.status);
+    filtered += ` and status = $${listParams.length}`;
+  }
+  listParams.push(limit + 1);
+  const found = await rows<AgreementRow>(
+    q,
+    `select id, title, status, client_id, client_name, matter_id, matter_number, matter_title, owner_id, owner_name,
+       value_cents, currency, expires_at, sent_at, completed_at, created_at, recipients,
+       last_event_kind, last_event_at, last_event_actor, last_activity_at
+     from public.agreement_index where ${filtered} order by ${ORDER[query.sort]} limit $${listParams.length}`,
+    listParams,
+  );
+  return { agreements: found.slice(0, limit), counts, more: found.length > limit };
+}
+
+export interface AgreementTemplate {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  roles: { key: string; label: string; kind: RecipientRole }[];
+  source: "firm" | "spector";
+  /** The first lines, for the gallery's card. */
+  preview: string[];
+}
+
+export async function listAgreementTemplatesOn(q: Queryable, reader: AgreementReader): Promise<AgreementTemplate[]> {
+  const found = await rows<Omit<AgreementTemplate, "preview"> & { body: string }>(
+    q,
+    `select id, name, category, description, roles, source, body from public.agreement_templates
+     where workspace_id is null or workspace_id = $1 order by source = 'spector', name, id`,
+    [reader.firm.id],
+  );
+  return found.map(({ body, ...t }) => ({
+    ...t,
+    preview: agreementText(markupToDoc(body)).split("\n").filter(Boolean).slice(0, 6),
+  }));
+}
+
+export interface ClientForAgreement {
+  client: { id: string; name: string };
+  matters: { id: string; number: string; title: string; closed: boolean }[];
+  /** The client's people with an email: who can sign for them. */
+  people: { id: string; name: string; email: string; title: string | null }[];
+}
+
+/** What New agreement needs once a client is picked: its matters and the people who can sign for it. */
+export async function clientForAgreementOn(q: Queryable, reader: AgreementReader, clientId: string): Promise<ClientForAgreement | null> {
+  if (!UUID.test(clientId)) return null;
+  const client = await row<{ id: string; name: string }>(
+    q,
+    "select id, name from public.clients where workspace_id = $1 and id = $2 and deleted_at is null",
+    [reader.firm.id, clientId],
+  );
+  if (!client) return null;
+  const [matters, people] = await Promise.all([
+    rows<ClientForAgreement["matters"][number]>(
+      q,
+      `select id, number, name as title, status = 'closed' as closed from public.matters
+       where workspace_id = $1 and client_id = $2 and deleted_at is null order by status = 'closed', number, id`,
+      [reader.firm.id, clientId],
+    ),
+    rows<ClientForAgreement["people"][number]>(
+      q,
+      `select id, trim(first_name || coalesce(' ' || last_name, '')) as name, email, title from public.people
+       where workspace_id = $1 and client_id = $2 and deleted_at is null and email is not null
+       order by created_at, id`,
+      [reader.firm.id, clientId],
+    ),
+  ]);
+  return { client, matters, people };
+}
+
+export interface AgreementEvent {
+  id: number;
+  kind: string;
+  at: string;
+  actor_label: string | null;
+  recipient_id: string | null;
+  ip: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | "last_event_at" | "last_event_actor"> {
+  content: PMDoc;
+  variables: VariableValues;
+  body_text: string;
+  revision: number;
+  signing_order: boolean;
+  remind_every_days: number | null;
+  email_subject: string | null;
+  email_message: string | null;
+  template_id: string | null;
+  template_name: string | null;
+  updated_at: string;
+  deleted_at: string | null;
+  events: AgreementEvent[];
+  recipients: (IndexRecipient & { role_key: string | null; person_id: string | null; viewed_at: string | null; completed_at: string | null })[];
+  /** Worked out from the body: what's still empty, the fields and who fills them, and what looks excluded. */
+  missing: string[];
+  usedVariables: string[];
+  fields: AgreementField[];
+  exclusions: Exclusion[];
+  canSend: boolean;
+}
+
+/** One agreement with everything its page and the chat need, or null when the reader can't see it. */
+export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: string): Promise<AgreementDetail | null> {
+  if (!UUID.test(id)) return null;
+  const a = await row<Omit<AgreementDetail, "events" | "recipients" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend">>(
+    q,
+    `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
+       i.owner_id, i.owner_name, i.value_cents, i.currency, i.expires_at, i.sent_at, i.completed_at, i.created_at,
+       i.last_activity_at, a.content, a.variables, a.body_text, a.revision, a.signing_order, a.remind_every_days,
+       a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at
+     from public.agreement_index i
+     join public.agreements a on a.id = i.id
+     left join public.agreement_templates t on t.id = a.template_id
+     where i.workspace_id = $1 and i.id = $2`,
+    [reader.firm.id, id],
+  );
+  if (!a) return null;
+  const [recipients, events] = await Promise.all([
+    rows<AgreementDetail["recipients"][number]>(
+      q,
+      `select id, name, email, role, status, signing_order, color, role_key, person_id, viewed_at, completed_at
+       from public.agreement_recipients where agreement_id = $1 order by signing_order, created_at, id`,
+      [id],
+    ),
+    rows<AgreementEvent>(
+      q,
+      `select id, kind, at, actor_label, recipient_id, ip, details from public.agreement_events
+       where agreement_id = $1 order by at, id`,
+      [id],
+    ),
+  ]);
+  return {
+    ...a,
+    recipients,
+    events,
+    missing: missingVariables(a.content, a.variables),
+    usedVariables: variablesIn(a.content),
+    fields: fieldsIn(a.content),
+    exclusions: esignExclusions(a.title, agreementText(a.content, a.variables)),
+    canSend: canSend(reader.role),
+  };
+}
+
+export interface CreateAgreementInput {
+  template_id: string;
+  client_id: string;
+  matter_id: string | null;
+  title?: string;
+  contact_person_id?: string;
+}
+
+/**
+ * A draft from a template, filed under the client (and matter): the record's variables filled in, the client's
+ * contact signing as the client's party and the responsible lawyer as the firm's. A walled or missing client,
+ * matter or contact is "not found", whichever it is.
+ */
+export async function createAgreementOn(q: Queryable, reader: AgreementReader, input: CreateAgreementInput): Promise<string> {
+  const template = await row<{ id: string; name: string; body: string; roles: AgreementTemplate["roles"] }>(
+    q,
+    "select id, name, body, roles from public.agreement_templates where id = $1 and (workspace_id is null or workspace_id = $2)",
+    [input.template_id, reader.firm.id],
+  );
+  if (!template) throw new AgreementNotFound("template");
+  const client = await row<{ id: string; name: string; address: string | null; responsible_id: string | null }>(
+    q,
+    "select id, name, address, responsible_id from public.clients where workspace_id = $1 and id = $2 and deleted_at is null",
+    [reader.firm.id, input.client_id],
+  );
+  if (!client) throw new AgreementNotFound("client");
+  const matter = input.matter_id
+    ? await row<{ id: string; number: string; name: string; lead_id: string | null }>(
+        q,
+        "select id, number, name, lead_id from public.matters where workspace_id = $1 and id = $2 and client_id = $3 and deleted_at is null",
+        [reader.firm.id, input.matter_id, client.id],
+      )
+    : null;
+  if (input.matter_id && !matter) throw new AgreementNotFound("matter");
+  const contact = await row<{ id: string; name: string; email: string }>(
+    q,
+    `select id, trim(first_name || coalesce(' ' || last_name, '')) as name, email from public.people
+     where workspace_id = $1 and client_id = $2 and deleted_at is null and email is not null
+       and ($3::uuid is null or id = $3) order by created_at, id limit 1`,
+    [reader.firm.id, client.id, input.contact_person_id ?? null],
+  );
+  if (input.contact_person_id && !contact) throw new AgreementNotFound("contact");
+  const lawyerId = matter?.lead_id ?? client.responsible_id ?? reader.id;
+  const lawyer = await row<{ id: string; name: string; email: string | null }>(
+    q,
+    "select id, coalesce(nullif(display_name, ''), email) as name, email from public.profiles where id = $1",
+    [lawyerId],
+  );
+
+  const variables = recordVariables({
+    clientName: client.name,
+    clientAddress: client.address,
+    contactName: contact?.name,
+    contactEmail: contact?.email,
+    matterName: matter?.name,
+    matterNumber: matter?.number,
+    firmName: reader.firm.name,
+    lawyerName: lawyer?.name,
+    lawyerEmail: lawyer?.email,
+    today: new Date(),
+    timeZone: reader.firm.timezone,
+  });
+  const content = markupToDoc(template.body);
+  const title = input.title?.trim() || `${template.name} · ${matter?.name ?? client.name}`;
+  const created = await row<{ id: string }>(
+    q,
+    `insert into public.agreements (workspace_id, client_id, matter_id, title, content, body_text, variables, template_id)
+     values ($1, $2, $3, $4, $5::jsonb, $6, $7::jsonb, $8) returning id`,
+    [reader.firm.id, client.id, matter?.id ?? null, title, JSON.stringify(content), agreementText(content, variables), JSON.stringify(variables), template.id],
+  );
+  const agreementId = created!.id;
+
+  // Each of the template's parties, in signing order, as far as the record names them.
+  let order = 0;
+  for (const role of template.roles) {
+    order += 1;
+    const who =
+      role.key === "firm"
+        ? lawyer?.email
+          ? { name: lawyer.name, email: lawyer.email, person: null }
+          : null
+        : contact && (role.key === "client" || role.key === "party_a")
+          ? { name: contact.name, email: contact.email, person: contact.id }
+          : null;
+    if (!who) continue;
+    await q.query(
+      `insert into public.agreement_recipients (agreement_id, workspace_id, person_id, name, email, role, role_key, signing_order, color)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [agreementId, reader.firm.id, who.person, who.name, who.email, role.kind ?? "signer", role.key, order, (order - 1) % 8],
+    );
+  }
+  return agreementId;
+}
+
+/** Sets or clears a draft's variables, and rewrites its plain text to match. */
+export async function setAgreementVariablesOn(
+  q: Queryable,
+  reader: AgreementReader,
+  agreementId: string,
+  values: VariableValues,
+): Promise<VariableValues> {
+  const a = await row<{ content: PMDoc; variables: VariableValues }>(
+    q,
+    "select content, variables from public.agreements where workspace_id = $1 and id = $2 and deleted_at is null",
+    [reader.firm.id, agreementId],
+  );
+  if (!a) throw new AgreementNotFound();
+  const next: VariableValues = { ...a.variables };
+  for (const [k, v] of Object.entries(values)) {
+    if (v.trim()) next[k] = v.trim();
+    else delete next[k];
+  }
+  await q.query("update public.agreements set variables = $3::jsonb, body_text = $4 where workspace_id = $1 and id = $2", [
+    reader.firm.id,
+    agreementId,
+    JSON.stringify(next),
+    agreementText(a.content, next),
+  ]);
+  return next;
+}
+
+export async function renameAgreementOn(q: Queryable, reader: AgreementReader, agreementId: string, title: string): Promise<void> {
+  const r = await q.query("update public.agreements set title = $3 where workspace_id = $1 and id = $2 and deleted_at is null", [
+    reader.firm.id,
+    agreementId,
+    title,
+  ]);
+  if (r.affectedRows === 0) throw new AgreementNotFound();
+}
+
+export interface NewRecipient {
+  name: string;
+  email: string;
+  role: RecipientRole;
+  role_key: string | null;
+  person_id: string | null;
+}
+
+/** Adds a recipient after the last one, in the next colour. */
+export async function addRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, r: NewRecipient): Promise<string> {
+  const a = await row<{ next: number; n: number }>(
+    q,
+    `select coalesce(max(r.signing_order), 0) + 1 as next, count(r.id)::int as n
+     from public.agreements a left join public.agreement_recipients r on r.agreement_id = a.id
+     where a.workspace_id = $1 and a.id = $2 and a.deleted_at is null group by a.id`,
+    [reader.firm.id, agreementId],
+  );
+  if (!a) throw new AgreementNotFound();
+  const created = await row<{ id: string }>(
+    q,
+    `insert into public.agreement_recipients (agreement_id, workspace_id, person_id, name, email, role, role_key, signing_order, color)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [agreementId, reader.firm.id, r.person_id, r.name.trim(), r.email.trim(), r.role, r.role_key, a.next, a.n % 8],
+  );
+  return created!.id;
+}
+
+export async function removeRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, recipientId: string): Promise<void> {
+  const r = await q.query("delete from public.agreement_recipients where workspace_id = $1 and agreement_id = $2 and id = $3", [
+    reader.firm.id,
+    agreementId,
+    recipientId,
+  ]);
+  if (r.affectedRows === 0) throw new AgreementNotFound("recipient");
+}
+
+export async function deleteAgreementOn(q: Queryable, reader: AgreementReader, agreementId: string): Promise<void> {
+  const r = await q.query(
+    "update public.agreements set deleted_at = now() where workspace_id = $1 and id = $2 and deleted_at is null",
+    [reader.firm.id, agreementId],
+  );
+  if (r.affectedRows === 0) throw new AgreementNotFound();
+}
+
+export async function restoreAgreementOn(q: Queryable, reader: AgreementReader, agreementId: string): Promise<void> {
+  const r = await q.query(
+    "update public.agreements set deleted_at = null where workspace_id = $1 and id = $2 and deleted_at is not null",
+    [reader.firm.id, agreementId],
+  );
+  if (r.affectedRows === 0) throw new AgreementNotFound();
+}

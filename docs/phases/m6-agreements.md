@@ -1,0 +1,125 @@
+# Agreements (modeled on PandaDoc)
+
+Agreements is Spector's own PandaDoc: engagement letters, fee agreements, NDAs and conflict waivers built
+from templates, filled from the client record, sent for e-signature and tracked until signed. Every
+agreement is filed under a client (and optionally a matter), sits behind that matter's walls, and leaves a
+signing record that holds up: who signed, when, from where, with a fingerprint of exactly what they signed.
+
+Plan doc sources: "Agreements (modeled on PandaDoc)" (first version, record, payments, done when), the data
+model row ("Envelope, signer, signing field, signature event, completion certificate"), the build decision
+("E-signature: built in-house as part of Agreements"), and `/send-for-signature` in the chat's commands.
+
+## Rulings
+
+- **Built in-house, no e-signature vendor.** The legal parts are well defined: intent to sign, consent to
+  do business electronically, attribution, an audit trail and tamper evidence (ESIGN Act, UETA).
+- **No email provider yet.** Every message an agreement sends (the signing request, reminders, the
+  completed copy) goes to a local **outbox**: a table and an Outbox screen that shows each message as the
+  recipient would get it, with its signing link. "Copy signing link" works without any email, as
+  PandaDoc's *Share via link* does. A real provider plugs in behind the same `send` call at go-live.
+- **The AI drives it through the same actions as the UI.** `@spector/core/agreements` lists every action
+  (create from a template, add a recipient, place a field, fill a variable, send, remind, void) with its
+  input schema. The server runs each one as the signed-in member, under row-level security. The UI calls
+  the same server functions, so anything a lawyer can click, the chat can ask for. **Sending, voiding and
+  anything that leaves the firm wait for a lawyer's approval:** the AI prepares, a person sends.
+- **An agreement is not a Docs document.** It has its own body (the same editor schema, plus fields and
+  variables) so it never shows in Docs' lists, and once sent its body is frozen and hashed.
+- **Only lawyers send.** Owners, admins and attorneys send, void and remind. Paralegals and staff prepare.
+- **Statuses** (PandaDoc's, minus what isn't built): Draft, Sent, Viewed, Completed, Declined, Expired,
+  Voided. Approval and payment statuses arrive with their slices.
+- **E-sign exclusions are flagged, not hidden.** ESIGN excludes wills, codicils and testamentary trusts,
+  adoption, divorce and other family-law matters, court orders and notices, and a few notices (utility
+  shut-off, foreclosure and eviction, insurance cancellation, product recalls). Spector flags a document
+  that reads like one before it can be sent, and the lawyer decides.
+
+## PandaDoc, inventoried
+
+What PandaDoc has, sized, and the slice that builds it. *Later* means after this module's slices.
+
+### Documents list (Slice 1)
+- Documents home: status list with counts (All, Draft, Sent, Viewed, Completed, Declined, Expired,
+  Voided), search, owner and client filters, sort. **S–M**
+- Table: name with client and matter, status pill, recipients (avatars with each one's state), value,
+  owner, last activity ("Viewed 2h ago"). Row menu: open, copy link, duplicate, delete. **M**
+- Bulk select: delete, change owner. **S** (delete in Slice 1, owner later)
+- Folders. **Later** (clients and matters are the folders)
+
+### Create (Slice 1)
+- New document: template gallery with search and categories, blank document. **M**
+- File under a client and matter first (the wall). **S**
+- Variables filled from the client record, the matter, the firm and the lawyer. **M**
+- Upload a PDF or Word file. **Later** (needs the Docs Word round trip)
+
+### Editor (Slice 2)
+- Canvas with the Docs editor's formatting, page setup and toolbar. **L**
+- Right panel tabs: Recipients, Fields, Variables, Settings, History. **M**
+- Recipients: signer, approver or CC; signing order on or off, drag to reorder; a colour each. **M**
+- Fields: Signature, Initials, Date signed, Name, Email, Text, Checkbox, Dropdown; each assigned to a
+  recipient and coloured as theirs; required or optional; click to place, drag to move. **L**
+- Variables panel: every `[Client.Name]` token, filled or not, edited in place. **S**
+- Settings: expiry date, auto-reminders (first after, then every), message and subject. **S**
+- E-sign exclusion check, live, as a callout. **S**
+- Preview as a recipient. **M**
+- Content library: saved clauses inserted as blocks. **Later** (Slice 5)
+
+### Send and sign (Slice 3)
+- Send dialog: message and subject, signing order, the recipients' list, *Send by email* (to the
+  outbox) or *Copy link*. Lawyer only. **M**
+- Outbox screen: each message as the recipient would see it, with its link. **S**
+- Public signing page, phone-first, in the firm's brand: consent to sign electronically, a
+  *Start / Next* field guide down the left edge, the signature dialog (Draw, Type with three styles,
+  Upload), initials, date filled in, Finish; decline with a reason. **XL**
+- Sequential signing: the next signer is sent their request when the one before finishes. **M**
+- Tracking: viewed (time, IP, browser), each field, signed, declined; notifications to the owner. **M**
+
+### Completion and after (Slice 4)
+- Completion: frozen body + values hashed (SHA-256), certificate of completion (every event with time,
+  email, IP), the signed copy filed to the client record. **L**
+- Download: the signed copy with its certificate as a print-ready page (PDF from the browser). **M**
+- Reminders: send one now, auto-reminders on schedule; expiry. **M**
+- Void with a reason, revert a sent one to draft (signatures cleared, recipients told), duplicate. **M**
+
+### Templates and clauses (Slice 5)
+- Agreement templates with roles (Client, Firm) instead of people; firm templates; save as template. **L**
+- Content library of approved clauses; conditional sections driven by variables. **L**
+
+### The chat and the record (Slice 6)
+- `/send-for-signature`, agreement chips in answers that open the preview, an Agreements tab on client
+  and matter records, the AI action registry handed to the brain as tools, approval cards. **L**
+
+### Bulk, money and reports (Slice 7)
+- Bulk send one template to many clients. **M**
+- Fee tables (PandaDoc's pricing table) with totals; a retainer request riding on the envelope, paid
+  through M5 Invoicing's provider (fake locally). **L**
+- Reports: sent, viewed, completed, time to sign. **M**
+- Forms: a public link anyone fills and signs (intake). **M**
+
+### Later
+- Recipient verification (email or SMS code), reassign to another signer, comments, internal approval
+  workflows, in-person signing, collect files, notarization, folders, Word and PDF upload.
+
+## Slice 1: the documents list, templates and the data core
+
+**Data** (`20261224001000_agreements.sql`):
+- `agreement_templates`: Spector's starters (engagement letter, hourly fee agreement, flat fee agreement,
+  contingency fee agreement, mutual NDA, conflict waiver), each with its roles and body.
+- `agreements`: client, matter, title, status, body (editor JSON with variable and field nodes),
+  variables, value, signing order, expiry, reminders, owner, revision; soft delete. Members edit only a
+  draft's own columns; status moves only through functions.
+- `agreement_recipients`: name, email, role (signer, approver, CC), order, colour, state. Edited only while
+  the agreement is a draft.
+- `agreement_events`: the audit trail, append-only, written only by the database.
+- Walls: everything reads through the agreement's client and matter (`private.can_see_linked`).
+
+**Core** (`@spector/core/agreements`): statuses and their words, the list query (parse and href), variables
+(the keys, filling a body, what's missing), the e-sign exclusion check, and the action registry with
+input schemas.
+
+**Server**: list with counts, one agreement, create from a template with variables filled from the record.
+
+**UI**: `/agreements` as PandaDoc's documents list; *New agreement* (template gallery, then client and
+matter, then recipients from the client's people); `/agreements/[id]` shows the agreement read-only with
+its recipients, status and history until Slice 2 makes it editable.
+
+**Seed**: Marrow & Lisle gets contacts for its clients and six agreements, one in each state that has a
+story (completed, viewed, sent, declined, expired, draft), one behind the Ridgeway wall.

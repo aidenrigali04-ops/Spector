@@ -1,3 +1,4 @@
+import { seedLocalAgreements } from "./seed-agreements";
 import type { FirmRole, SpectorDb } from "./types";
 
 /**
@@ -77,6 +78,11 @@ export async function seedLocalFirm(db: SpectorDb): Promise<void> {
     await seedLocalDocs(db);
   } catch (err) {
     console.warn("[spector] The sample documents were not added", err);
+  }
+  try {
+    await seedLocalAgreements(db);
+  } catch (err) {
+    console.warn("[spector] The sample agreements were not added", err);
   }
 }
 

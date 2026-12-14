@@ -1,0 +1,210 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DEFAULT_AGREEMENTS_QUERY } from "@spector/core/agreements";
+import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, SEED_CONTACTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+/**
+ * Agreements on the server: the list and its counts, one agreement, creating from a template with the record's
+ * variables and signers, and the action runner the UI and the chat share. Against a local Postgres with the real
+ * migrations and the seeded firm (Marrow & Lisle). Priya is a paralegal, off the Ridgeway acquisition.
+ */
+
+let db: LocalDb;
+let member: MemberRow | null = null;
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/member", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/member")>();
+  return {
+    ...actual,
+    currentMember: async () => member,
+    requireMember: async () => {
+      if (!member) throw new Error("redirect:/sign-in");
+      return member;
+    },
+  };
+});
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+
+const { runAgreementAction } = await import("./run");
+const { agreementAction } = await import("@/app/(paper)/(app)/agreements/actions");
+
+const { dana, sam, priya } = SEED.people;
+let dir: string;
+let people: Record<"dana" | "sam" | "priya", MemberRow>;
+const as = (who: keyof typeof people) => {
+  member = people[who];
+};
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-agreements-"));
+  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(db);
+  people = {
+    dana: (await memberOf(db, dana, SEED.firmId))!,
+    sam: (await memberOf(db, sam, SEED.firmId))!,
+    priya: (await memberOf(db, priya, SEED.firmId))!,
+  };
+}, 180_000);
+
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+afterEach(() => {
+  member = null;
+});
+
+type Listed = { agreements: { id: string; title: string; status: string }[]; counts: Record<string, number> };
+
+describe("the list", () => {
+  it("counts each status, and the wall keeps the Ridgeway NDA from Priya", async () => {
+    as("dana");
+    const all = await runAgreementAction("list_agreements", {});
+    expect(all.ok).toBe(true);
+    const { counts } = (all as { data: Listed }).data;
+    expect(counts).toMatchObject({ all: 7, draft: 2, sent: 1, viewed: 1, completed: 1, declined: 1, expired: 1, voided: 0 });
+
+    as("priya");
+    const hers = (await runAgreementAction("list_agreements", { limit: 50 })) as { data: Listed };
+    expect(hers.data.agreements.map((a) => a.id)).not.toContain(SEED_AGREEMENTS.ndaWalledDraft);
+    const opened = await runAgreementAction("get_agreement", { agreement_id: SEED_AGREEMENTS.ndaWalledDraft });
+    expect(opened).toMatchObject({ ok: false, error: "not_found" });
+  });
+
+  it("searches the title, client and text, and filters by status and owner", async () => {
+    as("dana");
+    const lease = (await runAgreementAction("list_agreements", { q: "lease renewal" })) as { data: Listed };
+    expect(lease.data.agreements.map((a) => a.title).sort()).toEqual([
+      "Engagement letter · Bellhaven lease renewal",
+      "Hourly fee agreement · Bellhaven lease renewal",
+    ]);
+    const viewed = (await runAgreementAction("list_agreements", { status: "viewed" })) as { data: Listed };
+    expect(viewed.data.agreements.map((a) => a.id)).toEqual([SEED_AGREEMENTS.hourlyViewed]);
+    expect(viewed.data.counts.all).toBe(7);
+    as("sam");
+    const mine = (await runAgreementAction("list_agreements", { owner: "me" })) as { data: Listed };
+    expect(mine.data.agreements.length).toBe(3);
+  });
+});
+
+describe("creating from a template", () => {
+  it("fills the record's variables and signers, files it on the matter and opens as a draft", async () => {
+    as("sam");
+    const made = await agreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000001",
+      client_id: SEED.clients.bellhaven,
+      matter_id: SEED.matters.contractDispute,
+    });
+    expect(made.ok).toBe(true);
+    const id = (made as { data: { agreement_id: string } }).data.agreement_id;
+    const got = (await runAgreementAction("get_agreement", { agreement_id: id })) as {
+      ok: true;
+      data: {
+        title: string;
+        status: string;
+        variables: Record<string, string>;
+        missing: string[];
+        recipients: { name: string; role_key: string; person_id: string | null; signing_order: number }[];
+        events: { kind: string }[];
+        canSend: boolean;
+      };
+    };
+    expect(got.ok).toBe(true);
+    const a = got.data;
+    expect(a.title).toBe("Engagement letter · Bellhaven contract dispute");
+    expect(a.status).toBe("draft");
+    expect(a.variables).toMatchObject({
+      "Client.Name": "Bellhaven Marine Supply Inc.",
+      "Contact.Name": "Marcus Hale",
+      "Matter.Name": "Bellhaven contract dispute",
+      "Firm.Name": "Marrow & Lisle LLP",
+      "Lawyer.Name": "Sam Reyes",
+    });
+    expect(a.missing.sort()).toEqual(["Client.Address", "Engagement.Scope", "Fee.HourlyRate", "Fee.Retainer"]);
+    expect(a.recipients.map((r) => [r.name, r.role_key, r.signing_order])).toEqual([
+      ["Marcus Hale", "client", 1],
+      ["Sam Reyes", "firm", 2],
+    ]);
+    expect(a.recipients[0]!.person_id).toBe(SEED_CONTACTS.marcus);
+    expect(a.events.map((e) => e.kind)).toEqual(["created"]);
+    expect(a.canSend).toBe(true);
+  });
+
+  it("refuses a matter behind a wall as if it weren't there, and says a paralegal doesn't send", async () => {
+    as("priya");
+    const walled = await runAgreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000005",
+      client_id: SEED.clients.ridgeway,
+      matter_id: SEED.matters.ridgewayAcquisition,
+    });
+    expect(walled).toMatchObject({ ok: false, error: "not_found" });
+    const draft = (await runAgreementAction("get_agreement", { agreement_id: SEED_AGREEMENTS.engagementDraft })) as {
+      data: { canSend: boolean };
+    };
+    expect(draft.data.canSend).toBe(false);
+  });
+});
+
+describe("the action runner", () => {
+  it("checks input before anything runs", async () => {
+    as("dana");
+    expect(await runAgreementAction("set_agreement_variables", { agreement_id: "nope", values: {} })).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+  });
+
+  it("fills and clears variables, adds and removes recipients on a draft", async () => {
+    as("priya");
+    const id = SEED_AGREEMENTS.engagementDraft;
+    const set = await runAgreementAction("set_agreement_variables", { agreement_id: id, values: { "Fee.Retainer": " $3,500 ", "Contact.Name": "" } });
+    expect(set.ok).toBe(true);
+    const vars = (set as { data: { variables: Record<string, string> } }).data.variables;
+    expect(vars["Fee.Retainer"]).toBe("$3,500");
+    expect(vars["Contact.Name"]).toBeUndefined();
+
+    const added = await runAgreementAction("add_agreement_recipient", { agreement_id: id, name: "Kim Lee", email: "kim.lee@example.com", role: "cc" });
+    expect(added.ok).toBe(true);
+    const again = await runAgreementAction("add_agreement_recipient", { agreement_id: id, name: "Kim", email: "KIM.LEE@example.com" });
+    expect(again).toMatchObject({ ok: false, error: "duplicate" });
+    const rid = (added as { data: { recipient_id: string } }).data.recipient_id;
+    expect((await runAgreementAction("remove_agreement_recipient", { agreement_id: id, recipient_id: rid })).ok).toBe(true);
+
+    const listed = (await runAgreementAction("list_agreements", { q: "lease renewal" })) as {
+      data: { agreements: { id: string; last_event_kind: string; last_event_actor: string }[] };
+    };
+    expect(listed.data.agreements.find((a) => a.id === id)).toMatchObject({ last_event_kind: "edited", last_event_actor: "Priya Natarajan" });
+  });
+
+  it("refuses to change a sent agreement, in words the caller can show", async () => {
+    as("dana");
+    const r = await runAgreementAction("set_agreement_variables", { agreement_id: SEED_AGREEMENTS.hourlyViewed, values: { "Fee.Retainer": "$1" } });
+    expect(r).toMatchObject({ ok: false, error: "not_draft" });
+    const rename = await runAgreementAction("rename_agreement", { agreement_id: SEED_AGREEMENTS.engagementCompleted, title: "Changed" });
+    expect(rename).toMatchObject({ ok: false, error: "not_draft" });
+  });
+
+  it("flags a body federal e-sign law excludes", async () => {
+    as("dana");
+    const made = (await runAgreementAction("create_agreement", {
+      template_id: "a9ee0000-0000-4000-8000-000000000003",
+      client_id: SEED.clients.bellhaven,
+      title: "Last will and testament of a client",
+    })) as { data: { agreement_id: string } };
+    const got = (await runAgreementAction("get_agreement", { agreement_id: made.data.agreement_id })) as {
+      data: { exclusions: { kind: string }[] };
+    };
+    expect(got.data.exclusions.map((e) => e.kind)).toEqual(["wills"]);
+  });
+
+  it("moves an agreement to the trash, where the list no longer shows it", async () => {
+    as("dana");
+    const del = await agreementAction("delete_agreement", { agreement_id: SEED_AGREEMENTS.contingencyExpired });
+    expect(del.ok).toBe(true);
+    const list = (await runAgreementAction("list_agreements", { ...DEFAULT_AGREEMENTS_QUERY, status: "expired" })) as { data: Listed };
+    expect(list.data.agreements).toEqual([]);
+  });
+});
