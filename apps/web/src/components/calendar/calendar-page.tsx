@@ -381,9 +381,9 @@ function GridFrom({
         anchor={draftBlock}
         timeZone={timeZone}
         onClose={() => setDraft(null)}
-        onSaved={() => {
+        onSaved={(_, kind) => {
           setDraft(null);
-          notify("Event saved");
+          notify(kind === "deadline" ? "Deadline saved" : "Event saved");
         }}
         onMore={(fields) => router.push(newEventHref(fields))}
       />

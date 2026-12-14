@@ -116,6 +116,28 @@ export function withCount(f: EventForm): EventForm {
   return due && due.date !== f.startDay ? withStart(f, due.date, f.startTime) : f;
 }
 
+const WEEKDAY = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+const WEEKDAY_YEAR = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** "Fri, Dec 11", or "Fri, Dec 11, 2026" with its year. */
+export function dayLabel(date: string, year = false): string {
+  return (year ? WEEKDAY_YEAR : WEEKDAY).format(new Date(`${date}T12:00:00Z`));
+}
+
+/**
+ * Where the count puts the deadline, in words, when it reads: "Falls on Fri, Dec 11, 2026, 21 days after Motion
+ * served." A weekend says so: "Lands on Sat, Dec 12, so it falls on Mon, Dec 14, 2026, …".
+ */
+export function countHint(f: EventForm): string | null {
+  const due = countedDue(f);
+  const n = signedCount(f);
+  if (!due || n === null) return null;
+  const days = Math.abs(n);
+  const counted = `${days} ${days === 1 ? "day" : "days"} ${n < 0 ? "before" : "after"} ${f.triggerEvent.trim() || "the trigger"}`;
+  const falls = `falls on ${dayLabel(due.date, true)}, ${counted}.`;
+  return due.rolled ? `Lands on ${dayLabel(addDays(f.triggerDate, n))}, so it ${falls}` : `F${falls.slice(1)}`;
+}
+
 /** A moment from a date and a clock time in a zone, or null when either is blank. */
 function at(day: string, time: string, timeZone: string): string | null {
   return isCalendarDate(day) && CLOCK.test(time) ? zonedTime(day, time, timeZone) : null;
