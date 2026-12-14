@@ -1222,13 +1222,25 @@ Suggested duplicates by the same keys as import, and a side-by-side merge that m
 
 ## Acceptance list (demo)
 
-- [ ] In a firm with 150 synthetic clients, Rachel's commercial clients with no activity in 30 days is built from filters, saved as a view and shared as a tab.
-- [ ] Importing a 200-row CSV flags the 2 duplicates, creates the rest, and shows the run in import history.
-- [ ] From the index, Acme Corp is previewed, a call is logged from rough notes and a task is created, without leaving the list.
-- [ ] Dragging a matter to Open is refused, with the reason, until its engagement is signed and its conflicts search is marked clear.
-- [ ] Someone from another firm sees nothing. (After Phase 1, a walled colleague sees nothing of the walled matter.)
+- [x] In a firm with 150 synthetic clients, Rachel's commercial clients with no activity in 30 days is built from filters, saved as a view and shared as a tab.
+- [x] Importing a 200-row CSV flags the 2 duplicates, creates the rest, and shows the run in import history.
+- [x] From the index, Acme Corp is previewed, a call is logged from rough notes and a task is created, without leaving the list. (The notes are logged as typed: turning rough notes into a clean note is Slice 6's Log from notes, which needs the live model.)
+- [x] Dragging a matter to Open is refused, with the reason, until its engagement is signed and its conflicts search is marked clear.
+- [x] Someone from another firm sees nothing. (After Phase 1, a walled colleague sees nothing of the walled matter.)
 - [ ] A side-by-side review against HubSpot's index, record and board finds nothing missing from the Small list.
-- [ ] axe reports no violations, and every flow above works by keyboard alone.
+- [ ] axe reports no violations, and every flow above works by keyboard alone. (axe passes on every screen the tests visit. The keyboard opens the preview and the matter's record and moves the card to Open; the rest of each flow is still clicked.)
+
+### The acceptance list as browser tests (Slice 7, fourth pull request; Task 48)
+
+`e2e/acceptance-list.spec.ts` runs the list above with `SPECTOR_E2E_PORT=3400 pnpm e2e:acceptance`: about two and a half minutes on a fresh database.
+
+- **On local mode, so it runs.** Main's own browser tests need the shared local Supabase stack, a `db:reset`, and a sign-in helper that no longer matches the sign-in page. The acceptance list runs on main's local mode instead, as Docs' tests do: the dev server on its own PGlite database, emptied for each run.
+- **The seeded firm is the one main's tests know.** A Clients test-data route, `/api/crm/e2e`, behind Docs' gate (local mode, a server Playwright started, this computer, JSON, never another site), plants Hale & Ortiz LLP with `seedFirms` (150 clients with their matters, people, activity and tasks) and Northgate Law PLLC on its first day. It signs a seeded person in with the same session cookie "Sign in as" sets, and reads what a test works out its expectations from: a member's id, an index view's rows, a client's id. `@spector/db` exports its seed as `@spector/db/seed`, with `localAccounts` for the local `auth.users`. The route loads the seed only when asked, so an everyday server never pulls the generator in.
+- **The tests run in order.** The import comes last but one and is undone, so the counts the others read are the seeded firm's.
+- **What the tests found and this pull request fixes:**
+  - A loading button had no name: its label was `invisible` (visibility: hidden), which takes it out of the accessibility tree. It's see-through now (`opacity-0`), so a screen reader still hears "Review" while the dry run checks the file.
+  - Review said a duplicate row was "Already in Spector" without saying which record. It names it now ("Already in Spector: Acme Corp"), read as the importer may see it, so a walled record stays unnamed. Import history already did.
+- **Not automated:** the side-by-side review against HubSpot is a person's job; the walled colleague waits for Phase 1; and a keyboard-only pass over every flow is still to do, as the list says.
 
 ## Slice 7, first pull request: notifications (Tasks 40 to 43)
 

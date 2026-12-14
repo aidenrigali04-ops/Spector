@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./connection-url": "./src/connection-url.ts"
+    "./connection-url": "./src/connection-url.ts",
+    "./seed": "./seed/seed.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

@@ -80,7 +80,8 @@ export function Button({
     >
       {loading ? (
         <>
-          <span className="invisible inline-flex items-center gap-[inherit]">{children}</span>
+          {/* See-through rather than invisible: visibility: hidden would take the button's name away from a screen reader. */}
+          <span className="inline-flex items-center gap-[inherit] opacity-0">{children}</span>
           <span className="absolute inset-0 flex items-center justify-center">
             <Spinner />
           </span>
