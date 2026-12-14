@@ -39,6 +39,7 @@ const notice = ({ actor, ...n }: Partial<Omit<Notice, "key">> & Pick<Notice, "ki
     activity: null,
     task: null,
     deadline: null,
+    event: null,
     stage: null,
     at: "2026-12-08T14:55:00.123456+00:00",
     read: false,
@@ -203,6 +204,29 @@ describe("Notifications in the rail", () => {
     expect(inThree!.getAttribute("href")).toBe("/calendar?date=2026-12-11&event=d1");
     expect(today!.textContent).toContain("Deadline today: Notice of claim due");
     expect(tomorrow!.textContent).toContain("Deadline tomorrow: Answer due");
+  });
+
+  it("an invitation says who invited you to what, and an answer says how they answered, with their note", async () => {
+    const event = (kind: "invite" | "rsvp", actorName: string, answer: "yes" | "no" | "maybe" | null, note: string | null, at: string) => {
+      const n = notice({ actor: `u-${kind}`, kind, actorName, event: { title: "Lunch with Bellhaven's GC", answer, note }, href: "/calendar?date=2026-12-15&event=e1", at });
+      return { ...n, key: { ...n.key, object: `e-${kind}-${answer}` } };
+    };
+    reminders = [
+      event("invite", "Dana Okafor", null, null, "2026-12-08T14:59:00+00:00"),
+      event("rsvp", "Sam Reyes", "no", "In court that morning.", "2026-12-08T14:58:00+00:00"),
+      event("rsvp", "Priya Natarajan", "yes", null, "2026-12-08T14:57:00+00:00"),
+      event("rsvp", "Sam Reyes", "maybe", null, "2026-12-08T14:56:00+00:00"),
+    ];
+    await render();
+    await click(row());
+    const [invited, declined, accepted, maybe] = items();
+    expect(invited!.textContent).toContain("Dana Okafor invited you: Lunch with Bellhaven's GC");
+    expect(invited!.getAttribute("href")).toBe("/calendar?date=2026-12-15&event=e1");
+    expect(declined!.textContent).toContain("Sam Reyes declined: Lunch with Bellhaven's GC");
+    expect(declined!.querySelector("[data-notice-note]")?.textContent).toBe("“In court that morning.”");
+    expect(accepted!.textContent).toContain("Priya Natarajan accepted: Lunch with Bellhaven's GC");
+    expect(accepted!.querySelector("[data-notice-note]")).toBeNull();
+    expect(maybe!.textContent).toContain("Sam Reyes said maybe: Lunch with Bellhaven's GC");
   });
 
   it("opening a notice reads it, and the count drops", async () => {

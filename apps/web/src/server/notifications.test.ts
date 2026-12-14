@@ -298,6 +298,72 @@ describe("deadline reminders", () => {
   });
 });
 
+describe("invitations and answers", () => {
+  /** A private lunch Dana organizes on the contract dispute, 1 PM on a winter Tuesday in New York. */
+  const lunch = (title: string) =>
+    db!.asMember(dana, async (q) => {
+      const { rows: made } = await q.query<{ id: string }>(
+        `insert into public.events (workspace_id, kind, title, client_id, matter_id, visibility, all_day, starts_at, ends_at, time_zone)
+         values ($1, 'meeting', $2, $3, $4, 'private', false, '2031-03-04T18:00:00Z', '2031-03-04T19:00:00Z', 'America/New_York') returning id`,
+        [SEED.firmId, title, bellhaven, contractDispute],
+      );
+      const id = made[0]!.id;
+      await q.query("insert into public.event_guests (event_id, workspace_id, user_id) values ($1, $2, $3)", [id, SEED.firmId, sam]);
+      return id;
+    });
+  const answer = (id: string, response: string, note: string | null) =>
+    db!.asMember(sam, (q) => q.query("update public.event_guests set response = $3, note = $4 where event_id = $1 and user_id = $2", [id, sam, response, note]));
+
+  it("an invitation says who invited you to what, and opens the event's week with its card", async () => {
+    const id = await lunch("Lunch with Bellhaven's GC");
+    const [invited] = await as(sam, () => inbox({ unread: true }));
+    expect(invited).toMatchObject({
+      kind: "invite",
+      count: 1,
+      actorName: "Dana Okafor",
+      event: { title: "Lunch with Bellhaven's GC", answer: null, note: null },
+      object: "matter",
+      recordName: "Bellhaven contract dispute",
+      href: `/calendar?date=2031-03-04&event=${id}`,
+    });
+    // Its key, the event's, goes through a cursor whole, and reading it reads it.
+    expect(keyOfCursor(cursorOf(invited!.key))).toEqual(invited!.key);
+    await as(sam, () => actions.markRead(invited!.key));
+    expect(await as(sam, () => unreadCount())).toBe(0);
+  });
+
+  it("an answer says who answered what, with their note, and reaches only the organizer", async () => {
+    const id = await lunch("Lunch with Bellhaven's GC");
+    await answer(id, "maybe", "I'll be there if the deposition prep runs short.");
+    const [answered] = await inbox({ unread: true });
+    expect(answered).toMatchObject({
+      kind: "rsvp",
+      actorName: "Sam Reyes",
+      event: { title: "Lunch with Bellhaven's GC", answer: "maybe", note: "I'll be there if the deposition prep runs short." },
+      href: `/calendar?date=2031-03-04&event=${id}`,
+    });
+    expect(await as(priya, () => inbox({ unread: false }))).toEqual([]);
+  });
+
+  it("two invitations from one person at one moment are two notices, one per event", async () => {
+    await db!.asMember(dana, async (q) => {
+      const ids: string[] = [];
+      for (const title of ["Board call", "Hearing prep"]) {
+        const { rows: made } = await q.query<{ id: string }>(
+          `insert into public.events (workspace_id, kind, title, matter_id, all_day, starts_at, ends_at, time_zone)
+           values ($1, 'meeting', $2, $3, false, '2031-03-05T15:00:00Z', '2031-03-05T16:00:00Z', 'America/New_York') returning id`,
+          [SEED.firmId, title, contractDispute],
+        );
+        ids.push(made[0]!.id);
+      }
+      // One statement: one moment.
+      await q.query("insert into public.event_guests (event_id, workspace_id, user_id) select unnest($1::uuid[]), $2, $3", [ids, SEED.firmId, sam]);
+    });
+    const notices = await as(sam, () => inbox({ unread: true }));
+    expect(notices.map((n) => n.event?.title).sort()).toEqual(["Board call", "Hearing prep"]);
+  });
+});
+
 describe("notification preferences", () => {
   const ALL_ON = { mentions: true, assignments: true, follows: true };
 
