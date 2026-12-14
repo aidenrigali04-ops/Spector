@@ -416,11 +416,12 @@ Fixed in a follow-up (2026-12-14), each with a test that failed first:
 - clearing the start before retyping it keeps the event's length.
 - a new event from More options asks before discarding what was typed, and a reload or Back out asks the browser's question;
 - after a delete from the card, the keyboard goes to the next event (or the week), not the page.
+- when quick create closes, the keyboard goes back to the week;
+- the mini month's dates from other months are muted (5.2:1), not faint (3.1:1), so axe's color-contrast passes.
 
 Deferred minors (Slice 6, keyboard and accessibility, unless noted):
 - On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
-- Focus after quick create closes falls to the page; a sidebar link out of a changed editor doesn't ask (Next has no way to hold a client navigation).
-- The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
+- A sidebar link out of a changed editor doesn't ask (Next has no way to hold a client navigation).
 - Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
 
 Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
