@@ -1,5 +1,5 @@
 import "server-only";
-import { sendProblems, type AgreementActionInput } from "@spector/core/agreements";
+import { sendProblems, type AgreementActionInput, type Exclusion } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
 import { rows } from "../sql";
 import { AgreementNotFound, createAgreementOn, getAgreementOn, type AgreementReader } from "./queries";
@@ -20,6 +20,8 @@ export interface BulkDraft {
   client_signer: string | null;
   /** What still stops it being sent; empty when it's ready. */
   problems: string[];
+  /** Kinds of document e-sign law excludes that it reads like, for the lawyer to decide on before sending. */
+  exclusions: Exclusion[];
 }
 
 export async function createForClientsOn(
@@ -33,7 +35,11 @@ export async function createForClientsOn(
     "select id, name from public.clients where workspace_id = $1 and id = any($2::uuid[]) and deleted_at is null",
     [reader.firm.id, ids],
   );
-  if (found.length !== ids.length) throw new AgreementNotFound("client");
+  if (found.length !== ids.length) {
+    const refused = new AgreementNotFound("client");
+    refused.message = "One of those clients can't be found (removed, or behind a matter's wall), so nothing was made.";
+    throw refused;
+  }
   const nameOf = new Map(found.map((c) => [c.id, c.name]));
 
   const agreements: BulkDraft[] = [];
@@ -50,6 +56,7 @@ export async function createForClientsOn(
       title: a.title,
       client_signer: signer ? signer.name : null,
       problems: sendProblems({ recipients: a.recipients, fields: a.fields, missing: a.missing }),
+      exclusions: a.exclusions,
     });
   }
   return { agreements };

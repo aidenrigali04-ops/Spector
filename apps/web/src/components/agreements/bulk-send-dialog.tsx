@@ -3,7 +3,7 @@
 import { CircleAlert, CircleCheck, Loader2, Send, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { BulkDraft } from "@/server/agreements/bulk";
 import type { AgreementTemplate } from "@/server/agreements/queries";
@@ -30,11 +30,15 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
   const [made, setMade] = useState<BulkDraft[] | null>(null);
   const [sending, setSending] = useState<Record<string, Sending>>({});
   const [busy, setBusy] = useState(false);
+  // A second press (Enter on a button that's already working) waits for the first, rather than repeating it.
+  const working = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const ready = made?.filter((d) => d.problems.length === 0) ?? [];
-  const sentCount = Object.values(sending).filter((s) => s === "sent").length;
-  const done = made !== null && ready.length > 0 && ready.every((d) => sending[d.agreement_id] === "sent" || typeof sending[d.agreement_id] === "object");
+  const sentCount = ready.filter((d) => sending[d.agreement_id] === "sent").length;
+  const unsent = ready.length - sentCount;
+  const tried = ready.some((d) => sending[d.agreement_id] !== undefined);
+  const done = made !== null && ready.length > 0 && unsent === 0;
 
   const add = (c: PickedClient | null) => {
     if (!c) return;
@@ -43,31 +47,51 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
   };
 
   const create = async () => {
+    if (working.current) return;
+    working.current = true;
     setBusy(true);
     setError(null);
-    const r = await agreementAction("create_agreements_for_clients", { template_id: template.id, client_ids: picked.map((c) => c.id) });
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.message);
-      return;
+    try {
+      const r = await agreementAction("create_agreements_for_clients", { template_id: template.id, client_ids: picked.map((c) => c.id) });
+      if (!r.ok) {
+        setError(r.message);
+        return;
+      }
+      setMade((r.data as { agreements: BulkDraft[] }).agreements);
+      router.refresh();
+    } catch {
+      setError("Spector couldn't be reached. Nothing was made; try again.");
+    } finally {
+      working.current = false;
+      setBusy(false);
     }
-    setMade((r.data as { agreements: BulkDraft[] }).agreements);
-    router.refresh();
   };
 
   const sendReady = async () => {
+    if (working.current) return;
+    working.current = true;
     setBusy(true);
     let sent = 0;
-    // One at a time: each is its own agreement, sent as the lawyer would send it from its page.
-    for (const d of ready) {
-      if (sending[d.agreement_id] === "sent") continue;
-      setSending((s) => ({ ...s, [d.agreement_id]: "sending" }));
-      const r = await agreementAction("send_agreement", { agreement_id: d.agreement_id });
-      if (r.ok) sent += 1;
-      setSending((s) => ({ ...s, [d.agreement_id]: r.ok ? "sent" : { failed: r.message } }));
+    try {
+      // One at a time: each is its own agreement, sent as the lawyer would send it from its page.
+      for (const d of ready) {
+        if (sending[d.agreement_id] === "sent") continue;
+        setSending((s) => ({ ...s, [d.agreement_id]: "sending" }));
+        let outcome: Sending;
+        try {
+          const r = await agreementAction("send_agreement", { agreement_id: d.agreement_id });
+          outcome = r.ok ? "sent" : { failed: r.message };
+        } catch {
+          outcome = { failed: "Spector couldn't be reached. Try again." };
+        }
+        if (outcome === "sent") sent += 1;
+        setSending((s) => ({ ...s, [d.agreement_id]: outcome }));
+      }
+    } finally {
+      working.current = false;
+      setBusy(false);
+      router.refresh();
     }
-    setBusy(false);
-    router.refresh();
     if (sent > 0) notify(`Sent ${sent} ${sent === 1 ? "agreement" : "agreements"}. Their links wait in the Outbox.`);
   };
 
@@ -100,7 +124,7 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
             {canSend && ready.length > 0 && !done ? (
               <Button variant="primary" onClick={() => void sendReady()} loading={busy}>
                 <Send aria-hidden />
-                Send {ready.length} ready
+                {tried ? `Send ${unsent} remaining` : `Send ${ready.length} ready`}
               </Button>
             ) : null}
           </>
@@ -126,7 +150,7 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
         <div className="flex flex-col gap-3">
           <Field label="Clients" hint={picked.length >= MAX_BULK ? `Up to ${MAX_BULK} at once.` : "Add each client it goes to."}>
             {({ id, describedBy }) => (
-              <ClientCombobox key={boxKey} id={id} describedBy={describedBy} picked={null} onPick={add} autoFocus />
+              <ClientCombobox key={boxKey} id={id} describedBy={describedBy} picked={null} onPick={busy ? () => {} : add} autoFocus />
             )}
           </Field>
           {picked.length > 0 ? (
@@ -137,6 +161,7 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
                   <button
                     type="button"
                     aria-label={`Remove ${c.name}`}
+                    disabled={busy}
                     className="inline-flex size-5 items-center justify-center rounded-full text-icon hover:bg-surface-strong hover:text-ink"
                     onClick={() => setPicked((p) => p.filter((x) => x.id !== c.id))}
                   >
@@ -151,6 +176,12 @@ export function BulkSendDialog({ template, canSend, onClose }: { template: Agree
         <div className="flex flex-col gap-3">
           {!canSend && ready.length > 0 ? (
             <Callout tone="info">A lawyer sends them: each is ready on its own page.</Callout>
+          ) : null}
+          {canSend && ready.length > 0 && !tried ? (
+            <p className="text-xs text-muted">
+              Each goes out in its own signing order. Anyone at the firm who signs does so in Spector when their turn comes; to sign one before the
+              client does, send it from its own page instead.
+            </p>
           ) : null}
           {canSend && sentCount > 0 && done ? (
             <Callout tone="ok">
@@ -183,7 +214,7 @@ function BulkRow({ draft: d, state }: { draft: BulkDraft; state: Sending }) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-ink">{d.client_name}</p>
-        <p className="text-xs text-muted">
+        <p className="text-xs text-muted" role="status">
           {state === "sent"
             ? `Sent${d.client_signer ? ` to ${d.client_signer}` : ""}`
             : state === "sending"
@@ -194,6 +225,11 @@ function BulkRow({ draft: d, state }: { draft: BulkDraft; state: Sending }) {
                   ? `Ready${d.client_signer ? ` · ${d.client_signer} signs for the client` : ""}`
                   : d.problems.slice(0, 2).join(" ") + (d.problems.length > 2 ? ` And ${d.problems.length - 2} more.` : "")}
         </p>
+        {d.exclusions.map((e) => (
+          <p key={e.kind} className="mt-0.5 text-xs text-warn">
+            May not be signable electronically: {e.label.toLowerCase()}. Check it before sending.
+          </p>
+        ))}
       </div>
       <Link href={`/agreements/${d.agreement_id}`} className="shrink-0 self-center text-xs font-medium text-cta-ink hover:underline">
         {isReady || state === "sent" ? "Open" : "Finish"}

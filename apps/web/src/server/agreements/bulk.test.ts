@@ -62,7 +62,7 @@ describe("one template to several clients", () => {
   it("makes a draft for each, filled from its own record, and says what each still needs", async () => {
     const before = await drafts();
     member = dana;
-    const r = await runAgreementAction("create_agreements_for_clients", { template_id: ENGAGEMENT, client_ids: [ridgeway, bellhaven, bellhaven] });
+    const r = await runAgreementAction("create_agreements_for_clients", { template_id: ENGAGEMENT, client_ids: [ridgeway, bellhaven, bellhaven.toUpperCase()] });
     expect(r.ok).toBe(true);
     const made = (r as { data: { agreements: BulkDraft[] } }).data.agreements;
     // Once each, in the order picked.
@@ -85,7 +85,11 @@ describe("one template to several clients", () => {
     const before = await drafts();
     member = priya;
     const r = await runAgreementAction("create_agreements_for_clients", { template_id: ENGAGEMENT, client_ids: [bellhaven, ridgeway] });
-    expect(r).toMatchObject({ ok: false, error: "not_found" });
+    expect(r).toMatchObject({
+      ok: false,
+      error: "not_found",
+      message: "One of those clients can't be found (removed, or behind a matter's wall), so nothing was made.",
+    });
     expect(await drafts()).toBe(before);
   });
 

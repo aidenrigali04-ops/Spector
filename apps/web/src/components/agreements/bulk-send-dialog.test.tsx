@@ -42,7 +42,7 @@ vi.mock("../docs/client-combobox", () => ({
 
 const TEMPLATE = { id: "t-eng", name: "Engagement letter" } as AgreementTemplate;
 const MADE: BulkDraft[] = [
-  { client_id: "c-bell", client_name: "Bellhaven Marine Supply Inc.", agreement_id: "a-bell", title: "Engagement letter · Bellhaven", client_signer: "Marcus Hale", problems: [] },
+  { client_id: "c-bell", client_name: "Bellhaven Marine Supply Inc.", agreement_id: "a-bell", title: "Engagement letter · Bellhaven", client_signer: "Marcus Hale", problems: [], exclusions: [] },
   {
     client_id: "c-ridge",
     client_name: "Ridgeway Holdings LLC",
@@ -50,6 +50,7 @@ const MADE: BulkDraft[] = [
     title: "Engagement letter · Ridgeway",
     client_signer: null,
     problems: ["No recipient signs as client, who has fields to fill.", "Engagement.Scope is empty.", "Fee.Retainer is empty."],
+    exclusions: [{ kind: "court", label: "Court orders and notices", why: "ESIGN excludes court orders." } as BulkDraft["exclusions"][number]],
   },
 ];
 
@@ -118,6 +119,33 @@ describe("sending one template to several clients", () => {
     expect(dialogText()).toContain("Ready · Marcus Hale signs for the client");
     expect(dialogText()).toContain("No recipient signs as client, who has fields to fill. Engagement.Scope is empty. And 1 more.");
     expect(document.querySelector('a[href="/agreements/a-ridge"]')?.textContent).toBe("Finish");
+    expect(dialogText()).toContain("May not be signable electronically: court orders and notices. Check it before sending.");
+    expect(dialogText()).toContain("Each goes out in its own signing order.");
+  });
+
+  it("makes the drafts once, however often the button is pressed", async () => {
+    render(true);
+    await click("pick Bellhaven");
+    let finish: (v: unknown) => void = () => {};
+    action.mockImplementationOnce(() => new Promise((r) => (finish = r)));
+    const make = button("Make the draft")!;
+    await act(async () => {
+      make.click();
+      make.click();
+    });
+    expect(action).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, data: { agreements: [MADE[0]] } }));
+    await settle();
+    expect(dialogText()).toContain("1 draft of “Engagement letter”");
+  });
+
+  it("isn't left stuck when Spector can't be reached", async () => {
+    render(true);
+    await click("pick Bellhaven");
+    action.mockRejectedValueOnce(new Error("offline"));
+    await click("Make the draft");
+    expect(dialogText()).toContain("Spector couldn't be reached. Nothing was made; try again.");
+    expect(button("Cancel")?.disabled).toBe(false);
   });
 
   it("sends only the ready ones, and points to the Outbox", async () => {
@@ -140,6 +168,11 @@ describe("sending one template to several clients", () => {
     await click("Send 1 ready");
     expect(dialogText()).toContain("Not sent: It's no longer a draft.");
     expect(notify).not.toHaveBeenCalled();
+    // It can be tried again.
+    action.mockResolvedValueOnce({ ok: true, data: {} });
+    await click("Send 1 remaining");
+    expect(dialogText()).toContain("Sent to Marcus Hale");
+    expect(notify).toHaveBeenCalledWith("Sent 1 agreement. Their links wait in the Outbox.");
   });
 
   it("leaves sending to a lawyer", async () => {
