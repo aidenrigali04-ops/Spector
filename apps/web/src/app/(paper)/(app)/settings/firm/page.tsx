@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { ROLE_LABELS, getViewer } from "@/server/viewer";
-import { DetailList, SettingsHeader, TableSkeleton } from "../settings-ui";
+import { FirmProfileForm } from "@/components/settings/firm-profile-form";
+import { Skeleton } from "@/components/ui";
+import { firmProfile } from "@/server/firm-profile";
+import { SettingsHeader } from "../settings-ui";
 
 export const metadata: Metadata = { title: "Firm settings" };
 
@@ -9,24 +11,28 @@ export default function FirmSettingsPage() {
   return (
     <>
       <SettingsHeader title="Firm">
-        Your firm&apos;s name and time zone. The time zone dates deadlines, the calendar and every log.
+        Who the firm is, where it practises and how it bills. Owners and admins change it for everyone.
       </SettingsHeader>
-      <Suspense fallback={<TableSkeleton rows={3} />}>
-        <FirmDetails />
+      <Suspense fallback={<ProfileSkeleton />}>
+        <FirmProfile />
       </Suspense>
     </>
   );
 }
 
-async function FirmDetails() {
-  const viewer = await getViewer();
+async function FirmProfile() {
+  const { profile, canEdit } = await firmProfile();
+  return <FirmProfileForm initial={profile} canEdit={canEdit} />;
+}
+
+/** The form's three sections while the profile loads. */
+function ProfileSkeleton() {
   return (
-    <DetailList
-      rows={[
-        { label: "Name", value: viewer.firm.name },
-        { label: "Time zone", value: viewer.firm.timezone.replaceAll("_", " ") },
-        { label: "Your role", value: ROLE_LABELS[viewer.role] },
-      ]}
-    />
+    <div aria-busy className="flex flex-col gap-4">
+      <span className="sr-only">Loading</span>
+      <Skeleton className="h-64 w-full rounded-lg" />
+      <Skeleton className="h-72 w-full rounded-lg" />
+      <Skeleton className="h-36 w-full rounded-lg" />
+    </div>
   );
 }
