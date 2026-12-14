@@ -251,8 +251,10 @@
   /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
-  /* A typed signature, as a hand would write it. */
+  /* A typed signature, as a hand would write it: script (the default), formal or casual, as the signer chose. */
   --font-signature: var(--font-dancing), "Snell Roundhand", "Segoe Script", cursive;
+  --font-signature-formal: var(--font-great-vibes), "Snell Roundhand", "Segoe Script", cursive;
+  --font-signature-casual: var(--font-caveat), "Bradley Hand", "Segoe Print", cursive;
 
   /*
    * The type scale, for an app people read in all day. 13px is the interface default, 15px is

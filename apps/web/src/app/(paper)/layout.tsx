@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Dancing_Script, Instrument_Sans, Source_Serif_4 } from "next/font/google";
+import { Caveat, Dancing_Script, Great_Vibes, Instrument_Sans, Source_Serif_4 } from "next/font/google";
 import { THEME_BOOT_SCRIPT } from "@/lib/theme";
 import { tabTitle } from "@/lib/title";
 import "./globals.css";
@@ -23,8 +23,13 @@ const serif = Source_Serif_4({
   axes: ["opsz"],
 });
 
-/** A typed signature, on an agreement and the page that signs it. Not preloaded: most pages never show one. */
+/**
+ * A typed signature, on an agreement and the page that signs it, in the hand the signer chose: script (the default),
+ * formal or casual. Not preloaded: most pages never show one.
+ */
 const signature = Dancing_Script({ variable: "--font-dancing", subsets: ["latin"], weight: ["600"], preload: false });
+const signatureFormal = Great_Vibes({ variable: "--font-great-vibes", subsets: ["latin"], weight: ["400"], preload: false });
+const signatureCasual = Caveat({ variable: "--font-caveat", subsets: ["latin"], weight: ["600"], preload: false });
 
 export const metadata: Metadata = {
   title: { default: "Spector", template: tabTitle("%s") },
@@ -42,7 +47,7 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     // The boot script adds the stored theme's class before the first paint, so React's render differs from the DOM.
-    <html lang="en" className={`${sans.variable} ${serif.variable} ${signature.variable} h-full antialiased`} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${serif.variable} ${signature.variable} ${signatureFormal.variable} ${signatureCasual.variable} h-full antialiased`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
       </head>

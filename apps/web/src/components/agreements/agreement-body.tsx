@@ -1,7 +1,18 @@
-import { cleanChoices, FIELD_INFO, RECIPIENT_COLORS, type FieldKind, type PMDoc, type PMNode, type VariableValues } from "@spector/core/agreements";
+import {
+  cleanChoices,
+  FIELD_INFO,
+  RECIPIENT_COLORS,
+  type FieldKind,
+  type PMDoc,
+  type PMNode,
+  type SignatureMethod,
+  type SignatureStyle,
+  type VariableValues,
+} from "@spector/core/agreements";
 import { clsx } from "clsx";
 import { ChevronDown } from "lucide-react";
 import { Fragment } from "react";
+import { signatureFont } from "./signing/signature-style";
 
 /*
  * An agreement's body as its page shows it: the editor's document drawn read-only, with variables as their values
@@ -21,8 +32,9 @@ export interface BodyRecipient {
 export interface BodyValue {
   kind: FieldKind;
   value: string | null;
-  method: "typed" | "drawn" | null;
+  method: SignatureMethod | null;
   image: string | null;
+  style?: SignatureStyle | null;
   at: string;
 }
 
@@ -252,12 +264,12 @@ export function FilledValue({
   if (value.kind === "signature" || value.kind === "initials") {
     return (
       <span className="my-1 inline-flex min-w-[200px] flex-col border-b-2 px-1 pb-0.5 align-bottom" style={{ borderColor: edge }}>
-        {value.method === "drawn" && value.image ? (
-          // A data URL the signer drew: nothing for next/image to optimise.
+        {value.method !== "typed" && value.image ? (
+          // A data URL the signer drew or uploaded: nothing for next/image to optimise.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={value.image} alt={`${label} of ${who}`} className={clsx("signature-ink w-auto self-start", value.kind === "initials" ? "h-9" : "h-12")} />
         ) : (
-          <span className="font-signature text-[26px] leading-tight text-ink">{value.value}</span>
+          <span className={clsx(signatureFont(value.style), "text-[26px] leading-tight text-ink")}>{value.value}</span>
         )}
         <span className="text-[10px] text-muted">
           Signed electronically by {who} · {signedOn(value.at, timeZone)}

@@ -235,6 +235,32 @@ describe("signing", () => {
     expect(await finishSigning(marcus, {}, true)).toMatchObject({ ok: false, error: "closed" });
   });
 
+  it("keeps a typed signature's hand and an uploaded picture as signed, and refuses a hand it doesn't offer", async () => {
+    const id = await readyDraft({ ordered: false });
+    await agreementAction("send_agreement", { agreement_id: id });
+    const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const requests = (await detail(id)).outbox.filter((m) => m.kind === "request");
+    const signers = await Promise.all(requests.map(async (m) => ({ token: tokenOf(m.link_path), view: (await signingView(tokenOf(m.link_path)))! })));
+    const withSignature = (view: (typeof signers)[number]["view"], signature: object) => {
+      const values: Record<string, unknown> = fill(view.agreement.content, view.me.role_key!);
+      for (const f of fieldsToFill(fieldsIn(view.agreement.content), view.me.role_key)) if (f.kind === "signature") values[f.id] = signature;
+      return values;
+    };
+    const [first, second] = signers;
+    expect(await finishSigning(first!.token, withSignature(first!.view, { method: "typed", text: "Marcus Hale", style: "gothic" }), true)).toMatchObject({
+      ok: false,
+      error: "invalid",
+    });
+    expect(await finishSigning(first!.token, withSignature(first!.view, { method: "typed", text: "Marcus Hale", style: "casual" }), true)).toMatchObject({ ok: true });
+    expect(await finishSigning(second!.token, withSignature(second!.view, { method: "uploaded", text: "Sam Reyes", image: PNG }), true)).toMatchObject({ ok: true });
+    as("sam");
+    const signatures = (await detail(id)).values.filter((v) => v.kind === "signature");
+    expect(signatures.map((v) => [v.method, (v as { style?: string | null }).style ?? null]).sort()).toEqual([
+      ["typed", "casual"],
+      ["uploaded", null],
+    ]);
+  }, 30_000);
+
   it("opens nothing for a link that isn't one, and opens a seeded open agreement's", async () => {
     expect(await signingView("0".repeat(64))).toBeNull();
     expect(await signingView("not-a-token")).toBeNull();

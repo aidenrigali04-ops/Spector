@@ -19,6 +19,8 @@ import {
   type PMDoc,
   type RecipientRole,
   type RecipientStatus,
+  type SignatureMethod,
+  type SignatureStyle,
   type VariableValues,
 } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
@@ -695,15 +697,17 @@ export interface FieldValue {
   recipient_id: string;
   kind: FieldKind;
   value: string | null;
-  method: "typed" | "drawn" | null;
+  method: SignatureMethod | null;
   image: string | null;
+  /** A typed signature's hand; null for one made before there was a choice (script). */
+  style: SignatureStyle | null;
   at: string;
 }
 
 async function fieldValuesOn(q: Queryable, agreementId: string): Promise<FieldValue[]> {
   return rows<FieldValue>(
     q,
-    "select field_id, recipient_id, kind, value, method, image, at from public.agreement_field_values where agreement_id = $1",
+    "select field_id, recipient_id, kind, value, method, image, style, at from public.agreement_field_values where agreement_id = $1",
     [agreementId],
   );
 }
