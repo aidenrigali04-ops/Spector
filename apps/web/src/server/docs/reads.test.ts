@@ -2,7 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { exactTime } from "@spector/core";
-import { parseDocsHomeQuery, recentGroup, type DocsHomeQuery } from "@spector/core/docs";
+import {
+  parseDocsHomeQuery,
+  parseStyles,
+  recentGroup,
+  type DocsHomeQuery,
+} from "@spector/core/docs";
 import {
   memberOf,
   openLocalDb,
@@ -365,10 +370,36 @@ describe("a document, as the editor opens it", () => {
       },
       starred: true,
       removed: false,
+      firmStyles: { styles: null, editable: true },
     });
     // The star is Dana's: Sam's own state has none.
     as("sam");
     expect((await queries.getDocument(DOC.exhibit10))?.starred).toBe(false);
+  });
+
+  it("has the firm's default styles, which only owners and admins may save", async () => {
+    const styles = parseStyles(null);
+    styles.heading1 = { font: "Georgia", size: 22, bold: true, italic: false, color: "#1155cc" };
+    await server(
+      "insert into public.document_style_defaults (workspace_id, styles) values ($1, $2::jsonb)",
+      [SEED.firmId, JSON.stringify(styles)],
+    );
+    try {
+      as("dana");
+      expect((await queries.getDocument(DOC.exhibit10))?.firmStyles).toEqual({
+        styles,
+        editable: true,
+      });
+      as("sam");
+      expect((await queries.getDocument(DOC.exhibit10))?.firmStyles).toEqual({
+        styles,
+        editable: false,
+      });
+    } finally {
+      await server("delete from public.document_style_defaults where workspace_id = $1", [
+        SEED.firmId,
+      ]);
+    }
   });
 
   it("filed under a client alone has no matter; one in the trash opens as removed", async () => {

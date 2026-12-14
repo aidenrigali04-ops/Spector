@@ -4,9 +4,11 @@ import {
   bodyText,
   clockTime,
   parsePageSetup,
+  parseStyles,
   recentGroup,
   snippet,
   type DocJSON,
+  type DocStyles,
   type DocsHomeQuery,
   type PageSetup,
   type RecentGroup,
@@ -49,11 +51,16 @@ export interface EditorDoc {
   removed: boolean;
   /** Its paper, margins and Pageless (File > Page setup). */
   pageSetup: PageSetup;
+  /**
+   * The firm's default paragraph styles (null when it has none), for Paragraph styles > Options, and
+   * whether this person may save them (owners and admins; the database refuses anyone else).
+   */
+  firmStyles: { styles: DocStyles | null; editable: boolean };
 }
 
 /**
  * A document of the reader's firm, as the editor opens it: its text and revision, its page setup, where it's
- * filed, their star, and whether it's in the trash. Null for an address that isn't one, a document that never
+ * filed, their star, whether it's in the trash, and the firm's default styles. Null for an address that isn't one, a document that never
  * existed, another firm's or one behind a wall (the database's walls decide), or one removed more than 30 days ago.
  */
 export async function getDocumentOn(
@@ -75,10 +82,14 @@ export async function getDocumentOn(
     content: DocJSON;
     revision: number;
     page_setup: unknown;
+    firm_styles: unknown;
+    firm_styles_editable: boolean;
   }>(
     q,
     `select i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.starred, i.deleted_at,
-            d.content, d.revision, d.page_setup
+            d.content, d.revision, d.page_setup,
+            (select s.styles from public.document_style_defaults s where s.workspace_id = i.workspace_id) as firm_styles,
+            private.is_workspace_admin(i.workspace_id) as firm_styles_editable
      from public.document_index i
      join public.documents d on d.id = i.id and d.workspace_id = i.workspace_id
      where i.workspace_id = $1 and i.id = $2`,
@@ -98,6 +109,10 @@ export async function getDocumentOn(
       : null,
     starred: r.starred,
     removed: r.deleted_at !== null,
+    firmStyles: {
+      styles: r.firm_styles ? parseStyles(r.firm_styles) : null,
+      editable: r.firm_styles_editable === true,
+    },
   };
 }
 
