@@ -105,9 +105,9 @@ export function MatterRecordView({
             <DeletedBanner target={target} name={`${matter.name} (${matter.number})`} deleted={matter.deleted} now={now} timeZone={timeZone} onRestored={reread} />
           ) : null
         }
-        side={
+        identity={<Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />}
+        details={
           <>
-            <Identity record={record} taskContext={taskContext} readOnly={readOnly} onChanged={reread} />
             <Section title="About this matter">
               <div ref={about}>
                 <About matter={matter} choices={known} custom={custom} members={members} timeZone={timeZone} readOnly={readOnly} onSaved={reread} />

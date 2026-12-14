@@ -19,36 +19,49 @@ import { TimelineCard } from "./timeline";
  * what's due and what happened, what they're connected to), the side column's folding sections, the
  * quick actions under the name, recent activity, the top bar's trail, and the shape a record has
  * while it loads. The columns follow the room the record has, not the window's width, since the
- * preview can sit beside it: from 760px the left column and the middle scroll on their own; from
- * 1120px the connected records get their own column, and below that they sit under the left
- * column's sections. Narrower than 760px, everything stacks.
+ * preview can sit beside it: from 760px who they are stays at the left column's top while its sections
+ * scroll under it, and the middle scrolls on its own; from 1120px the connected records get their own
+ * column, and below that they sit under the left column's sections. Narrower than 760px, everything
+ * stacks with what's going on first: who they are, the tabs, then the sections and connected records.
  */
 
 export function RecordFrame({
   banner,
-  side,
+  identity,
+  details,
   connected,
   children,
 }: {
   /** Across the top: a deleted record says so here. */
   banner?: React.ReactNode;
-  /** The left column: who they are, then About. */
-  side: React.ReactNode;
+  /** Who they are, with the quick actions: first on a phone, pinned at the left column's top from 760px. */
+  identity: React.ReactNode;
+  /** About, and any other folding sections: after the tabs on a phone, scrolling under who they are from 760px. */
+  details: React.ReactNode;
   /** The cards of connected records. They show in two places, so they're rendered twice. */
   connected: React.ReactNode;
   /** The middle: the record's tabs. */
   children: React.ReactNode;
 }) {
+  // The page's order is the phone's at every width (who they are, the tabs, the details, the connected cards), so a
+  // screen reader hears the main content before the details; from 760px a grid places them in columns.
   return (
     <div className="@container/record flex min-h-0 flex-1 flex-col">
       {banner}
-      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto @min-[760px]/record:flex-row @min-[760px]/record:overflow-hidden">
-        <div className="scroll-quiet shrink-0 border-line @min-[760px]/record:w-[300px] @min-[760px]/record:overflow-y-auto @min-[760px]/record:border-r">
-          {side}
+      <div
+        className="scroll-quiet min-h-0 flex-1 overflow-y-auto @min-[760px]/record:grid @min-[760px]/record:grid-cols-[300px_minmax(0,1fr)] @min-[760px]/record:grid-rows-[auto_minmax(0,1fr)] @min-[760px]/record:overflow-hidden @min-[1120px]/record:grid-cols-[300px_minmax(0,1fr)_300px]"
+      >
+        <div className="min-w-0 border-line @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-1 @min-[760px]/record:border-r">{identity}</div>
+        <div className="scroll-quiet @container min-w-0 px-4 pt-2 pb-6 md:px-6 @min-[760px]/record:col-start-2 @min-[760px]/record:row-span-2 @min-[760px]/record:row-start-1 @min-[760px]/record:overflow-y-auto @min-[760px]/record:pb-10">
+          {children}
+        </div>
+        <div className="scroll-quiet min-w-0 border-t border-line @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-2 @min-[760px]/record:overflow-y-auto @min-[760px]/record:border-t-0 @min-[760px]/record:border-r">
+          {details}
           <div className="@min-[1120px]/record:hidden">{connected}</div>
         </div>
-        <div className="scroll-quiet @container min-w-0 flex-1 px-4 pt-2 pb-10 md:px-6 @min-[760px]/record:overflow-y-auto">{children}</div>
-        <div className="scroll-quiet hidden w-[300px] shrink-0 overflow-y-auto border-l border-line @min-[1120px]/record:block">{connected}</div>
+        <div className="scroll-quiet hidden overflow-y-auto border-l border-line @min-[1120px]/record:col-start-3 @min-[1120px]/record:row-span-2 @min-[1120px]/record:row-start-1 @min-[1120px]/record:block">
+          {connected}
+        </div>
       </div>
     </div>
   );
@@ -257,13 +270,14 @@ export function RecentActivity({
 
 /** A record's shape while it loads, in the same columns as the record it stands for. */
 export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
+  // The frame's shape and order: who they are, the tabs, then the details; columns from 760px.
   return (
     <div aria-busy="true" className="@container/record flex min-h-0 flex-1 flex-col">
       <span role="status" className="sr-only">
         Loading
       </span>
-      <div className="flex min-h-0 flex-1 flex-col @min-[760px]/record:flex-row">
-        <div className="shrink-0 border-line px-4 pt-4 @min-[760px]/record:w-[300px] @min-[760px]/record:border-r">
+      <div className="min-h-0 flex-1 overflow-hidden @min-[760px]/record:grid @min-[760px]/record:grid-cols-[300px_minmax(0,1fr)] @min-[760px]/record:grid-rows-[auto_minmax(0,1fr)]">
+        <div className="border-line px-4 pt-4 pb-4 @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-1 @min-[760px]/record:border-r">
           <Skeleton className="h-4 w-16" />
           <div className="mt-5 flex items-start gap-3">
             <Skeleton className="size-12 rounded-md" />
@@ -279,16 +293,8 @@ export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
               <Skeleton key={i} className="size-9 rounded-md" />
             ))}
           </div>
-          <div className="mt-6 flex flex-col gap-4 border-t border-line pt-4">
-            {[0, 1, 2, 3, 4].map((i) => (
-              <div key={i}>
-                <Skeleton className="h-3 w-24" />
-                <Skeleton className="mt-1.5 h-4 w-36" />
-              </div>
-            ))}
-          </div>
         </div>
-        <div className="@container min-w-0 flex-1 px-4 pt-3 md:px-6">
+        <div className="@container min-w-0 px-4 pt-3 md:px-6 @min-[760px]/record:col-start-2 @min-[760px]/record:row-span-2 @min-[760px]/record:row-start-1">
           <div className="flex gap-5 border-b border-line pb-3">
             {["w-16", "w-16", "w-14"].slice(0, tabs).map((w, i) => (
               <Skeleton key={i} className={clsx("h-4", w)} />
@@ -303,6 +309,14 @@ export function RecordSkeleton({ tabs = 3 }: { tabs?: number }) {
           <Skeleton className="mt-3 h-24 rounded-md" />
           <Skeleton className="mt-8 h-4 w-28" />
           <Skeleton className="mt-3 h-28 rounded-md" />
+        </div>
+        <div className="hidden flex-col gap-4 border-t border-line px-4 pt-4 @min-[760px]/record:col-start-1 @min-[760px]/record:row-start-2 @min-[760px]/record:flex @min-[760px]/record:border-r">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i}>
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-1.5 h-4 w-36" />
+            </div>
+          ))}
         </div>
       </div>
     </div>

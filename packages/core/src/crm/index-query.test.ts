@@ -25,6 +25,8 @@ import {
 } from "./index-query";
 
 const parse = (search: string) => parseClientQuery(new URLSearchParams(search));
+const parsePersonSort = (search: string) => parsePersonQuery(new URLSearchParams(search)).sort;
+const parseMatterSort = (search: string) => parseMatterQuery(new URLSearchParams(search)).sort;
 const RACHEL = "00000000-0000-4000-8000-0000000000a1";
 const MARCUS = "00000000-0000-4000-8000-0000000000a2";
 
@@ -87,6 +89,21 @@ describe("the clients index URL", () => {
     expect(parse("activity=yesterday").activity).toBeNull();
     expect(parse(`attorney=${RACHEL}&attorney=not-a-member&attorney=${RACHEL}`).attorney).toEqual([RACHEL]);
     expect(parse("practice=%20&practice=Litigation").practice).toEqual(["Litigation"]);
+  });
+
+  it("keeps a sort on a custom property by its shape, and drops one that isn't a property's key", () => {
+    expect(parse("sort=-properties.fee_cap,name").sort).toEqual([
+      { key: "properties.fee_cap", dir: "desc" },
+      { key: "name", dir: "asc" },
+    ]);
+    expect(parse("sort=properties.Tier,properties.,properties.a-b,properties.tier").sort).toEqual([{ key: "properties.tier", dir: "asc" }]);
+    expect(parse("sort=properties.tier,-properties.tier,properties.fee,name").sort).toEqual([
+      { key: "properties.tier", dir: "asc" },
+      { key: "properties.fee", dir: "asc" },
+    ]);
+    expect(parsePersonSort("sort=-properties.region")).toEqual([{ key: "properties.region", dir: "desc" }]);
+    expect(parseMatterSort("sort=properties.court")).toEqual([{ key: "properties.court", dir: "asc" }]);
+    expect(clientQueryToParams({ ...DEFAULT_CLIENT_QUERY, sort: [{ key: "properties.fee_cap", dir: "desc" }] }).get("sort")).toBe("-properties.fee_cap");
   });
 
   it("keeps the search as typed, without the spaces around it", () => {
