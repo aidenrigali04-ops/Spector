@@ -97,8 +97,16 @@ const QUIET_MS = 500;
 export function pageLayoutOf(state: EditorState): { pages: number; done: boolean } {
   const layout = pageLayoutKey.getState(state);
   if (!layout?.geometry) return { pages: 0, done: true };
-  return { pages: Math.max(1, layout.pages.length), done: layout.todo === null };
+  return { pages: Math.max(1, layout.pages.length), done: !pending(layout) };
 }
+
+/**
+ * Work the layout looked at and found nothing to change in. It isn't dispatched (a transaction runs
+ * every listener the editor has, the toolbar's among them), so it's noted here and dropped at the next
+ * change.
+ */
+const settled = new WeakSet<Todo>();
+const pending = (layout: PageLayoutState) => layout.todo !== null && !settled.has(layout.todo);
 
 /** Lays the text out on these pages, or on none (Pageless, or a desk too narrow for a whole page). */
 export function setPageGeometry(editor: Editor, geometry: PageGeometry | null): void {
@@ -141,10 +149,10 @@ function apply(tr: Transaction, value: PageLayoutState, newState: EditorState): 
   let next = value;
   if (tr.docChanged && value.geometry) {
     const touched = touchedRange(tr);
-    const mapped = value.todo && {
-      from: tr.mapping.map(value.todo.from, -1),
-      to: tr.mapping.map(value.todo.to, 1),
-    };
+    const mapped =
+      value.todo && pending(value)
+        ? { from: tr.mapping.map(value.todo.from, -1), to: tr.mapping.map(value.todo.to, 1) }
+        : null;
     const todo =
       touched && mapped
         ? { from: Math.min(touched.from, mapped.from), to: Math.max(touched.to, mapped.to) }
@@ -626,6 +634,13 @@ export function layOut(
   };
 }
 
+function samePages(a: readonly PageMark[], b: readonly PageMark[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((p, i) => p.pos === b[i]!.pos && p.kind === b[i]!.kind && p.gap === b[i]!.gap)
+  );
+}
+
 /** A gap widget's place and key: two with the same draw the same. */
 const sameGap = (deco: Decoration) => `${deco.from} ${(deco.spec as { key?: string }).key}`;
 
@@ -762,7 +777,7 @@ class PageLayoutView {
       this.continuing = false;
     }
     const layout = pageLayoutKey.getState(view.state);
-    if (layout?.geometry && layout.todo) this.schedule();
+    if (layout?.geometry && pending(layout)) this.schedule();
     else {
       this.stop();
       this.mark("done");
@@ -792,7 +807,7 @@ class PageLayoutView {
     const { view } = this;
     if (view.isDestroyed) return;
     const layout = pageLayoutKey.getState(view.state);
-    if (!layout?.geometry || !layout.todo) return;
+    if (!layout?.geometry || !layout.todo || !pending(layout)) return;
     // Mid-composition (an accent, an IME): the text under the caret isn't to be redrawn yet.
     if (view.composing) {
       this.schedule();
@@ -816,6 +831,16 @@ class PageLayoutView {
       todo: null,
     };
     this.continuing = laidOut.todo !== null;
+    // Every page where it was: nothing to dispatch.
+    if (
+      laidOut.todo === null &&
+      laidOut.decorations === layout.decorations &&
+      samePages(laidOut.pages, layout.pages)
+    ) {
+      settled.add(layout.todo);
+      this.mark("done");
+      return;
+    }
     const tr = view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false);
     view.dispatch(layout.follow ? tr.scrollIntoView() : tr);
   }
