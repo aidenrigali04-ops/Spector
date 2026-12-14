@@ -22,7 +22,8 @@ async function newFirm(name: string): Promise<string> {
   ).rows[0]!.id;
 }
 
-const setupAs = (user: string, ws: string) => asUser(db, user, async (tx) => (await tx.query(SETUP, [ws])).rows);
+type SetupRow = { profile: boolean; brand: boolean; data: boolean; team: boolean; started_at: string | null; hidden_at: string | null };
+const setupAs = (user: string, ws: string) => asUser(db, user, async (tx) => (await tx.query<SetupRow>(SETUP, [ws])).rows);
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -111,7 +112,7 @@ describe("opening setup and hiding the checklist", () => {
     const after = await asUser(db, ADMIN, async (tx) => {
       await tx.query("update public.workspaces set setup_started_at = now(), setup_hidden_at = now() where id = $1", [firm]);
       const lines = await tx.query("select 1 from public.audit_events where workspace_id = $1 and at >= now() and action like 'firm.%'", [firm]);
-      return { row: (await tx.query(SETUP, [firm])).rows[0], lines: lines.rows.length };
+      return { row: (await tx.query<SetupRow>(SETUP, [firm])).rows[0], lines: lines.rows.length };
     });
     expect(after.row?.started_at).not.toBeNull();
     expect(after.row?.hidden_at).not.toBeNull();
@@ -123,7 +124,7 @@ describe("opening setup and hiding the checklist", () => {
     await db.query("insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'attorney')", [firm, ATTORNEY]);
     const row = await asUser(db, ATTORNEY, async (tx) => {
       await tx.query("update public.workspaces set setup_hidden_at = now() where id = $1", [firm]);
-      return (await tx.query(SETUP, [firm])).rows[0];
+      return (await tx.query<SetupRow>(SETUP, [firm])).rows[0];
     });
     expect(row?.hidden_at).toBeNull();
   });
