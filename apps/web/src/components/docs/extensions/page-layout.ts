@@ -25,8 +25,9 @@ import { PAGE_BREAK_INSERTED } from "./page-break";
  *
  * Layout runs after the frame, never inside a transaction: a change marks where it starts, and in the
  * browser's idle time the plugin measures from the page before it, subtracting the gaps already drawn,
- * and stops once two pages in a row start where they did. On opening, pages 1 to 3 are laid out first
- * and the rest in idle time, a few milliseconds at a time. Pageless, or a desk too narrow for a whole
+ * and stops once two pages in a row start where they did. A turn takes a few milliseconds; when a
+ * change moves the pages after it, those past the first turn's wait until the typing pauses. On
+ * opening, pages 1 to 3 are laid out first and the rest in idle time. Pageless, or a desk too narrow for a whole
  * page, has no pages: the plugin draws nothing. Heights are pixels at 100%; the zoom scales the sheet.
  */
 
@@ -86,6 +87,11 @@ const NONE: PageLayoutState = {
 const FIRST_PAGES = 3;
 /** The most one turn of layout takes, in milliseconds, so typing never waits long behind it. */
 const TURN_MS = 8;
+/**
+ * After a change, the pages around it are laid out at once and the rest once the typing has paused this
+ * long: each turn redraws gaps, and the browser lays the whole text out again in the frame after it.
+ */
+const QUIET_MS = 500;
 
 /** The pages, and whether the layout is done (none to do). */
 export function pageLayoutOf(state: EditorState): { pages: number; done: boolean } {
@@ -605,14 +611,23 @@ export function layOut(
   const doomed = layout.decorations
     .find(startPos + 1, bound)
     .filter((d) => d.from > startPos && d.from < bound);
-  const added: Decoration[] = [];
-  for (const mark of fresh) added.push(...gapsFor(view, mark, measured, entries));
+  // A gap drawn again where it was, as tall, stays as it is: the page's DOM changes only where a page moved.
+  const added = new Map<string, Decoration>();
+  for (const mark of fresh)
+    for (const deco of gapsFor(view, mark, measured, entries)) added.set(sameGap(deco), deco);
+  const dropped = doomed.filter((deco) => !added.delete(sameGap(deco)));
   return {
     pages,
-    decorations: layout.decorations.remove(doomed).add(doc, added),
+    decorations:
+      dropped.length || added.size
+        ? layout.decorations.remove(dropped).add(doc, [...added.values()])
+        : layout.decorations,
     todo: nextTodo,
   };
 }
+
+/** A gap widget's place and key: two with the same draw the same. */
+const sameGap = (deco: Decoration) => `${deco.from} ${(deco.spec as { key?: string }).key}`;
 
 /** Each line's bottom from the block's top, as paginate reads them: halfway to the next line's top. */
 function lineBottoms(boxes: Line[], blockTop: number, height: number): number[] | undefined {
@@ -726,6 +741,10 @@ const whenIdle = (run: (idle: Idle) => void): (() => void) => {
 class PageLayoutView {
   private cancel: (() => void) | null = null;
   private frame = 0;
+  private wait: ReturnType<typeof setTimeout> | null = null;
+  /** When the text last changed, and whether the layout since is going on past the change's pages. */
+  private changed = -Infinity;
+  private continuing = false;
   private readonly onFonts = () => {
     if (!this.view.isDestroyed)
       this.view.dispatch(this.view.state.tr.setMeta(pageLayoutKey, { relayout: true }));
@@ -736,8 +755,12 @@ class PageLayoutView {
     this.update(view);
   }
 
-  update(view: EditorView): void {
+  update(view: EditorView, prev?: EditorState): void {
     this.view = view;
+    if (prev && prev.doc !== view.state.doc) {
+      this.changed = performance.now();
+      this.continuing = false;
+    }
     const layout = pageLayoutKey.getState(view.state);
     if (layout?.geometry && layout.todo) this.schedule();
     else {
@@ -753,7 +776,7 @@ class PageLayoutView {
   }
 
   private schedule() {
-    if (this.frame || this.cancel) return;
+    if (this.frame || this.cancel || this.wait) return;
     this.mark("pending");
     // After the frame that drew the change, when the browser is idle: never in the keystroke's frame.
     this.frame = requestAnimationFrame(() => {
@@ -776,6 +799,15 @@ class PageLayoutView {
       return;
     }
     const began = performance.now();
+    // The pages past the change's wait until the typing pauses.
+    const quiet = performance.now() - this.changed;
+    if (this.continuing && quiet < QUIET_MS) {
+      this.wait = setTimeout(() => {
+        this.wait = null;
+        this.schedule();
+      }, QUIET_MS - quiet);
+      return;
+    }
     const budget = Math.min(TURN_MS, Math.max(2, idle.timeRemaining()));
     // Nothing to lay out (it shouldn't happen): the pages stand as they are, and the layout is done.
     const laidOut = layOut(view, layout, () => performance.now() - began >= budget) ?? {
@@ -783,6 +815,7 @@ class PageLayoutView {
       decorations: layout.decorations,
       todo: null,
     };
+    this.continuing = laidOut.todo !== null;
     const tr = view.state.tr.setMeta(pageLayoutKey, { laidOut }).setMeta("addToHistory", false);
     view.dispatch(layout.follow ? tr.scrollIntoView() : tr);
   }
@@ -792,6 +825,8 @@ class PageLayoutView {
     this.frame = 0;
     this.cancel?.();
     this.cancel = null;
+    if (this.wait) clearTimeout(this.wait);
+    this.wait = null;
   }
 
   destroy(): void {
