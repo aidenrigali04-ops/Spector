@@ -1,0 +1,159 @@
+# Phase 1: Firm setup, access and documents Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** A firm sets itself up inside Spector: its profile, its brand kit, its data and its team, with a guided first session and a checklist. Access follows the matter everywhere: shares, requests and walls.
+
+**Architecture:** The firm profile is a set of columns on `public.workspaces`, edited by owners and admins under row-level security and audited by the existing `private.audit_workspace` trigger. The fixed lists (sizes, states, practice areas, fee models) and the profile's validation live in `@spector/core/firm`, browser-safe, with Vitest tests. Settings → Firm becomes a form; everyone else at the firm reads it.
+
+**Tech stack:** Next 16 (cache components), React 19, Tailwind 4, Radix, Postgres 17 (PGlite locally), Vitest, Playwright with axe.
+
+**Spec:** "Setting up a firm", "The brand kit" and "Access control: who sees which client" in the [Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL) (Tab 1), and Phase 1 in its build-phase table.
+
+## Global constraints
+
+- Look: white and blue, black only for text, corners 2 to 6px. Use the tokens in `apps/web/src/app/globals.css` and the components in `@/components/ui`.
+- Database changes are new files in `supabase/migrations/`, sorted after the newest on `origin/main`. A new table gets RLS and a test in `packages/db/test/`.
+- Synthetic data only: `.example` domains, phone numbers 555-0100 to 555-0199.
+- No live AI. The "first win" step that asks Spector for suggestions waits for Phase 2.
+- axe reports no violations; every flow works by keyboard alone.
+- Copy: sentence case, plain verbs, one name per action from button to toast ("Save profile" → "Firm profile saved").
+- Read the relevant guide in `node_modules/next/dist/docs/` before writing Next code.
+- Work starts from `main` and goes back to `main` as a pull request.
+
+## Review focus
+
+1. **A member who isn't an owner or admin posts the save action by hand:** the database refuses it and the page says who can change the firm. Pinned in Task 3.
+2. **Values outside the lists** (`states: ["ZZ"]`, a practice area id that doesn't exist, 60 states, duplicates): the app explains the field and the database refuses what gets past it. Pinned in Tasks 1 and 2.
+3. **A time zone typed by hand** (`Mars/Olympus`, `America/New York` with a space): refused with "Choose a time zone from the list". Pinned in Task 1.
+4. **Two admins save at once:** the last save wins on each field it changed, and each change is its own audit line. Pinned in Task 2.
+5. **A personal workspace:** it has no profile and is never audited. Pinned in Task 2.
+
+---
+
+## Slices
+
+| Slice | What you can do at the end |
+|---|---|
+| **1. The firm profile** | An owner or admin edits the firm's name, time zone, size, states, practice areas, fee models and whether new matters are open to the firm. Everyone else reads it. Each change is in the audit log, and the practice areas lead the new-matter form |
+| 2. The brand kit | Upload light and dark logos, pick a brand colour (shades derived, failing contrast refused) and a font from a short list, set the portal address, email sender and footer, compare the portal, an email and an invoice side by side, then publish |
+| 3. Guided setup | An owner's first session walks through profile, brand, data and team, each step skippable. A checklist on Home keeps the rest and never blocks the chat |
+| 4. Shares and access requests | Share a client or matter with a person at a level, with an end date. Ask for access from a link or a conflict result; the lead approves or declines in one click. An access review lists every grant |
+| 5. Documents and search | Upload PDFs, Word files and scans to a matter and find them by keyword. A walled colleague finds nothing, not even in search. Meaning search waits for Phase 2's embeddings |
+
+### Calls made where the plan is silent
+
+- **New matters stay team only unless the firm opens them.** The plan makes "open to the firm" the default for a new firm. Firms that already exist keep their current behaviour (team only), and the setting lets any firm switch. Widening access should be a firm's choice, never a migration's.
+- **The profile lives on the firm's row.** Only firms have one. A personal workspace keeps empty profile columns and the audit trigger already skips it.
+- **States are US states, DC and the five inhabited territories.** Other countries come with the first firm outside the US.
+
+---
+
+## Slice 1: the firm profile
+
+### Task 1: the profile's lists and rules (core)
+
+**Files:**
+- Create: `packages/core/src/firm/profile.ts`, `packages/core/src/firm/index.ts`
+- Modify: `packages/core/src/index.ts` (export `./firm`)
+- Test: `packages/core/src/firm/profile.test.ts`
+
+**Interfaces:**
+- Produces:
+  - `FIRM_SIZES: readonly { id: FirmSize; label: string }[]`, ids `solo` "Just me", `2_10` "2 to 10 people", `11_50` "11 to 50", `51_200` "51 to 200", `201_plus` "More than 200".
+  - `US_STATES: readonly { code: string; name: string }[]`: the 50 states, DC, AS, GU, MP, PR, VI, sorted by name.
+  - `PRACTICE_AREAS: readonly { id: PracticeAreaId; label: string }[]`, ids `business` "Business law", `criminal_defense` "Criminal defense", `employment` "Employment", `estate_planning` "Estate planning", `family` "Family law", `immigration` "Immigration", `intellectual_property` "Intellectual property", `litigation` "Litigation", `personal_injury` "Personal injury", `real_estate` "Real estate", `tax` "Tax", `bankruptcy` "Bankruptcy".
+  - `FEE_MODELS`, ids `hourly` "Hourly", `flat` "Flat fee", `contingency` "Contingency", `retainer` "Retainer", `subscription` "Subscription".
+  - `NEW_MATTER_ACCESS = ["open", "team"] as const`.
+  - `FirmProfile = { name; timezone; size: FirmSize | null; states: string[]; practiceAreas: PracticeAreaId[]; feeModels: FeeModelId[]; newMatterAccess: "open" | "team" }`.
+  - `parseFirmProfile(raw: unknown): { ok: true; profile: FirmProfile } | { ok: false; errors: Partial<Record<FirmProfileField, string>> }`.
+  - `isTimeZone(tz: string): boolean` (the `Intl.supportedValuesOf("timeZone")` list, plus `UTC`).
+
+- [ ] **Step 1: Write the failing tests.** Names and messages:
+  - a full profile parses, trimming the name and sorting and de-duplicating `states`, `practiceAreas` and `feeModels` in list order;
+  - "Add the firm's name" for an empty name; "Keep the name to 200 characters" at 201;
+  - "Choose a time zone from the list" for `Mars/Olympus` and `America/New York`;
+  - "Choose a size from the list" for `huge`; `null` size is allowed;
+  - "Choose states from the list" for `["ZZ"]`; "Choose practice areas from the list"; "Choose fee models from the list";
+  - "Choose who sees new matters" for `walled`;
+  - every error is reported at once, keyed by field.
+- [ ] **Step 2: Run** `pnpm --filter @spector/core exec vitest run src/firm`. Expected: FAIL (module missing).
+- [ ] **Step 3: Implement** `profile.ts` with zod (core already depends on it).
+- [ ] **Step 4: Run** the same command. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(core): the firm profile's lists and rules`.
+
+### Task 2: the profile in the database
+
+**Files:**
+- Create: `supabase/migrations/20261224000600_firm_profile.sql`
+- Modify: `packages/db/src/seed.ts` (Marrow & Lisle's profile)
+- Test: `packages/db/test/firm-profile.test.ts`
+
+**Interfaces:**
+- Produces: on `public.workspaces`, `size text`, `states text[] not null default '{}'`, `practice_areas text[] not null default '{}'`, `fee_models text[] not null default '{}'`, `new_matter_access public.matter_access not null default 'team'` (check: `open` or `team`). Members may update `name, timezone, size, states, practice_areas, fee_models, new_matter_access`; the existing `workspaces_update_admin` policy limits that to owners and admins.
+- Audit: `private.audit_workspace` also writes `firm.profile_changed` ("Changed the firm's practice areas, fee models") listing the fields that changed, and `firm.new_matter_access_changed` ("New matters are now open to the firm" / "…team only"). The trigger fires on update of every profile column.
+
+- [ ] **Step 1: Write the failing tests:**
+  - an admin saves a profile and reads it back; an attorney's update changes nothing (RLS) and leaves no audit line;
+  - checks refuse `size = 'huge'`, `states = '{ZZ}'`, a duplicate state, 57 states, `practice_areas = '{astrology}'`, `fee_models = '{barter}'`, `new_matter_access = 'walled'`;
+  - each list value in `@spector/core`'s lists is accepted (the test imports the lists, so the SQL and the app can't drift);
+  - one update of practice areas and fee models writes one `firm.profile_changed` line naming both; changing new-matter access writes its own line; a save that changes nothing writes none;
+  - a personal workspace's update writes no line.
+- [ ] **Step 2: Run** `pnpm --filter @spector/db exec vitest run test/firm-profile.test.ts`. Expected: FAIL (columns missing).
+- [ ] **Step 3: Write the migration** (columns, checks with the lists, grant, trigger), and seed the firm: size `11_50`, states NY and NJ, practice areas business, litigation, employment, estate planning; fee models hourly, flat, contingency; new matters team only.
+- [ ] **Step 4: Run** the same command and the whole db suite. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(db): the firm profile`.
+
+### Task 3: reading and saving the profile (server)
+
+**Files:**
+- Create: `apps/web/src/server/firm-profile.ts`, `apps/web/src/app/(paper)/(app)/settings/firm/actions.ts`
+- Test: `apps/web/src/app/(paper)/(app)/settings/firm/firm-profile.test.ts` (PGlite, the calendar tests' pattern)
+
+**Interfaces:**
+- Consumes: `parseFirmProfile`, `FirmProfile` (Task 1); the columns (Task 2).
+- Produces: `firmProfile(): Promise<{ profile: FirmProfile; canEdit: boolean }>`; `saveFirmProfile(input: unknown): Promise<{ ok: true } | { ok: false; message: string; errors?: Partial<Record<FirmProfileField, string>> }>`, which calls `refresh()` on success.
+
+- [ ] **Step 1: Write the failing tests:** the owner saves and reads back; an attorney gets "Only owners and admins can change the firm's profile." and nothing changes; bad input returns the field errors and writes nothing.
+- [ ] **Step 2: Run** `pnpm --filter web exec vitest run "src/app/(paper)/(app)/settings/firm"`. Expected: FAIL.
+- [ ] **Step 3: Implement.** The update runs through `tryAsViewer`; an update that touched no row means the person may not edit.
+- [ ] **Step 4: Run** it again. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(web): read and save the firm profile`.
+
+### Task 4: Settings → Firm as a form
+
+**Files:**
+- Create: `apps/web/src/components/settings/firm-profile-form.tsx`
+- Modify: `apps/web/src/app/(paper)/(app)/settings/firm/page.tsx`
+- Test: `apps/web/src/components/settings/firm-profile-form.test.tsx`
+
+**Interfaces:**
+- Consumes: `firmProfile`, `saveFirmProfile` (Task 3); the lists (Task 1).
+- Produces: `FirmProfileForm({ initial: FirmProfile; canEdit: boolean; save })`.
+
+The form: Name; Time zone (a searchable select of the IANA list, cities first); Size (radio group); States (a searchable list with the chosen ones as removable chips); Practice areas and Fee models (toggle chips, `aria-pressed`); New matters (radio: Open to firm / Team only, with the access use lines). One "Save profile" button, enabled only when something changed; toast "Firm profile saved"; errors under their fields, focus on the first. Leaving with unsaved changes is not guarded (Settings' other pages aren't either). People who can't edit see the same values as a `DetailList` and a line saying who can change them.
+
+- [ ] **Step 1: Write the failing tests:** renders the saved values; Save is disabled until a change; toggling a practice area and saving sends the new list and shows the toast; a returned field error shows under the field and takes focus; a reader sees the list and no form.
+- [ ] **Step 2: Run** `pnpm --filter web exec vitest run src/components/settings/firm-profile-form.test.tsx`. Expected: FAIL.
+- [ ] **Step 3: Implement** the form and wire the page (a static header, the form inside `<Suspense>` with a skeleton of its shape).
+- [ ] **Step 4: Run** it again. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(web): edit the firm profile in Settings`.
+
+### Task 5: the profile at work
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/clients/connect-actions.ts` (`createMatter`), `apps/web/src/server/crm/clients.ts` (`clientFacets`)
+- Test: the existing `connect-actions` and `clients` tests
+
+- [ ] **Step 1: Write the failing tests:** with the firm set to open, a matter created from Clients is `open`; with team, `team`. The create-matter practice list starts with the profile's practice areas (their labels), then the others in use, without duplicates.
+- [ ] **Step 2: Run** the two test files. Expected: FAIL.
+- [ ] **Step 3: Implement.** The insert reads `new_matter_access` from the firm's row in the same statement.
+- [ ] **Step 4: Run** them again. Expected: PASS.
+- [ ] **Step 5: Commit** `feat(web): new matters follow the firm's access choice`.
+
+### Task 6: acceptance
+
+- [ ] The done gate passes (`pnpm install --frozen-lockfile && pnpm lint && pnpm typecheck && pnpm turbo run test --concurrency=1 && pnpm evals && pnpm verify:test`).
+- [ ] In a browser, as Dana (owner): change the practice areas and new-matter access, save, see the toast and the audit log lines; as Sam (attorney): see the profile read-only.
+- [ ] axe shows no violations on Settings → Firm.
+- [ ] Mark the tasks done here with "As built" notes and open the pull request.
