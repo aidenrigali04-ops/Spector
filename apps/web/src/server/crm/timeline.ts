@@ -88,8 +88,8 @@ export type TimelineItem =
       by: string | null;
       /** Whether this record was kept, or merged into the other and deleted. */
       role: "kept" | "merged";
-      /** The other record: the one merged in, or the one this was merged into. */
-      other: { id: string; name: string };
+      /** The other record, of this record's kind: the one merged in, or the one this was merged into. */
+      other: { object: "client" | "person"; id: string; name: string };
       /** What moved to the kept record, by kind: matters, people, activities and so on. */
       moved: Record<string, number>;
     });
@@ -192,7 +192,7 @@ async function chatSources(q: Queryable, rows: Row[]): Promise<ChatSources> {
 /** What an untitled chat is called, as the chat list calls it. */
 const UNTITLED_CHAT = "New chat";
 
-function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMap<string, string>, chats: ChatSources = new Map()): TimelineItem {
+function toItem(target: RecordRef, row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMap<string, string>, chats: ChatSources = new Map()): TimelineItem {
   const data = (row.data ?? {}) as Record<string, unknown>;
   const base = {
     id: row.id,
@@ -254,7 +254,8 @@ function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMa
         kind: "merge",
         by: row.by_name,
         role: data.role === "merged" ? "merged" : "kept",
-        other: { id: (data.other_id as string) ?? row.id, name: (data.other_name as string | null) ?? "another record" },
+        // Only two clients or two people merge, so the other record is of the timeline's own kind.
+        other: { object: target.object === "person" ? "person" : "client", id: (data.other_id as string) ?? row.id, name: (data.other_name as string | null) ?? "another record" },
         moved: (data.moved as Record<string, number> | null) ?? {},
       };
     default:
@@ -304,7 +305,7 @@ export async function getTimeline(target: RecordRef, filter: TimelineFilter = {}
   ]);
   const last = read.page.at(-1);
   return {
-    items: read.page.map((row) => toItem(row, names, read.people, read.chats)),
+    items: read.page.map((row) => toItem(target, row, names, read.people, read.chats)),
     next: read.rows.length > TIMELINE_PAGE && last ? encodeCursor({ at: last.at, key: last.key }) : null,
   };
 }
@@ -324,7 +325,7 @@ export async function getPinned(target: RecordRef): Promise<TimelineItem | null>
       return row ? { row, people: await personNames(q, [row]), chats: await chatSources(q, [row]) } : null;
     }),
   ]);
-  return read ? toItem(read.row, names, read.people, read.chats) : null;
+  return read ? toItem(target, read.row, names, read.people, read.chats) : null;
 }
 
 const TABLE = { client: "clients", person: "people", matter: "matters" } as const;

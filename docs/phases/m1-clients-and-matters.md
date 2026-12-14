@@ -1208,7 +1208,7 @@ HubSpot's import, for a firm's clients and people: a file in, its columns mapped
 
 ### Task 33: Duplicates and merge (its own pull request; the data quality list follows in the next)
 
-HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm's suggested pairs, each reviewed side by side and merged, or marked as not duplicates, and a merge from any record's Actions menu. The data quality list (formatting, people at a client with no role, stale records) is Task 33b, the pull request after this one.
+HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm's suggested pairs, each reviewed side by side and merged, or marked as not duplicates, and a merge from any record's Actions menu. The data quality list (formatting, people at a client with no role, stale records) is Task 33c, the pull request after this one.
 
 #### Calls made for this task
 
@@ -1247,12 +1247,19 @@ HubSpot's Manage duplicates and merge, for a firm's clients and people: the firm
   - refused: a paralegal; a record of another firm; a walled matter on the other record (and nothing moves); the same record twice; a deleted record;
   - no one writes `record_merges` directly, and a matter still can't change client outside a merge.
 
-#### Task 33b: Duplicates and merge in the app
+#### Task 33b: Duplicates and merge in the app (built)
 
-- **Manage duplicates** (`/clients/duplicates`, `/people/duplicates`, from the index's Actions menu): the suggested pairs, each with its two records, why, Review and Not duplicates (with Undo).
-- **The merge sheet**, from Review or from a record's Actions → Merge (which first asks which record to merge with, by name): the two side by side, Keep this one on each, a row per differing value with the pick, what will move, and Merge. After it: "Merged into Acme Corp", and the kept record.
-- **Server:** `apps/web/src/server/crm/merge.ts`: `duplicatePairs`, `mergePreview` (both records' values and what would move, as the viewer), and the actions `mergeRecords`, `dismissDuplicate` and `undoDismissDuplicate`.
-- **Tests:** on PGlite, a merge through the action moves what it should and the pair leaves the list. jsdom: the sheet's default picks, Keep this one, a refused merge's reason, Not duplicates with Undo.
+- **Manage duplicates** at `/clients/duplicates` and `/clients/people/duplicates`, from each index's Actions menu: the suggested pairs (the first 200, older record first), each with its two records linked, why ("Same name, Same website"), Review and Not duplicates. Not duplicates takes the pair out at once and says "X and Y marked as not duplicates", with Undo ("Back in the list"); if it's refused, the pair comes back and the reason shows. The empty list says what Spector suggests on.
+- **The merge sheet**, from Review or from a record's Actions → Merge… (which first asks which record to merge with, by name): the two side by side, the kept one marked Kept and the other with Keep this one, which swaps them and resets the picks. A row per differing value, each a pair of radios with the kept record's value picked unless it has none; a client's name and an archived option are shown but can't be picked, with the reason beside them. "What happens" says what moves ("Moves to Quarry Lane Partners: 1 matter and 2 notes, calls and meetings."), when a person takes the other's client, and that the other goes to Recently deleted for 90 days without what moved. A paralegal sees the sheet with Merge off and who may merge; two people at two clients are stopped before Merge. A refusal shows its reason in the sheet and changes nothing. After a merge: "Merged into Quarry Lane Partners"; from a record, the kept record opens.
+- **After a merge:** the merged record's page says "Sam Reyes merged this client into Quarry Lane Partners on Dec 13. Restore it by Mar 13, without what moved.", linking to the kept record. Both timelines show a Merged card: on the kept record, "Quarry Lane was merged into this record" with what moved here; on the merged one, "Merged into Quarry Lane Partners". Each links to the other record.
+- **Files:**
+  - Server: `apps/web/src/server/crm/merge.ts` (`duplicatePairs`, `mergePreview` with the firm's properties and members, `mergeCandidates`), and the actions in `apps/web/src/app/(paper)/(app)/clients/merge-actions.ts` (`loadMergePreview`, `mergeRecords`, `dismissDuplicate`, `undoDismissDuplicate`, `findMergeCandidates`), which turn the database's refusals into sentences.
+  - App: `components/crm/merge-rows.ts` (the rows, what Merge takes, and the moves sentence, as pure functions), `merge-sheet.tsx` (the sheet and the record picker), `duplicates.tsx` and `duplicates-page.tsx`, and the two pages.
+  - Changed: the index Actions menus, a record's Actions (Merge…) and its deleted banner (`mergedInto`), and the timeline's `merge` item (`server/crm/timeline.ts`, `components/crm/timeline.tsx`).
+- **Tests:**
+  - PGlite (`clients/merge.test.ts`): the pair suggested with why; Not duplicates and Undo; candidates by name, leaving out the record itself; the preview with what would move; a paralegal refused with who may; a merge through the action moves the matter and the note, saves the picked email, takes the pair out of the list, and the merged record's page says where it went; both timelines show the merge.
+  - jsdom (`components/crm/duplicates.test.tsx`): the sheet's default picks and Merge's picks; Keep this one; a refused merge's reason; Merge off for someone who may not; the list's reasons; Not duplicates with Undo, and put back when refused; a pair leaving after Review and Merge; the timeline's Merged card on both records.
+  - `components/crm/merge-rows.test.ts`: which rows are listed and picked; a client's name and an archived option not pickable, with why; a person's name as one row; what Merge takes.
 
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 

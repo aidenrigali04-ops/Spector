@@ -123,8 +123,8 @@ describe("duplicates and merge", () => {
     signedIn = sam;
     const merges = async (id: string) => (await getTimeline({ object: "client", id })).items.filter((i) => i.kind === "merge");
     expect(await merges(kept)).toEqual([
-      expect.objectContaining({ kind: "merge", role: "kept", by: "Sam Reyes", other: { id: other, name: "Quarry Lane" }, moved: expect.objectContaining({ matters: 1, activities: 1 }) }),
+      expect.objectContaining({ kind: "merge", role: "kept", by: "Sam Reyes", other: { object: "client", id: other, name: "Quarry Lane" }, moved: expect.objectContaining({ matters: 1, activities: 1 }) }),
     ]);
-    expect(await merges(other)).toEqual([expect.objectContaining({ kind: "merge", role: "merged", other: { id: kept, name: "Quarry Lane Partners" } })]);
+    expect(await merges(other)).toEqual([expect.objectContaining({ kind: "merge", role: "merged", other: { object: "client", id: kept, name: "Quarry Lane Partners" } })]);
   });
 });

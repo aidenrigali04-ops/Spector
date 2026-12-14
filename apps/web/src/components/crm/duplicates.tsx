@@ -127,7 +127,7 @@ export function DuplicatesList({ object, pairs: given, limited, timeZone }: { ob
         {pairs.length === 1 ? `1 pair of ${noun} may be duplicates.` : `${pairs.length} pairs of ${noun} may be duplicates.`}
         {limited ? " Showing the first 200: merge or dismiss some to see more." : null}
       </p>
-      <Table>
+      <Table label={object === "client" ? "Clients that may be duplicates" : "People who may be duplicates"}>
         <THead>
           <tr>
             <TH>{object === "client" ? "Client" : "Person"}</TH>

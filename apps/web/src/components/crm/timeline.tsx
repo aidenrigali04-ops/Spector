@@ -90,16 +90,12 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
         detail: item.from ? `From ${item.from}` : null,
       };
     case "merge": {
-      // Merges are of two clients or two people, so the other record is of the timeline's own kind.
-      const href = subject?.object === "client" ? `/clients/${item.other.id}` : subject?.object === "person" ? `/clients/people/${item.other.id}` : null;
-      const other = href ? (
-        <Link href={href} className="rounded-sm text-cta-ink hover:underline">
+      const other = (
+        <Link href={item.other.object === "client" ? `/clients/${item.other.id}` : `/clients/people/${item.other.id}`} className="rounded-sm text-cta-ink hover:underline">
           {item.other.name}
         </Link>
-      ) : (
-        item.other.name
       );
-      const moved = item.role === "kept" && (subject?.object === "client" || subject?.object === "person") ? movesText(subject.object, item.moved) : null;
+      const moved = item.role === "kept" ? movesText(item.other.object, item.moved) : null;
       return {
         Icon: Merge,
         what: "Merged",

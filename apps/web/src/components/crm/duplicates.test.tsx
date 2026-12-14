@@ -202,7 +202,7 @@ describe("Manage duplicates", () => {
 });
 
 describe("a merge on the timeline", () => {
-  const item = (role: "kept" | "merged", other: { id: string; name: string }): TimelineItem => ({
+  const item = (role: "kept" | "merged", other: { object: "client"; id: string; name: string }): TimelineItem => ({
     kind: "merge",
     id: other.id,
     at: "2026-12-13T15:00:00.000Z",
@@ -216,15 +216,20 @@ describe("a merge on the timeline", () => {
     other,
     moved: role === "kept" ? { matters: 1, people: 0, activities: 2 } : {},
   });
-  const card = (on: string, merge: TimelineItem) =>
+  // A client's record and preview give their cards no subject: the card links the other record without one.
+  const card = (on: string | null, merge: TimelineItem) =>
     show(
-      <TimelineSubject.Provider value={{ object: "client", id: on }}>
+      on ? (
+        <TimelineSubject.Provider value={{ object: "client", id: on }}>
+          <TimelineCard item={merge} timeZone="America/New_York" />
+        </TimelineSubject.Provider>
+      ) : (
         <TimelineCard item={merge} timeZone="America/New_York" />
-      </TimelineSubject.Provider>,
+      ),
     );
 
   it("says on the kept record which record was merged into it, by whom, and what moved", async () => {
-    await card(KEPT_ID, item("kept", { id: OTHER_ID, name: "Quarry Lane" }));
+    await card(null, item("kept", { object: "client", id: OTHER_ID, name: "Quarry Lane" }));
     const article = document.querySelector("article")!;
     expect(article.querySelector("header p")!.textContent).toBe("Merged by Sam Reyes");
     expect(article.textContent).toContain("Quarry Lane was merged into this record");
@@ -233,7 +238,7 @@ describe("a merge on the timeline", () => {
   });
 
   it("says on the merged record which record it went into", async () => {
-    await card(OTHER_ID, item("merged", { id: KEPT_ID, name: "Quarry Lane Partners" }));
+    await card(OTHER_ID, item("merged", { object: "client", id: KEPT_ID, name: "Quarry Lane Partners" }));
     const article = document.querySelector("article")!;
     expect(article.textContent).toContain("Merged into Quarry Lane Partners");
     expect(article.querySelector(`a[href="/clients/${KEPT_ID}"]`)?.textContent).toBe("Quarry Lane Partners");
