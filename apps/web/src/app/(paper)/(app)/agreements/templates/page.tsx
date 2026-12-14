@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
 import { TemplatesPage, TemplatesPageSkeleton } from "@/components/agreements/templates-page";
-import { listAgreementTemplatesOn } from "@/server/agreements/queries";
+import { canSend, listAgreementTemplatesOn } from "@/server/agreements/queries";
 import { asViewer } from "@/server/sql";
 
 export const metadata: Metadata = { title: "Templates · Agreements" };
@@ -17,13 +17,13 @@ export default function AgreementTemplatesPage() {
 }
 
 async function Loader() {
-  let templates;
+  let loaded;
   try {
-    templates = await asViewer((q, v) => listAgreementTemplatesOn(q, v));
+    loaded = await asViewer(async (q, v) => ({ templates: await listAgreementTemplatesOn(q, v), canSend: canSend(v.role) }));
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load agreement templates:", error);
     throw error;
   }
-  return <TemplatesPage templates={templates} />;
+  return <TemplatesPage templates={loaded.templates} canSend={loaded.canSend} />;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { TEMPLATE_CATEGORIES, TEMPLATE_CATEGORY_LABELS, type TemplateCategory } from "@spector/core/agreements";
-import { ChevronLeft, Copy, FilePlus2, FileText, Library, MoreHorizontal, Plus, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, Copy, FilePlus2, FileText, Library, MoreHorizontal, Plus, Search, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -9,6 +9,7 @@ import { agreementAction } from "@/app/(paper)/(app)/agreements/actions";
 import type { AgreementTemplate } from "@/server/agreements/queries";
 import { useShell } from "../shell/shell-context";
 import { Button, Callout, Dialog, EmptyState, Field, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Select, Skeleton, Textarea, buttonClass, pillClasses } from "../ui";
+import { BulkSendDialog } from "./bulk-send-dialog";
 import { NewAgreementDialog, TemplateThumb } from "./new-agreement-dialog";
 
 /*
@@ -18,10 +19,11 @@ import { NewAgreementDialog, TemplateThumb } from "./new-agreement-dialog";
 
 const CATEGORIES = [{ value: "all", label: "All" }, ...TEMPLATE_CATEGORIES.map((c) => ({ value: c, label: TEMPLATE_CATEGORY_LABELS[c] }))];
 
-export function TemplatesPage({ templates }: { templates: AgreementTemplate[] }) {
+export function TemplatesPage({ templates, canSend = false }: { templates: AgreementTemplate[]; /** The reader is a lawyer, who sends. */ canSend?: boolean }) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("all");
   const [using, setUsing] = useState<AgreementTemplate | null>(null);
+  const [bulk, setBulk] = useState<AgreementTemplate | null>(null);
   const [making, setMaking] = useState(false);
   const [removing, setRemoving] = useState<AgreementTemplate | null>(null);
   const words = q.trim().toLowerCase();
@@ -78,7 +80,7 @@ export function TemplatesPage({ templates }: { templates: AgreementTemplate[] })
             The firm&apos;s templates
           </h2>
           {firm.length > 0 ? (
-            <Cards templates={firm} onUse={setUsing} onRemove={setRemoving} />
+            <Cards templates={firm} onUse={setUsing} onBulk={setBulk} onRemove={setRemoving} />
           ) : firmHas ? (
             <p className="mt-3 text-sm text-muted">None of the firm&apos;s templates match.</p>
           ) : (
@@ -95,13 +97,14 @@ export function TemplatesPage({ templates }: { templates: AgreementTemplate[] })
             Spector&apos;s starters
           </h2>
           {starters.length > 0 ? (
-            <Cards templates={starters} onUse={setUsing} onRemove={setRemoving} />
+            <Cards templates={starters} onUse={setUsing} onBulk={setBulk} onRemove={setRemoving} />
           ) : (
             <p className="mt-3 text-sm text-muted">No starter matches.</p>
           )}
         </section>
       </div>
       <NewAgreementDialog open={using !== null} onOpenChange={(o) => !o && setUsing(null)} templates={templates} initialTemplate={using} />
+      {bulk ? <BulkSendDialog template={bulk} canSend={canSend} onClose={() => setBulk(null)} /> : null}
       {making ? <NewTemplateDialog onClose={() => setMaking(false)} /> : null}
       {removing ? <RemoveTemplateDialog template={removing} onClose={() => setRemoving(null)} /> : null}
     </div>
@@ -111,10 +114,12 @@ export function TemplatesPage({ templates }: { templates: AgreementTemplate[] })
 function Cards({
   templates,
   onUse,
+  onBulk,
   onRemove,
 }: {
   templates: AgreementTemplate[];
   onUse: (t: AgreementTemplate) => void;
+  onBulk: (t: AgreementTemplate) => void;
   onRemove: (t: AgreementTemplate) => void;
 }) {
   const router = useRouter();
@@ -159,6 +164,10 @@ function Cards({
                 <MenuItem onSelect={() => onUse(t)}>
                   <FilePlus2 aria-hidden />
                   Use for a new agreement
+                </MenuItem>
+                <MenuItem onSelect={() => onBulk(t)}>
+                  <Users aria-hidden />
+                  Send to several clients
                 </MenuItem>
                 <MenuItem onSelect={() => void duplicate(t)}>
                   <Copy aria-hidden />

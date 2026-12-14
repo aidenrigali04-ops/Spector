@@ -24,6 +24,7 @@ import {
   updateClauseOn,
   updateTemplateOn,
 } from "./library";
+import { createForClientsOn } from "./bulk";
 import { agreementReportOn } from "./report";
 import {
   addAgreementFieldOn,
@@ -102,6 +103,7 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   update_agreement_clause: (q, r, i) => updateClauseOn(q, r, i),
   delete_agreement_clause: (q, r, i) => deleteClauseOn(q, r, i.clause_id),
   create_agreement: async (q, r, i) => ({ agreement_id: await createAgreementOn(q, r, i) }),
+  create_agreements_for_clients: (q, r, i) => createForClientsOn(q, r, i),
   rename_agreement: (q, r, i) => renameAgreementOn(q, r, i.agreement_id, i.title),
   set_agreement_variables: async (q, r, i) => ({ variables: await setAgreementVariablesOn(q, r, i.agreement_id, i.values) }),
   add_agreement_recipient: async (q, r, i) => ({ recipient_id: await addRecipientOn(q, r, i.agreement_id, i) }),

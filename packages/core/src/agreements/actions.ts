@@ -181,6 +181,14 @@ export const AGREEMENT_ACTIONS = {
       contact_person_id: id.optional(),
     }),
   },
+  create_agreements_for_clients: {
+    title: "Create one agreement per client",
+    description:
+      "Bulk send's first step: from one template, a draft for each client given (up to 25), each filled from its own record (its variables, its first contact with an email signing for the client, its responsible lawyer for the firm). All or none: a client the member can't see refuses the lot. Returns each draft with what still stops it being sent; a lawyer sends the ready ones with send_agreement.",
+    effect: "write",
+    approval: "none",
+    input: z.object({ template_id: id, client_ids: z.array(id).min(1).max(25) }),
+  },
   rename_agreement: {
     title: "Rename",
     description: "Change a draft's title.",
