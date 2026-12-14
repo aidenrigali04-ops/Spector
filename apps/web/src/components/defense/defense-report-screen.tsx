@@ -1,10 +1,11 @@
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { getConversation, isUuid, listFacts, listWork } from "@spector/db";
+import { chatWorkPurposes, getConversation, isUuid, listFacts } from "@spector/db";
 import { chatOn } from "@/lib/chat-server";
 import { firmDbFromEnv } from "@/lib/db";
 import { answerWork, buildDefenseReport, START_GRACE_MS } from "@/lib/defense-report";
 import { siteUrl } from "@/lib/env";
+import { errorSummary } from "@/lib/error-summary";
 import { currentMember } from "@/lib/member";
 import { DefenseReportView } from "./defense-report-view";
 
@@ -16,7 +17,8 @@ const latest = (a: string, b: string | undefined) => (b !== undefined && Date.pa
  * `/chats/<id>/report/<messageId>` (server, request-time): a member, then the chat as they may read it, then the
  * answer in it. A visitor, an unknown id, a chat they can't read (another member's, or behind a matter's wall) and
  * a message that isn't an answer all read the same: not found. The AI used is the work log's rows for this chat
- * from the question until the next one (`answerWork`), as the member may see them.
+ * from the question until the next one (`answerWork`): for a chat shared with the member too, as times and
+ * purposes only (`chatWorkPurposes`).
  */
 export async function DefenseReportScreen({ params, env = process.env }: { params: Promise<{ id: string; messageId: string }>; env?: Env }) {
   await connection();
@@ -41,7 +43,11 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
 
   const [facts, work] = await Promise.all([
     chat.matterId ? listFacts(db, member, chat.matterId).catch(() => []) : [],
-    listWork(db, member, { conversationId: id, ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}), limit: 200 }).catch(() => []),
+    // A failed read is said as one, never as "no AI calls" (the chat itself was readable just above).
+    chatWorkPurposes(db, member, id, { ...(since ? { since } : {}), ...(next ? { until: next.createdAt } : {}) }).catch((err: unknown) => {
+      console.error("Reading a chat's AI calls for its Defense Report failed", errorSummary(err));
+      return null;
+    }),
   ]);
   const report = buildDefenseReport({
     question: typeof question === "string" ? question : "",
@@ -49,7 +55,7 @@ export async function DefenseReportScreen({ params, env = process.env }: { param
     askedAt: asked?.createdAt ?? null,
     content: chat.messages[at]!.content,
     facts,
-    work: answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
+    work: work === null ? null : answerWork(work, asked?.createdAt ?? null, next?.createdAt ?? null),
     origin: siteUrl(env) ?? "",
   });
   if (!report) notFound();

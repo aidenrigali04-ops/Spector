@@ -1,6 +1,7 @@
-import type { Answer, Intent, SourceRef } from "@spector/core";
+import { Passage, type Answer, type Intent, type SourceRef } from "@spector/core";
 import type { ConversationContext } from "./contracts";
-import { locateQuote } from "./records";
+import { EvidenceLedger, quoteSpan } from "../ledger";
+import { recordPassage } from "./records";
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 
@@ -17,8 +18,8 @@ export const MIN_QUOTE_WORDS = 4;
  * - a fact id or run ref that is not in the context;
  * - the help source on anything but a question about Spector (`opts.intent` other than "app_question");
  * - a case with no citation;
- * - a record quote shorter than MIN_QUOTE_WORDS words, or not on the record excerpt it names. One that is found
- *   gets its span (file, page, offsets in the page's text) from code, whatever span the model wrote.
+ * - a record quote shorter than MIN_QUOTE_WORDS words, or not in the ledger passage of the record excerpt it names.
+ *   One that is found gets its span (file, page, offsets in the page's text) from code, whatever span the model wrote.
  * Cases with a citation pass unchanged: the checks (C2) decide what they are.
  * `unchecked` counts the document quotes dropped while a document's text isn't held (a stored one after a
  * reload): those may be true but can't be checked, which the answer then says.
@@ -36,7 +37,15 @@ export function enforceGrounding(
   let outside = 0;
   let unchecked = 0;
 
-  const records = new Map((ctx.records ?? []).map((r) => [r.ref, r]));
+  // Each record excerpt is a ledger passage with its page span, named by the excerpt's ref.
+  const ledger = new EvidenceLedger();
+  const records = new Map(
+    (ctx.records ?? []).flatMap((r) => {
+      // An excerpt that can't be a passage (no text, a bad page or span) grounds nothing: its quotes are dropped.
+      const passage = Passage.safeParse(recordPassage(r));
+      return passage.success ? [[r.ref, { excerpt: r, passage: ledger.add(passage.data) }] as const] : [];
+    }),
+  );
   const wordsIn = (q: string) => (squash(q) ? squash(q).split(" ").length : 0);
 
   /** The source as kept (a record quote with its span set), or null when it isn't grounded. */
@@ -44,14 +53,9 @@ export function enforceGrounding(
     if (s.kind !== "record") return grounded(s) ? s : null;
     const r = records.get(s.recordRef);
     if (!r || wordsIn(s.quote) < MIN_QUOTE_WORDS) return null;
-    const at = locateQuote(r.text, s.quote);
-    if (!at) return null;
-    return {
-      kind: "record",
-      recordRef: s.recordRef,
-      quote: r.text.slice(at.start, at.end),
-      span: { matterId: r.matterId, fileId: r.fileId, fileName: r.fileName, page: r.page, start: r.offset + at.start, end: r.offset + at.end },
-    };
+    const found = quoteSpan(r.passage, s.quote);
+    if (!found) return null;
+    return { kind: "record", recordRef: s.recordRef, quote: found.text, span: { ...found.span, fileName: r.excerpt.fileName } };
   };
 
   const grounded = (s: Exclude<SourceRef, { kind: "record" }>): boolean => {

@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { addMessage, createConversation, openLocalDb, recordWork, SEED, seedLocalFirm, settleAnswer, type LocalDb } from "@spector/db";
+import { addMessage, createConversation, openLocalDb, recordWork, SEED, seedLocalFirm, setConversationShares, settleAnswer, type LocalDb } from "@spector/db";
 import { renderToString } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -73,6 +73,29 @@ describe("the Defense Report page", () => {
     expect(html).toContain("Confirm the officers&#x27; authority.");
     expect(html).toContain("Writing an answer: 1 call");
     expect(html).toContain("Ridgeway");
+  });
+
+  it("shows the AI used to a member (not an admin) the chat is shared with, and is not found for them before it is", async () => {
+    // On an open matter Priya can read; she is a paralegal, so she reads none of Sam's work-log rows herself.
+    const { id: open } = (await createConversation(db, SAM, { matterId: SEED.matters.contractDispute })) as { id: string };
+    await addMessage(db, SAM, open, "user", { text: "What is the notice period?", slash: null, mode: "quick", document: null });
+    const { id: reply } = await addMessage(db, SAM, open, "assistant", {
+      kind: "answer",
+      final: true,
+      sources: [],
+      answer: { bottomLine: "Thirty days.", why: [], missing: [], nextStep: "", notInRecord: true },
+    });
+    await recordWork(db, {
+      at: new Date().toISOString(), purpose: "route", firmId, memberId: SAM.userId, matterId: SEED.matters.contractDispute, runId: null,
+      conversationId: open, tier: "small", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: 0,
+      durationMs: 1, firstTokenMs: null, servedByFallback: false, outcome: "ok",
+    });
+    member = PRIYA;
+    await expect(render(open, reply)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(await setConversationShares(db, SAM, open, { firm: false, members: [SEED.people.priya] })).toBe("ok");
+    const html = await render(open, reply);
+    expect(html).toContain("Reading the question: 1 call");
+    expect(html).not.toContain("No AI calls");
   });
 
   it("is not found behind the wall, for a visitor, for a message that isn't an answer, and for an unknown id", async () => {

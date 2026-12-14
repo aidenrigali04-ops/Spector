@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   addCheckRun,
+  chatWorkPurposes,
   createConversation,
   fileCheck,
   listWork,
   recordWork,
+  setConversationShares,
   SEED,
   workLogActorForRun,
   workLogSink,
@@ -375,6 +377,39 @@ describe("one chat's rows", () => {
   });
 });
 
+describe("a chat's AI calls, for its Defense Report", () => {
+  it("are read by whoever can open the chat, as times and purposes only", async () => {
+    const chat = (await createConversation(db, samM, { matterId: dispute })) as { id: string };
+    await recordWork(db, entry({ conversationId: chat.id, matterId: dispute, purpose: "route" }));
+    await recordWork(db, entry({ conversationId: chat.id, matterId: dispute, purpose: "compose" }));
+    const own = await chatWorkPurposes(db, samM, chat.id);
+    expect(own?.map((r) => r.purpose)).toEqual(["route", "compose"]);
+    expect(Object.keys(own![0]!).sort()).toEqual(["at", "purpose"]);
+    // Not shared yet: Dana can't open it, so she reads nothing, not even that it exists.
+    expect(await chatWorkPurposes(db, danaM, chat.id)).toBeNull();
+    expect(await setConversationShares(db, samM, chat.id, { firm: false, members: [dana] })).toBe("ok");
+    expect((await chatWorkPurposes(db, danaM, chat.id))?.map((r) => r.purpose)).toEqual(["route", "compose"]);
+    // Dana still reads none of Sam's rows themselves.
+    expect((await listWork(db, danaM, { conversationId: chat.id, limit: 50 }))).toEqual([]);
+    expect((await chatWorkPurposes(db, samM, chat.id, { until: own![1]!.at }))?.map((r) => r.purpose)).toEqual(["route"]);
+    expect(await chatWorkPurposes(db, samM, "nope")).toBeNull();
+  });
+
+  it("stay behind a matter's wall, even when the chat is shared", async () => {
+    const chat = (await createConversation(db, samM, { matterId: SECRET })) as { id: string };
+    await recordWork(db, entry({ conversationId: chat.id, matterId: SECRET }));
+    await setConversationShares(db, samM, chat.id, { firm: true, members: [] });
+    expect(await chatWorkPurposes(db, samM, chat.id)).toHaveLength(1);
+    expect(await chatWorkPurposes(db, danaM, chat.id)).toBeNull();
+    expect(await chatWorkPurposes(db, priyaM, chat.id)).toBeNull();
+  });
+
+  it("are refused to an anonymous caller", async () => {
+    const chat = (await createConversation(db, samM, { matterId: null })) as { id: string };
+    expect(await refused(asAnon(pg, (q) => q.query("select * from private.chat_work_purposes($1::uuid, null, null)", [chat.id])))).toBe("42501");
+  });
+});
+
 describe("the check's author, for workflow runs", () => {
   it("is the member who ran it, or null for an unknown run", async () => {
     await addCheckRun(db, samM, { runRef: "wrun_author", documentName: "a.pdf", pasted: false, mode: "quick", startedAt: "2026-12-07T09:00:00.000Z" });
@@ -385,7 +420,7 @@ describe("the check's author, for workflow runs", () => {
 
 describe("no provider names or model ids", () => {
   it("the migrations name none", () => {
-    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql"]) {
+    for (const file of [MIGRATION, "20261207200100_ai_work_log_walls.sql", "20261224000200_chat_work_purposes.sql"]) {
       expect(readFileSync(join(MIGRATIONS_DIR, file), "utf8")).not.toMatch(PROVIDER_TERMS);
     }
   });

@@ -108,3 +108,12 @@ describe("the AI used for one answer", () => {
     expect(answerWork(rows, asked, null)).toHaveLength(6);
   });
 });
+
+describe("AI calls that couldn't be read", () => {
+  it("are said as unread, never as none", () => {
+    const r = buildDefenseReport({ ...input(content()), work: null })!;
+    expect(r.aiUsed).toEqual([]);
+    expect(r.notes.join(" ")).toMatch(/couldn't read this answer's AI calls/);
+    expect(r.notes.join(" ")).not.toMatch(/No AI calls/);
+  });
+});

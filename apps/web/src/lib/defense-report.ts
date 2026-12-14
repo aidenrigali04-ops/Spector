@@ -68,8 +68,8 @@ export interface DefenseInput {
   /** The stored answer message's content. */
   content: unknown;
   facts: readonly DefenseFact[];
-  /** The work log's rows for this answer (its purposes). */
-  work: readonly { purpose: string }[];
+  /** The work log's rows for this answer (its purposes); null when they couldn't be read. */
+  work: readonly { purpose: string }[] | null;
   /** The site's origin, for absolute links. */
   origin: string;
 }
@@ -77,7 +77,8 @@ export interface DefenseInput {
 type CheckEvent = Extract<ChatEvent, { type: "source" | "mention" | "text_unchecked" }>;
 
 export const DEFENSE_TITLE = "Defense Report";
-const NO_AI_COPY = "No AI calls are recorded for this answer under your name.";
+const NO_AI_COPY = "No AI calls are recorded for this answer.";
+const AI_UNREAD_COPY = "Spector couldn't read this answer's AI calls. Open the report again to retry.";
 const UNFINISHED_NOTE = "Some checks had not finished when this answer was saved; those statements are Unverified.";
 const GENERAL_NOTE = "This answer is from general knowledge, not from the matter's record.";
 const TEXT_UNCHECKED_NOTE = "The citations written in this answer's text couldn't be found to check.";
@@ -227,8 +228,9 @@ export function buildDefenseReport(input: DefenseInput): DefenseReport | null {
   const notes: string[] = [];
   if (!final) notes.push(UNFINISHED_NOTE);
   if (checks.some((e) => e.type === "text_unchecked")) notes.push(TEXT_UNCHECKED_NOTE);
-  const ai = aiUsed(input.work);
-  if (ai.length === 0) notes.push(NO_AI_COPY);
+  const ai = aiUsed(input.work ?? []);
+  if (input.work === null) notes.push(AI_UNREAD_COPY);
+  else if (ai.length === 0) notes.push(NO_AI_COPY);
   const head = { question: input.question, matterName: input.matterName, askedAt: input.askedAt, aiUsed: ai };
 
   if (isGeneralAnswer(answer)) {
