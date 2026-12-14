@@ -9,6 +9,7 @@ import { shortDate, SwapPicker } from "@/components/composer/chat-picker";
 import { AppFrame } from "@/components/shell/app-frame";
 import { ChatBar } from "@/components/shell/chat-menu";
 import { ChatColumn } from "@/components/shell/chat-column";
+import { useAgreementStarter } from "@/components/agreements/start-agreement";
 import { AddToClient } from "./add-to-client";
 import { AnswerFeedback } from "./answer-feedback";
 import { FactProposals } from "./fact-proposals";
@@ -117,6 +118,8 @@ export function ChatThread({
   const [chatId, setChatId] = useState(givenId);
   const making = useRef<Promise<string> | null>(null);
   const onCreated = useRef(start?.onCreated);
+  // `/send-for-signature`: a new agreement for the chat's client, on its matter.
+  const agreement = useAgreementStarter({ client, matter: matter?.id ?? null });
   // Left before the chat exists (Back, New chat): it is still made, and its first question still goes, but the
   // page that started it isn't told, so the address never moves to a chat no longer on screen.
   const shown = useRef(true);
@@ -263,6 +266,9 @@ export function ChatThread({
                 Shared with you by {menu.sharedBy ?? "a colleague"}. Read only.
               </p>
             ) : (
+            <>
+            {/* Portalled: beside the composer, the only place it is started from, so an empty chat has it too. */}
+            {agreement.dialog}
             <Composer
               onStart={startCheck}
               starting={chat.busy}
@@ -285,12 +291,14 @@ export function ChatThread({
                 reads: true,
                 // Only a member reaches a chat.
                 remember: true,
+                onStartAgreement: agreement.start,
                 prompt,
                 answering: chat.busy,
                 onStopAnswer: chat.stop,
                 recall: { chatId },
               }}
             />
+            </>
             )
           }
           notice={notice}

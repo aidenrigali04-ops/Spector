@@ -11,6 +11,15 @@ import { contextLineText } from "./context-line";
 const push = vi.fn();
 vi.mock("@/app/(paper)/(app)/matters/[id]/actions", () => ({ approveFactAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/chats/c1", useRouter: () => ({ push }) }));
+const agreementTemplates = vi.hoisted(() => vi.fn(async () => []));
+const agreementDialog = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: agreementTemplates }));
+vi.mock("@/components/agreements/new-agreement-dialog", () => ({
+  NewAgreementDialog: (props: { open: boolean }) => {
+    agreementDialog(props);
+    return props.open ? <div role="dialog">New agreement</div> : null;
+  },
+}));
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -54,6 +63,7 @@ function mount(
   messages: StoredMessage[],
   over: {
     matter?: { id: string; name: string } | null;
+    client?: { id: string; name: string } | null;
     chatId?: string;
     strict?: boolean;
     summary?: string | null;
@@ -76,6 +86,7 @@ function mount(
             title="Is a grantor taxed?"
             messages={messages}
             matter={over.matter ?? null}
+            client={over.client ?? null}
             filedChecks={1}
             summary={over.summary ?? null}
             summaryThrough={over.summaryThrough ?? null}
@@ -90,6 +101,30 @@ function mount(
 const flush = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 describe("ChatThread", () => {
+  it("/send-for-signature opens a new agreement for the chat's client, on its matter, and asks nothing", async () => {
+    const fetched = vi.fn<(url: string) => Promise<Response>>(async () => Response.json({ chats: [] }));
+    vi.stubGlobal("fetch", fetched);
+    const matter = { id: "m1", name: "Bellhaven lease renewal" };
+    const client = { id: "k1", name: "Bellhaven Marine Supply Inc." };
+    mount([], { matter, client });
+    const field = document.querySelector<HTMLTextAreaElement>("textarea")!;
+    act(() => {
+      field.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "/send");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await flush();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toBe("New agreement");
+    expect(agreementDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ open: true, initialClient: client, initialMatter: "m1" }),
+    );
+    expect(field.value).toBe("");
+    expect(fetched.mock.calls.some(([url]) => String(url).endsWith("/messages"))).toBe(false);
+  });
+
   it("shows stored messages on reload: the question as sent, the answer with each source's stored status", () => {
     vi.stubGlobal(
       "fetch",

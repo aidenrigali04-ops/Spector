@@ -125,6 +125,11 @@ export interface ComposerChat {
   /** A signed-in member's chat: the slash menu offers `/remember`, sent as typed (C6). */
   remember?: boolean;
   /**
+   * The slash menu offers `/send-for-signature`: picked, the input clears and this opens a new agreement (the
+   * chat's client and matter filled in). Nothing is sent to the chat.
+   */
+  onStartAgreement?: () => void;
+  /**
    * A next prompt picked under an answer: sent once per `key`, as if it were typed and sent now, with the
    * attached document, the mode and the matter as they stand; what is typed stays in place. Nothing is sent
    * while a turn is on its way, or when the text isn't a question.
@@ -149,6 +154,7 @@ function initWithChat(
   let state = initComposer(storedMode);
   if (initialText) state = { ...state, input: initialText };
   if (chat?.remember) state = { ...state, remember: true };
+  if (chat?.onStartAgreement) state = { ...state, agreements: true };
   if (chat?.matter) state = composerReducer(state, { type: "setMatter", matter: chat.matter });
   if (chat?.initialDocument)
     state = {
@@ -323,6 +329,9 @@ export function Composer({
       case "remember":
         // What to remember is typed after the command; the menu stays closed once a space follows it.
         dispatch({ type: "input", value: `${command.name} ` });
+        break;
+      case "send-for-signature":
+        chat?.onStartAgreement?.();
         break;
     }
   }
