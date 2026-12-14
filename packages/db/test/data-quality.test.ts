@@ -134,7 +134,7 @@ describe("data quality dismissals", () => {
     const sam = await asUser(db, SAM, async (tx) => ({
       // Sam is in both firms; Brightline's client isn't Hale & Ortiz's to dismiss.
       crossed: await refused(tx, () => dismiss(tx, "client", brightCo, "stale", "2026-01-05T00:00:00Z", firm)),
-      own: (await dismiss(tx, "client", brightCo, "stale", "2026-01-05T00:00:00Z", other)).rowCount,
+      own: await dismiss(tx, "client", brightCo, "stale", "2026-01-05T00:00:00Z", other).then(async () => (await dismissed(tx)).filter((d) => d.record_id === brightCo).length),
     }));
     expect(sam).toEqual({ crossed: "42501", own: 1 });
   });
