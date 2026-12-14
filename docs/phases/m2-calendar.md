@@ -410,14 +410,18 @@ Found in the demo and fixed, each with a test that failed first:
 - on a phone, quick create ran off the left edge (it now opens above or below the draft);
 - the editor's dates and times stacked full width instead of sitting on one line.
 
+Fixed in a follow-up (2026-12-14), each with a test that failed first:
+- the matter search is a full combobox: the arrow keys move, Enter picks without sending the form, Esc closes only its list, and options are the choices themselves;
+- a 23503 refusal names its field, so "That matter can't be found." shows on the Matter field;
+- clearing the start before retyping it keeps the event's length.
+- a new event from More options asks before discarding what was typed, and a reload or Back out asks the browser's question;
+- after a delete from the card, the keyboard goes to the next event (or the week), not the page.
+- when quick create closes, the keyboard goes back to the week;
+- the mini month's dates from other months are muted (5.2:1), not faint (3.1:1), so axe's color-contrast passes.
+
 Deferred minors (Slice 6, keyboard and accessibility, unless noted):
-- The matter search has no arrow keys. Enter in it submits the form, and Esc doesn't close its list. Its options hold buttons (axe: nested-interactive).
-- A server refusal (23503, matter not found) shows at the top of the form, not on the Matter field.
-- Clearing the start time or date before retyping it loses the event's length (`withStart` sees a blank).
 - On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
-- The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
-- Focus falls to the page after a delete from the card, and after quick create closes.
-- The mini month's grey dates for other months are 3.1:1 against white (axe color-contrast; predates this slice).
+- A sidebar link out of a changed editor doesn't ask (Next has no way to hold a client navigation).
 - Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
 
 Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:

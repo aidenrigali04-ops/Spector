@@ -236,6 +236,30 @@ describe("the event editor", () => {
     expect(replace).toHaveBeenCalledWith("/calendar?date=2026-12-16");
   });
 
+  it("asks before discarding a new event that came with a title from quick create", async () => {
+    mount({ ...event, id: null, title: "Board prep" });
+    await click(button("Close"));
+    expect(replace).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Discard unsaved changes?");
+  });
+
+  it("closes a new event with nothing typed at once", async () => {
+    mount({ ...event, id: null, title: "", location: null, matter: null, client: null });
+    await click(button("Close"));
+    expect(replace).toHaveBeenCalled();
+  });
+
+  it("asks the browser to keep the page on a reload or Back with unsaved changes", () => {
+    mount(event);
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+    type(field("Title"), "Changed");
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+  });
+
   it("deletes, goes back to the week and offers Undo", async () => {
     mount(event);
     await click(button("Delete"));

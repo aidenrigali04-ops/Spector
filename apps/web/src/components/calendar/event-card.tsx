@@ -33,6 +33,14 @@ const DETAILS: { key: "court" | "judge" | "courtroom" | "deponent" | "courtRepor
   { key: "courtReporter", label: "Court reporter" },
 ];
 
+/** Where the keyboard goes once an event's block is gone: the next event on the week, the one before, or the week. */
+function focusAfterDelete(from: HTMLElement | null, eventId: string): HTMLElement | null {
+  const blocks = [...document.querySelectorAll<HTMLElement>("[data-week-grid] [data-event-id]")];
+  const at = from ? blocks.indexOf(from) : -1;
+  const other = (list: HTMLElement[]) => list.find((b) => b.dataset.eventId !== eventId);
+  return other(blocks.slice(at + 1)) ?? other(blocks.slice(0, Math.max(at, 0)).reverse()) ?? document.querySelector<HTMLElement>("[data-week-hours]");
+}
+
 export function EventCard({
   target,
   timeZone,
@@ -63,6 +71,13 @@ export function EventCard({
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
   const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
 
+  // A delete takes the event's block away, so the keyboard goes to the next event, the one before, or the week.
+  const afterDelete = useRef<HTMLElement | null>(null);
+  const remove = (event: WeekEvent) => {
+    afterDelete.current = focusAfterDelete(from, event.id);
+    onDelete?.(event);
+  };
+
   // While the organizer's card is open, e edits and Delete deletes, wherever the focus is (the card, or the event
   // it opened from), unless someone is typing or another dialog has the keyboard.
   const open = target !== null;
@@ -74,13 +89,16 @@ export function EventCard({
       if (at?.closest("input, textarea, select, [contenteditable='true']")) return;
       if (at?.closest("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']") && !content.current?.contains(at)) return;
       if (e.key === "e" || e.key === "E") onEdit?.(editable);
-      else if (e.key === "Delete" || e.key === "Backspace") onDelete?.(editable);
+      else if (e.key === "Delete" || e.key === "Backspace") {
+        afterDelete.current = focusAfterDelete(from, editable.id);
+        onDelete?.(editable);
+      }
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, editable, onEdit, onDelete]);
+  }, [open, editable, from, onEdit, onDelete]);
 
   return (
     <RadixPopover.Root open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -109,6 +127,9 @@ export function EventCard({
             }}
             onCloseAutoFocus={(e) => {
               e.preventDefault();
+              const next = afterDelete.current;
+              afterDelete.current = null;
+              if (next?.isConnected) return next.focus({ preventScroll: true });
               // Back to the event, unless the click away landed on something that took focus (another event).
               const active = document.activeElement;
               if ((!active || active === document.body) && from?.isConnected) from.focus({ preventScroll: true });
@@ -124,7 +145,7 @@ export function EventCard({
                   <IconButton label="Edit event" shortcut="E" size="sm" onClick={() => onEdit?.(editable)}>
                     <Pencil />
                   </IconButton>
-                  <IconButton label="Delete event" shortcut="Delete" size="sm" onClick={() => onDelete?.(editable)}>
+                  <IconButton label="Delete event" shortcut="Delete" size="sm" onClick={() => remove(editable)}>
                     <Trash2 />
                   </IconButton>
                 </>

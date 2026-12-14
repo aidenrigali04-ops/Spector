@@ -56,7 +56,10 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
   const allDayId = useId();
 
   const readOnly = !event.canEdit;
-  const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(initial);
+  // A new event's title, place and matter count as typed, wherever they were typed (quick create's More options
+  // brings them here); its times and kind don't.
+  const [pristine] = useState(() => (event.id ? initial : { ...initial, title: "", location: "", matter: null }));
+  const dirty = !readOnly && JSON.stringify(form) !== JSON.stringify(pristine);
   const back = `/calendar?date=${returnDay(event, timeZone)}`;
   const at = problem ? (problem.field ? (AT[problem.field] ?? problem.field) : "form") : null;
   const note = (field: string) => (at === field ? problem!.message : undefined);
@@ -66,6 +69,14 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
   };
 
   const leave = () => (dirty ? setAsking(true) : router.replace(back));
+
+  // A reload, Back out of the app or a closed tab asks the browser's own question while there are changes.
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, [dirty, saving]);
 
   // Esc leaves the editor, unless a menu, list or dialog is open: Esc closes that first.
   useEffect(() => {

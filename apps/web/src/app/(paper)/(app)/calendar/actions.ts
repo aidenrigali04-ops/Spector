@@ -310,9 +310,12 @@ async function change(id: string, sql: string, params: unknown[], what: string):
 }
 
 /** A refusal from the database, in the person's words. */
-function refused(error: DbError, what: string): { ok: false; message: string } {
+function refused(error: DbError, what: string): { ok: false; message: string; field?: EventInputField } {
+  // An unreadable or missing matter or client: the form says so by that field.
   if (error.code === "23503") {
-    return { ok: false, message: error.constraint?.includes("client") ? "That client can't be found." : "That matter can't be found." };
+    return error.constraint?.includes("client")
+      ? { ok: false, field: "clientId", message: "That client can't be found." }
+      : { ok: false, field: "matterId", message: "That matter can't be found." };
   }
   if (error.code === "23514" && !error.constraint) return { ok: false, message: error.message };
   console.error(`[spector] Couldn't ${what}`, error);

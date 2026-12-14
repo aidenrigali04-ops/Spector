@@ -304,6 +304,10 @@ export function WeekGrid({
         ref={scroller}
         className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
         data-week-hours
+        // Where the keyboard lands when the event it was on is deleted and none is left to go to.
+        role="group"
+        aria-label="Hours"
+        tabIndex={-1}
         onPointerDownCapture={() => (dragged.current = false)}
       >
         <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: 24 * HOUR }}>
