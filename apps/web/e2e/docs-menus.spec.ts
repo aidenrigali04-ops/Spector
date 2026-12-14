@@ -446,6 +446,40 @@ test.describe("the menus, as Dana Okafor", () => {
     await expect(block(page, "Written full screen.")).toHaveText("Written full screen. More.");
   });
 
+  test("with the preview open, one Escape leaves full screen or closes the preview, never both", async ({
+    page,
+  }) => {
+    const id = await make("full screen preview", lines("Written beside the preview."));
+    await openDocument(page, id);
+    const preview = page.getByRole("complementary", { name: "Preview" });
+    const fullScreen = async () => {
+      await trigger(page, "View").click();
+      await item(page, "Full screen").click();
+      await expect(menubar(page)).toBeHidden();
+      // The pointer rests on the text, so no tooltip under it takes an Escape first.
+      await block(page, "Written beside the preview.").hover();
+    };
+    await page.getByRole("button", { name: CONTRACT.label }).click();
+    await expect(preview).toBeVisible();
+
+    // In the text, Escape leaves full screen and the preview stays.
+    await caretAfter(page, "Written beside the preview.");
+    await fullScreen();
+    await expect(body(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(menubar(page)).toBeVisible();
+    await expect(preview).toBeVisible();
+
+    // Outside the text, the preview's Escape comes first; the next one leaves full screen.
+    await fullScreen();
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press("Escape");
+    await expect(preview).toBeHidden();
+    await expect(menubar(page)).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(menubar(page)).toBeVisible();
+  });
+
   test("View's toggles are checked when on, and kept for the person", async ({ page }) => {
     const id = await make("view toggles", lines("Viewed."));
     await openDocument(page, id);
