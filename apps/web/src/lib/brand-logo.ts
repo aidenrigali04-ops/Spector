@@ -1,4 +1,5 @@
 import "server-only";
+import { BRAND_LOGO_MAX_BYTES } from "@spector/core";
 
 /*
  * What a firm may upload as a logo (Phase 1, Slice 2): a PNG or a plain SVG, at most 512 KB, judged by its bytes,
@@ -8,7 +9,7 @@ import "server-only";
  * (app/api/brand/assets/[id]), so a check this misses still can't run.
  */
 
-export const LOGO_MAX_BYTES = 524_288;
+export const LOGO_MAX_BYTES = BRAND_LOGO_MAX_BYTES;
 const MAX_SIDE = 10_000;
 
 export type LogoCheck =

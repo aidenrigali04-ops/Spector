@@ -194,6 +194,8 @@ export interface BrandKit {
 }
 export type BrandKitField = keyof BrandKit;
 
+/** A logo file's largest size, in bytes (512 KB); the database checks it too. */
+export const BRAND_LOGO_MAX_BYTES = 524_288;
 export const SENDER_NAME_MAX = 80;
 export const FOOTER_MAX = 300;
 export const FOOTER_LINES = 4;

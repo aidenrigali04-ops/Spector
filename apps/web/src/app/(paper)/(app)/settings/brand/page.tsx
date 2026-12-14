@@ -1,0 +1,49 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { BrandKitForm } from "@/components/settings/brand-kit-form";
+import { Skeleton } from "@/components/ui";
+import { brandKit } from "@/server/brand-kit";
+import { SettingsHeader } from "../settings-ui";
+
+export const metadata: Metadata = { title: "Brand" };
+
+export default function BrandSettingsPage() {
+  return (
+    <>
+      <SettingsHeader title="Brand">
+        Your logo, colour and font on everything clients see: the portal, emails and invoices. Owners and admins change
+        it, and clients see it once it&apos;s published.
+      </SettingsHeader>
+      <Suspense fallback={<BrandSkeleton />}>
+        <Brand />
+      </Suspense>
+    </>
+  );
+}
+
+async function Brand() {
+  const view = await brandKit();
+  return (
+    <BrandKitForm
+      initial={view.draft}
+      published={view.published}
+      canEdit={view.canEdit}
+      roleLabel={view.roleLabel}
+      firmName={view.firmName}
+      timeZone={view.timeZone}
+    />
+  );
+}
+
+function BrandSkeleton() {
+  return (
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px]" aria-hidden>
+      <div className="flex flex-col gap-6">
+        <Skeleton className="h-36 w-full" />
+        <Skeleton className="h-48 w-full" />
+        <Skeleton className="h-20 w-full" />
+      </div>
+      <Skeleton className="h-[420px] w-full" />
+    </div>
+  );
+}

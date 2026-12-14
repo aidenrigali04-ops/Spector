@@ -1,0 +1,226 @@
+// @vitest-environment jsdom
+import type { BrandKit } from "@spector/core";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui";
+
+const notify = vi.fn();
+const saveBrandDraft = vi.fn();
+const publishBrandKit = vi.fn();
+const uploadBrandLogo = vi.fn();
+vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify }) }));
+vi.mock("@/app/(paper)/(app)/settings/brand/actions", () => ({ saveBrandDraft, publishBrandKit, uploadBrandLogo }));
+// next/font needs Next's compiler; the variables only matter in a browser.
+vi.mock("@/lib/brand-fonts", () => ({ BRAND_FONT_VARIABLES: "" }));
+
+const { BrandKitForm } = await import("./brand-kit-form");
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+
+const LOGO = "00000000-0000-4000-8000-0000000000f1";
+const INITIAL: BrandKit = {
+  color: "#2457f5",
+  font: "instrument_sans",
+  portalAddress: "marrow-lisle",
+  senderName: "Marrow & Lisle LLP",
+  replyTo: "",
+  footerContact: "",
+  privacyUrl: "",
+  logoLight: null,
+  logoDark: null,
+};
+const PUBLISHED = { ...INITIAL, at: "2026-12-10T15:00:00.000Z", by: "Dana Okafor" };
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  root = undefined;
+  vi.clearAllMocks();
+});
+
+function render({ initial = INITIAL, published = PUBLISHED as typeof PUBLISHED | null, canEdit = true } = {}) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() =>
+    root!.render(
+      <TooltipProvider>
+        <BrandKitForm
+          initial={initial}
+          published={published}
+          canEdit={canEdit}
+          roleLabel={canEdit ? "Owner" : "Attorney"}
+          firmName="Marrow & Lisle LLP"
+          timeZone="America/New_York"
+        />
+      </TooltipProvider>,
+    ),
+  );
+}
+
+function byLabel(text: string): HTMLInputElement {
+  const label = [...document.querySelectorAll("label")].find((l) => l.textContent?.trim().startsWith(text));
+  const el = label && (document.getElementById(label.htmlFor) as HTMLInputElement | null);
+  if (!el) throw new Error(`no field labelled ${text}`);
+  return el;
+}
+function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  act(() => {
+    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+function button(text: string): HTMLButtonElement {
+  const b = [...document.querySelectorAll("button")].find((x) => x.textContent?.trim() === text);
+  if (!b) throw new Error(`no button ${text}`);
+  return b;
+}
+const click = async (el: HTMLElement) => {
+  await act(async () => {
+    el.click();
+  });
+};
+const themes = () => [...document.querySelectorAll<HTMLElement>("[data-brand-theme]")];
+const text = () => document.body.textContent ?? "";
+function choose(variant: "light" | "dark", file: File) {
+  const input = document.querySelector<HTMLInputElement>(`input[type=file][data-logo="${variant}"]`)!;
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  return act(async () => {
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+describe("the brand kit form", () => {
+  it("says when the brand was published and keeps both actions off until something changes", () => {
+    render();
+    expect(text()).toContain("Published Dec 10, 2026 by Dana Okafor");
+    expect(button("Save draft").disabled).toBe(true);
+    expect(button("Review and publish").disabled).toBe(true);
+  });
+
+  it("restyles every preview as the colour changes", () => {
+    render();
+    type(byLabel("Brand colour"), "#0f766e");
+    expect(themes().length).toBeGreaterThan(0);
+    for (const t of themes()) expect(t.style.getPropertyValue("--brand")).toBe("#0f766e");
+    expect(text()).toContain("Unsaved changes");
+    expect(button("Save draft").disabled).toBe(false);
+  });
+
+  it("offers the nearest readable shade for a colour too light, and applies it in one click", async () => {
+    render();
+    type(byLabel("Brand colour"), "#ffd400");
+    expect(text()).toContain("This colour is too light to read on white");
+    await click(button("Use #8c7500"));
+    expect(byLabel("Brand colour").value).toBe("#8c7500");
+    expect(text()).not.toContain("too light");
+  });
+
+  it("restyles the previews in the chosen font", async () => {
+    render();
+    await click(byLabel("Libre Baskerville"));
+    for (const t of themes()) expect(t.style.getPropertyValue("--brand-font")).toContain("--font-brand-baskerville");
+  });
+
+  it("turns a typed portal address into one the portal can serve", () => {
+    render();
+    type(byLabel("Portal address"), "Smith Law");
+    expect(byLabel("Portal address").value).toBe("smith-law");
+    expect(text()).toContain("smith-law.localhost:3000");
+  });
+
+  it("saves the draft against what the page showed, then says so", async () => {
+    saveBrandDraft.mockResolvedValue({ ok: true, kit: { ...INITIAL, senderName: "Marrow & Lisle" } });
+    render();
+    type(byLabel("Sender name"), "Marrow & Lisle");
+    await click(button("Save draft"));
+    expect(saveBrandDraft).toHaveBeenCalledWith({ kit: { ...INITIAL, senderName: "Marrow & Lisle" }, seen: INITIAL });
+    expect(notify).toHaveBeenCalledWith("Draft saved");
+    expect(button("Save draft").disabled).toBe(true);
+    expect(text()).toContain("Draft saved, not published");
+  });
+
+  it("puts a refused field's message under it and moves there", async () => {
+    saveBrandDraft.mockResolvedValue({
+      ok: false,
+      reason: "taken",
+      message: "Check the fields marked below.",
+      errors: { portalAddress: "That portal address is taken. Try another." },
+    });
+    render();
+    type(byLabel("Portal address"), "brandt");
+    await click(button("Save draft"));
+    expect(text()).toContain("That portal address is taken. Try another.");
+    expect(byLabel("Portal address").getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(byLabel("Portal address"));
+  });
+
+  it("compares the portal, an email and an invoice side by side, then publishes", async () => {
+    publishBrandKit.mockResolvedValue({ ok: true, changed: true });
+    render();
+    type(byLabel("Brand colour"), "#0f766e");
+    await click(button("Review and publish"));
+    const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect([...dialog.querySelectorAll("figure")].map((f) => f.getAttribute("aria-label"))).toEqual([
+      "Portal preview",
+      "Email preview",
+      "Invoice preview",
+    ]);
+    expect(dialog.textContent).toContain("Changes: colour");
+    await click(button("Publish brand"));
+    expect(publishBrandKit).toHaveBeenCalledWith({ kit: { ...INITIAL, color: "#0f766e" }, seen: INITIAL });
+    expect(notify).toHaveBeenCalledWith("Brand published");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+  });
+
+  it("offers to publish a firm's first brand even before any change", () => {
+    render({ published: null });
+    expect(text()).toContain("Not published yet");
+    expect(button("Review and publish").disabled).toBe(false);
+  });
+
+  it("uploads a chosen logo and shows it", async () => {
+    uploadBrandLogo.mockResolvedValue({ ok: true, id: LOGO, kit: { ...INITIAL, logoLight: LOGO } });
+    render();
+    await choose("light", new File([new Uint8Array([137, 80, 78, 71])], "mark.png", { type: "image/png" }));
+    const form = uploadBrandLogo.mock.calls[0]![0] as FormData;
+    expect(form.get("variant")).toBe("light");
+    expect((form.get("file") as File).name).toBe("mark.png");
+    expect(document.querySelector(`img[src="/api/brand/assets/${LOGO}"]`)).not.toBeNull();
+    // Stored with the draft already: nothing left to save.
+    expect(button("Save draft").disabled).toBe(true);
+  });
+
+  it("refuses a logo over 512 KB without uploading it", async () => {
+    render();
+    await choose("dark", new File([new Uint8Array(600_000)], "huge.png", { type: "image/png" }));
+    expect(uploadBrandLogo).not.toHaveBeenCalled();
+    expect(text()).toContain("Logos can be at most 512 KB. Export a smaller PNG, or an SVG.");
+  });
+
+  it("removes a logo as a change to save", async () => {
+    render({ initial: { ...INITIAL, logoLight: LOGO }, published: { ...PUBLISHED, logoLight: LOGO } });
+    await click(button("Remove logo for light backgrounds"));
+    expect(document.querySelector(`img[src="/api/brand/assets/${LOGO}"]`)).toBeNull();
+    expect(text()).toContain("Unsaved changes");
+  });
+
+  it("shows a reader the published brand without a form", () => {
+    render({ canEdit: false });
+    expect(document.querySelector("input, textarea")).toBeNull();
+    expect(text()).toContain("Only owners and admins can change the brand.");
+    expect(text()).toContain("Your role");
+    expect(text()).toContain("Attorney");
+    expect(themes().length).toBeGreaterThan(0);
+  });
+});

@@ -25,6 +25,9 @@ export interface BrandKitView {
   published: PublishedKit | null;
   canEdit: boolean;
   roleLabel: string;
+  firmName: string;
+  /** The firm's time zone, for dates. */
+  timeZone: string;
 }
 
 /** Each kit field's column, in the kit's order. */
@@ -90,6 +93,8 @@ export const brandKit = cache(
         published,
         canEdit: administers(viewer.role),
         roleLabel: viewer.roleLabel,
+        firmName: viewer.firm.name,
+        timeZone: viewer.firm.timezone,
       };
     }),
 );
