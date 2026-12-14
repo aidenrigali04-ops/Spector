@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { parseEventInput } from "./event-input";
 
 const MATTER = "5eed0000-0000-4000-8000-0000000000a1";
+const SAM = "5eed0000-0000-4000-8000-0000000000b1";
+const DEV = "5eed0000-0000-4000-8000-0000000000b2";
 
 const timed = {
   kind: "meeting",
@@ -37,6 +39,12 @@ describe("parseEventInput", () => {
         courtroom: null,
         deponent: null,
         courtReporter: null,
+        responsibleId: null,
+        backupId: null,
+        rule: null,
+        triggerEvent: null,
+        triggerDate: null,
+        countDays: null,
       },
     });
   });
@@ -78,5 +86,41 @@ describe("parseEventInput", () => {
   it("refuses something that isn't an event at all", () => {
     expect(parseEventInput(null)).toMatchObject({ ok: false });
     expect(parseEventInput("meeting")).toMatchObject({ ok: false });
+  });
+
+  describe("a deadline", () => {
+    const due = { ...timed, kind: "deadline", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-11", endDate: "2026-12-12" };
+    const trigger = { triggerEvent: "  Motion served ", triggerDate: "2026-11-20", countDays: 21 };
+
+    it("keeps its people, rule and trigger, trimmed", () => {
+      expect(parseEventInput({ ...due, responsibleId: SAM, backupId: DEV, rule: " Fed. R. Civ. P. 12(a) ", ...trigger })).toMatchObject({
+        ok: true,
+        value: { responsibleId: SAM, backupId: DEV, rule: "Fed. R. Civ. P. 12(a)", triggerEvent: "Motion served", triggerDate: "2026-11-20", countDays: 21 },
+      });
+    });
+
+    it("leaves the responsible attorney to the server when none is chosen", () => {
+      expect(parseEventInput(due)).toMatchObject({ ok: true, value: { responsibleId: null, backupId: null } });
+    });
+
+    it("names the field that's wrong", () => {
+      expect(parseEventInput({ ...due, responsibleId: "someone" })).toEqual({ ok: false, field: "responsibleId", message: "Choose who's responsible" });
+      expect(parseEventInput({ ...due, responsibleId: SAM, backupId: SAM })).toEqual({ ok: false, field: "backupId", message: "Choose a different backup" });
+      expect(parseEventInput({ ...due, triggerDate: "2026-11-20" })).toEqual({ ok: false, field: "triggerEvent", message: "Name what it counts from" });
+      expect(parseEventInput({ ...due, triggerEvent: "Motion served" })).toEqual({ ok: false, field: "triggerDate", message: "Choose the trigger date" });
+      expect(parseEventInput({ ...due, countDays: 21 })).toEqual({ ok: false, field: "triggerDate", message: "Choose the trigger date" });
+      for (const countDays of [0, 1000, -1000, 1.5, "21"]) {
+        expect(parseEventInput({ ...due, ...trigger, countDays })).toEqual({ ok: false, field: "countDays", message: "Count whole days, up to 999" });
+      }
+      expect(parseEventInput({ ...due, rule: "x".repeat(501) })).toMatchObject({ ok: false, field: "rule" });
+      expect(parseEventInput({ ...due, triggerEvent: "x".repeat(201), triggerDate: "2026-11-20" })).toMatchObject({ ok: false, field: "triggerEvent" });
+    });
+
+    it("is cleared from every other kind", () => {
+      expect(parseEventInput({ ...timed, responsibleId: SAM, backupId: DEV, rule: "Rule 7.1", ...trigger })).toMatchObject({
+        ok: true,
+        value: { responsibleId: null, backupId: null, rule: null, triggerEvent: null, triggerDate: null, countDays: null },
+      });
+    });
   });
 });

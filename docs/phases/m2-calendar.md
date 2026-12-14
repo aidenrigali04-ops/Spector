@@ -431,15 +431,113 @@ Slice 2 is done when the done gate passes and the demo shows each of these, by m
 
 The pull request is then open.
 
-## Slices 3 to 6 (outlined; each gets its tasks when it starts)
+## Slice 3: Deadlines
 
-**3. Deadlines:**
-- **Data:** a migration adds `responsible_id`, `backup_id`, `rule`, `trigger_event` and `trigger_date`, `done_at` and `done_by` to deadline events, plus a `deadline_reminders` schedule.
-- **Reminders:** notifications to both attorneys at 7, 3 and 1 days and the morning itself, made by a scheduled job. Locally, a test calls the job.
-- **Mark done** records who and when.
-- **Delete** asks for a reason, which goes to the audit log.
-- **Hiding Deadlines** shows a notice above the grid, with Show.
-- **A changed trigger date** lists the deadlines that count from it, each with its old and new date. They move only after review.
+A deadline is the one kind of event that can't slip quietly. It has a responsible attorney and usually a backup, a rule and the trigger it counts from, reminders to both at 7, 3 and 1 days and on the morning itself, and Mark done. Deleting one asks for a reason, which goes to the audit log. Hiding the Deadlines calendar brings up a notice. When a trigger's date changes, the deadlines that count from it are listed with their old and new dates, and they move only after review.
+
+### Calls made where the blueprint is silent (Slice 3)
+
+- *The responsible and backup attorneys may change a deadline, as its organizer can.* They are the people the deadline is delegated to. Anyone else still reads it and can't change it. Cost if wrong: a firm that wants only the organizer to edit takes the two names out of one policy.
+- *A backup is asked for, not required.* A firm of one has no one to name, so the editor says "No backup" instead of refusing. A deadline always has a responsible attorney: the person who creates it, unless they choose someone else.
+- *The count is in calendar days, and a last day on a Saturday or Sunday moves to the next weekday* in the direction of counting (Fed. R. Civ. P. 6(a)(1)(C)). Court holidays and court days wait for the rules engine (Phase 6). The count is shown, and a lawyer reviews every moved date, so a holiday is caught by the person and not hidden by the arithmetic.
+- *Deadlines that count from one trigger* are the live deadlines on the same matter whose trigger has the same name and the same date. A deadline with no matter counts alone.
+- *Reminders can't be turned off,* unlike mentions and assignments. Each one names its deadline. They go to the responsible and backup attorneys only while they are in the firm and the deadline is open; a done or deleted deadline stops reminding.
+- *A reminder missed is sent late, once.* The job runs every hour and sends the most urgent reminder not yet sent: a deadline made two days before it is due reminds at once ("due in 2 days"), not at 7 or 3 days. Moving the date starts its reminders again.
+- *Reminders are sent from 7 AM on the firm's clock.* "The morning itself" is that day's 7 AM run.
+
+### Task 1: Deadlines in the database
+
+**Files:**
+- Create: `supabase/migrations/20261224001300_calendar_deadlines.sql`.
+- Create: `packages/db/test/calendar-deadlines.test.ts`.
+
+**Schema:**
+- `events` gains `responsible_id` and `backup_id` (firm members), `rule` (500), `trigger_event` (200), `trigger_date`, `count_days` (−999 to 999, not 0), `done_at`, `done_by` and `deleted_reason` (500).
+  - Only a deadline has them, and a deadline always has a responsible attorney (existing deadlines get their organizer). The backup isn't the responsible attorney. A trigger has both its name and its date, and a count needs a trigger.
+  - Deleting a deadline needs a reason (existing deleted deadlines get "Deleted before reasons were asked"). Restoring clears it.
+  - Marking done stamps `done_at` and `done_by` from the database's clock and the person; reopening clears both. Neither can be set any other way, and nothing is created done.
+- The update policy lets the responsible and backup attorneys change a deadline, as the organizer can, on matters they can read.
+- `deadline_reminders (event_id, user_id, stage, sent_at)`: one row per reminder sent, stage 7, 3, 1 or 0. RLS on, and nothing granted to members. Changing a deadline's date clears its rows; changing its people clears the rows of those no longer on it.
+- `notifications` gains `event_id` and `days_left`, and the kind `deadline`. Its record is the deadline's matter, else its client, else none. A deadline notice is readable while its event is (read as the reader, so walls and private events hold).
+- `public.send_deadline_reminders(as_of timestamptz default now())`, run by the server only (granted like every function, refused inside). For each firm past 7 AM on its clock, each open, live deadline due within 7 days gets, for its responsible and backup attorneys, the most urgent stage not yet sent. It returns how many notices it made.
+- Where `pg_cron` is available (the hosted database and the local stack), the job runs at five past every hour. PGlite skips the schedule; the tests call the job.
+- The audit log gets "Marked … done", "Reopened …", "Deleted the deadline …: <reason>" and "Restored the deadline …", each on the deadline's matter.
+
+**Tests (all on the database):**
+- a deadline without a responsible attorney, a backup who is the responsible attorney, a count without a trigger, a meeting with a rule, and a deadline deleted without a reason are refused;
+- marking done stamps who and when, even when the request names someone else or another time; reopening clears both;
+- the backup marks a deadline done and changes its date; a colleague who is neither can't; nobody but the organizer changes a meeting;
+- the job, at 6:59 AM firm time, sends nothing; at 7 AM it reminds the responsible and backup attorneys once at 7, 3, 1 and 0 days, and a second run the same day sends nothing new;
+- a deadline made two days out reminds once, at stage 3; moving its date out and back starts again; a done or deleted deadline doesn't remind;
+- a walled colleague named as backup gets the notice but can't read it; a member reads nothing in `deadline_reminders`;
+- deleting with a reason writes the audit line with the reason; restoring writes its line.
+
+### Task 2: Deadlines, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/deadlines.ts` and its test.
+- Modify: `packages/core/src/calendar/event-input.ts` and its test.
+
+**Interfaces:**
+- `countFrom(trigger: string, days: number): { date: string; rolled: boolean }`: the trigger plus `days` calendar days, off a weekend in the direction of counting.
+- `triggerMoves(deadlines: { id, title, date, countDays }[], from: string, to: string): { id, title, from: string, to: string, rolled: boolean }[]`: a counted deadline is counted again from `to`; one without a count moves by the trigger's change and then off a weekend.
+- `dueIn(due: string, today: string): string`: "Due today", "Due tomorrow", "Due in 3 days", "1 day overdue", "3 days overdue".
+- `countSentence(days: number, triggerEvent: string, triggerDate: string): string`: "21 days after Motion served (Nov 20, 2026)".
+- `EventInput` gains `responsibleId`, `backupId`, `rule`, `triggerEvent`, `triggerDate` and `countDays`, cleared for every other kind. No responsible attorney means the person saving it. Refusals name their field: "Choose who's responsible" (not a member id), "Choose a different backup", "Name what it counts from", "Choose the trigger date", "Count whole days, up to 999".
+
+**Tests:** a count of 21 from Fri Nov 20, 2026 lands on Fri Dec 11; 22 lands on Sat Dec 12 and rolls to Mon Dec 14; −10 from Mon Dec 21 lands on Fri Dec 11; −8 lands on Sun Dec 13 and rolls back to Fri Dec 11. A trigger moved from Nov 20 to Nov 23 moves a 21-day deadline to Mon Dec 14 and an uncounted Dec 11 deadline to Mon Dec 14. Across a year end, and February 29, 2028.
+
+### Task 3: Saving and reading deadlines
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/calendar/actions.ts` and `calendar.test.ts`.
+- Modify: `apps/web/src/server/calendar/week.ts` and `event.ts`.
+- Modify: the synthetic month's seed, so its deadlines have people, rules and triggers.
+
+**Interfaces:**
+- `createEvent` and `updateEvent` save the deadline fields. `updateEvent(id, raw, { move?: string[] })` moves the listed deadlines that count from the same trigger in the same transaction.
+- `deadlineMoves(id: string, triggerDate: string): Promise<{ ok: true; moves: TriggerMove[] } | { ok: false; message }>`: the other deadlines that count from this one's trigger, each with its old and new date and whether the person may move it.
+- `markDeadlineDone(id: string, done: boolean): Promise<EventResult>`.
+- `deleteEvent(id: string, reason?: string)`: a deadline needs a reason ("Say why it's being deleted").
+- `WeekEvent` and `EditableEvent` gain `deadline: { responsible: Named; backup: Named | null; rule; triggerEvent; triggerDate; countDays; done: { at: string; by: Named } | null } | null`. `canEdit` includes the responsible and backup attorneys of a deadline.
+
+**Tests:** a deadline saves its people, rule and trigger; the backup marks it done; a colleague's Mark done says who can; deleting without a reason is refused with the field's message; moving a trigger lists the two other deadlines on it, and saving with `move` moves both in one transaction; a deadline the person may not change is listed but not moved.
+
+### Task 4: The deadline on the card, the grid and the editor
+
+**Files:**
+- Modify: `event-card.tsx`, `week-grid.tsx`, `event-editor.tsx`, `event-form.ts` and `quick-create.tsx`, with their tests.
+- Create: `apps/web/src/components/calendar/delete-deadline.tsx` and `trigger-review.tsx`, with tests.
+
+**Behavior:**
+- **The card** shows, under the date, how far off it is ("Due in 3 days"), the count ("21 days after Motion served (Nov 20, 2026)") and the rule; the people ("R. Lee, responsible. P. Shah, backup"); and "Reminders 7, 3 and 1 days before, and that morning". Its action is Mark done; a done deadline says "Done by R. Lee on Dec 10" with Mark not done. Each shows a toast ("Deadline marked done", with Undo).
+- **The grid** draws a done deadline struck through, with a check in place of the !.
+- **Delete** on a deadline (button or key) opens "Delete deadline?" with a required reason. "Delete deadline" stays disabled until there is one. The toast says "Deadline deleted", with Undo.
+- **The editor**, for a deadline: Responsible (the firm's members, you first), Backup (or No backup), Rule, Counts from (a name and a date) and Count (days after or before). With a count, the date is worked out and shown with the counting; without one, the date is typed.
+- **A changed trigger date**, when other deadlines count from it, opens "Move the deadlines on this trigger?" before saving: each with its old and new date, ticked, and the weekend roll said. A deadline the person can't move is listed, unticked, with who can. "Move N deadlines" saves them with this one; "Only this one" saves this one.
+- **Quick create** makes a deadline with you as responsible.
+
+### Task 5: Hidden deadlines and reminders in Notifications
+
+**Files:**
+- Modify: `calendar-page.tsx` and its test.
+- Modify: `apps/web/src/server/notifications.ts`, `components/shell/notifications.tsx` and their tests.
+
+**Behavior:**
+- With the Deadlines calendar hidden, a notice above the grid says "Deadlines are hidden" with Show, which shows them again.
+- A reminder reads "Opposition due in 3 days" ("due today" on the morning itself), with its matter, and opens the deadline's week with its card open (`/calendar?date=…&event=…`). Each deadline is its own notice: reminders made in one run never group.
+
+Slice 3 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- a deadline with a responsible and a backup attorney, a rule and a count;
+- Mark done and Mark not done;
+- deleting with a reason, and its audit line;
+- the hidden-deadlines notice;
+- a trigger moved, reviewed, and its deadlines moved;
+- the job's reminders in both attorneys' Notifications.
+
+The pull request is then open.
+
+## Slices 4 to 6 (outlined; each gets its tasks when it starts)
 
 **4. People:**
 - **Guests:** `event_guests` holds firm members and, later, people records. Members answer Yes, No or Maybe with a note, and the card shows who answered.
