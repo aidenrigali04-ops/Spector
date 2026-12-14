@@ -273,18 +273,18 @@ export async function calendarWeek(date: string): Promise<CalendarWeek> {
         : Promise.resolve([] as WeekTask[]),
     ]);
 
-    const calendarOf = (e: EventRow): CalendarId => {
-      if (e.kind === "deadline" && deadlines) return "deadlines";
-      if (e.organizerId === viewer.id && e.kind !== "deadline" && shown.has("me")) return "me";
-      if (e.matterId && shown.has(`matter:${e.matterId}`)) return `matter:${e.matterId}`;
-      return `member:${e.organizerId}`;
+    const calendarOf = (kind: EventKind, organizerId: string, matterId: string | null): CalendarId => {
+      if (kind === "deadline" && deadlines) return "deadlines";
+      if (organizerId === viewer.id && kind !== "deadline" && shown.has("me")) return "me";
+      if (matterId && shown.has(`matter:${matterId}`)) return `matter:${matterId}`;
+      return `member:${organizerId}`;
     };
     const nameOf = (id: string) => names.get(id) ?? "Former member";
     const events: WeekEvent[] = eventRows.map((r) => {
       const { organizerId, matterId, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, ...e } = r;
       return {
         ...e,
-        calendar: calendarOf(r),
+        calendar: calendarOf(e.kind, organizerId, matterId),
         startsAt: iso(e.startsAt),
         endsAt: iso(e.endsAt),
         organizer: { id: organizerId, name: nameOf(organizerId) },
