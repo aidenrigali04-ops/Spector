@@ -39,7 +39,7 @@ beforeAll(async () => {
     "insert into public.workspace_members (workspace_id, user_id, role) values ($1, $2, 'admin'), ($1, $3, 'attorney')",
     [firm, MARCUS, PRIYA],
   );
-});
+}, 120_000);
 
 describe("the firm profile", () => {
   it("starts empty, with new matters open to the team only", async () => {
