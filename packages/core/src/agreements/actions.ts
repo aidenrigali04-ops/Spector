@@ -11,6 +11,7 @@ import { ROLE_KEY } from "./body";
 import { FIELD_KINDS } from "./fields";
 import { CLAUSE_CATEGORIES, TEMPLATE_CATEGORIES, templateRoles } from "./library";
 import { DEFAULT_EXPIRES_IN_DAYS, DEFAULT_REMIND_EVERY_DAYS } from "./send";
+import { DEFAULT_REPORT_PERIOD, REPORT_PERIODS } from "./report";
 import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
 
@@ -31,6 +32,14 @@ export const AGREEMENT_ACTIONS = {
       q: z.string().max(200).default(""),
       limit: z.number().int().min(1).max(50).default(20),
     }),
+  },
+  agreement_report: {
+    title: "Report on agreements",
+    description:
+      "Of the agreements sent in a period (last 30 or 90 days, this year, or all time): how many were viewed, signed, declined, expired, voided or are still out, the median time from sending to signed, and what the signed ones are worth, for the firm and by owner and by template. Counts only what the member can see.",
+    effect: "read",
+    approval: "none",
+    input: z.object({ period: z.enum(REPORT_PERIODS).default(DEFAULT_REPORT_PERIOD) }),
   },
   get_agreement: {
     title: "Open an agreement",
