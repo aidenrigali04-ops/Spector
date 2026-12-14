@@ -862,11 +862,11 @@ describe("documents", () => {
       "document_save(uuid,integer,jsonb,text,uuid)",
       "document_star(uuid,boolean)",
     ]);
-    // Members call every one (a missing grant crashed the Postgres 17 image). The security invoker ones are
-    // callable by anyone and refused inside, as main's are: an anonymous caller reaches no table. The lease's
-    // functions are security definer, so they're closed to anonymous callers (document-locks.test.ts).
+    // Members and anonymous callers may call every one (a missing grant crashed the Postgres 17 image), and each
+    // refuses inside, as main's are: an anonymous caller reaches no table, and the lease's functions answer it
+    // not_found (document-locks.test.ts).
     expect(fns.rows.every((r) => r.member)).toBe(true);
-    expect(fns.rows.filter((r) => r.anon !== !r.definer)).toEqual([]);
+    expect(fns.rows.filter((r) => !r.anon)).toEqual([]);
   });
 
   it("no function a member calls writes the audit log: only the documents' definer trigger does", async () => {

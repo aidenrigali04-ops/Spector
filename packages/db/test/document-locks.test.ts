@@ -630,20 +630,41 @@ describe("the tables", () => {
     });
   });
 
-  it("anonymous visitors read neither table and call none of the lock functions", async () => {
+  it("anonymous visitors read neither table, and every lock function answers them not_found", async () => {
     for (const sql of [
       "select * from public.document_locks",
       "select * from public.document_edit_requests",
-      `select * from public.document_lock_acquire('${open}')`,
-      `select public.document_edit_request('${open}')`,
     ])
       await expect(
         asAnon(pg, (tx) => tx.query(sql)),
         sql,
       ).rejects.toThrow(/permission denied/);
+    // Granted, and refused inside (a missing EXECUTE grant crashed the Postgres 17 image): the same answer as a
+    // document that isn't there, for a real document and a request alike.
+    const request = await pg.query<{ id: string }>(
+      "insert into public.document_edit_requests (document_id, requester_id) values ($1, $2) returning id",
+      [open, sam],
+    );
+    try {
+      for (const sql of [
+        `select * from public.document_lock_acquire('${open}')`,
+        `select public.document_lock_renew('${open}')`,
+        `select public.document_lock_release('${open}')`,
+        `select public.document_edit_request('${open}')`,
+        `select public.document_edit_answer('${request.rows[0]!.id}', true)`,
+      ])
+        await expect(
+          asAnon(pg, (tx) => tx.query(sql)),
+          sql,
+        ).rejects.toThrow(/not_found/);
+    } finally {
+      await pg.query("delete from public.document_edit_requests where id = $1", [
+        request.rows[0]!.id,
+      ]);
+    }
   });
 
-  it("each function is security definer with an empty search_path, run by members, closed to anonymous callers", async () => {
+  it("each function is security definer with an empty search_path, run by members, and the public ones by anyone", async () => {
     const fns = await pg.query<{
       fn: string;
       definer: boolean;
@@ -669,7 +690,9 @@ describe("the tables", () => {
       "private.document_visible_to(uuid,uuid)",
     ]);
     for (const r of fns.rows) {
-      expect(r, r.fn).toMatchObject({ definer: true, member: true, anon: false });
+      // The public ones are anyone's to call and refuse inside, as main's are; the private helpers aren't.
+      const anon = !r.fn.startsWith("private.");
+      expect(r, r.fn).toMatchObject({ definer: true, member: true, anon });
       expect(r.path, r.fn).toEqual(['search_path=""']);
     }
   });

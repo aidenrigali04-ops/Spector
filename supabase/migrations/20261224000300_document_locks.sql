@@ -261,11 +261,14 @@ revoke all on function public.document_lock_renew(uuid) from public, anon;
 revoke all on function public.document_lock_release(uuid) from public, anon;
 revoke all on function public.document_edit_request(uuid) from public, anon;
 revoke all on function public.document_edit_answer(uuid, boolean) from public, anon;
-grant execute on function public.document_lock_acquire(uuid) to authenticated, service_role;
-grant execute on function public.document_lock_renew(uuid) to authenticated, service_role;
-grant execute on function public.document_lock_release(uuid) to authenticated, service_role;
-grant execute on function public.document_edit_request(uuid) to authenticated, service_role;
-grant execute on function public.document_edit_answer(uuid, boolean) to authenticated, service_role;
+-- Anonymous callers may reach them too, as main's public functions do (20261207500000_refuse_inside_record_work):
+-- on the Postgres 17 image a call refused by a missing EXECUTE grant crashed the server. Each refuses inside on its
+-- first statement instead: private.doc_lockable answers not_found to anyone not signed in.
+grant execute on function public.document_lock_acquire(uuid) to anon, authenticated, service_role;
+grant execute on function public.document_lock_renew(uuid) to anon, authenticated, service_role;
+grant execute on function public.document_lock_release(uuid) to anon, authenticated, service_role;
+grant execute on function public.document_edit_request(uuid) to anon, authenticated, service_role;
+grant execute on function public.document_edit_answer(uuid, boolean) to anon, authenticated, service_role;
 
 -- ───────────────────────────── saving ─────────────────────────────
 -- As 20261222000000_documents.sql had it, with one refusal more: while someone else holds a live lease, nothing is
