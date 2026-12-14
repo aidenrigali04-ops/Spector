@@ -2,17 +2,18 @@
 
 import { exactTime, findMentions, monthHeading } from "@spector/core";
 import { clsx } from "clsx";
-import { CalendarDays, CircleCheck, Mail, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
+import { CalendarDays, CircleCheck, Mail, Merge, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useId, useState } from "react";
 import type { Mentioned, RecordObject, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
 import { Badge } from "../ui";
 import { ActivityMenu, itemKey, useActivityActions } from "./log-sheets";
+import { movesText } from "./merge-rows";
 
 /*
  * What happened with a client, a person or a matter, as HubSpot's activity timeline: one card per
- * note, call, meeting, email thread, finished task or move between stages, under the month it happened
- * in (the firm's months), newest first. The pinned note sits above the months.
+ * note, call, meeting, email thread, finished task, move between stages or merge, under the month it
+ * happened in (the firm's months), newest first. The pinned note sits above the months.
  */
 
 /** Whose timeline the cards are on: a call on a person's own timeline needn't say it was with them. */
@@ -36,7 +37,7 @@ interface Described {
   /** "Email from Jordan Park": what it was, and who. */
   what: string;
   who: string | null;
-  title: string | null;
+  title: React.ReactNode;
   body: string;
   /** Facts in words: "Outbound, connected, 15 minutes". */
   detail: string | null;
@@ -88,6 +89,26 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
         body: "",
         detail: item.from ? `From ${item.from}` : null,
       };
+    case "merge": {
+      // Merges are of two clients or two people, so the other record is of the timeline's own kind.
+      const href = subject?.object === "client" ? `/clients/${item.other.id}` : subject?.object === "person" ? `/clients/people/${item.other.id}` : null;
+      const other = href ? (
+        <Link href={href} className="rounded-sm text-cta-ink hover:underline">
+          {item.other.name}
+        </Link>
+      ) : (
+        item.other.name
+      );
+      const moved = item.role === "kept" && (subject?.object === "client" || subject?.object === "person") ? movesText(subject.object, item.moved) : null;
+      return {
+        Icon: Merge,
+        what: "Merged",
+        who: item.by && `by ${item.by}`,
+        title: item.role === "kept" ? <>{other} was merged into this record</> : <>Merged into {other}</>,
+        body: "",
+        detail: moved ? `Moved here: ${moved}` : null,
+      };
+    }
   }
 }
 

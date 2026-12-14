@@ -6,8 +6,8 @@ import { firmMembers } from "./members";
 /*
  * What happened with a client, a person or a matter, as one list, newest first, a page at a time:
  * notes, calls, meetings, finished tasks, the email threads filed from your mailbox (on a client or a
- * matter), and a matter's moves between stages (on the matter and its client). Read as the signed-in
- * person, through `public.timeline`, so the firm's rules apply.
+ * matter), a matter's moves between stages (on the matter and its client), and merges (on both
+ * records). Read as the signed-in person, through `public.timeline`, so the firm's rules apply.
  */
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -82,6 +82,16 @@ export type TimelineItem =
       /** The pipeline the stage is in: Intake, or a practice area's. */
       pipeline: string | null;
       matterName: string;
+    })
+  | (Happened & {
+      kind: "merge";
+      by: string | null;
+      /** Whether this record was kept, or merged into the other and deleted. */
+      role: "kept" | "merged";
+      /** The other record: the one merged in, or the one this was merged into. */
+      other: { id: string; name: string };
+      /** What moved to the kept record, by kind: matters, people, activities and so on. */
+      moved: Record<string, number>;
     });
 
 export type TimelineKind = TimelineItem["kind"];
@@ -237,6 +247,15 @@ function toItem(row: Row, names: ReadonlyMap<string, string>, people: ReadonlyMa
         from: (data.from as string | null) ?? null,
         pipeline: (data.pipeline as string | null) ?? null,
         matterName: (data.matter_name as string | undefined) ?? "",
+      };
+    case "merge":
+      return {
+        ...base,
+        kind: "merge",
+        by: row.by_name,
+        role: data.role === "merged" ? "merged" : "kept",
+        other: { id: (data.other_id as string) ?? row.id, name: (data.other_name as string | null) ?? "another record" },
+        moved: (data.moved as Record<string, number> | null) ?? {},
       };
     default:
       return { ...base, kind: "task", by: row.by_name, title: row.title ?? "" };
