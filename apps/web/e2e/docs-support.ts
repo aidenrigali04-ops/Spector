@@ -238,3 +238,29 @@ export const deleteClientsWithDocumentsNamed = (name: string) =>
 
 /** A seeded person's id. */
 export const memberId = (person: Person) => ask<string>({ op: "personId", person });
+
+/* ───────────────────────────── one editor at a time ───────────────────────────── */
+
+/** As `person`, through the database: takes the document's lease (their editor opening it), or hears who holds it. */
+export const takeLease = (id: string, person: Person) =>
+  ask<{ held: boolean; holder_name: string | null }>({ op: "lock", id, person });
+
+/** As `person`, through the database: asks the holder to hand the document over; the request's id. */
+export const askToEdit = (id: string, person: Person) =>
+  ask<string | null>({ op: "askToEdit", id, person });
+
+/** As `person`, the holder, through the database: answers the oldest request to edit. */
+export const answerEditRequest = (id: string, person: Person, handOver: boolean) =>
+  ask<boolean>({ op: "answerAsk", id, person, handOver });
+
+/** As `person`, through the database: saves new text at the document's current revision. */
+export const saveAs = (id: string, person: Person, content: TestDocContent) =>
+  ask<number>({ op: "saveAs", id, person, content });
+
+/** Moves the lease's last heartbeat `seconds` back, as a tab closed without letting it go leaves it. */
+export const ageLease = (id: string, seconds: number) =>
+  ask({ op: "ageLock", id, seconds }).then(() => undefined);
+
+/** Who holds the document's lease (by name), and who asks to edit. */
+export const leaseOf = (id: string) =>
+  ask<{ holder: string | null; asks: (string | null)[] }>({ op: "lease", id });

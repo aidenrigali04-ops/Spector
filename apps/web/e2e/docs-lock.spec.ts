@@ -1,0 +1,414 @@
+import { expect, test, type Page } from "@playwright/test";
+import {
+  ageLease,
+  answerEditRequest,
+  askToEdit,
+  AUTH_STATE,
+  CONTRACT,
+  createTestDocument,
+  deleteDocuments,
+  deleteDocumentsTitledLike,
+  documentRow,
+  expectAccessible,
+  expectHydrated,
+  leaseOf,
+  matterIdByNumber,
+  saveAs,
+  signInAs,
+  takeLease,
+  type TestDocContent,
+} from "./docs-support";
+
+/*
+ * One editor at a time, offline, and why saving stopped. One person holds a document's lease while their editor
+ * is open (renewed every 20 seconds, lapsing a minute after the last); anyone else reads, with "<name> is
+ * editing" and Ask to edit, until it's handed over or lapses. Offline, the text is kept in this browser and saves
+ * when the connection is back, through the same check that never saves over newer text. The other person acts
+ * through the database, as themselves. Every document a test changes is made for it, on the Bellhaven contract
+ * dispute (2026-0001), and starts "Lock spec:".
+ */
+
+const PREFIX = "Lock spec:";
+
+const text = (...lines: string[]): TestDocContent => ({
+  type: "doc",
+  content: lines.map((line) => ({ type: "paragraph", content: [{ type: "text", text: line }] })),
+});
+
+const body = (page: Page) => page.getByRole("textbox", { name: "Document text" });
+const status = (page: Page) => page.getByRole("status", { name: "Document status" });
+/** Who's editing, in the title bar: "<name> is editing" with Ask to edit, or "<name> asks to edit". */
+const editing = (page: Page) => page.getByRole("status", { name: "Editing" });
+const star = (page: Page) => page.getByRole("button", { name: "Star", exact: true });
+const bold = (page: Page) =>
+  page.getByRole("toolbar", { name: "Formatting" }).getByRole("button", { name: /^Bold/ });
+const staleNotice = (page: Page) =>
+  page
+    .getByRole("alert")
+    .filter({ hasText: "This document changed in another tab or by someone else" });
+const sidebarLink = (page: Page, name: string) =>
+  page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true });
+
+/** The lease's poll is every 10 seconds: what a reader hears about the lease comes within one. */
+const NEXT_POLL = { timeout: 20_000 };
+
+async function openDocument(page: Page, id: string) {
+  await page.goto(`/docs/${id}`);
+  await expect(body(page)).toBeVisible();
+  await expectHydrated(star(page));
+}
+
+/** Puts the caret at the end of a line of the document. */
+async function caretAfter(page: Page, line: string) {
+  await body(page).getByText(line, { exact: true }).click();
+  await page.keyboard.press("End");
+}
+
+/** How many unsaved copies of the document this browser keeps (IndexedDB `spector:docs`, store `unsaved`). */
+function keptCopies(page: Page, id: string): Promise<number> {
+  return page.evaluate(
+    (docId) =>
+      new Promise<number>((resolve) => {
+        const open = indexedDB.open("spector:docs", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("unsaved");
+        open.onerror = () => resolve(-1);
+        open.onsuccess = () => {
+          const db = open.result;
+          const keys = db.transaction("unsaved", "readonly").objectStore("unsaved").getAllKeys();
+          keys.onsuccess = () => {
+            db.close();
+            resolve(keys.result.filter((key) => String(key).endsWith(`:${docId}`)).length);
+          };
+          keys.onerror = () => {
+            db.close();
+            resolve(-1);
+          };
+        };
+      }),
+    id,
+  );
+}
+
+/** The bodies of the saves the page sends for the document, from now on. */
+function savesSent(page: Page, id: string): string[] {
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST" && path === `/api/docs/${id}/save`)
+      sent.push(request.postData() ?? "");
+  });
+  return sent;
+}
+
+const made: string[] = [];
+const make = async (title: string, content: TestDocContent) => {
+  const id = await createTestDocument({
+    title: `${PREFIX} ${title}`,
+    matterNumber: CONTRACT.number,
+    content,
+  });
+  made.push(id);
+  return id;
+};
+test.afterEach(async () => {
+  await deleteDocuments(made.splice(0));
+  await deleteDocumentsTitledLike(PREFIX);
+});
+
+test.describe("one editor at a time, as Sam Reyes", () => {
+  test("Sam reads while Dana edits, asks, and edits once Dana hands over, from her newest text", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const id = await make("ask", text("Dana's draft."));
+    await signInAs(page, "Sam");
+    expect(await takeLease(id, "dana")).toMatchObject({ held: true });
+
+    await openDocument(page, id);
+    await expect(editing(page)).toContainText("Dana Okafor is editing");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    await expect(bold(page)).toBeDisabled();
+    await expectAccessible(page);
+
+    await editing(page).getByRole("button", { name: "Ask to edit" }).click();
+    await expect(editing(page)).toContainText("Asked to edit");
+    expect((await leaseOf(id)).asks).toEqual(["Sam Reyes"]);
+
+    // Dana keeps editing: Sam hears so at the next poll, and may ask again.
+    await takeLease(id, "dana");
+    expect(await answerEditRequest(id, "dana", false)).toBe(true);
+    await expect(editing(page)).toContainText("Dana Okafor is still editing", NEXT_POLL);
+    await editing(page).getByRole("button", { name: "Ask again" }).click();
+    await expect(editing(page)).toContainText("Asked to edit");
+
+    // Dana saves once more, then hands over: Sam's editor shows her newest text before it turns editable.
+    await takeLease(id, "dana");
+    await saveAs(id, "dana", text("Dana's draft, finished."));
+    expect(await answerEditRequest(id, "dana", true)).toBe(true);
+    await expect(body(page)).toHaveAttribute("contenteditable", "true", NEXT_POLL);
+    await expect(body(page)).toHaveText("Dana's draft, finished.");
+    await expect(editing(page)).toHaveCount(0);
+    expect((await leaseOf(id)).holder).toBe("Sam Reyes");
+
+    await caretAfter(page, "Dana's draft, finished.");
+    await page.keyboard.type(" Sam's edit.");
+    await expect(status(page)).toHaveText("Saved");
+    await expect(staleNotice(page)).toHaveCount(0);
+    expect((await documentRow(id)).body_text).toBe("Dana's draft, finished. Sam's edit.");
+  });
+});
+
+test.describe("one editor at a time, offline, and why saving stopped, as Dana Okafor", () => {
+  test.use({ storageState: AUTH_STATE.dana });
+
+  test("the holder: Keep editing turns a request down; Hand over saves what's typed first, then reads", async ({
+    page,
+  }) => {
+    test.setTimeout(90_000);
+    const id = await make("hand over", text("Opening text."));
+    await openDocument(page, id);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBe("Dana Okafor");
+
+    await askToEdit(id, "sam");
+    await expect(editing(page)).toContainText("Sam Reyes asks to edit", NEXT_POLL);
+    await expectAccessible(page);
+    await editing(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(editing(page)).toHaveCount(0);
+    expect(await leaseOf(id)).toEqual({ holder: "Dana Okafor", asks: [] });
+
+    await askToEdit(id, "sam");
+    await expect(editing(page)).toContainText("Sam Reyes asks to edit", NEXT_POLL);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed just before handing over.");
+    await editing(page).getByRole("button", { name: "Hand over" }).click();
+    await expect(editing(page)).toContainText("Sam Reyes is editing");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Typed just before handing over.");
+    expect((await leaseOf(id)).holder).toBe("Sam Reyes");
+  });
+
+  test("leaving the document lets the lease go: another page, or closing the tab", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("leaving", text("Opening text."));
+    await openDocument(page, id);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBe("Dana Okafor");
+
+    await sidebarLink(page, "Clients").click();
+    await expect(page).toHaveURL(/\/clients(\?|$)/);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
+
+    const tab = await context.newPage();
+    await openDocument(tab, id);
+    await expect.poll(async () => (await leaseOf(id)).holder).toBe("Dana Okafor");
+    await tab.close({ runBeforeUnload: true });
+    await expect.poll(async () => (await leaseOf(id)).holder).toBeNull();
+  });
+
+  test("a tab closed without letting go: its lease lapses a minute after its last heartbeat, and the reader takes it with the newest text", async ({
+    page,
+  }) => {
+    const id = await make("lapsed", text("Opening text."));
+    expect(await takeLease(id, "sam")).toMatchObject({ held: true });
+    await openDocument(page, id);
+    await expect(editing(page)).toContainText("Sam Reyes is editing");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+
+    // Sam saves, then his tab goes without letting go: a minute on, the lease has lapsed.
+    await saveAs(id, "sam", text("Opening text. Sam's last words."));
+    await ageLease(id, 61);
+    await expect(body(page)).toHaveAttribute("contenteditable", "true", NEXT_POLL);
+    await expect(body(page)).toHaveText("Opening text. Sam's last words.");
+    await expect(editing(page)).toHaveCount(0);
+    expect((await leaseOf(id)).holder).toBe("Dana Okafor");
+
+    await caretAfter(page, "Opening text. Sam's last words.");
+    await page.keyboard.type(" Dana's reply.");
+    await expect(status(page)).toHaveText("Saved");
+    await expect(staleNotice(page)).toHaveCount(0);
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's last words. Dana's reply.");
+  });
+
+  test("offline: what's typed says Offline, is kept in the browser, and saves once the connection is back", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("offline", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+
+    await context.setOffline(true);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed offline.");
+    await expect(status(page)).toHaveText("Offline");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    expect((await documentRow(id)).body_text).toBe("Opening text.");
+
+    // Back online it saves on its own (held a moment here, to see it go), and the browser's copy is let go.
+    await page.route(`**/api/docs/${id}/save`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      await route.continue();
+    });
+    await context.setOffline(false);
+    await expect(status(page)).toHaveText("Saving…");
+    await expect(status(page)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Typed offline.");
+    await expect.poll(() => keptCopies(page, id)).toBe(0);
+  });
+
+  test("a tab closed offline: opening the document again offers the kept text back, and Restore saves it", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("kept", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+
+    await context.setOffline(true);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Kept in this browser.");
+    await expect(status(page)).toHaveText("Offline");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    await page.close();
+    await context.setOffline(false);
+
+    const again = await context.newPage();
+    await openDocument(again, id);
+    await expect(body(again)).toHaveText("Opening text.");
+    const offer = again.getByRole("region", { name: "Unsaved changes" });
+    await expect(offer).toContainText("You have changes that weren't saved");
+    await expectAccessible(again);
+    await offer.getByRole("button", { name: "Restore" }).click();
+    await expect(offer).toHaveCount(0);
+    await expect(body(again)).toHaveText("Opening text. Kept in this browser.");
+    await expect(status(again)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Kept in this browser.");
+    await expect.poll(() => keptCopies(again, id)).toBe(0);
+  });
+
+  test("offline while someone else saved: the stale notice, the text kept to copy, and Reload never sends it", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("offline stale", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+    await expect.poll(async () => (await leaseOf(id)).holder).toBe("Dana Okafor");
+
+    await context.setOffline(true);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed offline.");
+    await expect(status(page)).toHaveText("Offline");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+
+    // Offline, Dana's tab can't renew the lease: a minute on it has lapsed, and Sam saves.
+    await ageLease(id, 61);
+    await saveAs(id, "sam", text("Opening text. Sam's newer text."));
+    await context.setOffline(false);
+
+    const notice = staleNotice(page);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("Sam Reyes saved it at");
+    await expect(body(page)).toHaveText("Opening text. Typed offline.");
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
+    // Text typed on an older revision is never offered back.
+    await expect.poll(() => keptCopies(page, id)).toBe(0);
+
+    const sent = savesSent(page, id);
+    await notice.getByRole("button", { name: "Reload" }).click();
+    await expect(body(page)).toHaveText("Opening text. Sam's newer text.");
+    await expect(status(page)).toHaveText("Saved");
+    expect(sent.filter((save) => save.includes("Typed offline"))).toEqual([]);
+    expect((await documentRow(id)).body_text).toBe("Opening text. Sam's newer text.");
+  });
+
+  test("signed out: saving stops and says so, Sign in again opens a tab, and back here it saves", async ({
+    page,
+    context,
+  }) => {
+    const id = await make("signed out", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+
+    const sent = savesSent(page, id);
+    await context.clearCookies();
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed signed out.");
+    await expect(status(page)).toContainText("You were signed out.");
+    await expect.poll(() => keptCopies(page, id)).toBe(1);
+    // It doesn't keep trying on its own: past the first two retries' waits, still the one save.
+    const tried = sent.length;
+    await page.waitForTimeout(3_500);
+    expect(sent).toHaveLength(tried);
+    expect((await documentRow(id)).body_text).toBe("Opening text.");
+
+    const signIn = status(page).getByRole("link", { name: "Sign in again" });
+    const [tab] = await Promise.all([page.waitForEvent("popup"), signIn.click()]);
+    await tab.getByRole("button", { name: "Sign in as Dana" }).click();
+    await expect(tab.getByRole("navigation", { name: "Main" })).toBeVisible();
+    await tab.close();
+
+    // Back in this tab (the browser says it's visible again), it tries once more, and saves.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(status(page)).toHaveText("Saved");
+    expect((await documentRow(id)).body_text).toBe("Opening text. Typed signed out.");
+    await expect.poll(() => keptCopies(page, id)).toBe(0);
+  });
+
+  test("a document deleted while it's open, or access removed: saving stops for good and says which", async ({
+    page,
+  }) => {
+    const id = await make("deleted", text("Opening text."));
+    await openDocument(page, id);
+    await expect(status(page)).toHaveText("Saved");
+
+    const sent = savesSent(page, id);
+    await deleteDocuments([id]);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed after it went.");
+    const gone = page
+      .getByRole("alert")
+      .filter({ hasText: "This document was deleted, or your access to it was removed" });
+    await expect(gone).toBeVisible();
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+    await expect(body(page)).toHaveText("Opening text. Typed after it went.");
+    await expectAccessible(page);
+    // Never tried again.
+    await page.waitForTimeout(1_500);
+    expect(sent).toHaveLength(1);
+
+    // A save refused outright (403) says access was removed.
+    const other = await make("forbidden", text("Opening text."));
+    await page.route(`**/api/docs/${other}/save`, (route) =>
+      route.fulfill({ status: 403, json: { error: "forbidden" } }),
+    );
+    await openDocument(page, other);
+    await caretAfter(page, "Opening text.");
+    await page.keyboard.type(" Typed after access went.");
+    await expect(
+      page.getByRole("alert").filter({ hasText: "Your access to this document was removed" }),
+    ).toBeVisible();
+    await expect(body(page)).toHaveAttribute("contenteditable", "false");
+  });
+
+  test("the record's documents list shows a document started from it, back on the record", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1500, height: 900 });
+    await page.goto(`/matters/${await matterIdByNumber(CONTRACT.number)}`);
+    const card = page.getByRole("region", { name: /^Documents/ });
+    await expectHydrated(page.getByRole("button", { name: "Actions", exact: true }));
+    await expect(card.getByRole("link").first()).toBeVisible();
+
+    await card.getByRole("button", { name: "New document" }).click();
+    await expect(page).toHaveURL(/\/docs\/[0-9a-f-]{36}$/);
+    const id = new URL(page.url()).pathname.split("/").pop()!;
+    made.push(id);
+    await expect(body(page)).toBeVisible();
+
+    await page.goBack();
+    await expect(card.locator(`a[href="/docs/${id}"]`)).toBeVisible();
+  });
+});

@@ -104,6 +104,8 @@ export const e2eOp = z.discriminatedUnion("op", [
   z.object({ op: z.literal("deleteClients"), name: z.string() }),
   /** As `person`, through the lease's function: takes a document's lease, or says who holds it. */
   z.object({ op: z.literal("lock"), id: uuid, person }),
+  /** As `person`, through the lease's function: asks the holder to hand a document over. */
+  z.object({ op: z.literal("askToEdit"), id: uuid, person }),
   /** As `person`, the holder: answers the oldest open request to edit (Hand over, or Keep editing). */
   z.object({ op: z.literal("answerAsk"), id: uuid, person, handOver: z.boolean() }),
   /** As `person`: saves a document's text at its current revision, as their editor would. */
@@ -115,7 +117,7 @@ export const e2eOp = z.discriminatedUnion("op", [
 ]);
 
 /** The ops that act as a person, under the walls, through the database's own functions. */
-const AS_PERSON = new Set<E2eOp["op"]>(["lock", "answerAsk", "saveAs"]);
+const AS_PERSON = new Set<E2eOp["op"]>(["lock", "askToEdit", "answerAsk", "saveAs"]);
 export type E2eOp = z.infer<typeof e2eOp>;
 
 const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
@@ -376,6 +378,15 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       return row(q, "select held, holder_name from public.document_lock_acquire(doc => $1)", [
         op.id,
       ]);
+    case "askToEdit":
+      return (
+        await must(
+          row<{ id: string | null }>(q, "select public.document_edit_request(doc => $1) as id", [
+            op.id,
+          ]),
+          "request to edit",
+        )
+      ).id;
     case "answerAsk": {
       const ask = await must(
         row<{ id: string }>(
