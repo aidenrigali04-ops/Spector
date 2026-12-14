@@ -202,6 +202,9 @@ describe("the calendar's week", () => {
     const event = document.querySelector("[data-event-id='e1']")!;
     expect(event.textContent).toContain("Hearing: motion to compel");
     expect(event.textContent).toContain("9:30 – 10:30 AM");
+    // Its own text is its name, the day included for a screen reader, so the name holds what's on screen.
+    expect(event.getAttribute("aria-label")).toBeNull();
+    expect(event.textContent).toContain("Wednesday, December 16");
     const busy = document.querySelector("[data-busy]")!;
     expect(busy.textContent).toBe("Busy");
     expect(busy.getAttribute("aria-label")).toBe("Busy: Sam Reyes, 3 – 3:30 PM, Tuesday, December 15");
@@ -326,7 +329,7 @@ describe("changing events on the week", () => {
     await render();
     await dragDown();
     expect(notify).toHaveBeenCalledWith("Couldn't save the event. Try again.", { tone: "danger" });
-    expect(block().getAttribute("aria-label")).toContain("9:30 – 10:30 AM");
+    expect(block().textContent).toContain("9:30 – 10:30 AM");
   });
 
   it("deletes the open card's event with Delete, and Undo restores it", async () => {
@@ -338,6 +341,15 @@ describe("changing events on the week", () => {
       await undoOf("Event deleted").run();
     });
     expect(restoreEvent).toHaveBeenCalledWith("e1");
+  });
+
+  it("deletes the open card's event with Delete wherever the focus is", async () => {
+    await render();
+    await click(block());
+    block().focus();
+    await press("Delete", block());
+    expect(deleteEvent).toHaveBeenCalledWith("e1");
+    expect(deleteEvent).toHaveBeenCalledTimes(1);
   });
 
   it("opens the open card's event in the editor with e, and a new event with c", async () => {

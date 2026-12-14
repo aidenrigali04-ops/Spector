@@ -429,11 +429,12 @@ function EventBlock({
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
   const height = px(placed.height);
   const compact = height < 36;
+  const place = event.location ?? (event.videoUrl ? "Video call" : null);
   return (
+    // Its text is its name: the title as shown, then, for a screen reader, the time, day and place in full.
     <button
       type="button"
       data-event-id={event.id}
-      aria-label={`${event.title}, ${when}, ${longDay(day)}`}
       onClick={(e) => onOpen?.(event, e.currentTarget)}
       onDoubleClick={() => onEdit?.(event)}
       onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
@@ -452,11 +453,28 @@ function EventBlock({
         <Icon aria-hidden className="size-3 shrink-0 text-[var(--cal)] max-md:hidden" />
         {/* On a phone a day is narrow: the title wraps, and the block's place says the time. */}
         <span className="truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]">{event.title}</span>
+        <span className="sr-only">
+          , {when}, {longDay(day)}
+          {event.visibility === "private" ? ", private" : ""}
+          {place ? `, ${place}` : ""}
+        </span>
         {event.visibility === "private" ? <Lock aria-hidden className="size-3 shrink-0 text-muted" /> : null}
-        {compact ? <span className="shrink-0 font-normal text-ink-2 max-md:hidden">{when.split(" – ")[0]}</span> : null}
+        {compact ? (
+          <span aria-hidden className="shrink-0 font-normal text-ink-2 max-md:hidden">
+            {when.split(" – ")[0]}
+          </span>
+        ) : null}
       </span>
-      {compact ? null : <span className="truncate text-ink-2 tabular-nums max-md:hidden">{when}</span>}
-      {height >= 60 && (event.location || event.videoUrl) ? <span className="truncate text-muted max-md:hidden">{event.location ?? "Video call"}</span> : null}
+      {compact ? null : (
+        <span aria-hidden className="truncate text-ink-2 tabular-nums max-md:hidden">
+          {when}
+        </span>
+      )}
+      {height >= 60 && place ? (
+        <span aria-hidden className="truncate text-muted max-md:hidden">
+          {place}
+        </span>
+      ) : null}
       {movable ? <span data-resize aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize" /> : null}
     </button>
   );

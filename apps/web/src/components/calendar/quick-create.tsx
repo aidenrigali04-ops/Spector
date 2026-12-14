@@ -2,10 +2,10 @@
 
 import { addDays, eventWhen, timedAt, type EventInputField, type EventKind } from "@spector/core";
 import { MapPin, X } from "lucide-react";
-import { Popover as RadixPopover, Tabs as RadixTabs } from "radix-ui";
+import { Popover as RadixPopover } from "radix-ui";
 import { useId, useState, type RefObject } from "react";
 import { createEvent } from "@/app/(paper)/(app)/calendar/actions";
-import { Button, floating, IconButton, Input } from "@/components/ui";
+import { Button, floating, IconButton, Input, Segmented } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { MatterField, type FoundMatter } from "./matter-field";
 
@@ -115,19 +115,7 @@ export function QuickCreate({
               <h2 id={titleId} className="sr-only">
                 New event
               </h2>
-              <RadixTabs.Root value={kind} onValueChange={(v) => setKind(v as "meeting" | "deadline")}>
-                <RadixTabs.List aria-label="What to create" className="flex gap-1">
-                  {TABS.map((t) => (
-                    <RadixTabs.Trigger
-                      key={t.value}
-                      value={t.value}
-                      className="rounded-md px-2.5 py-1 text-sm font-medium text-ink-2 hover:bg-surface data-[state=active]:bg-cta-soft data-[state=active]:text-cta-ink"
-                    >
-                      {t.label}
-                    </RadixTabs.Trigger>
-                  ))}
-                </RadixTabs.List>
-              </RadixTabs.Root>
+              <Segmented aria-label="What to create" size="sm" value={kind} onValueChange={setKind} options={TABS} />
               <IconButton label="Close" size="sm" onClick={onClose}>
                 <X />
               </IconButton>

@@ -3,7 +3,7 @@
 import { eventWhen, timeRange, zoneCity, type CalendarColor, type CalendarId } from "@spector/core";
 import { AlignLeft, Briefcase, Building2, Lock, MapPin, Pencil, Scale, Trash2, UserRound, Video, X, type LucideIcon } from "lucide-react";
 import { Popover as RadixPopover } from "radix-ui";
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useShell, type ContextRef } from "@/components/shell/shell-context";
 import { buttonClass, floating, FOCUS_RING, IconButton, PILL_BASE } from "@/components/ui";
 import { cn } from "@/lib/cn";
@@ -63,6 +63,25 @@ export function EventCard({
   const calendar = card ? (card.type === "event" ? card.event.calendar : card.busy.calendar) : null;
   const editable = card?.type === "event" && Boolean(canEdit?.(card.event)) ? card.event : null;
 
+  // While the organizer's card is open, e edits and Delete deletes, wherever the focus is (the card, or the event
+  // it opened from), unless someone is typing or another dialog has the keyboard.
+  const open = target !== null;
+  useEffect(() => {
+    if (!open || !editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (at?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (at?.closest("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']") && !content.current?.contains(at)) return;
+      if (e.key === "e" || e.key === "E") onEdit?.(editable);
+      else if (e.key === "Delete" || e.key === "Backspace") onDelete?.(editable);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, editable, onEdit, onDelete]);
+
   return (
     <RadixPopover.Root open={target !== null} onOpenChange={(open) => (open ? undefined : onClose())}>
       <RadixPopover.Anchor virtualRef={{ current: from }} />
@@ -97,13 +116,6 @@ export function EventCard({
             onInteractOutside={(e) => {
               // A click on an event (this one, or another the card moves to) is the event's to answer.
               if ((e.target as Element | null)?.closest?.(OPENS_CARD)) e.preventDefault();
-            }}
-            onKeyDown={(e) => {
-              if (!editable || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement).closest("input, textarea")) return;
-              if (e.key === "e" || e.key === "E") onEdit?.(editable);
-              else if (e.key === "Delete" || e.key === "Backspace") onDelete?.(editable);
-              else return;
-              e.preventDefault();
             }}
           >
             <div className="flex justify-end gap-0.5 px-2 pt-2">

@@ -144,11 +144,11 @@ describe("quick create", () => {
     expect(props.onSaved).toHaveBeenCalledWith("new-1");
   });
 
-  it("saves a deadline from its tab, and saves on Enter", async () => {
+  it("saves a deadline when Deadline is picked, and saves on Enter", async () => {
     quick();
     act(() => {
-      const tab = [...document.querySelectorAll<HTMLElement>("[role='tab']")].find((t) => t.textContent === "Deadline")!;
-      tab.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
+      const choice = [...document.querySelectorAll<HTMLElement>("[aria-label='What to create'] button")].find((t) => t.textContent === "Deadline")!;
+      choice.click();
     });
     type(title(), "Opposition due");
     await act(async () => {
