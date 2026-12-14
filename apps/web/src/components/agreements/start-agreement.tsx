@@ -10,8 +10,9 @@ import { readRecordAgreements } from "./record-agreements";
 
 /**
  * Starts a new agreement from somewhere other than the Agreements page: a chat's `/send-for-signature`.
- * The templates are read the first time it's asked for, not with every chat; the dialog opens filed under the
- * chat's client and on its matter, when the member can read them, and the member can change either. A chat just
+ * The templates are read the first time it's asked for, not with every chat; the dialog opens at once, holding their
+ * places until they come (and closes, saying so, if they can't be read). It's filed under the chat's client and on
+ * its matter, when the member can read them, and the member can change either. A chat just
  * started from Home knows its matter but not yet its client: the matter's client is looked up with the templates.
  */
 export function useAgreementStarter({
@@ -33,12 +34,9 @@ export function useAgreementStarter({
   const filedUnder = client ?? found;
 
   const start = () => {
-    if (templates) {
-      setOpen(true);
-      return;
-    }
-    // A second press while the templates load opens nothing twice.
-    if (loading.current) return;
+    setOpen(true);
+    // A second press while the templates load reads them only once.
+    if (templates || loading.current) return;
     loading.current = true;
     void Promise.all([
       templatesForNewAgreement().catch(() => null),
@@ -47,16 +45,16 @@ export function useAgreementStarter({
     ]).then(([got, matterClient]) => {
       loading.current = false;
       if (!got) {
+        setOpen(false);
         shell?.notify("Couldn't load the templates. Try again.", { tone: "danger" });
         return;
       }
       setFound(matterClient);
       setTemplates(got);
-      setOpen(true);
     });
   };
 
-  const dialog = templates ? (
+  const dialog = (
     <NewAgreementDialog
       open={open}
       onOpenChange={setOpen}
@@ -65,6 +63,6 @@ export function useAgreementStarter({
       initialClient={filedUnder}
       initialMatter={filedUnder ? matter : null}
     />
-  ) : null;
+  );
   return { start, dialog };
 }

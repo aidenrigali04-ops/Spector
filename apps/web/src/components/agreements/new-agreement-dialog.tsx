@@ -31,7 +31,8 @@ export function NewAgreementDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  templates: AgreementTemplate[];
+  /** Null while they load: the gallery holds their places, so the dialog opens at once. */
+  templates: AgreementTemplate[] | null;
   initialTemplate: AgreementTemplate | null;
   /** Started from a client's record: filed under it. */
   initialClient?: PickedClient | null;
@@ -60,10 +61,36 @@ export function NewAgreementDialog({
           initialMatter={initialMatter ?? null}
           onBack={() => setTemplate(null)}
         />
-      ) : (
+      ) : templates ? (
         <Gallery templates={templates} onPick={setTemplate} />
+      ) : (
+        <GalleryLoading />
       )}
     </Dialog>
+  );
+}
+
+/** The gallery's place while the templates load: cards the size of theirs, and a word for a screen reader. */
+function GalleryLoading() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-4 px-5 pb-5">
+      <p role="status" className="sr-only">
+        Loading templates…
+      </p>
+      <Skeleton className="h-8 w-full max-w-[420px]" />
+      <ul aria-hidden className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {Array.from({ length: 6 }, (_, n) => (
+          <li key={n} className="flex flex-col overflow-hidden rounded-md border border-line bg-card">
+            <Skeleton className="h-36 rounded-none" />
+            <div className="flex flex-col gap-2 border-t border-line p-3">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

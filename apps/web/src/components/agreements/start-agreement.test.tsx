@@ -14,7 +14,7 @@ const notify = vi.hoisted(() => vi.fn());
 const dialog = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(paper)/(app)/agreements/actions", () => ({ templatesForNewAgreement: templates }));
 vi.mock("./new-agreement-dialog", () => ({
-  NewAgreementDialog: (props: { open: boolean; initialClient: unknown; initialMatter: unknown }) => {
+  NewAgreementDialog: (props: { open: boolean; templates: unknown; initialClient: unknown; initialMatter: unknown }) => {
     dialog(props);
     return props.open ? <div role="dialog">New agreement</div> : null;
   },
@@ -73,7 +73,7 @@ function render(client: typeof CLIENT | null, matter: string | null) {
 }
 
 describe("starting an agreement from a chat", () => {
-  it("reads the templates once, then opens filed under the chat's client and on its matter", async () => {
+  it("opens at once while it reads the templates, once, filed under the chat's client and on its matter", async () => {
     templates.mockResolvedValue([]);
     render(CLIENT, MATTER);
     expect(host.querySelector('[role="dialog"]')).toBeNull();
@@ -81,7 +81,11 @@ describe("starting an agreement from a chat", () => {
       start();
       start();
     });
+    // Open before the templates come: the gallery holds their places.
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, templates: null }));
     await settle();
+    expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, templates: [] }));
     expect(templates).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
     expect(dialog).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, initialClient: CLIENT, initialMatter: MATTER }));
@@ -125,10 +129,11 @@ describe("starting an agreement from a chat", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("says so when the templates can't be read, opens nothing, and tries again next time", async () => {
+  it("says so when the templates can't be read, closes, and tries again next time", async () => {
     templates.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([]);
     render(CLIENT, null);
     act(() => start());
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
     await settle();
     expect(notify).toHaveBeenCalledWith("Couldn't load the templates. Try again.", { tone: "danger" });
     expect(host.querySelector('[role="dialog"]')).toBeNull();
