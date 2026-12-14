@@ -48,6 +48,28 @@ describe("longAgreement", () => {
     expect(labels).toContain("2.");
   });
 
+  it("has a schedule table every fifth page: a header row and three rows", () => {
+    const tables = (longAgreement(300).content ?? []).filter((b) => b.type === "table");
+    expect(tables).toHaveLength(60);
+    for (const table of tables) {
+      const rows = table.content ?? [];
+      expect(rows.map((r) => r.content?.map((c) => c.type))).toEqual([
+        ["tableHeader", "tableHeader", "tableHeader"],
+        ["tableCell", "tableCell", "tableCell"],
+        ["tableCell", "tableCell", "tableCell"],
+        ["tableCell", "tableCell", "tableCell"],
+      ]);
+    }
+    expect(allText(tables[0]!).split("\n").slice(0, 6)).toEqual([
+      "Deliverable",
+      "Due",
+      "Fee",
+      "Recovery test",
+      "Day 365",
+      "$4,500",
+    ]);
+  });
+
   it("still saves at 300 pages", () => {
     expect(JSON.stringify(longAgreement(300)).length).toBeLessThan(5_000_000);
   });

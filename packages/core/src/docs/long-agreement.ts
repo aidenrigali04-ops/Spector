@@ -4,9 +4,10 @@ import { bullets, heading, para, type DocJSON } from "./build";
  * A long agreement for measuring the editor: `longAgreement(pages, seed)` is a master services
  * agreement about `pages` Letter pages long as the editor sets it (12pt serif, 1-inch margins), with
  * numbered articles and sections (heading numbering, `legal`), clauses in legal lists with
- * sub-clauses, and the odd bullet list. The same pages and seed always give the same document.
- * Tables join it with the table extension (Task 15), and footnotes with theirs (Task 17). The parties
- * are made up, on `.example` domains.
+ * sub-clauses, the odd bullet list, and every fifth page a schedule table (a header row and three
+ * rows) in place of its closing paragraph, about as tall. The same pages and seed always give the
+ * same document. Footnotes join it with their extension (Task 17). The parties are made up, on
+ * `.example` domains.
  */
 
 /**
@@ -94,6 +95,43 @@ const CLAUSE_ENDS = [
   "pay all taxes imposed on it in connection with this Agreement, other than taxes on the other party's income",
 ];
 
+const DELIVERABLES = [
+  "Monthly service report",
+  "Quarterly audit pack",
+  "Security review",
+  "Transition plan",
+  "Recovery test",
+  "Staff training",
+  "Change log",
+];
+const DUE = ["Day 30", "Day 60", "Day 90", "Day 180", "Day 365"];
+const FEES = ["$4,500", "$7,250", "$12,000", "$18,750", "$26,400", "$31,000"];
+
+/** Schedule A for a page: what's delivered, when and for what fee. Drawn from the page, not the seed. */
+function schedule(page: number): DocJSON {
+  const cell = (type: "tableHeader" | "tableCell", text: string): DocJSON => ({
+    type,
+    content: [para(text)],
+  });
+  const row = (type: "tableHeader" | "tableCell", texts: string[]): DocJSON => ({
+    type: "tableRow",
+    content: texts.map((text) => cell(type, text)),
+  });
+  return {
+    type: "table",
+    content: [
+      row("tableHeader", ["Deliverable", "Due", "Fee"]),
+      ...[0, 1, 2].map((i) =>
+        row("tableCell", [
+          DELIVERABLES[(page + i) % DELIVERABLES.length]!,
+          DUE[(page + i) % DUE.length]!,
+          FEES[(page * 3 + i) % FEES.length]!,
+        ]),
+      ),
+    ],
+  };
+}
+
 /** A seeded generator (mulberry32): the same seed always gives the same numbers. */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -155,7 +193,9 @@ export function longAgreement(pages: number, seed = 1): DocJSON {
         item(clause()),
       ],
     });
-    blocks.push(para(sentences(4)));
+    // The closing paragraph is drawn every page, so the text after a schedule is the same as without.
+    const closing = para(sentences(4));
+    blocks.push(page % 5 === 4 ? schedule(page) : closing);
     if (page % 5 === 2) blocks.push(bullets([clause(), clause()]));
   }
   return { type: "doc", attrs: { headingNumbering: "legal" }, content: blocks };
