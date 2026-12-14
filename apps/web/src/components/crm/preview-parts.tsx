@@ -49,7 +49,8 @@ export function PreviewLoad<T>({
     case "found":
       return children(current.summary);
     case "missing":
-      return <Notice>This record was removed, or you no longer have access to it.</Notice>;
+      // The same words for a deleted record, a walled one and one that never was, so none is confirmed.
+      return <Notice>This {what} was deleted or isn&apos;t available to you.</Notice>;
     case "signed-out":
       return (
         // Reloading the page takes the sign-in route, and brings you back here after.

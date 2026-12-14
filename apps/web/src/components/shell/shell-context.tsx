@@ -4,8 +4,8 @@ import { createContext, useContext } from "react";
 import type { NavFeatures } from "./nav";
 import type { Toast, Undo } from "./toasts";
 
-/** The kinds of record the shell's preview opens. */
-export type RefKind = "client" | "person" | "matter";
+/** The kinds of record the shell's preview opens: a document or a colleague (a firm member) from a Docs chip. */
+export type RefKind = "client" | "person" | "matter" | "document" | "member";
 
 /** A record named somewhere (a row, a chip, a record's quick action). */
 export interface ContextRef {
