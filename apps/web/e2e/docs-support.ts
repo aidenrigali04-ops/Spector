@@ -275,3 +275,12 @@ export const ageLease = (id: string, seconds: number) =>
 /** Who holds the document's lease (by name), and who asks to edit. */
 export const leaseOf = (id: string) =>
   ask<{ holder: string | null; asks: (string | null)[] }>({ op: "lease", id });
+
+/* ───────────────────────────── the firm's default styles ───────────────────────────── */
+
+/** The firm's default paragraph styles as stored, or null when it has none (new documents get Spector's). */
+export const firmStyleDefaults = () =>
+  ask<Record<string, Record<string, unknown>> | null>({ op: "styleDefaults" });
+
+/** Clears the firm's default paragraph styles: new documents get Spector's again. */
+export const clearFirmStyleDefaults = () => ask({ op: "clearStyleDefaults" }).then(() => undefined);

@@ -1,7 +1,7 @@
 "use client";
 
 import { clsx } from "clsx";
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Dialog } from "../ui";
 
 /*
@@ -9,7 +9,8 @@ import { Dialog } from "../ui";
  * four rows). Pointing at a square sizes the table and a click puts it in. By keyboard the grid is
  * one tab stop: the arrows grow or shrink it (Home and End to a row's first and last square, Page Up
  * and Page Down to the top and bottom), the size is said as it changes, and Enter or Space puts the
- * table in at the caret.
+ * table in at the caret. Only a pointer that moves sizes it: one resting where the picker opened
+ * (the browser says it entered the square under it) leaves the keyboard's size alone.
  */
 
 export const TABLE_PICKER_MAX = 20;
@@ -51,6 +52,15 @@ const clamp = (n: number) => Math.min(TABLE_PICKER_MAX, Math.max(1, n));
 function Grid({ onPick }: { onPick: (size: TableSize) => void }) {
   const [size, setSize] = useState<TableSize>({ cols: 1, rows: 1 });
   const grid = useRef<HTMLDivElement>(null);
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+
+  /** Sizes the table to the square the pointer moved onto; the first report only says where it is. */
+  const onPointerMove = (event: PointerEvent, to: TableSize) => {
+    const last = pointer.current;
+    pointer.current = { x: event.clientX, y: event.clientY };
+    if (!last || (last.x === event.clientX && last.y === event.clientY)) return;
+    if (to.cols !== size.cols || to.rows !== size.rows) setSize(to);
+  };
 
   const moveTo = (next: TableSize) => {
     const to = { cols: clamp(next.cols), rows: clamp(next.rows) };
@@ -109,7 +119,7 @@ function Grid({ onPick }: { onPick: (size: TableSize) => void }) {
                   tabIndex={current ? 0 : -1}
                   data-cols={cols}
                   data-rows={rows}
-                  onPointerEnter={() => setSize({ cols, rows })}
+                  onPointerMove={(event) => onPointerMove(event, { cols, rows })}
                   onClick={() => onPick({ cols, rows })}
                   className={clsx(
                     "size-5 shrink-0 cursor-pointer rounded-xs border outline-none",
