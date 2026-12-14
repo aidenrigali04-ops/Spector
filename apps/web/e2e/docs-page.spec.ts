@@ -8,6 +8,7 @@ import {
   documentContent,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   type TestDocContent,
 } from "./docs-support";
 
@@ -34,7 +35,7 @@ const body = (page: Page) => page.getByRole("textbox", { name: "Document text" }
 const status = (page: Page) => page.getByRole("status", { name: "Document status" });
 /** The page: the text's editor sits in it. */
 const sheet = (page: Page) => body(page).locator("xpath=../..");
-const breaks = (page: Page) => sheet(page).locator("[data-page-break]");
+const breaks = (page: Page) => sheet(page).locator("[data-page-end]");
 const dialog = (page: Page) => page.getByRole("dialog", { name: "Page setup" });
 const slider = (page: Page, name: string) => page.getByRole("slider", { name, exact: true });
 const block = (page: Page, text: string) => body(page).locator("p", { hasText: text }).first();
@@ -44,6 +45,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+  await expectLeaseSettled(page);
 }
 
 /** File > Page setup. The File menu arrives with the menus; until then the editor's own command opens it. */

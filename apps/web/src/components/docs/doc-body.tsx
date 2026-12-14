@@ -15,24 +15,27 @@ import { clsx } from "clsx";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ChipDatePicker } from "./chip-date";
 import { ChipMenu, ChipMenuStore } from "./chip-menu";
-import { runCommand, type DocUi } from "./commands";
+import { runFromKeys, type DocUi } from "./commands";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
+import { LastEscape } from "./extensions/last-escape";
 import { LineSpacingExtension } from "./extensions/line-spacing";
 import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
+import { PageBreak } from "./extensions/page-break";
 import { isPainting, PaintFormat } from "./extensions/paint-format";
+import { PastePlain } from "./extensions/paste-plain";
 import { DocShortcuts } from "./extensions/shortcuts";
 import { detectPlatform } from "./platform";
 
 /*
- * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline, links,
- * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
- * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
- * line spacing, Title and Subtitle), paint format, find's highlights and smart chips (@, with its
- * menu and a date chip's picker). Keys come from the one shortcut table. This is the only module
- * that makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no
- * other page carries Tiptap.
+ * The text of a document: Tiptap 3 with StarterKit (headings, lists, bold, italic, underline,
+ * links, undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font,
+ * size, color), highlight, alignment, checklists, superscript and subscript, plus three of our own
+ * (indent, line spacing, Title and Subtitle), paint format, find's highlights, smart chips (@, with
+ * its menu and a date chip's picker), page breaks and paste without formatting. Keys come from the
+ * one shortcut table. This is the only module that makes an editor, and the editor loads it on its
+ * route alone (see doc-editor.tsx), so no other page carries Tiptap.
  */
 
 const BLOCKS = ["paragraph", "heading"];
@@ -63,6 +66,7 @@ const EXTENSIONS = [
   NamedStyle,
   PaintFormat,
   FindHighlight,
+  PageBreak,
 ];
 
 /**
@@ -97,12 +101,21 @@ const TEXT = clsx(
   "[&_a]:text-cta-ink [&_a]:underline [&_hr]:my-6 [&_hr]:border-line-strong",
   // Find's matches, as Google Docs tints them: each one pale yellow, the current one amber.
   "[&_[data-find]]:rounded-[2px] [&_[data-find=match]]:bg-[#fcefb4] [&_[data-find=current]]:bg-[#f7c64a]",
+  // A page break: a dashed rule in Pageless (or a window too narrow for the whole page); on the
+  // paged view, the rest of its page (page-break-fill.ts), the next line at the top of the next
+  // page. Printed, the page breaks there.
+  "[&_[data-page-break]]:my-6 [&_[data-page-break]]:h-0 [&_[data-page-break]]:border-t [&_[data-page-break]]:border-dashed [&_[data-page-break]]:border-line-ink",
+  "[&_[data-page-break][data-fill]]:my-0 [&_[data-page-break][data-fill]]:border-0 [&_[data-page-break]+*]:mt-0",
+  "[&_[data-page-break].ProseMirror-selectednode]:outline-2 [&_[data-page-break].ProseMirror-selectednode]:outline-offset-2 [&_[data-page-break].ProseMirror-selectednode]:outline-cta",
+  "print:[&_[data-page-break]]:m-0! print:[&_[data-page-break]]:h-0! print:[&_[data-page-break]]:border-0 print:[&_[data-page-break]]:break-after-page",
 );
 
 export interface DocBodyProps {
   /** What the editor starts from. It's read each time the editor is made: again after the page was hidden for Back. */
   content: () => DocJSON;
   editable: boolean;
+  /** Waiting to hear who edits (the lease's first answer): the text reads meanwhile, said as aria-busy. */
+  busy?: boolean;
   /** The editor, once there is one (and null once it's gone), so the page can focus it or replace its text. */
   onReady: (editor: Editor | null) => void;
   /** The text changed: the document as it is now. */
@@ -116,8 +129,19 @@ export interface DocBodyProps {
   textWidth: number;
 }
 
-function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBodyProps) {
+function DocBody({
+  content,
+  editable,
+  busy = false,
+  onReady,
+  onChange,
+  ui,
+  textWidth,
+}: DocBodyProps) {
   const editableNow = useRef(editable);
+  const busyNow = useRef(busy);
+  // Made editable: the caret went to the start then (Tiptap's autofocus), or goes there the first time it can be.
+  const focusedOnce = useRef(editable);
   // The @ menu, and the date chip whose picker is open (a new picker each time one opens).
   const [chipMenu] = useState(() => new ChipMenuStore());
   const [datePicker, setDatePicker] = useState<{ pos: number; key: number } | null>(null);
@@ -127,7 +151,19 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
     Indent.configure({ types: BLOCKS }),
     DocShortcuts.configure({
       platform: detectPlatform(),
-      run: (id, editor) => runCommand(id, editor, ui),
+      run: (id, editor) => runFromKeys(id, editor, ui),
+    }),
+    PastePlain.configure({
+      platform: detectPlatform(),
+      refused: () => ui.clipboardRefused("paste_plain", "keys"),
+    }),
+    // Escape the editor had no use for leaves full screen.
+    LastEscape.configure({
+      run: () => {
+        if (!ui.isShown("fullScreen")) return false;
+        ui.show("fullScreen", false);
+        return true;
+      },
     }),
     DocChips({
       // A date chip changes its date where it is, in text that can be edited; the rest open in the
@@ -145,6 +181,7 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       "aria-label": "Document text",
       "aria-multiline": "true",
       "aria-readonly": String(!editableNow.current),
+      "aria-busy": String(busyNow.current),
       // Read-only text still takes the keyboard, to select and copy it and to scroll the page.
       tabindex: "0",
       class: TEXT,
@@ -180,9 +217,20 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
 
   useEffect(() => {
     editableNow.current = editable;
-    if (editor && !editor.isDestroyed && editor.isEditable !== editable)
-      editor.setEditable(editable, false);
-  }, [editor, editable]);
+    busyNow.current = busy;
+    if (!editor || editor.isDestroyed) return;
+    if (editor.isEditable !== editable) editor.setEditable(editable, false);
+    // Its attributes (aria-busy) follow on the next view update: one now.
+    else editor.view.updateState(editor.view.state);
+    // Editable for the first time (the lease's first answer came): the caret goes to the start, as it
+    // does on opening, unless the person is already somewhere else on the page.
+    if (editable && !focusedOnce.current) {
+      focusedOnce.current = true;
+      const active = document.activeElement;
+      if (!active || active === document.body)
+        editor.commands.focus("start", { scrollIntoView: false });
+    }
+  }, [editor, editable, busy]);
 
   return (
     <>

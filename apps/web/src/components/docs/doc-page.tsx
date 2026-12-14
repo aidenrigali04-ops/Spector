@@ -1,5 +1,6 @@
 import {
   DEFAULT_PAGE_SETUP,
+  MENUS,
   PAGELESS_TEXT_WIDTH_PX,
   pageBox,
   type PageBox,
@@ -135,7 +136,7 @@ function PageBreaks({ box, pages }: { box: PageBox; pages: number }) {
     <div
       key={i}
       aria-hidden
-      data-page-break=""
+      data-page-end=""
       className="pointer-events-none absolute inset-x-0 hidden border-t border-dashed border-line-ink @min-[880px]/doc:block"
       style={{ top: box.margins.top + (i + 1) * box.textHeightPx }}
     />
@@ -166,6 +167,24 @@ export function DocBodySkeleton() {
 /** The title bar's height and place, shared with the real one so nothing moves when it loads. */
 export const TITLE_BAR = "flex h-14 shrink-0 items-center gap-2 bg-paper pr-3 pl-2 md:pr-4";
 
+/** The menus' band under the title bar, the menus lined up with the title, as in Google Docs. */
+export const MENUBAR = "-mt-2.5 flex h-8 shrink-0 items-center bg-paper pr-3 pl-[54px] md:pr-4";
+
+/** The menus' place while the page loads: their names, not working yet. */
+export function MenubarSkeleton() {
+  return (
+    <div aria-hidden className={MENUBAR}>
+      <div className="flex items-center gap-0.5">
+        {MENUS.map((menu) => (
+          <span key={menu.id} className="px-2 text-sm text-faint">
+            {menu.label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** The toolbar's band under the title bar, and the rounded bar in it, as in Google Docs. */
 export const TOOLBAR_STRIP = "shrink-0 border-b border-line bg-paper px-2 pb-2 md:px-3";
 export const TOOLBAR_PILL = "flex h-10 min-w-0 items-center rounded-lg bg-surface px-1.5";
@@ -179,7 +198,7 @@ export function DocToolbarSkeleton() {
   );
 }
 
-/** A document's shape while it loads: the title bar and toolbar, then the page with lines of text on it. */
+/** A document's shape while it loads: the title bar, menus and toolbar, then the page with lines of text on it. */
 export function DocSkeleton() {
   return (
     <div aria-busy="true" className="flex min-h-0 flex-1 flex-col">
@@ -194,6 +213,7 @@ export function DocSkeleton() {
         <Skeleton className="ml-1 size-5" />
         <Skeleton className="ml-2 h-6 w-40 rounded-sm" />
       </div>
+      <MenubarSkeleton />
       <DocToolbarSkeleton />
       <DocCanvas>
         <DocColumn>
