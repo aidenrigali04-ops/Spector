@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { AUDITOR_ENV_KEYS } from "@spector/brain";
-import { hostedDatabaseUrl, hostedDbConfigured, missingProductionEnv, readServerEnv, siteUrl } from "./env";
+import { hostedDatabaseUrl, hostedDbConfigured, missingProductionEnv, portalDomain, readServerEnv, siteUrl } from "./env";
 
 const PRODUCTION = {
   SPECTOR_ENV: "production",
@@ -55,6 +55,18 @@ describe("the hosted database's URL", () => {
     for (const ok of [`${base}?sslmode=`, `${base}?sslmode=verify-full&sslrootcert=system`]) {
       expect(hostedDbConfigured({ SPECTOR_DATABASE_URL: ok }), ok).toBe(true);
     }
+  });
+});
+
+describe("portalDomain", () => {
+  it("is the site's own host, so a firm's portal is an address under it", () => {
+    expect(portalDomain({ SPECTOR_SITE_URL: "https://spector.example" })).toBe("spector.example");
+    expect(portalDomain({ SPECTOR_SITE_URL: "http://localhost:3400" })).toBe("localhost:3400");
+  });
+
+  it("is this computer's development address when the site has none", () => {
+    expect(portalDomain({})).toBe("localhost:3000");
+    expect(portalDomain({ SPECTOR_SITE_URL: "not a url" })).toBe("localhost:3000");
   });
 });
 
