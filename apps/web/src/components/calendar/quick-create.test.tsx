@@ -197,6 +197,24 @@ describe("quick create", () => {
     expect(document.querySelector("[data-side]")?.getAttribute("data-side")).toBe("bottom");
   });
 
+  it("closes the matter search's list on Esc, and stays open itself", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ matters: [{ id: "9a3f1c2e-4b5d-4e6f-8a7b-1c2d3e4f5a6b", name: "Harbor Lane lease", clientName: "Harbor Lane LLC" }] }), { status: 200 })),
+    );
+    const props = quick();
+    const box = document.querySelector<HTMLInputElement>("[role='combobox']")!;
+    type(box, "har");
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(document.querySelector("[role='listbox']")).not.toBeNull();
+    act(() => {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(document.querySelector("[role='listbox']")).toBeNull();
+    expect(props.onClose).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
   it("hands what was typed to the full editor", () => {
     const props = quick();
     type(title(), "Board prep");

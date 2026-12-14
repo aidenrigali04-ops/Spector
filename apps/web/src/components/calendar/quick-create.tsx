@@ -103,6 +103,10 @@ export function QuickCreate({
           collisionPadding={8}
           aria-labelledby={titleId}
           className={cn(floating, "w-[min(24rem,calc(100vw-1rem))] p-0")}
+          onEscapeKeyDown={(e) => {
+            // Esc in the matter search closes its list first; the popover waits for the next one.
+            if ((e.target as Element | null)?.closest?.("[data-list-open]")) e.preventDefault();
+          }}
           onInteractOutside={(e) => {
             // A click on the grid makes the next draft; the grid answers it.
             if ((e.target as Element | null)?.closest?.("[data-week-grid]")) e.preventDefault();

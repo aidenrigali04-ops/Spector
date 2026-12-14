@@ -410,10 +410,12 @@ Found in the demo and fixed, each with a test that failed first:
 - on a phone, quick create ran off the left edge (it now opens above or below the draft);
 - the editor's dates and times stacked full width instead of sitting on one line.
 
+Fixed in a follow-up (2026-12-14), each with a test that failed first:
+- the matter search is a full combobox: the arrow keys move, Enter picks without sending the form, Esc closes only its list, and options are the choices themselves;
+- a 23503 refusal names its field, so "That matter can't be found." shows on the Matter field;
+- clearing the start before retyping it keeps the event's length.
+
 Deferred minors (Slice 6, keyboard and accessibility, unless noted):
-- The matter search has no arrow keys. Enter in it submits the form, and Esc doesn't close its list. Its options hold buttons (axe: nested-interactive).
-- A server refusal (23503, matter not found) shows at the top of the form, not on the Matter field.
-- Clearing the start time or date before retyping it loses the event's length (`withStart` sees a blank).
 - On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
 - The unsaved-changes check misses a new event from More options, and Back or reload (no `beforeunload`).
 - Focus falls to the page after a delete from the card, and after quick create closes.

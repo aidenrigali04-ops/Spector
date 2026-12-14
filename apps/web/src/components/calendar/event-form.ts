@@ -34,6 +34,8 @@ export interface EventForm {
   matter: { id: string; name: string; clientName: string } | null;
   /** A client the event is for when it has no matter. */
   client: Named | null;
+  /** The start as it last was whole, while the start field is blank on its way to a new value. */
+  lastStart?: { day: string; time: string };
 }
 
 /** The raw input the actions parse (`parseEventInput`). */
@@ -107,21 +109,27 @@ export function inputOf(f: EventForm): RawEventInput {
   };
 }
 
-/** The form with a new start, the end moved with it so the event keeps its length. */
+/**
+ * The form with a new start, the end moved with it so the event keeps its length. A start cleared on its way to a new
+ * value (the hour backspaced, then retyped) measures the length from the start it last had.
+ */
 export function withStart(f: EventForm, day: string, time: string): EventForm {
-  if (!isCalendarDate(day)) return { ...f, startDay: day, ...(f.allDay ? {} : { startTime: time }) };
+  const whole = (d: string, t: string) => isCalendarDate(d) && (f.allDay || CLOCK.test(t));
+  const from = whole(f.startDay, f.startTime) ? { day: f.startDay, time: f.startTime } : f.lastStart;
+  if (!whole(day, time)) return { ...f, startDay: day, ...(f.allDay ? {} : { startTime: time }), lastStart: from };
+  const rest: EventForm = { ...f };
+  delete rest.lastStart;
   if (f.allDay) {
-    const days = isCalendarDate(f.startDay) && isCalendarDate(f.endDay) ? Math.max(daysBetween(f.startDay, f.endDay), 0) : 0;
-    return { ...f, startDay: day, endDay: addDays(day, days) };
+    const days = from && isCalendarDate(f.endDay) ? Math.max(daysBetween(from.day, f.endDay), 0) : 0;
+    return { ...rest, startDay: day, endDay: addDays(day, days) };
   }
-  if (!CLOCK.test(time)) return { ...f, startDay: day, startTime: time };
   const was =
-    isCalendarDate(f.startDay) && isCalendarDate(f.endDay) && CLOCK.test(f.startTime) && CLOCK.test(f.endTime)
-      ? daysBetween(f.startDay, f.endDay) * DAY_MINUTES + minutesOf(f.endTime) - minutesOf(f.startTime)
+    from && isCalendarDate(f.endDay) && CLOCK.test(from.time) && CLOCK.test(f.endTime)
+      ? daysBetween(from.day, f.endDay) * DAY_MINUTES + minutesOf(f.endTime) - minutesOf(from.time)
       : 0;
   const length = was > 0 ? was : 60;
   const end = minutesOf(time) + length;
-  return { ...f, startDay: day, startTime: time, endDay: addDays(day, Math.floor(end / DAY_MINUTES)), endTime: clockOf(end % DAY_MINUTES) };
+  return { ...rest, startDay: day, startTime: time, endDay: addDays(day, Math.floor(end / DAY_MINUTES)), endTime: clockOf(end % DAY_MINUTES) };
 }
 
 /** The week to go back to: the event's first day on the firm's clocks. */

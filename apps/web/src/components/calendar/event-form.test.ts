@@ -91,6 +91,19 @@ describe("withStart", () => {
     const f = withStart(formOf(allDay), "2026-12-20", "");
     expect([f.startDay, f.endDay]).toEqual(["2026-12-20", "2026-12-22"]);
   });
+
+  it("keeps the length through a blank start, as when the hour is cleared and retyped", () => {
+    const cleared = withStart(formOf(timed), formOf(timed).startDay, "");
+    expect(cleared.startTime).toBe("");
+    const f = withStart(cleared, cleared.startDay, "16:00");
+    expect([f.startTime, f.endTime]).toEqual(["16:00", "17:30"]);
+  });
+
+  it("keeps an all-day event's days through a blank first day", () => {
+    const cleared = withStart(formOf(allDay), "", "");
+    const f = withStart(cleared, "2026-12-20", "");
+    expect([f.startDay, f.endDay]).toEqual(["2026-12-20", "2026-12-22"]);
+  });
 });
 
 describe("newEvent", () => {
