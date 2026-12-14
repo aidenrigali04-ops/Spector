@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { ROLE_KEY } from "./body";
 import { FIELD_KINDS } from "./fields";
+import { DEFAULT_EXPIRES_IN_DAYS, DEFAULT_REMIND_EVERY_DAYS } from "./send";
 import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
 
@@ -123,12 +124,53 @@ export const AGREEMENT_ACTIONS = {
       after: z.string().trim().min(1).max(200).optional(),
     }),
   },
+  set_agreement_signing_order: {
+    title: "Signing order",
+    description:
+      "Turn a draft's signing order on (recipients sign one after another, each link opening when the one before signs) or off (everyone signs at once).",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, on: z.boolean() }),
+  },
+  move_agreement_recipient: {
+    title: "Reorder recipients",
+    description: "Move a draft's recipient to a place in the signing order (1 is first).",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, recipient_id: id, position: z.number().int().min(1).max(50) }),
+  },
   remove_agreement_recipient: {
     title: "Remove a recipient",
     description: "Remove a recipient from a draft.",
     effect: "write",
     approval: "none",
     input: z.object({ agreement_id: id, recipient_id: id }),
+  },
+  send_agreement: {
+    title: "Send for signature",
+    description:
+      "Send a ready draft for signature: its text and values are frozen, each signer gets a signing link (one at a time, in order, when signing order is on), and the messages wait in the outbox for the firm to pass on (copy the link or open it in their mail app: there is no email service). Ready means: someone signs, every party with fields has a signer, every signer has a field, and no variable is empty.",
+    effect: "send",
+    approval: "lawyer",
+    input: z.object({
+      agreement_id: id,
+      subject: z.string().trim().max(300).optional(),
+      message: z.string().trim().max(5000).optional(),
+      expires_in_days: z.number().int().min(1).max(365).default(DEFAULT_EXPIRES_IN_DAYS),
+      remind_every_days: z.number().int().min(1).max(30).nullable().default(DEFAULT_REMIND_EVERY_DAYS),
+    }),
+  },
+  list_agreement_outbox: {
+    title: "Messages to pass on",
+    description:
+      "The signing requests, reminders and notices the firm still has to pass on (or all of them), newest first, each with who it's for and its signing link.",
+    effect: "read",
+    approval: "none",
+    input: z.object({
+      agreement_id: id.optional(),
+      waiting_only: z.boolean().default(true),
+      limit: z.number().int().min(1).max(100).default(50),
+    }),
   },
   delete_agreement: {
     title: "Delete",

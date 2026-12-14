@@ -22,7 +22,7 @@ import {
   type VariableValues,
 } from "@spector/core/agreements";
 import type { Queryable } from "@spector/db";
-import { row, rows } from "../sql";
+import { call, row, rows } from "../sql";
 import type { FirmRole } from "../viewer";
 
 /*
@@ -230,7 +230,19 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
   updated_at: string;
   deleted_at: string | null;
   events: AgreementEvent[];
-  recipients: (IndexRecipient & { role_key: string | null; person_id: string | null; viewed_at: string | null; completed_at: string | null })[];
+  recipients: (IndexRecipient & {
+    role_key: string | null;
+    person_id: string | null;
+    viewed_at: string | null;
+    completed_at: string | null;
+    decline_reason: string | null;
+  })[];
+  /** The text's fingerprint: the sent text's once it's out, the signed copy's once complete. */
+  content_hash: string | null;
+  /** What signers filled in, by field. */
+  values: FieldValue[];
+  /** The messages sent for it, newest first: the signing links to pass on. */
+  outbox: OutboxMessage[];
   /** Worked out from the body: what's still empty, the fields and who fills them, and what looks excluded. */
   missing: string[];
   usedVariables: string[];
@@ -242,12 +254,14 @@ export interface AgreementDetail extends Omit<AgreementRow, "last_event_kind" | 
 /** One agreement with everything its page and the chat need, or null when the reader can't see it. */
 export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: string): Promise<AgreementDetail | null> {
   if (!UUID.test(id)) return null;
-  const a = await row<Omit<AgreementDetail, "events" | "recipients" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend">>(
+  const a = await row<
+    Omit<AgreementDetail, "events" | "recipients" | "values" | "outbox" | "missing" | "usedVariables" | "fields" | "exclusions" | "canSend">
+  >(
     q,
     `select i.id, i.title, i.status, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title,
        i.owner_id, i.owner_name, i.value_cents, i.currency, i.expires_at, i.sent_at, i.completed_at, i.created_at,
        i.last_activity_at, a.content, a.variables, a.body_text, a.revision, md5(a.content::text) as body_version, a.signing_order, a.remind_every_days,
-       a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at
+       a.email_subject, a.email_message, a.template_id, t.name as template_name, a.updated_at, a.deleted_at, a.content_hash
      from public.agreement_index i
      join public.agreements a on a.id = i.id
      left join public.agreement_templates t on t.id = a.template_id
@@ -255,10 +269,11 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
     [reader.firm.id, id],
   );
   if (!a) return null;
-  const [recipients, events] = await Promise.all([
+  const sent = a.status !== "draft";
+  const [recipients, events, values, outbox] = await Promise.all([
     rows<AgreementDetail["recipients"][number]>(
       q,
-      `select id, name, email, role, status, signing_order, color, role_key, person_id, viewed_at, completed_at
+      `select id, name, email, role, status, signing_order, color, role_key, person_id, viewed_at, completed_at, decline_reason
        from public.agreement_recipients where agreement_id = $1 order by signing_order, created_at, id`,
       [id],
     ),
@@ -268,11 +283,15 @@ export async function getAgreementOn(q: Queryable, reader: AgreementReader, id: 
        where agreement_id = $1 order by at, id`,
       [id],
     ),
+    sent ? fieldValuesOn(q, id) : Promise.resolve([]),
+    sent ? listOutboxOn(q, reader, { agreement_id: id, waiting_only: false, limit: 100 }) : Promise.resolve([]),
   ]);
   return {
     ...a,
     recipients,
     events,
+    values,
+    outbox,
     missing: missingVariables(a.content, a.variables),
     usedVariables: variablesIn(a.content),
     fields: fieldsIn(a.content),
@@ -440,6 +459,33 @@ export async function addRecipientOn(q: Queryable, reader: AgreementReader, agre
   return created!.id;
 }
 
+/** Signing order on (one after another) or off (all at once), for a draft. */
+export async function setSigningOrderOn(q: Queryable, reader: AgreementReader, agreementId: string, on: boolean): Promise<void> {
+  await draftBodyFor(q, reader, agreementId);
+  await q.query("update public.agreements set signing_order = $3 where workspace_id = $1 and id = $2", [reader.firm.id, agreementId, on]);
+}
+
+/** Moves a draft's recipient to a place in the order (1 is first); the others close up around it. */
+export async function moveRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, recipientId: string, position: number): Promise<void> {
+  await draftBodyFor(q, reader, agreementId);
+  const all = await rows<{ id: string }>(
+    q,
+    "select id from public.agreement_recipients where workspace_id = $1 and agreement_id = $2 order by signing_order, created_at, id",
+    [reader.firm.id, agreementId],
+  );
+  const from = all.findIndex((r) => r.id === recipientId);
+  if (from < 0) throw new AgreementNotFound("recipient");
+  const order = all.map((r) => r.id);
+  order.splice(from, 1);
+  order.splice(Math.min(position, order.length + 1) - 1, 0, recipientId);
+  await q.query(
+    `update public.agreement_recipients r set signing_order = o.n
+       from unnest($3::uuid[]) with ordinality as o(id, n)
+      where r.workspace_id = $1 and r.agreement_id = $2 and r.id = o.id and r.signing_order <> o.n`,
+    [reader.firm.id, agreementId, order],
+  );
+}
+
 export async function removeRecipientOn(q: Queryable, reader: AgreementReader, agreementId: string, recipientId: string): Promise<void> {
   const r = await q.query("delete from public.agreement_recipients where workspace_id = $1 and agreement_id = $2 and id = $3", [
     reader.firm.id,
@@ -537,4 +583,114 @@ export async function addAgreementFieldOn(
   const next = insertField(a.content, { kind: field.kind, role: field.party, label: field.label ?? null, required: field.required }, field.after);
   if (!next.found) throw new AgreementInvalid(`No paragraph or heading says “${field.after}”.`);
   return writeBody(q, reader, agreementId, next.doc, a.variables);
+}
+
+export interface FieldValue {
+  field_id: string;
+  recipient_id: string;
+  kind: FieldKind;
+  value: string | null;
+  method: "typed" | "drawn" | null;
+  image: string | null;
+  at: string;
+}
+
+async function fieldValuesOn(q: Queryable, agreementId: string): Promise<FieldValue[]> {
+  return rows<FieldValue>(
+    q,
+    "select field_id, recipient_id, kind, value, method, image, at from public.agreement_field_values where agreement_id = $1",
+    [agreementId],
+  );
+}
+
+export interface SendInput {
+  agreement_id: string;
+  subject?: string;
+  message?: string;
+  expires_in_days: number;
+  remind_every_days: number | null;
+}
+
+export interface SendResult {
+  status: AgreementStatus;
+  /** How many signing links opened: everyone's, or the first in order's. */
+  opened: number;
+  hash: string;
+  expires_at: string;
+}
+
+/**
+ * Sends a ready draft for signature. The database freezes the text, opens the signing links and fills the outbox;
+ * it refuses a non-lawyer, a sent agreement, and a draft that isn't ready (saying what isn't).
+ */
+export async function sendAgreementOn(q: Queryable, _reader: AgreementReader, input: SendInput): Promise<SendResult> {
+  if (!UUID.test(input.agreement_id)) throw new AgreementNotFound();
+  return call<SendResult>(q, "public.send_agreement($1, $2, $3, $4, $5)", [
+    input.agreement_id,
+    input.subject ?? null,
+    input.message ?? null,
+    input.expires_in_days,
+    input.remind_every_days,
+  ]);
+}
+
+export type OutboxKind = "request" | "reminder" | "completed" | "declined" | "voided";
+
+export interface OutboxMessage {
+  id: string;
+  agreement_id: string;
+  agreement_title: string;
+  client_name: string;
+  recipient_id: string | null;
+  kind: OutboxKind;
+  to_name: string;
+  to_email: string;
+  subject: string;
+  body: string;
+  /** '/sign/<token>': the app's address goes in front. Only for a message with a link. */
+  link_path: string | null;
+  created_at: string;
+  handled_at: string | null;
+  handled_how: "copied" | "mailed" | "marked" | null;
+  handled_by_name: string | null;
+}
+
+/** The messages the firm passes on (there's no email service): waiting ones, or all, newest first. */
+export async function listOutboxOn(
+  q: Queryable,
+  reader: AgreementReader,
+  query: { agreement_id?: string; waiting_only: boolean; limit: number },
+): Promise<OutboxMessage[]> {
+  if (query.agreement_id && !UUID.test(query.agreement_id)) return [];
+  return rows<OutboxMessage>(
+    q,
+    `select o.id, o.agreement_id, a.title as agreement_title, c.name as client_name, o.recipient_id, o.kind,
+       o.to_name, o.to_email, o.subject, o.body, o.link_path, o.created_at, o.handled_at, o.handled_how,
+       coalesce(nullif(p.display_name, ''), p.email) as handled_by_name
+     from public.agreement_outbox o
+     join public.agreements a on a.id = o.agreement_id and a.workspace_id = o.workspace_id and a.deleted_at is null
+     join public.clients c on c.id = a.client_id
+     left join public.profiles p on p.id = o.handled_by
+     where o.workspace_id = $1 and ($2::uuid is null or o.agreement_id = $2) and (not $3 or o.handled_at is null)
+     order by o.created_at desc, o.id limit $4`,
+    [reader.firm.id, query.agreement_id ?? null, query.waiting_only, query.limit],
+  );
+}
+
+/** How many messages the reader can see are still to be sent on: the outbox's count on the home. */
+export async function waitingInOutboxOn(q: Queryable, reader: AgreementReader): Promise<number> {
+  const r = await row<{ n: number }>(
+    q,
+    `select count(*)::int as n from public.agreement_outbox o
+     join public.agreements a on a.id = o.agreement_id and a.workspace_id = o.workspace_id and a.deleted_at is null
+     where o.workspace_id = $1 and o.handled_at is null`,
+    [reader.firm.id],
+  );
+  return r?.n ?? 0;
+}
+
+/** Says how a message went on: its link copied, opened in a mail app, or marked sent by hand. */
+export async function markOutboxHandledOn(q: Queryable, _reader: AgreementReader, messageId: string, how: "copied" | "mailed" | "marked") {
+  if (!UUID.test(messageId)) throw new AgreementNotFound("message");
+  await q.query("select public.agreement_outbox_handled($1, $2)", [messageId, how]);
 }

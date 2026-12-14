@@ -1,0 +1,227 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fieldsIn, fieldsToFill, type SigningValues } from "@spector/core/agreements";
+import { memberOf, openLocalDb, SEED, SEED_AGREEMENTS, seedLocalFirm, type LocalDb, type MemberRow } from "@spector/db";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+/**
+ * Sending for signature and signing, as the app does them: a lawyer sends (the chat may only propose it), the links
+ * wait in the outbox to be passed on, and each signer signs through their own link, in order, until it completes.
+ * Against a local Postgres with the real migrations and the seeded firm.
+ */
+
+let db: LocalDb;
+let member: MemberRow | null = null;
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/lib/member", async (importActual) => {
+  const actual = await importActual<typeof import("@/lib/member")>();
+  return {
+    ...actual,
+    currentMember: async () => member,
+    requireMember: async () => {
+      if (!member) throw new Error("redirect:/sign-in");
+      return member;
+    },
+  };
+});
+vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.5, 10.0.0.1", "user-agent": "Vitest browser" }),
+}));
+
+const { runAgreementAction } = await import("./run");
+const { agreementAction, markOutboxHandled } = await import("@/app/(paper)/(app)/agreements/actions");
+const { declineSigning, finishSigning, signingPageOpened } = await import("@/app/(paper)/(sign)/sign/[token]/actions");
+const { signingView } = await import("./signing");
+
+const ENGAGEMENT = "a9ee0000-0000-4000-8000-000000000001";
+const { dana, sam, priya } = SEED.people;
+let dir: string;
+let people: Record<"dana" | "sam" | "priya", MemberRow>;
+const as = (who: keyof typeof people) => {
+  member = people[who];
+};
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-signing-"));
+  db = await openLocalDb(join(dir, "db"), resolve(process.cwd(), "..", "..", "supabase", "migrations"));
+  await seedLocalFirm(db);
+  people = {
+    dana: (await memberOf(db, dana, SEED.firmId))!,
+    sam: (await memberOf(db, sam, SEED.firmId))!,
+    priya: (await memberOf(db, priya, SEED.firmId))!,
+  };
+}, 180_000);
+
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+afterEach(() => {
+  member = null;
+});
+
+type Detail = {
+  status: string;
+  content_hash: string | null;
+  missing: string[];
+  recipients: { id: string; name: string; status: string; decline_reason: string | null }[];
+  outbox: { id: string; kind: string; to_name: string; link_path: string | null; handled_how: string | null }[];
+  values: { field_id: string; kind: string; value: string | null; method: string | null }[];
+  events: { kind: string; ip: string | null; actor_label: string | null }[];
+};
+
+const detail = async (id: string) => ((await runAgreementAction("get_agreement", { agreement_id: id })) as { data: Detail }).data;
+const tokenOf = (path: string | null | undefined) => path!.replace("/sign/", "");
+
+/** A draft of the engagement letter for Bellhaven, every value filled: in order, Marcus signs first, then Sam. */
+async function readyDraft({ ordered = true } = {}): Promise<string> {
+  as("sam");
+  const made = await agreementAction("create_agreement", { template_id: ENGAGEMENT, client_id: SEED.clients.bellhaven, matter_id: SEED.matters.contractDispute });
+  const id = (made as { data: { agreement_id: string } }).data.agreement_id;
+  const a = await detail(id);
+  await agreementAction("set_agreement_variables", {
+    agreement_id: id,
+    values: Object.fromEntries(a.missing.map((k) => [k, k === "Fee.Retainer" ? "$5,000" : `Value for ${k}`])),
+  });
+  if (ordered) await agreementAction("set_agreement_signing_order", { agreement_id: id, on: true });
+  return id;
+}
+
+/** What a signer fills: a typed signature, a line of text, a ticked box. */
+function fill(content: Parameters<typeof fieldsIn>[0], roleKey: string): SigningValues {
+  const out: SigningValues = {};
+  for (const f of fieldsToFill(fieldsIn(content), roleKey)) {
+    out[f.id] = f.kind === "signature" || f.kind === "initials" ? { method: "typed", text: "Marcus Hale" } : f.kind === "checkbox" ? "true" : "Answer";
+  }
+  return out;
+}
+
+describe("sending", () => {
+  it("is a lawyer's: the chat proposes it, a paralegal can't, and a draft that isn't ready says why", async () => {
+    as("sam");
+    const made = await agreementAction("create_agreement", { template_id: ENGAGEMENT, client_id: SEED.clients.bellhaven, matter_id: SEED.matters.contractDispute });
+    const id = (made as { data: { agreement_id: string } }).data.agreement_id;
+
+    expect(await runAgreementAction("send_agreement", { agreement_id: id }, "chat")).toMatchObject({ ok: false, error: "approval_required" });
+    const early = await agreementAction("send_agreement", { agreement_id: id });
+    expect(early).toMatchObject({ ok: false, error: "not_ready" });
+    expect((early as { message: string }).message).toMatch(/ is empty\.$/);
+
+    as("priya");
+    expect(await agreementAction("send_agreement", { agreement_id: id })).toMatchObject({
+      ok: false,
+      error: "forbidden",
+      message: "Only a lawyer sends agreements.",
+    });
+    expect(await agreementAction("send_agreement", { agreement_id: SEED_AGREEMENTS.ndaWalledDraft })).toMatchObject({ ok: false, error: "not_found" });
+  });
+
+  it("freezes the text, opens the first signer's link and leaves it in the outbox to pass on", async () => {
+    const id = await readyDraft();
+    const sent = await agreementAction("send_agreement", { agreement_id: id, message: "Please sign by Friday.", expires_in_days: 14 });
+    expect(sent).toMatchObject({ ok: true, data: { status: "sent", opened: 1 } });
+
+    const a = await detail(id);
+    expect(a.status).toBe("sent");
+    expect(a.content_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(a.outbox).toHaveLength(1);
+    expect(a.outbox[0]).toMatchObject({ kind: "request", to_name: "Marcus Hale", handled_how: null });
+    expect(a.outbox[0]!.link_path).toMatch(/^\/sign\/[0-9a-f]{64}$/);
+    expect(await agreementAction("send_agreement", { agreement_id: id })).toMatchObject({ ok: false, error: "not_draft" });
+
+    // The chat reads what's waiting; copying the link is on the trail and takes it off the list.
+    const waiting = (await runAgreementAction("list_agreement_outbox", { agreement_id: id }, "chat")) as { data: { id: string }[] };
+    expect(waiting.data.map((m) => m.id)).toEqual([a.outbox[0]!.id]);
+    expect(await markOutboxHandled(a.outbox[0]!.id, "copied")).toEqual({ ok: true, data: null });
+    const after = (await runAgreementAction("list_agreement_outbox", { agreement_id: id })) as { data: unknown[] };
+    expect(after.data).toEqual([]);
+    expect((await detail(id)).events.map((e) => e.kind)).toContain("link_copied");
+  });
+});
+
+describe("the order they sign in", () => {
+  it("opens everyone's link at once with no order, and the first one's alone with one", async () => {
+    const free = await readyDraft({ ordered: false });
+    expect(await agreementAction("send_agreement", { agreement_id: free })).toMatchObject({ ok: true, data: { opened: 2 } });
+    expect(await agreementAction("set_agreement_signing_order", { agreement_id: free, on: true })).toMatchObject({ ok: false, error: "not_draft" });
+
+    // Sam moved first: his link opens, Marcus's waits.
+    const ordered = await readyDraft();
+    const before = await detail(ordered);
+    const samId = before.recipients.find((r) => r.name === "Sam Reyes")!.id;
+    expect(await agreementAction("move_agreement_recipient", { agreement_id: ordered, recipient_id: samId, position: 1 })).toMatchObject({ ok: true });
+    expect((await detail(ordered)).recipients.map((r) => r.name)).toEqual(["Sam Reyes", "Marcus Hale"]);
+    expect(await agreementAction("send_agreement", { agreement_id: ordered })).toMatchObject({ ok: true, data: { opened: 1 } });
+    expect((await detail(ordered)).outbox.map((m) => m.to_name)).toEqual(["Sam Reyes"]);
+  });
+});
+
+describe("signing", () => {
+  it("takes each signer through their own link, in order, to a completed agreement", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id });
+    const marcus = tokenOf((await detail(id)).outbox[0]!.link_path);
+
+    const view = await signingView(marcus);
+    expect(view).toMatchObject({ me: { name: "Marcus Hale", role_key: "client", turn: true }, firm: { name: "Marrow & Lisle LLP" } });
+    expect(view!.agreement.content.type).toBe("doc");
+    expect(view!.agreement.variables["Fee.Retainer"]).toBe("$5,000");
+
+    await signingPageOpened(marcus);
+    const viewed = await detail(id);
+    expect(viewed.status).toBe("viewed");
+    expect(viewed.events.at(-1)).toMatchObject({ kind: "viewed", ip: "203.0.113.5", actor_label: "Marcus Hale (marcus.hale@example.com)" });
+
+    expect(await finishSigning(marcus, {}, true)).toMatchObject({ ok: false, error: "incomplete" });
+    expect(await finishSigning(marcus, fill(view!.agreement.content, "client"), false)).toMatchObject({ ok: false, error: "consent" });
+    expect(await finishSigning(marcus, { "Not an id": "x" }, true)).toMatchObject({ ok: false, error: "invalid" });
+    expect(await finishSigning(marcus, fill(view!.agreement.content, "client"), true)).toMatchObject({ ok: true, data: { status: "viewed", opened: 1 } });
+    expect(await finishSigning(marcus, fill(view!.agreement.content, "client"), true)).toMatchObject({ ok: false, error: "done" });
+
+    // Sam's turn came: his link is in the outbox now.
+    as("sam");
+    const middle = await detail(id);
+    const samLink = middle.outbox.find((m) => m.to_name === "Sam Reyes" && m.kind === "request");
+    expect(samLink).toBeDefined();
+    const samToken = tokenOf(samLink!.link_path);
+    expect((await signingView(samToken))!.me.turn).toBe(true);
+    expect(await finishSigning(samToken, fill(view!.agreement.content, "firm"), true)).toMatchObject({ ok: true, data: { status: "completed" } });
+
+    as("sam");
+    const done = await detail(id);
+    expect(done.status).toBe("completed");
+    expect(done.values.some((v) => v.kind === "signature" && v.method === "typed")).toBe(true);
+    expect(done.values.find((v) => v.kind === "date")?.value).toMatch(/^[A-Z][a-z]+ \d{1,2}, \d{4}$/);
+    expect(done.outbox.filter((m) => m.kind === "completed").map((m) => m.to_name).sort()).toEqual(["Marcus Hale", "Sam Reyes"]);
+    // Marcus's link now opens the signed copy.
+    expect((await signingView(marcus))!.agreement.status).toBe("completed");
+  });
+
+  it("lets a signer decline with a reason, which ends it for everyone", async () => {
+    const id = await readyDraft();
+    await agreementAction("send_agreement", { agreement_id: id });
+    const marcus = tokenOf((await detail(id)).outbox[0]!.link_path);
+    expect(await declineSigning(marcus, "   ")).toMatchObject({ ok: false, error: "reason" });
+    expect(await declineSigning(marcus, "The retainer is too high.")).toEqual({ ok: true, data: null });
+
+    as("sam");
+    const a = await detail(id);
+    expect(a.status).toBe("declined");
+    expect(a.recipients.find((r) => r.name === "Marcus Hale")).toMatchObject({ status: "declined", decline_reason: "The retainer is too high." });
+    expect(await finishSigning(marcus, {}, true)).toMatchObject({ ok: false, error: "closed" });
+  });
+
+  it("opens nothing for a link that isn't one, and opens a seeded open agreement's", async () => {
+    expect(await signingView("0".repeat(64))).toBeNull();
+    expect(await signingView("not-a-token")).toBeNull();
+    as("dana");
+    const viewed = await detail(SEED_AGREEMENTS.hourlyViewed);
+    const link = viewed.outbox.find((m) => m.kind === "request" && m.link_path);
+    expect(link?.handled_how).toBe("mailed");
+    const seeded = await signingView(tokenOf(link!.link_path));
+    expect(seeded!.agreement.content.type).toBe("doc");
+  });
+});

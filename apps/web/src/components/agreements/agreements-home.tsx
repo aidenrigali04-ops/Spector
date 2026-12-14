@@ -11,7 +11,7 @@ import {
   type AgreementsQuery,
 } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { ArrowDownUp, FileSignature, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
+import { ArrowDownUp, FileSignature, Inbox, MoreHorizontal, Plus, Search, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -20,6 +20,7 @@ import type { AgreementRow, AgreementTemplate, StatusCounts } from "@/server/agr
 import { useShell } from "../shell/shell-context";
 import {
   Button,
+  buttonClass,
   Callout,
   EmptyState,
   Input,
@@ -60,6 +61,7 @@ export function AgreementsHome({
   clientName,
   viewerId,
   timeZone,
+  waiting = 0,
 }: {
   query: AgreementsQuery;
   agreements: AgreementRow[];
@@ -69,6 +71,8 @@ export function AgreementsHome({
   clientName: string | null;
   viewerId: string;
   timeZone: string;
+  /** Messages in the outbox still to be sent on. */
+  waiting?: number;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -105,10 +109,21 @@ export function AgreementsHome({
               Engagement letters, fee agreements and NDAs, sent for signature and tracked until signed.
             </p>
           </div>
-          <Button variant="primary" onClick={() => setCreating({ template: null })}>
-            <Plus aria-hidden />
-            New agreement
-          </Button>
+          <div className="flex items-center gap-2">
+            <Link href="/agreements/outbox" className={buttonClass("secondary")}>
+              <Inbox aria-hidden />
+              Outbox
+              {waiting > 0 ? (
+                <span className="rounded-full bg-cta px-1.5 text-[11px] leading-[18px] font-semibold text-cta-fg tabular-nums" aria-label={`${waiting} waiting`}>
+                  {waiting}
+                </span>
+              ) : null}
+            </Link>
+            <Button variant="primary" onClick={() => setCreating({ template: null })}>
+              <Plus aria-hidden />
+              New agreement
+            </Button>
+          </div>
         </header>
 
         {empty ? (

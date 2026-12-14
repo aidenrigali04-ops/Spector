@@ -22,9 +22,13 @@ import {
   getAgreementOn,
   listAgreementsOn,
   listAgreementTemplatesOn,
+  listOutboxOn,
+  moveRecipientOn,
   removeRecipientOn,
   renameAgreementOn,
+  sendAgreementOn,
   setAgreementVariablesOn,
+  setSigningOrderOn,
   writeAgreementBodyOn,
   type AgreementReader,
 } from "./queries";
@@ -39,6 +43,7 @@ export type ActionRefusal =
   | { error: "invalid"; message: string }
   | { error: "not_found"; message: string }
   | { error: "not_draft"; message: string }
+  | { error: "not_ready"; message: string }
   | { error: "stale"; message: string }
   | { error: "duplicate"; message: string }
   | { error: "forbidden"; message: string }
@@ -64,7 +69,11 @@ const HANDLERS: { [N in AgreementActionName]: (q: Queryable, r: AgreementReader,
   write_agreement_body: (q, r, i) => writeAgreementBodyOn(q, r, i.agreement_id, i.markup),
   add_agreement_text: (q, r, i) => addAgreementTextOn(q, r, i.agreement_id, i.markup, i.after),
   add_agreement_field: (q, r, i) => addAgreementFieldOn(q, r, i.agreement_id, i),
+  set_agreement_signing_order: (q, r, i) => setSigningOrderOn(q, r, i.agreement_id, i.on),
+  move_agreement_recipient: (q, r, i) => moveRecipientOn(q, r, i.agreement_id, i.recipient_id, i.position),
   remove_agreement_recipient: (q, r, i) => removeRecipientOn(q, r, i.agreement_id, i.recipient_id),
+  send_agreement: (q, r, i) => sendAgreementOn(q, r, i),
+  list_agreement_outbox: (q, r, i) => listOutboxOn(q, r, i),
   delete_agreement: (q, r, i) => deleteAgreementOn(q, r, i.agreement_id),
 };
 
@@ -76,10 +85,18 @@ export function refusalOf(err: unknown): ActionRefusal {
   const code = pgCode(err);
   const hint = (err as { hint?: unknown } | null)?.hint;
   if (hint === "agreement_not_draft") return { error: "not_draft", message: "A sent agreement can't be changed. Revert it to a draft first." };
+  // What isn't ready, as the database says it: "Add someone who signs.", "Fee.Retainer is empty."…
+  if (hint === "agreement_not_ready") return { error: "not_ready", message: (err as Error).message };
+  if (hint === "agreement_not_found") return { error: "not_found", message: "That agreement isn't there, or is behind a wall." };
+  if (code === "22023") return { error: "invalid", message: (err as Error).message };
   if (code === "23503") return { error: "not_found", message: "That client, matter or person isn't there, or is behind a wall." };
   if (code === "23505") return { error: "duplicate", message: "That recipient is already on this agreement." };
   if (code === "23514" || code === "22001" || code === "22P02") return { error: "invalid", message: (err as Error).message };
-  if (code === "42501") return { error: "forbidden", message: "You can't do that." };
+  if (code === "42501") {
+    const message = (err as Error).message;
+    // The database's own words where they're for people ("Only a lawyer sends agreements."), not a policy's.
+    return { error: "forbidden", message: /^[A-Z].*\.$/.test(message) ? message : "You can't do that." };
+  }
   return { error: "failed", message: "Something went wrong. Try again." };
 }
 

@@ -251,6 +251,8 @@
   /* Instrument Sans for the interface; Source Serif 4 for legal work product (documents, quotes). */
   --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
   --font-serif: var(--font-source-serif), ui-serif, Georgia, serif;
+  /* A typed signature, as a hand would write it. */
+  --font-signature: var(--font-dancing), "Snell Roundhand", "Segoe Script", cursive;
 
   /*
    * The type scale, for an app people read in all day. 13px is the interface default, 15px is
@@ -299,6 +301,21 @@
  * each passes WCAG AA on the dark surfaces (contrast.test.ts checks them). Chosen with the `dark` class
  * on <html>, or by the device when no choice is stored (no `light` class). Keep the two blocks the same.
  */
+/* A drawn signature is kept as dark ink on clear, as it prints; on dark paper it shows light. */
+:root.dark .signature-ink {
+  filter: invert(1) hue-rotate(180deg);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .signature-ink {
+    filter: invert(1) hue-rotate(180deg);
+  }
+}
+@media print {
+  :root .signature-ink {
+    filter: none !important;
+  }
+}
+
 :root.dark {
   color-scheme: dark;
   --desk: #0f1115;
