@@ -155,19 +155,23 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
 - [ ] **Step 4: Run** them and see them pass.
 - [ ] **Step 5: Commit** `feat(core): the calendar week: dates, overlap layout, the all-day row and the time line`.
 
-### Task 3: A week of synthetic events
+### Task 3: A month of synthetic events
 
 **Files:**
-- Modify: `packages/db/seed/` (the generator and the seed), and its test.
+- Create: `packages/db/src/seed-events.ts` (the plan of events), `packages/db/src/seed-ids.ts` (the fixed ids, moved out of `seed.ts` so the two modules don't import each other).
+- Modify: `packages/db/src/seed.ts` (`seedLocalFirm` adds the calendar, once).
+- Test: `packages/db/test/seed-local-events.test.ts`.
 
 **Interfaces:**
-- The seed firm gets about 40 events from three weeks before its `now` to three weeks after: hearings, depositions, meetings, consultations and one out-of-office.
-- Every event has a client or matter. One is private (Sam's). One is on Ridgeway's walled matter, so Priya sees Busy.
-- Locations are synthetic; video links are `https://meet.example/...`.
+- The local firm (Marrow & Lisle, the PGlite demo) gets 40 events from three weeks before its today to three weeks after, densest this week: hearings, depositions, meetings, consultations, a weekly check-in, and Priya's out-of-office over a weekend.
+- `localEvents(today)` gives the same events for the same day; Postgres turns each wall-clock time into an instant in the firm's time zone.
+- Every event but the out-of-office has a client or one of its matters; team and walled matters' events are organized by their teams. One is private (Sam's). Several are on Ridgeway's walled acquisition, so Priya sees Busy.
+- Places are invented; video links are `https://meet.example/...`.
+- The generated firm (Hale & Ortiz, `pnpm db:seed` on a Supabase stack) gets its events in a later slice: it has no walled matter and isn't where demos run.
 
-- [ ] **Step 1: Write the failing test:** the generator is deterministic for a seed; every event's matter belongs to its client; one private and one walled event exist; nothing falls on a weekend except the out-of-office.
-- [ ] **Step 2: Run** it and see it fail. **Step 3: Implement.** **Step 4: Run** it, then reseed PGlite and see the events in the database.
-- [ ] **Step 5: Commit** `feat(db): seed a month of synthetic events`.
+- [x] **Step 1: Write the failing test:** deterministic for a day and moving with it; about forty, densest this week; every matter's client; team and walled matters keep to their teams; one private and several walled; one out-of-office over a weekend, nothing else on one; in the database at the firm's wall-clock times, once; Priya can't read the private or walled ones and gets their Busy blocks.
+- [x] **Step 2: Run** it and see it fail. **Step 3: Implement.** **Step 4: Run** it, then the db suite.
+- [x] **Step 5: Commit** `feat(db): seed a month of synthetic events`.
 
 ### Task 4: The week page
 
