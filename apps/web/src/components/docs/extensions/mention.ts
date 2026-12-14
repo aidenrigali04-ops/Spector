@@ -48,9 +48,6 @@ export interface ChipPick {
   pick?: boolean;
 }
 
-/** The menu's plugin, so the page can ask whether it's open. */
-export const CHIP_MENU_KEY = new PluginKey("docChipMenu");
-
 /* lucide's user, building-2, briefcase, file-text and calendar (ISC), as lucide-react draws them in the menu. */
 const ICONS: Record<ChipKind, [string, Record<string, string>][]> = {
   person: [
@@ -160,9 +157,6 @@ function chipOf(element: HTMLElement): ChipAttrs | null {
   });
 }
 
-/** A chip's attributes as the node holds them. */
-export const chipOfNode = (node: ProseMirrorNode): ChipAttrs | null => chipAttrs(node.attrs);
-
 /** The chip at `pos`, or null. */
 function chipAt(editor: Editor, pos: number): ProseMirrorNode | null {
   const node = editor.state.doc.nodeAt(pos);
@@ -218,7 +212,7 @@ export function setChipDate(editor: Editor, pos: number, date: string): boolean 
 /** The `mention` node with its menu, configured by the editor's page. */
 export function DocChips(hooks: ChipHooks) {
   const open = (editor: Editor, node: ProseMirrorNode, pos: number) => {
-    const chip = chipOfNode(node);
+    const chip = chipAttrs(node.attrs);
     if (!chip) return false;
     hooks.onOpen(chip, pos, editor);
     return true;
@@ -334,7 +328,6 @@ export function DocChips(hooks: ChipHooks) {
     ],
     suggestion: {
       char: "@",
-      pluginKey: CHIP_MENU_KEY,
       // The dismissed menu stays shut until another @, though a name has spaces in it.
       allowSpaces: true,
       findSuggestionMatch: findChipQuery,
