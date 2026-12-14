@@ -61,7 +61,7 @@ export function ChipDatePicker({
             input.current?.focus();
           }}
           onCloseAutoFocus={(event) => {
-            // Back to the text, with the chip selected, without scrolling the page.
+            // Back to the text, the caret beside the chip, without scrolling the page.
             event.preventDefault();
             requestAnimationFrame(() => {
               if (!editor.isDestroyed) editor.commands.focus(undefined, { scrollIntoView: false });

@@ -102,8 +102,9 @@ describe("a date chip's date", () => {
     expect(firstParagraph(e)?.[1]).toEqual(
       chip({ ...DUE, date: "2026-12-20", label: "Dec 20, 2026" }),
     );
-    // The chip is selected after, so the text goes on from it.
-    expect(e.state.selection).toBeInstanceOf(NodeSelection);
+    // The caret is after it, so the text goes on from it and typing never replaces it.
+    expect(e.state.selection).toBeInstanceOf(TextSelection);
+    expect(e.state.selection.from).toBe(6);
     e.commands.undo();
     expect(firstParagraph(e)).toEqual([text("Due "), chip(DUE), text(" x")]);
   });

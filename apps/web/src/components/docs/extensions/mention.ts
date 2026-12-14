@@ -199,14 +199,17 @@ export function insertChip(
   );
 }
 
-/** Changes a date chip's date, as one undo step of its own. False when there's no date chip there. */
+/**
+ * Changes a date chip's date, as one undo step of its own, and leaves the caret after it (so typing next
+ * never replaces it). False when there's no date chip there.
+ */
 export function setChipDate(editor: Editor, pos: number, date: string): boolean {
   const node = chipAt(editor, pos);
   const label = dateLabel(date);
   if (!node || node.attrs.kind !== "date" || !label || !editor.isEditable) return false;
   if (node.attrs.date === date) return true;
   const tr = editor.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, date, label });
-  tr.setSelection(NodeSelection.create(tr.doc, pos));
+  tr.setSelection(TextSelection.create(tr.doc, pos + node.nodeSize));
   editor.view.dispatch(closeHistory(tr));
   editor.view.dispatch(closeHistory(editor.state.tr));
   return true;
