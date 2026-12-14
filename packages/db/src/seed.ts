@@ -7,6 +7,13 @@ import type { FirmRole, SpectorDb } from "./types";
 export const SEED = {
   firmId: "5eed0000-0000-4000-8000-00000000f177",
   firmName: "Marrow & Lisle LLP",
+  /** A mid-sized New York and New Jersey firm; new matters stay with their team. */
+  profile: {
+    size: "11_50",
+    states: ["NJ", "NY"],
+    practiceAreas: ["business", "employment", "estate_planning", "litigation"],
+    feeModels: ["hourly", "flat", "contingency"],
+  },
   people: {
     dana: "5eed0000-0000-4000-8000-00000000da7a",
     sam: "5eed0000-0000-4000-8000-000000005a77",
@@ -252,12 +259,13 @@ async function seedPeople(db: SpectorDb): Promise<void> {
       );
     }
     const owner = SEED_PEOPLE.find((p) => p.role === "owner")!;
-    // The owner trigger makes the creator the firm's owner.
-    await q.query("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', $2, $3)", [
-      SEED.firmId,
-      SEED.firmName,
-      owner.userId,
-    ]);
+    // The owner trigger makes the creator the firm's owner. The profile comes with the firm, so the log's first
+    // line is its creation, not a change.
+    await q.query(
+      `insert into public.workspaces (id, kind, name, created_by, size, states, practice_areas, fee_models)
+       values ($1, 'org', $2, $3, $4, $5, $6, $7)`,
+      [SEED.firmId, SEED.firmName, owner.userId, SEED.profile.size, SEED.profile.states, SEED.profile.practiceAreas, SEED.profile.feeModels],
+    );
     for (const p of SEED_PEOPLE) {
       if (p === owner) continue;
       await q.query(
