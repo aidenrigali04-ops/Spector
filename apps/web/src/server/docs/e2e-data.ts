@@ -102,7 +102,20 @@ export const e2eOp = z.discriminatedUnion("op", [
   }),
   /** Deletes for good the clients with this name, with their matters and documents. */
   z.object({ op: z.literal("deleteClients"), name: z.string() }),
+  /** As `person`, through the lease's function: takes a document's lease, or says who holds it. */
+  z.object({ op: z.literal("lock"), id: uuid, person }),
+  /** As `person`, the holder: answers the oldest open request to edit (Hand over, or Keep editing). */
+  z.object({ op: z.literal("answerAsk"), id: uuid, person, handOver: z.boolean() }),
+  /** As `person`: saves a document's text at its current revision, as their editor would. */
+  z.object({ op: z.literal("saveAs"), id: uuid, person, content }),
+  /** Moves a lease's last heartbeat back: a tab that closed without letting it go. */
+  z.object({ op: z.literal("ageLock"), id: uuid, seconds: z.number().int().min(0).max(3600) }),
+  /** Who holds a document's lease (their name), if anyone; and the open requests to edit, by name. */
+  z.object({ op: z.literal("lease"), id: uuid }),
 ]);
+
+/** The ops that act as a person, under the walls, through the database's own functions. */
+const AS_PERSON = new Set<E2eOp["op"]>(["lock", "answerAsk", "saveAs"]);
 export type E2eOp = z.infer<typeof e2eOp>;
 
 const EMPTY = { type: "doc", content: [{ type: "paragraph" }] };
@@ -359,6 +372,69 @@ export async function runE2eOp(q: Queryable, op: E2eOp): Promise<unknown> {
       }
       return null;
     }
+    case "lock":
+      return row(q, "select held, holder_name from public.document_lock_acquire(doc => $1)", [
+        op.id,
+      ]);
+    case "answerAsk": {
+      const ask = await must(
+        row<{ id: string }>(
+          q,
+          "select id from public.document_edit_requests where document_id = $1 and answered_at is null order by created_at, id limit 1",
+          [op.id],
+        ),
+        "request to edit",
+      );
+      return (
+        await must(
+          row<{ ok: boolean }>(
+            q,
+            "select public.document_edit_answer(request => $1, hand_over => $2) as ok",
+            [ask.id, op.handOver],
+          ),
+          "answer",
+        )
+      ).ok;
+    }
+    case "saveAs": {
+      const at = await must(
+        row<{ revision: number }>(q, "select revision from public.documents where id = $1", [
+          op.id,
+        ]),
+        "document",
+      );
+      return (
+        await must(
+          row<{ revision: number }>(
+            q,
+            "select public.document_save(doc => $1, expected_revision => $2, content => $3::jsonb, body_text => $4) as revision",
+            [op.id, at.revision, JSON.stringify(op.content), bodyTextOf(op.content)],
+          ),
+          "save",
+        )
+      ).revision;
+    }
+    case "ageLock":
+      await q.query(
+        "update public.document_locks set heartbeat_at = now() - make_interval(secs => $2) where document_id = $1",
+        [op.id, op.seconds],
+      );
+      return null;
+    case "lease": {
+      const held = await row<{ holder: string | null }>(
+        q,
+        `select p.display_name as holder from public.document_locks l left join public.profiles p on p.id = l.holder_id
+         where l.document_id = $1`,
+        [op.id],
+      );
+      const asks = await rows<{ name: string | null }>(
+        q,
+        `select p.display_name as name from public.document_edit_requests r left join public.profiles p on p.id = r.requester_id
+         where r.document_id = $1 and r.answered_at is null order by r.created_at`,
+        [op.id],
+      );
+      return { holder: held?.holder ?? null, asks: asks.map((a) => a.name) };
+    }
   }
 }
 
@@ -370,11 +446,14 @@ export async function handleE2eRequest(request: Request): Promise<Response> {
   // The local database only: this route can never reach a hosted one, even if its gate changed.
   const db = await localDbFromEnv(process.env);
   if (!db) return new Response(null, { status: 404 });
+  const op = parsed.data;
   try {
-    return Response.json(
-      { result: await db.asServer((q) => runE2eOp(q, parsed.data)) },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    // A person's own acts go through the database as them, under the walls; the rest as the server.
+    const result =
+      AS_PERSON.has(op.op) && "person" in op && op.person
+        ? await db.asMember(SEED.people[op.person], (q) => runE2eOp(q, op))
+        : await db.asServer((q) => runE2eOp(q, op));
+    return Response.json({ result }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
     if (err instanceof Refused) return Response.json({ error: err.message }, { status: 400 });
     console.error("[spector] A Docs test-data request failed", err);
