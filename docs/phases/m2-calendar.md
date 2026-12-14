@@ -700,6 +700,19 @@ Slice 4a is done when the done gate passes and the demo shows each of these, by 
 
 The pull request is then open.
 
+**Review (Slice 4a, 2026-12-14).** A fresh reviewer read the whole branch and found no leak through the SECURITY DEFINER helpers. Fixed, each with a test that failed first:
+- a guest who had left the firm blocked every later save of the event. They now stay on it; only new guests must be members, and only new rows are written;
+- Meet with dropped its chips on the way back from the editor while their calendars stayed on. Its people are now kept for the tab, per person signed in;
+- Find a time on a multi-day all-day event saved a timed run across its days (25 hours for a two-day event). The time picked now runs an hour, as suggested.
+
+Found in the demo and fixed: `actions.ts`, a "use server" file, exported a constant, and Next refused the page. A guard test now reads every "use server" module.
+
+Deferred minors (Slice 4b or 5, unless noted):
+- The editor reads the event's day on the event's own clock but asks for busy times on the firm's, so an event set in another zone can be checked against the wrong day. A multi-day all-day event is only checked on its first day. (Slice 5, time zones.)
+- An out-of-office auto-decline doesn't notify the organizer (the card shows it), and an Undo back to unanswered leaves the earlier answer's notice.
+- After a suggestion, the next one starts where it ended, not on the next 15-minute step (9:50 for a 50-minute event).
+- With more than 20 guests, the editor's warnings don't show, and Find a time with 20 guests plus the organizer reports an error.
+
 ---
 
 ## Slices 4b to 6 (outlined; each gets its tasks when it starts)
