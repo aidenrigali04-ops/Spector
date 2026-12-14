@@ -94,7 +94,9 @@ describe("the data quality list", () => {
 
   it("lists people at a client with no role, and no one else", async () => {
     const { roles } = await dataQuality(NOW);
-    expect(roles.map((r) => [r.name, r.client.name])).toEqual([["JORDAN park", "harbor & reed llp"]]);
+    // The seeded firm has role-less people of its own (the agreements seed); this test's people are at Harbor or none.
+    expect(roles.filter((r) => r.client.id === harbor).map((r) => [r.name, r.client.name])).toEqual([["JORDAN park", "harbor & reed llp"]]);
+    expect(roles.some((r) => r.name === "Lena Marsh" || r.name === "Noor Haddad")).toBe(false);
   });
 
   it("lists leads quiet for 90 days and clients with no open matter quiet for a year, the longest quiet first", async () => {
