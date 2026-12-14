@@ -15,15 +15,22 @@ import { ToastCard } from "../ui";
 export interface SaveAlert {
   id: string;
   title: string;
-  /** Failing and trying again; refused for a newer revision; or the document went to the trash. */
-  status: "error" | "stale" | "removed";
+  /**
+   * Failing and trying again; offline; signed out; refused for a newer revision, or because someone else is
+   * editing; or the document went to the trash.
+   */
+  status: "error" | "offline" | "signed_out" | "stale" | "locked" | "removed";
   /** The save was refused as too long: said as that, not as a failure that will pass. */
   tooLarge?: boolean;
 }
 
 const LINE: Record<SaveAlert["status"], string> = {
   error: "Your latest changes are kept here until it saves.",
+  offline:
+    "You're offline. Your latest changes are kept in this browser and save when you're back online.",
+  signed_out: "You were signed out. Sign in again, then open it to save your latest changes.",
   stale: "It changed in another tab or by someone else. Open it to copy what you typed.",
+  locked: "Someone else is editing it now. Open it to copy what you typed.",
   removed: "It was moved to the trash. Open it and restore it to keep your changes.",
 };
 

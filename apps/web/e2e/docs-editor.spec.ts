@@ -12,6 +12,7 @@ import {
   documentStateOf,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   markDocumentRemoved,
   SEEDED,
   setDocumentOpened,
@@ -48,6 +49,7 @@ async function openDocument(page: Page, id: string) {
   await page.goto(`/docs/${id}`);
   await expect(body(page)).toBeVisible();
   await expectHydrated(star(page));
+  await expectLeaseSettled(page);
 }
 
 /** Puts the caret at the end of a line of the document. */
@@ -182,6 +184,7 @@ test.describe("the document editor, as Dana Okafor", () => {
     await page.goBack();
     await expect(body(page)).toHaveText("Typed right before leaving.");
     await expect(status(page)).toHaveText("Saved");
+    await expectLeaseSettled(page);
     await caretAfter(page, "Typed right before leaving.");
     await page.keyboard.type(" And after coming back.");
     await expect(status(page)).toHaveText("Saved");
@@ -208,6 +211,7 @@ test.describe("the document editor, as Dana Okafor", () => {
     await link.click();
     await expect(page).toHaveURL(`/docs/${id}`);
     await expectHydrated(star(page));
+    await expectLeaseSettled(page);
     await body(page).click();
     await page.keyboard.type("Typed right before Back.");
     await page.goBack();

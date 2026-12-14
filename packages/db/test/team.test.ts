@@ -467,8 +467,8 @@ describe("roles and removal", () => {
     const left = await pg.query<{ tbl: string }>(
       "select conrelid::regclass::text as tbl from pg_constraint where contype = 'f' and confrelid = 'public.workspace_members'::regclass order by 1",
     );
-    // Only what's the member's own goes with them: their follows, their notices and their notification choices.
-    expect(left.rows.map((r) => r.tbl)).toEqual(["follows", "notification_preferences", "notifications"]);
+    // Only what's the member's own goes with them: their calendar list, follows, notices and notification choices.
+    expect(left.rows.map((r) => r.tbl)).toEqual(["calendar_list", "follows", "notification_preferences", "notifications"]);
   });
 
   it("turns the database's refusals into the sentence to show", () => {

@@ -15,3 +15,4 @@ export * from "./crm";
 export * from "./export";
 export * from "./treatment";
 export * from "./firm";
+export * from "./calendar";

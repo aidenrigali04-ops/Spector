@@ -174,6 +174,16 @@
   --color-event-deadline: #b4237a;
   --color-event-meeting: var(--cta);
   --color-event-consultation: #7445d6;
+
+  /* The calendar palette: each calendar's colour, as its events' bar and tint and its checkbox. */
+  --color-cal-blue: #1f62d8;
+  --color-cal-teal: #0f7c86;
+  --color-cal-green: #1d7a3e;
+  --color-cal-amber: #b05a06;
+  --color-cal-red: #c4302b;
+  --color-cal-pink: #b4237a;
+  --color-cal-violet: #7445d6;
+  --color-cal-slate: #586374;
 }
 
 @theme inline {
@@ -339,6 +349,14 @@
   --color-event-court: #3fb8c4;
   --color-event-deadline: #e05aa8;
   --color-event-consultation: #a07ff0;
+  --color-cal-blue: #6c9cff;
+  --color-cal-teal: #3fb8c4;
+  --color-cal-green: #50c27c;
+  --color-cal-amber: #eba24a;
+  --color-cal-red: #ff7369;
+  --color-cal-pink: #e05aa8;
+  --color-cal-violet: #a07ff0;
+  --color-cal-slate: #9ba6b5;
   --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-raise: 0 0 0 1px rgb(255 255 255 / 0.05), 0 4px 14px -2px rgb(0 0 0 / 0.5);
   --shadow-float:
@@ -402,6 +420,14 @@
     --color-event-court: #3fb8c4;
     --color-event-deadline: #e05aa8;
     --color-event-consultation: #a07ff0;
+    --color-cal-blue: #6c9cff;
+    --color-cal-teal: #3fb8c4;
+    --color-cal-green: #50c27c;
+    --color-cal-amber: #eba24a;
+    --color-cal-red: #ff7369;
+    --color-cal-pink: #e05aa8;
+    --color-cal-violet: #a07ff0;
+    --color-cal-slate: #9ba6b5;
     --shadow-xs: 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-raise: 0 0 0 1px rgb(255 255 255 / 0.05), 0 4px 14px -2px rgb(0 0 0 / 0.5);
     --shadow-float:
@@ -497,6 +523,16 @@
     linear-gradient(to left, var(--card) 40%, transparent) right center / 32px 100% no-repeat local,
     linear-gradient(to left, rgb(14 20 34 / 0.14), transparent) right center / 16px 100% no-repeat
       scroll;
+}
+
+/* A colleague's event you may not read, on the calendar: striped in their calendar's colour (--cal). */
+@utility calendar-busy {
+  background-color: var(--paper);
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cal) 16%, transparent) 0 6px,
+    transparent 6px 12px
+  );
 }
 
 /* Thin, quiet scrollbars that appear only where there is something to scroll. */

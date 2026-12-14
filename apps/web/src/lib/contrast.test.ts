@@ -64,6 +64,9 @@ for (const s of STATUSES) {
   );
 }
 
+/** The calendar palette: each calendar's colour, as its events' bar and its checkbox. */
+const CALENDAR_COLORS = ["blue", "teal", "green", "amber", "red", "pink", "violet", "slate"] as const;
+
 /** Non-text pairs (WCAG 1.4.11): the focus ring and the calendar's event marks need 3:1. */
 const UI_PAIRS: [string, string][] = [
   ["cta", "paper"],
@@ -72,6 +75,7 @@ const UI_PAIRS: [string, string][] = [
     `color-event-${k}`,
     "paper",
   ]),
+  ...CALENDAR_COLORS.map((c): [string, string] => [`color-cal-${c}`, "paper"]),
 ];
 
 describe("design tokens", () => {
@@ -126,7 +130,11 @@ describe("the dark palette", () => {
       expect(contrastRatio(dark[fg]!, dark[bg]!)).toBeGreaterThanOrEqual(4.5);
     },
   );
-  it.each([["cta", "paper"], ["cta", "card"], ["cta", "desk"]] as [string, string][])("%s against %s is at least 3:1", (fg, bg) => {
+  it("gives every calendar colour its own dark value", () => {
+    const own = parseDesignTokens(block);
+    for (const c of CALENDAR_COLORS) expect(own).toHaveProperty(`color-cal-${c}`);
+  });
+  it.each([["cta", "paper"], ["cta", "card"], ["cta", "desk"], ...CALENDAR_COLORS.map((c) => [`color-cal-${c}`, "paper"])] as [string, string][])("%s against %s is at least 3:1", (fg, bg) => {
     expect(contrastRatio(dark[fg]!, dark[bg]!)).toBeGreaterThanOrEqual(3);
   });
 });

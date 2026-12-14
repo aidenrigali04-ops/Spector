@@ -7,6 +7,7 @@ import {
   deleteDocumentsTitledLike,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   memberId,
   tabTo,
   type TestDocContent,
@@ -78,6 +79,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+  await expectLeaseSettled(page);
 }
 
 /** File > Page setup to Pageless. The File menu arrives with the menus; until then the editor's own command. */
