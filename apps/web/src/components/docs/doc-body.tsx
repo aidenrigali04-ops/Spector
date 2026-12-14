@@ -18,6 +18,7 @@ import { ChipMenu, ChipMenuStore } from "./chip-menu";
 import { runFromKeys, type DocUi } from "./commands";
 import { FindHighlight } from "./extensions/find-highlight";
 import { Indent, setIndentTextWidth } from "./extensions/indent";
+import { LastEscape } from "./extensions/last-escape";
 import { LineSpacingExtension } from "./extensions/line-spacing";
 import { DocChips } from "./extensions/mention";
 import { NamedStyle } from "./extensions/named-style";
@@ -141,6 +142,14 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       run: (id, editor) => runFromKeys(id, editor, ui),
     }),
     PastePlain.configure({ platform: detectPlatform() }),
+    // Escape the editor had no use for leaves full screen.
+    LastEscape.configure({
+      run: () => {
+        if (!ui.isShown("fullScreen")) return false;
+        ui.show("fullScreen", false);
+        return true;
+      },
+    }),
     DocChips({
       // A date chip changes its date where it is, in text that can be edited; the rest open in the
       // preview.
