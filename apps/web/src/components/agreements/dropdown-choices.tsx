@@ -19,11 +19,14 @@ export function DropdownChoices({ choices, onChange }: { choices: string[] | nul
   const [rows, setRows] = useState<string[]>(() => choices ?? [""]);
   // What the rows were last read from: undo, or the chat, can change the choices while the panel is open.
   const [readFrom, setReadFrom] = useState(choices);
+  const [repeated, setRepeated] = useState<number | null>(null);
   if (!same(choices, readFrom)) {
     setReadFrom(choices);
-    if (!same(choices, cleanChoices(rows))) setRows(choices ?? [""]);
+    if (!same(choices, cleanChoices(rows))) {
+      setRows(choices ?? [""]);
+      setRepeated(null);
+    }
   }
-  const [repeated, setRepeated] = useState<number | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const focusNext = useRef<{ at: number; end?: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -107,6 +110,8 @@ export function DropdownChoices({ choices, onChange }: { choices: string[] | nul
                 keep(rows);
               }}
               onKeyDown={(e) => {
+                // Enter that picks a word in a Japanese or Chinese input method belongs to it.
+                if (e.nativeEvent.isComposing) return;
                 if (e.key === "Enter") {
                   e.preventDefault();
                   if (repeatOf(rows, at)) {

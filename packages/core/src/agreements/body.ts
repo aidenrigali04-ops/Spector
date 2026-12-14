@@ -83,7 +83,8 @@ export function checkAgreementBody(input: unknown): BodyCheck {
           problem = `"${String(role)}" isn't a party (like client or firm).`;
           return null;
         }
-        const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label.trim().slice(0, 80) : null;
+        // Cut by characters, so an emoji at the edge isn't left half a character (which the database refuses).
+        const label = typeof attrs.label === "string" && attrs.label.trim() ? Array.from(attrs.label.trim()).slice(0, 80).join("") : null;
         return {
           type: "agreementField",
           attrs: {

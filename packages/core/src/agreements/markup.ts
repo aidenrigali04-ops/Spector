@@ -171,11 +171,13 @@ export function docToMarkup(doc: PMDoc): string {
         if (n.type === "agreementField") {
           const written = typeof n.attrs?.label === "string" ? n.attrs.label : "";
           const choices = n.attrs?.kind === "dropdown" ? cleanChoices(n.attrs.choices) : null;
-          // A choice can't hold the `|` between choices or the `]` that closes the field; a dropdown's label, the `=`.
+          // A choice can't hold the `|` between choices or the `]` that closes the field; a dropdown's label, even one
+          // with no choices, can't hold the `=` that would start them.
+          const own = n.attrs?.kind === "dropdown" ? written.replaceAll("=", "-") : written;
           const label = choices
-            ? `:${written.replaceAll("=", "-")}=${choices.map((c) => c.replaceAll("|", "/").replaceAll("]", ")")).join("|")}`
-            : written
-              ? `:${written}`
+            ? `:${own}=${choices.map((c) => c.replaceAll("|", "/").replaceAll("]", ")")).join("|")}`
+            : own
+              ? `:${own}`
               : "";
           const usual = n.attrs?.kind !== "checkbox";
           const flag = typeof n.attrs?.required !== "boolean" || n.attrs.required === usual ? "" : n.attrs.required ? "!" : "?";

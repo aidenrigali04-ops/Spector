@@ -1,8 +1,10 @@
 -- Agreements, part 7: a dropdown's choices.
 --
 -- A dropdown field lists its choices (attrs.choices, tidied by the app: trimmed, each once, at most 25 of up to 80
--- characters). The signer picks one, and signing keeps only one of the choices the agreement was sent with. A
--- dropdown with no choices (one placed before they existed, or written without them) is still an answer they type.
+-- characters). The signer picks one, and signing keeps only one of the choices the agreement was sent with, each
+-- read as the page shows it (on one line, trimmed, at most 80 characters), so a body written straight to the table
+-- can't hold a choice the page offers and signing refuses. A dropdown with no choices (one placed before they
+-- existed, or written without them) is still an answer they type.
 --
 -- `private.agreement_fields` returns each field's choices too: its return type changes, so it is dropped and made
 -- again (the functions that call it are plpgsql or sql, read when they run, so none holds on to the old one).
@@ -95,7 +97,9 @@ begin
       end if;
       insert into public.agreement_field_values (agreement_id, workspace_id, field_id, recipient_id, kind, value)
       values (ag.id, ag.workspace_id, f.id, found_rec.id, f.kind, case when v #>> '{}' = 'true' then 'true' else 'false' end);
-    elsif f.kind = 'dropdown' and jsonb_typeof(f.choices) = 'array' and jsonb_array_length(f.choices) > 0 then
+    elsif f.kind = 'dropdown' and exists (
+      select 1 from jsonb_array_elements(coalesce(f.choices, '[]'::jsonb)) c
+      where jsonb_typeof(c) = 'string' and left(btrim(regexp_replace(c #>> '{}', '\s+', ' ', 'g')), 80) <> '') then
       -- One of its choices, as the page listed them when it was sent; nothing else is kept.
       if coalesce(btrim(v #>> '{}'), '') = '' then
         if f.required then
@@ -103,12 +107,13 @@ begin
         end if;
         continue;
       end if;
-      if not exists (select 1 from jsonb_array_elements_text(f.choices) c where c = btrim(v #>> '{}')) then
+      if not exists (select 1 from jsonb_array_elements(f.choices) c
+                     where jsonb_typeof(c) = 'string' and left(btrim(regexp_replace(c #>> '{}', '\s+', ' ', 'g')), 80) = left(btrim(regexp_replace(v #>> '{}', '\s+', ' ', 'g')), 80)) then
         raise exception 'Choose one of the listed answers for %.', coalesce(f.label, 'the dropdown')
           using errcode = 'P0001', hint = 'signing_invalid';
       end if;
       insert into public.agreement_field_values (agreement_id, workspace_id, field_id, recipient_id, kind, value)
-      values (ag.id, ag.workspace_id, f.id, found_rec.id, f.kind, btrim(v #>> '{}'));
+      values (ag.id, ag.workspace_id, f.id, found_rec.id, f.kind, left(btrim(regexp_replace(v #>> '{}', '\s+', ' ', 'g')), 80));
     else
       if coalesce(btrim(v #>> '{}'), '') = '' then
         if f.required then

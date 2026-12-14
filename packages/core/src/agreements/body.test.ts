@@ -117,6 +117,8 @@ describe("a dropdown's choices", () => {
   it("are tidied: one line each, trimmed, each once whatever its case, at most 25, and none is null", () => {
     expect(cleanChoices(["  Monthly ", "Quarterly", "monthly", "", "   ", 7, "Twice\n a  year"])).toEqual(["Monthly", "Quarterly", "Twice a year"]);
     expect(cleanChoices(["x".repeat(100)])).toEqual(["x".repeat(80)]);
+    // Cut by characters: an emoji at the edge stays whole, never half a character the database would refuse.
+    expect(cleanChoices([`${"x".repeat(79)}😀 more`])).toEqual([`${"x".repeat(79)}😀`]);
     expect(cleanChoices(Array.from({ length: 40 }, (_, n) => `Choice ${n}`))).toHaveLength(MAX_CHOICES);
     expect(cleanChoices([])).toBeNull();
     expect(cleanChoices(["", " "])).toBeNull();
@@ -145,11 +147,26 @@ describe("a dropdown's choices", () => {
       content: [{ type: "paragraph", content: [{ type: "agreementField", attrs: { id: "d", kind: "dropdown", role: "client", label: "Split=", choices: ["A|B", "C]"] } }] }],
     });
     expect(odd.ok && docToMarkup(odd.doc)).toBe("[[dropdown:client:Split-=A/B|C)]]");
+    // A dropdown with no choices whose label has an = keeps it a label, not a choice.
+    const typed = checkAgreementBody({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "agreementField", attrs: { id: "r", kind: "dropdown", role: "client", label: "Rate=hourly" } }] }],
+    });
+    const back = typed.ok ? fieldsIn(doc(docToMarkup(typed.doc)))[0] : null;
+    expect(back).toMatchObject({ label: "Rate-hourly", choices: null });
     // Only a dropdown reads =: a text field's label keeps it.
     expect(fieldsIn(doc("[[text:client:Rate=hourly]]"))[0]).toMatchObject({ label: "Rate=hourly", choices: null });
     // Twenty-five long choices still make one field.
     const many = Array.from({ length: 25 }, (_, n) => `${"Choice ".repeat(10)}${n}`);
     expect(fieldsIn(doc(`[[dropdown:client:Pick=${many.join("|")}]]`))[0]!.choices).toEqual(many.map((c) => c.slice(0, 80).trim()));
+  });
+
+  it("a long label is cut by characters, so an emoji at the edge stays whole", () => {
+    const r = checkAgreementBody({
+      type: "doc",
+      content: [{ type: "paragraph", content: [{ type: "agreementField", attrs: { id: "l", kind: "text", role: "client", label: `${"y".repeat(79)}🙂 and more` } }] }],
+    });
+    expect(r.ok && r.doc.content[0]!.content![0]!.attrs!.label).toBe(`${"y".repeat(79)}🙂`);
   });
 
   it("are kept on a dropdown by the check, tidied, and dropped from any other kind", () => {

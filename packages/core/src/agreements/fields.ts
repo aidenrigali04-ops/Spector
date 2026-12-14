@@ -43,7 +43,8 @@ export function cleanChoices(raw: unknown): string[] | null {
   const out: string[] = [];
   for (const c of raw) {
     if (typeof c !== "string") continue;
-    const choice = c.replace(/\s+/g, " ").trim().slice(0, MAX_CHOICE_LENGTH).trim();
+    // Cut by characters, not UTF-16 units, so an emoji at the edge isn't split into half a character.
+    const choice = Array.from(c.replace(/\s+/g, " ").trim()).slice(0, MAX_CHOICE_LENGTH).join("").trim();
     if (!choice || seen.has(choice.toLowerCase())) continue;
     seen.add(choice.toLowerCase());
     out.push(choice);

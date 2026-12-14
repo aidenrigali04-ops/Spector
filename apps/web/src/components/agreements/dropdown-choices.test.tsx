@@ -152,10 +152,27 @@ describe("a dropdown's choices", () => {
     expect(host.textContent).toContain("Enter adds a choice");
   });
 
-  it("follows a change made elsewhere while it's open", () => {
+  it("follows a change made elsewhere while it's open, and forgets a repeat it had flagged", () => {
     render(["Monthly", "Quarterly"]);
+    type(inputs()[1]!, "monthly");
+    leave(inputs()[1]!);
+    expect(document.querySelector('[role="alert"]')).not.toBeNull();
     act(() => button("change outside")!.click());
     expect(values()).toEqual(["Yearly"]);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("Enter that ends a composition (a Japanese or Chinese input method) adds nothing", () => {
+    const onChange = render(["Monthly"]);
+    const el = inputs()[0]!;
+    act(() => {
+      el.focus();
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      Object.defineProperty(e, "isComposing", { value: true });
+      el.dispatchEvent(e);
+    });
+    expect(values()).toEqual(["Monthly"]);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("holds 25 at most", () => {

@@ -107,6 +107,49 @@ describe("a dropdown", () => {
     expect((await one<{ status: string }>("select status from public.agreements where id = $1", [ag])).status).toBe("completed");
   });
 
+  it("reads choices written straight to the table as the page shows them", async () => {
+    // A body that skipped the app's tidying: odd spacing, a blank choice, and a dropdown whose only choices are blank.
+    const raw = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "agreementField", attrs: { id: "dropdown-client-1", kind: "dropdown", role: "client", required: true, label: "Plan", choices: ["  Yes   please ", "", 7, "No"] } },
+            { type: "agreementField", attrs: { id: "dropdown-client-2", kind: "dropdown", role: "client", required: true, label: "Note", choices: ["", "  "] } },
+            { type: "agreementField", attrs: { id: "signature-client-1", kind: "signature", role: "client", required: true, label: null } },
+          ],
+        },
+      ],
+    };
+    const ag = await asUser(RACHEL, async (tx) => {
+      const ag = await id(
+        `insert into public.agreements (workspace_id, client_id, title, content, variables, signing_order)
+         values ($1, $2, 'Plan choice', $3::jsonb, '{}'::jsonb, true) returning id`,
+        [firm, acme, JSON.stringify(raw)],
+        tx,
+      );
+      await tx.query(
+        `insert into public.agreement_recipients (agreement_id, workspace_id, name, email, role, role_key, signing_order)
+         values ($1, $2, 'Ada Moss', 'ada@acme.example', 'signer', 'client', 1)`,
+        [ag, firm],
+      );
+      await tx.query("select public.send_agreement($1)", [ag]);
+      return ag;
+    });
+    const m = await one<{ link_path: string }>("select link_path from public.agreement_outbox where agreement_id = $1 and kind = 'request'", [ag]);
+    // The page offers "Yes please" (cleanChoices); signing takes it. Note has no real choices: it's typed.
+    await sign(m.link_path.replace("/sign/", ""), { "dropdown-client-1": "Yes please", "dropdown-client-2": "Anything", "signature-client-1": signature });
+    const kept = await db.query<{ field_id: string; value: string }>(
+      "select field_id, value from public.agreement_field_values where agreement_id = $1 and kind = 'dropdown' order by field_id",
+      [ag],
+    );
+    expect(kept.rows).toEqual([
+      { field_id: "dropdown-client-1", value: "Yes please" },
+      { field_id: "dropdown-client-2", value: "Anything" },
+    ]);
+  });
+
   it("refuses a choice from another dropdown, and a required one left empty", async () => {
     const { token } = await sentToAda();
     const crossed = await refused(sign(token, { [BILLING]: "Web", [NOTES]: "By wire", [SIGNATURE]: signature }));
