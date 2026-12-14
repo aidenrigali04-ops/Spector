@@ -1,0 +1,170 @@
+/* An agreement's body as the editor and the chat change it: checked to the nodes the page draws, and changed in the few ways the chat asks for. */
+import { FIELD_KINDS, type FieldKind } from "./fields";
+import { markupToDoc, walk, type PMDoc, type PMMark, type PMNode } from "./markup";
+import { VARIABLE_KEY } from "./variables";
+
+/** The most a body may weigh as JSON: a long engagement letter is a few tens of kilobytes. */
+export const MAX_BODY_BYTES = 512_000;
+
+/** A party's key, as a template names it ("client", "party_a", "firm"). */
+export const ROLE_KEY = /^[a-z][a-z0-9_]{0,39}$/;
+
+const FIELD_ID = /^[a-z0-9][a-z0-9_-]{0,79}$/;
+const BLOCKS = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem"]);
+const MARKS = new Set(["bold", "italic", "underline"]);
+
+export type BodyCheck = { ok: true; doc: PMDoc } | { ok: false; reason: string };
+
+/**
+ * A body from the editor or the chat, checked and tidied: only the nodes and marks the page draws, with only their
+ * own attributes; every field's id unique (a pasted field gets a new one) and its party a role key.
+ */
+export function checkAgreementBody(input: unknown): BodyCheck {
+  let size: number;
+  try {
+    size = JSON.stringify(input)?.length ?? 0;
+  } catch {
+    return { ok: false, reason: "The body isn't a document." };
+  }
+  if (size > MAX_BODY_BYTES) return { ok: false, reason: "The agreement is too long." };
+  if (!isNode(input) || input.type !== "doc" || !Array.isArray(input.content)) return { ok: false, reason: "The body isn't a document." };
+
+  const ids = new Set<string>();
+  const counts = new Map<string, number>();
+  let problem: string | null = null;
+
+  const fieldId = (kind: string, role: string, wanted: unknown) => {
+    if (typeof wanted === "string" && FIELD_ID.test(wanted) && !ids.has(wanted)) {
+      ids.add(wanted);
+      return wanted;
+    }
+    const base = `${kind}-${role}`;
+    let n = counts.get(base) ?? 1;
+    while (ids.has(`${base}-${n}`)) n += 1;
+    counts.set(base, n + 1);
+    ids.add(`${base}-${n}`);
+    return `${base}-${n}`;
+  };
+
+  const node = (n: unknown): PMNode | null => {
+    if (problem) return null;
+    if (!isNode(n)) {
+      problem = "The body has something that isn't a node.";
+      return null;
+    }
+    const attrs = n.attrs ?? {};
+    switch (n.type) {
+      case "text": {
+        if (typeof n.text !== "string" || n.text.length === 0) return null;
+        const marks = (Array.isArray(n.marks) ? n.marks : [])
+          .filter((m): m is PMMark => typeof m === "object" && m !== null && MARKS.has((m as PMMark).type))
+          .map((m) => ({ type: m.type }));
+        return marks.length > 0 ? { type: "text", text: n.text, marks } : { type: "text", text: n.text };
+      }
+      case "hardBreak":
+        return { type: "hardBreak" };
+      case "agreementVariable": {
+        const key = attrs.key;
+        if (typeof key !== "string" || !VARIABLE_KEY.test(key)) {
+          problem = `"${String(key)}" isn't a variable name (like Client.Name).`;
+          return null;
+        }
+        return { type: "agreementVariable", attrs: { key } };
+      }
+      case "agreementField": {
+        const kind = attrs.kind;
+        const role = attrs.role;
+        if (!FIELD_KINDS.includes(kind as FieldKind)) {
+          problem = `"${String(kind)}" isn't a kind of field.`;
+          return null;
+        }
+        if (typeof role !== "string" || !ROLE_KEY.test(role)) {
+          problem = `"${String(role)}" isn't a party (like client or firm).`;
+          return null;
+        }
+        const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label.trim().slice(0, 80) : null;
+        return {
+          type: "agreementField",
+          attrs: { id: fieldId(kind as string, role, attrs.id), kind, role, required: attrs.required !== false, label },
+        };
+      }
+      default: {
+        if (!BLOCKS.has(n.type)) {
+          problem = `An agreement can't hold a ${n.type}.`;
+          return null;
+        }
+        const content = (Array.isArray(n.content) ? n.content : []).map(node).filter((c): c is PMNode => c !== null);
+        const out: PMNode = { type: n.type };
+        if (n.type === "heading") {
+          const level = Number(attrs.level);
+          out.attrs = { level: level >= 1 && level <= 3 ? Math.trunc(level) : 2 };
+        } else if (n.type === "orderedList") {
+          const start = Number(attrs.start);
+          out.attrs = { start: Number.isInteger(start) && start > 0 ? start : 1 };
+        }
+        if (content.length > 0) out.content = content;
+        return out;
+      }
+    }
+  };
+
+  const content = input.content.map(node).filter((c): c is PMNode => c !== null);
+  if (problem) return { ok: false, reason: problem };
+  return { ok: true, doc: { type: "doc", content: content.length > 0 ? content : [{ type: "paragraph" }] } };
+}
+
+function isNode(n: unknown): n is PMNode {
+  return typeof n === "object" && n !== null && typeof (n as PMNode).type === "string";
+}
+
+/** A block's text, variables as their names: what "after the paragraph that says…" matches. */
+export function blockText(n: PMNode): string {
+  let out = "";
+  for (const c of walk({ type: "doc", content: [n] })) {
+    if (c.type === "text") out += c.text ?? "";
+    else if (c.type === "agreementVariable") out += String(c.attrs?.key ?? "");
+  }
+  return out;
+}
+
+/** The index of the first top-level block whose text has `text` (case ignored), or -1. */
+export function findBlock(doc: PMDoc, text: string): number {
+  const want = text.trim().toLowerCase();
+  if (!want) return -1;
+  return doc.content.findIndex((b) => blockText(b).toLowerCase().includes(want));
+}
+
+/** Markup (as templates are written) added to a body: after the block that says `after`, or at the end. */
+export function insertMarkup(doc: PMDoc, markup: string, after?: string): { doc: PMDoc; found: boolean } {
+  const blocks = markupToDoc(markup).content;
+  const at = after ? findBlock(doc, after) : -1;
+  if (after && at < 0) return { doc, found: false };
+  const content = [...doc.content];
+  content.splice(at < 0 ? content.length : at + 1, 0, ...blocks);
+  return { doc: { type: "doc", content }, found: true };
+}
+
+/** A field on its own line, for a party: after the block that says `after`, or at the end. */
+export function insertField(
+  doc: PMDoc,
+  field: { kind: FieldKind; role: string; label?: string | null; required?: boolean },
+  after?: string,
+): { doc: PMDoc; found: boolean } {
+  const at = after ? findBlock(doc, after) : -1;
+  if (after && at < 0) return { doc, found: false };
+  const line: PMNode = {
+    type: "paragraph",
+    content: [
+      ...(field.label ? [{ type: "text", text: `${field.label}: ` }] : []),
+      {
+        type: "agreementField",
+        attrs: { id: null, kind: field.kind, role: field.role, required: field.required ?? field.kind !== "checkbox", label: field.label ?? null },
+      },
+    ],
+  };
+  const content = [...doc.content];
+  content.splice(at < 0 ? content.length : at + 1, 0, line);
+  // The check gives the new field its id, next after the party's others of its kind.
+  const checked = checkAgreementBody({ type: "doc", content });
+  return { doc: checked.ok ? checked.doc : doc, found: true };
+}

@@ -7,6 +7,8 @@
  */
 import { z } from "zod";
 
+import { ROLE_KEY } from "./body";
+import { FIELD_KINDS } from "./fields";
 import { AGREEMENT_STATUSES, RECIPIENT_ROLES } from "./status";
 import { VARIABLE_KEY } from "./variables";
 
@@ -82,8 +84,43 @@ export const AGREEMENT_ACTIONS = {
       name: z.string().trim().min(1).max(200),
       email: z.email(),
       role: z.enum(RECIPIENT_ROLES).default("signer"),
-      role_key: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/).nullable().default(null),
+      role_key: z.string().regex(ROLE_KEY).nullable().default(null),
       person_id: id.nullable().default(null),
+    }),
+  },
+  write_agreement_body: {
+    title: "Write the text",
+    description:
+      "Replace a draft's whole text. Write it as markup: '# ' a title, '## ' a heading, '- ' a bullet, **bold**, a blank line between paragraphs, {{Group.Key}} for a variable the record fills (Client.Name, Contact.Name, Matter.Name, Lawyer.Name, Firm.Name, Fee.Retainer, Fee.HourlyRate, Engagement.Scope, Agreement.Date…) and [[kind:party]] or [[kind:party:Label]] for a field a party fills (kinds: signature, initials, date, name, email, text, checkbox, dropdown; parties as the recipients sign: client, firm, party_a, party_b).",
+    effect: "write",
+    approval: "none",
+    input: z.object({ agreement_id: id, markup: z.string().trim().min(1).max(100_000) }),
+  },
+  add_agreement_text: {
+    title: "Add a passage",
+    description:
+      "Add a passage to a draft (same markup as write_agreement_body): after the first paragraph or heading whose text contains `after`, or at the end.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      agreement_id: id,
+      markup: z.string().trim().min(1).max(50_000),
+      after: z.string().trim().min(1).max(200).optional(),
+    }),
+  },
+  add_agreement_field: {
+    title: "Place a field",
+    description:
+      "Put a field a party fills (a signature, initials, the date they sign…) on its own line in a draft: after the first paragraph or heading whose text contains `after`, or at the end.",
+    effect: "write",
+    approval: "none",
+    input: z.object({
+      agreement_id: id,
+      kind: z.enum(FIELD_KINDS),
+      party: z.string().regex(ROLE_KEY),
+      label: z.string().trim().min(1).max(80).optional(),
+      required: z.boolean().optional(),
+      after: z.string().trim().min(1).max(200).optional(),
     }),
   },
   remove_agreement_recipient: {
