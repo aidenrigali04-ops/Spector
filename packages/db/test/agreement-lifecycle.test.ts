@@ -202,6 +202,34 @@ describe("the sweep", () => {
     expect(await outbox(due, "reminder")).toHaveLength(1);
   });
 
+  it("is Spector's on the record, not the member's whose page load ran it, who is themselves again after", async () => {
+    const late = await sent(SAM);
+    const due = await sent(SAM);
+    await db.query("update public.agreements set expires_at = now() - interval '1 hour' where id = $1", [late]);
+    await age(due, 4);
+    // The sweep, then a read, in one transaction of Priya's: she's herself again once it's done.
+    const after = await asUser(PRIYA, async (tx) => {
+      const r = await one<{ r: { expired: number; reminded: number } }>("select public.agreement_sweep() as r", [], tx);
+      return { ...r.r, uid: (await one<{ uid: string }>("select auth.uid()::text as uid", [], tx)).uid };
+    });
+    expect(after).toEqual({ expired: 1, reminded: 1, uid: PRIYA });
+
+    const trail = await db.query<{ kind: string; actor_id: string | null; actor_label: string }>(
+      "select kind, actor_id, actor_label from public.agreement_events where agreement_id = any($1) and kind in ('expired', 'reminded') order by kind",
+      [[late, due]],
+    );
+    expect(trail.rows).toEqual([
+      { kind: "expired", actor_id: null, actor_label: "Spector" },
+      { kind: "reminded", actor_id: null, actor_label: "Spector" },
+    ]);
+    expect((await one<{ updated_by: string | null }>("select updated_by from public.agreements where id = $1", [late])).updated_by).toBeNull();
+    const audit = await one<{ actor_label: string }>(
+      "select actor_label from public.audit_events where target_id = $1 and action = 'agreement.expired'",
+      [late],
+    );
+    expect(audit.actor_label).toBe("Spector");
+  });
+
   it("isn't anyone's but a signed-in member's", async () => {
     // A visitor can't run it at all. Asked of the grants, not by calling it: a call the database refuses for want
     // of EXECUTE crashes the Supabase image's backend (supabase/tests/record-work-crash-probe.sh).
@@ -270,6 +298,20 @@ describe("past its date, and after a revert", () => {
     // Nothing from this round was passed on: nobody holds a working link, so nobody is told.
     await voidIt(SAM, ag, "Wrong client");
     expect(await outbox(ag, "voided")).toEqual([]);
+  });
+});
+
+describe("the firm's audit log", () => {
+  it("credits a decline through a link to Spector, not the sender, and a void to the lawyer who voided it", async () => {
+    const declined = await sent(SAM);
+    await db.query("select public.agreement_decline($1, 'Not this year', '203.0.113.9', 'Test browser')", [await tokenFor(declined, "ada@acme.example")]);
+    const voided = await sent(SAM);
+    await voidIt(SAM, voided, "Sent to the wrong contact");
+    const by = async (ag: string, action: string) =>
+      (await one<{ actor_label: string }>("select actor_label from public.audit_events where target_id = $1 and action = $2", [ag, action])).actor_label;
+    expect(await by(declined, "agreement.declined")).toBe("Spector");
+    expect(await by(voided, "agreement.voided")).toBe("sam.ortiz");
+    expect(await by(voided, "agreement.sent")).toBe("sam.ortiz");
   });
 });
 
