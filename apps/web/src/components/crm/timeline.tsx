@@ -1,8 +1,9 @@
 "use client";
 
 import { exactTime, findMentions, monthHeading } from "@spector/core";
+import { money } from "@spector/core/agreements";
 import { clsx } from "clsx";
-import { CalendarDays, CircleCheck, Mail, Merge, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
+import { CalendarDays, CircleCheck, FileSignature, Mail, Merge, Milestone, NotebookPen, Phone, PhoneIncoming, PhoneOutgoing, Pin, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useId, useState } from "react";
 import type { Mentioned, RecordObject, RecordRef, TimelineItem, TimelineKind } from "@/server/crm/timeline";
@@ -12,8 +13,8 @@ import { movesText } from "./merge-rows";
 
 /*
  * What happened with a client, a person or a matter, as HubSpot's activity timeline: one card per
- * note, call, meeting, email thread, finished task, move between stages or merge, under the month it
- * happened in (the firm's months), newest first. The pinned note sits above the months.
+ * note, call, meeting, email thread, finished task, move between stages, merge or signed agreement, under
+ * the month it happened in (the firm's months), newest first. The pinned note sits above the months.
  */
 
 /** Whose timeline the cards are on: a call on a person's own timeline needn't say it was with them. */
@@ -105,7 +106,23 @@ function describe(item: TimelineItem, subject: RecordRef | null): Described {
         detail: moved ? `Moved here: ${moved}` : null,
       };
     }
+    case "agreement": {
+      const value = money(item.valueCents, item.currency);
+      return {
+        Icon: FileSignature,
+        what: "Agreement signed",
+        who: item.by && `sent by ${item.by}`,
+        title: item.title,
+        body: "",
+        detail: [item.signers.length ? `Signed by ${andList(item.signers)}` : null, value || null].filter(Boolean).join(" · ") || null,
+      };
+    }
   }
+}
+
+/** "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+function andList(names: string[]): string {
+  return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /** A body with its @mentions in blue, as HubSpot shows them. */
@@ -172,6 +189,16 @@ export function TimelineCard({ item, timeZone }: { item: TimelineItem; timeZone:
           </p>
         ) : null}
         {item.kind === "note" && item.fromChat ? <FromChat source={item.fromChat} /> : null}
+        {item.kind === "agreement" ? (
+          <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <Link href={`/agreements/${item.id}`} className="rounded-sm font-medium text-cta-ink hover:underline">
+              Open agreement
+            </Link>
+            <a href={`/agreements/${item.id}/certificate`} target="_blank" rel="noopener" className="rounded-sm font-medium text-cta-ink hover:underline">
+              Signed copy
+            </a>
+          </p>
+        ) : null}
         {long ? (
           <button type="button" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} className="mt-1 rounded-sm text-xs font-medium text-cta-ink hover:underline">
             {unfolded ? "Show less" : "Show more"}
@@ -263,9 +290,11 @@ export function timelineFilters(object: RecordObject): TimelineFilter[] {
     { value: "meeting", label: "Meetings", empty: "No meetings logged yet." },
     { value: "task", label: "Tasks", empty: "No finished tasks yet." },
   ];
-  if (object === "person") return filters;
+  const agreements: TimelineFilter = { value: "agreement", label: "Agreements", empty: "No signed agreements yet." };
+  if (object === "person") return [...filters, agreements];
   return [
     ...filters,
     { value: "stage", label: "Stages", empty: object === "matter" ? "This matter hasn't moved between stages yet." : "None of this client's matters has moved between stages yet." },
+    agreements,
   ];
 }
