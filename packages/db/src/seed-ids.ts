@@ -5,6 +5,13 @@
 export const SEED = {
   firmId: "5eed0000-0000-4000-8000-00000000f177",
   firmName: "Marrow & Lisle LLP",
+  /** A mid-sized New York and New Jersey firm; new matters stay with their team. */
+  profile: {
+    size: "11_50",
+    states: ["NJ", "NY"],
+    practiceAreas: ["business", "employment", "estate_planning", "litigation"],
+    feeModels: ["hourly", "flat", "contingency"],
+  },
   people: {
     dana: "5eed0000-0000-4000-8000-00000000da7a",
     sam: "5eed0000-0000-4000-8000-000000005a77",
