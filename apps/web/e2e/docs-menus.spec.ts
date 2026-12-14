@@ -403,13 +403,13 @@ test.describe("the menus, as Dana Okafor", () => {
     await expect(pageBreak).toHaveCount(1);
     await expect(pageBreak).toHaveAttribute("role", "separator");
 
-    // The next line starts at the top of the second page: under the first page's text and the dashed
-    // line where it ends.
+    // The next line starts at the top of the second page's text: its sheet's top and margin.
     const sheet = page.locator("[data-doc-desk] [data-doc-text]").locator("..");
-    const end = await sheet.locator("[data-page-end]").first().boundingBox();
+    await expect(body(page)).toHaveAttribute("data-layout", "done");
+    const second = await sheet.locator("[data-page]").nth(1).boundingBox();
     const after = await block(page, "After the break.").boundingBox();
-    expect(end).not.toBeNull();
-    expect(Math.abs(after!.y - end!.y)).toBeLessThan(2);
+    expect(second).not.toBeNull();
+    expect(Math.abs(after!.y - (second!.y + 96))).toBeLessThan(2);
 
     const stored = (await documentContent(id)) as TestDocContent;
     expect(stored.content?.map((n) => n.type)).toEqual(["paragraph", "pageBreak", "paragraph"]);
