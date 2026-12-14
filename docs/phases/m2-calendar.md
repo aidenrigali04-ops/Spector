@@ -237,9 +237,16 @@ Booking pages and portal sharing (Phase 3), the court-rule engine, time capture 
 - A busy block's card says only "Busy" and whose.
 - Edit and Delete arrive with Slice 2.
 
-- [ ] **Step 1: Write the failing tests:** the card shows each field; the other-zone line appears only when zones differ; Esc returns focus; a busy card shows nothing but Busy and the person.
-- [ ] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them.
-- [ ] **Step 5: Commit** `feat(web): the calendar's event card`.
+- [x] **Step 1: Write the failing tests:** the card shows each field; the other-zone line appears only when zones differ; Esc returns focus; a busy card shows nothing but Busy and the person.
+- [x] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them.
+- [x] **Step 5: Commit** `feat(web): the calendar's event card`.
+
+**As built:**
+- `EventCard({ target, timeZone, colorOf, onClose })` is a non-modal Radix popover anchored to the clicked block (`virtualRef`), right of it, flipping left when there's no room. The page holds the open card and closes it once its event is off screen (another week, a hidden calendar).
+- The core gained `eventWhen` (the card's when line, with both days for an event past midnight and the first and last day of a multi-day all-day event) and `zoneCity` ("America/New_York" is "New York").
+- Busy blocks are now buttons, so a busy card can open.
+- A click on another event or busy block moves the card there. A click anywhere else, or Esc, closes it and gives focus back to the event, unless the click landed on something that took focus.
+- A matter or client chip opens the record in the preview and closes the card, which would otherwise float over the narrowed grid.
 
 Slice 1 is done when the done gate passes, the demo shows the week for Dana and the Busy block for Priya, and the pull request is open.
 

@@ -190,6 +190,20 @@ describe("the calendar's week", () => {
     expect(busy.getAttribute("aria-label")).toBe("Busy: Sam Reyes, 3 – 3:30 PM, Tuesday, December 15");
   });
 
+  it("opens an event's card, and a busy block's, beside them", async () => {
+    await render();
+    const title = () => {
+      const dialog = document.querySelector("[role='dialog']");
+      return dialog ? document.getElementById(dialog.getAttribute("aria-labelledby")!)?.textContent : null;
+    };
+    await click(document.querySelector("[data-event-id='e1']")!);
+    expect(title()).toBe("Hearing: motion to compel");
+    expect(document.querySelector("[role='dialog']")!.textContent).toContain("Organized by Dana Okafor");
+    await click(document.querySelector("[data-busy]")!);
+    expect(title()).toBe("Busy");
+    expect(document.querySelector("[role='dialog']")!.textContent).toContain("Sam Reyes");
+  });
+
   it("shows a colleague's calendar when its box is ticked", async () => {
     await render();
     await click(byLabel("Priya Natarajan"));

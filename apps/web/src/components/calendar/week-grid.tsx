@@ -48,6 +48,7 @@ export function WeekGrid({
   taskColor,
   onToggleTask,
   onOpenEvent,
+  onOpenBusy,
 }: {
   days: string[];
   today: string;
@@ -60,6 +61,7 @@ export function WeekGrid({
   taskColor: CalendarColor;
   onToggleTask: (task: WeekTask, done: boolean) => void;
   onOpenEvent?: (event: WeekEvent, from: HTMLElement) => void;
+  onOpenBusy?: (busy: BusyBlock, from: HTMLElement) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const clock = useNow(now);
@@ -105,6 +107,7 @@ export function WeekGrid({
           onExpand={() => setExpanded((e) => !e)}
           onToggleTask={onToggleTask}
           onOpenEvent={onOpenEvent}
+          onOpenBusy={onOpenBusy}
         />
       </div>
 
@@ -129,7 +132,7 @@ export function WeekGrid({
                   return item.event ? (
                     <EventBlock key={placed.id} placed={placed} event={item.event} color={colorOf(item.event.calendar)} timeZone={timeZone} onOpen={onOpenEvent} />
                   ) : (
-                    <BusyBlockView key={placed.id} placed={placed} busy={item.busy!} color={colorOf(item.busy!.calendar)} timeZone={timeZone} />
+                    <BusyBlockView key={placed.id} placed={placed} busy={item.busy!} color={colorOf(item.busy!.calendar)} timeZone={timeZone} onOpen={onOpenBusy} />
                   );
                 })}
               </div>
@@ -218,20 +221,32 @@ function EventBlock({
   );
 }
 
-function BusyBlockView({ placed, busy, color, timeZone }: { placed: Placed; busy: BusyBlock; color: CalendarColor; timeZone: string }) {
+function BusyBlockView({
+  placed,
+  busy,
+  color,
+  timeZone,
+  onOpen,
+}: {
+  placed: Placed;
+  busy: BusyBlock;
+  color: CalendarColor;
+  timeZone: string;
+  onOpen?: (busy: BusyBlock, from: HTMLElement) => void;
+}) {
   const when = timeRange(busy.startsAt!, busy.endsAt!, timeZone);
   const day = zonedParts(new Date(busy.startsAt!), timeZone).date;
   return (
-    <div
-      role="img"
+    <button
+      type="button"
       data-busy
       aria-label={`Busy: ${busy.who.name}, ${when}, ${longDay(day)}`}
-      title={`${busy.who.name} is busy`}
+      onClick={(e) => onOpen?.(busy, e.currentTarget)}
       style={{ ...position(placed), ...calendarColor(color), zIndex: 1 + placed.column }}
-      className="calendar-busy absolute overflow-hidden rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)] px-1.5 py-1 text-xs leading-tight font-medium text-ink-2"
+      className="calendar-busy absolute flex overflow-hidden rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)] px-1.5 py-1 text-left text-xs leading-tight font-medium text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-cta"
     >
       Busy
-    </div>
+    </button>
   );
 }
 
@@ -252,6 +267,7 @@ function AllDayRow({
   onExpand,
   onToggleTask,
   onOpenEvent,
+  onOpenBusy,
 }: {
   days: string[];
   timeZone: string;
@@ -262,6 +278,7 @@ function AllDayRow({
   onExpand: () => void;
   onToggleTask: (task: WeekTask, done: boolean) => void;
   onOpenEvent?: (event: WeekEvent, from: HTMLElement) => void;
+  onOpenBusy?: (busy: BusyBlock, from: HTMLElement) => void;
 }) {
   const entries: AllDayEntry[] = items
     ? [
@@ -285,16 +302,17 @@ function AllDayRow({
           if (entry.type === "task") return <TaskChip key={p.id} task={entry.task} color={taskColor} timeZone={timeZone} style={style} onToggle={onToggleTask} />;
           if (entry.type === "busy")
             return (
-              <div
+              <button
                 key={p.id}
-                role="img"
+                type="button"
                 data-busy
                 aria-label={`Busy: ${entry.busy.who.name}, all day`}
+                onClick={(e) => onOpenBusy?.(entry.busy, e.currentTarget)}
                 style={{ ...style, ...calendarColor(colorOf(entry.busy.calendar)) }}
-                className="calendar-busy mx-0.5 truncate rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)] px-1.5 text-xs leading-5 font-medium text-ink-2"
+                className="calendar-busy mx-0.5 truncate rounded-sm border border-dashed border-[color-mix(in_srgb,var(--cal)_55%,transparent)] px-1.5 text-left text-xs leading-5 font-medium text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-cta"
               >
                 Busy
-              </div>
+              </button>
             );
           const Icon = KIND[entry.event.kind].icon;
           return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockLabel, fullDate, longDay, monthGrid, monthLabel, shiftMonth, timeRange, zoneLabel } from "./format";
+import { clockLabel, eventWhen, fullDate, longDay, monthGrid, monthLabel, shiftMonth, timeRange, zoneCity, zoneLabel } from "./format";
 
 const NY = "America/New_York";
 
@@ -57,5 +57,36 @@ describe("day names", () => {
     expect(longDay("2026-12-16")).toBe("Wednesday, December 16");
     expect(longDay("2027-01-03")).toBe("Sunday, January 3");
     expect(fullDate("2026-12-29")).toBe("December 29, 2026");
+  });
+});
+
+describe("eventWhen", () => {
+  const timed = (startsAt: string, endsAt: string) => ({ allDay: false, startsAt, endsAt, startDate: null, endDate: null });
+  const allDay = (startDate: string, endDate: string) => ({ allDay: true, startsAt: null, endsAt: null, startDate, endDate });
+
+  it("names the day, then the span, for an event within a day", () => {
+    expect(eventWhen(timed("2026-12-16T14:30:00Z", "2026-12-16T15:30:00Z"), NY)).toBe("Wednesday, December 16 · 9:30 – 10:30 AM");
+  });
+
+  it("keeps an event ending at midnight on its own day", () => {
+    expect(eventWhen(timed("2026-12-17T04:00:00Z", "2026-12-17T05:00:00Z"), NY)).toBe("Wednesday, December 16 · 11 PM – 12 AM");
+  });
+
+  it("names both days for an event that runs past midnight", () => {
+    expect(eventWhen(timed("2026-12-17T04:00:00Z", "2026-12-17T06:00:00Z"), NY)).toBe("Wednesday, December 16, 11 PM – Thursday, December 17, 1 AM");
+  });
+
+  it("names the day of a one-day all-day event, and the first and last of a longer one", () => {
+    expect(eventWhen(allDay("2026-12-16", "2026-12-17"), NY)).toBe("Wednesday, December 16");
+    expect(eventWhen(allDay("2026-12-18", "2026-12-22"), NY)).toBe("Friday, December 18 – Monday, December 21");
+  });
+});
+
+describe("zoneCity", () => {
+  it("is the zone's city, as people say it", () => {
+    expect(zoneCity("America/Chicago")).toBe("Chicago");
+    expect(zoneCity("America/New_York")).toBe("New York");
+    expect(zoneCity("America/Argentina/Buenos_Aires")).toBe("Buenos Aires");
+    expect(zoneCity("UTC")).toBe("UTC");
   });
 });

@@ -9,8 +9,9 @@ import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
 import { useShell } from "@/components/shell/shell-context";
 import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
-import type { CalendarEntry, CalendarWeek, WeekTask } from "@/server/calendar/week";
+import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { CalendarList, type ListActions } from "./calendar-list";
+import { EventCard, type CardTarget } from "./event-card";
 import { MiniMonth } from "./mini-month";
 import { WeekGrid } from "./week-grid";
 
@@ -201,6 +202,7 @@ function GridFrom({
   onToggleTask: (task: WeekTask, done: boolean) => void;
 }) {
   const data = use(week);
+  const [card, setCard] = useState<CardTarget | null>(null);
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
   const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
@@ -213,18 +215,39 @@ function GridFrom({
         tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
       }
     : null;
+  const colorOf = (id: CalendarId) => byId.get(id)?.color ?? "blue";
+  const open = onScreen(card, items);
   return (
-    <WeekGrid
-      days={days}
-      today={today}
-      timeZone={timeZone}
-      now={now ?? data.now}
-      items={items}
-      colorOf={(id) => byId.get(id)?.color ?? "blue"}
-      taskColor={byId.get("tasks")?.color ?? "slate"}
-      onToggleTask={onToggleTask}
-    />
+    <>
+      <WeekGrid
+        days={days}
+        today={today}
+        timeZone={timeZone}
+        now={now ?? data.now}
+        items={items}
+        colorOf={colorOf}
+        taskColor={byId.get("tasks")?.color ?? "slate"}
+        onToggleTask={onToggleTask}
+        onOpenEvent={(event, from) => setCard({ type: "event", event, from })}
+        onOpenBusy={(busy, from) => setCard({ type: "busy", busy, from })}
+      />
+      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} />
+    </>
   );
+}
+
+/**
+ * The open card, with its event as the week now has it (a refresh may have changed it); null once the event is off
+ * screen, so moving the week or hiding its calendar closes the card.
+ */
+function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: BusyBlock[] } | null): CardTarget | null {
+  if (!card || !items) return null;
+  if (card.type === "event") {
+    const event = items.events.find((e) => e.id === card.event.id);
+    return event ? (event === card.event ? card : { ...card, event }) : null;
+  }
+  const busy = items.busy.find((b) => b.key === card.busy.key);
+  return busy ? (busy === card.busy ? card : { ...card, busy }) : null;
 }
 
 function ListSkeleton() {

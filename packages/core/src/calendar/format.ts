@@ -70,3 +70,27 @@ export function fullDate(date: string): string {
   const [year, month, day] = date.split("-").map(Number) as [number, number, number];
   return `${MONTHS[month - 1]} ${day}, ${year}`;
 }
+
+/** When an event is, as its card says it: "Wednesday, December 16 · 9:30 – 10:30 AM", or both days when it runs past midnight. */
+export function eventWhen(
+  event: { allDay: boolean; startsAt: string | null; endsAt: string | null; startDate: string | null; endDate: string | null },
+  timeZone: string,
+): string {
+  if (event.allDay) {
+    const last = addDays(event.endDate!, -1);
+    return last > event.startDate! ? `${longDay(event.startDate!)} – ${longDay(last)}` : longDay(event.startDate!);
+  }
+  const startsAt = event.startsAt!;
+  const endsAt = event.endsAt!;
+  const first = zonedParts(new Date(startsAt), timeZone).date;
+  // An event ending at midnight ends on its own day.
+  const last = zonedParts(new Date(Date.parse(endsAt) - 1), timeZone).date;
+  if (first === last) return `${longDay(first)} · ${timeRange(startsAt, endsAt, timeZone)}`;
+  const at = (iso: string) => clockLabel(wall(iso, timeZone));
+  return `${longDay(first)}, ${at(startsAt)} – ${longDay(zonedParts(new Date(endsAt), timeZone).date)}, ${at(endsAt)}`;
+}
+
+/** A zone's city, as people say it: "America/New_York" is "New York". */
+export function zoneCity(timeZone: string): string {
+  return timeZone.split("/").at(-1)!.replaceAll("_", " ");
+}
