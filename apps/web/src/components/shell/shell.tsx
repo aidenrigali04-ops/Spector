@@ -16,6 +16,7 @@ import {
   type ShellApi,
   type ShellNav,
 } from "./shell-context";
+import { ShortcutsDialog, useShortcutsKey } from "./shortcuts-dialog";
 import { Toasts, type Toast } from "./toasts";
 import { TopBar } from "./top-bar";
 
@@ -47,6 +48,8 @@ export function Shell({
   const [seed, setSeed] = useState<Seed>({ text: "", refs: [], key: 0 });
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  useShortcutsKey(() => setShortcutsOpen(true));
 
   // Each toast times itself out (see Toasts); one that can be undone waits while it's pointed at.
   const notify = useCallback((text: string, options?: NotifyOptions) => {
@@ -152,6 +155,7 @@ export function Shell({
     clearSeed,
     notify,
     openPalette: () => setPaletteOpen(true),
+    openShortcuts: () => setShortcutsOpen(true),
     nav,
     recentKey,
     refreshRecent,
@@ -195,6 +199,7 @@ export function Shell({
           <OnNavigate run={closeDrawer} />
         </Suspense>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
         <Toasts toasts={toasts} onDismiss={dismissToast} onUndo={undoToast} />
       </TooltipProvider>
     </ShellContext.Provider>
