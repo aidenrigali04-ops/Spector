@@ -1,6 +1,6 @@
 "use client";
 
-import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
+import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId, type GuestResponse } from "@spector/core";
 import { ChevronLeft, ChevronRight, EyeOff, PanelLeft, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,6 +9,7 @@ import {
   addMatterCalendar,
   deleteEvent,
   markDeadlineDone,
+  respond,
   moveEvent,
   removeMatterCalendar,
   restoreEvent,
@@ -40,7 +41,11 @@ type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only
 type EventPatch =
   | { id: string; gone: true }
   | { id: string; startsAt: string; endsAt: string }
-  | { id: string; done: { at: string; by: { id: string; name: string } } | null };
+  | { id: string; done: { at: string; by: { id: string; name: string } } | null }
+  /** The viewer's answer, and their note when it changed (null clears it). */
+  | { id: string; response: GuestResponse; note?: string | null };
+
+const ANSWERED: Record<GuestResponse, string> = { yes: "Answered Yes", no: "Answered No", maybe: "Answered Maybe", needs_action: "Answer cleared" };
 
 const NO_TICKS: Record<string, boolean> = {};
 
@@ -293,6 +298,7 @@ function GridFrom({
         events: patched(
           data.events.filter((e) => shown(e.calendar)),
           edits,
+          viewerId,
         ),
         busy: data.busy.filter((b) => shown(b.calendar)),
         tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
@@ -357,6 +363,25 @@ function GridFrom({
       });
     });
   };
+  // An answer draws at once (the card and the grid say so); if the save fails, it springs back and the toast says why.
+  // A note goes with the answer as it stands; Undo puts back the answer and note there were.
+  const answer = (event: WeekEvent, response: GuestResponse, note?: string) => {
+    const was = { response: event.myResponse ?? "needs_action", note: event.guests.find((g) => g.id === viewerId)?.note ?? null };
+    startEdit(async () => {
+      patchEvent({ id: event.id, response, ...(note === undefined ? {} : { note: note || null }) });
+      const result = await (note === undefined ? respond(event.id, response) : respond(event.id, response, note)).catch(() => ({
+        ok: false as const,
+        message: "Couldn't save your answer. Try again.",
+      }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify(note === undefined ? ANSWERED[response] : "Note saved", {
+        undo: { run: async () => (await respond(event.id, was.response, was.note ?? "")).ok, done: note === undefined ? "Answer undone" : "Change undone" },
+      });
+    });
+  };
   // A deadline can't slip quietly, so a hidden Deadlines calendar says so above the week until it's shown again.
   const deadlinesHidden = byId.has("deadlines") && !shown("deadlines");
   return (
@@ -410,6 +435,7 @@ function GridFrom({
         today={today}
         viewerId={viewerId}
         onDone={markDone}
+        onRespond={answer}
       />
       <QuickCreate
         key={draft?.n ?? 0}
@@ -428,10 +454,21 @@ function GridFrom({
 }
 
 /** The week's events with the changes on their way applied. */
-function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
+function patched(events: WeekEvent[], edits: EventPatch[], viewerId: string): WeekEvent[] {
   return edits.reduce((list, p) => {
     if ("gone" in p) return list.filter((e) => e.id !== p.id);
     if ("done" in p) return list.map((e) => (e.id === p.id && e.deadline ? { ...e, deadline: { ...e.deadline, done: p.done } } : e));
+    if ("response" in p) {
+      return list.map((e) =>
+        e.id === p.id
+          ? {
+              ...e,
+              myResponse: p.response,
+              guests: e.guests.map((g) => (g.id === viewerId ? { ...g, response: p.response, ...(p.note === undefined ? {} : { note: p.note }) } : g)),
+            }
+          : e,
+      );
+    }
     return list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e));
   }, events);
 }

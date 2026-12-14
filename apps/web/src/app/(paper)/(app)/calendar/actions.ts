@@ -254,7 +254,8 @@ async function saveGuests(q: Queryable, firmId: string, eventId: string, guests:
   );
 }
 
-const ANSWERS = ["yes", "no", "maybe"] as const;
+/** Yes, No and Maybe; and unanswered again, which only Undo asks for. */
+const ANSWERS = ["yes", "no", "maybe", "needs_action"] as const;
 
 /**
  * Answers an invitation: Yes, No or Maybe, with a note for the organizer. A note left out keeps the one already there;

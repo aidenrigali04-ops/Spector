@@ -459,6 +459,9 @@ describe("people", () => {
     // Changing the answer alone keeps the note.
     expect(await as(sam, () => actions.respond(id, "maybe"))).toEqual({ ok: true });
     expect((await as(dana, () => eventForEdit(id)))?.guests[0]).toMatchObject({ response: "maybe", note: "In court all morning" });
+    // Undo can put an answer back to unanswered.
+    expect(await as(sam, () => actions.respond(id, "needs_action"))).toEqual({ ok: true });
+    expect((await as(sam, () => weekOf(10))).events.find((e) => e.id === id)?.myResponse).toBe("needs_action");
     expect(await as(priya, () => actions.respond(id, "yes"))).toEqual({ ok: false, message: "You aren't invited to this event." });
     expect(await as(sam, () => actions.respond(id, "later" as "yes"))).toEqual({ ok: false, message: "Choose Yes, No or Maybe." });
   });

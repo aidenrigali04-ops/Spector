@@ -458,6 +458,8 @@ function EventBlock({
   onEdit?: (event: WeekEvent) => void;
 }) {
   const done = Boolean(event.deadline?.done);
+  const declined = event.myResponse === "no";
+  const unanswered = event.myResponse === "needs_action";
   const Icon = done ? Check : KIND[event.kind].icon;
   const when = timeRange(event.startsAt!, event.endsAt!, timeZone);
   const day = zonedParts(new Date(event.startsAt!), timeZone).date;
@@ -470,6 +472,8 @@ function EventBlock({
       type="button"
       data-event-id={event.id}
       data-done={done || undefined}
+      data-declined={declined || undefined}
+      data-unanswered={unanswered || undefined}
       onClick={(e) => onOpen?.(event, e.currentTarget)}
       onDoubleClick={() => onEdit?.(event)}
       onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
@@ -477,8 +481,14 @@ function EventBlock({
       className={cn(
         movable && "cursor-grab active:cursor-grabbing",
         moving && "opacity-40",
-        "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] bg-[color-mix(in_srgb,var(--cal)_13%,var(--paper))] px-1 text-left text-[11px] leading-tight text-ink md:px-1.5 md:text-xs",
+        "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] px-1 text-left text-[11px] leading-tight md:px-1.5 md:text-xs",
         "shadow-[0_0_0_1px_var(--paper)] transition-colors duration-[var(--dur-fast)] hover:bg-[color-mix(in_srgb,var(--cal)_21%,var(--paper))]",
+        // An invitation waits for its answer outlined in dashes; one declined steps back, faded and struck through.
+        unanswered
+          ? "border border-dashed [border-left-style:solid] bg-paper text-ink"
+          : declined
+            ? "bg-[color-mix(in_srgb,var(--cal)_6%,var(--paper))] text-ink-2"
+            : "bg-[color-mix(in_srgb,var(--cal)_13%,var(--paper))] text-ink",
         "outline-none focus-visible:ring-2 focus-visible:ring-cta",
         placed.continuesBefore ? "rounded-b-sm" : placed.continuesAfter ? "rounded-t-sm" : "rounded-sm",
         compact ? "py-0 md:justify-center" : "py-0.5 md:py-1",
@@ -487,12 +497,15 @@ function EventBlock({
       <span className="flex min-w-0 items-center gap-1 font-medium">
         <Icon aria-hidden className="size-3 shrink-0 text-[var(--cal)] max-md:hidden" />
         {/* On a phone a day is narrow: the title wraps, and the block's place says the time. */}
-        <span className={cn("truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]", done && "text-ink-2 line-through")}>{event.title}</span>
+        <span className={cn("truncate max-md:line-clamp-4 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]", (done || declined) && "text-ink-2 line-through")}>
+          {event.title}
+        </span>
         <span className="sr-only">
           , {when}, {longDay(day)}
           {event.visibility === "private" ? ", private" : ""}
           {place ? `, ${place}` : ""}
           {done ? ", done" : ""}
+          {declined ? ", declined" : unanswered ? ", not answered" : ""}
         </span>
         {event.visibility === "private" ? <Lock aria-hidden className="size-3 shrink-0 text-muted" /> : null}
         {compact ? (
@@ -634,8 +647,11 @@ function AllDayRow({
                 Busy
               </button>
             );
-          // A done deadline steps back: lighter, struck through, with a check in place of its flag.
+          // A done deadline steps back: lighter, struck through, with a check in place of its flag. A declined
+          // invitation steps back too; one not yet answered is outlined in dashes.
           const done = Boolean(entry.event.deadline?.done);
+          const declined = entry.event.myResponse === "no";
+          const unanswered = entry.event.myResponse === "needs_action";
           const Icon = done ? Check : KIND[entry.event.kind].icon;
           return (
             <button
@@ -643,16 +659,22 @@ function AllDayRow({
               type="button"
               data-event-id={entry.event.id}
               data-done={done || undefined}
-              aria-label={`${entry.event.title}, all day${done ? ", done" : ""}`}
+              data-declined={declined || undefined}
+              data-unanswered={unanswered || undefined}
+              aria-label={`${entry.event.title}, all day${done ? ", done" : ""}${declined ? ", declined" : unanswered ? ", not answered" : ""}`}
               onClick={(e) => onOpenEvent?.(entry.event, e.currentTarget)}
               style={{ ...style, ...calendarColor(colorOf(entry.event.calendar)) }}
               className={cn(
                 "mx-0.5 flex min-w-0 items-center gap-1 rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-cta focus-visible:ring-offset-1",
-                done ? "bg-[color-mix(in_srgb,var(--cal)_16%,var(--paper))] text-ink-2" : "bg-[var(--cal)] text-[var(--paper)]",
+                done || declined
+                  ? "bg-[color-mix(in_srgb,var(--cal)_16%,var(--paper))] text-ink-2"
+                  : unanswered
+                    ? "border border-dashed border-[var(--cal)] bg-paper text-ink"
+                    : "bg-[var(--cal)] text-[var(--paper)]",
               )}
             >
-              <Icon aria-hidden className={cn("size-3 shrink-0", done && "text-[var(--cal)]")} />
-              <span className={cn("truncate", done && "line-through")}>{entry.event.title}</span>
+              <Icon aria-hidden className={cn("size-3 shrink-0", (done || declined || unanswered) && "text-[var(--cal)]")} />
+              <span className={cn("truncate", (done || declined) && "line-through")}>{entry.event.title}</span>
             </button>
           );
         })}

@@ -341,3 +341,89 @@ describe("EventCard, for a deadline", () => {
     expect(onDelete).toHaveBeenCalledWith(DEADLINE, "Entered twice");
   });
 });
+
+describe("EventCard, with guests", () => {
+  const PRIYA = "5eed0000-0000-4000-8000-0000000097a1";
+  const RAVI = "5eed0000-0000-4000-8000-00000000ab12";
+  const INVITED: WeekEvent = {
+    ...HEARING,
+    guests: [
+      { id: PRIYA, name: "Priya Natarajan", response: "no", note: "In court all morning" },
+      { id: RAVI, name: "Ravi Shah", response: "needs_action", note: null },
+      { id: SAM, name: "Sam Reyes", response: "yes", note: null },
+    ],
+  };
+  const text = (el: Element) => el.textContent!.replace(/\s+/g, " ");
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+  const noteBox = () => document.querySelector<HTMLInputElement>("input[aria-label='Note for Dana Okafor']");
+  const type = (input: HTMLInputElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  it("lists the guests under the organizer, each with their answer and note, and how many said what", async () => {
+    const { card } = await openCard(event(INVITED), { viewerId: DANA });
+    expect(text(card()!)).toContain("3 guests: 1 yes, 1 no, 1 awaiting");
+    const rows = [...card()!.querySelectorAll<HTMLElement>("[data-guest]")];
+    expect(rows.map((r) => r.querySelector("[data-guest-name]")!.textContent)).toEqual(["Priya Natarajan, not going", "Ravi Shah, awaiting", "Sam Reyes, going"]);
+    expect(rows[0]!.querySelector("[data-guest-note]")!.textContent).toBe("In court all morning");
+    // Each answer is a mark: a cross, a clock, a check.
+    expect(rows.map((r) => r.querySelector("[data-answer]")!.getAttribute("data-answer"))).toEqual(["no", "needs_action", "yes"]);
+    // The organizer isn't asked.
+    expect(card()!.querySelector("[aria-label='Going?']")).toBeNull();
+  });
+
+  it("says nothing about guests when there are none", async () => {
+    const { card } = await openCard(event(HEARING), { viewerId: DANA });
+    expect(card()!.querySelector("[data-guest]")).toBeNull();
+    expect(text(card()!)).not.toContain("guests");
+  });
+
+  it("asks a guest Going?, with the answer they gave pressed, and answers at once", async () => {
+    const onRespond = vi.fn();
+    const mine: WeekEvent = { ...INVITED, myResponse: "yes" };
+    const { card } = await openCard(event(mine), { viewerId: SAM, onRespond });
+    const going = card()!.querySelector("[role='group'][aria-label='Going?']")!;
+    expect([...going.querySelectorAll("button")].map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([
+      ["Yes", "true"],
+      ["No", "false"],
+      ["Maybe", "false"],
+    ]);
+    await act(async () => button("Maybe")!.click());
+    expect(onRespond).toHaveBeenCalledWith(mine, "maybe");
+  });
+
+  it("adds a note to the answer; Esc puts the note away and leaves the card open", async () => {
+    const onRespond = vi.fn();
+    const mine: WeekEvent = { ...INVITED, myResponse: "needs_action" };
+    const { card } = await openCard(event(mine), { viewerId: RAVI, onRespond });
+    await act(async () => button("Add a note")!.click());
+    expect(document.activeElement).toBe(noteBox());
+    await act(async () => {
+      noteBox()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(card()).not.toBeNull();
+    expect(noteBox()).toBeNull();
+    expect(document.activeElement).toBe(button("Add a note"));
+
+    await act(async () => button("Add a note")!.click());
+    await act(async () => type(noteBox()!, "  Running ten minutes late  "));
+    await act(async () => noteBox()!.form!.requestSubmit());
+    expect(onRespond).toHaveBeenCalledWith(mine, "needs_action", "Running ten minutes late");
+    expect(noteBox()).toBeNull();
+  });
+
+  it("offers Edit note when they left one, filled in, and an empty note clears it", async () => {
+    const onRespond = vi.fn();
+    const mine: WeekEvent = { ...INVITED, myResponse: "no" };
+    await openCard(event(mine), { viewerId: PRIYA, onRespond });
+    expect(button("Add a note")).toBeUndefined();
+    await act(async () => button("Edit note")!.click());
+    expect(noteBox()!.value).toBe("In court all morning");
+    expect(noteBox()!.maxLength).toBe(300);
+    await act(async () => type(noteBox()!, ""));
+    await act(async () => button("Save note")!.click());
+    expect(onRespond).toHaveBeenCalledWith(mine, "no", "");
+  });
+});

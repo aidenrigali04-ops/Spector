@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
-import type { CalendarWeek } from "@/server/calendar/week";
+import type { CalendarWeek, WeekEvent } from "@/server/calendar/week";
 
 const push = vi.fn();
 const refresh = vi.fn();
@@ -19,6 +19,7 @@ const moveEvent = vi.fn<(id: string, to: unknown) => Promise<Saved>>(async () =>
 const deleteEvent = vi.fn<(id: string, reason?: string) => Promise<Saved>>(async () => ({ ok: true }));
 const markDeadlineDone = vi.fn<(id: string, done: boolean) => Promise<Saved>>(async () => ({ ok: true }));
 const restoreEvent = vi.fn<(id: string) => Promise<Saved>>(async () => ({ ok: true }));
+const respond = vi.fn<(id: string, response: string, note?: string) => Promise<Saved>>(async () => ({ ok: true }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/calendar", useRouter: () => ({ push, refresh }) }));
 vi.mock("@/components/shell/shell-context", () => ({ useShell: () => ({ notify, openRecord: vi.fn() }) }));
@@ -32,6 +33,7 @@ vi.mock("@/app/(paper)/(app)/calendar/actions", () => ({
   deleteEvent,
   restoreEvent,
   markDeadlineDone,
+  respond,
 }));
 vi.mock("@/app/(paper)/(app)/clients/task-actions", () => ({ setTaskDone }));
 
@@ -605,5 +607,106 @@ describe("deadlines on the week", () => {
       await undo.run();
     });
     expect(restoreEvent).toHaveBeenCalledWith("d1");
+  });
+});
+
+describe("invitations on the week", () => {
+  const base = WEEK.events[0]!;
+  const me = { id: DANA, name: "Dana Okafor", note: null };
+  const INVITE: WeekEvent = {
+    ...base,
+    id: "i1",
+    kind: "meeting",
+    title: "Lunch with Bellhaven's GC",
+    startsAt: "2026-12-17T17:00:00.000Z",
+    endsAt: "2026-12-17T18:00:00.000Z",
+    location: null,
+    court: null,
+    judge: null,
+    courtroom: null,
+    organizer: { id: SAM, name: "Sam Reyes" },
+    guests: [{ ...me, response: "needs_action" }],
+    myResponse: "needs_action",
+  };
+  const DECLINED: WeekEvent = {
+    ...INVITE,
+    id: "i2",
+    title: "Coastline privilege log",
+    startsAt: "2026-12-18T15:00:00.000Z",
+    endsAt: "2026-12-18T16:00:00.000Z",
+    guests: [{ ...me, response: "no", note: "In court" }],
+    myResponse: "no",
+  };
+  const OFFSITE: WeekEvent = { ...INVITE, id: "i3", title: "Bellhaven offsite", allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-15", endDate: "2026-12-16" };
+  const invited: CalendarWeek = { ...WEEK, events: [...WEEK.events, INVITE, DECLINED, OFFSITE] };
+  const chip = (id: string) => document.querySelector<HTMLElement>(`[data-event-id='${id}']`)!;
+  const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === name || b.getAttribute("aria-label") === name);
+  const toast = (text: string) => {
+    const call = notify.mock.calls.find((c) => c[0] === text) as [string, { undo: { run: () => Promise<boolean | string>; done: string } }] | undefined;
+    if (!call) throw new Error(`No toast saying ${text}`);
+    return call[1].undo;
+  };
+
+  it("outlines an invitation not yet answered in dashes, and fades a declined one, struck through", async () => {
+    await render("2026-12-16", invited);
+    expect(chip("i1").hasAttribute("data-unanswered")).toBe(true);
+    expect(chip("i1").textContent).toContain(", not answered");
+    expect(chip("i2").hasAttribute("data-declined")).toBe(true);
+    expect(chip("i2").querySelector(".line-through")).not.toBeNull();
+    expect(chip("i2").textContent).toContain(", declined");
+    expect(chip("i3").getAttribute("aria-label")).toBe("Bellhaven offsite, all day, not answered");
+    expect(chip("e1").hasAttribute("data-unanswered")).toBe(false);
+    expect(chip("e1").hasAttribute("data-declined")).toBe(false);
+  });
+
+  it("answers from the card at once, says so, and Undo puts the answer back", async () => {
+    let saved!: (r: Saved) => void;
+    respond.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await render("2026-12-16", invited);
+    await click(chip("i1"));
+    await act(async () => button("Yes")!.click());
+    expect(respond).toHaveBeenCalledWith("i1", "yes");
+    // Drawn answered at once, while the save is on its way.
+    expect(chip("i1").hasAttribute("data-unanswered")).toBe(false);
+    expect(button("Yes")!.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => saved({ ok: true }));
+    const undo = toast("Answered Yes");
+    expect(undo.done).toBe("Answer undone");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(respond).toHaveBeenLastCalledWith("i1", "needs_action", "");
+  });
+
+  it("puts the answer back with a toast when the save fails", async () => {
+    respond.mockResolvedValueOnce({ ok: false, message: "You aren't invited to this event." });
+    await render("2026-12-16", invited);
+    await click(chip("i2"));
+    await act(async () => button("Maybe")!.click());
+    expect(notify).toHaveBeenCalledWith("You aren't invited to this event.", { tone: "danger" });
+    expect(chip("i2").hasAttribute("data-declined")).toBe(true);
+  });
+
+  it("saves a note with the answer as it stands, and Undo puts the old note back", async () => {
+    await render("2026-12-16", invited);
+    await click(chip("i2"));
+    await act(async () => button("Edit note")!.click());
+    const box = document.querySelector<HTMLInputElement>("input[aria-label='Note for Sam Reyes']")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(box, "In court until noon");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    let saved!: (r: Saved) => void;
+    respond.mockImplementationOnce(() => new Promise((r) => (saved = r)));
+    await act(async () => box.form!.requestSubmit());
+    expect(respond).toHaveBeenCalledWith("i2", "no", "In court until noon");
+    // The card says the new note at once, while the save is on its way.
+    expect([...document.querySelectorAll("[data-guest-note]")].map((n) => n.textContent)).toEqual(["In court until noon"]);
+    await act(async () => saved({ ok: true }));
+    const undo = toast("Note saved");
+    await act(async () => {
+      await undo.run();
+    });
+    expect(respond).toHaveBeenLastCalledWith("i2", "no", "In court");
   });
 });
