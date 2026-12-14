@@ -1,13 +1,15 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { SEED } from "../src/seed";
 import { SEED_AGREEMENTS, seedLocalAgreements } from "../src/seed-agreements";
-import { createTestDb, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
+import { createTestDb, ON_REAL_POSTGRES, restoreAgreementStarters, seedTestFirm, testSpectorDb, type TestPg } from "./harness";
 
 /* The local firm's sample agreements: one in each state with a story, each with its trail, one behind the wall. */
 let db: TestPg;
 
 beforeAll(async () => {
   db = await createTestDb();
+  // A real Postgres is emptied before each file, the migration's starters too; the sample agreements need them.
+  if (ON_REAL_POSTGRES) await restoreAgreementStarters(db);
   await seedTestFirm(db);
   // The firm's seed carries on past a part that fails; called again here, a failure says why.
   await seedLocalAgreements(testSpectorDb(db));
