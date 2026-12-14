@@ -1,11 +1,19 @@
 "use client";
 
 import { clsx } from "clsx";
-import { Briefcase, Building2, CloudAlert, CloudCheck, CloudUpload, Star } from "lucide-react";
+import {
+  Briefcase,
+  Building2,
+  CloudAlert,
+  CloudCheck,
+  CloudOff,
+  CloudUpload,
+  Star,
+} from "lucide-react";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ProductLogo } from "../brand/logos";
-import { Tip } from "../ui";
+import { Button, Tip } from "../ui";
 import { TITLE_BAR } from "./doc-page";
 import type { SaveStatus } from "./use-autosave";
 
@@ -20,13 +28,39 @@ export interface DocFiling {
 }
 
 /**
+ * One editor at a time, as the title bar says it: someone else is editing (with Ask to edit), or,
+ * to the one editing, someone asks to edit (with Hand over and Keep editing).
+ */
+export type LeaseNote =
+  | {
+      kind: "reader";
+      /** Who is editing; null when their name isn't known. */
+      holder: string | null;
+      /** This person asked, and waits for an answer. */
+      asking: boolean;
+      /** They asked, and the holder kept editing. */
+      declined: boolean;
+      onAsk: () => void;
+    }
+  | {
+      kind: "asked";
+      name: string | null;
+      /** Handing over: the unsaved text saves first. */
+      busy: boolean;
+      onHandOver: () => void;
+      onKeep: () => void;
+    };
+
+/**
  * Google Docs' title bar, on one line: the Docs icon (back to the home), the title (click it, or
  * Enter on it, to rename in place), the star, where the document is filed (it opens in the preview),
- * and whether it's saved. Slice 2 adds the menus beneath and History, Comments and Share at the right.
+ * who else is editing, and whether it's saved. The menus are beneath it (doc-menubar.tsx); History,
+ * Comments and Share come with their slices.
  */
 export function DocTitleBar({
   title,
   onRename,
+  renameRequest = 0,
   onRenameEnd,
   starred,
   onStar,
@@ -35,10 +69,13 @@ export function DocTitleBar({
   status,
   tooLarge = false,
   onRetry,
+  lease = null,
 }: {
   title: string;
   /** Renames it; absent when it can't be renamed (in the trash). */
   onRename?: (title: string) => void;
+  /** Goes up by one for each File > Rename: the title becomes its field, selected. */
+  renameRequest?: number;
   /** After Enter or Escape in the title: back to the text. */
   onRenameEnd: () => void;
   starred: boolean;
@@ -50,6 +87,8 @@ export function DocTitleBar({
   /** The last save was refused as too long. */
   tooLarge?: boolean;
   onRetry: () => void;
+  /** Someone else is editing, or someone asks to edit. */
+  lease?: LeaseNote | null;
 }) {
   return (
     <div className={TITLE_BAR}>
@@ -63,7 +102,7 @@ export function DocTitleBar({
         </Link>
       </Tip>
       <div className="flex min-w-0 items-center gap-1">
-        <DocTitle title={title} onRename={onRename} onEnd={onRenameEnd} />
+        <DocTitle title={title} onRename={onRename} request={renameRequest} onEnd={onRenameEnd} />
         {onStar ? (
           <Tip label={starred ? "Starred" : "Star"}>
             <button
@@ -92,31 +131,79 @@ export function DocTitleBar({
           </button>
         </Tip>
       </div>
+      {lease ? <Lease note={lease} /> : null}
       <SaveState status={status} tooLarge={tooLarge} onRetry={onRetry} />
     </div>
   );
 }
 
+/** Who else is editing, as the title bar says it, with what this person can do about it. */
+function Lease({ note }: { note: LeaseNote }) {
+  const who = (name: string | null) => name ?? "Someone";
+  return (
+    <div
+      role="status"
+      aria-label="Editing"
+      className="ml-auto flex min-w-0 shrink items-center gap-2 text-sm text-ink-2"
+    >
+      {note.kind === "reader" ? (
+        <>
+          <span className="truncate">
+            {who(note.holder)} {note.declined ? "is still editing" : "is editing"}
+          </span>
+          {note.asking ? (
+            <span className="shrink-0 text-muted">Asked to edit</span>
+          ) : (
+            <Button size="sm" onClick={note.onAsk}>
+              {note.declined ? "Ask again" : "Ask to edit"}
+            </Button>
+          )}
+        </>
+      ) : (
+        <>
+          <span className="truncate">{who(note.name)} asks to edit</span>
+          <Button size="sm" variant="primary" loading={note.busy} onClick={note.onHandOver}>
+            Hand over
+          </Button>
+          <Button size="sm" disabled={note.busy} onClick={note.onKeep}>
+            Keep editing
+          </Button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
- * The title, renamed in place as in Google Docs. Click it (or Enter on it) and it becomes a field with
- * the title selected; Enter or clicking away keeps what's typed, Escape leaves it as it was.
+ * The title, renamed in place as in Google Docs. Click it (or Enter on it, or File > Rename) and it
+ * becomes a field with the title selected; Enter or clicking away keeps what's typed, Escape leaves it
+ * as it was.
  */
 function DocTitle({
   title,
   onRename,
+  request,
   onEnd,
 }: {
   title: string;
   onRename?: (title: string) => void;
+  request: number;
   onEnd: () => void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const editing = draft !== null;
   const open = useRef(false);
   const input = useRef<HTMLInputElement>(null);
+  // File > Rename asked again: the field opens, as a click on the title opens it.
+  const [asked, setAsked] = useState(request);
+  if (request !== asked) {
+    setAsked(request);
+    if (onRename && draft === null) setDraft(title);
+  }
 
   useLayoutEffect(() => {
     if (!editing) return;
+    open.current = true;
     input.current?.focus();
     input.current?.select();
   }, [editing]);
@@ -177,7 +264,11 @@ function DocTitle({
   );
 }
 
-/** Whether it's saved, as Google Docs says it beside the title; a save that failed offers Retry. */
+/**
+ * Whether it's saved, as Google Docs says it beside the title: a save that failed offers Retry,
+ * offline says so (the text is kept in this browser until it saves), and signed out offers Sign in
+ * again, in a new tab, so this one keeps the text and saves once it's back.
+ */
 function SaveState({
   status,
   tooLarge,
@@ -219,6 +310,24 @@ function SaveState({
           >
             Retry
           </button>
+        </>
+      ) : status === "offline" ? (
+        <>
+          <CloudOff aria-hidden className="size-4 text-icon" />
+          Offline
+        </>
+      ) : status === "signed_out" ? (
+        <>
+          <CloudAlert aria-hidden className="size-4 text-danger-mark" />
+          <span className="text-danger">You were signed out.</span>{" "}
+          <a
+            href="/sign-in"
+            target="_blank"
+            rel="noopener"
+            className="rounded-xs font-medium text-cta-ink hover:underline"
+          >
+            Sign in again
+          </a>
         </>
       ) : null}
     </div>

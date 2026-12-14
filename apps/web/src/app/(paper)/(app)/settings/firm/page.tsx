@@ -1,32 +1,59 @@
 import type { Metadata } from "next";
+import { firmTimeZones } from "@spector/core";
+import Link from "next/link";
 import { Suspense } from "react";
-import { ROLE_LABELS, getViewer } from "@/server/viewer";
-import { DetailList, SettingsHeader, TableSkeleton } from "../settings-ui";
+import { FirmProfileForm } from "@/components/settings/firm-profile-form";
+import { Button, Skeleton } from "@/components/ui";
+import { firmProfile } from "@/server/firm-profile";
+import { firmSetupOrNull } from "@/server/firm-setup";
+import { SettingsHeader } from "../settings-ui";
 
 export const metadata: Metadata = { title: "Firm settings" };
 
 export default function FirmSettingsPage() {
   return (
     <>
-      <SettingsHeader title="Firm">
-        Your firm&apos;s name and time zone. The time zone dates deadlines, the calendar and every log.
+      <SettingsHeader
+        title="Firm"
+        action={
+          <Suspense fallback={null}>
+            <SetupGuideLink />
+          </Suspense>
+        }
+      >
+        Who the firm is, where it practices and how it bills. Owners and admins change it for everyone.
       </SettingsHeader>
-      <Suspense fallback={<TableSkeleton rows={3} />}>
-        <FirmDetails />
+      <Suspense fallback={<ProfileSkeleton />}>
+        <FirmProfile />
       </Suspense>
     </>
   );
 }
 
-async function FirmDetails() {
-  const viewer = await getViewer();
+async function FirmProfile() {
+  const { profile, canEdit, roleLabel } = await firmProfile();
+  return <FirmProfileForm initial={profile} canEdit={canEdit} roleLabel={roleLabel} zones={canEdit ? firmTimeZones() : []} />;
+}
+
+/** The way into the guided setup, for the owners and admins who walk through it. */
+async function SetupGuideLink() {
+  const setup = await firmSetupOrNull("Settings → Firm");
+  if (!setup?.canSetUp) return null;
   return (
-    <DetailList
-      rows={[
-        { label: "Name", value: viewer.firm.name },
-        { label: "Time zone", value: viewer.firm.timezone.replaceAll("_", " ") },
-        { label: "Your role", value: ROLE_LABELS[viewer.role] },
-      ]}
-    />
+    <Button asChild>
+      <Link href="/setup">{setup.progress.complete ? "Setup guide" : `Setup guide: ${setup.progress.doneCount} of ${setup.progress.total} done`}</Link>
+    </Button>
+  );
+}
+
+/** The form's three sections while the profile loads. */
+function ProfileSkeleton() {
+  return (
+    <div aria-busy className="flex flex-col gap-4">
+      <span className="sr-only">Loading</span>
+      <Skeleton className="h-64 w-full rounded-lg" />
+      <Skeleton className="h-72 w-full rounded-lg" />
+      <Skeleton className="h-36 w-full rounded-lg" />
+    </div>
   );
 }

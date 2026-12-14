@@ -34,28 +34,44 @@ const StaleDetail = z.object({
 
 export type StaleSave = z.infer<typeof StaleDetail>;
 
+/** The locked refusal's detail: who holds the lease. */
+const LockedDetail = z.object({ holder_name: z.string().nullable().catch(null) });
+
+export type LockedSave = z.infer<typeof LockedDetail>;
+
 /** What became of a save. */
 export type SaveResult =
   /** Saved: the revision it made, which the next save names. */
   | { revision: number }
   /** Refused: someone (another tab, a colleague) saved a newer revision since it was read. */
   | { stale: StaleSave }
+  /** Refused: someone else holds a live lease on the document (they're editing it). */
+  | { locked: LockedSave }
   /** Refused: the document went to the trash since it was opened. */
   | { removed: true }
   | { error: "missing" | "invalid" | "too_large" | "failed" };
 
+/** A refusal's detail line: JSON, as the database sends it, or null. */
+function detailJson(detail: string | undefined): unknown {
+  try {
+    return JSON.parse(detail ?? "null");
+  } catch {
+    return null;
+  }
+}
+
 /** The stale refusal's detail as the database sent it (JSON in Postgres's detail line), or nothing known. */
 function staleDetail(detail: string | undefined): StaleSave {
-  let parsed: unknown = null;
-  try {
-    parsed = JSON.parse(detail ?? "null");
-  } catch {
-    parsed = null;
-  }
-  const known = StaleDetail.safeParse(parsed);
+  const known = StaleDetail.safeParse(detailJson(detail));
   return known.success
     ? known.data
     : { revision: null, updated_by_name: null, updated_at: null, save_id: null };
+}
+
+/** The locked refusal's detail, or nothing known. */
+function lockedDetail(detail: string | undefined): LockedSave {
+  const known = LockedDetail.safeParse(detailJson(detail));
+  return known.success ? known.data : { holder_name: null };
 }
 
 /**
@@ -85,6 +101,8 @@ export async function saveDocumentText(
   if (!error) return { revision: data };
   if (error.code === "P0001" && error.message === "stale")
     return { stale: staleDetail(error.detail) };
+  if (error.code === "P0001" && error.message === "locked")
+    return { locked: lockedDetail(error.detail) };
   if (error.code === "P0001" && error.message === "removed") return { removed: true };
   if (error.code === "P0002") return { error: "missing" };
   if (error.code === "22P02" || error.code === "23514") return { error: "invalid" };

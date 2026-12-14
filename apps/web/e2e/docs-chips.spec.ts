@@ -15,6 +15,7 @@ import {
   documentRow,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   matterIdByNumber,
   memberId,
   SEEDED,
@@ -59,6 +60,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expectHydrated(page.getByRole("button", { name: "Star", exact: true }));
   await expect(page.getByRole("toolbar", { name: "Formatting" })).toBeVisible();
+  await expectLeaseSettled(page);
 }
 
 /** The caret at the end of the first paragraph: a click at its far right, past any chip. */

@@ -1,0 +1,300 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { addDays, timedAt, weekDays } from "@spector/core";
+import { openLocalDb, seedLocalFirm, SEED, type SpectorDb } from "@spector/db";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The week as the calendar page reads it, and the calendar list's actions: against a local Postgres on disk with
+ * the seeded firm (Marrow & Lisle LLP) and its seeded month of events. Dana owns the firm; Sam is an attorney;
+ * Priya, a paralegal, is walled off the Ridgeway acquisition.
+ */
+
+let db: SpectorDb | null = null;
+const { dana, sam, priya } = SEED.people;
+const NAMES: Record<string, string> = { [dana]: "Dana Okafor", [sam]: "Sam Reyes", [priya]: "Priya Natarajan" };
+let who: string = dana;
+
+vi.mock("next/cache", () => ({ refresh: () => {} }));
+vi.mock("@/lib/db", () => ({ firmDbOn: () => true, firmDbFromEnv: async () => db }));
+vi.mock("@/server/viewer", () => ({
+  administers: (role: string) => role === "owner" || role === "admin",
+  getViewer: async () => ({
+    id: who,
+    name: NAMES[who],
+    role: who === dana ? "owner" : who === sam ? "attorney" : "paralegal",
+    firm: { id: SEED.firmId, name: "Marrow & Lisle LLP", timezone: "America/New_York" },
+  }),
+}));
+
+const { calendarWeek } = await import("@/server/calendar/week");
+const actions = await import("./actions");
+const { deletedEvents, eventForEdit, matterLink } = await import("@/server/calendar/event");
+
+const MIGRATIONS = fileURLToPath(new URL("../../../../../../../supabase/migrations/", import.meta.url));
+let dir: string;
+let today: string;
+
+const q = <T,>(sql: string, params: unknown[] = []) => db!.asServer((x) => x.query<T>(sql, params)).then((r) => r.rows);
+const as = <T,>(person: string, fn: () => Promise<T>) => {
+  who = person;
+  return fn();
+};
+const titles = (week: Awaited<ReturnType<typeof calendarWeek>>) => week.events.map((e) => e.title);
+
+beforeAll(async () => {
+  dir = mkdtempSync(join(tmpdir(), "spector-calendar-"));
+  db = await openLocalDb(join(dir, "db"), MIGRATIONS);
+  await seedLocalFirm(db);
+  today = (await q<{ today: string }>("select to_char((now() at time zone 'America/New_York')::date, 'YYYY-MM-DD') as today"))[0]!.today;
+}, 60_000);
+
+beforeEach(async () => {
+  who = dana;
+  await q("delete from public.calendar_list");
+});
+
+afterAll(async () => {
+  await db?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("calendarWeek", () => {
+  it("gives the week from Sunday, in the firm's zone, with Dana's own events and their client and matter", async () => {
+    const week = await calendarWeek(today);
+    expect(week.days).toEqual(weekDays(today, 0));
+    expect(week.timeZone).toBe("America/New_York");
+    expect(Date.parse(week.now)).not.toBeNaN();
+    const hearing = week.events.find((e) => e.title === "Hearing: motion to compel");
+    expect(hearing).toMatchObject({
+      calendar: "me",
+      kind: "hearing",
+      allDay: false,
+      client: { id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." },
+      matter: { id: SEED.matters.contractDispute, name: "Bellhaven contract dispute" },
+      organizer: { id: dana, name: "Dana Okafor" },
+      court: "New York County Supreme Court",
+      judge: "Hon. Ellen Marsh",
+    });
+    expect(hearing!.startsAt! >= week.range.from && hearing!.startsAt! < week.range.to).toBe(true);
+    // Colleagues' calendars start hidden: Sam's board call isn't there.
+    expect(titles(week)).not.toContain("Ridgeway board call");
+    expect(week.busy).toEqual([]);
+  });
+
+  it("lists Dana's calendars: hers, Deadlines and Tasks shown; colleagues hidden; each with a colour", async () => {
+    const { calendars } = await calendarWeek(today);
+    expect(calendars.map((c) => [c.id, c.group, c.name, c.shown])).toEqual([
+      ["me", "mine", "Dana Okafor", true],
+      ["deadlines", "mine", "Deadlines", true],
+      ["tasks", "mine", "Tasks", true],
+      [`member:${priya}`, "firm", "Priya Natarajan", false],
+      [`member:${sam}`, "firm", "Sam Reyes", false],
+    ]);
+    expect(new Set(calendars.map((c) => c.color)).size).toBe(calendars.length);
+  });
+
+  it("shows Priya Dana's events she may read, and the walled and private ones as Busy, with no title", async () => {
+    await as(priya, () => actions.setCalendarShown(`member:${dana}`, true));
+    const week = await as(priya, () => calendarWeek(today));
+    expect(titles(week)).toContain("Hearing: motion to compel");
+    expect(titles(week)).not.toContain("Ridgeway diligence review");
+    const busy = week.busy.filter((b) => b.calendar === `member:${dana}`);
+    expect(busy.length).toBeGreaterThanOrEqual(1);
+    for (const b of busy) {
+      expect(b).not.toHaveProperty("title");
+      expect(b.who).toEqual({ id: dana, name: "Dana Okafor" });
+    }
+    // The diligence review's slot is among them.
+    const review = (await q<{ starts_at: Date }>("select starts_at from public.events where title = 'Ridgeway diligence review' and starts_at >= $1 and starts_at < $2", [week.range.from, week.range.to]))[0]!;
+    expect(busy.map((b) => b.startsAt)).toContain(review.starts_at.toISOString());
+  });
+
+  it("leaves out a hidden calendar's events, and Display this only shows one calendar", async () => {
+    await actions.setCalendarShown("me", false);
+    expect(titles(await calendarWeek(today))).not.toContain("Hearing: motion to compel");
+
+    await expect(actions.showOnly(`member:${sam}`)).resolves.toEqual({ ok: true });
+    const week = await calendarWeek(today);
+    expect(week.calendars.filter((c) => c.shown).map((c) => c.id)).toEqual([`member:${sam}`]);
+    expect(titles(week)).toContain("Ridgeway board call");
+    expect(new Set(week.events.map((e) => e.calendar))).toEqual(new Set([`member:${sam}`]));
+    // Sam's private event shows Dana only that he's busy.
+    expect(titles(week)).not.toContain("Bellhaven: settlement authority");
+    expect(week.busy.map((b) => b.calendar)).toEqual([`member:${sam}`]);
+  });
+
+  it("shows Dana's tasks due this week only while Tasks is shown, and keeps a finished one, checked", async () => {
+    const due = (await q<{ at: Date }>("select ($1::date + time '17:00') at time zone 'America/New_York' as at", [weekDays(today, 0)[3]]))[0]!.at;
+    await q(
+      `insert into public.tasks (workspace_id, title, due_at, assignee_id, client_id, created_by) values
+         ($1, 'Send Bellhaven the hearing summary', $2, $3, $4, $3),
+         ($1, 'File the reply brief', $2, $3, $4, $3),
+         ($1, 'Next week''s call notes', $5, $3, $4, $3)`,
+      [SEED.firmId, due, dana, SEED.clients.bellhaven, new Date(due.getTime() + 7 * 86_400_000)],
+    );
+    await q("update public.tasks set completed_at = now() where title = 'File the reply brief'");
+    const week = await calendarWeek(today);
+    expect(week.tasks.map((t) => [t.title, t.done, t.dueAt]).sort()).toEqual([
+      ["File the reply brief", true, due.toISOString()],
+      ["Send Bellhaven the hearing summary", false, due.toISOString()],
+    ]);
+    expect(week.tasks.find((t) => !t.done)!.client).toEqual({ id: SEED.clients.bellhaven, name: "Bellhaven Marine Supply Inc." });
+
+    await actions.setCalendarShown("tasks", false);
+    expect((await calendarWeek(today)).tasks).toEqual([]);
+  });
+
+  it("keeps a colour someone picks, and refuses one that isn't in the palette", async () => {
+    await expect(actions.setCalendarColor("me", "green")).resolves.toEqual({ ok: true });
+    expect((await calendarWeek(today)).calendars.find((c) => c.id === "me")!.color).toBe("green");
+    await expect(actions.setCalendarColor("me", "chartreuse" as never)).resolves.toMatchObject({ ok: false });
+    await expect(actions.setCalendarShown("someone" as never, true)).resolves.toMatchObject({ ok: false });
+  });
+
+  it("shows or colours only a calendar in the person's list: never a matter they can't read, or someone outside the firm", async () => {
+    const walled = `matter:${SEED.matters.ridgewayAcquisition}` as const;
+    const stranger = "member:5eed0000-0000-4000-8000-00000000beef" as const;
+    await expect(as(priya, () => actions.setCalendarShown(walled, true))).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    await expect(as(priya, () => actions.setCalendarColor(walled, "pink"))).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    await expect(actions.setCalendarShown(stranger, true)).resolves.toEqual({ ok: false, message: "That calendar isn't in your list." });
+    expect(await q("select calendar from public.calendar_list")).toEqual([]);
+    await expect(actions.setCalendarShown(`member:${sam}`, true)).resolves.toEqual({ ok: true });
+  });
+
+  it("adds a matter's calendar for someone who may read the matter, and removes it again", async () => {
+    await expect(actions.addMatterCalendar(SEED.matters.leaseRenewal)).resolves.toEqual({ ok: true });
+    const week = await calendarWeek(today);
+    expect(week.calendars.find((c) => c.id === `matter:${SEED.matters.leaseRenewal}`)).toMatchObject({ group: "matters", name: "Bellhaven lease renewal", shown: true });
+    const negotiation = week.events.find((e) => e.title === "Lease negotiation with Harbor Point Properties");
+    expect(negotiation?.organizer.id).toBe(priya);
+
+    await expect(actions.removeMatterCalendar(SEED.matters.leaseRenewal)).resolves.toEqual({ ok: true });
+    expect((await calendarWeek(today)).calendars.map((c) => c.id)).not.toContain(`matter:${SEED.matters.leaseRenewal}`);
+
+    // Sam isn't on the lease renewal's team; Priya is walled off Ridgeway.
+    await expect(as(sam, () => actions.addMatterCalendar(SEED.matters.leaseRenewal))).resolves.toMatchObject({ ok: false });
+    await expect(as(priya, () => actions.addMatterCalendar(SEED.matters.ridgewayAcquisition))).resolves.toMatchObject({ ok: false });
+  });
+
+  it("moves a week at a time, whatever day it's given", async () => {
+    const next = await calendarWeek(addDays(today, 7));
+    expect(next.days).toEqual(weekDays(addDays(today, 7), 0));
+    expect(next.events.every((e) => e.allDay || (e.startsAt! >= next.range.from && e.startsAt! < next.range.to) || (e.endsAt! > next.range.from && e.startsAt! < next.range.to))).toBe(true);
+  });
+});
+
+describe("saving events", () => {
+  const NY = "America/New_York";
+  const meeting = (title: string, extra: Record<string, unknown> = {}) => ({
+    kind: "meeting",
+    title,
+    allDay: false,
+    ...timedAt(today, 14 * 60, 15 * 60, NY),
+    timeZone: NY,
+    ...extra,
+  });
+  const created = async (title: string, extra: Record<string, unknown> = {}) => {
+    const r = await actions.createEvent(meeting(title, extra));
+    if (!r.ok) throw new Error(r.message);
+    return r.id;
+  };
+
+  it("Dana creates a meeting on the contract dispute, and its client is filled in", async () => {
+    const id = await created("Contract dispute: strategy", { matterId: SEED.matters.contractDispute });
+    const [row] = await q<{ client_id: string; matter_client: string; organizer_id: string }>(
+      `select e.client_id, m.client_id as matter_client, e.organizer_id
+       from public.events e join public.matters m on m.id = e.matter_id where e.id = $1`,
+      [id],
+    );
+    expect(row?.client_id).toBe(row?.matter_client);
+    expect(row?.organizer_id).toBe(dana);
+    expect(titles(await calendarWeek(today))).toContain("Contract dispute: strategy");
+  });
+
+  it("names the field when the form is wrong, and saves nothing", async () => {
+    expect(await actions.createEvent(meeting("   "))).toEqual({ ok: false, field: "title", message: "Add a title" });
+  });
+
+  it("changes an event's fields for its organizer", async () => {
+    const id = await created("Draft review");
+    expect(await actions.updateEvent(id, meeting("Draft review with Sam", { location: "Room 4" }))).toEqual({ ok: true });
+    expect(await eventForEdit(id)).toMatchObject({ title: "Draft review with Sam", location: "Room 4", canEdit: true, organizer: { name: "Dana Okafor" } });
+  });
+
+  it("Sam can't move or change Dana's event, and sees it read-only", async () => {
+    const id = await created("Dana's call");
+    const later = timedAt(today, 16 * 60, 17 * 60, NY);
+    expect(await as(sam, () => actions.moveEvent(id, later))).toEqual({ ok: false, message: "Only Dana Okafor can change this event." });
+    expect(await as(sam, () => actions.updateEvent(id, meeting("Sam's now")))).toEqual({ ok: false, message: "Only Dana Okafor can change this event." });
+    expect(await as(sam, () => eventForEdit(id))).toMatchObject({ title: "Dana's call", canEdit: false });
+  });
+
+  it("Priya can't put an event on the walled Ridgeway matter", async () => {
+    expect(await as(priya, () => actions.createEvent(meeting("Ridgeway sync", { matterId: SEED.matters.ridgewayAcquisition })))).toEqual({
+      ok: false,
+      field: "matterId",
+      message: "That matter can't be found.",
+    });
+  });
+
+  it("moves an event, and an all-day one by its dates", async () => {
+    const id = await created("Move me");
+    const later = timedAt(today, 16 * 60 + 30, 17 * 60 + 30, NY);
+    expect(await actions.moveEvent(id, later)).toEqual({ ok: true });
+    expect(await eventForEdit(id)).toMatchObject(later);
+
+    const allDay = await actions.createEvent({ ...meeting("Offsite"), allDay: true, startsAt: null, endsAt: null, startDate: today, endDate: addDays(today, 1) });
+    if (!allDay.ok) throw new Error(allDay.message);
+    const moved = { startDate: addDays(today, 2), endDate: addDays(today, 3) };
+    expect(await actions.moveEvent(allDay.id, moved)).toEqual({ ok: true });
+    expect(await eventForEdit(allDay.id)).toMatchObject(moved);
+  });
+
+  it("a deleted event leaves the week, and a restore brings it back", async () => {
+    const id = await created("Delete me");
+    expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    expect(titles(await calendarWeek(today))).not.toContain("Delete me");
+    expect(await actions.restoreEvent(id)).toEqual({ ok: true });
+    expect(titles(await calendarWeek(today))).toContain("Delete me");
+  });
+
+  it("won't restore an event deleted more than 30 days ago", async () => {
+    const id = await created("Long gone");
+    expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    await q("update public.events set deleted_at = now() - interval '31 days' where id = $1", [id]);
+    expect(await actions.restoreEvent(id)).toEqual({ ok: false, message: "This event was deleted more than 30 days ago, so it can't be restored." });
+  });
+
+  it("finds nothing to edit for an event someone can't read", async () => {
+    const id = await created("Private one", { visibility: "private" });
+    expect(await as(sam, () => eventForEdit(id))).toBeNull();
+    expect(await as(sam, () => actions.deleteEvent(id))).toEqual({ ok: false, message: "That event can't be found." });
+  });
+
+  it("keeps your events deleted in the last 30 days in the trash, newest first, until they're restored", async () => {
+    const [older, newer, gone] = [await created("Trash: older"), await created("Trash: newer"), await created("Trash: gone")];
+    for (const id of [older, newer, gone]) expect(await actions.deleteEvent(id)).toEqual({ ok: true });
+    await q("update public.events set deleted_at = now() - interval '2 hours' where id = $1", [older]);
+    await q("update public.events set deleted_at = now() - interval '31 days' where id = $1", [gone]);
+    const trash = (await deletedEvents()).map((e) => e.title);
+    expect(trash).toContain("Trash: newer");
+    expect(trash.indexOf("Trash: newer")).toBeLessThan(trash.indexOf("Trash: older"));
+    expect(trash).not.toContain("Trash: gone");
+    expect(await actions.restoreEvent(newer)).toEqual({ ok: true });
+    expect((await deletedEvents()).map((e) => e.title)).not.toContain("Trash: newer");
+    // Only the organizer's own: Sam doesn't see Dana's.
+    expect((await as(sam, () => deletedEvents())).map((e) => e.title)).not.toContain("Trash: older");
+  });
+
+  it("starts a new event on a matter the person can read, with its client, and on none behind a wall", async () => {
+    expect(await matterLink(SEED.matters.contractDispute)).toEqual({
+      matter: { id: SEED.matters.contractDispute, name: "Bellhaven contract dispute" },
+      client: { id: SEED.clients.bellhaven, name: expect.any(String) },
+    });
+    expect(await as(priya, () => matterLink(SEED.matters.ridgewayAcquisition))).toBeNull();
+    expect(await matterLink("not-a-matter")).toBeNull();
+  });
+});

@@ -835,18 +835,24 @@ describe("documents", () => {
       `select n, has_table_privilege('anon', n, 'select') or has_table_privilege('anon', n, 'insert')
                  or has_table_privilege('anon', n, 'update') or has_table_privilege('anon', n, 'delete') as anon
        from unnest(array['public.documents', 'public.document_user_state', 'public.document_templates',
-                         'public.document_index', 'public.document_template_uses']) n`,
+                         'public.document_index', 'public.document_template_uses',
+                         'public.document_locks', 'public.document_edit_requests']) n`,
     );
     expect(closed.rows.filter((r) => r.anon)).toEqual([]);
-    const fns = await db.query<{ fn: string; member: boolean; anon: boolean }>(
+    const fns = await db.query<{ fn: string; member: boolean; anon: boolean; definer: boolean }>(
       `select p.oid::regprocedure::text as fn, has_function_privilege('authenticated', p.oid, 'execute') as member,
-              has_function_privilege('anon', p.oid, 'execute') as anon
+              has_function_privilege('anon', p.oid, 'execute') as anon, p.prosecdef as definer
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where n.nspname = 'public' and p.proname like 'document\\_%' order by 1`,
     );
     expect(fns.rows.map((r) => r.fn)).toEqual([
       "document_copy(uuid)",
       "document_create(uuid,uuid,uuid,text,uuid)",
+      "document_edit_answer(uuid,boolean)",
+      "document_edit_request(uuid)",
+      "document_lock_acquire(uuid)",
+      "document_lock_release(uuid)",
+      "document_lock_renew(uuid)",
       "document_move(uuid,uuid,uuid)",
       "document_opened(uuid)",
       "document_page_setup(uuid,jsonb)",
@@ -856,9 +862,11 @@ describe("documents", () => {
       "document_save(uuid,integer,jsonb,text,uuid)",
       "document_star(uuid,boolean)",
     ]);
-    // As main's public functions are: callable by anyone, refused inside (a missing grant crashed the
-    // Postgres 17 image). An anonymous caller reaches no table.
-    expect(fns.rows.every((r) => r.member && r.anon)).toBe(true);
+    // Members and anonymous callers may call every one (a missing grant crashed the Postgres 17 image), and each
+    // refuses inside, as main's are: an anonymous caller reaches no table, and the lease's functions answer it
+    // not_found (document-locks.test.ts).
+    expect(fns.rows.every((r) => r.member)).toBe(true);
+    expect(fns.rows.filter((r) => !r.anon)).toEqual([]);
   });
 
   it("no function a member calls writes the audit log: only the documents' definer trigger does", async () => {

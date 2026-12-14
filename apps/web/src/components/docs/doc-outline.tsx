@@ -19,7 +19,8 @@ import { textIndex } from "./text-index";
  * an icon (Hide outline), remembered for the person, not the document. It takes a column beside the
  * page when the desk has room for both; with less, the icon opens it over the page; in a window too
  * narrow for the whole page it's hidden, as the ruler is. The list is one tab stop, the arrows moving
- * along it, reached after the text, as the ruler is.
+ * along it, reached after the text, as the ruler is. When the headings are numbered, each shows its
+ * number.
  */
 
 /** How wide the outline's column is, in pixels. */
@@ -281,7 +282,7 @@ function OutlineList({
       }}
     >
       {entries.map((entry, i) => (
-        <li key={`${entry.index}:${entry.text}`}>
+        <li key={`${entry.index}:${entry.label ?? ""}${entry.text}`}>
           <button
             ref={(node) => void (buttons.current[i] = node)}
             type="button"
@@ -296,7 +297,9 @@ function OutlineList({
             )}
             style={{ paddingLeft: 8 + entry.level * 12 }}
           >
-            <span className="min-w-0 truncate">{entry.text}</span>
+            <span className="min-w-0 truncate">
+              {entry.label ? `${entry.label} ${entry.text}` : entry.text}
+            </span>
           </button>
         </li>
       ))}

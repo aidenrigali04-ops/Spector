@@ -4,6 +4,7 @@ import { activityBounds, CLIENT_PROPERTIES, type ClientQuery, type ClientSortKey
 import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import { asViewer, rows } from "@/server/sql";
+import { withProfileAreas } from "@/server/firm-profile";
 import { getViewer, type Viewer } from "@/server/viewer";
 import { customOrderSql, shownCustomSql } from "./custom-properties";
 import { filterSql, type IndexRead } from "./filters";
@@ -274,7 +275,7 @@ export interface CreateClientOptions {
 export async function createClientOptions(): Promise<CreateClientOptions> {
   try {
     const [{ attorneys, practices }, viewer] = await Promise.all([clientFacets(), getViewer()]);
-    return { attorneys, practices, viewerId: viewer.id };
+    return { attorneys, practices: await withProfileAreas(practices), viewerId: viewer.id };
   } catch (err) {
     unstable_rethrow(err);
     console.error("[spector] Couldn't read Create client's choices", err);

@@ -6,6 +6,7 @@ import { useLayoutEffect } from "react";
 
 export const SECTIONS = [
   { href: "/settings/firm", label: "Firm" },
+  { href: "/settings/brand", label: "Brand" },
   { href: "/settings/members", label: "Team" },
   { href: "/settings/properties", label: "Properties" },
   { href: "/settings/layouts", label: "Record layouts" },

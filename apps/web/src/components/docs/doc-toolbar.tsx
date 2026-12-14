@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  NUMBERING_SCHEMES,
   STYLE_SIZES,
   TOOLBAR_GROUPS,
   ZOOM_LEVELS,
@@ -9,6 +10,7 @@ import {
   shortcut,
   zoomLabel,
   type NamedStyle,
+  type NumberingScheme,
   type Platform,
   type ShortcutId,
   type ToolbarId,
@@ -44,7 +46,7 @@ import {
 } from "lucide-react";
 import { DropdownMenu, Popover, Toolbar } from "radix-ui";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { floating, menuSeparator, Tip } from "../ui";
+import { floating, menuItem, menuSeparator, Tip } from "../ui";
 import {
   currentAlign,
   currentFontFamily,
@@ -68,9 +70,11 @@ import {
 } from "./commands";
 import { TOOLBAR_PILL, TOOLBAR_STRIP } from "./doc-page";
 import { LINE_SPACINGS, type LineSpacing } from "./extensions/line-spacing";
+import { currentListScheme } from "./extensions/numbering";
 import { FONTS, fontLabel } from "./fonts";
 import { detectPlatform } from "./platform";
 import {
+  ArrowMenuTool,
   ColorTool,
   FontSizeTool,
   LinkBox,
@@ -178,8 +182,13 @@ function snapshot(editor: Editor | null) {
     highlight: currentHighlight(editor),
     align: currentAlign(editor),
     spacing: currentLineSpacing(editor),
+    /** The numbered list the selection is in: its scheme, or null outside one. */
+    scheme: currentListScheme(editor),
   };
 }
+
+/** Restart and Continue, under the schemes in Numbered list's arrow menu. */
+const NUMBERING_STEPS = ["numbering.restart", "numbering.continue"] as const;
 
 export default function DocToolbar({
   editor,
@@ -445,6 +454,57 @@ export default function DocToolbar({
               </DropdownMenu.RadioGroup>
             )}
           </MenuTool>
+        );
+      case "list.numbered":
+        // Google Docs' split button: the list on and off, and an arrow with the schemes.
+        return (
+          <span key={id} className="inline-flex shrink-0 items-center">
+            <ToolButton
+              id={id}
+              platform={platform}
+              disabled={off}
+              pressed={state?.active[id] ?? false}
+              onPress={() => run(id)}
+            >
+              {ICONS[id]}
+            </ToolButton>
+            <ArrowMenuTool label={`${shortcut(id).label} menu`} disabled={off} onReturn={onReturn}>
+              {(chosen) => (
+                <>
+                  <DropdownMenu.RadioGroup
+                    value={state?.scheme ?? ""}
+                    onValueChange={(value) => {
+                      chosen();
+                      run(`numbering.${value as NumberingScheme}`);
+                    }}
+                  >
+                    {NUMBERING_SCHEMES.map((scheme) => (
+                      <MenuChoice
+                        key={scheme.id}
+                        value={scheme.id}
+                        label={shortcut(`numbering.${scheme.id}`).label}
+                        className="min-w-48"
+                      />
+                    ))}
+                  </DropdownMenu.RadioGroup>
+                  <DropdownMenu.Separator className={menuSeparator} />
+                  {NUMBERING_STEPS.map((step) => (
+                    <DropdownMenu.Item
+                      key={step}
+                      disabled={!state?.scheme}
+                      className={clsx(menuItem, "pr-3 pl-8 data-[disabled]:opacity-40")}
+                      onSelect={() => {
+                        chosen();
+                        run(step);
+                      }}
+                    >
+                      {shortcut(step).label}
+                    </DropdownMenu.Item>
+                  ))}
+                </>
+              )}
+            </ArrowMenuTool>
+          </span>
         );
       case "link":
         return (

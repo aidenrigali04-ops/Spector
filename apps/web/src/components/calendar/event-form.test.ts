@@ -1,0 +1,147 @@
+import { describe, expect, it } from "vitest";
+import { formOf, inputOf, newEvent, returnDay, withStart, type EditorEvent } from "./event-form";
+
+/*
+ * The event editor's fields (M2, Slice 2): an event read into dates and clock times in its own zone, and back;
+ * a start that moves keeps the event's length; and the new-event page's address read into a first draft.
+ */
+
+const NY = "America/New_York";
+const CHICAGO = "America/Chicago";
+
+const timed: EditorEvent = {
+  id: "e1",
+  kind: "meeting",
+  title: "Strategy call",
+  allDay: false,
+  startsAt: "2026-12-16T19:00:00.000Z",
+  endsAt: "2026-12-16T20:30:00.000Z",
+  startDate: null,
+  endDate: null,
+  timeZone: NY,
+  location: null,
+  videoUrl: null,
+  description: null,
+  court: null,
+  judge: null,
+  courtroom: null,
+  deponent: null,
+  courtReporter: null,
+  visibility: "default",
+  client: { id: "c1", name: "Harbor Lane LLC" },
+  matter: { id: "m1", name: "Harbor Lane lease" },
+  organizer: { id: "u1", name: "Dana Okafor" },
+  canEdit: true,
+};
+
+const allDay: EditorEvent = { ...timed, allDay: true, startsAt: null, endsAt: null, startDate: "2026-12-16", endDate: "2026-12-19" };
+
+describe("formOf", () => {
+  it("reads a timed event as dates and clock times in its own zone", () => {
+    const f = formOf(timed);
+    expect([f.startDay, f.startTime, f.endDay, f.endTime]).toEqual(["2026-12-16", "14:00", "2026-12-16", "15:30"]);
+    expect(f.matter).toEqual({ id: "m1", name: "Harbor Lane lease", clientName: "Harbor Lane LLC" });
+    expect(f.client).toBeNull();
+  });
+
+  it("shows an all-day event's last day, not the day after it", () => {
+    const f = formOf(allDay);
+    expect([f.startDay, f.endDay]).toEqual(["2026-12-16", "2026-12-18"]);
+  });
+
+  it("keeps a client with no matter as the event's link", () => {
+    expect(formOf({ ...timed, matter: null }).client).toEqual({ id: "c1", name: "Harbor Lane LLC" });
+  });
+});
+
+describe("inputOf", () => {
+  it("gives back the same moments", () => {
+    const input = inputOf(formOf(timed));
+    expect([input.startsAt, input.endsAt]).toEqual([timed.startsAt, timed.endsAt]);
+    expect(input.matterId).toBe("m1");
+    expect(input.clientId).toBeNull();
+  });
+
+  it("reads the clock times in the zone chosen, so a new zone moves the moment", () => {
+    const input = inputOf({ ...formOf(timed), timeZone: CHICAGO });
+    expect(input.startsAt).toBe("2026-12-16T20:00:00.000Z");
+  });
+
+  it("ends an all-day event on the day after its last", () => {
+    expect([inputOf(formOf(allDay)).startDate, inputOf(formOf(allDay)).endDate]).toEqual(["2026-12-16", "2026-12-19"]);
+  });
+
+  it("leaves a time out when its date or clock is blank", () => {
+    expect(inputOf({ ...formOf(timed), startTime: "" }).startsAt).toBeNull();
+  });
+});
+
+describe("withStart", () => {
+  it("keeps the length when the start moves", () => {
+    const f = withStart(formOf(timed), "2026-12-17", "09:00");
+    expect([f.startDay, f.startTime, f.endDay, f.endTime]).toEqual(["2026-12-17", "09:00", "2026-12-17", "10:30"]);
+  });
+
+  it("carries the end past midnight", () => {
+    const f = withStart(formOf(timed), "2026-12-16", "23:30");
+    expect([f.endDay, f.endTime]).toEqual(["2026-12-17", "01:00"]);
+  });
+
+  it("moves an all-day event's last day with its first", () => {
+    const f = withStart(formOf(allDay), "2026-12-20", "");
+    expect([f.startDay, f.endDay]).toEqual(["2026-12-20", "2026-12-22"]);
+  });
+
+  it("keeps the length through a blank start, as when the hour is cleared and retyped", () => {
+    const cleared = withStart(formOf(timed), formOf(timed).startDay, "");
+    expect(cleared.startTime).toBe("");
+    const f = withStart(cleared, cleared.startDay, "16:00");
+    expect([f.startTime, f.endTime]).toEqual(["16:00", "17:30"]);
+  });
+
+  it("keeps an all-day event's days through a blank first day", () => {
+    const cleared = withStart(formOf(allDay), "", "");
+    const f = withStart(cleared, "2026-12-20", "");
+    expect([f.startDay, f.endDay]).toEqual(["2026-12-20", "2026-12-22"]);
+  });
+});
+
+describe("newEvent", () => {
+  const now = new Date("2026-12-16T19:10:00.000Z");
+  const organizer = { id: "u1", name: "Dana Okafor" };
+
+  it("takes what quick create had", () => {
+    const e = newEvent(
+      { kind: "deadline", allDay: "false", title: "File the answer", start: "2026-12-16T19:00:00.000Z", end: "2026-12-16T20:00:00.000Z", location: "Room 4" },
+      now,
+      NY,
+      organizer,
+    );
+    expect(e).toMatchObject({ id: null, kind: "deadline", title: "File the answer", allDay: false, location: "Room 4", timeZone: NY, canEdit: true });
+    expect([e.startsAt, e.endsAt]).toEqual(["2026-12-16T19:00:00.000Z", "2026-12-16T20:00:00.000Z"]);
+  });
+
+  it("starts at the next half hour for an hour when nothing is given", () => {
+    const e = newEvent({}, now, NY, organizer);
+    expect(e).toMatchObject({ kind: "meeting", title: "", allDay: false });
+    expect([e.startsAt, e.endsAt]).toEqual(["2026-12-16T19:30:00.000Z", "2026-12-16T20:30:00.000Z"]);
+  });
+
+  it("reads an all-day draft's dates", () => {
+    const e = newEvent({ allDay: "true", start: "2026-12-18", end: "2026-12-19" }, now, NY, organizer);
+    expect([e.allDay, e.startDate, e.endDate]).toEqual([true, "2026-12-18", "2026-12-19"]);
+  });
+
+  it("ignores an unknown kind and an end before the start", () => {
+    const e = newEvent({ kind: "party", start: "2026-12-16T19:00:00.000Z", end: "2026-12-16T18:00:00.000Z" }, now, NY, organizer);
+    expect(e.kind).toBe("meeting");
+    expect(e.startsAt).toBe("2026-12-16T19:30:00.000Z");
+  });
+});
+
+describe("returnDay", () => {
+  it("is the start's day on the firm's clocks", () => {
+    expect(returnDay({ allDay: false, startsAt: "2026-12-17T03:00:00.000Z", startDate: null }, NY)).toBe("2026-12-16");
+    expect(returnDay({ allDay: true, startsAt: null, startDate: "2026-12-18" }, NY)).toBe("2026-12-18");
+  });
+});

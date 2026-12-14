@@ -1,3 +1,4 @@
+import { practiceChoices, type PracticeAreaId } from "@spector/core";
 import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -7,6 +8,7 @@ import { clientFacets } from "@/server/crm/clients";
 import { getMatterRecord, type MatterRecord } from "@/server/crm/matter-record";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
+import { profileAreas } from "@/server/firm-profile";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -35,18 +37,18 @@ export default function MatterPage({ params }: PageProps<"/matters/[id]">) {
 
 async function MatterRecordLoader({ params }: Pick<PageProps<"/matters/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom];
+  let loaded: [MatterRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom, PracticeAreaId[]];
   try {
-    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id)]);
+    loaded = await Promise.all([getMatterRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("matter", id), profileAreas()]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a matter's record:", error);
     return <RecordLoadError what="matter" />;
   }
-  const [record, viewer, members, facets, custom] = loaded;
+  const [record, viewer, members, facets, custom, areas] = loaded;
   if (!record) notFound();
-  // The practice areas the firm uses, and those with a pipeline of their own.
-  const practices = [...new Set([...facets.practices, ...record.practiceAreas])].sort((a, b) => a.localeCompare(b));
+  // The practice areas the firm uses, those with a pipeline of their own, and the firm profile's.
+  const practices = practiceChoices([...facets.practices, ...record.practiceAreas], areas);
   return (
     <MatterRecordView
       record={record}

@@ -8,13 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DropdownMenu } from "radix-ui";
 import { useId, useRef, useState } from "react";
-import {
-  copyDocument,
-  moveDocument,
-  removeDocument,
-  renameDocument,
-  restoreDocument,
-} from "@/app/(paper)/(app)/docs/actions";
+import { renameDocument } from "@/app/(paper)/(app)/docs/actions";
 import type { HomeDoc } from "@/server/docs/queries";
 import { ProductLogo } from "../brand/logos";
 import { pill } from "../crm/quick-filters";
@@ -25,6 +19,7 @@ import { ClientCombobox, type PickedClient } from "./client-combobox";
 import { CreateFirstClient } from "./create-first-client";
 import { DocRowMenu, RenameDialog, type RowAction } from "./doc-row-menu";
 import { useDocsStart } from "./docs-home";
+import { copyWithNotice, moveWithNotice, removeWithNotice, restoreUndo } from "./file-calls";
 import { FileUnderDialog } from "./file-under-dialog";
 import { filingLabel, type DocFiling } from "./filing";
 import { PageThumb } from "./page-thumb";
@@ -141,57 +136,21 @@ export function Recents({
     const next = ids[at + 1] ?? ids[at - 1] ?? null;
     patch(doc.id, { removed: true });
     focusDoc(next);
-    let result: Awaited<ReturnType<typeof removeDocument>>;
-    try {
-      result = await removeDocument(doc.id);
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("error" in result) {
+    if (!(await removeWithNotice(doc.id, notify))) {
       unpatch(doc.id);
-      notify(
-        result.error === "missing"
-          ? "This document isn't there any more."
-          : "Couldn't remove the document. Try again.",
-        { tone: "danger" },
-      );
       return;
     }
     notify("Document removed", {
-      undo: {
-        done: "Document restored",
-        run: async () => {
-          const back = await restoreDocument(doc.id).catch(() => ({ error: "failed" as const }));
-          if (!("ok" in back)) return false;
-          unpatch(doc.id);
-          router.refresh();
-          return true;
-        },
-      },
+      undo: restoreUndo(doc.id, () => {
+        unpatch(doc.id);
+        router.refresh();
+      }),
     });
     router.refresh();
   };
 
   const copy = async (doc: HomeDoc) => {
-    let result: Awaited<ReturnType<typeof copyDocument>>;
-    try {
-      result = await copyDocument(doc.id);
-    } catch {
-      result = { error: "failed" };
-    }
-    if ("error" in result) {
-      notify(
-        result.error === "missing"
-          ? "This document isn't there any more."
-          : result.error === "invalid"
-            ? "A copy can't be filed where this document is: its client or matter was deleted. Move it first."
-            : "Couldn't copy the document. Try again.",
-        { tone: "danger" },
-      );
-      return;
-    }
-    notify("Copy made");
-    router.refresh();
+    if (await copyWithNotice(doc.id, notify)) router.refresh();
   };
 
   const rename = async (doc: HomeDoc, title: string) => {
@@ -217,35 +176,12 @@ export function Recents({
   };
 
   const move = async (doc: HomeDoc, filing: DocFiling) => {
-    if (
-      filing.client.id === doc.filing.client.id &&
-      (filing.matter?.id ?? null) === (doc.filing.matter?.id ?? null)
-    )
-      return true;
-    let result: Awaited<ReturnType<typeof moveDocument>>;
-    try {
-      result = await moveDocument(doc.id, {
-        clientId: filing.client.id,
-        matterId: filing.matter?.id ?? null,
-      });
-    } catch {
-      result = { error: "failed" };
+    const moved = await moveWithNotice(doc.id, doc.filing, filing, notify);
+    if (moved === "moved") {
+      patch(doc.id, { filing });
+      router.refresh();
     }
-    if ("error" in result) {
-      notify(
-        result.error === "missing"
-          ? "This document isn't there any more."
-          : result.error === "invalid"
-            ? "That matter isn't one of the client's. Pick another."
-            : "Couldn't move the document. Try again.",
-        { tone: "danger" },
-      );
-      return false;
-    }
-    patch(doc.id, { filing });
-    notify(`Moved to ${filingLabel(filing)}`);
-    router.refresh();
-    return true;
+    return moved !== "failed";
   };
 
   // The menu has closed: Rename and Move open their dialogs; everything else goes back to the row.

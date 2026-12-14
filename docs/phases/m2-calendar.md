@@ -1,0 +1,475 @@
+# M2: Calendar (Google Calendar) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Calendar becomes Spector's calendar, modeled screen for screen on Google Calendar's week view, event card and quick create, with the parts a law firm needs that Google lacks: every event belongs to a client or matter, deadlines are their own kind of event and can't slip quietly, and walled matters stay walled.
+
+**Architecture:** New migrations add `events` (with RLS that honours private events and matter walls) and each person's calendar list. A calendar is a lens over events: yours, a colleague's, Deadlines, Tasks and one per matter. None of them is a table. Pure logic (the week, overlap layout, the all-day row, time zones, recurrence) lives in `@spector/core/calendar` with Vitest tests. `/calendar` is a server page with a static frame and the week's events streamed in. The grid, card and editors are client components in `apps/web/src/components/calendar/`.
+
+**Tech stack:** Next 16 (cache components), React 19, Tailwind 4, Radix, Supabase (Postgres 17, PostgREST), Vitest, PGlite, Playwright with axe.
+
+**Spec:** the "Calendar (Google Calendar)" blueprint in the [Product Development Plan](https://claude.ai/artifact/Gb4aBD4Z4PviBLHRT3XzbL) (Module blueprints tab). Read it before each slice.
+
+## Global constraints
+
+- Look: white and blue, black only for text, corners 2 to 6px, the product logos as one suite. Use the tokens in `apps/web/src/app/(paper)/globals.css` (the `event-*` colours among them) and the components in `@/components/ui`.
+- Calendar always opens on its grid, even for a firm with no events. Never a setup screen, never a redirect to chat.
+- Database changes are new files in `supabase/migrations/`, sorting after the newest on `origin/main` and after the open Clients PRs (#59's `002400`, #60's `002500`). Every new table gets RLS and a test in `packages/db/test/`.
+- Times are instants (`timestamptz`) plus the zone they were set in. All-day events are dates with an exclusive end, as in iCalendar. The grid draws in the firm's time zone until members set their own (Slice 5).
+- Synthetic data only: `.example` domains, phone numbers in 555-0100 to 555-0199.
+- Every AI feature runs through the gateway in `@spector/brain`, appears in the AI work log with its cost, and saves nothing until a person accepts it. Nothing leaves the firm without a lawyer's approval. Parts that need a live model call wait (see "Skipped for now").
+- axe reports no violations, and every flow works by keyboard alone.
+- Copy: sentence case, plain verbs, the same name for an action from button to toast ("Delete event" → "Event deleted").
+- Read the relevant guide in `node_modules/next/dist/docs/` before writing Next code. The grid draws at once; events fill in without shifting it.
+- Work starts from `main` and goes back to `main` as a pull request per slice.
+
+## Review focus
+
+1. **Daylight saving.** In the week of Nov 1, 2026 (New York falls back), a 9 AM meeting on Nov 1 sits at 9 AM, and the 1 AM hour holds both 1:30s. On Mar 8, 2026, nothing is drawn in the missing 2 AM hour. Pinned by `placeTimed` tests in Task 2.
+2. **Events that cross midnight or span days.** A meeting from 11 PM to 1 AM shows on both days, cut at midnight and marked as continuing. An all-day event on Dec 11 (end date Dec 12) fills Dec 11 only. Pinned in Task 2.
+3. **A walled matter's event, read by someone outside the wall.** It is Busy everywhere: no title, matter, client, guests or location in any read. Pinned by the db tests in Task 1 and the reader test in Task 4.
+4. **Hand-edited URLs** (`date=2026-02-30`, `date=soon`, `view=secret`) fall back to today's week. Pinned by `parseCalendarQuery` tests in Task 2.
+5. **A crowded hour.** Six meetings at 10 AM stay readable side by side, and a fourth all-day item on a day becomes "+2 more". Pinned in Task 2.
+
+---
+
+## Slices
+
+| Slice | What you can do at the end |
+|---|---|
+| **1. The week grid** | Open Calendar on the week grid: your events, colleagues' and matters' calendars from the list (Busy where private or walled), tasks due that week, today ringed, the current time line, the mini month, Today and previous and next by mouse or key, and the event card |
+| 2. Create and edit | Click or drag to create, quick create, the full editor, move and resize with 15-minute snapping, delete with Undo and a 30-day trash, keys c, e, Delete and Esc, and a failed save that springs back with Retry |
+| 3. Deadlines | The Deadlines calendar, on by default with a notice when hidden; responsible and backup attorney; rule and trigger date; reminders at 7, 3 and 1 days and the morning itself, to both; Mark done; deleting with a reason; deadlines that count from one trigger moving together after review |
+| 4. People | Guests and RSVP, Meet with, private events and walled matters as Busy on the overlay, working hours and out of office, Find a time, and recurrence (this event, this and following, all) |
+| 5. More views and the records | Day, 4 days, Month, Year and Schedule; search; preferences (week start, 12 or 24 hour clock, your own and a second time zone); print; ICS import and export; the Upcoming card and Events tab on client and matter records; the phone layout |
+| 6. Acceptance | Live updates, the shortcut sheet's Calendar section, a side-by-side review against Google Calendar, axe, and the done-when list as Playwright tests |
+
+### Calls made where the blueprint is silent
+
+- **A calendar is a lens, not a table.**
+  - **Yours:** the events you organize, and later those you're a guest of.
+  - **A colleague's:** theirs.
+  - **Deadlines:** deadlines on matters you're on the team of, or that you're responsible or backup for.
+  - **Tasks:** your open tasks that have a due date.
+  - **A matter's:** its events and deadlines.
+
+  Each person's list keeps what's shown and in which colour (`calendar_list`). There's no calendar to create or share, so nothing can be left unshared by mistake.
+- **Colleagues see each other's events, as in a firm on Google Workspace.** Private events, and events on a matter behind a wall, show as Busy with nothing else. Only the organizer edits an event until delegated access arrives in Phase 1.
+- **A deadline sits in the all-day row even when it has a time.** "Opposition due 5 PM" shows its time on the chip. Court deadlines are dates first.
+- **Reminders are in-app first.** The blueprint also asks for email reminders and a morning agenda email. Spector has no mail sender yet; they arrive with it.
+- **Events have six of the blueprint's seven kinds.** The seventh, tasks, are Clients' tasks drawn on the grid, so a task is never kept twice. A consultation has no booking page until Phase 3.
+- **The grid shows all 24 hours** and opens scrolled to 8 AM. Working hours (Slice 4) shade the rest.
+
+### Skipped for now: needs a live AI model
+
+Create in words, Deadlines from documents, finding a deadline's trigger, Prep brief, Find a time in words, What's my week, and Meeting follow-up. Each is listed in its slice's report and built when the gateway has credits. The fields they fill (an event's matter, a deadline's rule and trigger, guests) are built by hand in the slices above, so the AI later fills a form that already works.
+
+### Later phases, per the blueprint
+
+Booking pages and portal sharing (Phase 3), the court-rule engine, time capture and the deadline audit report (Phase 6), rooms and travel time (Phase 7), and Google and Outlook sync (go-live).
+
+---
+
+## Slice 1: the week grid
+
+### Task 1: Events in the database
+
+**Files:**
+- Create: `supabase/migrations/20261224000500_calendar.sql`
+- Create: `packages/db/test/calendar.test.ts`
+- Modify: `packages/db/test/team.test.ts` (the calendar list is a member's own, so it goes with them)
+
+**Interfaces:**
+- Produces `public.event_kind`: `meeting`, `hearing`, `deposition`, `deadline`, `consultation` and `out_of_office`. Tasks stay in `public.tasks` and are drawn from there.
+- Produces `public.events`:
+  - The event: `id`, `workspace_id`, `kind`, `title` (1–300), `description` (≤ 10,000), `location` (≤ 500), `video_url` (≤ 2,000, `https:` only), `client_id`, `matter_id`.
+  - People and visibility: `organizer_id` (a member when set, checked as `private.require_firm_member` does, so removing a member keeps their events), `visibility` (`default` | `private`).
+  - Kind details: hearing fields `court`, `judge`, `courtroom`; deposition fields `deponent`, `court_reporter`.
+  - Time: `all_day`; timed events have `starts_at` and `ends_at` (`timestamptz`); all-day events have `start_date` and `end_date` (`date`, end exclusive). `time_zone` is an IANA name.
+  - Bookkeeping: `created_by`, `created_at`, `updated_at`, `deleted_at`, `deleted_by`.
+  - Checks: exactly one pair of times is set, as `all_day` says; the end is after the start; a matter's event carries the matter's client.
+- Produces `public.calendar_list` (`user_id`, `workspace_id`, `calendar` text: `me`, `deadlines`, `tasks`, `member:<uuid>` or `matter:<uuid>`, `shown`, `color` (one of the palette's names), `position`), keyed on `(user_id, workspace_id, calendar)`.
+- Produces `public.busy_blocks(ws uuid, members uuid[], range_from timestamptz, range_to timestamptz)`, security definer. For those members' live events in the range that the caller can't read (private, or on a matter they can't open), it returns `(organizer_id, all_day, starts_at, ends_at, start_date, end_date)` and nothing else.
+- RLS on `events`:
+  - Read: members of the firm, when the event is theirs, or is neither private nor on a matter they can't open (`private.can_read_matter`).
+  - Insert: as yourself only, onto a matter you can open.
+  - Update and soft delete: the organizer only.
+  - Other firms: nothing.
+
+- [ ] **Step 1: Write the failing tests** in `packages/db/test/calendar.test.ts`, on the existing two-firm fixture:
+  - `a member reads the firm's events, and another firm reads none`
+  - `an event is created as its organizer; another organizer is refused`
+  - `only the organizer edits or deletes an event`
+  - `an all-day event has dates and no times, a timed one ends after it starts, and anything else is refused`
+  - `a matter's event carries the matter's client, and a matter from another firm is refused`
+  - `a private event is hidden from colleagues, and busy_blocks gives them its times only`
+  - `a walled matter's event is hidden outside the wall, and busy_blocks gives its times only`
+  - `calendar_list rows are each person's own`
+- [ ] **Step 2: Run** `pnpm --filter @spector/db test -- calendar` and see them fail (relations missing).
+- [ ] **Step 3: Write the migration.** Update and truncate are revoked where the tests say so; anon gets nothing.
+- [ ] **Step 4: Run** the db tests and see them pass, then the db package's whole suite (the types test catches drift).
+- [ ] **Step 5: Commit** `feat(db): events, each person's calendar list, and busy blocks`.
+
+### Task 2: The week, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/{index,query,week,layout}.ts` and a test beside each; export from `packages/core/src/index.ts`.
+
+**Interfaces:**
+- `parseCalendarQuery(params: Record<string, string | string[] | undefined>, today: string): { view: "week"; date: string }`. An invalid date falls back to `today`, and an unknown view to `week`.
+- `weekDays(date: string, weekStart: 0 | 1): string[]`: the seven dates of `date`'s week.
+- `shiftWeek(date: string, by: number): string`, and `rangeFor(days: string[], timeZone: string): { from: string; to: string }`: the instants at the start of the first day and of the day after the last.
+- `placeTimed(events: TimedEvent[], day: string, timeZone: string): Placed[]`.
+  - `TimedEvent` is `{ id, startsAt, endsAt }`.
+  - `Placed` is `{ id, top, height, column, columns, span, continuesBefore, continuesAfter }`, with `top` and `height` in minutes of wall-clock time. The minimum height is 15.
+- `packAllDay(items: AllDayItem[], days: string[], rows = 3): { placed: AllDayPlaced[]; more: Record<string, number> }`.
+  - `AllDayItem` is `{ id, startDate, endDate }`.
+  - Items longer than one day span columns.
+  - When a day needs more rows than `rows`, its last visible row becomes "+N more".
+- `nowLine(now: Date, days: string[], timeZone: string): { index: number; minutes: number } | null`.
+- `snapMinutes(minutes: number, step = 15): number`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `parseCalendarQuery` falls back on `2026-02-30`, `soon`, an array, and `view=secret`.
+  - `weekDays("2026-12-09", 0)` starts Sun Dec 6; with `1`, Mon Dec 7. A week can span the new year.
+  - `placeTimed`:
+    - a 9 to 10 AM meeting on Nov 1, 2026 in New York is at top 540, height 60;
+    - both 1:30 AM events that day are at 90;
+    - Mar 8's 3 AM is at 180;
+    - an 11 PM to 1 AM meeting is 60 minutes on the first day and 60 on the next, with `continuesAfter` and `continuesBefore` set;
+    - two overlapping events share two columns, and a third that overlaps only the first takes the second column;
+    - six at 10 AM take six columns;
+    - an event with a free column to its right spans it.
+  - `packAllDay`: Dec 11 with end Dec 12 fills one day; a three-day item spans three; a day with five items shows two and "+3 more".
+  - `nowLine` is null outside the week.
+  - `snapMinutes(52)` is 45, and `snapMinutes(53)` is 60.
+- [ ] **Step 2: Run** `pnpm --filter @spector/core test -- calendar` and see them fail.
+- [ ] **Step 3: Implement**, using `zonedTime` and `zonedParts` from `crm/time.ts` for zone arithmetic.
+  - Wall-clock minutes come from `zonedParts`, so a day is always drawn as 24 hours.
+  - Overlap layout:
+    1. Sort by start, then longer first.
+    2. Group events that overlap, transitively, into clusters.
+    3. Give each event the first free column in its cluster.
+    4. Divide the width by the cluster's column count.
+    5. Let an event span free columns to its right.
+- [ ] **Step 4: Run** them and see them pass.
+- [ ] **Step 5: Commit** `feat(core): the calendar week: dates, overlap layout, the all-day row and the time line`.
+
+### Task 3: A month of synthetic events
+
+**Files:**
+- Create: `packages/db/src/seed-events.ts` (the plan of events), `packages/db/src/seed-ids.ts` (the fixed ids, moved out of `seed.ts` so the two modules don't import each other).
+- Modify: `packages/db/src/seed.ts` (`seedLocalFirm` adds the calendar, once).
+- Test: `packages/db/test/seed-local-events.test.ts`.
+
+**Interfaces:**
+- The local firm (Marrow & Lisle, the PGlite demo) gets 40 events from three weeks before its today to three weeks after, densest this week: hearings, depositions, meetings, consultations, a weekly check-in, and Priya's out-of-office over a weekend.
+- `localEvents(today)` gives the same events for the same day; Postgres turns each wall-clock time into an instant in the firm's time zone.
+- Every event but the out-of-office has a client or one of its matters; team and walled matters' events are organized by their teams. One is private (Sam's). Several are on Ridgeway's walled acquisition, so Priya sees Busy.
+- Places are invented; video links are `https://meet.example/...`.
+- The generated firm (Hale & Ortiz, `pnpm db:seed` on a Supabase stack) gets its events in a later slice: it has no walled matter and isn't where demos run.
+
+- [x] **Step 1: Write the failing test:** deterministic for a day and moving with it; about forty, densest this week; every matter's client; team and walled matters keep to their teams; one private and several walled; one out-of-office over a weekend, nothing else on one; in the database at the firm's wall-clock times, once; Priya can't read the private or walled ones and gets their Busy blocks.
+- [x] **Step 2: Run** it and see it fail. **Step 3: Implement.** **Step 4: Run** it, then the db suite.
+- [x] **Step 5: Commit** `feat(db): seed a month of synthetic events`.
+
+### Task 4: The week page
+
+**Files:**
+- Replace: `apps/web/src/app/(paper)/(app)/calendar/page.tsx` (it shows the static `ModuleView` today).
+- Create: `apps/web/src/server/calendar/week.ts`, `apps/web/src/app/(paper)/(app)/calendar/actions.ts`.
+- Create: `apps/web/src/components/calendar/{calendar-page,week-grid,mini-month,calendar-list}.tsx`, with jsdom tests.
+- Remove: the calendar's static screen and sample data, once nothing imports them.
+
+**Interfaces:**
+- `calendarWeek(date: string): Promise<CalendarWeek>`, read as the viewer:
+  - `days`: the week's dates.
+  - `events`: readable events in the range, from shown calendars, with client and matter names.
+  - `busy`: from `busy_blocks`, for shown colleagues' calendars.
+  - `tasks`: the viewer's open tasks due in the range, when Tasks is shown.
+  - `calendars`: the list, with defaults (me, deadlines and tasks shown; colleagues hidden; matters as added).
+  - `timeZone`, `now`.
+- Server actions: `setCalendarShown(calendar, shown)`, `showOnly(calendar)`, `setCalendarColor(calendar, color)`, `addMatterCalendar(matterId)` and `removeMatterCalendar(matterId)` (a list you can add to needs a way out).
+- Core: `packages/core/src/calendar/{calendars,format}.ts`: the calendar ids, palette and defaults, and how times read ("9:30 – 10 AM", the gutter, the mini month's grid).
+- The calendar palette: `--color-cal-{blue,teal,green,amber,red,pink,violet,slate}` in light and dark, each at least 3:1 on paper (`lib/contrast.test.ts`), and a `calendar-busy` stripe.
+- Each event is drawn in one shown calendar's colour: Deadlines for a deadline, then yours, then its matter's, then its organizer's.
+
+**Behavior:**
+- **Header:** Today, previous and next, and the range ("December 6 – 12, 2026").
+- **Left column:** the mini month, which shades the week on screen and jumps on click. Below it, the calendar list:
+  - My calendars: you, Deadlines and Tasks.
+  - Firm: everyone else.
+  - Matters, with + to add one.
+  - Each calendar has a checkbox and a menu with Display this only, Hide and the colours.
+- **Grid:**
+  - A gutter in the firm's zone, and today ringed.
+  - An all-day row above the hours.
+  - Events in their calendar's colour, with the kind's icon.
+  - Busy blocks striped, saying "Busy".
+  - Tasks as chips with a checkbox; ticking one completes it as in Clients.
+  - A line at the current time.
+  - Opens scrolled to 8 AM.
+- **Keys:** t, j or k, and the arrows.
+- **URL:** `?date=` keeps the week, so Back and a shared link work.
+- **Loading:** the frame and grid draw at once, and events stream in through `<Suspense>`. Moving a week changes the heading and days at once; the old week's events never draw under the new days.
+- **Phone:** the list moves into a Calendars sheet; a day's events drop the icon and time and wrap their titles (Slice 5's day view is the phone's real view).
+- The static calendar screen and its sample data are gone; the keys are in the shortcuts sheet.
+
+- [x] **Step 1: Write the failing tests:**
+  - PGlite: `calendarWeek` returns the week's events with names; Priya gets the walled event as busy only; a hidden calendar's events are left out; tasks appear only when Tasks is shown.
+  - jsdom: the range heading; t, j and k move the week and the URL; a colleague's checkbox calls `setCalendarShown`; Display this only calls `showOnly`; a busy block has no title.
+- [x] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them, then demo on PGlite at 1440px and 390px.
+- [x] **Step 5: Commit** `feat(web): the calendar's week grid, mini month and calendar list`.
+
+### Task 5: The event card
+
+**Files:**
+- Create: `apps/web/src/components/calendar/event-card.tsx` and its jsdom test.
+
+**Behavior:**
+- One click on an event opens its card beside it; Esc or clicking away closes it, and focus returns to the event.
+- The card shows:
+  - the kind's icon and the title;
+  - the date and time, plus the times in the event's own zone when it differs ("10:00 – 11:00 AM · 9:00 – 10:00 AM Chicago");
+  - the location, or the video link as Join;
+  - the matter and client as chips that open their records;
+  - the organizer, the kind's details (court, judge, courtroom; deponent, reporter) and the description.
+- A busy block's card says only "Busy" and whose.
+- Edit and Delete arrive with Slice 2.
+
+- [x] **Step 1: Write the failing tests:** the card shows each field; the other-zone line appears only when zones differ; Esc returns focus; a busy card shows nothing but Busy and the person.
+- [x] **Step 2: Run** them and see them fail. **Step 3: Implement.** **Step 4: Run** them.
+- [x] **Step 5: Commit** `feat(web): the calendar's event card`.
+
+**As built:**
+- `EventCard({ target, timeZone, colorOf, onClose })` is a non-modal Radix popover anchored to the clicked block (`virtualRef`), right of it, flipping left when there's no room. The page holds the open card and closes it once its event is off screen (another week, a hidden calendar).
+- The core gained `eventWhen` (the card's when line, with both days for an event past midnight and the first and last day of a multi-day all-day event) and `zoneCity` ("America/New_York" is "New York").
+- Busy blocks are now buttons, so a busy card can open.
+- A click on another event or busy block moves the card there. A click anywhere else, or Esc, closes it and gives focus back to the event, unless the click landed on something that took focus.
+- A matter or client chip opens the record in the preview and closes the card, which would otherwise float over the narrowed grid.
+
+Slice 1 is done when the done gate passes, the demo shows the week for Dana and the Busy block for Priya, and the pull request is open.
+
+## Slice 2: create and edit
+
+Events can be created, moved, resized, edited and deleted, by mouse and by keyboard, each change with Undo. The data needs nothing new: Slice 1's `events` already takes inserts and the organizer's updates, and a delete is `deleted_at`.
+
+### Task 1: Editing, pure
+
+**Files:**
+- Create: `packages/core/src/calendar/edit.ts` and its test.
+- Create: `packages/core/src/calendar/event-input.ts` and its test.
+
+**Interfaces:**
+- `DEFAULT_MINUTES = 60`; `SNAP = 15`.
+- `slotAt(offsetPx: number, hourPx: number): number`: the minutes after midnight under a point, snapped down to 15 and clamped to 0–1425.
+- `dragSpan(from: number, to: number): { start: number; end: number }`: either direction, at least 15 minutes, never past midnight (1440).
+- `timedAt(date: string, start: number, end: number, timeZone: string): { startsAt: string; endsAt: string }`, on the firm's clocks (`zonedTime`). An end of 1440 is the next midnight.
+- `moveTimed(e: { startsAt; endsAt }, to: { date: string; start: number }, timeZone): { startsAt; endsAt }`: keeps the length in minutes, across a DST change too.
+- `resizeTimed(e, end: number, timeZone)`: the end on the same day as the start, at least 15 minutes after it.
+- `moveAllDay(e: { startDate; endDate }, days: number)`.
+- `EventInput`: kind, title, all-day with dates or times, time zone, location, video URL, client or matter, visibility, description, and the kind's details.
+- `parseEventInput(raw: unknown): { ok: true; value: EventInput } | { ok: false; field: keyof EventInput | "when"; message: string }`, with the database's own limits. It trims text, turns blank text into null, and accepts only https video links. The kind's details are cleared for other kinds (a meeting has no judge).
+
+- [x] **Step 1: Write the failing tests:**
+  - snapping;
+  - a drag up and a drag down give the same span;
+  - the 15-minute floor;
+  - moving across the Mar 8, 2026 DST change keeps 60 minutes;
+  - a resize can't end before the start;
+  - parse errors name their field: "Add a title", "Ends before it starts", "Use an https link".
+- [x] **Step 2–4: Run** them and see them fail, implement, then run them again.
+- [x] **Step 5: Commit** `feat(core): event editing: slots, drags, moves and the event form's rules`.
+
+### Task 2: Saving events
+
+**Files:**
+- Modify: `apps/web/src/app/(paper)/(app)/calendar/actions.ts`.
+- Create: `apps/web/src/server/calendar/event.ts` (reads one event for the editor).
+- Test: the PGlite calendar test.
+
+**Interfaces:**
+- `createEvent(input): Promise<{ ok: true; id: string } | { ok: false; message: string; field? }>`.
+- `updateEvent(id, input)`; `moveEvent(id, { startsAt, endsAt } | { startDate, endDate })`.
+- `deleteEvent(id)`, `restoreEvent(id)`: a restore refuses an event deleted more than 30 days ago.
+- `eventForEdit(id): Promise<EditableEvent | null>`.
+- Errors in the person's words:
+  - 23503: "That matter can't be found."
+  - No row updated: "Only the organizer can change this event."
+  - The `check_violation` messages pass through.
+
+- [x] **Step 1: Write the failing tests:**
+  - Dana creates a meeting on the contract dispute, and its client is filled in.
+  - Sam can't move Dana's event.
+  - Priya can't create one on the walled Ridgeway matter, and gets "That matter can't be found."
+  - A deleted event leaves the week, and a restore brings it back.
+  - A restore after 31 days is refused.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create, change, delete and restore events`.
+
+### Task 3: Creating from the grid, and quick create
+
+**Files:**
+- Create: `apps/web/src/components/calendar/quick-create.tsx` and its test.
+- Modify: `week-grid.tsx` and `calendar-page.tsx`.
+
+**Behavior:**
+- **On the grid:**
+  - A click on a slot draws a 60-minute draft there; a drag sets its length.
+  - Esc, or a click away, drops the draft.
+  - A click in the all-day row makes an all-day draft.
+- **The popover:** opens beside the draft, with tabs for Event, Deadline and Task.
+  - Event and Deadline:
+    - fields: the title (focused), the date and times, the client or matter (the matter search from the calendar list), and the location;
+    - Save, and More options, which opens the full editor with what was typed;
+    - Enter saves.
+  - Task opens Clients' task sheet, with the date as its due date.
+- **Saving:** the event draws at once, in your colour, and the toast says "Event saved". If the save fails, the draft stays and the field says why.
+
+- [x] **Step 1: Write the failing jsdom tests:** a slot click opens quick create at that time; a drag from 2 PM to 3:30 PM gives 2 – 3:30 PM; Esc drops the draft; Save calls `createEvent` with the times on the firm's clocks; a failure keeps the draft.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): create an event from the week, with quick create`.
+
+### Task 4: The full editor
+
+**Files:**
+- Create: `apps/web/src/app/(paper)/(app)/calendar/event/[id]/page.tsx` and `apps/web/src/app/(paper)/(app)/calendar/event/new/page.tsx`.
+- Create: `apps/web/src/components/calendar/event-editor.tsx` and its test.
+
+**Behavior:**
+- **Fields:** every field for the kind (court, judge and courtroom for a hearing; deponent and court reporter for a deposition), visibility, the event's own time zone, and the notes.
+- **The new-event page** reads `?start=&end=&allDay=&title=&kind=`, so More options and the c key land there filled in.
+- **Saving:**
+  - Save goes back to the week the event is on (`/calendar?date=`) with "Event saved".
+  - Cancel and Esc go back without saving; with unsaved changes, they ask first.
+- **Delete** is in the editor too.
+- **Someone else's event:** the editor opens read-only, saying "Only Dana Okafor can change this event."
+
+- [x] **Step 1: Write the failing tests:** the kind's fields follow the kind; Save sends the parsed input; a parse error marks its field; read-only for someone else's event.
+- [x] **Step 2–4.** **Step 5: Commit** `feat(web): the event editor`.
+
+### Task 5: Move, resize, delete and Undo
+
+**Files:**
+- Modify: `week-grid.tsx`, `event-card.tsx` and `calendar-page.tsx`.
+- Create: `apps/web/src/app/(paper)/(app)/calendar/trash/page.tsx` and `apps/web/src/components/calendar/calendar-trash.tsx`.
+
+**Behavior:**
+- **Moving and resizing:**
+  - Drag an event to move it, across days too; drag its bottom edge to resize it. Both snap to 15 minutes, and the times show while you drag.
+  - Esc cancels a drag.
+  - A drop moves the block at once, and the toast says "Event moved", with Undo.
+  - If the save fails, the block springs back, and the toast says "Couldn't move" with Retry.
+  - Only your own events drag. Busy blocks and colleagues' events don't.
+- **The card:**
+  - Edit and Delete, for the organizer.
+  - A double-click on an event opens the editor.
+- **Keys:**
+  - c opens the editor for a new event at the next half hour.
+  - With a card open, e edits and Delete deletes.
+  - Esc closes the card.
+- **Deleting:** a delete takes the event off at once, and the toast says "Event deleted", with Undo.
+- **Trash:** `/calendar/trash` lists your events deleted in the last 30 days, each with Restore, as Docs' trash does.
+
+- [x] **Step 1: Write the failing tests:**
+  - a drag of 2 slots calls `moveEvent` 30 minutes later;
+  - a failed move springs back, with the reason in the toast;
+  - Undo after a move restores the old times;
+  - Delete with the card open calls `deleteEvent`, and its Undo calls `restoreEvent`;
+  - a colleague's event doesn't drag;
+  - the trash lists and restores.
+- [x] **Step 2–4,** then demo on PGlite. **Step 5: Commit** `feat(web): move, resize and delete events, with undo and a trash`.
+
+**As built (Slice 2):**
+- **Quick create** (`quick-create.tsx`) is a non-modal Radix popover anchored to the draft block. Clicks on the grid while it's open make the next draft rather than closing it. The matter search moved to `matter-field.tsx`, shared with the editor.
+- **The editor** (`event-editor.tsx`, with the pure `event-form.ts`) edits dates and clock times in the event's own zone, as Google Calendar's does: a new zone keeps the clock times and moves the moment. Moving the start moves the end with it. An all-day event shows its last day though it's stored as the day after. The fields sit in a `<fieldset>` that is disabled for someone else's event. Save, Delete and Close replace the editor with the week (`router.replace`), so Back from the week doesn't reopen a finished form. `/calendar/event/new` reads quick create's fields, `?matter=` included (`matterLink`, read as the viewer).
+- **Moving** listens on the window once a press on your own event has gone 4px, so a drag crosses days. The day under the pointer comes from the columns' boxes. Moves round to the nearest 15 minutes; a drop calls `onMove` and the page applies it through `useOptimistic`, so a failed save springs back by itself. Resizing is the event's bottom 6px. Only your own timed events drag, and not the parts of one that crosses midnight.
+- **The card** now has a toolbar row: Edit and Delete (the organizer's), then Close. e and Delete work while the card is open, c opens `/calendar/event/new` (the next half hour), and a double-click opens the editor (read-only for others). The keys are in the shortcuts sheet.
+- **Trash:** `/calendar/trash` (`calendar-trash.tsx`, `deletedEvents`) lists your own events deleted in the last 30 days, as Docs' trash does, with a Trash link under the calendar list.
+
+**Rulings (Slice 2):**
+- *Task tab in quick create: deferred.* Clients' task sheet takes no due date and needs a TaskProvider on Calendar. Cost if wrong: a task is made from Clients instead, one extra step.
+- *Retry after a failed move: not built.* The shell's toasts offer only Undo, so a failed move springs back and the toast gives the reason; the person drags again. Cost: one extra drag.
+- *All-day events don't drag on the grid:* the editor moves them. Cost: Google allows it; it's a Slice 5 polish item.
+- *The editor links one matter:* its client comes from the database. A client-only link shows and can be removed, but can't be picked in the editor yet. Cost: an event for a client with no matter needs Clients' record for now.
+- *Time zones offered:* the event's, the firm's, the US zones, London, Paris, Tokyo and UTC, rather than all 400. Cost: a rare zone needs a database edit.
+- *A resize's toast says "End time changed"; a move's says "Event moved".* Both have Undo.
+- *Touch screens: tap to create, swipe to scroll.* On touch, a tap on a slot makes a one-hour draft, and events move in the editor. Drags that create, move or resize are for a mouse or pen. Cost if wrong: Google moves events on touch with a long press; that's a Slice 5 item.
+- *The card's e and Delete keys listen on the window while your own event's card is open.* Otherwise they would stop working once focus is back on the grid. They skip text fields and any other open dialog or menu.
+
+**Review (Slice 2, 2026-12-14).** A fresh reviewer read the whole branch. Fixed, each with a test that failed first:
+- the week couldn't scroll on touch;
+- a Ctrl-click (a Mac's right-click) left a drag armed, so the next click moved the event;
+- a move, delete or save that threw (offline, mid-deploy) broke the page or left Save disabled;
+- after a drag, the next click on an event was swallowed;
+- quick create's kind tabs pointed at panels that don't exist (now a toggle group).
+
+Found in the demo and fixed, each with a test that failed first:
+- the card's keys stopped once focus left the card;
+- an event's name was its aria-label, not its text (axe: label-content-name-mismatch);
+- the not-found page for an event threw on the server;
+- on a phone, a tap's own mouse events closed quick create as it opened;
+- on a phone, quick create ran off the left edge (it now opens above or below the draft);
+- the editor's dates and times stacked full width instead of sitting on one line.
+
+Fixed in a follow-up (2026-12-14), each with a test that failed first:
+- the matter search is a full combobox: the arrow keys move, Enter picks without sending the form, Esc closes only its list, and options are the choices themselves;
+- a 23503 refusal names its field, so "That matter can't be found." shows on the Matter field;
+- clearing the start before retyping it keeps the event's length.
+- a new event from More options asks before discarding what was typed, and a reload or Back out asks the browser's question;
+- after a delete from the card, the keyboard goes to the next event (or the week), not the page.
+- when quick create closes, the keyboard goes back to the week;
+- the mini month's dates from other months are muted (5.2:1), not faint (3.1:1), so axe's color-contrast passes.
+
+Deferred minors (Slice 6, keyboard and accessibility, unless noted):
+- On the spring-forward day, a click in the 2 AM row makes an event with no length (Slice 5, time zones).
+- A sidebar link out of a changed editor doesn't ask (Next has no way to hold a client navigation).
+- Not Calendar's: the kit's `Input` joins classes with `clsx`, so a caller's width or size loses to its own `w-full` (brand kit `w-32`, the stage editor, CRM's `size-4` boxes). Switching it to `cn` is a kit change to check page by page; the editor sizes its When fields with boxes instead.
+
+Slice 2 is done when the done gate passes and the demo shows each of these, by mouse and by keyboard:
+- create from a slot and from c;
+- move, resize, edit;
+- delete and restore.
+
+The pull request is then open.
+
+## Slices 3 to 6 (outlined; each gets its tasks when it starts)
+
+**3. Deadlines:**
+- **Data:** a migration adds `responsible_id`, `backup_id`, `rule`, `trigger_event` and `trigger_date`, `done_at` and `done_by` to deadline events, plus a `deadline_reminders` schedule.
+- **Reminders:** notifications to both attorneys at 7, 3 and 1 days and the morning itself, made by a scheduled job. Locally, a test calls the job.
+- **Mark done** records who and when.
+- **Delete** asks for a reason, which goes to the audit log.
+- **Hiding Deadlines** shows a notice above the grid, with Show.
+- **A changed trigger date** lists the deadlines that count from it, each with its old and new date. They move only after review.
+
+**4. People:**
+- **Guests:** `event_guests` holds firm members and, later, people records. Members answer Yes, No or Maybe with a note, and the card shows who answered.
+- **Declined events** are shown faded and struck through.
+- **Meet with** lays a colleague's calendar over yours.
+- **Working hours and out of office** are per member. Inviting someone outside their hours warns first. Out of office can decline new invitations.
+- **Find a time** shows guests side by side, with suggested slots.
+- **Recurrence:** RRULE text, expanded in `@spector/core`, with exceptions. A change asks: this event, this and following, or all.
+
+**5. More views and the records:**
+- **Views:** Day (d), 4 days (x), Month (m), Year (y) and Schedule (a), from the view menu and keys.
+- **Search:** titles, guests, matters and descriptions, filtered by calendar, kind and dates.
+- **Preferences:** week start, 12 or 24 hour clock, your own time zone and a second one in the gutter.
+- **Print:** the week or the schedule, to PDF.
+- **ICS:** import an `.ics` file; export a calendar or a matter's dates.
+- **Records:** client and matter records' Upcoming card shows events beside tasks, and a new Events tab lists them all.
+- **Phone:** opens on Schedule, with a 3-day view and a Create button.
+
+**6. Acceptance:**
+- **Live updates:** colleagues' changes appear without a reload.
+- **Shortcuts:** the shortcut sheet gets a Calendar section.
+- **Review:** a side-by-side review against Google Calendar's week view, event card and quick create.
+- **Tests:** axe, and the done-when list below as Playwright tests.
+
+## Done when (from the blueprint)
+
+- [ ] A new firm opens Calendar on an empty week grid.
+- [ ] Creating, moving, resizing, editing and deleting an event all work by mouse and by keyboard.
+- [ ] A deadline reminds both the responsible and the backup attorney at 7, 3 and 1 days.
+- [ ] A walled colleague sees Busy.
+- [ ] A side-by-side review against Google Calendar's week view, event card and quick create finds nothing missing from the Small list.
+- [ ] axe reports no violations.
+- [ ] (Waits for the gateway) A synthetic scheduling order, uploaded, has its dates listed, each with its sentence, and only the approved rows become deadlines.

@@ -1,0 +1,412 @@
+"use client";
+
+import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
+import { ChevronLeft, ChevronRight, PanelLeft, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import {
+  addMatterCalendar,
+  deleteEvent,
+  moveEvent,
+  removeMatterCalendar,
+  restoreEvent,
+  setCalendarColor,
+  setCalendarShown,
+  showOnly,
+  type CalendarResult,
+} from "@/app/(paper)/(app)/calendar/actions";
+import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
+import { ProductLogo } from "@/components/brand/logos";
+import { useShell } from "@/components/shell/shell-context";
+import { Button, IconButton, Sheet, Skeleton, Spinner } from "@/components/ui";
+import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from "@/server/calendar/week";
+import { CalendarList, type ListActions } from "./calendar-list";
+import { EventCard, type CardTarget } from "./event-card";
+import { MiniMonth } from "./mini-month";
+import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
+import { WeekGrid } from "./week-grid";
+
+/*
+ * Calendar, modeled on Google Calendar's week. The frame (the range, the mini month, the grid's days and hours)
+ * draws at once from the address; the week's events stream in. Moving a week changes the heading and the days at
+ * once and fills the events when they arrive; the address keeps the week, so Back and a shared link work.
+ */
+
+type Patch = { id: CalendarId; shown?: boolean; color?: CalendarColor } | { only: CalendarId };
+/** An event change on its way: drawn at once, and gone again if the save fails. */
+type EventPatch = { id: string; gone: true } | { id: string; startsAt: string; endsAt: string };
+
+const NO_TICKS: Record<string, boolean> = {};
+
+const TYPING = "input, textarea, select, [contenteditable='true'], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']";
+
+export function CalendarView({
+  date,
+  today,
+  timeZone,
+  viewerId,
+  now = null,
+  week,
+}: {
+  /** The day the address asks for. */
+  date: string;
+  /** The firm's today. */
+  today: string;
+  timeZone: string;
+  /** The signed-in person: their own events drag, and their cards offer Edit and Delete. */
+  viewerId: string;
+  now?: string | null;
+  /** Null when the week couldn't be read: the frame stays, with a way to try again. */
+  week: Promise<CalendarWeek | null>;
+}) {
+  const router = useRouter();
+  const { notify } = useShell();
+  const [moving, startMove] = useTransition();
+  const [shownDate, setShownDate] = useOptimistic(date);
+  const [, startChange] = useTransition();
+  const [patches, addPatch] = useOptimistic<Patch[], Patch>([], (all, p) => [...all, p]);
+  // A ticked task shows ticked until the week is read again; then the week says what it is.
+  const [ticked, setTicked] = useState<{ week: Promise<CalendarWeek | null>; done: Record<string, boolean> }>({ week, done: {} });
+  const taskDone = ticked.week === week ? ticked.done : NO_TICKS;
+  const [sheet, setSheet] = useState(false);
+  const days = weekDays(shownDate, CALENDAR_WEEK_START);
+
+  const go = useCallback(
+    (next: string) =>
+      startMove(() => {
+        setShownDate(next);
+        // Today is the plain address; any other day keeps its date there.
+        router.push(next === today ? "/calendar" : `/calendar?date=${next}`, { scroll: false });
+      }),
+    [router, setShownDate, today],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement | null)?.closest?.(TYPING)) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === "t") go(today);
+      else if (key === "j" || key === "ArrowRight") go(shiftWeek(shownDate, 1));
+      else if (key === "k" || key === "ArrowLeft") go(shiftWeek(shownDate, -1));
+      else if (key === "c") router.push("/calendar/event/new");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [go, router, shownDate, today]);
+
+  const change = (patch: Patch, run: () => Promise<CalendarResult>) =>
+    startChange(async () => {
+      addPatch(patch);
+      const result = await run();
+      if (!result.ok) notify(result.message, { tone: "danger" });
+    });
+
+  const actions: ListActions = {
+    onShown: (id, shown) => change({ id, shown }, () => setCalendarShown(id, shown)),
+    onOnly: (id) => change({ only: id }, () => showOnly(id)),
+    onColor: (id, color) => change({ id, color }, () => setCalendarColor(id, color)),
+    onAddMatter: (matterId) => change({ id: `matter:${matterId}`, shown: true }, () => addMatterCalendar(matterId)),
+    onRemoveMatter: (matterId) => change({ id: `matter:${matterId}`, shown: false }, () => removeMatterCalendar(matterId)),
+  };
+
+  const toggleTask = (task: WeekTask, done: boolean) => {
+    setTicked((t) => ({ week, done: { ...(t.week === week ? t.done : {}), [task.id]: done } }));
+    void setTaskDone(task.id, done).then((result) => {
+      if (result.ok) {
+        router.refresh();
+        return;
+      }
+      // Back to what the week says.
+      setTicked((t) => (t.week === week ? { week, done: Object.fromEntries(Object.entries(t.done).filter(([id]) => id !== task.id)) } : t));
+      notify(result.message, { tone: "danger" });
+    });
+  };
+
+  const side = (
+    <div className="grid gap-5">
+      <MiniMonth
+        date={shownDate}
+        today={today}
+        shown={days}
+        weekStart={CALENDAR_WEEK_START}
+        onPick={(d) => {
+          setSheet(false);
+          go(d);
+        }}
+      />
+      <Suspense fallback={<ListSkeleton />}>
+        <ListFrom week={week} patches={patches} actions={actions} />
+      </Suspense>
+      <Link href="/calendar/trash" className="flex h-8 w-fit items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-surface hover:text-ink">
+        <Trash2 aria-hidden className="size-4 text-icon" />
+        Trash
+      </Link>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line px-4 py-2.5 md:px-6">
+        <ProductLogo product="calendar" size={28} />
+        <h1 className="mr-2 text-xl font-semibold text-ink max-sm:sr-only">Calendar</h1>
+        <Button variant="secondary" size="sm" onClick={() => go(today)} aria-keyshortcuts="t">
+          Today
+        </Button>
+        <div className="flex">
+          <IconButton label="Previous week" shortcut="K" size="sm" onClick={() => go(shiftWeek(shownDate, -1))}>
+            <ChevronLeft />
+          </IconButton>
+          <IconButton label="Next week" shortcut="J" size="sm" onClick={() => go(shiftWeek(shownDate, 1))}>
+            <ChevronRight />
+          </IconButton>
+        </div>
+        <h2 className="min-w-0 truncate text-base font-medium text-ink md:text-lg" aria-live="polite">
+          {weekLabel(days)}
+        </h2>
+        {moving ? <Spinner aria-label="Loading the week" className="size-4 text-muted" /> : null}
+        <div className="ml-auto md:hidden">
+          <Sheet
+            open={sheet}
+            onOpenChange={setSheet}
+            title="Calendars"
+            width={320}
+            trigger={
+              <IconButton label="Calendars" size="sm">
+                <PanelLeft />
+              </IconButton>
+            }
+          >
+            {sheet ? side : null}
+          </Sheet>
+        </div>
+      </header>
+      <div className="flex min-h-0 flex-1">
+        <aside className="scroll-quiet hidden w-64 shrink-0 overflow-y-auto border-r border-line px-3 py-3 md:block">{side}</aside>
+        <Suspense fallback={<WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />}>
+          <GridFrom
+            week={week}
+            days={days}
+            today={today}
+            timeZone={timeZone}
+            viewerId={viewerId}
+            now={now}
+            patches={patches}
+            taskDone={taskDone}
+            onToggleTask={toggleTask}
+            onRetry={() => startMove(() => router.refresh())}
+          />
+        </Suspense>
+      </div>
+    </div>
+  );
+}
+
+/** The list with the changes still on their way applied, so a tick or a colour shows at once. */
+function applied(calendars: CalendarEntry[], patches: Patch[]): CalendarEntry[] {
+  return patches.reduce<CalendarEntry[]>(
+    (list, p) =>
+      "only" in p
+        ? list.map((c) => ({ ...c, shown: c.id === p.only }))
+        : list.map((c) => (c.id === p.id ? { ...c, ...(p.shown === undefined ? {} : { shown: p.shown }), ...(p.color ? { color: p.color } : {}) } : c)),
+    calendars,
+  );
+}
+
+function ListFrom({ week, patches, actions }: { week: Promise<CalendarWeek | null>; patches: Patch[]; actions: ListActions }) {
+  const data = use(week);
+  if (!data) return null;
+  return <CalendarList calendars={applied(data.calendars, patches)} actions={actions} />;
+}
+
+function GridFrom({
+  week,
+  days,
+  today,
+  timeZone,
+  viewerId,
+  now,
+  patches,
+  taskDone,
+  onToggleTask,
+  onRetry,
+}: {
+  week: Promise<CalendarWeek | null>;
+  days: string[];
+  today: string;
+  timeZone: string;
+  viewerId: string;
+  now: string | null;
+  patches: Patch[];
+  taskDone: Record<string, boolean>;
+  onToggleTask: (task: WeekTask, done: boolean) => void;
+  onRetry: () => void;
+}) {
+  const data = use(week);
+  const router = useRouter();
+  const { notify } = useShell();
+  const [card, setCard] = useState<CardTarget | null>(null);
+  // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
+  const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
+  const draftBlock = useRef<HTMLDivElement>(null);
+  const [edits, patchEvent] = useOptimistic<EventPatch[], EventPatch>([], (all, p) => [...all, p]);
+  const [, startEdit] = useTransition();
+  if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
+  const calendars = applied(data.calendars, patches);
+  const byId = new Map(calendars.map((c) => [c.id, c]));
+  const shown = (id: CalendarId) => byId.get(id)?.shown ?? false;
+  // While another week loads, its days draw empty rather than under this week's events.
+  const current = data.days[0] === days[0];
+  const items = current
+    ? {
+        events: patched(
+          data.events.filter((e) => shown(e.calendar)),
+          edits,
+        ),
+        busy: data.busy.filter((b) => shown(b.calendar)),
+        tasks: shown("tasks") ? data.tasks.map((t) => (t.id in taskDone ? { ...t, done: taskDone[t.id]! } : t)) : [],
+      }
+    : null;
+  const colorOf = (id: CalendarId) => byId.get(id)?.color ?? "blue";
+  const open = onScreen(card, items);
+  const mine = (event: WeekEvent) => event.organizer.id === viewerId;
+  const edit = (event: WeekEvent) => router.push(`/calendar/event/${event.id}`);
+
+  // A move draws at once; if the save fails, the event springs back and the toast says why.
+  const move = (event: WeekEvent, to: { startsAt: string; endsAt: string }) => {
+    setCard(null);
+    startEdit(async () => {
+      patchEvent({ id: event.id, ...to });
+      // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
+      const result = await moveEvent(event.id, to).catch(() => ({ ok: false as const, message: "Couldn't move the event. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      const was = { startsAt: event.startsAt!, endsAt: event.endsAt! };
+      const moved = to.startsAt !== was.startsAt;
+      notify(moved ? "Event moved" : "End time changed", {
+        undo: { run: async () => (await moveEvent(event.id, was)).ok, done: moved ? "Move undone" : "Change undone" },
+      });
+    });
+  };
+
+  const remove = (event: WeekEvent) => {
+    setCard(null);
+    startEdit(async () => {
+      patchEvent({ id: event.id, gone: true });
+      const result = await deleteEvent(event.id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
+      if (!result.ok) {
+        notify(result.message, { tone: "danger" });
+        return;
+      }
+      notify("Event deleted", { undo: { run: async () => (await restoreEvent(event.id)).ok, done: "Event restored" } });
+    });
+  };
+  return (
+    <>
+      <WeekGrid
+        days={days}
+        today={today}
+        timeZone={timeZone}
+        now={now ?? data.now}
+        items={items}
+        colorOf={colorOf}
+        taskColor={byId.get("tasks")?.color ?? "slate"}
+        onToggleTask={onToggleTask}
+        onOpenEvent={(event, from) => {
+          setDraft(null);
+          setCard({ type: "event", event, from });
+        }}
+        onOpenBusy={(busy, from) => {
+          setDraft(null);
+          setCard({ type: "busy", busy, from });
+        }}
+        draft={draft?.draft ?? null}
+        draftRef={draftBlock}
+        onCreate={(next) => {
+          setCard(null);
+          setDraft((d) => ({ n: (d?.n ?? 0) + 1, draft: next }));
+        }}
+        canMove={mine}
+        onMove={move}
+        onEdit={edit}
+      />
+      <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} canEdit={mine} onEdit={edit} onDelete={remove} />
+      <QuickCreate
+        key={draft?.n ?? 0}
+        draft={draft?.draft ?? null}
+        anchor={draftBlock}
+        timeZone={timeZone}
+        onClose={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          notify("Event saved");
+        }}
+        onMore={(fields) => router.push(newEventHref(fields))}
+      />
+    </>
+  );
+}
+
+/** The week's events with the changes on their way applied. */
+function patched(events: WeekEvent[], edits: EventPatch[]): WeekEvent[] {
+  return edits.reduce(
+    (list, p) => ("gone" in p ? list.filter((e) => e.id !== p.id) : list.map((e) => (e.id === p.id ? { ...e, startsAt: p.startsAt, endsAt: p.endsAt } : e))),
+    events,
+  );
+}
+
+/** The full editor for a new event, filled in with what quick create had. */
+export function newEventHref(f: QuickFields): string {
+  const params = new URLSearchParams({ kind: f.kind, allDay: String(f.allDay) });
+  if (f.title) params.set("title", f.title);
+  params.set("start", (f.allDay ? f.startDate : f.startsAt)!);
+  params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
+  if (f.location) params.set("location", f.location);
+  if (f.matterId) params.set("matter", f.matterId);
+  return `/calendar/event/new?${params}`;
+}
+
+/**
+ * The open card, with its event as the week now has it (a refresh may have changed it); null once the event is off
+ * screen, so moving the week or hiding its calendar closes the card.
+ */
+function onScreen(card: CardTarget | null, items: { events: WeekEvent[]; busy: BusyBlock[] } | null): CardTarget | null {
+  if (!card || !items) return null;
+  if (card.type === "event") {
+    const event = items.events.find((e) => e.id === card.event.id);
+    return event ? (event === card.event ? card : { ...card, event }) : null;
+  }
+  const busy = items.busy.find((b) => b.key === card.busy.key);
+  return busy ? (busy === card.busy ? card : { ...card, busy }) : null;
+}
+
+/** The week couldn't be read: its frame, and a way to try again. */
+function Unread({ days, today, timeZone, now, onRetry }: { days: string[]; today: string; timeZone: string; now: string | null; onRetry: () => void }) {
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
+      <WeekGrid days={days} today={today} timeZone={timeZone} now={now} items={null} colorOf={() => "blue"} taskColor="slate" onToggleTask={() => {}} />
+      <div role="alert" className="absolute inset-x-0 top-28 mx-auto flex w-fit items-center gap-3 surface-menu px-4 py-2.5 text-sm text-ink">
+        Couldn&apos;t load this week.
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div className="grid gap-2 px-2" aria-hidden>
+      <Skeleton className="h-3 w-24" />
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="h-5 w-full" />
+      ))}
+    </div>
+  );
+}

@@ -41,7 +41,7 @@ export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 <li key={item.does} data-shortcut className="flex items-center justify-between gap-4 py-1.5 text-sm text-ink">
                   <span>{item.does}</span>
                   <span data-keys className="flex shrink-0 items-center gap-1 text-xs text-muted">
-                    {item.keys.map((combo, i) => (
+                    {(!mac && item.other ? item.other : item.keys).map((combo, i) => (
                       <Fragment key={combo.join("+")}>
                         {i > 0 ? <span className="px-0.5">or</span> : null}
                         {combo.map((key) => (

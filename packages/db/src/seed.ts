@@ -1,27 +1,8 @@
+import { localEvents } from "./seed-events";
+import { SEED } from "./seed-ids";
 import type { FirmRole, SpectorDb } from "./types";
 
-/**
- * The fictional firm every local database starts with. Invented names; emails on example.com.
- * Fixed ids, so tests and the "Sign in as" screen can name them.
- */
-export const SEED = {
-  firmId: "5eed0000-0000-4000-8000-00000000f177",
-  firmName: "Marrow & Lisle LLP",
-  people: {
-    dana: "5eed0000-0000-4000-8000-00000000da7a",
-    sam: "5eed0000-0000-4000-8000-000000005a77",
-    priya: "5eed0000-0000-4000-8000-0000000097a1",
-  },
-  clients: {
-    bellhaven: "5eed0000-0000-4000-8000-0000000c11e1",
-    ridgeway: "5eed0000-0000-4000-8000-0000000c11e2",
-  },
-  matters: {
-    contractDispute: "5eed0000-0000-4000-8000-00000000a771",
-    leaseRenewal: "5eed0000-0000-4000-8000-00000000a772",
-    ridgewayAcquisition: "5eed0000-0000-4000-8000-00000000a773",
-  },
-} as const;
+export { SEED };
 
 export interface SeedPerson {
   userId: string;
@@ -77,6 +58,11 @@ export async function seedLocalFirm(db: SpectorDb): Promise<void> {
     await seedLocalDocs(db);
   } catch (err) {
     console.warn("[spector] The sample documents were not added", err);
+  }
+  try {
+    await seedLocalEvents(db);
+  } catch (err) {
+    console.warn("[spector] The sample calendar was not added", err);
   }
 }
 
@@ -239,6 +225,65 @@ async function seedLocalDocs(db: SpectorDb): Promise<void> {
   });
 }
 
+/**
+ * Seeds the calendar, once: skipped when the first event is there. Dated from the firm's today, so the week view
+ * opens full; each wall-clock time becomes an instant in the firm's time zone. An event goes in only where its
+ * organizer, client and matter are still there.
+ */
+async function seedLocalEvents(db: SpectorDb): Promise<void> {
+  await db.asServer(async (q) => {
+    const firm = await q.query<{ today: string; first: boolean }>(
+      `select to_char((now() at time zone w.timezone)::date, 'YYYY-MM-DD') as today,
+         exists (select 1 from public.events e where e.workspace_id = w.id) as first
+       from public.workspaces w where w.id = $1`,
+      [SEED.firmId],
+    );
+    const row = firm.rows[0];
+    if (!row || row.first) return;
+    for (const e of localEvents(row.today)) {
+      await q.query(
+        `insert into public.events (id, workspace_id, kind, title, description, location, video_url, client_id, matter_id,
+           organizer_id, created_by, visibility, court, judge, courtroom, deponent, court_reporter,
+           all_day, starts_at, ends_at, start_date, end_date, time_zone)
+         select $1, w.id, $3::public.event_kind, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13, $14, $15, $16, $17,
+           case when $17 then null else ($18::date + $19::time) at time zone w.timezone end,
+           case when $17 then null else ($18::date + $19::time) at time zone w.timezone + make_interval(mins => $20) end,
+           case when $17 then $21::date end, case when $17 then $22::date end, w.timezone
+         from public.workspaces w
+         where w.id = $2
+           and exists (select 1 from public.workspace_members where workspace_id = $2 and user_id = $10)
+           and ($8::uuid is null or exists (select 1 from public.clients where id = $8 and workspace_id = $2 and deleted_at is null))
+           and ($9::uuid is null or exists (select 1 from public.matters where id = $9 and workspace_id = $2 and deleted_at is null))
+         on conflict (id) do nothing`,
+        [
+          e.id,
+          SEED.firmId,
+          e.kind,
+          e.title,
+          e.description,
+          e.location,
+          e.videoUrl,
+          e.clientId,
+          e.matterId,
+          e.organizerId,
+          e.visibility,
+          e.court,
+          e.judge,
+          e.courtroom,
+          e.deponent,
+          e.courtReporter,
+          e.allDay,
+          e.allDay ? null : e.day,
+          e.allDay ? null : e.start,
+          e.allDay ? 0 : e.minutes,
+          e.allDay ? e.startDate : null,
+          e.allDay ? e.endDate : null,
+        ],
+      );
+    }
+  });
+}
+
 async function seedPeople(db: SpectorDb): Promise<void> {
   await db.asServer(async (q) => {
     const firm = await q.query("select 1 from public.workspaces where id = $1", [SEED.firmId]);
@@ -252,12 +297,13 @@ async function seedPeople(db: SpectorDb): Promise<void> {
       );
     }
     const owner = SEED_PEOPLE.find((p) => p.role === "owner")!;
-    // The owner trigger makes the creator the firm's owner.
-    await q.query("insert into public.workspaces (id, kind, name, created_by) values ($1, 'org', $2, $3)", [
-      SEED.firmId,
-      SEED.firmName,
-      owner.userId,
-    ]);
+    // The owner trigger makes the creator the firm's owner. The profile comes with the firm, so the log's first
+    // line is its creation, not a change. It is an established firm: its owner isn't sent through the guided setup.
+    await q.query(
+      `insert into public.workspaces (id, kind, name, created_by, size, states, practice_areas, fee_models, setup_started_at)
+       values ($1, 'org', $2, $3, $4, $5, $6, $7, now())`,
+      [SEED.firmId, SEED.firmName, owner.userId, SEED.profile.size, SEED.profile.states, SEED.profile.practiceAreas, SEED.profile.feeModels],
+    );
     for (const p of SEED_PEOPLE) {
       if (p === owner) continue;
       await q.query(

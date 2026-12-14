@@ -22,7 +22,7 @@ import { MODE_LABELS } from "@spector/core";
 import { MessageSquare, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ShellContext, type ContextRef, type Seed } from "./shell-context";
 import { AppFrame } from "./app-frame";
 import { ChatColumn } from "./chat-column";
@@ -42,7 +42,14 @@ export function CheckWorkspace({
   runId = null,
   initial,
   nav,
-}: { runId?: string | null; initial?: CheckRecord; nav?: NavFeatures } = {}) {
+  below,
+}: {
+  runId?: string | null;
+  initial?: CheckRecord;
+  nav?: NavFeatures;
+  /** Under the composer on the first screen (Home's setup checklist). */
+  below?: ReactNode;
+} = {}) {
   const session = useCheckSession({ runId, initial });
   const { run } = session;
   // The selected citation belongs to the run on screen: a start, New check or a Recent run clears it.
@@ -271,6 +278,7 @@ export function CheckWorkspace({
         pending={!session.ready}
         empty={run === null}
         intro={<FirstRunIntro />}
+        below={below}
         composer={
           <Composer
             key={`${composerKey}:${seedKey}`}
