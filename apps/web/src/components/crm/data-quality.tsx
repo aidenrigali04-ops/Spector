@@ -10,7 +10,7 @@ import { useState } from "react";
 import { dismissIssue, undoDismissIssue, type IssueInput } from "@/app/(paper)/(app)/clients/data-quality-actions";
 import { saveProperty, type SaveInput, type SaveResult } from "@/app/(paper)/(app)/clients/property-actions";
 import type { ContactRole } from "@/server/crm/client-record";
-import type { DataQuality, FormatRow, RoleRow, StaleRow } from "@/server/crm/data-quality";
+import type { DataQuality, FormatRow, QualityObject, RoleRow, StaleRow } from "@/server/crm/data-quality";
 import { ProductLogo } from "../brand/logos";
 import { useShell } from "../shell/shell-context";
 import { TopBarCrumbs } from "../shell/top-bar-crumbs";
@@ -77,6 +77,17 @@ export function DataQualitySkeleton() {
   );
 }
 
+/**
+ * A record's name once a fix to one of its name properties writes `value` over `was`: a client's name is the fix
+ * itself; a person's name starts with the first name and ends with the last, as the reader joins them.
+ */
+function renamed(f: FormatRow, name: string, was: string, value: string): string {
+  if (f.object === "client") return f.property === "name" ? value : name;
+  if (f.property === "first_name" && name.startsWith(was)) return value + name.slice(was.length);
+  if (f.property === "last_name" && name.endsWith(was)) return name.slice(0, name.length - was.length) + value;
+  return name;
+}
+
 /** Puts a row back where it was in the list as read. */
 function putBack<T>(list: T[], row: T, order: (row: T) => number): T[] {
   return list.includes(row) ? list : [...list, row].sort((a, b) => order(a) - order(b));
@@ -91,9 +102,12 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   const [stale, setStale] = useState(data.stale);
   const [tab, setTab] = useState<Tab>("formatting");
   const [busy, setBusy] = useState(false);
+  // Names fixed since the list was read, by "object:id", so every row shows the record as it's now called.
+  const [names, setNames] = useState<Record<string, string>>({});
   // A fresh read of the list is the truth.
   if (data !== seen) {
     setSeen(data);
+    setNames({});
     setFormatting(data.formatting);
     setRoles(data.roles);
     setStale(data.stale);
@@ -101,6 +115,14 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   const fixOrder = (f: FormatRow) => data.formatting.findIndex((x) => fixKey(x) === fixKey(f));
   const roleOrder = (r: RoleRow) => data.roles.findIndex((x) => x.id === r.id);
   const staleOrder = (s: StaleRow) => data.stale.findIndex((x) => x.id === s.id);
+  const named = (object: QualityObject, id: string, name: string) => names[`${object}:${id}`] ?? name;
+  /** Renames the record a fix belongs to, when the fix is to its name: `was` and `value` swap places on Undo. */
+  const rename = (f: FormatRow, was: string, value: string) =>
+    setNames((all) => {
+      const at = `${f.object}:${f.id}`;
+      const name = renamed(f, all[at] ?? f.name, was, value);
+      return name === (all[at] ?? f.name) ? all : { ...all, [at]: name };
+    });
 
   /** A refused save, said plainly; one that changed since the list was read sends the page to read it again. */
   const refused = (result: SaveResult | null, what: string) => {
@@ -136,7 +158,7 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   };
 
   const accept = async (f: FormatRow) => {
-    const what = `the ${label(f).toLowerCase()} on ${f.name}`;
+    const what = `the ${label(f).toLowerCase()} on ${named(f.object, f.id, f.name)}`;
     setFormatting((list) => list.filter((x) => x !== f));
     const result = await save({ object: f.object, id: f.id, property: f.property, expected: f.from, value: f.to });
     if (!result?.ok) {
@@ -144,11 +166,13 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
       setFormatting((list) => putBack(list, f, fixOrder));
       return refused(result, what);
     }
+    rename(f, f.from, f.to);
     notify(`Fixed ${what}`, {
       undo: {
         run: async () => {
           const back = await save({ object: f.object, id: f.id, property: f.property, expected: result.value, value: f.from });
           if (!back?.ok) return false;
+          rename(f, f.to, f.from);
           setFormatting((list) => putBack(list, f, fixOrder));
           return true;
         },
@@ -170,6 +194,7 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
     setBusy(false);
     const done = new Set(fixed.map(({ f }) => f));
     setFormatting((list) => list.filter((f) => !done.has(f)));
+    for (const { f } of fixed) rename(f, f.from, f.to);
     if (changed) router.refresh();
     if (!fixed.length) return notify(changed ? "These values changed since this list was read. The list has been read again." : OFFLINE, { tone: "danger" });
     const counted = `Fixed ${fixed.length} ${fixed.length === 1 ? "value" : "values"}`;
@@ -179,8 +204,10 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
           let all = true;
           for (const { f, value } of fixed) {
             const back = await save({ object: f.object, id: f.id, property: f.property, expected: value as SaveInput["expected"], value: f.from });
-            if (back?.ok) setFormatting((list) => putBack(list, f, fixOrder));
-            else all = false;
+            if (back?.ok) {
+              rename(f, f.to, f.from);
+              setFormatting((list) => putBack(list, f, fixOrder));
+            } else all = false;
           }
           return all;
         },
@@ -190,13 +217,14 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   };
 
   const addRole = async (r: RoleRow, role: ContactRole) => {
+    const name = named("person", r.id, r.name);
     setRoles((list) => list.filter((x) => x !== r));
     const result = await save({ object: "person", id: r.id, property: "client_roles", expected: [], value: [role] });
     if (!result?.ok) {
       if (!(result?.ok === false && result.reason === "changed")) setRoles((list) => putBack(list, r, roleOrder));
-      return refused(result, `${r.name}'s roles`);
+      return refused(result, `${name}'s roles`);
     }
-    notify(`${r.name} is now ${ROLE_LABEL[role]} at ${r.client.name}`, {
+    notify(`${name} is now ${ROLE_LABEL[role]} at ${named("client", r.client.id, r.client.name)}`, {
       undo: {
         run: async () => {
           const back = await save({ object: "person", id: r.id, property: "client_roles", expected: result.value, value: [] });
@@ -210,13 +238,14 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   };
 
   const markFormer = async (s: StaleRow) => {
+    const name = named("client", s.id, s.name);
     setStale((list) => list.filter((x) => x !== s));
     const result = await save({ object: "client", id: s.id, property: "status", expected: s.status, value: "former" });
     if (!result?.ok) {
       if (!(result?.ok === false && result.reason === "changed")) setStale((list) => putBack(list, s, staleOrder));
-      return refused(result, `${s.name}'s status`);
+      return refused(result, `${name}'s status`);
     }
-    notify(`${s.name} marked as Former`, {
+    notify(`${name} marked as Former`, {
       undo: {
         run: async () => {
           const back = await save({ object: "client", id: s.id, property: "status", expected: "former", value: s.status });
@@ -259,49 +288,59 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
               <THead>
                 <tr>
                   <TH>Record</TH>
-                  <TH>Property</TH>
-                  <TH>Now</TH>
+                  <TH className="hidden md:table-cell">Property</TH>
+                  <TH className="hidden md:table-cell">Now</TH>
                   <TH>Suggested</TH>
-                  <TH>Why</TH>
+                  <TH className="hidden md:table-cell">Why</TH>
                   <TH>
                     <span className="sr-only">Actions</span>
                   </TH>
                 </tr>
               </THead>
               <TBody>
-                {formatting.map((f) => (
-                  <tr key={fixKey(f)}>
-                    <TD>
-                      <RecordLink href={recordHref({ object: f.object, id: f.id })} name={f.name} detail={f.object === "client" ? "Client" : "Person"} />
-                    </TD>
-                    <TD className="text-sm text-ink-2">{label(f)}</TD>
-                    <TD className="text-sm whitespace-pre-wrap text-muted">{f.from}</TD>
-                    <TD className="text-sm font-medium text-ink">{f.to}</TD>
-                    <TD className="text-sm text-ink-2">{rulesText(f.rules)}</TD>
-                    <TD className="text-right">
-                      <Actions>
-                        <Button size="sm" onClick={() => void accept(f)} aria-label={`Accept the ${label(f)} fix for ${f.name}`}>
-                          Accept
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Dismiss the ${label(f)} fix for ${f.name}`}
-                          onClick={() =>
-                            void dismiss(
-                              { object: f.object, id: f.id, issue: `format:${f.property}`, value: f.from },
-                              () => setFormatting((list) => list.filter((x) => x !== f)),
-                              () => setFormatting((list) => putBack(list, f, fixOrder)),
-                              `Dismissed the ${label(f).toLowerCase()} fix for ${f.name}`,
-                            )
-                          }
-                        >
-                          Dismiss
-                        </Button>
-                      </Actions>
-                    </TD>
-                  </tr>
-                ))}
+                {formatting.map((f) => {
+                  const name = named(f.object, f.id, f.name);
+                  return (
+                    <tr key={fixKey(f)}>
+                      <TD>
+                        <RecordLink href={recordHref({ object: f.object, id: f.id })} name={name} detail={f.object === "client" ? "Client" : "Person"} />
+                      </TD>
+                      <TD className="hidden text-sm text-ink-2 md:table-cell">{label(f)}</TD>
+                      <TD className="hidden text-sm whitespace-pre-wrap text-muted md:table-cell">{f.from}</TD>
+                      <TD className="text-sm">
+                        {/* On a phone the Property and Now columns fold in here. */}
+                        <span className="flex flex-col md:hidden">
+                          <span className="text-xs text-muted">{label(f)}</span>
+                          <span className="whitespace-pre-wrap text-muted line-through">{f.from}</span>
+                        </span>
+                        <span className="font-medium text-ink">{f.to}</span>
+                      </TD>
+                      <TD className="hidden text-sm text-ink-2 md:table-cell">{rulesText(f.rules)}</TD>
+                      <TD className="text-right">
+                        <Actions>
+                          <Button size="sm" onClick={() => void accept(f)} aria-label={`Accept the ${label(f)} fix for ${name}`}>
+                            Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Dismiss the ${label(f)} fix for ${name}`}
+                            onClick={() =>
+                              void dismiss(
+                                { object: f.object, id: f.id, issue: `format:${f.property}`, value: f.from },
+                                () => setFormatting((list) => list.filter((x) => x !== f)),
+                                () => setFormatting((list) => putBack(list, f, fixOrder)),
+                                `Dismissed the ${label(f).toLowerCase()} fix for ${name}`,
+                              )
+                            }
+                          >
+                            Dismiss
+                          </Button>
+                        </Actions>
+                      </TD>
+                    </tr>
+                  );
+                })}
               </TBody>
             </Table>
           </>
@@ -320,60 +359,63 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
                 <tr>
                   <TH>Person</TH>
                   <TH>Client</TH>
-                  <TH>Job title</TH>
+                  <TH className="hidden md:table-cell">Job title</TH>
                   <TH>
                     <span className="sr-only">Actions</span>
                   </TH>
                 </tr>
               </THead>
               <TBody>
-                {roles.map((r) => (
-                  <tr key={r.id}>
-                    <TD>
-                      <RecordLink href={recordHref({ object: "person", id: r.id })} name={r.name} />
-                    </TD>
-                    <TD>
-                      <RecordLink href={recordHref({ object: "client", id: r.client.id })} name={r.client.name} />
-                    </TD>
-                    <TD className="text-sm text-ink-2">{r.title ?? "—"}</TD>
-                    <TD className="text-right">
-                      <Actions>
-                        <DropdownMenu.Root>
-                          <DropdownMenu.Trigger asChild>
-                            <Button size="sm" className="gap-1 data-[state=open]:bg-surface" aria-label={`Add role for ${r.name}`}>
-                              Add role
-                              <ChevronDown aria-hidden className="size-3.5" />
-                            </Button>
-                          </DropdownMenu.Trigger>
-                          <DropdownMenu.Portal>
-                            <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-40")}>
-                              {ROLES.map((role) => (
-                                <DropdownMenu.Item key={role} className={menuItem} onSelect={() => void addRole(r, role)}>
-                                  {ROLE_LABEL[role]}
-                                </DropdownMenu.Item>
-                              ))}
-                            </DropdownMenu.Content>
-                          </DropdownMenu.Portal>
-                        </DropdownMenu.Root>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`${r.name} needs no role`}
-                          onClick={() =>
-                            void dismiss(
-                              { object: "person", id: r.id, issue: "roles", value: [] },
-                              () => setRoles((list) => list.filter((x) => x !== r)),
-                              () => setRoles((list) => putBack(list, r, roleOrder)),
-                              `${r.name} stays off the list with no role`,
-                            )
-                          }
-                        >
-                          No role needed
-                        </Button>
-                      </Actions>
-                    </TD>
-                  </tr>
-                ))}
+                {roles.map((r) => {
+                  const name = named("person", r.id, r.name);
+                  return (
+                    <tr key={r.id}>
+                      <TD>
+                        <RecordLink href={recordHref({ object: "person", id: r.id })} name={name} />
+                      </TD>
+                      <TD>
+                        <RecordLink href={recordHref({ object: "client", id: r.client.id })} name={named("client", r.client.id, r.client.name)} />
+                      </TD>
+                      <TD className="hidden text-sm text-ink-2 md:table-cell">{r.title ?? "—"}</TD>
+                      <TD className="text-right">
+                        <Actions>
+                          <DropdownMenu.Root>
+                            <DropdownMenu.Trigger asChild>
+                              <Button size="sm" className="gap-1 data-[state=open]:bg-surface" aria-label={`Add role for ${name}`}>
+                                Add role
+                                <ChevronDown aria-hidden className="size-3.5" />
+                              </Button>
+                            </DropdownMenu.Trigger>
+                            <DropdownMenu.Portal>
+                              <DropdownMenu.Content align="end" sideOffset={4} collisionPadding={8} className={clsx(floating, "min-w-40")}>
+                                {ROLES.map((role) => (
+                                  <DropdownMenu.Item key={role} className={menuItem} onSelect={() => void addRole(r, role)}>
+                                    {ROLE_LABEL[role]}
+                                  </DropdownMenu.Item>
+                                ))}
+                              </DropdownMenu.Content>
+                            </DropdownMenu.Portal>
+                          </DropdownMenu.Root>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`${name} needs no role`}
+                            onClick={() =>
+                              void dismiss(
+                                { object: "person", id: r.id, issue: "roles", value: [] },
+                                () => setRoles((list) => list.filter((x) => x !== r)),
+                                () => setRoles((list) => putBack(list, r, roleOrder)),
+                                `${name} stays off the list with no role`,
+                              )
+                            }
+                          >
+                            No role needed
+                          </Button>
+                        </Actions>
+                      </TD>
+                    </tr>
+                  );
+                })}
               </TBody>
             </Table>
           </>
@@ -391,47 +433,50 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
               <THead>
                 <tr>
                   <TH>Client</TH>
-                  <TH>Status</TH>
+                  <TH className="hidden md:table-cell">Status</TH>
                   <TH>Last activity</TH>
-                  <TH>Why</TH>
+                  <TH className="hidden md:table-cell">Why</TH>
                   <TH>
                     <span className="sr-only">Actions</span>
                   </TH>
                 </tr>
               </THead>
               <TBody>
-                {stale.map((s) => (
-                  <tr key={s.id}>
-                    <TD>
-                      <RecordLink href={recordHref({ object: "client", id: s.id })} name={s.name} />
-                    </TD>
-                    <TD className="text-sm text-ink-2">{s.status === "lead" ? "Lead" : "Client"}</TD>
-                    <TD className="text-sm text-ink-2">{s.lastActivityAt ? day(s.lastActivityAt) : `Never, added ${day(s.createdAt)}`}</TD>
-                    <TD className="text-sm text-ink-2">{s.reason === "lead" ? `Lead with no activity in ${QUIET_LEAD_DAYS} days` : "No open matter and no activity in a year"}</TD>
-                    <TD className="text-right">
-                      <Actions>
-                        <Button size="sm" onClick={() => void markFormer(s)} aria-label={`Mark ${s.name} as Former`}>
-                          Mark as Former
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          aria-label={`Dismiss ${s.name}`}
-                          onClick={() =>
-                            void dismiss(
-                              { object: "client", id: s.id, issue: "stale", value: s.since },
-                              () => setStale((list) => list.filter((x) => x !== s)),
-                              () => setStale((list) => putBack(list, s, staleOrder)),
-                              `${s.name} stays off the list while it's quiet`,
-                            )
-                          }
-                        >
-                          Dismiss
-                        </Button>
-                      </Actions>
-                    </TD>
-                  </tr>
-                ))}
+                {stale.map((s) => {
+                  const name = named("client", s.id, s.name);
+                  return (
+                    <tr key={s.id}>
+                      <TD>
+                        <RecordLink href={recordHref({ object: "client", id: s.id })} name={name} />
+                      </TD>
+                      <TD className="hidden text-sm text-ink-2 md:table-cell">{s.status === "lead" ? "Lead" : "Client"}</TD>
+                      <TD className="text-sm text-ink-2">{s.lastActivityAt ? day(s.lastActivityAt) : `Never, added ${day(s.createdAt)}`}</TD>
+                      <TD className="hidden text-sm text-ink-2 md:table-cell">{s.reason === "lead" ? `Lead with no activity in ${QUIET_LEAD_DAYS} days` : "No open matter and no activity in a year"}</TD>
+                      <TD className="text-right">
+                        <Actions>
+                          <Button size="sm" onClick={() => void markFormer(s)} aria-label={`Mark ${name} as Former`}>
+                            Mark as Former
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            aria-label={`Dismiss ${name}`}
+                            onClick={() =>
+                              void dismiss(
+                                { object: "client", id: s.id, issue: "stale", value: s.since },
+                                () => setStale((list) => list.filter((x) => x !== s)),
+                                () => setStale((list) => putBack(list, s, staleOrder)),
+                                `${name} stays off the list while it's quiet`,
+                              )
+                            }
+                          >
+                            Dismiss
+                          </Button>
+                        </Actions>
+                      </TD>
+                    </tr>
+                  );
+                })}
               </TBody>
             </Table>
           </>
@@ -445,7 +490,7 @@ export function DataQualityList({ data, now, timeZone }: { data: DataQuality; no
   );
 }
 
-const Actions = ({ children }: { children: React.ReactNode }) => <div className="flex justify-end gap-1.5">{children}</div>;
+const Actions = ({ children }: { children: React.ReactNode }) => <div className="flex flex-col items-end gap-1.5 md:flex-row md:justify-end">{children}</div>;
 
 function RecordLink({ href, name, detail }: { href: string; name: string; detail?: string }) {
   return (

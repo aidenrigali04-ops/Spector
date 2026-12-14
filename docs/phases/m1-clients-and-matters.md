@@ -1226,6 +1226,8 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 - **Stale records:** a lead with no activity in 90 days, and a client with no open matter and no activity in a year. Activity is the index's Last activity; a record with none counts from when it was added. Each row suggests Mark as Former. Former clients aren't listed.
 - **Accept saves as an edit** through `saveProperty`, with the value shown as the one expected. If the record changed since the list was read, the save is refused with a message saying it changed, and the row goes. Formatting has Accept all: it saves each suggestion and says how many it fixed, with Undo, which puts back each value that is still the fixed one.
 - **Dismiss** keeps that suggestion out of the list for the whole firm while the value stays as it is. If the value changes, it can be suggested again. Dismiss has Undo.
+- **A fixed name renames the record** in every row and tab still listed (a client's name, or a person's first or last name), and Undo puts the old name back, so the rows never name a record by what it was called.
+- **On a phone** each table folds to the record, the change (property, then the value now struck through, then the suggestion) and the actions stacked; the job title, status and why wait for a wider screen.
 - **Who:** anyone who may edit a record accepts its suggestions (the edit's own rules apply), and anyone who can see it dismisses them. A walled record is listed only for those inside the wall. Each tab lists up to 500 rows and says when it's showing the first 500.
 
 #### Files and tests
@@ -1234,7 +1236,7 @@ HubSpot's data quality tools, for a firm's clients and people: what's badly writ
 - `supabase/migrations/20261223002500_data_quality.sql`: `public.data_quality_dismissals` (workspace, object, record, issue, the value dismissed, who and when; one per record and issue), read, added and removed by members who can see the record, added only in their own name. `packages/db/test/data-quality.test.ts`.
 - `apps/web/src/server/crm/data-quality.ts` (`dataQuality()`, read as the viewer, minus dismissals whose value still matches) and `clients/data-quality-actions.ts` (`dismissIssue`, `undoDismissIssue`). Accept, Add role and Mark as Former call `saveProperty`.
 - `components/crm/data-quality.tsx`, the page, and the index menus.
-- **Tests:** on PGlite, each tab finds its rows, a dismissal hides a row until the value changes, and another firm or a walled record isn't listed. In jsdom: Accept, Accept all with Undo, Add role, Mark as Former, and Dismiss with Undo.
+- **Tests:** on PGlite, each tab finds its rows, a dismissal hides a row until the value changes, and another firm or a walled record isn't listed. In jsdom: Accept, Accept all with Undo, Add role, Mark as Former, Dismiss with Undo, and a fixed name renaming its record across the list.
 
 ## Slices 4 to 7 (outlined; each gets its tasks when it starts)
 

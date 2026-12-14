@@ -154,6 +154,37 @@ describe("the data quality list: formatting", () => {
     expect(undoDismissIssue).toHaveBeenCalledWith(issue);
     expect(rows()).toHaveLength(3);
   });
+
+  it("renames a client everywhere in the list once its name is fixed, and back on Undo", async () => {
+    saveProperty.mockResolvedValueOnce({ ok: true, value: "Harbor & Reed LLP" }).mockResolvedValueOnce({ ok: true, value: "harbor & reed llp" });
+    await show();
+    await click(button("Accept the Name fix for harbor & reed llp"));
+    expect(rows()[0]).toContain("Harbor & Reed LLP");
+    expect(buttons("Accept the Email fix for Harbor & Reed LLP")).toHaveLength(1);
+    await tab("Missing roles");
+    expect(rows()[0]).toContain("Harbor & Reed LLP");
+    expect(await lastUndo()).toBe(true);
+    expect(rows()[0]).toContain("harbor & reed llp");
+    await tab("Formatting");
+    expect(rows().map((r) => r!.startsWith("harbor & reed llp"))).toEqual([true, true, false]);
+  });
+
+  it("renames a person as their first and last names are fixed", async () => {
+    saveProperty.mockImplementation(async (input: { value: unknown }) => ({ ok: true, value: input.value }));
+    await show({
+      ...DATA,
+      formatting: [
+        { object: "person", id: JORDAN, name: "JORDAN park", property: "first_name", from: "JORDAN", to: "Jordan", rules: ["capitals"] },
+        { object: "person", id: JORDAN, name: "JORDAN park", property: "last_name", from: "park", to: "Park", rules: ["capitals"] },
+      ],
+    });
+    await click(button("Accept the First name fix for JORDAN park"));
+    expect(rows()[0]).toContain("Jordan park");
+    await click(button("Accept the Last name fix for Jordan park"));
+    await tab("Missing roles");
+    expect(rows()[0]).toContain("Jordan Park");
+    expect(buttons("Add role for Jordan Park")).toHaveLength(1);
+  });
 });
 
 describe("the data quality list: missing roles and stale records", () => {
