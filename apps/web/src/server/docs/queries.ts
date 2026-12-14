@@ -17,7 +17,7 @@ import type { Queryable } from "@spector/db";
 import { cache } from "react";
 import type { DocFiling } from "@/components/docs/filing";
 import { Where } from "@/server/crm/query";
-import { asViewer, row, rows } from "@/server/sql";
+import { asViewer, pgCode, row, rows } from "@/server/sql";
 
 /*
  * What Docs' screens read, as the signed-in person: row-level security and the matter walls decide what they see,
@@ -82,13 +82,13 @@ export async function getDocumentOn(
     content: DocJSON;
     revision: number;
     page_setup: unknown;
-    firm_styles: unknown;
+    firm_styles_ready: boolean;
     firm_styles_editable: boolean;
   }>(
     q,
     `select i.id, i.title, i.client_id, i.client_name, i.matter_id, i.matter_number, i.matter_title, i.starred, i.deleted_at,
             d.content, d.revision, d.page_setup,
-            (select s.styles from public.document_style_defaults s where s.workspace_id = i.workspace_id) as firm_styles,
+            to_regclass('public.document_style_defaults') is not null as firm_styles_ready,
             private.is_workspace_admin(i.workspace_id) as firm_styles_editable
      from public.document_index i
      join public.documents d on d.id = i.id and d.workspace_id = i.workspace_id
@@ -109,11 +109,47 @@ export async function getDocumentOn(
       : null,
     starred: r.starred,
     removed: r.deleted_at !== null,
-    firmStyles: {
-      styles: r.firm_styles ? parseStyles(r.firm_styles) : null,
-      editable: r.firm_styles_editable === true,
-    },
+    firmStyles: r.firm_styles_ready
+      ? await firmStylesOn(q, reader.firm.id, r.firm_styles_editable === true)
+      : stylesMissing(),
   };
+}
+
+/** Deploy window: the firm's default styles' table or functions aren't in this database yet. */
+const STYLES_MISSING = new Set(["42P01", "42883"]);
+let stylesMissingSaid = false;
+
+/** No firm styles, so the document opens with Spector's; said once a server, not on every open. */
+function stylesMissing(): EditorDoc["firmStyles"] {
+  if (!stylesMissingSaid) {
+    stylesMissingSaid = true;
+    console.warn(
+      "[spector] The firm's default styles aren't in this database yet: documents open with Spector's.",
+    );
+  }
+  return { styles: null, editable: false };
+}
+
+/**
+ * The firm's default styles. The read's last statement: should their table go missing under it, the error
+ * ends a transaction with nothing left to run, and the document opens with Spector's.
+ */
+async function firmStylesOn(
+  q: Queryable,
+  firmId: string,
+  editable: boolean,
+): Promise<EditorDoc["firmStyles"]> {
+  try {
+    const s = await row<{ styles: unknown }>(
+      q,
+      "select s.styles from public.document_style_defaults s where s.workspace_id = $1",
+      [firmId],
+    );
+    return { styles: s?.styles ? parseStyles(s.styles) : null, editable };
+  } catch (err) {
+    if (STYLES_MISSING.has(pgCode(err) ?? "")) return stylesMissing();
+    throw err;
+  }
 }
 
 /** The document, as the signed-in person reads it. One read per request, however many parts ask. */

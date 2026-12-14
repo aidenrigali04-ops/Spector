@@ -285,7 +285,9 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       notify(
         result.error === "forbidden"
           ? "Only owners and admins can save the firm's default styles."
-          : "Couldn't save the firm's default styles. Try again.",
+          : result.error === "unavailable"
+            ? "Saving the firm's styles isn't available yet. Try again in a minute."
+            : "Couldn't save the firm's default styles. Try again.",
         { tone: "danger" },
       );
     },

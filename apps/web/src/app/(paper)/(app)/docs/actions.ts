@@ -220,13 +220,17 @@ const StylesInput = z.strictObject(
   >,
 );
 
+/** Deploy window: the firm's default styles' table or functions aren't in this database yet. */
+const STYLES_MISSING = new Set(["42P01", "42883"]);
+
 /**
  * Paragraph styles > Options > Save as the firm's default styles: new documents start with a copy of these. Owners
- * and admins only: the database refuses anyone else (forbidden), and says what it stored.
+ * and admins only: the database refuses anyone else (forbidden), and says what it stored. Unavailable while the
+ * database doesn't have them yet (the app deploys a moment before its migration lands).
  */
 export async function saveFirmStyles(
   styles: DocStyles,
-): Promise<{ styles: DocStyles } | { error: "forbidden" | "invalid" | "failed" }> {
+): Promise<{ styles: DocStyles } | { error: "forbidden" | "invalid" | "unavailable" | "failed" }> {
   const parsed = StylesInput.safeParse(styles);
   if (!parsed.success) return { error: "invalid" };
   const { data, error } = await tryAsViewer((q, viewer) =>
@@ -238,6 +242,7 @@ export async function saveFirmStyles(
   if (!error) return { styles: parseStyles(data) };
   if (error.code === "42501") return { error: "forbidden" };
   if (error.code === "23514") return { error: "invalid" };
+  if (STYLES_MISSING.has(error.code ?? "")) return { error: "unavailable" };
   console.error("[spector] Could not save the firm's default styles", error);
   return { error: "failed" };
 }
