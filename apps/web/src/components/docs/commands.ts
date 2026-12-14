@@ -3,6 +3,7 @@ import {
   STYLE_SIZES,
   stepFontSize,
   type NamedStyle,
+  type NumberingScheme,
   type ShortcutId,
   type SpecialCharacterId,
 } from "@spector/core/docs";
@@ -13,6 +14,15 @@ import { copySelection, pasteClipboard, pastePlainClipboard } from "./clipboard"
 import { DEFAULT_LINE_SPACING, lineSpacingOf, type LineSpacing } from "./extensions/line-spacing";
 import { insertChip } from "./extensions/mention";
 import { paragraphStyleOf } from "./extensions/named-style";
+import {
+  continueNumbering,
+  currentHeadingNumbering,
+  currentListScheme,
+  inNumberedList,
+  restartNumbering,
+  setHeadingNumbering,
+  setListScheme,
+} from "./extensions/numbering";
 import { isPainting } from "./extensions/paint-format";
 
 /*
@@ -302,6 +312,16 @@ const spacing = (to: LineSpacing): DocCommand => ({
   run: (editor) => setLineSpacing(editor, to),
   isActive: (editor) => currentLineSpacing(editor) === to,
 });
+/** Bullets & numbering > Numbered list > a scheme: checked for the selection's list's. */
+const listScheme = (to: NumberingScheme): DocCommand => ({
+  run: (editor) => setListScheme(editor, to),
+  isActive: (editor) => currentListScheme(editor) === to,
+});
+/** Paragraph styles > Heading numbering > None or a scheme: checked for the document's. */
+const headingNumbering = (to: NumberingScheme | null): DocCommand => ({
+  run: (editor) => setHeadingNumbering(editor, to),
+  isActive: (editor) => currentHeadingNumbering(editor) === to,
+});
 const fontStep = (by: 1 | -1): DocCommand => ({
   run: (editor) => setFontSize(editor, stepFontSize(currentFontSize(editor), by)),
 });
@@ -497,6 +517,17 @@ export const COMMANDS: Partial<Record<ShortcutId, DocCommand>> = {
   "list.checklist": toggle("taskList", (e) => e.chain().toggleTaskList().run()),
   "list.bulleted": toggle("bulletList", (e) => e.chain().toggleBulletList().run()),
   "list.numbered": toggle("orderedList", (e) => e.chain().toggleOrderedList().run()),
+  "numbering.decimal": listScheme("decimal"),
+  "numbering.legal": listScheme("legal"),
+  "numbering.multilevel": listScheme("multilevel"),
+  "numbering.outline": listScheme("outline"),
+  "numbering.restart": { run: restartNumbering, isEnabled: inNumberedList },
+  "numbering.continue": { run: continueNumbering, isEnabled: inNumberedList },
+  "heading_numbering.none": headingNumbering(null),
+  "heading_numbering.decimal": headingNumbering("decimal"),
+  "heading_numbering.legal": headingNumbering("legal"),
+  "heading_numbering.multilevel": headingNumbering("multilevel"),
+  "heading_numbering.outline": headingNumbering("outline"),
   "indent.increase": {
     run: (editor) => {
       const item = listItemAt(editor);

@@ -50,6 +50,7 @@ import {
 import { DocRuler } from "./doc-ruler";
 import { savesFor, savingStopped, type Snapshot } from "./doc-saves";
 import { DocTitleBar, type DocFiling, type LeaseNote } from "./doc-title-bar";
+import { replaceDocument } from "./extensions/document";
 import { endFind } from "./extensions/find-highlight";
 import type { DocFiling as Filing } from "./filing";
 import { FindBox } from "./find-box";
@@ -196,7 +197,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       const next = upgradeLegacyIndents(content);
       base.current = next;
       latest.current = null;
-      live.commands.setContent(next, { emitUpdate: false });
+      replaceDocument(live, next, { emitUpdate: false });
       withdrawKept.current();
     },
     [saves],
@@ -645,7 +646,7 @@ export function DocEditor({ doc }: { doc: EditorDoc }) {
       return;
     }
     // Through the editor, so it saves as typing does.
-    live.commands.setContent(upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
+    replaceDocument(live, upgradeLegacyIndents(found.content as DocJSON), { emitUpdate: true });
     focusText();
   }, [kept, notify, saves, focusText]);
 
