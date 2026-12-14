@@ -80,7 +80,7 @@ describe("Keyboard shortcuts", () => {
     pathname = "/clients";
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Keyboard shortcuts");
-    expect(groups()).toEqual(["Lists", "Anywhere", "Board"]);
+    expect(groups()).toEqual(["Lists", "Anywhere", "Board", "Calendar"]);
     expect(document.body.textContent).toContain("Select the row");
     expect(document.body.textContent).toContain("Move the matter one stage");
   });
@@ -88,12 +88,18 @@ describe("Keyboard shortcuts", () => {
   it("puts the board's keys first on the board, and Anywhere first elsewhere", () => {
     pathname = "/matters";
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
-    expect(groups()).toEqual(["Board", "Anywhere", "Lists"]);
+    expect(groups()).toEqual(["Board", "Anywhere", "Lists", "Calendar"]);
     act(() => root!.unmount());
     pathname = "/docs";
     root = null;
     mount(<ShortcutsDialog open onOpenChange={() => {}} />);
-    expect(groups()).toEqual(["Anywhere", "Lists", "Board"]);
+    expect(groups()).toEqual(["Anywhere", "Lists", "Board", "Calendar"]);
+    act(() => root!.unmount());
+    pathname = "/calendar";
+    root = null;
+    mount(<ShortcutsDialog open onOpenChange={() => {}} />);
+    expect(groups()).toEqual(["Calendar", "Anywhere", "Lists", "Board"]);
+    expect(document.body.textContent).toContain("Next week");
   });
 
   it("names the keys as this computer does: ⌘ on a Mac, Ctrl elsewhere", () => {

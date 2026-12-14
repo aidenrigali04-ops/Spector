@@ -1,6 +1,7 @@
 import { unstable_rethrow } from "next/navigation";
 import type { NextRequest } from "next/server";
 import { currentMember } from "@/lib/member";
+import { fromThisSite } from "@/server/docs/from-this-site";
 import { MAX_CONTENT, saveDocumentText } from "@/server/docs/save";
 
 /** Private to the person who saved: no shared cache may keep it. */
@@ -15,23 +16,6 @@ const MAX_BODY_BYTES = MAX_CONTENT * 4 + 10_000;
 const answer = (body: unknown, status = 200) => Response.json(body, { status, headers: PRIVATE });
 
 /**
- * Sent by the app's own pages: its origin is the host the request was sent to, as Next checks a server action's.
- * Not `nextUrl.origin`, which `next dev -H 127.0.0.1` calls localhost while the page is open at 127.0.0.1.
- */
-function fromThisSite(request: NextRequest): boolean {
-  if (request.headers.get("sec-fetch-site") === "cross-site") return false;
-  const origin = request.headers.get("origin");
-  if (!origin) return true;
-  const host =
-    request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? request.nextUrl.host;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Saves a document's text: { revision, attempt, content } in. The editor's saves come here rather than through a
  * server action, whose body Next caps at 1 MB, so a long document saves as a short one does, up to 5 million
  * characters of content (the body may be a few times that in bytes).
@@ -39,6 +23,7 @@ function fromThisSite(request: NextRequest): boolean {
  * - 200 { revision }: saved; the next save names this revision.
  * - 409 { stale: { revision, updated_by_name, updated_at, save_id } }: someone saved since.
  * - 410 { error: "removed" }: the document is in the trash.
+ * - 423 { locked: { holder_name } }: someone else holds a live lease on it (they're editing).
  * - 400, 401 (signed out), 403, 404 (missing, or behind a wall), 413, 415: refused as sent; sending the same again
  *   gets the same. 500: failed, worth trying again.
  */
@@ -68,6 +53,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/docs/[i
     const result = await saveDocumentText(id, body, member);
     if ("revision" in result) return answer({ revision: result.revision });
     if ("stale" in result) return answer({ stale: result.stale }, 409);
+    if ("locked" in result) return answer({ locked: result.locked }, 423);
     if ("removed" in result) return answer({ error: "removed" }, 410);
     if (result.error === "missing") return answer({ error: "not_found" }, 404);
     if (result.error === "invalid") return answer({ error: "bad_request" }, 400);

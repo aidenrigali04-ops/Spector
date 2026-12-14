@@ -1,3 +1,4 @@
+import { practiceChoices, type PracticeAreaId } from "@spector/core";
 import type { Metadata } from "next";
 import { notFound, unstable_rethrow } from "next/navigation";
 import { Suspense } from "react";
@@ -7,6 +8,7 @@ import { getClientRecord, toLogChoices, type ClientRecord } from "@/server/crm/c
 import { clientFacets } from "@/server/crm/clients";
 import { firmMembers, type Member } from "@/server/crm/members";
 import { recordCustom, type RecordCustom } from "@/server/crm/record-custom";
+import { profileAreas } from "@/server/firm-profile";
 import { getViewer } from "@/server/viewer";
 
 /*
@@ -39,22 +41,22 @@ export default function ClientPage({ params }: PageProps<"/clients/[id]">) {
 
 async function ClientRecordLoader({ params }: Pick<PageProps<"/clients/[id]">, "params">) {
   const { id } = await params;
-  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom];
+  let loaded: [ClientRecord | null, Awaited<ReturnType<typeof getViewer>>, Member[], Awaited<ReturnType<typeof clientFacets>>, RecordCustom, PracticeAreaId[]];
   try {
-    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("client", id)]);
+    loaded = await Promise.all([getClientRecord(id), getViewer(), firmMembers(), clientFacets(), recordCustom("client", id), profileAreas()]);
   } catch (error) {
     unstable_rethrow(error);
     console.error("Couldn't load a client's record:", error);
     return <RecordLoadError what="client" />;
   }
-  const [record, viewer, members, facets, custom] = loaded;
+  const [record, viewer, members, facets, custom, areas] = loaded;
   if (!record) notFound();
   return (
     <ClientRecordView
       record={record}
       custom={custom}
       members={members}
-      choices={{ attorneys: facets.attorneys, practices: facets.practices }}
+      choices={{ attorneys: facets.attorneys, practices: practiceChoices(facets.practices, areas) }}
       logChoices={toLogChoices(record, members, viewer.id)}
       now={new Date().toISOString()}
       timeZone={viewer.firm.timezone}
