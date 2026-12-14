@@ -263,7 +263,7 @@ test.describe("Dana", () => {
     await expect(page.getByRole("heading", { level: 1 }).first()).toHaveText(SEEDED.memo.title);
   });
 
-  test("a deleted client's chip shows its label, and opening it says it isn't available", async ({
+  test("a deleted client's chip shows its label, and opening it shows the notice any record you can't open shows", async ({
     page,
   }) => {
     const client = await createTestClient(GONE_CLIENT, true);
@@ -294,7 +294,7 @@ test.describe("Priya, off the walled matter's team", () => {
     await deleteDocumentsTitledLike(PREFIX);
   });
 
-  test("a chip for the walled matter shows its label and says it isn't available, and @ never offers it", async ({
+  test("a chip for the walled matter shows its label and the notice any record you can't open shows, and @ never offers it", async ({
     page,
   }) => {
     const walled = await matterIdByNumber(ACQUISITION.number);
@@ -325,7 +325,19 @@ test.describe("Priya, off the walled matter's team", () => {
           new URL(r.url()).searchParams.get("q") === q && r.url().includes("/api/docs/mentions"),
       );
       await page.keyboard.type(` @${q}`);
-      expect((await answered).ok()).toBe(true);
+      const response = await answered;
+      expect(response.ok()).toBe(true);
+      // The search itself never names them: the menu is empty while a search loads too.
+      const { results } = (await response.json()) as { results: Record<string, unknown[]> };
+      expect({
+        client: results.client,
+        matter: results.matter,
+        document: results.document,
+      }).toEqual({
+        client: [],
+        matter: [],
+        document: [],
+      });
       await expect(menu(page)).toHaveCount(0);
       await page.keyboard.press("Escape");
     }
