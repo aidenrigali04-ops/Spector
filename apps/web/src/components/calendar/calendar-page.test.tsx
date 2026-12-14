@@ -51,6 +51,7 @@ const WEEK: CalendarWeek = {
   timeZone: NY,
   now: "2026-12-16T17:00:00.000Z",
   today: "2026-12-16",
+  hours: { timeZone: NY, days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" },
   events: [
     {
       id: "e1",
@@ -76,6 +77,8 @@ const WEEK: CalendarWeek = {
       matter: { id: "m1", name: "Bellhaven contract dispute" },
       organizer: { id: DANA, name: "Dana Okafor" },
       deadline: null,
+      guests: [],
+      myResponse: null,
     },
   ],
   busy: [

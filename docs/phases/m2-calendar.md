@@ -559,6 +559,10 @@ Events get guests from the firm. A guest answers Yes, No or Maybe, with a note, 
 - *Meet with* picks colleagues by name. It shows their calendars over yours, and the next event made by click, drag or quick create has them as guests, until it's cleared.
 - *Find a time* shows one day, a column per person, their busy times only (never titles), shaded outside their hours. It suggests up to three slots of the event's length, at 15-minute steps, when everyone is free and within their hours.
 - *Invitations and answers reach Notifications* ("Dana Okafor invited you: Lunch with Bellhaven's GC"; "Sam Reyes declined: Lunch with Bellhaven's GC"), under the existing Assignments switch. Cancellations wait for email.
+- *An event a shown colleague is invited to (and hasn't declined) is drawn in their calendar* when its organizer's calendar and its matter's aren't shown. Otherwise turning on Priya's calendar would show her week with holes where her invitations are. Cost if wrong: one line in `calendarOf`.
+- *Saving working hours answers by its own fields* (zone, days, start, end), not the event form's, so its result type is its own. *Find a time takes a day*, as the plan says, read midnight to midnight on the firm's clock as the grid is.
+- *A guest check names no matter the person can't read.* If the event's matter or client isn't one they can open, the save refuses it as "can't be found", as before, and says nothing about who else could open it.
+- *The seed adds its invitations after every event is in*, so Priya's out of office declines the one on her Friday with its message, the way it would in use.
 
 ### Task 1: Guests, answers and hours in the database
 

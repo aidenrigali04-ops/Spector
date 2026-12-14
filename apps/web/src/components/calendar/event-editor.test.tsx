@@ -53,6 +53,10 @@ const event: EditorEvent = {
   matter: null,
   organizer: { id: "5eed0000-0000-4000-8000-00000000da7a", name: "Dana Okafor" },
   deadline: null,
+  guests: [],
+  myResponse: null,
+  declineInvites: null,
+  declineNote: null,
   canEdit: true,
 };
 

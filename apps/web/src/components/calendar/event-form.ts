@@ -1,6 +1,6 @@
-import { addDays, countFrom, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
+import { addDays, countFrom, DEFAULT_DECLINE_NOTE, EVENT_KINDS, isCalendarDate, zonedParts, zonedTime, type EventInput, type EventKind } from "@spector/core";
 import type { EditableEvent } from "@/server/calendar/event";
-import type { Named } from "@/server/calendar/week";
+import type { Guest, Named } from "@/server/calendar/week";
 
 /*
  * The event editor's fields (M2, Slice 2). An event is edited as dates and clock times in its own zone, as Google
@@ -43,6 +43,11 @@ export interface EventForm {
   /** The count as typed, in days; `countBefore` counts back from the trigger. */
   countDays: string;
   countBefore: boolean;
+  /** The guests (Slice 4a), with the answers they've given; a new one is awaiting until it's saved. */
+  guests: Guest[];
+  /** An out of office's: whether it declines invitations, and what it says. */
+  declineInvites: boolean;
+  declineNote: string;
   /** The start as it last was whole, while the start field is blank on its way to a new value. */
   lastStart?: { day: string; time: string };
 }
@@ -92,6 +97,9 @@ export function formOf(e: EditorEvent): EventForm {
     triggerDate: e.deadline?.triggerDate ?? "",
     countDays: e.deadline?.countDays ? String(Math.abs(e.deadline.countDays)) : "",
     countBefore: (e.deadline?.countDays ?? 0) < 0,
+    guests: e.guests,
+    declineInvites: e.declineInvites ?? true,
+    declineNote: e.declineNote ?? DEFAULT_DECLINE_NOTE,
   };
 }
 
@@ -171,6 +179,10 @@ export function inputOf(f: EventForm): RawEventInput {
     triggerEvent: blank(f.triggerEvent),
     triggerDate: f.triggerDate || null,
     countDays: signedCount(f),
+    // The parser keeps guests for an event that takes them, and the declining for an out of office.
+    guestIds: f.guests.map((g) => g.id),
+    declineInvites: f.declineInvites,
+    declineNote: blank(f.declineNote),
   };
 }
 
@@ -246,6 +258,10 @@ export function newEvent(params: Record<string, string | string[] | undefined>, 
     matter: null,
     organizer,
     deadline: null,
+    guests: [],
+    myResponse: null,
+    declineInvites: null,
+    declineNote: null,
     canEdit: true,
   };
 }

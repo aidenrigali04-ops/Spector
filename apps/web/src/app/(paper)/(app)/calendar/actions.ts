@@ -5,18 +5,23 @@ import {
   isCalendarColor,
   isCalendarDate,
   isCalendarId,
+  MAX_GUEST_NOTE,
   parseEventInput,
+  parseWorkingHours,
   PRIVATE_DEADLINE,
+  rangeFor,
   triggerMoves,
   type TriggerMove,
   type CalendarColor,
   type CalendarId,
   type EventInput,
   type EventInputField,
+  type WorkingHours,
+  type WorkingHoursField,
 } from "@spector/core";
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { listCalendars } from "@/server/calendar/week";
+import { listCalendars, memberHours } from "@/server/calendar/week";
 import type { Queryable } from "@spector/db";
 import { type DbError, tryAsViewer } from "@/server/sql";
 import type { Viewer } from "@/server/viewer";
@@ -130,7 +135,8 @@ function done(error: unknown, what: string): CalendarResult {
 // Create, change, move, delete and restore. Row-level security keeps every change to the organizer's own events
 // and to matters they can read; when nothing changes, the reason is read back and said in the person's words.
 
-export type EventResult = { ok: true } | { ok: false; message: string; field?: EventInputField };
+export type EventResult = { ok: true } | EventFailure;
+type EventFailure = { ok: false; message: string; field?: EventInputField };
 
 const EVENT_FAILED = "Couldn't save the event. Try again.";
 const NOT_FOUND = "That event can't be found.";
@@ -145,12 +151,17 @@ export async function createEvent(raw: unknown): Promise<{ ok: true; id: string 
     // A deadline's responsible attorney is the person making it, unless they chose someone.
     const v = parsed.value.kind === "deadline" ? { ...parsed.value, responsibleId: parsed.value.responsibleId ?? viewer.id } : parsed.value;
     if (v.backupId && v.backupId === v.responsibleId) return SAME_BACKUP;
+    const guests = guestsFor(v, viewer);
+    const refusal = await guestRefusal(q, viewer.firm.id, guests, v);
+    if (refusal) return refusal;
     const r = await q.query<{ id: string }>(
       `insert into public.events (workspace_id, ${COLUMNS.join(", ")})
        values ($1, ${COLUMNS.map((_, i) => `$${i + 2}`).join(", ")}) returning id`,
       [viewer.firm.id, ...values(v)],
     );
-    return r.rows[0]!.id;
+    const id = r.rows[0]!.id;
+    await saveGuests(q, viewer.firm.id, id, guests);
+    return id;
   });
   if (error) return refused(error, "create an event");
   if (typeof data !== "string") return data;
@@ -172,6 +183,7 @@ export async function updateEvent(id: string, raw: unknown, options: { move?: st
   const v = parsed.value;
   if (v.backupId && v.backupId === v.responsibleId) return SAME_BACKUP;
   const move = Array.isArray(options?.move) ? options.move.filter((m) => EVENT_ID.safeParse(m).success && m !== id).slice(0, 200) : [];
+  const moving = move.length > 0 && v.kind === "deadline" && v.triggerDate !== null;
   return change(
     id,
     `update public.events set ${COLUMNS.map((c, i) => `${c} = $${i + 3}`).join(", ")}
@@ -179,10 +191,10 @@ export async function updateEvent(id: string, raw: unknown, options: { move?: st
     values(v),
     "change an event",
     {
-      after:
-        move.length && v.kind === "deadline" && v.triggerDate
-      ? async (q, viewer, before) => {
-          if (!before?.triggerDate || before.triggerDate === v.triggerDate || !before.matterId) return;
+      check: (q, viewer) => guestRefusal(q, viewer.firm.id, guestsFor(v, viewer), v),
+      after: async (q, viewer, before) => {
+          await saveGuests(q, viewer.firm.id, id, guestsFor(v, viewer));
+          if (!moving || !before?.triggerDate || before.triggerDate === v.triggerDate || !before.matterId) return;
           const listed = await onTrigger(q, viewer.firm.id, id, before);
           const chosen = listed.filter((d) => move.includes(d.id));
           for (const m of triggerMoves(chosen, before.triggerDate, v.triggerDate!)) {
@@ -195,10 +207,152 @@ export async function updateEvent(id: string, raw: unknown, options: { move?: st
               [m.id, viewer.firm.id, v.triggerDate, m.to, m.from],
             );
           }
-        }
-      : undefined,
+        },
     },
   );
+}
+
+/** The guests to save: everyone chosen but the organizer, who is never their own guest. */
+const guestsFor = (v: EventInput, viewer: Viewer) => v.guestIds.filter((g) => g !== viewer.id);
+
+/**
+ * Why a guest list can't be saved, said by the Guests field: someone outside the firm, or someone who can't open the
+ * event's matter (or its client, when it has no matter), since an invitation would show them what's behind the wall.
+ * A matter or client the person can't read themselves is left for the save to refuse, so this says nothing about it.
+ */
+async function guestRefusal(q: Queryable, firmId: string, guests: string[], v: EventInput): Promise<EventFailure | null> {
+  if (guests.length === 0) return null;
+  const linked = v.matterId ? { sql: "select 1 from public.matters where id = $1 and deleted_at is null", id: v.matterId } : v.clientId ? { sql: "select 1 from public.clients where id = $1", id: v.clientId } : null;
+  if (linked && (await q.query(linked.sql, [linked.id])).rows.length === 0) return null;
+  const r = await q.query<{ name: string | null; member: boolean; can: boolean }>(
+    `select coalesce(nullif(p.display_name, ''), p.email) as name, m.user_id is not null as member,
+            private.linked_visible_to(g.id, $1, $2, $3) as can
+     from unnest($4::uuid[]) with ordinality as g (id, n)
+     left join public.workspace_members m on m.workspace_id = $1 and m.user_id = g.id
+     left join public.profiles p on p.id = g.id
+     order by g.n`,
+    [firmId, v.matterId ? null : v.clientId, v.matterId, guests],
+  );
+  if (r.rows.some((g) => !g.member)) return { ok: false, field: "guestIds", message: OUTSIDE_FIRM };
+  const walled = r.rows.filter((g) => !g.can).map((g) => g.name ?? "A guest");
+  if (walled.length === 0) return null;
+  const who = walled.length === 1 ? walled[0] : `${walled.slice(0, -1).join(", ")} and ${walled.at(-1)}`;
+  return { ok: false, field: "guestIds", message: `${who} can't open this ${v.matterId ? "matter" : "client"}, so they can't be invited.` };
+}
+
+const OUTSIDE_FIRM = "Choose guests from the firm";
+
+/** Makes an event's guest list this one: new guests are invited, removed ones taken off, and everyone else's answer kept. */
+async function saveGuests(q: Queryable, firmId: string, eventId: string, guests: string[]): Promise<void> {
+  await q.query("delete from public.event_guests where event_id = $1 and workspace_id = $2 and user_id <> all($3::uuid[])", [eventId, firmId, guests]);
+  if (guests.length === 0) return;
+  await q.query(
+    `insert into public.event_guests (event_id, workspace_id, user_id)
+     select $1, $2, g from unnest($3::uuid[]) as g
+     on conflict (event_id, user_id) do nothing`,
+    [eventId, firmId, guests],
+  );
+}
+
+const ANSWERS = ["yes", "no", "maybe"] as const;
+
+/**
+ * Answers an invitation: Yes, No or Maybe, with a note for the organizer. A note left out keeps the one already there;
+ * an empty one clears it. The organizer hears about a changed answer (the database sends it).
+ */
+export async function respond(id: string, response: (typeof ANSWERS)[number], note?: string): Promise<EventResult> {
+  if (!EVENT_ID.safeParse(id).success) return { ok: false, message: NOT_FOUND };
+  if (!(ANSWERS as readonly unknown[]).includes(response)) return { ok: false, message: "Choose Yes, No or Maybe." };
+  if (note !== undefined && typeof note !== "string") return { ok: false, message: "Check the note" };
+  const text = note?.trim();
+  if (text !== undefined && text.length > MAX_GUEST_NOTE) return { ok: false, message: `Keep the note to ${MAX_GUEST_NOTE} characters` };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const r = await q.query(
+      `update public.event_guests g set response = $3, note = case when $4::boolean then nullif($5, '') else g.note end
+       where g.event_id = $1 and g.workspace_id = $2 and g.user_id = $6
+         and exists (select 1 from public.events e where e.id = g.event_id and e.deleted_at is null)
+       returning g.event_id`,
+      [id, viewer.firm.id, response, text !== undefined, text ?? "", viewer.id],
+    );
+    return r.rows.length > 0;
+  });
+  if (error) {
+    console.error("[spector] Couldn't answer an invitation", error);
+    return { ok: false, message: "Couldn't save your answer. Try again." };
+  }
+  if (!data) return { ok: false, message: "You aren't invited to this event." };
+  refresh();
+  return { ok: true };
+}
+
+export type HoursResult = { ok: true } | { ok: false; message: string; field?: WorkingHoursField };
+
+/** Saves the signed-in person's working hours: their zone, days, and start and end on that clock. */
+export async function saveWorkingHours(raw: unknown): Promise<HoursResult> {
+  const parsed = parseWorkingHours(raw);
+  if (!parsed.ok) return parsed;
+  const h = parsed.value;
+  const { error } = await tryAsViewer((q, viewer) =>
+    q.query(
+      `insert into public.calendar_settings (workspace_id, time_zone, work_days, work_start, work_end)
+       values ($1, $2, $3::smallint[], $4::time, $5::time)
+       on conflict (workspace_id, user_id) do update
+         set time_zone = excluded.time_zone, work_days = excluded.work_days, work_start = excluded.work_start, work_end = excluded.work_end`,
+      [viewer.firm.id, h.timeZone, h.days, h.start, h.end],
+    ),
+  );
+  if (error) {
+    console.error("[spector] Couldn't save working hours", error);
+    return { ok: false, message: "Couldn't save your working hours. Try again." };
+  }
+  refresh();
+  return { ok: true };
+}
+
+/** A person as Find a time lays them out: their hours, and when they're busy that day. Never what they're doing. */
+export interface FindTimePerson {
+  id: string;
+  name: string;
+  hours: WorkingHours;
+  busy: { from: string; to: string }[];
+}
+
+/** The most people Find a time lays side by side. */
+export const FIND_TIME_MAX = 20;
+
+/**
+ * Each firm member's working hours and busy times on a day (the firm's day, midnight to midnight), in the order
+ * asked: what Find a time and Meet with lay out. Busy times are the events they organize or are invited to and
+ * haven't declined, whoever can read them; anyone not in the firm is left out.
+ */
+export async function findTime(day: string, members: string[]): Promise<{ ok: true; people: FindTimePerson[] } | { ok: false; message: string }> {
+  if (!isCalendarDate(day)) return { ok: false, message: "Choose a day." };
+  if (!Array.isArray(members) || members.some((m) => !EVENT_ID.safeParse(m).success)) return { ok: false, message: "Choose people from the firm." };
+  const ids = [...new Set(members)];
+  if (ids.length > FIND_TIME_MAX) return { ok: false, message: `Find a time for up to ${FIND_TIME_MAX} people at once.` };
+  const { data, error } = await tryAsViewer(async (q, viewer) => {
+    const range = rangeFor([day], viewer.firm.timezone);
+    const [hours, busy] = await Promise.all([
+      memberHours(q, viewer.firm.id, ids),
+      q.query<{ member_id: string; starts_at: string | Date; ends_at: string | Date }>("select * from public.member_busy($1, $2::uuid[], $3, $4)", [
+        viewer.firm.id,
+        ids,
+        range.from,
+        range.to,
+      ]),
+    ]);
+    return hours.map(({ id, name, ...h }) => ({
+      id,
+      name,
+      hours: h,
+      busy: busy.rows.filter((b) => b.member_id === id).map((b) => ({ from: new Date(b.starts_at).toISOString(), to: new Date(b.ends_at).toISOString() })),
+    }));
+  });
+  if (error) {
+    console.error("[spector] Couldn't find a time", error);
+    return { ok: false, message: "Couldn't read everyone's calendars. Try again." };
+  }
+  return { ok: true, people: data };
 }
 
 /** One of the other deadlines on a trigger, where it would go, and whether the person may move it (else, who can). */
@@ -378,6 +532,8 @@ const COLUMNS = [
   "trigger_event",
   "trigger_date",
   "count_days",
+  "decline_invites",
+  "decline_note",
 ] as const;
 
 function values(v: EventInput): unknown[] {
@@ -407,6 +563,8 @@ function values(v: EventInput): unknown[] {
     v.triggerEvent,
     v.triggerDate,
     v.countDays,
+    v.declineInvites,
+    v.declineNote,
   ];
 }
 
@@ -441,16 +599,21 @@ async function change(
   params: unknown[],
   what: string,
   {
+    check,
     after,
     only,
   }: {
+    /** Runs before the update: a refusal it gives is the answer, and nothing changes. */
+    check?: (q: Queryable, viewer: Viewer) => Promise<EventFailure | null>;
     /** Runs after the update, with the deadline's trigger as it was. */
     after?: (q: Queryable, viewer: Viewer, before: TriggerOf | null) => Promise<void>;
     /** The kind the update is for: any other is "can't be found". */
     only?: "deadline";
   } = {},
 ): Promise<EventResult> {
-  const { data, error } = await tryAsViewer(async (q, viewer) => {
+  const { data, error } = await tryAsViewer(async (q, viewer): Promise<EventFailure | string | null> => {
+    const refusal = await check?.(q, viewer);
+    if (refusal) return refusal;
     const before = after ? await triggerOf(q, viewer.firm.id, id) : null;
     const r = await q.query(sql, [id, viewer.firm.id, ...params]);
     if (r.rows.length > 0) {
@@ -464,13 +627,19 @@ async function change(
     return live.may ? EVENT_FAILED : onlyThey(live);
   });
   if (error) return refused(error, what);
-  if (data) return { ok: false, message: data };
+  if (typeof data === "string") return { ok: false, message: data };
+  if (data) return data;
   refresh();
   return { ok: true };
 }
 
 /** A refusal from the database, in the person's words. */
-function refused(error: DbError, what: string): { ok: false; message: string; field?: EventInputField } {
+function refused(error: DbError, what: string): EventFailure {
+  // A guest outside the firm, or one who can't open the event's matter or client: the Guests field says so.
+  if (error.code === "23503" && error.constraint === "event_guests_user_id_fkey") return { ok: false, field: "guestIds", message: OUTSIDE_FIRM };
+  if (error.code === "23503" && error.constraint === "event_guests_matter") {
+    return { ok: false, field: "guestIds", message: "A guest can't open this event's matter or client, so they can't be invited." };
+  }
   // An unreadable or missing matter or client: the form says so by that field.
   if (error.code === "23503") {
     return error.constraint?.includes("client")

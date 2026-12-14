@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultHours, guestSummary, hoursLabel, outsideHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
+import { defaultHours, guestSummary, hoursLabel, outsideHours, parseWorkingHours, responseLabel, suggestSlots, type WorkingHours } from "./people";
 
 const NY = defaultHours("America/New_York");
 const LONDON: WorkingHours = { timeZone: "Europe/London", days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" };
@@ -84,5 +84,20 @@ describe("answers", () => {
     expect(guestSummary([{ response: "yes" }, { response: "maybe" }, { response: "yes" }, { response: "needs_action" }])).toBe("2 yes, 1 maybe, 1 awaiting");
     expect(guestSummary([{ response: "no" }, { response: "yes" }])).toBe("1 yes, 1 no");
     expect(guestSummary([])).toBe("");
+  });
+});
+
+describe("parseWorkingHours", () => {
+  it("keeps the days in week order, once each, and names the field that's wrong", () => {
+    expect(parseWorkingHours({ timeZone: "America/Chicago", days: [5, 1, 3, 1], start: "08:00", end: "16:30" })).toEqual({
+      ok: true,
+      value: { timeZone: "America/Chicago", days: [1, 3, 5], start: "08:00", end: "16:30" },
+    });
+    expect(parseWorkingHours({ timeZone: "America/Chicago", days: [], start: "09:00", end: "17:00" })).toMatchObject({ ok: true, value: { days: [] } });
+    expect(parseWorkingHours({ timeZone: "Mars/Olympus", days: [1], start: "09:00", end: "17:00" })).toEqual({ ok: false, field: "timeZone", message: "Choose a time zone" });
+    expect(parseWorkingHours({ timeZone: "UTC", days: [7], start: "09:00", end: "17:00" })).toEqual({ ok: false, field: "days", message: "Choose the days" });
+    expect(parseWorkingHours({ timeZone: "UTC", days: [1], start: "9am", end: "17:00" })).toEqual({ ok: false, field: "start", message: "Choose a start time" });
+    expect(parseWorkingHours({ timeZone: "UTC", days: [1], start: "17:00", end: "09:00" })).toEqual({ ok: false, field: "end", message: "Ends before it starts" });
+    expect(parseWorkingHours(null)).toMatchObject({ ok: false });
   });
 });

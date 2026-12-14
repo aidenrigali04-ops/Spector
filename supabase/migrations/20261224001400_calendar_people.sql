@@ -118,7 +118,8 @@ begin
   end if;
   if not private.linked_visible_to(new.user_id, new.workspace_id, e.client_id, e.matter_id) then
     raise exception 'insert or update on table "event_guests" violates foreign key constraint "event_guests_matter"'
-      using errcode = 'foreign_key_violation', detail = 'The guest can''t open the event''s client or matter.';
+      using errcode = 'foreign_key_violation', constraint = 'event_guests_matter',
+        detail = 'The guest can''t open the event''s client or matter.';
   end if;
 
   -- A member's invitation starts unanswered. (A write with no one behind it, the seed, may answer for them.)

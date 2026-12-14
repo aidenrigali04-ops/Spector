@@ -32,6 +32,10 @@ const timed: EditorEvent = {
   matter: { id: "m1", name: "Harbor Lane lease" },
   organizer: { id: "u1", name: "Dana Okafor" },
   deadline: null,
+  guests: [],
+  myResponse: null,
+  declineInvites: null,
+  declineNote: null,
   canEdit: true,
 };
 

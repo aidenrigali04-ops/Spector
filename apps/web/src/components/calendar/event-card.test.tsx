@@ -39,6 +39,8 @@ const HEARING: WeekEvent = {
   matter: { id: "m1", name: "Bellhaven contract dispute" },
   organizer: { id: DANA, name: "Dana Okafor" },
   deadline: null,
+  guests: [],
+  myResponse: null,
 };
 
 const DEPOSITION: WeekEvent = {

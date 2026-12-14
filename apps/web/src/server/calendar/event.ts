@@ -1,8 +1,8 @@
 import "server-only";
-import type { EventKind, EventVisibility } from "@spector/core";
+import type { EventKind, EventVisibility, GuestResponse } from "@spector/core";
 import type { Queryable } from "@spector/db";
 import { asViewer, row, rows } from "@/server/sql";
-import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, mayChange, type Named } from "./week";
+import { DEADLINE_COLUMNS, type DeadlineColumns, type DeadlineInfo, deadlineOf, type Guest, guestsOf, mayChange, type Named } from "./week";
 
 /*
  * One event as the editor reads it (M2, Slice 2): every field, the names of its client, matter and organizer, and
@@ -33,13 +33,19 @@ export interface EditableEvent {
   matter: Named | null;
   organizer: Named;
   deadline: DeadlineInfo | null;
+  guests: Guest[];
+  /** The reader's own answer, when they're a guest. */
+  myResponse: GuestResponse | null;
+  /** An out of office's (Slice 4a): whether it declines invitations while it lasts, and what it says; null for every other kind. */
+  declineInvites: boolean | null;
+  declineNote: string | null;
   /** Its organizer changes an event, and a deadline's responsible and backup attorneys change it too. */
   canEdit: boolean;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "deadline" | "canEdit"> & DeadlineColumns & {
+type EventRow = Omit<EditableEvent, "client" | "matter" | "organizer" | "deadline" | "guests" | "myResponse" | "canEdit"> & DeadlineColumns & {
   clientId: string | null;
   clientName: string | null;
   matterId: string | null;
@@ -59,6 +65,7 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
             to_char(e.start_date, 'YYYY-MM-DD') as "startDate", to_char(e.end_date, 'YYYY-MM-DD') as "endDate",
             e.time_zone as "timeZone", e.location, e.video_url as "videoUrl", e.description,
             e.court, e.judge, e.courtroom, e.deponent, e.court_reporter as "courtReporter", e.visibility,
+            e.decline_invites as "declineInvites", e.decline_note as "declineNote",
             e.client_id as "clientId", c.name as "clientName", e.matter_id as "matterId", m.name as "matterName",
             e.organizer_id as "organizerId",
             coalesce(nullif(p.display_name, ''), p.email, 'Former member') as "organizerName",
@@ -73,6 +80,7 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     [id, firmId],
   );
   if (!r) return null;
+  const guests = (await guestsOf(q, [id])).get(id) ?? [];
   const { clientId, clientName, matterId, matterName, organizerId, organizerName, deadlineNames, responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy, ...event } = r;
   return {
     ...event,
@@ -80,6 +88,8 @@ export async function readEvent(q: Queryable, firmId: string, viewerId: string, 
     matter: matterId ? { id: matterId, name: matterName ?? "Matter" } : null,
     organizer: { id: organizerId, name: organizerName },
     deadline: deadlineOf(event.kind, { responsibleId, backupId, rule, triggerEvent, triggerDate, countDays, doneAt, doneBy }, (id) => deadlineNames[id] ?? "Former member"),
+    guests,
+    myResponse: guests.find((g) => g.id === viewerId)?.response ?? null,
     canEdit: mayChange(viewerId, { kind: event.kind, organizerId, responsibleId, backupId }),
   };
 }

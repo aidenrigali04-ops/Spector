@@ -12,6 +12,12 @@ export type GuestResponse = (typeof GUEST_RESPONSES)[number];
 /** The most guests one event takes. */
 export const MAX_GUESTS = 50;
 
+/** The longest note a guest leaves with an answer, as event_guests keeps it. */
+export const MAX_GUEST_NOTE = 300;
+
+/** What an out of office says when it declines an invitation, until its organizer writes their own. */
+export const DEFAULT_DECLINE_NOTE = "Out of office. I'll reply when I'm back.";
+
 /** A member's working hours: days of the week (0 is Sunday) and a start and end on their own clock ("09:00"). */
 export interface WorkingHours {
   timeZone: string;
@@ -125,4 +131,28 @@ export function guestSummary(guests: { response: GuestResponse }[]): string {
     .filter(([n]) => n > 0)
     .map(([n, word]) => `${n} ${word}`)
     .join(", ");
+}
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export type WorkingHoursField = "timeZone" | "days" | "start" | "end";
+
+/** The working hours dialog's fields, checked the way calendar_settings checks them. */
+export function parseWorkingHours(raw: unknown): { ok: true; value: WorkingHours } | { ok: false; field: WorkingHoursField; message: string } {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const zone = r.timeZone;
+  let known = typeof zone === "string" && zone !== "";
+  if (known) {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: zone as string });
+    } catch {
+      known = false;
+    }
+  }
+  if (!known) return { ok: false, field: "timeZone", message: "Choose a time zone" };
+  if (!Array.isArray(r.days) || r.days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return { ok: false, field: "days", message: "Choose the days" };
+  if (typeof r.start !== "string" || !CLOCK.test(r.start)) return { ok: false, field: "start", message: "Choose a start time" };
+  if (typeof r.end !== "string" || !CLOCK.test(r.end)) return { ok: false, field: "end", message: "Choose an end time" };
+  if (r.end <= r.start) return { ok: false, field: "end", message: "Ends before it starts" };
+  return { ok: true, value: { timeZone: zone as string, days: [...new Set(r.days as number[])].sort((a, b) => a - b), start: r.start, end: r.end } };
 }
