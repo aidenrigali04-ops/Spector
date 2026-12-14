@@ -30,8 +30,9 @@ import { detectPlatform } from "./platform";
  * undo and the rest) and the MIT extensions behind Google Docs' toolbar: text style (font, size,
  * color), highlight, alignment, checklists, superscript and subscript, plus three of our own (indent,
  * line spacing, Title and Subtitle), paint format, find's highlights and smart chips (@, with its
- * menu and a date chip's picker). Keys come from the one shortcut table. This is the only module that makes an editor, and the editor loads it on its route
- * alone (see doc-editor.tsx), so no other page carries Tiptap.
+ * menu and a date chip's picker). Keys come from the one shortcut table. This is the only module
+ * that makes an editor, and the editor loads it on its route alone (see doc-editor.tsx), so no
+ * other page carries Tiptap.
  */
 
 const BLOCKS = ["paragraph", "heading"];
@@ -106,7 +107,10 @@ export interface DocBodyProps {
   onReady: (editor: Editor | null) => void;
   /** The text changed: the document as it is now. */
   onChange: (doc: ProseMirrorNode) => void;
-  /** What the editor's keys and chips may open around it (the link box, the preview). Read once: the page keeps it the same. */
+  /**
+   * What the editor's keys and chips may open around it (the link box, the preview). Read once: the
+   * page keeps it the same.
+   */
   ui: DocUi;
   /** How wide the text is, in inches (the page setup's): indents keep half an inch of line within it. */
   textWidth: number;
@@ -125,7 +129,8 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       run: (id, editor) => runCommand(id, editor, ui),
     }),
     DocChips({
-      // A date chip changes its date where it is, in text that can be edited; the rest open in the preview.
+      // A date chip changes its date where it is, in text that can be edited; the rest open in the
+      // preview.
       onOpen: (chip, pos, editor) => {
         if (chip.kind !== "date") ui.openChip(chip);
         else if (editor.isEditable) setDatePicker((p) => ({ pos, key: (p?.key ?? 0) + 1 }));

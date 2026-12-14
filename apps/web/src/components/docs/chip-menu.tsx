@@ -13,14 +13,15 @@ import { dateOptions, dayIn, ownTimeZone, type ChipKind } from "./chips";
 import type { ChipPick } from "./extensions/mention";
 
 /*
- * The @ menu (Task 12), as Google Docs' smart chips menu: the firm's people, clients, matters and documents
- * the person can see (GET /api/docs/mentions, at most five of each), then Today, Tomorrow and Date…, filtered
- * as one types. The caret stays in the text, as main's mention field keeps it in the note: the arrows move
- * through the list, Enter or Tab puts the chip in, Escape closes it until another @. The editor's text says
- * which option is current (aria-activedescendant), so a screen reader follows along.
+ * The @ menu (Task 12), as Google Docs' smart chips menu: the firm's people, clients, matters and
+ * documents the person can see (GET /api/docs/mentions, at most five of each), then Today, Tomorrow
+ * and Date…, filtered as one types. The caret stays in the text, as main's mention field keeps it in
+ * the note: the arrows move through the list, Enter or Tab puts the chip in, Escape closes it until
+ * another @. The text says which option is current (aria-activedescendant), so a screen reader
+ * follows along.
  *
- * Tiptap's suggestion plugin finds the @ and places the menu beside it; this draws it, from what the plugin
- * hands a small store.
+ * Tiptap's suggestion plugin finds the @ and places the menu beside it; this draws it, from what the
+ * plugin hands a small store.
  */
 
 type ChipOption = ChipPick;
@@ -74,7 +75,7 @@ export async function fetchChipRecords({
   );
 }
 
-/** The menu while it's open: what the plugin last said, and the records of the last search that answered. */
+/** The menu while it's open: what the plugin last said, and the last search's answer. */
 interface MenuOpen {
   props: SuggestionProps<ChipOption>;
   records: ChipOption[];
@@ -150,7 +151,7 @@ export function ChipMenu({ store, editor }: { store: ChipMenuStore; editor: Edit
   );
 }
 
-/** A record from the last answer that still fits what's typed now, while the newer answer is on its way. */
+/** A record from the last answer that still fits what's typed, while a newer answer is on its way. */
 function stillFits(option: ChipOption, query: string): boolean {
   const typed = fold(query.trim());
   return !typed || fold(`${option.label} ${option.detail ?? ""}`).includes(typed);
@@ -253,7 +254,7 @@ function ChipList({
       role="listbox"
       id={listId}
       aria-label="Smart chips"
-      // The list scrolls, so it can take the keyboard to scroll it (the arrows in the text work it too).
+      // The list scrolls, so it takes the keyboard to scroll it (the arrows in the text work it too).
       tabIndex={0}
       // Choosing with the mouse keeps the caret in the text.
       onMouseDown={(e) => e.preventDefault()}

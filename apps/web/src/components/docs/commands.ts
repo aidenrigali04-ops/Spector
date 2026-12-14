@@ -31,7 +31,7 @@ export interface DocUi {
   openReplace: () => void;
   /** Opens Tools > Word count (⌘⇧C). */
   openWordCount: () => void;
-  /** Opens what a person, client, matter or document chip names, in the preview panel (a date chip opens its own picker). */
+  /** Opens what a person, client, matter or document chip names in the preview (a date chip has its picker). */
   openChip: (chip: ChipAttrs) => void;
 }
 
