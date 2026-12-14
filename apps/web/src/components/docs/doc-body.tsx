@@ -114,6 +114,8 @@ export interface DocBodyProps {
   /** What the editor starts from. It's read each time the editor is made: again after the page was hidden for Back. */
   content: () => DocJSON;
   editable: boolean;
+  /** Waiting to hear who edits (the lease's first answer): the text reads meanwhile, said as aria-busy. */
+  busy?: boolean;
   /** The editor, once there is one (and null once it's gone), so the page can focus it or replace its text. */
   onReady: (editor: Editor | null) => void;
   /** The text changed: the document as it is now. */
@@ -127,8 +129,19 @@ export interface DocBodyProps {
   textWidth: number;
 }
 
-function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBodyProps) {
+function DocBody({
+  content,
+  editable,
+  busy = false,
+  onReady,
+  onChange,
+  ui,
+  textWidth,
+}: DocBodyProps) {
   const editableNow = useRef(editable);
+  const busyNow = useRef(busy);
+  // Made editable: the caret went to the start then (Tiptap's autofocus), or goes there the first time it can be.
+  const focusedOnce = useRef(editable);
   // The @ menu, and the date chip whose picker is open (a new picker each time one opens).
   const [chipMenu] = useState(() => new ChipMenuStore());
   const [datePicker, setDatePicker] = useState<{ pos: number; key: number } | null>(null);
@@ -168,6 +181,7 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
       "aria-label": "Document text",
       "aria-multiline": "true",
       "aria-readonly": String(!editableNow.current),
+      "aria-busy": String(busyNow.current),
       // Read-only text still takes the keyboard, to select and copy it and to scroll the page.
       tabindex: "0",
       class: TEXT,
@@ -203,9 +217,20 @@ function DocBody({ content, editable, onReady, onChange, ui, textWidth }: DocBod
 
   useEffect(() => {
     editableNow.current = editable;
-    if (editor && !editor.isDestroyed && editor.isEditable !== editable)
-      editor.setEditable(editable, false);
-  }, [editor, editable]);
+    busyNow.current = busy;
+    if (!editor || editor.isDestroyed) return;
+    if (editor.isEditable !== editable) editor.setEditable(editable, false);
+    // Its attributes (aria-busy) follow on the next view update: one now.
+    else editor.view.updateState(editor.view.state);
+    // Editable for the first time (the lease's first answer came): the caret goes to the start, as it
+    // does on opening, unless the person is already somewhere else on the page.
+    if (editable && !focusedOnce.current) {
+      focusedOnce.current = true;
+      const active = document.activeElement;
+      if (!active || active === document.body)
+        editor.commands.focus("start", { scrollIntoView: false });
+    }
+  }, [editor, editable, busy]);
 
   return (
     <>

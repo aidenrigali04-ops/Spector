@@ -8,6 +8,7 @@ import {
   documentContent,
   expectAccessible,
   expectHydrated,
+  expectLeaseSettled,
   type TestDocContent,
 } from "./docs-support";
 
@@ -49,6 +50,7 @@ async function openDocument(page: Page, id: string) {
   await expect(body(page)).toBeVisible();
   await expect(toolbar(page)).toBeVisible();
   await expectHydrated(tool(page, "Undo"));
+  await expectLeaseSettled(page);
 }
 
 /** Selects a whole paragraph with a triple click, as in Google Docs, and waits until the editor has it. */

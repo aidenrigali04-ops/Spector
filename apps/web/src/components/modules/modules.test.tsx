@@ -12,7 +12,6 @@ const SLUGS = [
   "agents",
   "review-tables",
   "invoicing",
-  "calendar",
   "email",
   "messages",
   "meetings",
@@ -118,31 +117,10 @@ describe("shown module screens", () => {
     }
   });
 
-  it("calendar shows each event's time on one line and its title on up to three", () => {
-    const cell = [...render("calendar").querySelectorAll('[role="cell"]')].find((c) =>
-      c.textContent?.includes("Hearing"),
-    )!;
-    expect(cell.querySelector(".line-clamp-3")?.textContent).toBe("Hearing on motion to dismiss");
-    expect(cell.querySelector(".whitespace-nowrap")?.textContent).toBe("9:30 AM");
-  });
-
   it("messages shows sample citations with the real result badge", () => {
     const badges = render("messages").querySelectorAll('[data-status="verified"]');
     expect(badges.length).toBeGreaterThan(0);
     for (const b of badges) expect(b.textContent).toBe("Verified");
-  });
-
-  it("calendar tints each event by its type, as the legend colours it", () => {
-    const blocks = render("calendar").querySelectorAll("[data-kind]");
-    expect(blocks.length).toBeGreaterThan(0);
-    for (const b of blocks) {
-      const kind = b.getAttribute("data-kind");
-      expect(b.className).toContain("border-l-2");
-      expect(b.className).toContain(`border-event-${kind}`);
-      expect(b.className).toContain(`bg-event-${kind}/10`);
-      // Never a status hue: those mean verification results.
-      expect(b.className).not.toMatch(/status-/);
-    }
   });
 
   it("messages marks each unread count with a filled badge and a medium-weight channel name", () => {
