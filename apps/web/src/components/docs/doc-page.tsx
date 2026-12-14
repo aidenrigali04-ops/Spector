@@ -113,6 +113,10 @@ export function DocSheet({
       ref={ref}
       className={clsx(
         "relative h-fit w-full max-w-[816px] shrink-0 bg-paper px-6 py-8",
+        // The page's height changes whenever the text gains or loses a page, and a custom property
+        // passes down to everything inside: the text doesn't take it, so a page more restyles the
+        // sheet, not every paragraph of a long document.
+        "[&>*]:[--page-h:initial]",
         pageless
           ? "@min-[880px]/doc:max-w-none @min-[880px]/doc:px-12 @min-[880px]/doc:py-10 @min-[880px]/doc:[&>[data-doc-text]]:mx-auto @min-[880px]/doc:[&>[data-doc-text]]:max-w-[var(--pageless-w)]"
           : clsx(
