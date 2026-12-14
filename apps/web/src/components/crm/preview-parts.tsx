@@ -54,10 +54,16 @@ export function PreviewLoad<T>({
     case "signed-out":
       return (
         // Reloading the page takes the sign-in route, and brings you back here after.
-        <Notice action={<Button onClick={() => window.location.reload()}>Sign in again</Button>}>Your session ended. Sign in again to see this {what}.</Notice>
+        <Notice action={<Button onClick={() => window.location.reload()}>Sign in again</Button>}>
+          Your session ended. Sign in again to see this {what}.
+        </Notice>
       );
     case "failed":
-      return <Notice action={<Button onClick={onRetry}>Try again</Button>}>Couldn&apos;t load this {what}.</Notice>;
+      return (
+        <Notice action={<Button onClick={onRetry}>Try again</Button>}>
+          Couldn&apos;t load this {what}.
+        </Notice>
+      );
   }
 }
 
@@ -80,13 +86,25 @@ export function more(total: number, shown: number, what: string, record: string)
   );
 }
 
-export function Block({ title, count, more, children }: { title: string; count?: number; more?: React.ReactNode; children: React.ReactNode }) {
+export function Block({
+  title,
+  count,
+  more,
+  children,
+}: {
+  title: string;
+  count?: number;
+  more?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="border-t border-line pt-4">
       <h3 id={id} className="mb-2 text-sm font-semibold text-ink">
         {title}
-        {count !== undefined ? <span className="text-xs font-normal text-muted tabular-nums"> {count}</span> : null}
+        {count !== undefined ? (
+          <span className="text-xs font-normal text-muted tabular-nums"> {count}</span>
+        ) : null}
       </h3>
       {children}
       {more ? <div className="mt-1.5">{more}</div> : null}
