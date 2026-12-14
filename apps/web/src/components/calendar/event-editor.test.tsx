@@ -198,6 +198,16 @@ describe("the event editor", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it("keeps the edits and lets Save try again when the server can't be reached", async () => {
+    actions.updateEvent.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    mount(event);
+    await click(button("Save"));
+    expect(document.body.textContent).toContain("Couldn't save the event. Try again.");
+    expect(button("Save")?.matches(":disabled")).toBe(false);
+    await click(button("Save"));
+    expect(actions.updateEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("moves the end with the start, keeping the length", () => {
     mount(event);
     type(field("Start time"), "16:00");

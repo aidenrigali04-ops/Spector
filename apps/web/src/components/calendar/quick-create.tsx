@@ -77,7 +77,7 @@ export function QuickCreate({
   const save = async () => {
     if (saving) return;
     setSaving(true);
-    const result = await createEvent(fields());
+    const result = await createEvent(fields()).catch(() => ({ ok: false as const, field: undefined, message: "Couldn't save the event. Try again." }));
     setSaving(false);
     if (!result.ok) {
       setError({ field: result.field, message: result.message });

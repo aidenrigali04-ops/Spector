@@ -280,7 +280,8 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: event.id, ...to });
-      const result = await moveEvent(event.id, to);
+      // Offline or mid-deploy the action throws: that's a failed move too, and the event springs back.
+      const result = await moveEvent(event.id, to).catch(() => ({ ok: false as const, message: "Couldn't move the event. Try again." }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;
@@ -297,7 +298,7 @@ function GridFrom({
     setCard(null);
     startEdit(async () => {
       patchEvent({ id: event.id, gone: true });
-      const result = await deleteEvent(event.id);
+      const result = await deleteEvent(event.id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
       if (!result.ok) {
         notify(result.message, { tone: "danger" });
         return;

@@ -303,7 +303,7 @@ describe("changing events on the week", () => {
     // One event at a time, as a browser renders between them.
     for (const [type, y] of [["pointerdown", 9.5 * HOUR + 5], ["pointermove", 10 * HOUR + 5], ["pointerup", 10 * HOUR + 5]] as const) {
       await act(async () => {
-        block().dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: y, button: 0 }));
+        block().dispatchEvent(new MouseEvent(type, { bubbles: true, clientY: y, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
         await tick();
       });
     }
@@ -330,6 +330,23 @@ describe("changing events on the week", () => {
     await dragDown();
     expect(notify).toHaveBeenCalledWith("Couldn't save the event. Try again.", { tone: "danger" });
     expect(block().textContent).toContain("9:30 – 10:30 AM");
+  });
+
+  it("puts the event back with a toast when the move can't reach the server", async () => {
+    moveEvent.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await render();
+    await dragDown();
+    expect(notify).toHaveBeenCalledWith("Couldn't move the event. Try again.", { tone: "danger" });
+    expect(block().textContent).toContain("9:30 – 10:30 AM");
+  });
+
+  it("brings the event back with a toast when the delete can't reach the server", async () => {
+    deleteEvent.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await render();
+    await click(block());
+    await press("Delete", document.querySelector("[role='dialog']")!);
+    expect(notify).toHaveBeenCalledWith("Couldn't delete the event. Try again.", { tone: "danger" });
+    expect(document.querySelector("[data-event-id='e1']")).not.toBeNull();
   });
 
   it("deletes the open card's event with Delete, and Undo restores it", async () => {

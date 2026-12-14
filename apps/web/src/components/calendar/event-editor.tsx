@@ -89,7 +89,11 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
     const parsed = parseEventInput(inputOf(form));
     if (!parsed.ok) return setProblem(parsed);
     setSaving(true);
-    const result = event.id ? await updateEvent(event.id, parsed.value) : await createEvent(parsed.value);
+    // Offline or mid-deploy the action throws: the edits stay, and Save can try again.
+    const result = await (event.id ? updateEvent(event.id, parsed.value) : createEvent(parsed.value)).catch(() => ({
+      ok: false as const,
+      message: "Couldn't save the event. Try again.",
+    }));
     setSaving(false);
     if (!result.ok) return setProblem(result);
     notify("Event saved");
@@ -100,7 +104,7 @@ export function EventEditor({ event, timeZone }: { event: EditorEvent; /** The f
     if (!event.id || saving) return;
     const id = event.id;
     setSaving(true);
-    const result = await deleteEvent(id);
+    const result = await deleteEvent(id).catch(() => ({ ok: false as const, message: "Couldn't delete the event. Try again." }));
     setSaving(false);
     if (!result.ok) return setProblem({ message: result.message });
     notify("Event deleted", { undo: { run: async () => (await restoreEvent(id)).ok, done: "Event restored" } });

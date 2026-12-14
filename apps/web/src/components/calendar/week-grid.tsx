@@ -119,8 +119,13 @@ export function WeekGrid({
   const [drag, setDrag] = useState<{ day: string; from: number; to: number; moved: boolean } | null>(null);
 
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  // A drag just ended on an event: the click it makes isn't a click on the event.
+  // A drag just ended on an event: the click it makes isn't a click on the event. That click comes at once, so the
+  // flag lasts only until the next task, and a new press clears it.
   const dragged = useRef(false);
+  const justDragged = () => {
+    dragged.current = true;
+    setTimeout(() => (dragged.current = false), 0);
+  };
 
   /** The day column under a point across the page, or the given day's when the point is off the grid. */
   const columnAt = (x: number, fallback: string): { day: string; top: number } => {
@@ -137,6 +142,11 @@ export function WeekGrid({
   useEffect(() => {
     if (!gesture) return;
     const onMovePointer = (e: PointerEvent | MouseEvent) => {
+      // The button went up where the page didn't see it (a menu took it): the drag is over, and nothing moves.
+      if (e.buttons === 0) {
+        setGesture(null);
+        return;
+      }
       const dx = e.clientX - gesture.x0;
       const dy = e.clientY - gesture.y0;
       if (!gesture.moved && Math.abs(dx) < DRAG_PX && Math.abs(dy) < DRAG_PX) return;
@@ -153,7 +163,7 @@ export function WeekGrid({
     const onUp = () => {
       setGesture(null);
       if (!gesture.moved) return;
-      dragged.current = true;
+      justDragged();
       const { event, to } = gesture;
       const next =
         gesture.kind === "move"
@@ -164,7 +174,7 @@ export function WeekGrid({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
-      if (gesture.moved) dragged.current = true;
+      if (gesture.moved) justDragged();
       setGesture(null);
     };
     const onCancel = () => setGesture(null);
@@ -172,17 +182,23 @@ export function WeekGrid({
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onCancel);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("blur", onCancel);
+    window.addEventListener("contextmenu", onCancel);
     return () => {
       window.removeEventListener("pointermove", onMovePointer);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("blur", onCancel);
+      window.removeEventListener("contextmenu", onCancel);
     };
   });
 
+  /** A press on a mouse or pen that can drag: not a touch, which scrolls, and not a Ctrl-click, which opens a Mac's menu. */
+  const drags = (e: React.PointerEvent<HTMLElement>) => e.button === 0 && !e.ctrlKey && e.pointerType !== "touch";
+
   const grab = (event: WeekEvent, e: React.PointerEvent<HTMLElement>) => {
-    dragged.current = false;
-    if (!onMove || !canMove?.(event) || e.button !== 0 || !event.startsAt || !event.endsAt) return;
+    if (!onMove || !canMove?.(event) || !drags(e) || !event.startsAt || !event.endsAt) return;
     const at = new Date(event.startsAt);
     const day = zonedParts(at, timeZone).date;
     const start = wallMinutes(at, timeZone);
@@ -206,14 +222,19 @@ export function WeekGrid({
   }, [drag]);
 
   const slot = (e: React.PointerEvent<HTMLElement>) => slotAt(e.clientY - e.currentTarget.getBoundingClientRect().top, HOUR);
+  // A mouse or pen drags out a span; a tap on a touch screen makes an hour there and leaves swipes to scroll the week.
   const startDrag = (day: string, e: React.PointerEvent<HTMLElement>) => {
-    if (!onCreate || e.button !== 0 || (e.target as HTMLElement).closest("button, a, input")) return;
+    if (!onCreate || e.button !== 0 || e.ctrlKey || (e.target as HTMLElement).closest("button, a, input")) return;
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const at = slot(e);
     setDrag({ day, from: at, to: at, moved: false });
   };
   const moveDrag = (day: string, e: React.PointerEvent<HTMLElement>) => {
-    if (!drag || drag.day !== day) return;
+    if (!drag || drag.day !== day || e.pointerType === "touch") return;
+    if (e.buttons === 0) {
+      setDrag(null);
+      return;
+    }
     const at = slot(e);
     if (at !== drag.to) setDrag({ ...drag, to: at, moved: true });
   };
@@ -276,7 +297,12 @@ export function WeekGrid({
         />
       </div>
 
-      <div ref={scroller} className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-week-hours>
+      <div
+        ref={scroller}
+        className="scroll-quiet relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        data-week-hours
+        onPointerDownCapture={() => (dragged.current = false)}
+      >
         <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]" style={{ height: 24 * HOUR }}>
           <div className="relative" aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (
@@ -292,7 +318,7 @@ export function WeekGrid({
               key={day}
               className={cn(
                 "relative border-l border-line bg-[linear-gradient(to_bottom,var(--line)_1px,transparent_1px)] bg-[length:100%_48px]",
-                onCreate && "touch-none",
+                onCreate && "select-none",
               )}
               data-day={day}
               onPointerDown={(e) => startDrag(day, e)}
@@ -440,7 +466,7 @@ function EventBlock({
       onPointerDown={movable ? (e) => onGrab?.(event, e) : undefined}
       style={{ ...position(placed), ...calendarColor(color), zIndex: 1 + placed.column }}
       className={cn(
-        movable && "cursor-grab touch-none active:cursor-grabbing",
+        movable && "cursor-grab active:cursor-grabbing",
         moving && "opacity-40",
         "absolute flex flex-col overflow-hidden border-l-[3px] border-[var(--cal)] bg-[color-mix(in_srgb,var(--cal)_13%,var(--paper))] px-1 text-left text-[11px] leading-tight text-ink md:px-1.5 md:text-xs",
         "shadow-[0_0_0_1px_var(--paper)] transition-colors duration-[var(--dur-fast)] hover:bg-[color-mix(in_srgb,var(--cal)_21%,var(--paper))]",

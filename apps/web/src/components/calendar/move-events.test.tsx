@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui";
 import type { WeekEvent } from "@/server/calendar/week";
+import type { Draft } from "./quick-create";
 
 /*
  * Moving and resizing on the week (M2, Slice 2): your own events drag, by their body to move and by their bottom
@@ -54,7 +55,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function grid({ mine = true, onMove = vi.fn(), onOpen = vi.fn(), onEdit = vi.fn() } = {}) {
+function grid({
+  mine = true,
+  onMove = vi.fn(),
+  onOpen = vi.fn(),
+  onEdit = vi.fn(),
+  onCreate = undefined as ((draft: Draft) => void) | undefined,
+  events = [event],
+} = {}) {
   const container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -66,14 +74,15 @@ function grid({ mine = true, onMove = vi.fn(), onOpen = vi.fn(), onEdit = vi.fn(
           today={DAY}
           timeZone={NY}
           now={null}
-          items={{ events: [event], busy: [], tasks: [] }}
+          items={{ events, busy: [], tasks: [] }}
           colorOf={() => "blue"}
           taskColor="slate"
           onToggleTask={() => {}}
           onOpenEvent={onOpen}
-          canMove={() => mine}
+          canMove={(e) => mine && e.organizer.id === "u1"}
           onMove={onMove}
           onEdit={onEdit}
+          onCreate={onCreate}
         />
       </TooltipProvider>,
     ),
@@ -83,9 +92,17 @@ function grid({ mine = true, onMove = vi.fn(), onOpen = vi.fn(), onEdit = vi.fn(
 
 const at = (hours: number) => hours * HOUR;
 
-const pointer = (type: string, el: EventTarget, clientY: number, clientX = 0) =>
+const pointer = (
+  type: string,
+  el: EventTarget,
+  clientY: number,
+  clientX = 0,
+  { pointerType, ...init }: MouseEventInit & { pointerType?: string } = {},
+) =>
   act(() => {
-    el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY, clientX, button: 0 }));
+    const e = new MouseEvent(type, { bubbles: true, clientY, clientX, button: 0, buttons: type === "pointerup" ? 0 : 1, ...init });
+    if (pointerType) Object.defineProperty(e, "pointerType", { value: pointerType });
+    el.dispatchEvent(e);
   });
 
 /** Lays the day columns side by side, 100px each, as a browser would; jsdom puts everything at 0. */
@@ -176,4 +193,89 @@ describe("moving on the week", () => {
     });
     expect(onEdit).toHaveBeenCalledWith(event);
   });
+  it("doesn't drag on a Ctrl-click, which opens the Mac's menu and never lets go", () => {
+    const { block, onMove } = grid();
+    pointer("pointerdown", block, at(14.5) + 5, 0, { ctrlKey: true });
+    pointer("pointermove", window, at(15) + 5);
+    expect(document.querySelector("[data-moving]")).toBeNull();
+    pointer("pointerup", window, at(15) + 5);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("drops a drag once no button is held, so a later click doesn't move the event", () => {
+    const { block, onMove } = grid();
+    pointer("pointerdown", block, at(14.5) + 5);
+    pointer("pointermove", window, at(15) + 5);
+    expect(document.querySelector("[data-moving]")).not.toBeNull();
+    pointer("pointermove", window, at(16) + 5, 0, { buttons: 0 });
+    expect(document.querySelector("[data-moving]")).toBeNull();
+    pointer("pointerup", window, at(16) + 5);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("drops a drag when the window loses focus", () => {
+    const { block, onMove } = grid();
+    pointer("pointerdown", block, at(14.5) + 5);
+    pointer("pointermove", window, at(15) + 5);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(document.querySelector("[data-moving]")).toBeNull();
+    pointer("pointerup", window, at(15) + 5);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("opens the next event's card after a drag, by mouse or by keyboard", async () => {
+    const theirs: WeekEvent = {
+      ...event,
+      id: "e2",
+      title: "Sam's review",
+      startsAt: "2026-12-17T15:00:00.000Z",
+      endsAt: "2026-12-17T16:00:00.000Z",
+      organizer: { id: "u2", name: "Sam Lee" },
+    };
+    const { block, onMove, onOpen } = grid({ events: [event, theirs] });
+    const other = document.querySelector<HTMLElement>("[data-event-id='e2']")!;
+    pointer("pointerdown", block, at(14.5) + 5);
+    pointer("pointermove", window, at(15) + 5);
+    // The drop lands outside the block, as it does in a browser once the pointer has left it.
+    pointer("pointerup", window, at(15) + 5);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    pointer("pointerdown", other, at(10) + 5);
+    act(() => other.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    pointer("pointerdown", block, at(14.5) + 5);
+    pointer("pointermove", window, at(16) + 5);
+    pointer("pointerup", window, at(16) + 5);
+    await act(() => new Promise((done) => setTimeout(done, 0)));
+    // Enter on a focused event is a click with no pointer before it.
+    act(() => other.click());
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
 });
+
+describe("on a touch screen", () => {
+  it("leaves a swipe to the browser, so the week scrolls", () => {
+    const { block, onMove } = grid({ onCreate: vi.fn() });
+    const hours = document.querySelector("[data-week-hours]")!;
+    expect(hours.querySelector(".touch-none")).toBeNull();
+    pointer("pointerdown", block, at(14.5) + 5, 0, { pointerType: "touch" });
+    pointer("pointermove", window, at(16) + 5, 0, { pointerType: "touch" });
+    expect(document.querySelector("[data-moving]")).toBeNull();
+    pointer("pointerup", window, at(16) + 5, 0, { pointerType: "touch" });
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("makes an hour where a slot is tapped", () => {
+    const onCreate = vi.fn();
+    grid({ onCreate });
+    const day = document.querySelector<HTMLElement>(`[data-week-hours] [data-day='${DAY}']`)!;
+    vi.spyOn(day, "getBoundingClientRect").mockReturnValue({ top: 0, left: 0, right: 100, bottom: 24 * HOUR, width: 100, height: 24 * HOUR, x: 0, y: 0, toJSON() {} } as DOMRect);
+    pointer("pointerdown", day, at(10) + 5, 0, { pointerType: "touch" });
+    pointer("pointermove", day, at(12) + 5, 0, { pointerType: "touch" });
+    pointer("pointerup", day, at(12) + 5, 0, { pointerType: "touch" });
+    expect(onCreate).toHaveBeenCalledWith({ allDay: false, day: DAY, start: 600, end: 660 });
+  });
+});
+

@@ -42,7 +42,7 @@ function mount(ui: React.ReactNode) {
 
 const pointer = (type: string, el: Element, clientY: number) =>
   act(() => {
-    el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY, button: 0 }));
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, clientY, button: 0, buttons: type === "pointerup" ? 0 : 1 }));
   });
 
 const at = (hours: number) => hours * HOUR;
@@ -171,6 +171,17 @@ describe("quick create", () => {
     expect(props.onSaved).not.toHaveBeenCalled();
     expect(title().getAttribute("aria-invalid")).toBe("true");
     expect(document.body.textContent).toContain("Add a title");
+  });
+
+  it("keeps the draft and lets Save try again when the server can't be reached", async () => {
+    createEvent.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const props = quick();
+    type(title(), "Board prep");
+    await act(async () => button("Save").click());
+    expect(props.onSaved).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Couldn't save the event. Try again.");
+    await act(async () => button("Save").click());
+    expect(createEvent).toHaveBeenCalledTimes(2);
   });
 
   it("hands what was typed to the full editor", () => {
