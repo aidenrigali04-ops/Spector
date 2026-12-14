@@ -2,10 +2,13 @@
 
 import {
   clockLabel,
+  DEFAULT_MINUTES,
+  dragSpan,
   longDay,
   nowLine,
   packAllDay,
   placeTimed,
+  slotAt,
   timeRange,
   zoneLabel,
   zonedParts,
@@ -15,11 +18,12 @@ import {
   type Placed,
 } from "@spector/core";
 import { Lock } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { Checkbox } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import type { BusyBlock, WeekEvent, WeekTask } from "@/server/calendar/week";
 import { calendarColor, KIND } from "./kinds";
+import type { Draft } from "./quick-create";
 
 /*
  * The week as Google Calendar draws it: the days across, an all-day row above the hours, and the hours down a
@@ -49,6 +53,9 @@ export function WeekGrid({
   onToggleTask,
   onOpenEvent,
   onOpenBusy,
+  draft = null,
+  draftRef,
+  onCreate,
 }: {
   days: string[];
   today: string;
@@ -62,10 +69,53 @@ export function WeekGrid({
   onToggleTask: (task: WeekTask, done: boolean) => void;
   onOpenEvent?: (event: WeekEvent, from: HTMLElement) => void;
   onOpenBusy?: (busy: BusyBlock, from: HTMLElement) => void;
+  /** The event being made, drawn where it will go; quick create opens beside it. */
+  draft?: Draft | null;
+  draftRef?: Ref<HTMLDivElement>;
+  /** A click or a drag on an empty slot, or a click in the all-day row, made a draft. Off when absent. */
+  onCreate?: (draft: Draft) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const clock = useNow(now);
   const [expanded, setExpanded] = useState(false);
+  // A drag on a day's empty slots: where it began and the slot under the pointer now.
+  const [drag, setDrag] = useState<{ day: string; from: number; to: number; moved: boolean } | null>(null);
+
+  // Esc drops a drag before it ends.
+  useEffect(() => {
+    if (!drag) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setDrag(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drag]);
+
+  const slot = (e: React.PointerEvent<HTMLElement>) => slotAt(e.clientY - e.currentTarget.getBoundingClientRect().top, HOUR);
+  const startDrag = (day: string, e: React.PointerEvent<HTMLElement>) => {
+    if (!onCreate || e.button !== 0 || (e.target as HTMLElement).closest("button, a, input")) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const at = slot(e);
+    setDrag({ day, from: at, to: at, moved: false });
+  };
+  const moveDrag = (day: string, e: React.PointerEvent<HTMLElement>) => {
+    if (!drag || drag.day !== day) return;
+    const at = slot(e);
+    if (at !== drag.to) setDrag({ ...drag, to: at, moved: true });
+  };
+  const endDrag = (day: string) => {
+    if (!drag || drag.day !== day || !onCreate) return;
+    setDrag(null);
+    const span = drag.moved ? dragSpan(drag.from, drag.to) : { start: drag.from, end: Math.min(drag.from + DEFAULT_MINUTES, 24 * 60) };
+    onCreate({ allDay: false, day, ...span });
+  };
+  const shownDraft = (day: string): { start: number; end: number; live: boolean } | null => {
+    if (drag && drag.day === day) return { ...(drag.moved ? dragSpan(drag.from, drag.to) : { start: drag.from, end: Math.min(drag.from + DEFAULT_MINUTES, 24 * 60) }), live: true };
+    if (!drag && draft && !draft.allDay && draft.day === day) return { start: draft.start, end: draft.end, live: false };
+    return null;
+  };
 
   // Opens at 8 AM, as Google Calendar does; within the grid, never the page.
   useLayoutEffect(() => {
@@ -108,6 +158,9 @@ export function WeekGrid({
           onToggleTask={onToggleTask}
           onOpenEvent={onOpenEvent}
           onOpenBusy={onOpenBusy}
+          draft={draft?.allDay ? draft : null}
+          draftRef={draftRef}
+          onCreate={onCreate}
         />
       </div>
 
@@ -120,11 +173,20 @@ export function WeekGrid({
               </span>
             ))}
           </div>
-          {days.map((day, i) => (
+          {days.map((day, i) => {
+            const made = shownDraft(day);
+            return (
             <div
               key={day}
-              className="relative border-l border-line bg-[linear-gradient(to_bottom,var(--line)_1px,transparent_1px)] bg-[length:100%_48px]"
+              className={cn(
+                "relative border-l border-line bg-[linear-gradient(to_bottom,var(--line)_1px,transparent_1px)] bg-[length:100%_48px]",
+                onCreate && "touch-none",
+              )}
               data-day={day}
+              onPointerDown={(e) => startDrag(day, e)}
+              onPointerMove={(e) => moveDrag(day, e)}
+              onPointerUp={() => endDrag(day)}
+              onPointerCancel={() => setDrag(null)}
             >
               <div className="absolute inset-y-0 right-0.5 left-0 md:right-3">
                 {placeTimed(timed, day, timeZone).map((placed) => {
@@ -136,13 +198,28 @@ export function WeekGrid({
                   );
                 })}
               </div>
+              {made ? (
+                <div
+                  ref={made.live ? undefined : draftRef}
+                  data-draft
+                  aria-hidden
+                  className="pointer-events-none absolute right-0.5 left-0 z-30 flex flex-col overflow-hidden rounded-sm bg-cta px-1.5 py-1 text-xs leading-tight text-cta-fg shadow-md md:right-3"
+                  style={{ top: px(made.start), height: Math.max(px(made.end - made.start) - 1, 14) }}
+                >
+                  <span className="font-medium">(No title)</span>
+                  <span className="tabular-nums">
+                    {clockLabel(made.start)} – {clockLabel(made.end % (24 * 60))}
+                  </span>
+                </div>
+              ) : null}
               {line && line.index === i ? (
                 <div className="pointer-events-none absolute inset-x-0 z-20 h-0.5 bg-danger" style={{ top: (line.minutes / 60) * HOUR }} aria-hidden data-now-line>
                   <span className="absolute -top-[3px] -left-[5px] size-2 rounded-full bg-danger" />
                 </div>
               ) : null}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -268,6 +345,9 @@ function AllDayRow({
   onToggleTask,
   onOpenEvent,
   onOpenBusy,
+  draft,
+  draftRef,
+  onCreate,
 }: {
   days: string[];
   timeZone: string;
@@ -279,6 +359,9 @@ function AllDayRow({
   onToggleTask: (task: WeekTask, done: boolean) => void;
   onOpenEvent?: (event: WeekEvent, from: HTMLElement) => void;
   onOpenBusy?: (busy: BusyBlock, from: HTMLElement) => void;
+  draft: Extract<Draft, { allDay: true }> | null;
+  draftRef?: Ref<HTMLDivElement>;
+  onCreate?: (draft: Draft) => void;
 }) {
   const entries: AllDayEntry[] = items
     ? [
@@ -295,7 +378,26 @@ function AllDayRow({
   return (
     <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))] md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
       <div className="flex items-end justify-end pr-2 pb-1 text-[10px] text-muted">{zoneLabel(days[0]!, timeZone)}</div>
-      <div className="col-span-7 grid min-h-7 auto-rows-[22px] grid-cols-7 gap-y-0.5 bg-[linear-gradient(to_right,var(--line)_1px,transparent_1px)] bg-[length:calc(100%/7)_100%] py-1">
+      <div className="relative col-span-7 grid min-h-7 auto-rows-[22px] grid-cols-7 gap-y-0.5 [&>:not([data-all-day-slots])]:relative [&>:not([data-all-day-slots])]:z-[1] bg-[linear-gradient(to_right,var(--line)_1px,transparent_1px)] bg-[length:calc(100%/7)_100%] py-1">
+        {onCreate ? (
+          // Behind the chips: a click on a day's empty part of the row makes an all-day draft. The c key does it by keyboard.
+          <div data-all-day-slots className="absolute inset-0 grid grid-cols-7" aria-hidden>
+            {days.map((day) => (
+              <div key={day} data-all-day-slot={day} className="cursor-default" onClick={() => onCreate({ allDay: true, day })} />
+            ))}
+          </div>
+        ) : null}
+        {draft && days.includes(draft.day) ? (
+          <div
+            ref={draftRef}
+            data-draft
+            aria-hidden
+            style={{ gridColumn: days.indexOf(draft.day) + 1, gridRow: 1 }}
+            className="relative z-10 mx-0.5 truncate rounded-sm bg-cta px-1.5 text-xs leading-5 font-medium text-cta-fg shadow-md"
+          >
+            (No title)
+          </div>
+        ) : null}
         {placed.map((p) => {
           const entry = entries.find((e) => e.id === p.id)!;
           const style = { gridColumn: `${p.start + 1} / span ${p.span}`, gridRow: p.row + 1 };

@@ -3,7 +3,7 @@
 import { CALENDAR_WEEK_START, shiftWeek, weekDays, weekLabel, type CalendarColor, type CalendarId } from "@spector/core";
 import { ChevronLeft, ChevronRight, PanelLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useCallback, useEffect, useOptimistic, useState, useTransition } from "react";
+import { Suspense, use, useCallback, useEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { addMatterCalendar, removeMatterCalendar, setCalendarColor, setCalendarShown, showOnly, type CalendarResult } from "@/app/(paper)/(app)/calendar/actions";
 import { setTaskDone } from "@/app/(paper)/(app)/clients/task-actions";
 import { ProductLogo } from "@/components/brand/logos";
@@ -13,6 +13,7 @@ import type { BusyBlock, CalendarEntry, CalendarWeek, WeekEvent, WeekTask } from
 import { CalendarList, type ListActions } from "./calendar-list";
 import { EventCard, type CardTarget } from "./event-card";
 import { MiniMonth } from "./mini-month";
+import { QuickCreate, type Draft, type QuickFields } from "./quick-create";
 import { WeekGrid } from "./week-grid";
 
 /*
@@ -221,7 +222,12 @@ function GridFrom({
   onRetry: () => void;
 }) {
   const data = use(week);
+  const router = useRouter();
+  const { notify } = useShell();
   const [card, setCard] = useState<CardTarget | null>(null);
+  // The event being made on the grid, and how many have been, so each draft opens a fresh quick create.
+  const [draft, setDraft] = useState<{ n: number; draft: Draft } | null>(null);
+  const draftBlock = useRef<HTMLDivElement>(null);
   if (!data) return <Unread days={days} today={today} timeZone={timeZone} now={now} onRetry={onRetry} />;
   const calendars = applied(data.calendars, patches);
   const byId = new Map(calendars.map((c) => [c.id, c]));
@@ -248,12 +254,47 @@ function GridFrom({
         colorOf={colorOf}
         taskColor={byId.get("tasks")?.color ?? "slate"}
         onToggleTask={onToggleTask}
-        onOpenEvent={(event, from) => setCard({ type: "event", event, from })}
-        onOpenBusy={(busy, from) => setCard({ type: "busy", busy, from })}
+        onOpenEvent={(event, from) => {
+          setDraft(null);
+          setCard({ type: "event", event, from });
+        }}
+        onOpenBusy={(busy, from) => {
+          setDraft(null);
+          setCard({ type: "busy", busy, from });
+        }}
+        draft={draft?.draft ?? null}
+        draftRef={draftBlock}
+        onCreate={(next) => {
+          setCard(null);
+          setDraft((d) => ({ n: (d?.n ?? 0) + 1, draft: next }));
+        }}
       />
       <EventCard target={open} timeZone={timeZone} colorOf={colorOf} onClose={() => setCard(null)} />
+      <QuickCreate
+        key={draft?.n ?? 0}
+        draft={draft?.draft ?? null}
+        anchor={draftBlock}
+        timeZone={timeZone}
+        onClose={() => setDraft(null)}
+        onSaved={() => {
+          setDraft(null);
+          notify("Event saved");
+        }}
+        onMore={(fields) => router.push(newEventHref(fields))}
+      />
     </>
   );
+}
+
+/** The full editor for a new event, filled in with what quick create had. */
+export function newEventHref(f: QuickFields): string {
+  const params = new URLSearchParams({ kind: f.kind, allDay: String(f.allDay) });
+  if (f.title) params.set("title", f.title);
+  params.set("start", (f.allDay ? f.startDate : f.startsAt)!);
+  params.set("end", (f.allDay ? f.endDate : f.endsAt)!);
+  if (f.location) params.set("location", f.location);
+  if (f.matterId) params.set("matter", f.matterId);
+  return `/calendar/event/new?${params}`;
 }
 
 /**
